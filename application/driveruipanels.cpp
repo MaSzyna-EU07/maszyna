@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/Event.h"
 #include "world/TractionPower.h"
+#include "world/catenary_power_scene.h"
 #include "world/catenary_span.h"
 #include "vehicle/Camera.h"
 #include "world/mtable.h"
@@ -35,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/vehicleparams.h"
 #include "utilities/U8.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 #define DRIVER_HINT_CONTENT
 #include "application/driverhints.h"
@@ -99,7 +101,8 @@ drivingaid_panel::update() {
             // grade
             std::string gradetext;
             auto const reverser { ( physics->DirActive > 0 ? 1 : -1 ) };
-            if( auto const grade { controlled->VectorFront().y * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
+            // against the vertical at the vehicle: the y of its front on the plane, as always
+            if( auto const grade { -world_geometry::track_gradient( world_geometry::current_body(), controlled->VectorFront(), controlled->GetPosition() ) * 100 * ( controlled->DirectionGet() == reverser ? 1 : -1 ) * reverser }; std::abs( grade ) >= 0.25 ) {
                 std::snprintf(
                     m_buffer.data(), m_buffer.size(),
 				    STR_C(" Grade: %.1f%%%%"),
@@ -639,12 +642,13 @@ debug_panel::render() {
 		render_section_developer(); // Developer tools
 #ifdef WITH_UART
         if(true == render_section( "UART", m_uartlines)) {
-            auto ports_num = static_cast<int>(UartStatus.available_ports.size());
-            auto avlports = new char*[ports_num];
-            for (int i=0; i < ports_num; i++) {
-                avlports[i] = (char *) UartStatus.available_ports[i].c_str();
+            // the names of the ports for the list, kept by the vector for the call only (they were leaked every frame)
+            std::vector<char const *> avlports;
+            avlports.reserve(UartStatus.available_ports.size());
+            for (auto const &port : UartStatus.available_ports) {
+                avlports.push_back(port.c_str());
             }
-            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports, ports_num);
+            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
             ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list, static_cast<int>(uart_baudrates_list_num));
             ImGui::Checkbox("Enabled", &UartStatus.enabled);
         }
@@ -709,8 +713,11 @@ debug_panel::render_section_scenario() {
                 GLFW_PRESS, 0 );
         }
     }
-    // day of year slider
-    {
+    // day of year slider, but for the live weather keeping the date of the system
+    if( Global.ClockLocked ) {
+        ImGui::TextDisabled( "%s", STR_C( "Date and time: the ones of the system, for the live weather (weather.live.locktime)" ) );
+    }
+    else {
         if( ImGui::SliderFloat(
             ( to_string( Global.fMoveLight, 0, 5 ) + " (" + Global.Season + ")###movelight" ).c_str(), &Global.fMoveLight, 0.0f, 364.0f, "Day of year" ) ) {
             command_relay commandrelay;
@@ -728,8 +735,8 @@ debug_panel::render_section_scenario() {
     }
     // advanced options, only visible in debug mode
     if( DebugModeFlag ) {
-        // time of day slider
-        {
+        // time of day slider, not with the clock kept with the one of the system
+        if( false == Global.ClockLocked ) {
             ImGui::PushStyleColor( ImGuiCol_Text, { Global.UITextColor.r, Global.UITextColor.g, Global.UITextColor.b, Global.UITextColor.a } );
             ImGui::TextUnformatted( "CAUTION: time change will affect simulation state" );
             ImGui::PopStyleColor();
@@ -747,8 +754,11 @@ debug_panel::render_section_scenario() {
                     GLFW_PRESS, 0 );
             }
         }
-        // time acceleration
-        {
+        // time acceleration, but for the live weather keeping the clock of the system
+        if( Global.ClockLocked ) {
+            ImGui::TextDisabled( "%s", STR_C( "Time acceleration: locked by the live weather (weather.live.locktime)" ) );
+        }
+        else {
             auto timerate { ( Global.fTimeSpeed == 60 ? 4 : Global.fTimeSpeed == 20 ? 3 : Global.fTimeSpeed == 5 ? 2 : 1 ) };
             if( ImGui::SliderInt( ( "x " + to_string( Global.fTimeSpeed, 0 ) + "###timeacceleration" ).c_str(), &timerate, 1, 4, "Time acceleration" ) ) {
                 Global.fTimeSpeed = timerate == 4 ? 60 : timerate == 3 ? 20 : timerate == 2 ? 5 : 1;
@@ -1119,6 +1129,27 @@ debug_panel::update_section_engine( std::vector<text_line> &Output ) const {
         }
         Output.emplace_back( "Inverter:\n frequency: " + to_string( physics.inductionMotor.inverterFrequency, 2 ), Global.UITextColor );
     }
+    // the genset of a dual-mode vehicle
+    if( physics.Genset.fitted() ) {
+        auto const &genset { physics.Genset };
+        auto const state { (
+            genset.fault != physics::genset_device::fault_t::none ? "fault" :
+            genset.is_cranking ? "starting" :
+            genset.is_active ? "running" :
+            "stopped" ) };
+        std::string parameterstext = std::string( "genset      " ) + state + ( physics.GensetSelected() ? ", traction" : "" );
+        std::vector< std::pair <std::string, double> > const gensetvalues {
+            { "  rpm: ", genset.sound_rpm() },
+            { " volt: ", genset.voltage },
+            { "power: ", genset.output },
+            { "f_act: ", genset.fuel_flow },
+            { "f_tot: ", genset.fuel_used } };
+        for( auto const &[parametername, parametervalue] : gensetvalues ) {
+            parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
+        }
+        parameterstext += "\nlevel: " + ( genset.has_tank() ? to_string( genset.fuel_level, 2, 9 ) : std::string( "        -" ) );
+        Output.emplace_back( parameterstext, Global.UITextColor );
+    }
     // diesel engine data
     if( physics.EngineType == TEngineType::DieselEngine ) {
 
@@ -1372,7 +1403,7 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 	while( queuedevent != nullptr
 	    && Output.size() < 30 ) {
 
-		if( false == queuedevent->m_ignored
+		if( false == queuedevent->Ignored()
 		 && false == queuedevent->m_passive
 		 && ( false == m_eventqueueactivevehicleonly
 		   || queuedevent->m_activator == m_input.vehicle ) ) {
@@ -1422,6 +1453,22 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
 			    powerstation->m_name )
 			+ "                              " };
 
+        // zasilacz nowej sieci: stan z obwodu prądu stałego (world/catenary_power_scene.h)
+        if( catenary_power_feeder feeder; catenary_power_feeder_state( powerstation->m_name, feeder ) ) {
+            textline =
+                name.substr( 0, 20 )
+                + " " + to_string( feeder.voltage, 0, 5 )
+                + " " + to_string( feeder.current, 1, 8 )
+                + " " + to_string( feeder.timer, 1, 8 )
+                + ( feeder.trips == 0 ? "" : " (x" + std::to_string( feeder.trips ) + ")" )
+                + ( feeder.locked ? " locked" : "" );
+            Output.emplace_back(
+                textline,
+                feeder.tripped ? nopowercolor :
+                feeder.voltage < 0.8 * powerstation->nominal_voltage() ? lowpowercolor :
+                Global.UITextColor );
+            continue;
+        }
         textline =
             name.substr( 0, 20 )
             + " " + to_string( powerstation->OutputVoltage, 0, 5 )

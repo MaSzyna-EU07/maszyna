@@ -12,14 +12,15 @@ http://mozilla.org/MPL/2.0/.
 // queueing of buckets, the walks of the submodel trees of the culled groups and the order of the recorded draws
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/swayscope.h"
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
-#include "vehicle/DynObj.h"
 
 #include <cassert>
 
@@ -59,6 +60,7 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 		setup.distancerange = (reflections ? static_cast<float>(sq(Global.reflectiontune.range_instances)) : std::numeric_limits<float>::max());
 		setup.drawrange = static_cast<float>(sq(m_renderpass.draw_range + 250));
 		setup.zoom = Global.ZoomFactor;
+		setup.lightpoints = Keeps_Light_Points(true);
 		setup.drawing = (Global.gfx_gpucull == 1);
 		m_passcull->begin_pass(setup);
 	}
@@ -173,8 +175,7 @@ void scene_walk::walk_sleepers_drawn(TTrack const &Track, std::vector<float> con
 			return (Bound > 0.f) && (Bound < std::numeric_limits<float>::max());
 		};
 		auto &counts{m_sleeperbandcounts[sleeper_key(Track)]};
-		auto const bands{static_cast<std::size_t>(std::count_if(Lodbounds.begin(), Lodbounds.end(), counted)) + 1};
-		if (counts.size() < bands)
+		if (auto const bands{static_cast<std::size_t>(std::count_if(Lodbounds.begin(), Lodbounds.end(), counted)) + 1}; counts.size() < bands)
 		{
 			counts.resize(bands, 0);
 		}
@@ -206,23 +207,21 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 		return;
 	}
 	auto const distsq{glm::length2(Track->location() - m_renderpass.pass_camera.position())};
-	auto const cutoffsq{static_cast<double>(Global.SleeperDistance) * static_cast<double>(Global.SleeperDistance)};
-	if (distsq > cutoffsq)
+	if (auto const cutoffsq{static_cast<double>(Global.SleeperDistance) * static_cast<double>(Global.SleeperDistance)}; distsq > cutoffsq)
 	{
 		return;
 	}
 
 	auto &records{m_sleeperrecords[Track]};
-	auto const &transforms{Track->m_sleeper_local_transforms};
-	if ((records.bucket.recordsversion != m_instancerecordsversion) || (records.model != Track->m_sleeper_model) || (records.skin != Track->m_sleeper_skin) ||
+	if (auto const &transforms{Track->m_sleeper_local_transforms}; (records.bucket.cache->recordsversion != m_instancerecordsversion) || (records.model != Track->m_sleeper_model) || (records.skin != Track->m_sleeper_skin) ||
 	    (records.transforms != transforms.data()) || (records.count != transforms.size()))
 	{
 		// each sleeper is a record placed and turned by its transform, relative to the origin of the track (the centre of its
 		// cell), with the sphere Render_Sleepers() tests against the frustum
 		auto const radius{std::max(Track->m_sleeper_model->bounding_radius(), 2.0f)};
 		auto &bucket{records.bucket};
-		bucket.records.clear();
-		bucket.records.reserve(transforms.size());
+		bucket.cache->records.clear();
+		bucket.cache->records.reserve(transforms.size());
 		glm::vec3 low{std::numeric_limits<float>::max()};
 		glm::vec3 high{std::numeric_limits<float>::lowest()};
 		for (auto const &local : transforms)
@@ -238,14 +237,14 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 			{
 				record.rotationscale[column] = local[column];
 			}
-			bucket.records.emplace_back(record);
+			bucket.cache->records.emplace_back(record);
 			low = glm::min(low, position);
 			high = glm::max(high, position);
 		}
-		bucket.recordorigin = Track->m_origin;
-		bucket.lodrangesquared = std::numeric_limits<float>::max();
-		bucket.recordsversion = m_instancerecordsversion;
-		bucket.gpustale = true;
+		bucket.cache->recordorigin = Track->m_origin;
+		bucket.cache->lodrangesquared = std::numeric_limits<float>::max();
+		bucket.cache->recordsversion = m_instancerecordsversion;
+		bucket.cache->gpustale = true;
 		records.key = sleeper_key(*Track);
 		records.area = scene::bounding_area{Track->m_origin + glm::dvec3{(low + high) * 0.5f}, 0.5f * glm::length(high - low)};
 		records.model = Track->m_sleeper_model;
@@ -283,7 +282,7 @@ bool scene_walk::Queue_Model(TAnimModel *Instance, bool const Inrange)
 
 	auto &records{m_modelrecords[Instance]};
 	auto &bucket{records.bucket};
-	if ((bucket.recordsversion != m_instancerecordsversion) || (bucket.records.size() != 1) || (records.area.center != Instance->location()))
+	if ((bucket.cache->recordsversion != m_instancerecordsversion) || (bucket.cache->records.size() != 1) || (records.area.center != Instance->location()))
 	{
 		// the key, the instance and the record anew: the editor may have given the instance another model or skins, or
 		// another instance may have taken the place of a deleted one, or the game moved it (world/deer.cpp)
@@ -302,7 +301,7 @@ bool scene_walk::Queue_Model(TAnimModel *Instance, bool const Inrange)
 		// the location of the instance as the origin of the record, which keeps the precision
 		Update_Instance_Records(key.pModel, bucket, Instance->location());
 		// drawn by its bucket, though it isn't instanceable
-		bucket.records.front().flags |= scene::basic_cell::instance_instanceable;
+		bucket.cache->records.front().flags |= scene::basic_cell::instance_instanceable;
 		records.area = scene::bounding_area{Instance->location(), 0.f};
 	}
 	records.frame = m_framestamp;
@@ -335,8 +334,7 @@ bool scene_walk::Queue_Model(TAnimModel *Instance, bool const Inrange)
 
 bool scene_walk::Instances_Cast_Shadow(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket)
 {
-	auto const lookup{m_shadowcasters.find(Key)};
-	if (lookup != m_shadowcasters.end())
+	if (auto const lookup{m_shadowcasters.find(Key)}; lookup != m_shadowcasters.end())
 	{
 		return lookup->second;
 	}
@@ -421,6 +419,12 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 		m_walkrecords.clear();
 		m_walkrankcutoff = Global.gfx_shadow_rank_cutoff;
 	}
+	// and when a streamed model got its geometry (modelstreaming): a walk made while it hadn't it left its draws out
+	if (auto const adoptions{gfx::geometry_streamer::instance().adoptions()}; adoptions != m_streamadoptions)
+	{
+		m_walkrecords.clear();
+		m_streamadoptions = adoptions;
+	}
 	if (walkcache && ((m_framestamp % 256) == 0))
 	{
 		// the groups not drawn for a while
@@ -491,7 +495,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 					// a model drawn on its own: its lights and animations, the way Render( TAnimModel * ) sets them up
 					group.instance->RaAnimate(m_framestamp);
 				}
-				group.instance->RaPrepare();
+				prepare_group_instance(*this, group.instance, group.key->instance == nullptr, *model);
 				auto const *material{group.instance->Material()};
 				if (material != nullptr)
 				{
@@ -520,8 +524,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 		{
 			// a band holds the squared distances from its lower bound up to the next one; any of them selects the same lod
 			auto const bandmin{band == 0 ? 0.f : lodbounds[group.lodfirst + band - 1]};
-			auto const bandmax{band == group.lodcount ? std::numeric_limits<float>::max() : lodbounds[group.lodfirst + band]};
-			if ((bandmin > group.distancemax) || (bandmax <= group.distancemin))
+			if (auto const bandmax{band == group.lodcount ? std::numeric_limits<float>::max() : lodbounds[group.lodfirst + band]}; (bandmin > group.distancemax) || (bandmax <= group.distancemin))
 			{
 				continue;
 			}
@@ -542,8 +545,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				continue;
 			}
 			auto const walkfirst{m_indirectdraws.size()};
-			auto *keptwalk{kept != nullptr ? &kept->bands[shadows ? 1 : 0][band] : nullptr};
-			if ((keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+			if (auto *keptwalk{kept != nullptr ? &kept->bands[shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 			    (keptwalk->blending == walk_blending_enabled()))
 			{
 				// walked in an earlier frame, with the model as it is now
@@ -558,6 +560,9 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				}
 				auto const blending{walk_blending_enabled()};
 				m_indirectchanging = false;
+				// the draws recorded take the block of the model as the walk leaves it: a tree sways in them as in the draws of
+				// the walk itself
+				sway_scope const swaying{model_ubs.swaying, model};
 				::glPushMatrix();
 				::glLoadIdentity();
 				model->Root->fSquareDist = bandmin;
@@ -593,6 +598,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				m_cascadecommands.insert(m_cascadecommands.end(), m_indirectcommands.begin() + walkfirst, m_indirectcommands.end());
 			}
 		}
+		end_light_parts();
 	}
 	m_indirectrecording = false;
 	m_walkcounts.walktime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walkstart).count();
@@ -609,7 +615,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 	for (std::size_t index = 0; index < groups.size(); ++index)
 	{
 		auto const &group{groups[index]};
-		auto *model{group.key->pModel};
+		auto const *model{group.key->pModel};
 		auto &plan{m_groupplans[index]};
 		plan.skip = (model == nullptr) || (model->Root == nullptr) || ((group.instance == nullptr) && (false == group.sleepers));
 		if (plan.skip)
@@ -689,7 +695,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					{
 						group.instance->RaAnimate(m_framestamp);
 					}
-					group.instance->RaPrepare();
+					prepare_group_instance(Helper, group.instance, group.key->instance == nullptr, *model);
 					auto const *material{group.instance->Material()};
 					if (material != nullptr)
 					{
@@ -717,8 +723,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				Helper.m_indirectentry = group.entryfirst + band;
 				auto const walkfirst{Helper.m_indirectdraws.size()};
-				auto *keptwalk{kept != nullptr ? &kept->bands[Shadows ? 1 : 0][band] : nullptr};
-				if ((keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+				if (auto *keptwalk{kept != nullptr ? &kept->bands[Shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 				    (keptwalk->blending == Helper.walk_blending_enabled()))
 				{
 					Helper.Replay_Walk(*keptwalk, Shadows);
@@ -732,6 +737,8 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					}
 					auto const blending{Helper.walk_blending_enabled()};
 					Helper.m_indirectchanging = false;
+					// in the block of the helper, which its draws are recorded with
+					sway_scope const swaying{Helper.model_ubs.swaying, model};
 					::glPushMatrix();
 					::glLoadIdentity();
 					model->Root->fSquareDist = bandmin;
@@ -762,6 +769,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				result.spans.push_back(group_span{static_cast<std::uint32_t>(index), band, static_cast<std::uint32_t>(walkfirst), static_cast<std::uint32_t>(Helper.m_indirectdraws.size() - walkfirst)});
 			}
+			Helper.end_light_parts();
 		}
 		result.draws.swap(Helper.m_indirectdraws);
 		result.commands.swap(Helper.m_indirectcommands);
@@ -787,8 +795,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 		auto const &group{groups[index]};
 		for (std::uint32_t band = 0; band <= group.lodcount; ++band)
 		{
-			float bandmin;
-			if (false == band_range(group, band, bandmin))
+			if (float bandmin; false == band_range(group, band, bandmin))
 			{
 				continue;
 			}
@@ -835,18 +842,18 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 {
 	// the walk of Walk_Indirect_Draws(): the draw is made later, from the gpu culling, with this state
-	auto &geometry{walk_geometry()};
+	auto const &geometry{walk_geometry()};
 	gfx::indirect_source source;
 	if (walk_indirect_source(Geometry, source))
 	{
-		m_indirectcommands.push_back({source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0});
-		m_indirectdraws.push_back({model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry)});
+		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
+		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry));
 	}
 }
 
 void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 {
-	auto &geometry{walk_geometry()};
+	auto const &geometry{walk_geometry()};
 	for (auto const &walkdraw : Walk.draws)
 	{
 		// the place of the chunk in its bank is asked for again: the bank may have been let go since and made anew, which the
@@ -856,7 +863,7 @@ void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 		{
 			continue;
 		}
-		m_indirectcommands.push_back({source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0});
+		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
 		auto &draw{m_indirectdraws.emplace_back(walkdraw)};
 		draw.type = source.type;
 		draw.group = geometry.draw_group(walkdraw.geometry);
@@ -869,6 +876,8 @@ void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 		// the parameters of the material go with the shadows too: a material which moves its vertices in a vertex shader of its own
 		// reads them there (vat_speed of mat_vat.vert, without which its shadow stands still); the common shadow programs don't
 		std::memcpy(&draw.ubs.param[0], &walked.param[0], sizeof(draw.ubs.param));
+		// and whether the model sways in the wind, which the walk tells by the model walked: in the shadows as well
+		draw.ubs.swaying = walked.swaying;
 		if (false == Shadows)
 		{
 			draw.ubs.opacity = walked.opacity;
@@ -913,7 +922,7 @@ void scene_walk::Order_Indirect_Draws()
 		auto const &draw{m_indirectdraws[index]};
 		if (shadows)
 		{
-			m_indirectstatekeys.push_back({Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index)});
+			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
 			continue;
 		}
 		auto variant{0u};
@@ -925,7 +934,7 @@ void scene_walk::Order_Indirect_Draws()
 				variant = TSubModel::VariantId(draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
 			}
 		}
-		m_indirectstatekeys.push_back({draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index)});
+		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
 	}
 	std::sort(std::begin(m_indirectstatekeys), std::end(m_indirectstatekeys), [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
 	m_indirectdrawstates.resize(count);
@@ -1064,6 +1073,14 @@ void scene_walk::Expire_Indirect_Records()
 				++records;
 			}
 		}
+	}
+}
+
+void scene_walk::Forget_Indirect_Records(scene::basic_node const *Node)
+{
+	if (auto const *instance{dynamic_cast<TAnimModel const *>(Node)}; instance != nullptr)
+	{
+		m_modelrecords.erase(instance);
 	}
 }
 

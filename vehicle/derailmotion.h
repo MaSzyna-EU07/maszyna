@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -57,7 +58,8 @@ enum class cause {
 	overturned, // the vehicle fell over out of the curve
 	end_of_track, // it ran off the end of the track: straight on
 	pulled_off, // the coupling of a vehicle off the track pulled it off sideways
-	collision // overriding, or pushed off the track in a collision: straight on
+	collision, // overriding, or pushed off the track in a collision: straight on
+	road // a road vehicle wrecked in a road collision (vehicle/roadcontact.h): off its lane on its tyres, as the hit threw it
 };
 
 // ---- the friction [-]
@@ -66,6 +68,9 @@ enum class cause {
 inline constexpr double guided_friction{0.1};
 // of the wheels, or of the body on its side, sliding across the heading
 inline constexpr double lateral_friction{0.5};
+// of the tyres of a road vehicle wrecked in a road collision sliding on dry asphalt, along the heading and across it: the
+// usual value of accident reconstruction for a sliding tyre, some 0.7 (wet some 0.5). not taken from one measured source
+inline constexpr double tyreFriction{0.7};
 // the friction along the heading: upright on its wheels on the sleepers and the ballast, rising to the friction of a
 // vehicle on its side (physics/derailment.h) as it tips over
 double sliding_friction(double Tipping, bool Guided);
@@ -138,7 +143,9 @@ struct meeting {
 	// the bend: the angle [rad] the second body turns off the axis of the first, to the left of its end positive
 	double bend{0.0};
 	glm::dvec3 push{0.0, 0.0, 1.0}; // outwards from the first, the bisector of the bend: the buffers push the other way
-	glm::dvec3 pull{0.0, 0.0, 1.0}; // the way the coupling draws the first: to the beam of the second
+	// the way the coupling draws the first: hook to hook (hook_depth), along the line between the headstocks of the two
+	// bodies; to the beam of the second once the ends have gone past each other
+	glm::dvec3 pull{0.0, 0.0, 1.0};
 	glm::dvec3 point{0.0}; // the middle of the beam of the first
 	// how well the buffers meet in height: 0 they miss each other (one body lower than the other, or rolled against it), to 1
 	double overlap{1.0};
@@ -153,6 +160,11 @@ end_force force_on(meeting const &Meeting, double Compression);
 // how far the buffers and the coupling stand out of the body at each end [m]: the body box is shorter by them, so two
 // ends meeting through their buffers (meet(), force_on()) don't touch as bodies until the buffers are pressed in by that
 inline constexpr double buffer_length{0.6};
+// how far behind the faces of its buffers the coupling of an end turns sideways [m]: the draw hook swings in the
+// headstock, which the buffers stand out of by their length (UIC, 620 mm). the screw coupling and the two hooks are
+// drawn straight between the headstocks, some 1.2 m apart with the buffers touching: two ends side by side, 0.4 m apart
+// across, pull each other at less than 20 degrees to their axes, not across them (GH#579)
+inline constexpr double hook_depth{buffer_length};
 // the least overlap in height [m] two bodies run into each other with: lower, one goes over the other
 inline constexpr double height_overlap{0.2};
 // the bodies part after a hit with this share of the speed they met at
@@ -175,7 +187,8 @@ struct footprint {
 	double high{4.0};
 };
 struct pose;
-// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose
+// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose, shorter by the
+// crush of its ends
 footprint footprint_of(pose const &Pose, double Length, double Width, double Height);
 // two bodies in each other: how deep (the least the rectangles overlap across any of their sides), the way out of the
 // first into the second (level), and the point they touch at
@@ -201,6 +214,8 @@ glm::dvec3 velocity_at(contact_body const &Body, glm::dvec3 const &Point);
 // the impulse [N s] on the second body of the contact (the first gets the opposite one): it stops the two closing in on
 // each other at the point, parting them with the restitution, and the friction holds them sliding along each other
 glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second);
+// the same with the Restitution [-] of the hit given
+glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second, double Restitution);
 // the change of the velocity [m/s] and of the yaw rate [rad/s] of the body by the impulse at the point
 std::pair<glm::dvec3, double> impulse_change(contact_body const &Body, glm::dvec3 const &Impulse, glm::dvec3 const &Point);
 
@@ -221,6 +236,9 @@ public:
 	virtual ~ground() = default;
 	// the height of the ground at (X, Z): of the highest surface there at or under Ceiling; none where there is none
 	virtual std::optional<double> height(double X, double Z, double Ceiling) const = 0;
+	// whether the ground at (X, Z) is firm, the surface of a road the tyres of a road wreck slide over; not: soft ground,
+	// a verge or a field, their rims dig into and trip the car over. firm unless the ground says otherwise
+	virtual bool Firm(double /*X*/, double /*Z*/) const { return true; }
 };
 
 // level everywhere
@@ -270,11 +288,19 @@ struct formation {
 	double depth{0.2}; // of the top of the ballast under the rails [m]
 	double half_width{2.0}; // from the axis to the edge of the top [m]
 	double slope{1.5}; // run of the slope per metre of fall: 1:1.5, of an embankment
+	double toe{3.0}; // how far down below the top of the ballast [m] the slope is taken for ground where the terrain has none
 	double height(double X, double Z) const;
+	// whether the point lies on the top or on the slope of the bed, down to its toe
+	bool reaches(double X, double Z) const;
+	// whether the point lies on the top of the bed, out to its edge
+	bool OnTop(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
-// where it has none (a scenery without terrain), and the bed of the track over it
+// where it has none (a scenery without terrain), and the bed of the track over it. where the scenery has terrain but
+// none under the point (a hole in it, past the edge of what was gathered), the bed only as far as its slope reaches
+// and nothing further: none, the vehicle keeps its height there (GH#556: the slope went down for ever, the vehicle
+// fell through it under the terrain, and once under it the terrain was over it and never found again)
 class site final : public ground {
 public:
 	explicit site(ground const *Terrain = nullptr, formation const &Bed = {}) : m_terrain{Terrain}, m_bed{Bed} {}
@@ -283,6 +309,8 @@ public:
 	void bed(formation const &Bed) { m_bed = Bed; }
 	formation const &bed() const { return m_bed; }
 	std::optional<double> height(double X, double Z, double Ceiling) const override;
+	// the top of the bed is firm (under a road vehicle: the road), the terrain past it soft; with no terrain all of it firm
+	bool Firm(double X, double Z) const override;
 
 private:
 	ground const *m_terrain;
@@ -325,6 +353,10 @@ struct pose {
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 left{1.0, 0.0, 0.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
+	// how much shorter the body is at its front and at its rear, its ends crushed in a collision [m]: the vehicle at
+	// that end crushed into the room, the two bodies don't meet in it (footprint_of())
+	double crushed_front{0.0};
+	double crushed_rear{0.0};
 };
 
 class body {
@@ -336,6 +368,8 @@ public:
 	void step(double Dt, double Distance, double Speed, ground const &Ground, std::array<end_force, 2> const &Ends = {});
 	// back on the rails, or never off them
 	void reset() { *this = body{}; }
+	// the ends of the vehicle crushed by so much [m], for the room its body takes
+	void crushed(double Front, double Rear);
 
 	bool active() const { return m_active; }
 	pose const &current() const { return m_pose; }
@@ -388,9 +422,17 @@ public:
 	// the vehicle the motion was begun with
 	vehicle_shape const &shape() const { return m_shape; }
 
+	// for a simulation snapshot: every number of the motion, in a fixed order, and the motion set from such a list.
+	// returns: false, the motion as it was, for a list of another length or with a choice out of its range
+	std::vector<double> state() const;
+	bool state(std::span<double const> State);
+
 	static constexpr double half_turn{1.5707963267948966};
 
 private:
+	// the members of the motion in the order of state(), for Visit
+	template <typename Body_, typename Visit_> static void members(Body_ &Body, Visit_ &&Visit);
+
 	// the ground under the supports of the vehicle
 	struct footing {
 		double level{0.0}; // under the middle, not under any support
@@ -424,6 +466,8 @@ private:
 	// the friction along the body and across it
 	double friction_along() const;
 	double friction_across() const;
+	// of the vehicle sliding sideways down a slope: of its wheels or its side, of the tyres or the rims of a road wreck
+	double sidewaysFriction() const;
 	// the body turns, and the way it travels turns, through the substep
 	void turn(double Dt, double Speed);
 
@@ -460,6 +504,7 @@ private:
 	double m_fallspeed{0.0}; // [m/s], downwards negative
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
+	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step; in the snapshot, friction() reads it
 	double m_lateral{0.0}; // [m/s], to the left positive
 	double m_grade{0.0}; // along the heading
 	double m_pitch{0.0}; // along the body

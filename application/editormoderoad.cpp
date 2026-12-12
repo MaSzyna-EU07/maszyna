@@ -148,6 +148,7 @@ double const kLaneReach{2.5}; // a lane with its middle this close to the cursor
 double const kFullTurn{6.283185307179586};
 double const kJoinClearance{15.0}; // a road isn't led into the side of another this close to the point it's led from
 double const kReach{3000.0}; // clicks landing further than this are taken for misses
+double const kDragMinimum{0.3}; // a point moved less than this was clicked, not dragged
 double const kLaneRange{600.0}; // lanes are drawn for the roads this close to the camera
 double const kLongestStretch{2000.0}; // a single click doesn't lead a road further than this
 // lengths of the pieces a road following the ground is tried with, from the longest; the first one to fit the ground is taken
@@ -212,6 +213,49 @@ std::vector<std::pair<road_node *, road_node::state>> point_changes(std::vector<
 	return changes;
 }
 
+// where the dragged point would go: under the cursor, at the height it had
+glm::dvec3 drag_target(glm::dvec3 const &From, glm::dvec3 const &Mouse)
+{
+	return {Mouse.x, From.y, Mouse.z};
+}
+
+// new definitions of the pieces meeting or ending at a dragged point, with the point moved to Target.
+// only the ends move: the control points are relative to them, so each piece leaves the point in the direction it did
+std::vector<std::pair<road_node *, road_node::state>> drag_changes(glm::dvec3 const &From, glm::dvec3 const &Target)
+{
+	return point_changes({From}, [&Target](road_node::state &State, bool const Atend, std::size_t const) {
+		auto &point{State.axis.points[Atend ? segment_data::point::end : segment_data::point::start]};
+		point.x = Target.x;
+		point.z = Target.z;
+	});
+}
+
+// how the axis of a piece bends at an end: radius, m (0 on a straight) and the side it bends to, +1 right, -1 left, going along it
+std::pair<double, int> axis_bend(segment_data const &Path, double const T)
+{
+	auto const &p0 = Path.points[segment_data::point::start];
+	auto const &p3 = Path.points[segment_data::point::end];
+	auto const &cp1 = Path.points[segment_data::point::control1];
+	auto const &cp2 = Path.points[segment_data::point::control2];
+	if (cp1 == glm::dvec3{0.0} && cp2 == glm::dvec3{0.0})
+		return {0.0, 0};
+	auto const p1 = p0 + cp1;
+	auto const p2 = p3 + cp2;
+	double const u = 1.0 - T;
+	auto const d1{3.0 * u * u * (p1 - p0) + 6.0 * u * T * (p2 - p1) + 3.0 * T * T * (p3 - p2)};
+	auto const d2{6.0 * u * (p2 - 2.0 * p1 + p0) + 6.0 * T * (p3 - 2.0 * p2 + p1)};
+	auto const speed{std::hypot(d1.x, d1.z)};
+	auto const cross{d1.x * d2.z - d1.z * d2.x};
+	if (speed < 1e-6 || std::abs(cross) < 1e-9)
+		return {0.0, 0};
+	auto const radius{speed * speed * speed / std::abs(cross)};
+	if (radius > 20000.0)
+		return {0.0, 0};
+	// the right side, as the roads have it: the left one is (z, 0, -x) of the direction
+	glm::dvec2 const right{-d1.z, d1.x};
+	return {radius, glm::dot(right, glm::dvec2{d2.x, d2.z}) > 0.0 ? 1 : -1};
+}
+
 // direction of a path for specified value of its curve parameter. like path_point() it's cheap enough to be asked for a lot each frame
 glm::dvec3 path_direction(segment_data const &Path, double const T)
 {
@@ -225,6 +269,25 @@ glm::dvec3 path_direction(segment_data const &Path, double const T)
 	auto const p2 = p3 + cp2;
 	double const u = 1.0 - T;
 	return 3.0 * u * u * (p1 - p0) + 6.0 * u * T * (p2 - p1) + 3.0 * T * T * (p3 - p2);
+}
+
+// shows the memory cell of a level crossing, with the first value of it to be tried out right here
+void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
+{
+	ImGui::Text("\"%s\": %g %g", Cell.name().c_str(), Cell.Value1(), Cell.Value2());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(Point.closed() ? STR_C("The entry is closed") : STR_C("The entry is open"));
+	// the value can be tried out right here; the scenery isn't changed by it
+	int control{Cell.Value1() > 0.0 ? 1 : Cell.Value1() < 0.0 ? 2 : 0};
+	auto const before{control};
+	ImGui::RadioButton(STR_C("By the trains"), &control, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton(STR_C("Closed"), &control, 1);
+	ImGui::SameLine();
+	ImGui::RadioButton(STR_C("Kept open"), &control, 2);
+	item_tooltip("Sets the first value of the memory cell, the way an event of the scenery would. It isn't saved with the scenery");
+	if (control != before)
+		Cell.UpdateValues("", control == 1 ? 1.0 : control == 2 ? -1.0 : 0.0, 0.0, basic_event::flags::value1);
 }
 
 }
@@ -261,6 +324,8 @@ void editor_mode::update_road_tool()
 		tool.hastarget = false;
 		tool.aimedkind = -1;
 	}
+	if (false == tool.window || tool.tool != 0 || false == tool.held)
+		tool.dragging = false;
 	if (false == tool.window)
 	{
 		tool.chain = false;
@@ -565,20 +630,7 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 			}
 			else
 			{
-				ImGui::Text("\"%s\": %g %g", cell->name().c_str(), cell->Value1(), cell->Value2());
-				ImGui::SameLine();
-				ImGui::TextUnformatted(Point->closed() ? STR_C("The entry is closed") : STR_C("The entry is open"));
-				// the value can be tried out right here; the scenery isn't changed by it
-				int control{cell->Value1() > 0.0 ? 1 : cell->Value1() < 0.0 ? 2 : 0};
-				auto const before{control};
-				ImGui::RadioButton(STR_C("By the trains"), &control, 0);
-				ImGui::SameLine();
-				ImGui::RadioButton(STR_C("Closed"), &control, 1);
-				ImGui::SameLine();
-				ImGui::RadioButton(STR_C("Kept open"), &control, 2);
-				item_tooltip("Sets the first value of the memory cell, the way an event of the scenery would. It isn't saved with the scenery");
-				if (control != before)
-					cell->UpdateValues("", control == 1 ? 1.0 : control == 2 ? -1.0 : 0.0, 0.0, basic_event::flags::value1);
+				renderCrossingCell(*cell, *Point);
 			}
 		}
 		break;
@@ -1025,8 +1077,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 			auto const t{road != nullptr ? editor_road::nearest_parameter(road->definition(), tool.mouse) : 0.0};
 			auto const centre{road != nullptr ? road->definition().point(t) : junction->definition().centre};
 			// seen from the junction the road comes from where it's being led from
-			glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z};
-			if (false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
+			if (glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z}; false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
 			                                editor_road::branch_from(*junction, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error)))
 				return plan;
 			plan.hasend = true;
@@ -1094,7 +1145,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 		return plan;
 	}
 	plan.pieces = editor_road::plan(start, hasdirection ? &direction : nullptr, target, tied ? &enddirection : nullptr, Global.ctrlState, layout.surfacetype,
-	                                0.5 * std::max(layout.span(0.0), layout.span(1.0)), plan.error);
+	                                0.5 * std::max(layout.span(0.0), layout.span(1.0)), plan.error, Global.altState && false == Global.ctrlState);
 	road_profile(plan.pieces, hasgrade ? &startgrade : nullptr, tied ? &endgrade : nullptr, Fresh);
 	return plan;
 }
@@ -1281,7 +1332,25 @@ void editor_mode::road_click()
 			// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
 			auto const listed{std::find_if(tool.points.begin(), tool.points.end(), [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
 			if (false == Global.shiftState)
+			{
 				tool.points.assign(1, joint);
+				// held down it's dragged to another place; an arm of a junction stays where the junction has it
+				if (tool.held && tool.dragpoints)
+				{
+					if (editor_road::arms_at(joint).empty())
+					{
+						tool.dragging = true;
+						tool.dragfrom = joint;
+					}
+					else
+					{
+						tool.selected = nullptr;
+						tool.junction = nullptr;
+						tool.status = STR_C("An arm of a junction can't be dragged, move the junction instead");
+						return;
+					}
+				}
+			}
 			else if (listed != tool.points.end())
 				tool.points.erase(listed);
 			else
@@ -1840,6 +1909,27 @@ bool editor_mode::road_split()
 	return true;
 }
 
+// the left button let go: a dragged point is put where the cursor is
+void editor_mode::road_drag_end()
+{
+	auto &tool{m_roadtool};
+	if (false == tool.dragging)
+		return;
+	tool.dragging = false;
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	auto const mouse{camera + GfxRenderer->Mouse_Position()};
+	if (glm::distance(mouse, camera) > kReach)
+	{
+		tool.status = STR_C("The point stays where it was, the cursor isn't over anything near enough");
+		return;
+	}
+	auto const target{drag_target(tool.dragfrom, mouse)};
+	if (glm::distance(target, tool.dragfrom) < kDragMinimum)
+		return; // a click, not a drag
+	if (road_points_apply(drag_changes(tool.dragfrom, target), {}))
+		tool.points.assign(1, target);
+}
+
 // makes the changes gathered for the selected points. returns: true if they were made
 bool editor_mode::road_points_apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes, std::vector<std::pair<junction_node *, junction_node::state>> const &Junctions)
 {
@@ -1923,13 +2013,71 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 		tool.points[index].y = Heights[index];
 }
 
+void editor_mode::road_point_roll(double const Percent, bool const Auto)
+{
+	auto &tool{m_roadtool};
+	std::vector<std::pair<road_node *, road_node::state>> changes;
+	std::size_t refused{0};
+	for (auto const &point : tool.points)
+	{
+		// a junction is level across: the roads are led into it level
+		if (false == editor_road::arms_at(point).empty())
+		{
+			++refused;
+			continue;
+		}
+		auto const ends{editor_road::ends_at(point)};
+		if (ends.empty())
+			continue;
+		// the first piece at the point says which way is along, and which side the bend goes to
+		auto const &first{ends.front().road->definition()};
+		auto const t0{ends.front().atend ? 1.0 : 0.0};
+		auto const along{path_direction(first.axis, t0)};
+		auto const [radius, side]{axis_bend(first.axis, t0)};
+		double percent{Percent};
+		if (Auto)
+		{
+			// what the bend calls for at the speed of the road, less what the tyres hold by themselves; one way at least 2 % on
+			// a bend, as for the water to run off, at most 7 %; on a straight none
+			auto const speed{first.velocity > 0.f ? static_cast<double>(first.velocity) : 60.0};
+			auto const grip{std::clamp(0.19 - 0.0008 * speed, 0.08, 0.16)};
+			percent = side == 0 || radius > 5000.0 ? 0.0 : std::clamp(100.0 * (speed * speed / (127.0 * radius) - grip), 2.0, 7.0);
+		}
+		// positive roll lowers the right side going along the axis
+		auto const roll{glm::degrees(std::atan(percent / 100.0)) * (side < 0 ? -1.0 : 1.0)};
+		for (auto const &end : ends)
+		{
+			auto entry{std::find_if(changes.begin(), changes.end(), [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+			if (entry == changes.end())
+			{
+				changes.emplace_back(end.road, end.road->definition());
+				entry = std::prev(changes.end());
+			}
+			// a piece laid the other way round has the sides swapped
+			auto const direction{path_direction(end.road->definition().axis, end.atend ? 1.0 : 0.0)};
+			auto const same{glm::dot(glm::dvec2{direction.x, direction.z}, glm::dvec2{along.x, along.z}) >= 0.0};
+			entry->second.axis.rolls[end.atend ? 1 : 0] = static_cast<float>(same ? roll : -roll);
+		}
+	}
+	if (changes.empty())
+	{
+		tool.status = refused > 0 ? STR_C("A road is led into a junction level across: there's no roll where it meets one") : STR_C("There's nothing to change at the selected points");
+		return;
+	}
+	if (road_points_apply(changes, {}) && refused > 0)
+		tool.status += std::string{". "} + STR_C("A road is led into a junction level across: there's no roll where it meets one");
+}
+
 void editor_mode::push_road_snapshot(editor_road::record Record)
 {
 	if (Record.empty())
 		return;
 
 	if (m_max_history_size >= 0 && (int)m_history.size() >= m_max_history_size)
+	{
 		m_history.erase(m_history.begin(), m_history.begin() + ((int)m_history.size() - m_max_history_size + 1));
+		++m_history_changes;
+	}
 
 	// the entry is listed under the name of the first thing it's about
 	scene::basic_node const *node{nullptr};
@@ -2451,6 +2599,7 @@ void editor_mode::render_road_tool_options()
 		{
 			gesture_rows({{"LMB", "the start, then each next point"},
 			              {"Ctrl", "straight ahead"},
+			              {"Alt", "a gentle arc as it is, not straightened"},
 			              {"Esc", "finish the road"},
 			              {"LMB on a road or a junction", "the new road is joined to it there"}});
 		}
@@ -2497,7 +2646,11 @@ void editor_mode::render_road_tool_options()
 		render_roadpoint_layout(placing, nullptr);
 	}
 	else
+	{
 		ImGui::TextDisabled("%s", STR_C("The selected road is set up in the inspector"));
+		ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
+		item_tooltip("On: a point where the pieces meet or end is moved by dragging it with LMB.\nOff: a click only selects, so the settings of the road can be clicked through without moving anything by chance");
+	}
 	if (false == tool.status.empty())
 	{
 		ImGui::Separator();
@@ -2531,6 +2684,7 @@ void editor_mode::render_road_selection()
 		// the road at the selected points
 		ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
 		gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {"K", "on a selected piece: a point at the cursor"}});
+		ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
 		auto const ends{editor_road::ends_at(tool.points.front())};
 		if (false == ends.empty())
 		{
@@ -2572,6 +2726,20 @@ void editor_mode::render_road_selection()
 			}
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip(STR_C("Puts each point %.2f m over the ground under it; the height above the ground is set in the Build tool"), tool.offset);
+			// the roll: shown as the first piece has it, in % of the width, positive toward the inside of the bend
+			{
+				auto const &front{ends.front()};
+				auto const t0{front.atend ? 1.0 : 0.0};
+				auto const side{axis_bend(layout.axis, t0).second};
+				auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[front.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))};
+				if (number(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
+					road_point_roll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
+				item_tooltip("How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level");
+				ImGui::SameLine();
+				if (ImGui::Button(STR_C("By the bend")))
+					road_point_roll(0.0, true);
+				item_tooltip("The roll the bend at each selected point calls for at the speed limit of the road (60 km/h where it has none):\nv² / 127 R less what the tyres hold, at least 2 % on a bend and at most 7 %; none on a straight");
+			}
 		}
 		if (ImGui::Button(tool.points.size() == 1 ? STR_C("Delete the point (Del)") : STR_C("Delete the points (Del)")))
 			road_points_delete();
@@ -2893,7 +3061,7 @@ void editor_mode::draw_road_overlay() const
 				drawpoint(plan.snap.position, kSnapColor, 14.0f, false);
 			hint += (tool.branchroad != nullptr ? STR_C("LMB: lead the road out to the cursor, with a junction where it leaves   Esc: give up") :
 			         tool.branchjunction != nullptr ? STR_C("LMB: lead the road out to the cursor, as another road of the junction   Esc: give up") :
-			                                          STR_C("LMB: build up to the cursor   Ctrl: straight ahead   Esc: finish   Ctrl+Z: undo the last piece"));
+			                                          STR_C("LMB: build up to the cursor   Ctrl: straight ahead   Alt: a gentle arc, not straightened   Esc: finish   Ctrl+Z: undo the last piece"));
 		}
 		else
 		{
@@ -2949,6 +3117,18 @@ void editor_mode::draw_road_overlay() const
 			drawpoint(road->definition().axis.points[segment_data::point::start], kPointColor, 3.5f, true);
 			drawpoint(road->definition().axis.points[segment_data::point::end], kPointColor, 3.5f, true);
 		}
+		if (tool.dragging)
+		{
+			// the pieces as they'd go with the point let go here
+			auto const target{drag_target(tool.dragfrom, tool.mouse)};
+			if (glm::distance(target, tool.dragfrom) >= kDragMinimum)
+			{
+				for (auto const &change : drag_changes(tool.dragfrom, target))
+					drawpath(change.second.axis, kSelectedColor, 2.5f, is_curved(change.second.axis) ? 24 : 1);
+				drawpoint(target, kSelectedColor, 6.0f, true);
+				drawpoint(target, kSelectedColor, 11.0f, false);
+			}
+		}
 		for (auto const &point : tool.points)
 		{
 			drawpoint(point, kSelectedColor, 6.0f, true);
@@ -2973,10 +3153,12 @@ void editor_mode::draw_road_overlay() const
 		}
 		hint = tool.lifting                 ? STR_C("Drag up or down: the height of the selected points   Ctrl: finer   let go: set") :
 		       tool.marker != nullptr       ? STR_C("LMB: select a piece, a junction, a point or a marker   Del: delete   Ctrl+Z: undo") :
-		       false == tool.points.empty() ? STR_C("LMB: select a point (under the terrain too)   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo") :
+		       false == tool.points.empty() ? tool.dragging    ? STR_C("Let go of LMB to put the point here, the pieces keep leaving it in their directions") :
+		       tool.dragpoints  ? STR_C("LMB: select a point (under the terrain too), drag it to move it   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo") :
+		                          STR_C("LMB: select a point (under the terrain too)   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo") :
 		       tool.selected != nullptr     ? STR_C("LMB: select a piece, a junction or a point (white dot)   K: split at the cursor   Del: delete   Ctrl+Z: undo") :
 		       tool.junction != nullptr     ? STR_C("LMB: select a piece, a junction or a point (white dot)   Del: delete   Ctrl+Z: undo") :
-		                                      STR_C("LMB: select a piece, a junction, a point (white dot) or a marker");
+		                                      (tool.dragpoints ? STR_C("LMB: select a piece, a junction, a point (white dot) or a marker; drag a point to move it") : STR_C("LMB: select a piece, a junction, a point (white dot) or a marker"));
 	}
 	// shown above the place the track tools put their hints at
 	ImVec2 const position{editor_ui::view_min().x + 12.0f, editor_ui::view_max().y - 56.0f};

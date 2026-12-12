@@ -11,80 +11,76 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 
+#include <format>
 #include <map>
+#include <optional>
 #include <unordered_map>
 
 namespace vk14
 {
 
-std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint32_t> const &Spirv, std::uint32_t const Set, VkShaderStageFlags const Stages)
+namespace
 {
-	std::uint32_t constexpr op_constant{43};
-	std::uint32_t constexpr op_type_image{25};
-	std::uint32_t constexpr op_type_sampler{26};
-	std::uint32_t constexpr op_type_sampled_image{27};
-	std::uint32_t constexpr op_type_array{28};
-	std::uint32_t constexpr op_type_runtime_array{29};
-	std::uint32_t constexpr op_type_struct{30};
-	std::uint32_t constexpr op_type_pointer{32};
-	std::uint32_t constexpr op_variable{59};
-	std::uint32_t constexpr op_decorate{71};
-	std::uint32_t constexpr decoration_block{2};
-	std::uint32_t constexpr decoration_buffer_block{3};
-	std::uint32_t constexpr decoration_binding{33};
-	std::uint32_t constexpr decoration_set{34};
-	std::uint32_t constexpr storage_uniform_constant{0};
-	std::uint32_t constexpr storage_uniform{2};
-	std::uint32_t constexpr storage_storage_buffer{12};
 
-	struct type_info
-	{
-		std::uint32_t opcode{0};
-		std::uint32_t operand1{0}; // pointer: the type pointed to; array: the element; sampled image: the image
-		std::uint32_t operand2{0}; // pointer: the storage class; array: the length; image: sampled
-		std::uint32_t dim{0};
-	};
-	std::unordered_map<std::uint32_t, type_info> types;
+std::uint32_t constexpr op_constant{43};
+std::uint32_t constexpr op_type_image{25};
+std::uint32_t constexpr op_type_sampler{26};
+std::uint32_t constexpr op_type_sampled_image{27};
+std::uint32_t constexpr op_type_array{28};
+std::uint32_t constexpr op_type_runtime_array{29};
+std::uint32_t constexpr op_type_struct{30};
+std::uint32_t constexpr op_type_pointer{32};
+std::uint32_t constexpr op_variable{59};
+std::uint32_t constexpr op_decorate{71};
+std::uint32_t constexpr decoration_block{2};
+std::uint32_t constexpr decoration_buffer_block{3};
+std::uint32_t constexpr decoration_binding{33};
+std::uint32_t constexpr decoration_set{34};
+std::uint32_t constexpr storage_uniform_constant{0};
+std::uint32_t constexpr storage_uniform{2};
+std::uint32_t constexpr storage_storage_buffer{12};
+
+struct SpirvType
+{
+	std::uint32_t opcode{0};
+	std::uint32_t operand1{0}; // pointer: the type pointed to; array: the element; sampled image: the image
+	std::uint32_t operand2{0}; // pointer: the storage class; array: the length; image: sampled
+	std::uint32_t dim{0};
+};
+
+// what a SPIR-V module says of its variables: read an instruction at a time, then asked for the binding of each variable
+struct ModuleReflection
+{
+	std::unordered_map<std::uint32_t, SpirvType> types;
 	std::unordered_map<std::uint32_t, std::uint32_t> constants;
 	std::unordered_map<std::uint32_t, std::uint32_t> sets;
 	std::unordered_map<std::uint32_t, std::uint32_t> bindingsof;
 	std::unordered_map<std::uint32_t, std::uint32_t> blocks; // struct -> decoration
 	std::vector<std::pair<std::uint32_t, std::uint32_t>> variables; // id, pointer type
 
-	for (std::size_t word = 5; word < Spirv.size();)
+	void readDecoration(std::uint32_t const *op, std::uint32_t const count)
 	{
-		auto const count{Spirv[word] >> 16};
-		auto const opcode{Spirv[word] & 0xffff};
-		if ((count == 0) || (word + count > Spirv.size()))
+		if (count >= 3)
 		{
-			break;
+			if ((op[2] == decoration_set) && (count >= 4))
+			{
+				sets[op[1]] = op[3];
+			}
+			else if ((op[2] == decoration_binding) && (count >= 4))
+			{
+				bindingsof[op[1]] = op[3];
+			}
+			else if ((op[2] == decoration_block) || (op[2] == decoration_buffer_block))
+			{
+				blocks[op[1]] = op[2];
+			}
 		}
-		auto const *op{&Spirv[word]};
+	}
+
+	void readType(std::uint32_t const *op, std::uint32_t const opcode, std::uint32_t const count)
+	{
 		switch (opcode)
 		{
-		case op_decorate:
-			if (count >= 3)
-			{
-				if ((op[2] == decoration_set) && (count >= 4))
-				{
-					sets[op[1]] = op[3];
-				}
-				else if ((op[2] == decoration_binding) && (count >= 4))
-				{
-					bindingsof[op[1]] = op[3];
-				}
-				else if ((op[2] == decoration_block) || (op[2] == decoration_buffer_block))
-				{
-					blocks[op[1]] = op[2];
-				}
-			}
-			break;
-		case op_constant:
-			if (count >= 4)
-			{
-				constants[op[2]] = op[3];
-			}
-			break;
 		case op_type_image:
 			if (count >= 9)
 			{
@@ -127,6 +123,33 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 				types[op[1]] = {opcode, op[3], op[2], 0};
 			}
 			break;
+		default:
+			break;
+		}
+	}
+
+	void readInstruction(std::uint32_t const *op, std::uint32_t const opcode, std::uint32_t const count)
+	{
+		switch (opcode)
+		{
+		case op_decorate:
+			readDecoration(op, count);
+			break;
+		case op_constant:
+			if (count >= 4)
+			{
+				constants[op[2]] = op[3];
+			}
+			break;
+		case op_type_image:
+		case op_type_sampler:
+		case op_type_sampled_image:
+		case op_type_array:
+		case op_type_runtime_array:
+		case op_type_struct:
+		case op_type_pointer:
+			readType(op, opcode, count);
+			break;
 		case op_variable:
 			if (count >= 4)
 			{
@@ -136,46 +159,19 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 		default:
 			break;
 		}
-		word += count;
 	}
 
-	std::map<std::uint32_t, VkDescriptorSetLayoutBinding> result;
-	for (auto const &[id, pointertype] : variables)
+	// the kind of descriptor a variable of the type (lookup) and the storage class is; VK_DESCRIPTOR_TYPE_MAX_ENUM when it's none
+	VkDescriptorType descriptorType(SpirvType const &lookup, std::uint32_t const type, std::uint32_t const storage) const
 	{
-		auto const set{sets.find(id)};
-		auto const binding{bindingsof.find(id)};
-		if ((set == sets.end()) || (binding == bindingsof.end()) || (set->second != Set))
-		{
-			continue;
-		}
-		auto const pointer{types.find(pointertype)};
-		if (pointer == types.end())
-		{
-			continue;
-		}
-		auto const storage{pointer->second.operand2};
-		auto type{pointer->second.operand1};
-		std::uint32_t descriptors{1};
-		auto lookup{types.find(type)};
-		if ((lookup != types.end()) && (lookup->second.opcode == op_type_array))
-		{
-			auto const length{constants.find(lookup->second.operand2)};
-			descriptors = (length != constants.end() ? length->second : 1);
-			type = lookup->second.operand1;
-			lookup = types.find(type);
-		}
-		if (lookup == types.end())
-		{
-			continue;
-		}
 		auto descriptortype{VK_DESCRIPTOR_TYPE_MAX_ENUM};
-		switch (lookup->second.opcode)
+		switch (lookup.opcode)
 		{
 		case op_type_sampled_image:
 			descriptortype = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			break;
 		case op_type_image:
-			descriptortype = (lookup->second.operand2 == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+			descriptortype = (lookup.operand2 == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
 			break;
 		case op_type_sampler:
 			descriptortype = VK_DESCRIPTOR_TYPE_SAMPLER;
@@ -196,21 +192,82 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 		default:
 			break;
 		}
+		return descriptortype;
+	}
+
+	// the binding of a variable in the set; nothing when the variable isn't of the set or isn't a resource
+	std::optional<VkDescriptorSetLayoutBinding> bindingOf(std::uint32_t const id, std::uint32_t const pointertype, std::uint32_t const wantedSet, VkShaderStageFlags const stages) const
+	{
+		auto const set{sets.find(id)};
+		auto const binding{bindingsof.find(id)};
+		if ((set == sets.end()) || (binding == bindingsof.end()) || (set->second != wantedSet))
+		{
+			return std::nullopt;
+		}
+		auto const pointer{types.find(pointertype)};
+		if (pointer == types.end())
+		{
+			return std::nullopt;
+		}
+		auto const storage{pointer->second.operand2};
+		auto type{pointer->second.operand1};
+		std::uint32_t descriptors{1};
+		auto lookup{types.find(type)};
+		if ((lookup != types.end()) && (lookup->second.opcode == op_type_array))
+		{
+			auto const length{constants.find(lookup->second.operand2)};
+			descriptors = (length != constants.end() ? length->second : 1);
+			type = lookup->second.operand1;
+			lookup = types.find(type);
+		}
+		if (lookup == types.end())
+		{
+			return std::nullopt;
+		}
+		auto const descriptortype{descriptorType(lookup->second, type, storage)};
 		if ((descriptortype == VK_DESCRIPTOR_TYPE_MAX_ENUM) || ((storage != storage_uniform_constant) && (storage != storage_uniform) && (storage != storage_storage_buffer)))
 		{
-			continue;
+			return std::nullopt;
 		}
-		result[binding->second] = VkDescriptorSetLayoutBinding{binding->second, descriptortype, descriptors, Stages, nullptr};
+		return VkDescriptorSetLayoutBinding{binding->second, descriptortype, descriptors, stages, nullptr};
+	}
+};
+
+} // namespace
+
+std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint32_t> const &Spirv, std::uint32_t const Set, VkShaderStageFlags const Stages)
+{
+	ModuleReflection reflection;
+	for (std::size_t word = 5; word < Spirv.size();)
+	{
+		auto const count{Spirv[word] >> 16};
+		auto const opcode{Spirv[word] & 0xffff};
+		if ((count == 0) || (word + count > Spirv.size()))
+		{
+			break;
+		}
+		reflection.readInstruction(&Spirv[word], opcode, count);
+		word += count;
+	}
+
+	std::map<std::uint32_t, VkDescriptorSetLayoutBinding> result;
+	for (auto const &[id, pointertype] : reflection.variables)
+	{
+		if (auto const binding{reflection.bindingOf(id, pointertype, Set, Stages)}; binding.has_value())
+		{
+			result[binding->binding] = *binding;
+		}
 	}
 	std::vector<VkDescriptorSetLayoutBinding> bindings;
-	for (auto const &entry : result)
+	for (auto const &[number, layoutbinding] : result)
 	{
-		bindings.push_back(entry.second);
+		bindings.push_back(layoutbinding);
 	}
 	return bindings;
 }
 
-bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name)
+bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+                            PipelineGuard const Guard)
 {
 	m_name = Name;
 	auto const bindings{reflect_bindings(Shader->spirv, COMPUTE_PUSH_SET, VK_SHADER_STAGE_COMPUTE_BIT)};
@@ -224,7 +281,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 		}
 	}
 	m_count = bindings.size();
-	std::vector<VkDescriptorSetLayout> sets{Passlayout};
+	std::vector sets{Passlayout};
 	if (m_count > 0)
 	{
 		if (false == m_set.create(Device, bindings, COMPUTE_PUSH_SET, VK_PIPELINE_BIND_POINT_COMPUTE, sizeof(descriptor), Name))
@@ -243,7 +300,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 	{
 		return false;
 	}
-	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name);
+	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name, Guard);
 	return m_pipeline != VK_NULL_HANDLE;
 }
 
@@ -342,7 +399,7 @@ bool readback_ring::create(allocator const &Allocator, VkDeviceSize const Size, 
 	m_slots.resize(Frames);
 	for (std::uint32_t i = 0; i < Frames; ++i)
 	{
-		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, Name + " " + std::to_string(i), Shared))
+		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, std::format("{} {}", Name, i), Shared))
 		{
 			return false;
 		}
@@ -383,8 +440,8 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 
 bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
 {
-	slot *newest{nullptr};
-	for (auto &slot : m_slots)
+	slot const *newest{nullptr};
+	for (auto const &slot : m_slots)
 	{
 		if (slot.pending && (slot.value <= Completed) && ((newest == nullptr) || (slot.value > newest->value)))
 		{

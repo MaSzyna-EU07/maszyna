@@ -10,6 +10,8 @@
 #include "extras/piped_proc.h"
 #include "rendering/renderer.h"
 
+#include <array>
+
 ui::cameraview_panel::cameraview_panel()
     : ui_panel(STR_C("Camera preview"), false)
 {
@@ -90,8 +92,8 @@ void ui::cameraview_panel::render_contents()
 	options.mipmaps = Global.python_mipmaps;
 	if ((m_image == 0) && (renderer != nullptr)) {
 		// grey until the first frame comes
-		std::uint8_t const stub[2 * 2 * 4] = {0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff};
-		m_image = renderer->Create_Image(stub, 2, 2, options);
+		std::array<std::uint8_t, 2 * 2 * 4> const stub = {0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff};
+		m_image = renderer->Create_Image(stub.data(), 2, 2, options);
 	}
 
 	{

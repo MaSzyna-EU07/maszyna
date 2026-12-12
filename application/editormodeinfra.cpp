@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Track.h"
 #include "world/Traction.h"
+#include "vehicle/DynObj.h"
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -1381,11 +1382,14 @@ void editor_mode::track_captured(TTrack const &Track)
 
 void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 {
+	// the fouling zones of the flank contacts follow the switches moved, reshaped, connected or retired
+	simulation::Vehicles.tracks_changed();
 	nmt_track_changed(Tracks);
 	m_joints.tracks_committed(Tracks);
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
 	grade_lines_committed(Tracks);
+	m_atp.TracksChanged(Tracks);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();
@@ -1515,6 +1519,7 @@ void editor_mode::track_renamed(TTrack const &Track, std::string const &Old)
 
 void editor_mode::track_split(TTrack &Original, TTrack &Created, segment_data const &First)
 {
+	simulation::Vehicles.tracks_changed();
 	sweeps_split(Original, Created);
 	grade_line_split(Original, Created);
 	signal_split(Original, Created);

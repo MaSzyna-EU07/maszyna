@@ -20,18 +20,18 @@ gl::vao::~vao()
 	glDeleteVertexArrays(1, *this);
 }
 
-void gl::vao::setup_attrib(gl::buffer &buffer, int attrib, int size, int type, int stride, int offset)
+void gl::vao::setup_attrib(gl::buffer &buffer, int attrib, int size, int type, int stride, int offset, bool normalized)
 {
 	if (use_vao) {
 		bind();
 		buffer.bind(buffer::ARRAY_BUFFER);
-		glVertexAttribPointer(attrib, size, type, GL_FALSE, stride, reinterpret_cast<void*>(offset));
+		glVertexAttribPointer(attrib, size, type, normalized ? GL_TRUE : GL_FALSE, stride, reinterpret_cast<void*>(offset));
 		glEnableVertexAttribArray(attrib);
 	}
 	else {
         if (attrib == 0)
             params.clear();
-		params.emplace_back(buffer, attrib, size, type, stride, offset);
+		params.emplace_back(buffer, attrib, size, type, stride, offset, normalized);
 		active = nullptr;
 	}
 }
@@ -62,7 +62,7 @@ void gl::vao::bind()
 	else {
 		for (attrib_params const &param : params) {
 			param.buffer.bind(gl::buffer::ARRAY_BUFFER);
-			glVertexAttribPointer(param.attrib, param.size, param.type, GL_FALSE, param.stride, reinterpret_cast<void*>(param.offset));
+			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(param.offset));
 			glEnableVertexAttribArray(param.attrib);
 		}
 

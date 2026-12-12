@@ -10,11 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "scene/scenenode.h"
+#include "scene/scenerytext.h"
+#include "utilities/detachedcache.h"
 
 #include <filesystem>
 #include <limits>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 namespace scene
 {
@@ -48,18 +51,6 @@ struct layer_context
 	// reverse of to_local()
 	glm::dvec3 to_world(glm::dvec3 Location) const;
 	bool matches(layer_context const &Other) const;
-};
-
-// location of a piece of text in a scenery file, as byte offsets
-struct source_span
-{
-	std::streamoff begin{-1};
-	std::streamoff end{-1};
-
-	bool valid() const
-	{
-		return begin >= 0 && end > begin;
-	}
 };
 
 // include directive bringing a scenery file into another one
@@ -394,6 +385,10 @@ class node_layers
 	bool m_shapeserased{false}; // the binary terrain file holds shapes which the save drops
 	std::set<std::string> m_templates; // *.inc templates used by the scenery
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
+	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
+	// only when saved
+	// directive() keeps the texts read from the files through a const node_layers; only the thread of the editor gets to them
+	detached_cache<std::unordered_map<instance_handle, std::string>> m_directives;
 	instance_handle m_instance{0}; // helper, include whose template is being loaded
 	bool m_initialized{false}; // helper, the scenario initialization was performed already
 	bool m_terraindirective{false};

@@ -61,7 +61,7 @@ http://mozilla.org/MPL/2.0/.
 void TDynamicObject::destination_data::deserialize( cParser &Input ) {
 
     while( true == deserialize_mapping( Input ) ) {
-        ; // all work done by while()
+        // all work done by while()
     }
 }
 
@@ -212,14 +212,15 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
 }
 
 script_screens::screen_config const *TDynamicObject::script_destination( script_language &Language ) const {
+    using enum script_language;
 
     auto const &screens { Application.screens() };
-    if( false == DestinationSign.lua.script.empty() && screens.runs( script_language::lua ) ) {
-        Language = script_language::lua;
+    if( false == DestinationSign.lua.script.empty() && screens.runs( lua ) ) {
+        Language = lua;
         return &DestinationSign.lua;
     }
-    if( false == DestinationSign.wasm.script.empty() && screens.runs( script_language::wasm ) ) {
-        Language = script_language::wasm;
+    if( false == DestinationSign.wasm.script.empty() && screens.runs( wasm ) ) {
+        Language = wasm;
         return &DestinationSign.wasm;
     }
     return nullptr; // no script sign, maybe a python one
@@ -324,13 +325,13 @@ void TDynamicObject::announce( announcement_t const Announcement, bool const Chi
 
     if( m_doorspeakers.empty() ) { return; }
 
-    auto const *driver { (
+    auto const *controller { (
         ctOwner != nullptr ?
             ctOwner :
             Mechanik ) };
-    if( driver == nullptr ) { return; }
+    if( controller == nullptr ) { return; }
 
-    auto const &timetable { driver->TrainTimetable() };
+    auto const &timetable { controller->TrainTimetable() };
     auto const &announcements { m_pasystem.announcements };
     auto playchime { Chime };
 
@@ -339,18 +340,19 @@ void TDynamicObject::announce( announcement_t const Announcement, bool const Chi
     }
     // if the announcement sound was defined queue playback
     {
+        using enum announcement_t;
         sound_source stopnamesound;
         switch( Announcement ) {
-            case announcement_t::approaching:
-            case announcement_t::next: {
+            case approaching:
+            case next: {
                 stopnamesound = timetable.next_stop_sound();
                 break;
             }
-            case announcement_t::current: {
+            case current: {
                 stopnamesound = timetable.current_stop_sound();
                 break;
             }
-            case announcement_t::destination: {
+            case destination: {
                 stopnamesound = timetable.last_stop_sound();
                 break;
             }
@@ -363,8 +365,8 @@ void TDynamicObject::announce( announcement_t const Announcement, bool const Chi
         }
         // potentially precede the announcement with a chime...
         if( true == playchime
-         && false == announcements[static_cast<int>(announcement_t::chime)].empty() ) {
-            m_pasystem.announcement_queue.emplace_back( announcements[ static_cast<int>( announcement_t::chime ) ] );
+         && false == announcements[static_cast<int>(chime)].empty() ) {
+            m_pasystem.announcement_queue.emplace_back( announcements[ static_cast<int>( chime ) ] );
             playchime = false;
         }
         // ...then play the announcement itself

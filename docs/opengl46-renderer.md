@@ -10,8 +10,15 @@ For how the lights are handled, see [clustered-lighting.md](clustered-lighting.m
 
 - A graphics card and driver that provide **OpenGL 4.6** (core profile). What the driver offers is written to
   the log at start: `Renderer:`, `Vendor:` and `GL version:`.
-- A CPU with AVX2, as before.
+- Beyond the core of OpenGL 4.6: `EXT_texture_compression_s3tc` (the DDS textures) and `EXT_texture_sRGB`, and at least
+  16 shader storage buffer binding points (`GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS`, `gl::MAX_SSBO_BINDINGS`; OpenGL 4.6
+  itself guarantees 8). A driver without them gets an error line in the log at start, and the materials which need the
+  missing points don't compile (drawn pink). The drivers of integrated Intel graphics offer exactly 16 points (see
+  `gl/ubo.h`).
+- A CPU with AVX2, as before (a build with `-DENABLE_AVX2=OFF` runs without it).
 - Windows and Linux. macOS provides OpenGL only up to 4.1, so the renderer does not run there.
+
+Which graphics cards have OpenGL 4.6 drivers, and the rest of the requirements: [README](../README.md#system-requirements).
 
 On Linux, `glxinfo -B` should report an `OpenGL core profile version string` of 4.6 or newer.
 
@@ -60,12 +67,13 @@ existed.
 | `gfx.ambient.sh.strength` | `1.0` | 0..2: how much the ambient light differs between directions (0 = uniform, as before) |
 | `gfx.ambient.groundalbedo` | `0.1` | 0..1: how much light the ground below the horizon gives back (to the directional ambient light and to the atmosphere) |
 | `gfx.envmap.ggx yes/no` | `yes` | rough reflections read the environment map prefiltered with the GGX lobe (made in a compute pass after each update of the map) instead of its plain mipmaps |
-| `gfx.atmosphere yes/no` | `yes` | the sky, the colour of the sunlight, the ambient light and the fog colour come from a physical model of the atmosphere (Hillaire 2020) during the day; the old sky takes over between 10 degrees of sun elevation and 6 degrees below the horizon, and at night. Render only: the simulation keeps its own values |
+| `gfx.atmosphere yes/no` | `yes` | the sky, the colour of the sunlight, the ambient light and the fog colour come from a physical model of the atmosphere (Hillaire 2020). The drawn sky and the colours of the far fog are the atmosphere's at every height of the sun: the day, the sunset, the twilight (the earth's shadow, the belt of Venus) and the night (airglow and starlight, the sky lit by the moon); its brightness below about 6 degrees of sun elevation is evened out the way the eye adapts (the light of the sky falling by 10^n shows as 10^(0.25 n)), and the light of the scene (sun, ambient light, fog) follows the same adaptation, so the land is never brighter than the sky over it; the sun under the horizon gives no light. The light is worked out at four wavelengths (630, 560, 490, 430 nm) and turned to rgb by the CIE observer, which gives the clean blue of the twilight and the gold of the sunset. The far land is seen through the air (aerial perspective): it fades into the colour of the sky at the horizon and turns blue with the distance (rayleigh scattering, on top of the haze of the weather). With the moon as the key light its light stays the simulation's. Render only: the simulation keeps its own values |
 | `gfx.atmosphere.sky` | `1.0` | brightness of the drawn sky and of the fog colour (1 = calibrated against the old sky) |
 | `gfx.atmosphere.ambient` | `1.0` | brightness of the ambient light from the atmosphere |
 | `gfx.atmosphere.sun` | `1.0` | brightness of the sunlight from the atmosphere |
 | `gfx.atmosphere.haze` | `1.0` | amount of aerosols on a clear day (whiter, hazier sky); the weather adds to it with the overcast |
 | `gfx.atmosphere.altitude` | `200` | height of the scenery above the sea level, metres |
+| `gfx.atmosphere.aerosol` | `auto` | kind of the aerosols of the place: `continental` (clean), `rural`, `urban` (soot: greyer, dimmer haze), `maritime` (white haze), `desert` (yellowish dust), `polar`; `auto` is rural, polar beyond the polar circles. Can be set in the `config` section of a scenery. The season changes the amount of the aerosols (clearer, bluer air in the winter) and the ozone (most in the early spring), by the date and the latitude; with the winter season the ground under the sky is snow |
 | `gfx.postfx.autoexposure yes/no` | `yes` | the exposure follows the average brightness of the image (luminance histogram, compute pass) |
 | `gfx.postfx.autoexposure.key` | `0.3` | average luminance of the image the exposure is set for |
 | `gfx.postfx.autoexposure.min` | `-1.0` | the most the exposure darkens a bright image, EV |
@@ -135,8 +143,9 @@ of the whole scene drawn before its colour (it turns that depth pass on, like th
 reflections) and the shading takes it into the ambient light only: the diffuse ambient light, with the light coming back
 from more bounces off surfaces of their own albedo, and the reflection of the surroundings (specular occlusion,
 Lagarde 2014). The sun, the headlights, the lamps and the reflection of the scene the screen space reflections find
-aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, the grass, the cab drawn after rain or snow,
-the edges of objects) get no occlusion. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
+aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, parallax materials such as the skins of many
+vehicles, the grass, the cab drawn after rain or snow, the edges of objects) get no occlusion, not even from what lies
+right behind them. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
 into the image before the motion blur and the tonemapping, darkening all light alike, as before.
 
 Cost: with `lighting` the occlusion itself costs the same; the depth pass of the scene costs CPU in OpenGL when nothing
@@ -180,6 +189,11 @@ scales can also be changed in the **Light clusters** debug window.
   shines always). Their colour, power, cone and the optional `Radius:`/`SoftFalloff:`/`CastShadows:` are those of the light
   point (brightness `gfx.lights.freespot.intensity`, the self-illumination threshold doesn't matter), and they fade in the
   daylight as the cab lamp does. The dimming of the cab lamp applies only to the lamp under the top.
+- **Lamps seen from afar** (`gfx.lights.freespot.far`, default `yes`): a scenery model with light points (not `LightOnly`) is
+  drawn however small it is in the view, so its lamps are seen as far as the ranges of their submodels (`MaxDistance` of the
+  light point and of every submodel above it) and the draw range reach. Before, a model smaller than 0.3% of the view was left
+  out whole, lamps too: a dwarf signal at a few hundred metres, a signal head at a kilometre or two. `no` brings that back. It
+  holds in the colour pass only; shadows and reflections leave small models out as before.
 - **`LightOnly: true`** (an optional entry of any `FreeSpotLight`, after `HotspotAngle:` with the others; in e3d the flag 0x8
   after the radius) makes the light point only a light: it lights its surroundings, but its glowing point and its glare,
   seen from afar, aren't drawn. For lights hidden in fittings, the backlight of a desk and the like.
@@ -265,6 +279,7 @@ shadows of the sun, see `headlight shadows:` in Shift+F12); with the vehicle on 
 | `gfx.lights.shadows.vehicles.range` | `50` | distance from the camera within which vehicles (and the occupied cab) cast the shadows of scenery lamps, metres; 0: only the scenery does |
 | `gfx.lights.shadows.headlights` | `2` | 0..4: how many sets of headlights (vehicle ends) cast shadows; 0: none |
 | `gfx.lights.shadows.headlights.range` | `250` | 10..1000: distance ahead of the vehicle within which things cast the shadows of its headlights, metres |
+| `gfx.lights.glare.fade yes/no` | `yes` | `yes`: the glare of a light point follows how much of its point is seen over time (up in 0.12 s, down in 0.6 s), so a flake of snow or a drop of rain going past the point doesn't blink the glare of a signal; `no`: the glare by the last occlusion query alone, as before. Both renderers |
 
 **The probe of the cab** (`gfx.cabprobe`, OpenGL and Vulkan): two cube maps drawn from the middle of the box of the cab model,
 in the space of the cab (they stay right while the vehicle moves): the light of the lights of the cab the cab reflects (the
@@ -536,6 +551,7 @@ are no longer loaded.
 | `gfx.particles.soft` | `1.0` | 0..4: how far in front of the scenery the particles fade out, as a share of the half size of a particle of smoke, and times 0.25 m for rain and snow; 0: cut, as before |
 | `gfx.precipitation.gpu yes/no` | `yes` | rain and snow as particles, see above; `no`: the textured cylinder, as before |
 | `gfx.precipitation.particles` | `65536` | 0..1048576: the particles of the heaviest rain or snow; lighter rain has fewer, down to 15% of it |
+| `gfx.precipitation.flakes yes/no` | `no` | `yes`: a flake of the falling snow is short (at most three times as long as it is wide) and, large enough on the screen, drawn as a clump of six-armed crystals; `no`: as a streak like a drop of rain, as before. OpenGL 4.6 and Vulkan |
 
 ### Models drawn from the GPU
 
@@ -668,6 +684,7 @@ editor goes through the first `dynamiclights` headlights, the reflections throug
   the headlights with maps (of the slots, how many ready), the size of the maps, how many were drawn so far, and the draw
   calls and cpu time of the last frame which drew any, with their GPU time in the timings (`headlight shadows:`); the count
   and the reach can be changed in the window.
+- The debug windows open each on its own from **Windows > Renderer** of the menu (debug mode, Ctrl+Shift+F12), with "Open all" and "Close all" there; every window closes with its own button.
 - **Sky and exposure** window (next to the Light clusters window): the switches and scales above, the share of the
   atmosphere, the colours of the sun, ambient light and fog in use, and the measured luminance and exposure.
   Shift+F12 shows the GPU time of `atmosphere:` (look-up tables, only when the sun moved or the weather changed),

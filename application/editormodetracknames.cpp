@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -50,7 +51,7 @@ void editor_mode::check_track_names(bool const Report)
 {
 	m_track_names.clear();
 	std::vector<TTrack const *> found;
-	std::map<std::string, int> folded; // how many of the names listed give each ASCII name
+	std::map<std::string, int, std::less<>> folded; // how many of the names listed give each ASCII name
 	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (false == listed(track))
@@ -92,8 +93,7 @@ void editor_mode::render_track_names_window()
 		check_track_names(false);
 	ImGui::SameLine();
 	ImGui::TextDisabled(STR_C("Tracks: %zu"), m_track_names.size());
-	auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable};
-	if (ImGui::BeginTable("##tracknamesascii", 5, flags))
+	if (auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable}; ImGui::BeginTable("##tracknamesascii", 5, flags))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn(STR_C("Name"));

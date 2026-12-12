@@ -13,11 +13,19 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <array>
+#include <span>
+#include <string_view>
+
 namespace vk14
 {
 
 namespace
 {
+
+// the use the memory of the maps of the terrain counts to: they are named after the textures they're made for
+constexpr std::string_view terrainMemoryUse{"terrain maps"};
 
 std::uint32_t mip_count(std::uint32_t const Size)
 {
@@ -65,7 +73,7 @@ vulkan14_texture &terrain_materials::texture(texture_handle const Handle)
 	return static_cast<vulkan14_texture &>(m_textures.texture(Handle));
 }
 
-std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name)
+std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -73,7 +81,7 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	desc.mips = Mips;
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	auto result{std::make_shared<image>()};
-	if (false == result->create(*m_resources->memory, desc, Name))
+	if (false == result->create(*m_resources->memory, desc, Name, terrainMemoryUse))
 	{
 		ErrorLog(std::string("heightmap terrain: no gpu image for ") + Name);
 		return nullptr;
@@ -81,13 +89,12 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	return result;
 }
 
-void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler)
+void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> const Data, bool const Mips, VkSampler const Sampler)
 {
 	auto &target{texture(Texture)};
 	auto map{target.adopted()};
 	auto const generate{Mips && m_resources->uploads->can_blit(Format)};
-	auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u};
-	if ((map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
+	if (auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u}; (map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
 	{
 		map = make_image(Format, Width, Height, mips, target.name.c_str());
 		if (map == nullptr)
@@ -96,7 +103,7 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 		}
 	}
 	// the frames sent before are done with the content the upload replaces before it's written (the barrier of the upload)
-	if (m_resources->uploads->upload(map, Data, Size, {{0, {Width, Height, 1}}}, generate))
+	if (m_resources->uploads->upload(map, Data.data(), Data.size(), {{0, {Width, Height, 1}}}, generate))
 	{
 		target.adopt(map, Sampler);
 	}
@@ -104,10 +111,10 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 
 void terrain_materials::gpu_white(texture_source &Texture)
 {
-	std::uint8_t const texel[4]{255, 255, 255, 255};
+	std::array<std::uint8_t, 4> const texel{255, 255, 255, 255};
 	auto &target{static_cast<vulkan14_texture &>(Texture)};
 	auto map{make_image(VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, target.name.c_str())};
-	if ((map != nullptr) && m_resources->uploads->upload(map, texel, sizeof(texel), {{0, {1, 1, 1}}}, false))
+	if ((map != nullptr) && m_resources->uploads->upload(map, texel.data(), sizeof(texel), {{0, {1, 1, 1}}}, false))
 	{
 		target.adopt(map, m_resources->sampling->repeat_nearest);
 	}
@@ -127,7 +134,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	auto &target{texture(Array.handle)};
 	auto map{std::make_shared<image>()};
-	if (false == map->create(*m_resources->memory, desc, target.name))
+	if (false == map->create(*m_resources->memory, desc, target.name, terrainMemoryUse))
 	{
 		ErrorLog("heightmap terrain: no gpu image for the layers of \"" + target.name + "\"");
 		return;
@@ -161,7 +168,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	target.adopt(map, m_resources->sampling->repeat_aniso);
 }
 
-void terrain_materials::let_go(array_images &Images)
+void terrain_materials::let_go(array_images &Images) const
 {
 	if (Images.layers.empty() && (Images.map == nullptr))
 	{
@@ -179,33 +186,33 @@ void terrain_materials::let_go(array_images &Images)
 
 void terrain_materials::gpu_blank(slot const &Slot)
 {
-	std::uint8_t const blank[4]{0, 0, 0, 0};
+	std::array<std::uint8_t, 4> const blank{0, 0, 0, 0};
 	for (auto const handle : Slot.weights)
 	{
-		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, blank, sizeof(blank), true, m_resources->sampling->clamp_linear);
+		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, std::as_bytes(std::span{blank}), true, m_resources->sampling->clamp_linear);
 	}
 	std::array<float, max_layers * 2 * 4> const zeros{};
-	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, zeros.data(), sizeof(zeros), false, m_resources->sampling->clamp_nearest);
+	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{zeros}), false, m_resources->sampling->clamp_nearest);
 	// led between the samples, so the edges of the holes run smoothly across the cells
 	std::uint8_t const none{0};
-	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, &none, 1, false, m_resources->sampling->clamp_linear);
+	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, std::as_bytes(std::span{&none, 1}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, Texels, static_cast<VkDeviceSize>(side) * side * 4, true, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, std::as_bytes(std::span{Texels, static_cast<std::size_t>(side) * side * 4}), true, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::gpu_table(texture_handle const Texture, float const *Table)
 {
-	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, Table, max_layers * 2 * 4 * sizeof(float), false, m_resources->sampling->clamp_nearest);
+	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{Table, max_layers * 2 * 4}), false, m_resources->sampling->clamp_nearest);
 }
 
 void terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8_UNORM, side, side, Samples, static_cast<VkDeviceSize>(side) * side, false, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8_UNORM, side, side, std::as_bytes(std::span{Samples, static_cast<std::size_t>(side) * side}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::begin_frame(command_stream *const Commands, std::uint64_t const Value)
@@ -270,7 +277,7 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	if (Source == nullptr)
 	{
-		std::copy(Default.begin(), Default.end(), attachment.clearValue.color.float32);
+		std::ranges::copy(Default, attachment.clearValue.color.float32);
 	}
 	else
 	{

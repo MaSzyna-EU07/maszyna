@@ -17,15 +17,17 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
 // wczytanie modelu do kontenerka
 TModel3d *
-TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic) { 
+TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic, bool const Streamable) { 
 
     Model = std::make_shared<TModel3d>();
+    Model->m_streamable = Streamable;
     if( true == Model->LoadFromFile( Name, Dynamic ) ) {
         m_name = Name;
         return Model.get();
@@ -65,10 +67,10 @@ TModelsManager::memory() {
 
 // wczytanie modelu do tablicy
 TModel3d *
-TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic) {
+TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic, bool const Streamable) {
     
     m_models.emplace_back();
-    auto model = m_models.back().LoadModel( Name, dynamic );
+    auto model = m_models.back().LoadModel( Name, dynamic, Streamable );
     if( model != nullptr ) {
 		m_modelsmap.try_emplace( virtualName, m_models.size() - 1 );
     }
@@ -80,7 +82,7 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
-TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid )
+TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid, bool const Streamable )
 { // model może być we wpisie "node...model" albo "node...dynamic", a także być dodatkowym w dynamic
     // (kabina, wnętrze, ładunek)
     // dla "node...dynamic" mamy podaną ścieżkę w "\dynamic\" i musi być co najmniej 1 poziom, zwkle
@@ -113,6 +115,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
     erase_extension( filename );
     filename = ToLower( filename );
+    // a tree of TreeGenX: the model of its variant for the time of the year, made the first time
+    auto tree { false };
+    if( auto const resolved { treegenx::resolve( filename ) }; resolved != filename ) {
+        // its textures are made beside the model, in the folder of the time of the year
+        Global.asCurrentTexturePath = std::string{ paths::models } + resolved.substr( 0, resolved.rfind( '/' ) + 1 );
+        filename = resolved;
+        tree = true;
+    }
 	std::string postfix;
 	if (uid != 0)
 		postfix = "^^" + std::to_string(uid);
@@ -122,13 +132,21 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     TModel3d *model { banklookupmodel };
     if( true == banklookupfound ) {
         Global.asCurrentTexturePath = buftp;
+        // a model streamed for the scenery, wanted now by something which reads its vertices (a vehicle): its geometry kept for good
+        if( ( model != nullptr ) && ( false == Streamable ) ) {
+            model->pin_geometry();
+        }
         return model;
     }
 
     // first load attempt, check if it's on disk
 
     if( std::string disklookup { find_on_disk( filename ) }; false == disklookup.empty() ) {
-		model = LoadModel( disklookup, disklookup + postfix, Dynamic ); // model nie znaleziony, to wczytać
+		model = LoadModel( disklookup, disklookup + postfix, Dynamic, Streamable ); // model nie znaleziony, to wczytać
+        if( tree && ( model != nullptr ) ) {
+            // the wind takes the crown beyond the bounds of the model: its instances are culled with as much to spare
+            model->sway_reach( treegenx::sway_reach( *model ) );
+        }
     }
     else {
         // there's nothing matching in the databank nor on the disk, report failure...
@@ -166,6 +184,10 @@ std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
+    if( Global.modelformat_eu07m ) {
+        // a model may come as an .ng3d alone
+        extensions.emplace_back( ".ng3d" );
+    }
     for( auto const &extension : extensions ) {
 
         if( false == FileCased( Name + extension ).empty() ) {

@@ -24,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
+#include <ranges>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -47,6 +49,30 @@ bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 {
 	return Global.collisions == global_settings::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
 	       Vehicle.Derailed() == derailment::outcome::none;
+}
+
+// the vehicles coupled to this one in a line, this one first, each with the direction of its axis to the axis of this one
+std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Vehicle)
+{
+	std::vector<std::pair<physics::Vehicle *, int>> train{{&Vehicle, 1}};
+	// the line grows as it's gone along
+	std::size_t next{0};
+	while (next < train.size())
+	{
+		auto const [vehicle, direction] = train[next];
+		++next;
+		for (auto const end : VehicleEnds)
+		{
+			auto const &coupler{vehicle->Couplers[end]};
+			auto *other{coupler.Connected};
+			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::ranges::any_of(train, [other](auto const &Entry) { return Entry.first == other; }))
+			{
+				continue;
+			}
+			train.emplace_back(other, direction * DirPatch(end, coupler.ConnectedEnd()));
+		}
+	}
+	return train;
 }
 
 } // namespace
@@ -168,23 +194,95 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 
 void physics::Vehicle::change_train_velocity(double const Change)
 {
-	// the vehicles coupled to this one in a line, each with the direction of its axis to the axis of this one
-	std::vector<std::pair<physics::Vehicle *, int>> train{{this, 1}};
-	for (std::size_t i = 0; i < train.size(); ++i)
+	auto const train{coupledLine(*this)};
+	// the vehicles coupled to this one, not this one
+	for (auto const &[vehicle, direction] : train | std::views::drop(1))
 	{
-		auto const [vehicle, direction] = train[i];
-		for (auto const end : VehicleEnds)
+		vehicle->travelSpeed += Change * direction;
+	}
+}
+
+void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double const Acceleration)
+{
+	for (auto const &[vehicle, direction] : coupledLine(*this))
+	{
+		vehicle->travelSpeed = Speed * direction;
+		vehicle->accS = Acceleration * direction;
+		vehicle->accSVBased = vehicle->accS;
+		vehicle->accN = 0.0;
+		vehicle->Vel = std::abs(Speed) * 3.6;
+		vehicle->nrotValue = vehicle->travelSpeed / M_PI / vehicle->wheelDiameter;
+	}
+}
+
+double physics::Vehicle::KinematicMovement(double const Deltatime, double const TrackVelmax)
+{
+	RunningTrack.Velmax = TrackVelmax;
+	auto const distance{travelSpeed * Deltatime};
+	distCounter += std::abs(distance) / 1000.0;
+	Odometer.run(distance);
+	if (loadStatus > 0)
+	{
+		LastLoadChangeTime += Deltatime;
+	}
+	// the commands the driver sends along the consist, and the doors it opens and closes at the stops
+	RunInternalCommand();
+	update_doors(Deltatime);
+	return distance;
+}
+
+void physics::Vehicle::SettleConsistBrakes()
+{
+	double constexpr step{0.01}; // [s], as the physics steps
+	int constexpr stepsPerCheck{100};
+	int constexpr maxChecks{120};
+	double constexpr tolerance{0.01}; // [bar] in a second
+	auto const train{coupledLine(*this)};
+	std::vector<physics::Vehicle *> vehicles;
+	vehicles.reserve(train.size());
+	std::ranges::transform(train, std::back_inserter(vehicles), [](auto const &Entry) { return Entry.first; });
+	// the air of a step, as compute_movement_() and the exchange through the hoses after it step it. the driver's valve gets the
+	// average pressure in the brake pipe of the consist, as TDynamicObject::GetEPP() gives it
+	auto const stepAir = [this, &vehicles]() {
+		auto pipe{0.0};
+		auto length{0.0};
+		for (auto const *vehicle : vehicles)
 		{
-			auto const &coupler{vehicle->Couplers[end]};
-			auto *other{coupler.Connected};
-			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::any_of(train.begin(), train.end(), [other](auto const &Entry) { return Entry.first == other; }))
-			{
-				continue;
-			}
-			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedEnd())};
-			other->travelSpeed += Change * otherdirection;
-			train.emplace_back(other, otherdirection);
+			pipe += vehicle->brakePipe.Pressure() * vehicle->Dim.L;
+			length += vehicle->Dim.L;
 		}
+		brakes.equivalentPipePressure = pipe / length;
+		for (auto *vehicle : vehicles)
+		{
+			vehicle->air.UpdatePressure();
+			vehicle->UpdateBrakePressure(step);
+			vehicle->UpdatePipePressure(step);
+			vehicle->UpdateScndPipePressure(step);
+		}
+		UpdatePipeCouplers(vehicles, step);
+	};
+	auto const pressures = [&vehicles]() {
+		std::vector<double> values;
+		values.reserve(vehicles.size() * 2);
+		for (auto const *vehicle : vehicles)
+		{
+			values.push_back(vehicle->brakePipe.Pressure());
+			values.push_back(vehicle->brakes.cylinderPressure);
+		}
+		return values;
+	};
+	// a second at a time, till no pipe and no cylinder changes in one, two minutes at most
+	auto previous{pressures()};
+	auto settled{false};
+	for (int check = 0; check < maxChecks && false == settled; ++check)
+	{
+		for (int i = 0; i < stepsPerCheck; ++i)
+		{
+			stepAir();
+		}
+		auto current{pressures()};
+		settled = std::ranges::equal(current, previous, [](double const Now, double const Before) { return std::abs(Now - Before) <= tolerance; });
+		previous = std::move(current);
 	}
 }
 
@@ -311,6 +409,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 
 	} // liczone dL, predkosc i przyspieszenie
@@ -389,6 +488,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 	} // liczone dL, predkosc i przyspieszenie
 
@@ -719,7 +819,8 @@ void physics::Vehicle::ComputeConstans(void)
 		{
 			dragarea = std::max(0.0, dragarea - 0.85 * previousvehicle->Dim.W * previousvehicle->Dim.H);
 		}
-		FrictConst1 += Cx * dragarea;
+		dragConst = Cx * dragarea;
+		FrictConst1 += dragConst;
 	}
 
 	if (CategoryFlag & 1)
@@ -810,6 +911,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 
 	// juz zoptymalizowane:
 	FStand = FrictionForce(); // siła oporów ruchu
+	FStand += SnowForce();
 	if (true == DamageFlag.HasAll(VehicleDamage::derailed))
 	{
 		if (derailOutcome != derailment::outcome::none)
@@ -853,6 +955,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		FTrain *= FT_factor;
 	}
 
+	UpdateBrakeWeather(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
 	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
@@ -912,6 +1015,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		Couplers[end].hit_handled = false;
 		Couplers[end].hit_force = 0.0;
 		Couplers[end].hit_duration = 0.0;
+		Couplers[end].since_crush += dt;
 		Couplers[end].closing = 0.0;
 		if (Neighbours[end].vehicle != nullptr)
 		{
@@ -937,6 +1041,8 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	// doliczenie składowej stycznej grawitacji
 	FTrain /= FT_factor;
 	FTrain += TotalMassxg * RunningShape.dHtrack;
+	// the wind pushes the body, as the gravity does: against the vehicle, or on with it
+	FTrain += WeatherDragForce();
 	//! niejawne przypisanie zmiennej!
 	FTotal = FTrain - Sign(travelSpeed) * FStand;
 }
@@ -1057,6 +1163,54 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 // Q: 20160713
 // Obliczanie siły tarcia
 // *************************************************************************************************
+double physics::Vehicle::SnowForce() const
+{
+	if (RunningTrack.snow <= 0.0)
+		return 0.0;
+	// m the heads of the rails stand over the snow lying beside the sleepers; m the snow is pushed aside over (the width of the
+	// front of a vehicle), and m the flanges cut through the snow between the rails
+	double constexpr railhead{0.17};
+	double constexpr width{3.0};
+	double constexpr flanges{0.15};
+	double const over{std::max(RunningTrack.snow - railhead, 0.0)};
+	double const between{std::min(RunningTrack.snow, railhead)};
+	// the snow set moving at the speed of the vehicle, and what it takes to break it up and press it when it hardly moves
+	double const moving{travelSpeed * travelSpeed + 10.0};
+	return RunningTrack.snow_density * (width * over + flanges * between) * moving;
+}
+
+double physics::Vehicle::WeatherDragForce() const
+{
+	auto const &settings{Global.physics_weather};
+	if ((false == settings.enabled) || (dragConst <= 0.0))
+		return 0.0;
+	auto const wind{settings.wind};
+	auto const along{wind ? runningWeather.wind_along : 0.0};
+	auto const across{wind ? runningWeather.wind_across : 0.0};
+	auto const density{settings.air_density ? runningWeather.air_density : 1.0};
+	if ((along == 0.0) && (across == 0.0) && (density == 1.0))
+		return 0.0;
+	// the drag of the weather, less the one of the calm air FrictionForce() has already
+	return weather_physics::aerodynamic_force(dragConst, travelSpeed, along, across, density, settings.wind_yaw) + Sign(travelSpeed) * dragConst * travelSpeed * travelSpeed;
+}
+
+void physics::Vehicle::UpdateBrakeWeather(double const dt)
+{
+	if (brakes.distributor == nullptr)
+		return;
+	auto const &settings{Global.physics_weather};
+	if ((false == settings.enabled) || (false == settings.brakes))
+	{
+		brakeWeather = weather_physics::brake_state{};
+		brakes.distributor->weather_factor(1.0);
+		return;
+	}
+	// the heat of the braking of the previous step dries and thaws the blocks
+	weather_physics::brake_weather const weather{runningWeather.rain, runningWeather.snow, runningWeather.temperature};
+	weather_physics::update_brakes(brakeWeather, weather, travelSpeed, std::abs(brakingForce * travelSpeed), totalMass, dt);
+	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), brakeWeather));
+}
+
 double physics::Vehicle::FrictionForce() const
 {
 	double FF = 0;
@@ -1118,7 +1272,11 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
 	deltaV = std::max(0.0, std::abs(deltaV) - 0.25); // mikropoślizgi do ok. 0,25 m/s nie zrywają przyczepności
 	Vwheels = std::abs(Vwheels);
-	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((sandDose ? sandfactor : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
+	// the sand gives a share more on a dry rail, and on a slippery one at least a share of the dry one (physics.weather.sand)
+	auto sanding{sandfactor};
+	if (sandDose && Global.physics_weather.enabled && Global.physics_weather.adhesion && RunningTrack.friction_dry > 0.0)
+		sanding = weather_physics::sanded(Global.physics_weather, staticfriction, RunningTrack.friction_dry, sandfactor);
+	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((sandDose ? sanding : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
 
 	return adhesion;
 }

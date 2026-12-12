@@ -11,9 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 #include "vehicle/DynObj.h"
-#include "vehicle/Driver.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
 #include "audio/sound.h"
@@ -41,6 +41,10 @@ public:
     void Update( bool const Power );
     TGauge &Gauge( int n = -1 ); // pobranie adresu obiektu
     TButton &Button( int n = -1 ); // pobranie adresu obiektu
+    // the submodel the lamp of the cab which follows the state shows when lit; none when no lamp follows it
+    TSubModel const *LampFollowing( bool const *State ) const;
+    // the submodels its lamps show when lit
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
 // members
 	glm::vec3 CabPos1{0, 1, 1};
 	glm::vec3 CabPos2{0, 1, -1};
@@ -180,6 +184,32 @@ class TTrain {
     float universal_position( int const Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
+    // lights of the cab switched as their keys in the game switch them, and the cab shown so at once
+    enum class cab_light : int { cab, cabDimmed, desk, instruments, timetable, compartments };
+    static constexpr std::array<cab_light, 6> cab_lights { cab_light::cab, cab_light::cabDimmed, cab_light::desk, cab_light::instruments, cab_light::timetable, cab_light::compartments };
+    // the command of the key which switches the light in the game
+    static user_command CabLightCommand( cab_light Light );
+    // whether the cab has the switch of the light, and whether it's on
+    bool HasCabLight( cab_light Light ) const;
+    bool CabLightOn( cab_light Light ) const;
+    void ToggleCabLight( cab_light Light );
+    // the lamps and the switches of the cab and its light brought in line with their states, each frame the editor shows the cab: a lamp
+    // shows lit when its switch is on, also in a vehicle whose batteries are off, so that the light sources hung on it can be seen; so
+    // do the lights of the instruments, the desk and the timetable
+    void UpdateCabLightsForEditor();
+    // the submodel of the cab model the lamp of the cab (i-cablight:) shows when it's lit; none when the cab has no such lamp
+    TSubModel const *CabLightSubmodel() const;
+    // the cab taken, by its index (cab_definitions::Index: 0 the engine room, 1 the front cab, 2 the rear one), and those the .mmd
+    // defines
+    int CabIndex() const { return iCabn; }
+    std::array<bool, 3> DefinedCabs() const;
+    // the model and the controls of the cab of the index loaded to be looked at, while the vehicle stays occupied, driven and set as
+    // it was; false when the .mmd defines no such cab or it doesn't load, the cab loaded before staying then
+    bool TakeCab( int Index );
+    // the parts of the cab model its lamps show when lit, the lights of the desk, the instruments and the timetable too (the editor
+    // hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
   private:
     void updateLineBreakerState( double const Deltatime );
@@ -205,6 +235,8 @@ class TTrain {
     void updateMasterControllers( bool const lowvoltagepower );
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
+    void updateWiperGauges();
+    void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -272,6 +304,8 @@ class TTrain {
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
     void update_sounds_fmradio( double const Deltatime );
+    // the sounds of the ETCS on board, for the state of its supervision and its messages
+    void updateEtcsSounds();
     inline
     VehicleEnd cab_to_end( int const End ) const {
         return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
@@ -290,6 +324,10 @@ class TTrain {
 	static void OnCommand_lightsset(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -368,6 +406,8 @@ class TTrain {
     static void OnCommand_reverserbackward( TTrain *Train, command_data const &Command );
     static void OnCommand_alerteracknowledge( TTrain *Train, command_data const &Command );
 	static void OnCommand_cabsignalacknowledge( TTrain *Train, command_data const &Command );
+	// etcsdmi;<request>;<value>: what the DMI of the ETCS hands over (physics::EtcsRequest)
+	static void OnCommand_etcsdmi( TTrain *Train, command_data const &Command );
     static void OnCommand_batterytoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_batteryenable( TTrain *Train, command_data const &Command );
     static void OnCommand_batterydisable( TTrain *Train, command_data const &Command );
@@ -641,6 +681,9 @@ public: // reszta może by?publiczna
 	TGauge ggBrakeOperationModeCtrl; //przełącznik trybu pracy PS/PN/EP/MED
 
     TGauge ggWiperSw; // przelacznik wycieraczek
+    std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
+    std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
@@ -791,6 +834,8 @@ public: // reszta może by?publiczna
     TGauge ggOilFuelPumpButton; // joint oil and fuel pump switch
     TGauge ggTractionModeSwitch; // traction selector of a dual-mode vehicle (catenary/genset)
     TGauge ggGensetButton; // genset start switch of a dual-mode vehicle
+    TGauge ggGensetOnButton; // genset start push button of a dual-mode vehicle
+    TGauge ggGensetOffButton; // genset stop push button of a dual-mode vehicle
     TGauge ggMotorBlowersFrontButton; // front traction motor fan switch
     TGauge ggMotorBlowersRearButton; // rear traction motor fan switch
     TGauge ggMotorBlowersAllOffButton; // motor fans shutdown switch
@@ -855,6 +900,13 @@ public: // reszta może by?publiczna
     TButton btLampkaSprezarkaBOff;
     TButton btLampkaFuelPumpOff;
     TButton btLampkaOilPump;
+    // the genset and the traction selector of a dual-mode vehicle
+    TButton btLampkaGenset; // running
+    TButton btLampkaGensetStart; // the starter turns it
+    TButton btLampkaGensetB; // running, of the second unit
+    TButton btLampkaGensetFuel; // fuel reserve
+    TButton btLampkaTractionGenset; // the selector on the genset
+    TButton btLampkaTractionCatenary; // the selector on the catenary
     TButton btLampkaBocznik1;
     TButton btLampkaBocznik2;
     TButton btLampkaBocznik3;
@@ -923,6 +975,13 @@ public: // reszta może by?publiczna
     std::optional<sound_source> dsbReverserKey;
     std::optional<sound_source> dsbBuzzer;
     std::optional<sound_source> dsbBuzzerShp;
+    // the sounds of the ETCS on board, as its DMI plays them (.mmd: etcsinfo:, etcsoverspeed:, etcswarning:, etcsclick:)
+    std::optional<sound_source> etcsInfoSound; // S_info: a new message, a request of the driver refused
+    std::optional<sound_source> etcsOverspeedSound; // S1: the permitted speed exceeded
+    std::optional<sound_source> etcsWarningSound; // S2: the warning, as long as it lasts
+    std::optional<sound_source> etcsClickSound; // a key of the DMI pressed
+    int etcsInformation{-1}; // the events of the information sound played for, of the ETCS
+    bool etcsOverspeed{false};
     std::optional<sound_source> m_radiostop;
     std::optional<sound_source> dsbSlipAlarm;
     std::optional<sound_source> m_distancecounterclear;
@@ -964,6 +1023,11 @@ public: // reszta może by?publiczna
     glm::vec2 pMechViewAngle { 0.0, 0.0 }; // camera pitch and yaw values, preserved while in external view
 
 private:
+    // drops the cab loaded so far: its model, its controls and its screens
+    void clearCab();
+    // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
+    bool initializeCabOrFallback(int CabNo, std::string const &FileName);
+    int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer; // hunter-261211: dla przekaznika
@@ -1043,8 +1107,8 @@ private:
     // plays provided sound from position of the radio
 	bool radio_message_played;
     void radio_message( sound_source *Message, int const Channel );
-    inline auto RadioChannel() const { return Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1; }
-    inline void SetRadioChannel( int const Channel ) { Dynamic()->Mechanik->SetRadioChannel( Channel ); }
+    int RadioChannel() const;
+    void SetRadioChannel( int const Channel );
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
     inline physics::Vehicle *Controlled() { return controlled; };

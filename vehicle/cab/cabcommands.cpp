@@ -51,24 +51,77 @@ void TTrain::OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Co
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() + 1);
-		if (Train->occupied->WiperSwitchPos() > Train->occupied->WiperListSize - 1)
-			Train->occupied->SetWiperSwitchPos(Train->occupied->WiperListSize - 1);
+		Train->occupied->wipers.StepSelector(1);
 
 		// Visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
 	}
 }
 void TTrain::OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() - 1);
-		if (Train->occupied->WiperSwitchPos() < 0)
-			Train->occupied->SetWiperSwitchPos(0);
+		Train->occupied->wipers.StepSelector(-1);
 
 		// visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
+	}
+}
+
+// the switch of a wiper of its own (wiperNswitchincrease / decrease, N as in the model): a valve or a knob; where the
+// wipers have one switch, that one. the gauge wiperN_sw: (or wipers_sw:) follows it, with the click of a switch where the
+// cab gives the control no sound of its own
+void TTrain::stepWiperSwitch(int const wiper, int const delta)
+{
+	auto &wipers{occupied->wipers};
+	wipers.StepSelector(wiper, delta);
+	if (wipers.HasOwnSwitch(wiper))
+	{
+		wiperSwitchGauges[wiper].UpdateValue(static_cast<float>(wipers.SelectorPosition(wiper)), dsbSwitch);
+	}
+	else
+	{
+		ggWiperSw.UpdateValue(static_cast<float>(wipers.SelectorPosition()), dsbSwitch);
+	}
+}
+void TTrain::OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchincrease), 1);
+	}
+}
+void TTrain::OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchdecrease), -1);
+	}
+}
+
+// the valve (or the isolating switch) that cuts a wiper off its drive; the gauge wiperNcutoff_sw: follows it, with the click
+// of a switch where the cab gives the control no sound of its own
+void TTrain::OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1cutofftoggle)};
+		Train->occupied->wipers.ToggleCutOff(wiper);
+		Train->wiperCutOffGauges[wiper].UpdateValue(Train->occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f, Train->dsbSwitch);
+	}
+}
+
+// the handle on the drive of a pneumatic wiper, held to move the wiper by hand; the gauge wiperNdrive: turns with the wiper
+void TTrain::OnCommand_wiperhandle(TTrain *Train, command_data const &Command)
+{
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1handle)};
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->occupied->wipers.HoldHandle(wiper, true);
+	}
+	else if (Command.action == GLFW_RELEASE)
+	{
+		Train->occupied->wipers.HoldHandle(wiper, false);
 	}
 }
 
@@ -278,6 +331,18 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 	}
 }
 
+void TTrain::OnCommand_etcsdmi(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS)
+		return;
+	Train->occupied->AtpDmi(static_cast<physics::EtcsRequest>(static_cast<int>(Command.param1)), static_cast<int>(Command.param2));
+	if (Train->etcsClickSound)
+	{
+		Train->etcsClickSound->gain(Train->etcsClickSound->m_amplitudeoffset + Train->etcsClickSound->m_amplitudefactor);
+		Train->etcsClickSound->play(sound_flags::exclusive);
+	}
+}
+
 void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &Command)
 {
 	// TODO: visual feedback
@@ -378,21 +443,19 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->allowBatteryToggle = true;
 			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld && Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == false &&
+		         !Train->batteryButtonFired)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == false && !Train->batteryButtonFired)
-			{
-				Train->occupied->BatterySwitch(true);
-				Train->batteryButtonFired = true;
+			Train->occupied->BatterySwitch(true);
+			Train->batteryButtonFired = true;
 
-				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
-				Train->allowBatteryToggle = false;
+			// side-effects
+			if (Train->occupied->LightsPosNo > 0)
+			{
+				Train->Dynamic()->SetLights();
 			}
+			Train->allowBatteryToggle = false;
 		}
 	}
 }
@@ -460,21 +523,19 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->allowBatteryToggle = true;
 			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld && Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == true &&
+		         !Train->batteryButtonFired)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == true && !Train->batteryButtonFired)
-			{
-				Train->occupied->BatterySwitch(false);
-				Train->batteryButtonFired = true;
+			Train->occupied->BatterySwitch(false);
+			Train->batteryButtonFired = true;
 
-				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
-				Train->allowBatteryToggle = false;
+			// side-effects
+			if (Train->occupied->LightsPosNo > 0)
+			{
+				Train->Dynamic()->SetLights();
 			}
+			Train->allowBatteryToggle = false;
 		}
 	}
 }
@@ -555,11 +616,12 @@ void TTrain::OnCommand_cabchangeforward(TTrain *Train, command_data const &Comma
 	{
 		if (auto const movedirection{1}; false == Train->CabChange(movedirection))
 		{
-			auto const exitdirection{(movedirection > 0 ? VehicleEnd::front : VehicleEnd::rear)};
+			using enum VehicleEnd;
+			auto const exitdirection{(movedirection > 0 ? front : rear)};
 			if (Train->occupied->Couplers[exitdirection].CouplingFlag.HasAll(Coupling::gangway))
 			{
 				// przejscie do nastepnego pojazdu
-				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
+				auto *targetvehicle = exitdirection == front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
 				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}
@@ -584,12 +646,13 @@ void TTrain::OnCommand_cabchangebackward(TTrain *Train, command_data const &Comm
 	{
 		if (auto const movedirection{-1}; false == Train->CabChange(movedirection))
 		{
+			using enum VehicleEnd;
 			// current vehicle doesn't extend any farther in this direction, check if we there's one connected we can move to
-			auto const exitdirection{(movedirection > 0 ? VehicleEnd::front : VehicleEnd::rear)};
+			auto const exitdirection{(movedirection > 0 ? front : rear)};
 			if (Train->occupied->Couplers[exitdirection].CouplingFlag.HasAll(Coupling::gangway))
 			{
 				// przejscie do nastepnego pojazdu
-				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
+				auto *targetvehicle = exitdirection == front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
 				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}

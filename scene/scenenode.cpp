@@ -12,9 +12,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/Globals.h"
 #include "scene/sn_utils.h"
+
+#include <chrono>
 
 // stores content of the struct in provided output stream
 void
@@ -178,6 +182,148 @@ shape_node::deserialize( std::istream &Input ) {
     return *this;
 }
 
+namespace {
+
+// one of the colours of the material of a node: three numbers of 0-255
+void
+importColour( cParser &input, glm::vec4 &colour ) {
+    input.getTokens( 3 );
+    input
+        >> colour.r
+        >> colour.g
+        >> colour.b;
+    colour /= 255.f;
+    colour.a = 1.f;
+}
+
+// the colours of the material of a node, up to its endmaterial. the token is the one read last, and on return
+// the one that follows the material
+void
+importLighting( cParser &input, lighting_data &lighting, std::string &token ) {
+    // lighting settings
+    token = input.getToken<std::string>();
+    while( token != "endmaterial" ) {
+
+        if( token == "ambient:" ) {
+            importColour( input, lighting.ambient );
+        }
+        else if( token == "diffuse:" ) {
+            importColour( input, lighting.diffuse );
+        }
+        else if( token == "specular:" ) {
+            importColour( input, lighting.specular );
+        }
+        token = input.getToken<std::string>();
+    }
+    token = input.getToken<std::string>();
+}
+
+// the next vertex of a node
+void
+importVertex( cParser &input, world_vertex &vertex, bool const clamps, bool const clampt ) {
+    input.getTokens( 8, false );
+    input
+        >> vertex.position.x
+        >> vertex.position.y
+        >> vertex.position.z
+        >> vertex.normal.x
+        >> vertex.normal.y
+        >> vertex.normal.z
+        >> vertex.texture.s
+        >> vertex.texture.t;
+    // clamp texture coordinates if texture wrapping is off
+    if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
+    if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
+}
+
+// makes separate triangles of the vertices of a node, whichever way the node lists them
+struct TriangleAssembler {
+    std::vector<world_vertex> &vertices;
+    std::string const &name; // of the node, for the log
+    std::size_t vertexcount{ 0 };
+    world_vertex vertex1;
+    world_vertex vertex2;
+
+    void
+    reportDegenerate( world_vertex const &vertex ) const {
+        ErrorLog(
+            "Bad geometry: degenerate triangle encountered"
+            + ( name != "" ? " in node \"" + name + "\"" : "" )
+            + " (vertices: " + to_string( vertex1.position ) + " + " + to_string( vertex2.position ) + " + " + to_string( vertex.position ) + ")" );
+    }
+
+    // a vertex of a list of triangles
+    void
+    addTriangle( world_vertex const &vertex ) {
+
+             if( vertexcount == 0 ) { vertex1 = vertex; }
+        else if( vertexcount == 1 ) { vertex2 = vertex; }
+        else if( vertexcount >= 2 ) {
+            if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
+                vertices.emplace_back( vertex1 );
+                vertices.emplace_back( vertex2 );
+                vertices.emplace_back( vertex );
+            }
+            else {
+                reportDegenerate( vertex );
+            }
+        }
+        ++vertexcount;
+        if( vertexcount > 2 ) { vertexcount = 0; } // start new triangle if needed
+    }
+
+    // a vertex of a fan of triangles
+    void
+    addToFan( world_vertex const &vertex ) {
+
+             if( vertexcount == 0 ) { vertex1 = vertex; }
+        else if( vertexcount == 1 ) { vertex2 = vertex; }
+        else if( vertexcount >= 2 ) {
+            if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
+                vertices.emplace_back( vertex1 );
+                vertices.emplace_back( vertex2 );
+                vertices.emplace_back( vertex );
+                vertex2 = vertex;
+            }
+            else {
+                reportDegenerate( vertex );
+            }
+        }
+        ++vertexcount;
+    }
+
+    // a vertex of a strip of triangles
+    void
+    addToStrip( world_vertex const &vertex ) {
+
+             if( vertexcount == 0 ) { vertex1 = vertex; }
+        else if( vertexcount == 1 ) { vertex2 = vertex; }
+        else if( vertexcount >= 2 ) {
+            if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
+                // swap order every other triangle, to maintain consistent winding
+                if( vertexcount % 2 == 0 ) {
+                    vertices.emplace_back( vertex1 );
+                    vertices.emplace_back( vertex2 );
+                }
+                else {
+                    vertices.emplace_back( vertex2 );
+                    vertices.emplace_back( vertex1 );
+                }
+                vertices.emplace_back( vertex );
+
+                vertex1 = vertex2;
+                vertex2 = vertex;
+            }
+            else {
+                reportDegenerate( vertex );
+            }
+        }
+        ++vertexcount;
+    }
+};
+
+} // namespace
+
 // restores content of the node from provided input stream
 shape_node &
 shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
@@ -189,40 +335,7 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
 
     std::string token = Input.getToken<std::string>();
     if( token == "material" ) {
-        // lighting settings
-        token = Input.getToken<std::string>();
-        while( token != "endmaterial" ) {
-
-            if( token == "ambient:" ) {
-                Input.getTokens( 3 );
-                Input
-                    >> m_data.lighting.ambient.r
-                    >> m_data.lighting.ambient.g
-                    >> m_data.lighting.ambient.b;
-                m_data.lighting.ambient /= 255.f;
-                m_data.lighting.ambient.a = 1.f;
-            }
-            else if( token == "diffuse:" ) {
-                Input.getTokens( 3 );
-                Input
-                    >> m_data.lighting.diffuse.r
-                    >> m_data.lighting.diffuse.g
-                    >> m_data.lighting.diffuse.b;
-                m_data.lighting.diffuse /= 255.f;
-                m_data.lighting.diffuse.a = 1.f;
-            }
-            else if( token == "specular:" ) {
-                Input.getTokens( 3 );
-                Input
-                    >> m_data.lighting.specular.r
-                    >> m_data.lighting.specular.g
-                    >> m_data.lighting.specular.b;
-                m_data.lighting.specular /= 255.f;
-                m_data.lighting.specular.a = 1.f;
-            }
-            token = Input.getToken<std::string>();
-        }
-        token = Input.getToken<std::string>();
+        importLighting( Input, m_data.lighting, token );
     }
 
     // assigned material
@@ -252,94 +365,22 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     };
 
     subtype const nodetype = Nodedata.type == "triangles" ? triangles : Nodedata.type == "triangle_strip" ? triangle_strip : triangle_fan;
-    std::size_t vertexcount{ 0 };
-    world_vertex vertex, vertex1, vertex2;
+    TriangleAssembler assembler{ m_data.vertices, m_name };
+    world_vertex vertex;
     do {
-        Input.getTokens( 8, false );
-        Input
-            >> vertex.position.x
-            >> vertex.position.y
-            >> vertex.position.z
-            >> vertex.normal.x
-            >> vertex.normal.y
-            >> vertex.normal.z
-            >> vertex.texture.s
-            >> vertex.texture.t;
-        // clamp texture coordinates if texture wrapping is off
-        if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
-        if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
+        importVertex( Input, vertex, clamps, clampt );
         // convert all data to gl_triangles to allow data merge for matching nodes
         switch( nodetype ) {
             case triangles: {
-
-                     if( vertexcount == 0 ) { vertex1 = vertex; }
-                else if( vertexcount == 1 ) { vertex2 = vertex; }
-                else if( vertexcount >= 2 ) {
-                    if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
-                        m_data.vertices.emplace_back( vertex1 );
-                        m_data.vertices.emplace_back( vertex2 );
-                        m_data.vertices.emplace_back( vertex );
-                    }
-                    else {
-                        ErrorLog(
-                            "Bad geometry: degenerate triangle encountered"
-                            + ( m_name != "" ? " in node \"" + m_name + "\"" : "" )
-                            + " (vertices: " + to_string( vertex1.position ) + " + " + to_string( vertex2.position ) + " + " + to_string( vertex.position ) + ")" );
-                    }
-                }
-                ++vertexcount;
-                if( vertexcount > 2 ) { vertexcount = 0; } // start new triangle if needed
+                assembler.addTriangle( vertex );
                 break;
             }
             case triangle_fan: {
-
-                     if( vertexcount == 0 ) { vertex1 = vertex; }
-                else if( vertexcount == 1 ) { vertex2 = vertex; }
-                else if( vertexcount >= 2 ) {
-                    if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
-                        m_data.vertices.emplace_back( vertex1 );
-                        m_data.vertices.emplace_back( vertex2 );
-                        m_data.vertices.emplace_back( vertex );
-                        vertex2 = vertex;
-                    }
-                    else {
-                        ErrorLog(
-                            "Bad geometry: degenerate triangle encountered"
-                            + ( m_name != "" ? " in node \"" + m_name + "\"" : "" )
-                            + " (vertices: " + to_string( vertex1.position ) + " + " + to_string( vertex2.position ) + " + " + to_string( vertex.position ) + ")" );
-                    }
-                }
-                ++vertexcount;
+                assembler.addToFan( vertex );
                 break;
             }
             case triangle_strip: {
-
-                     if( vertexcount == 0 ) { vertex1 = vertex; }
-                else if( vertexcount == 1 ) { vertex2 = vertex; }
-                else if( vertexcount >= 2 ) {
-                    if( false == degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
-                        // swap order every other triangle, to maintain consistent winding
-                        if( vertexcount % 2 == 0 ) {
-                            m_data.vertices.emplace_back( vertex1 );
-                            m_data.vertices.emplace_back( vertex2 );
-                        }
-                        else {
-                            m_data.vertices.emplace_back( vertex2 );
-                            m_data.vertices.emplace_back( vertex1 );
-                        }
-                        m_data.vertices.emplace_back( vertex );
-
-                        vertex1 = vertex2;
-                        vertex2 = vertex;
-                    }
-                    else {
-                        ErrorLog(
-                            "Bad geometry: degenerate triangle encountered"
-                            + ( m_name != "" ? " in node \"" + m_name + "\"" : "" )
-                            + " (vertices: " + to_string( vertex1.position ) + " + " + to_string( vertex2.position ) + " + " + to_string( vertex.position ) + ")" );
-                    }
-                }
-                ++vertexcount;
+                assembler.addToStrip( vertex );
                 break;
             }
             default: { break; }
@@ -469,8 +510,10 @@ shape_node::merge( shape_node &Shape ) {
 
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
-     || m_data.terrainfile != Shape.m_data.terrainfile ) {
-        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from)
+     || m_data.terrainfile != Shape.m_data.terrainfile
+     || m_data.terrain != Shape.m_data.terrain ) {
+        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
+        // the terrain files from the others, so that the height layer is made of those alone)
         // can't merge nodes with different appearance
         return false;
     }
@@ -491,6 +534,23 @@ shape_node::merge( shape_node &Shape ) {
 void
 shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
 
+    if( m_data.geometry != null_handle ) {
+        // made already, from the block of the cache of the shapes (basic_section::create_geometry())
+        return;
+    }
+    if( CompactGeometry() ) {
+        auto const start { std::chrono::steady_clock::now() };
+        if( gfx::CompactMesh mesh; MakeCompactMesh( mesh ) ) {
+            auto &stats { gfx::CompactShapeStats() };
+            stats.microseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+            ++stats.meshes;
+            stats.vertices += m_data.vertices.size();
+            stats.welded += mesh.positions.size();
+            stats.indices += mesh.indices.size();
+            CreateGeometry( Bank, mesh );
+            return;
+        }
+    }
     gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
 
     for( auto const &vertex : m_data.vertices ) {
@@ -498,6 +558,41 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     m_data.geometry = GfxRenderer->Insert(vertices, m_data.userdata, Bank, GL_TRIANGLES);
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
+}
+
+shape_node &
+shape_node::Restore( std::string Name, shapenode_data Data ) {
+
+    m_name = std::move( Name );
+    m_data = std::move( Data );
+    restored = true;
+    return *this;
+}
+
+bool
+shape_node::MakeCompactMesh( gfx::CompactMesh &Mesh ) const {
+
+    gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
+    for( auto const &vertex : m_data.vertices ) {
+        vertices.emplace_back( gfx::basic_vertex::convert( vertex, m_data.origin ) );
+    }
+    // the tangents of the triangles apart, as the renderer makes them of basic_vertex, so the welding changes nothing drawn
+    gfx::calculate_tangents( vertices, gfx::index_array(), GL_TRIANGLES );
+    return gfx::MakeCompactMesh( vertices, m_data.userdata, m_data.translucent, Mesh );
+}
+
+void
+shape_node::CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh ) {
+
+    m_data.geometry = GfxRenderer->Insert_Compact( Mesh.indices, Mesh.positions, Mesh.attributes, Mesh.userdata, Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
+bool
+shape_node::CompactGeometry() {
+
+    return Global.gfx_geometry_compact && GfxRenderer->Keeps_Compact();
 }
 
 // calculates shape's bounding radius
@@ -741,26 +836,6 @@ lines_node::compute_radius() {
     }
     m_data.area.radius = static_cast<float>( std::sqrt( squaredradius ) );
 }
-
-
-
-/*
-memory_node &
-memory_node::deserialize( cParser &Input, node_data const &Nodedata ) {
-
-    // import common data
-    m_name = Nodedata.name;
-
-    Input.getTokens( 3 );
-    Input
-        >> m_data.area.center.x
-        >> m_data.area.center.y
-        >> m_data.area.center.z;
-
-    TMemCell memorycell( Nodedata.name );
-    memorycell.Load( &Input );
-}
-*/
 
 
 

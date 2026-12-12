@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/drivercrashguard.h"
 #include "rendering/common/shadersource.h"
 
 #include <memory>
@@ -121,6 +122,15 @@ struct pipeline_desc
 	std::string name;
 };
 
+// how a compute pipeline is made
+enum class PipelineGuard
+{
+	none,
+	// under the guard against the driver crashing on it (gfx::DriverCrashGuard): for the pipelines the renderer can go without.
+	// one the driver crashed on comes back null, now and in the sessions after with the same driver
+	driverCrash
+};
+
 class pipeline_library
 {
   public:
@@ -141,13 +151,18 @@ class pipeline_library
 	VkPipeline get(pipeline_desc const &Desc);
 	// the pipeline of the description when it was made already (Pipeline: it, null when it couldn't be); false: not made yet
 	bool find(pipeline_desc const &Desc, VkPipeline &Pipeline) const;
-	VkPipeline compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization = {}, std::string const &Name = {});
+	VkPipeline compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization = {}, std::string const &Name = {},
+	                   PipelineGuard Guard = PipelineGuard::none);
 	std::string info() const;
 
   private:
 	std::uint64_t key_of(pipeline_desc const &Desc) const;
 	// the pipeline made for the key by another thread meanwhile is kept, the one of the caller destroyed
 	VkPipeline keep(std::uint64_t Key, VkPipeline Pipeline, double Milliseconds);
+	// the compute pipeline of Info made under crashGuard, the program named to it by Key
+	VkPipeline makeGuardedCompute(VkComputePipelineCreateInfo const &info, std::string const &key, std::string const &name);
+
+	gfx::DriverCrashGuard crashGuard;
 
 	mutable std::mutex m_mutex;
 	device const *m_device{nullptr};

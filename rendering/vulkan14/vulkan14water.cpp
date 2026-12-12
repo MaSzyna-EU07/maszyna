@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -58,7 +59,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	m_raincellsfull = m_raincells->create(Memory, static_cast<VkDeviceSize>(gl::RAIN_CELLS_COUNT * 16), storage_usage, memory_kind::device, "rain cells");
 	if (false == m_raincellsfull)
 	{
-		ErrorLog("rain cells: no storage of " + std::to_string(gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)) + " MiB, the glasses with rain stay dry");
+		ErrorLog(std::format("rain cells: no storage of {} MiB, the glasses with rain stay dry", gl::RAIN_CELLS_COUNT * 16 / (1024 * 1024)));
 		m_raincells = std::make_shared<buffer>();
 		if (false == m_raincells->create(Memory, 65536, storage_usage, memory_kind::device, "rain cells"))
 		{
@@ -71,7 +72,7 @@ bool windscreen_water::init(VkDevice const Device, pipeline_library &Pipelines, 
 	if (false == m_full)
 	{
 		// the pass sets need a buffer to hold: a small one, which no glass reads (none gets a slot)
-		ErrorLog("windscreen water: no storage of " + std::to_string(gl::WATER_STORAGE_SIZE / (1024 * 1024)) + " MiB, the windscreens make their water up");
+		ErrorLog(std::format("windscreen water: no storage of {} MiB, the windscreens make their water up", gl::WATER_STORAGE_SIZE / (1024 * 1024)));
 		m_storage = std::make_shared<buffer>();
 		if (false == m_storage->create(Memory, 65536, storage_usage, memory_kind::device, "windscreen water"))
 		{
@@ -119,7 +120,9 @@ bool windscreen_water::gpu_init()
 		{
 			try
 			{
-				if (false == m_kernels[i].create(m_device, *m_pipelines, m_shaders->get(names[i]), m_passlayout, {}, names[i]))
+				// under the guard against the driver crashing on a kernel (the compiler of the NVIDIA driver 610.88 did on
+				// water_snowlayer.comp): the glasses then go without the snow, or without the simulation
+				if (false == m_kernels[i].create(m_device, *m_pipelines, m_shaders->get(names[i]), m_passlayout, {}, names[i], PipelineGuard::driverCrash))
 				{
 					throw gfx::shader_exception(std::string("no compute pipeline of ") + names[i]);
 				}
@@ -205,7 +208,7 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 	copy.pRegions = &region;
 	commands->copy_buffer2(&copy);
 	compute_barrier(commands);
-	m_deletions->push(m_uploads->current_value(), [staging]() {});
+	m_deletions->push(m_uploads->current_value(), [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 }
 
 void windscreen_water::update_rain_cells(float const Time, float const Rain)
@@ -250,7 +253,7 @@ void windscreen_water::update_rain_cells(float const Time, float const Rain)
 		float pad;
 	};
 	auto const groups = [](std::size_t const Count) { return static_cast<std::uint32_t>((Count + gl::RAIN_CELLS_GROUP_SIZE - 1) / gl::RAIN_CELLS_GROUP_SIZE); };
-	std::vector<descriptor> const descriptors{buffer_descriptor(m_raincells->handle(), 0, VK_WHOLE_SIZE)};
+	std::vector const descriptors{buffer_descriptor(m_raincells->handle(), 0, VK_WHOLE_SIZE)};
 	// the cells, then the reach of the drops into the quarters of each drop cell, which reads them
 	m_raincellkernel.dispatch(commands, descriptors, constants{Time, Rain, 0, 0.f}, groups(gl::RAIN_MASK_BASE));
 	compute_barrier(commands);
@@ -339,7 +342,7 @@ void windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32_t const 
 		return;
 	}
 	begin(commands);
-	std::vector<descriptor> const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs))};
+	std::vector const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs))};
 	auto const run = [&](pass const Pass, std::uint32_t const Groups) {
 		if (Groups == 0)
 		{

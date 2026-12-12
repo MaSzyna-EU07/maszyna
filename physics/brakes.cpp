@@ -88,7 +88,6 @@ double PF(double const P1, double const P2, double const S, double const DP)
 	if (sg > 0.5) // jesli ponizej stosunku krytycznego
 		if (PH - PL < DP) // niewielka roznica cisnien
 			return (1.0 - sg) / DPL * FM * 2.0 * std::sqrt(DP * (PH - DP));
-		//      return 1/DPL*(PH-PL)*fm*2*SQRT((sg)*(1-sg));
 		else
 			return FM * 2.0 * std::sqrt(sg * (1.0 - sg));
 	else // powyzej stosunku krytycznego
@@ -268,23 +267,9 @@ void TReservoir::CreatePress(double Press)
 /// </summary>
 /// <returns>Absolute brake-cylinder pressure.</returns>
 double TBrakeCyl::pa()
-// var VtoC: real;
 {
-	//  VtoC:=Vol/Cap;
 	return P() * 0.1;
 }
-
-/* NOWSZA WERSJA - maksymalne ciśnienie to ok. 4,75 bar, co powoduje
-//                 problemy przy rapidzie w lokomotywach, gdyz jest3
-//                 osiagany wierzcholek paraboli
-function TBrakeCyl.P:real;
-var VtoC: real;
-begin
-  VtoC:=Vol/Cap;
-  if VtoC<0.06 then P:=VtoC/4
-  else if VtoC>0.88 then P:=0.5+(VtoC-0.88)*1.043-0.064*(VtoC-0.88)*(VtoC-0.88)
-  else P:=0.15+0.35/0.82*(VtoC-0.06);
-end; */
 
 //(* STARA WERSJA
 /// <summary>
@@ -308,39 +293,12 @@ double TBrakeCyl::P()
 	if (VtoC < VS)
 		return VtoC * pS / VS; // objetosc szkodliwa
 	else if (VtoC > VD)
-		return VtoC - cD; // caly silownik;
+		return VtoC - cD; // caly silownik
 	else
 		return pS + (VtoC - VS) / (VD - VS) * (pD - pS); // wysuwanie tloka
 } //*)
 
 //---HAMULEC---
-/*
-constructor TBrake.Create(i_mbp, i_bcr, i_bcd, i_brc: real; i_bcn, i_BD, i_mat, i_ba, i_nbpa: int);
-begin
-  inherited Create;
-  MaxBP:=i_mbp;
-  BCN:=i_bcn;
-  BCA:=i_bcn*i_bcr*i_bcr*pi;
-  BA:=i_ba;
-  NBpA:=i_nbpa;
-  BrakeDelays:=i_BD;
-
-//tworzenie zbiornikow
-  BrakeCyl.CreateCap(i_bcd*BCA*1000);
-  BrakeRes.CreateCap(i_brc);
-  ValveRes.CreateCap(0.2);
-
-//  FM.Free;
-//materialy cierne
-  case i_mat of
-  bp_P10Bg:   FM:=TP10Bg.Create;
-  bp_P10Bgu:  FM:=TP10Bgu.Create;
-  else //domyslnie
-  FM:=TP10.Create;
-  end;
-
-
-end  ; */
 
 /// <summary>
 /// Constructs the brake unit: stores parameters, creates the cylinder /
@@ -410,6 +368,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	switch (i_mat)
+	{
+	case bp_FR513:
+	case bp_FR510:
+	case bp_Cosid:
+		Material = weather_physics::brake_material::composite;
+		break;
+	case bp_D1:
+	case bp_D2:
+		Material = weather_physics::brake_material::disc;
+		break;
+	default:
+		Material = weather_physics::brake_material::cast_iron;
+	}
 }
 
 /// <summary>
@@ -438,7 +410,7 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 // pobranie wspolczynnika tarcia materialu
 double TBrake::GetFC(double const Vel, double const N)
 {
-	return FM->GetFC(N, Vel);
+	return FM->GetFC(N, Vel) * WeatherFactor;
 }
 
 /// <summary>Returns the gauge pressure inside the brake cylinder.</summary>
@@ -477,6 +449,229 @@ double TBrake::GetVRP() const
 double TBrake::GetCRP()
 {
 	return GetBRP();
+}
+
+/// <summary>
+/// The reservoirs every valve has. The kinds of valve with more reservoirs add theirs after these.
+/// </summary>
+std::vector<TReservoir *> TBrake::reservoirs() const
+{
+	return {BrakeCyl.get(), BrakeRes.get(), ValveRes.get()};
+}
+
+/// <summary>
+/// What every valve keeps: whether the double check valve is over to the auxiliary brake, the anti-slip pressure.
+/// </summary>
+std::vector<double> TBrake::latches() const
+{
+	return {DCV ? 1.0 : 0.0, ASBP};
+}
+
+void TBrake::latches(std::vector<double> const &State)
+{
+	if (State.size() < 2)
+		return;
+	DCV = State[0] != 0.0;
+	ASBP = State[1];
+}
+
+std::vector<double> TWest::latches() const
+{
+	auto state{TBrake::latches()};
+	state.emplace_back(LBP);
+	state.emplace_back(dVP);
+	state.emplace_back(EPS);
+	state.emplace_back(LoadC);
+	return state;
+}
+
+void TWest::latches(std::vector<double> const &State)
+{
+	auto const first{TBrake::latches().size()};
+	if (State.size() < first + 4)
+		return;
+	TBrake::latches(State);
+	LBP = State[first + 0];
+	dVP = State[first + 1];
+	EPS = State[first + 2];
+	LoadC = State[first + 3];
+}
+
+std::vector<double> TESt3AL2::latches() const
+{
+	auto state{TESt3::latches()};
+	state.emplace_back(LoadC);
+	return state;
+}
+
+void TESt3AL2::latches(std::vector<double> const &State)
+{
+	auto const first{TESt3::latches().size()};
+	if (State.size() < first + 1)
+		return;
+	TESt3::latches(State);
+	LoadC = State[first + 0];
+}
+
+std::vector<double> TESt4R::latches() const
+{
+	auto state{TESt::latches()};
+	state.emplace_back(RapidStatus ? 1.0 : 0.0);
+	state.emplace_back(RapidTemp);
+	return state;
+}
+
+void TESt4R::latches(std::vector<double> const &State)
+{
+	auto const first{TESt::latches().size()};
+	if (State.size() < first + 2)
+		return;
+	TESt::latches(State);
+	RapidStatus = State[first + 0] != 0.0;
+	RapidTemp = State[first + 1];
+}
+
+std::vector<double> TLSt::latches() const
+{
+	auto state{TESt4R::latches()};
+	state.emplace_back(LBP);
+	state.emplace_back(EDFlag);
+	return state;
+}
+
+void TLSt::latches(std::vector<double> const &State)
+{
+	auto const first{TESt4R::latches().size()};
+	if (State.size() < first + 2)
+		return;
+	TESt4R::latches(State);
+	LBP = State[first + 0];
+	EDFlag = State[first + 1];
+}
+
+std::vector<double> TEStED::latches() const
+{
+	auto state{TLSt::latches()};
+	state.emplace_back(Zamykajacy ? 1.0 : 0.0);
+	state.emplace_back(Przys_blok ? 1.0 : 0.0);
+	state.emplace_back(LoadC);
+	return state;
+}
+
+void TEStED::latches(std::vector<double> const &State)
+{
+	auto const first{TLSt::latches().size()};
+	if (State.size() < first + 3)
+		return;
+	TLSt::latches(State);
+	Zamykajacy = State[first + 0] != 0.0;
+	Przys_blok = State[first + 1] != 0.0;
+	LoadC = State[first + 2];
+}
+
+std::vector<double> TEStEP2::latches() const
+{
+	auto state{TLSt::latches()};
+	state.emplace_back(LoadC);
+	state.emplace_back(EPS);
+	return state;
+}
+
+void TEStEP2::latches(std::vector<double> const &State)
+{
+	auto const first{TLSt::latches().size()};
+	if (State.size() < first + 2)
+		return;
+	TLSt::latches(State);
+	LoadC = State[first + 0];
+	EPS = State[first + 1];
+}
+
+std::vector<double> TCV1L_TR::latches() const
+{
+	auto state{TCV1::latches()};
+	state.emplace_back(LBP);
+	return state;
+}
+
+void TCV1L_TR::latches(std::vector<double> const &State)
+{
+	auto const first{TCV1::latches().size()};
+	if (State.size() < first + 1)
+		return;
+	TCV1::latches(State);
+	LBP = State[first + 0];
+}
+
+std::vector<double> TKE::latches() const
+{
+	auto state{TBrake::latches()};
+	state.emplace_back(RapidStatus ? 1.0 : 0.0);
+	state.emplace_back(LoadC);
+	state.emplace_back(LBP);
+	return state;
+}
+
+void TKE::latches(std::vector<double> const &State)
+{
+	auto const first{TBrake::latches().size()};
+	if (State.size() < first + 3)
+		return;
+	TBrake::latches(State);
+	RapidStatus = State[first + 0] != 0.0;
+	LoadC = State[first + 1];
+	LBP = State[first + 2];
+}
+
+std::vector<TReservoir *> TESt::reservoirs() const
+{
+	auto list{TBrake::reservoirs()};
+	list.emplace_back(CntrlRes.get());
+	return list;
+}
+
+std::vector<TReservoir *> TESt3AL2::reservoirs() const
+{
+	auto list{TESt::reservoirs()};
+	list.emplace_back(ImplsRes.get());
+	return list;
+}
+
+std::vector<TReservoir *> TESt4R::reservoirs() const
+{
+	auto list{TESt::reservoirs()};
+	list.emplace_back(ImplsRes.get());
+	return list;
+}
+
+std::vector<TReservoir *> TEStED::reservoirs() const
+{
+	auto list{TLSt::reservoirs()};
+	list.emplace_back(Miedzypoj.get());
+	return list;
+}
+
+std::vector<TReservoir *> TCV1::reservoirs() const
+{
+	auto list{TBrake::reservoirs()};
+	list.emplace_back(CntrlRes.get());
+	return list;
+}
+
+std::vector<TReservoir *> TCV1L_TR::reservoirs() const
+{
+	auto list{TCV1::reservoirs()};
+	list.emplace_back(ImplsRes.get());
+	return list;
+}
+
+std::vector<TReservoir *> TKE::reservoirs() const
+{
+	auto list{TBrake::reservoirs()};
+	list.emplace_back(CntrlRes.get());
+	list.emplace_back(ImplsRes.get());
+	list.emplace_back(Brak2Res.get());
+	return list;
 }
 
 /// <summary>
@@ -637,7 +832,6 @@ void TWest::Init(double const PP, double const HPP, double const LPP, double con
 	ValveRes->CreatePress(PP);
 	BrakeCyl->CreatePress(BP);
 	BrakeRes->CreatePress(PP / 2 + HPP / 2);
-	// BrakeStatus:=3*int(BP>0.1);
 }
 
 /// <summary>
@@ -758,11 +952,7 @@ void TWest::SetLBP(double const P)
 {
 	LBP = P;
 	if (P > BrakeCyl->P())
-		//   begin
 		DCV = true;
-	//   end
-	//  else
-	//    LBP:=P;
 }
 
 /// <summary>
@@ -1244,20 +1434,14 @@ void TEStEP2::UpdateStatusEP2(double const BCP, double const VVP, double const C
 	if ((BrakeStatus & b_hld) == b_hld && BCP > 0.25)
 	{
 		if (VVP + 0.003 + BCP / BVM < CVP - 0.12)
-			BrakeStatus |= b_on; // hamowanie stopniowe;
+			BrakeStatus |= b_on; // hamowanie stopniowe
 		else if (VVP - 0.003 + BCP / BVM > CVP - 0.12)
-			BrakeStatus &= ~(b_on | b_hld); // luzowanie;
+			BrakeStatus &= ~(b_on | b_hld); // luzowanie
 		else if (VVP + BCP / BVM > CVP - 0.12)
-			BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
+			BrakeStatus &= ~b_on; // zatrzymanie napelaniania
 	}
 	else if (VVP + 0.10 < CVP - 0.12 && BCP < 0.25) // poczatek hamowania
 	{
-		// if ((BrakeStatus & 1) == 0)
-		//{
-		//    //       ValveRes.CreatePress(0.5*VVP);  //110115 - konsultacje warszawa1
-		//    //       SoundFlag:=SoundFlag or sf_Acc;
-		//    //       ValveRes.Act;
-		//}
 		BrakeStatus |= b_on | b_hld;
 	}
 	else if (VVP + BCP / BVM < CVP - 0.12 && BCP > 0.25) // zatrzymanie luzowanie
@@ -1461,7 +1645,6 @@ double TESt4R::GetPF(double const PP, double const dt, double const Vel)
 		dv = PF(BVP, BCP, 0.0014) * dt;
 	else
 		dv = 0;
-	//  BrakeRes->Flow(dV);
 	ImplsRes->Flow(-dv);
 	// przeplyw ZP <-> rozdzielacz
 	temp = BVs(BCP);
@@ -1490,8 +1673,6 @@ double TESt4R::GetPF(double const PP, double const dt, double const Vel)
 			dv = PFVd(BrakeCyl->P(), 0, 0.115 * SizeBC * 4, ImplsRes->P() / temp) * dt;
 		else
 			dv = PFVd(BrakeCyl->P(), 0, 0.115 * SizeBC, ImplsRes->P() / temp) * dt;
-	//   dV:=PF(0,BrakeCyl.P,0.115*sizeBC/2)*dt
-	//   dV:=PFVd(BrakeCyl.P,0,0.015*sizeBC/2,ImplsRes.P/temp)*dt
 	else
 		dv = 0;
 	BrakeCyl->Flow(-dv);
@@ -1672,9 +1853,6 @@ double TLSt::GetPF(double const PP, double const dt, double const Vel)
 {
 	double result;
 
-	// ValveRes.CreatePress(LBP);
-	// LBP:=0;
-
 	double const BVP{BrakeRes->P()};
 	double const VVP{ValveRes->P()};
 	double const BCP{ImplsRes->P()};
@@ -1701,11 +1879,6 @@ double TLSt::GetPF(double const PP, double const dt, double const Vel)
 	dV1 = dV1 - 0.96 * dV;
 
 	// luzowanie KI  {G}
-	//   if VVP>BCP then
-	//    dV:=PF(VVP,BCP,0.00004)*dt
-	//   else if (CVP-BCP)<1.5 then
-	//    dV:=PF(VVP,BCP,0.00020*(1.33-int((CVP-BCP)*BVM>0.65)))*dt
-	//  else dV:=0;      0.00025 P
 	/*P*/
 	if (VVP > BCP)
 	{
@@ -1738,8 +1911,6 @@ double TLSt::GetPF(double const PP, double const dt, double const Vel)
 	BrakeCyl->Act();
 	BrakeRes->Act();
 	CntrlRes->Act();
-	//  LBP:=ValveRes->P();
-	//  ValveRes.CreatePress(ImplsRes->P());
 	return result;
 }
 
@@ -1823,8 +1994,6 @@ void TLSt::CylinderFlowLSt(double const BCP, double const BVP, double const CVP,
 	temp = std::max(((CVP - BCP) * BVM + tempasb) / temp, LBP);
 	// luzowanie CH
 	if (BrakeCyl->P() > temp + 0.005 || temp < 0.28)
-		//   dV:=PF(0,BrakeCyl->P(),0.0015*3*sizeBC)*dt
-		//   dV:=PF(0,BrakeCyl->P(),0.005*3*sizeBC)*dt
 		dV = PFVd(BrakeCyl->P(), 0, 0.005 * 7 * SizeBC, temp) * dt;
 	else
 		dV = 0;
@@ -2017,11 +2186,11 @@ void TEStED::UpdateStatus(double const BCP, double const VVP, double const CVP, 
 
 	// sprawdzanie stanu
 	if (VVP + 0.002 + BCP / BVM < CVP - 0.05 && Przys_blok)
-		BrakeStatus |= b_on | b_hld; // hamowanie stopniowe;
+		BrakeStatus |= b_on | b_hld; // hamowanie stopniowe
 	else if (VVP - 0.002 + (BCP - 0.1) / BVM > CVP - 0.05)
-		BrakeStatus &= ~(b_on | b_hld); // luzowanie;
+		BrakeStatus &= ~(b_on | b_hld); // luzowanie
 	else if (VVP + BCP / BVM > CVP - 0.05)
-		BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
+		BrakeStatus &= ~b_on; // zatrzymanie napelaniania
 	else if (VVP + (BCP - 0.1) / BVM < CVP - 0.05 && BCP > 0.25) // zatrzymanie luzowania
 		BrakeStatus |= b_hld;
 
@@ -2050,7 +2219,7 @@ double TEStED::IntermediateFlow(double const BCP, double const VVP, double const
 		temp = Nozzles[4];
 	else if (BCP < 0.5)
 		if (Zamykajacy)
-			temp = Nozzles[8]; // 1.25;
+			temp = Nozzles[8]; // 1.25
 		else
 			temp = Nozzles[7];
 	else
@@ -2125,10 +2294,6 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 
 	ValveRes->CreatePress(PP);
 	BrakeCyl->CreatePress(BP);
-
-	//  CntrlRes:=TReservoir.Create;
-	//  CntrlRes.CreateCap(15);
-	//  CntrlRes.CreatePress(1*HPP);
 
 	BrakeStatus = BP > 1.0 ? 1 : 0;
 	Miedzypoj->CreateCap(5);
@@ -2219,11 +2384,11 @@ void TCV1::CheckState(double const BCP, double &dV1)
 	if ((BrakeStatus & b_hld) == b_hld)
 	{
 		if (VVP + 0.003 + BCP / BVM < CVP)
-			BrakeStatus |= b_on; // hamowanie stopniowe;
+			BrakeStatus |= b_on; // hamowanie stopniowe
 		else if (VVP - 0.003 + BCP * 1.0 / BVM > CVP)
-			BrakeStatus &= ~(b_on | b_hld); // luzowanie;
+			BrakeStatus &= ~(b_on | b_hld); // luzowanie
 		else if (VVP + BCP * 1.0 / BVM > CVP)
-			BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
+			BrakeStatus &= ~b_on; // zatrzymanie napelaniania
 	}
 	else if (VVP + 0.10 < CVP && BCP < 0.1) // poczatek hamowania
 	{
@@ -2606,19 +2771,19 @@ void TKE::CheckStateHeld(double const BCP, double const VVP, double const CVP)
 {
 	if (VVP + 0.003 + BCP / BVM < CVP)
 	{
-		// hamowanie stopniowe;
+		// hamowanie stopniowe
 		BrakeStatus |= b_on;
 	}
 	else
 	{
 		if (VVP + BCP / BVM > CVP)
 		{
-			// zatrzymanie napelaniania;
+			// zatrzymanie napelaniania
 			BrakeStatus &= ~b_on;
 		}
 		if (VVP - 0.003 + BCP / BVM > CVP)
 		{
-			// luzowanie;
+			// luzowanie
 			BrakeStatus &= ~(b_on | b_hld);
 		}
 	}
@@ -2778,8 +2943,6 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R && (RV < 0 || (Vel > RV && RapidStatus) || Vel > RV + 20);
 	else // jesli tarczowki, to zostan
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R;
-
-	//  temp:=1.9-0.9*int(RapidStatus);
 
 	if (RM * RM > 0.001) // jesli jest rapid
 		if (RM > 0) // jesli dodatni (naddatek);
@@ -2945,6 +3108,79 @@ double TDriverHandle::GetCP()
 	return 0;
 }
 
+/// <summary>A valve with no pressures of its own.</summary>
+std::vector<double *> TDriverHandle::pressures()
+{
+	return {};
+}
+
+std::vector<double *> TFV4a::pressures()
+{
+	return {&CP, &TP, &RP};
+}
+
+std::vector<double *> TFV4aM::pressures()
+{
+	return {&CP, &TP, &RP, &XP, &RedAdj};
+}
+
+std::vector<double *> TMHZ_EN57::pressures()
+{
+	return {&CP, &TP, &RP, &RedAdj, &UnbrakeOverPressure};
+}
+
+std::vector<double *> TMHZ_K5P::pressures()
+{
+	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
+}
+
+std::vector<double *> TMHZ_6P::pressures()
+{
+	return {&CP, &TP, &RedAdj, &UnbrakeOverPressure};
+}
+
+std::vector<double *> TM394::pressures()
+{
+	return {&CP, &RedAdj};
+}
+
+std::vector<double *> TH14K1::pressures()
+{
+	return {&CP, &RedAdj};
+}
+
+std::vector<double *> TSt113::pressures()
+{
+	auto list{TH14K1::pressures()}; // the control chamber and the reductor are inherited
+	list.emplace_back(&EPS);
+	return list;
+}
+
+std::vector<double *> Ttest::pressures()
+{
+	return {&CP};
+}
+
+std::vector<double *> TFD1::pressures()
+{
+	return {&BP};
+}
+
+std::vector<double *> TH1405::pressures()
+{
+	return {&BP};
+}
+
+std::vector<double *> TFVel6::pressures()
+{
+	return {&CP, &EPS};
+}
+
+std::vector<double *> TFVE408::pressures()
+{
+	return {&CP, &EPS};
+}
+
 /// <summary>Default EP intensity — 0.</summary>
 double TDriverHandle::GetEP()
 {
@@ -3036,10 +3272,8 @@ double TFV4a::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 		CP = CP + 5 * std::min(std::abs(LimPP - CP), 0.2) * PR(CP, LimPP) * dt / 2;
 		if (CP < RP + 0.03 && TP < 5)
 			TP = TP + dt;
-		//            if(cp+0.03<5.4)then
 		if (RP + 0.03 < 5.4 || CP + 0.03 < 5.4) // fala
 			dpMainValve = PF(std::min(HP, 17.1), PP, ActFlowSpeed / LBDelay) * dt;
-		//              dpMainValve:=20*std::min(abs(ep-7.1),0.05)*PF(HP,pp,ActFlowSpeed/LBDelay)*dt;
 		else
 		{
 			RP = 5.45;
@@ -3372,14 +3606,11 @@ double TMHZ_EN57::GetPF(double i_bcp, double PP, double HP, double dt, double ep
 	pom = SupplyPressure(i_bcp, HP);
 
 	if (LimPP > CP) // podwyzszanie szybkie
-		CP = CP + 60 * std::min(abs(LimPP - CP), 0.05) * PR(CP, LimPP) * dt; // zbiornik sterujacy;
+		CP = CP + 60 * std::min(abs(LimPP - CP), 0.05) * PR(CP, LimPP) * dt; // zbiornik sterujacy
 	else
 		CP = CP + 13 * std::min(abs(LimPP - CP), 0.05) * PR(CP, LimPP) * dt; // zbiornik sterujacy
 
 	LimPP = pom; // cp
-	// if (EQ(i_bcp, -1))
-	//       dpPipe = HP;
-	//   else
 	dpPipe = std::min(HP, LimPP);
 
 	if (dpPipe > PP)
@@ -3946,8 +4177,6 @@ double TM394::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	{
 		if (CP < LimPP)
 			CP = CP + 4 * std::min(abs(LimPP - CP), 0.05) * PR(CP, LimPP) * dt; // zbiornik sterujacy
-		//      cp:=cp+6*(2+int(bcp<0))*std::min(abs(Limpp-cp),0.05)*PR(cp,Limpp)*dt //zbiornik
-		//      sterujacy;
 		else if (BCP == 0)
 			CP = CP - 0.2 * dt / 100;
 		else
@@ -4023,8 +4252,6 @@ double TM394::GetPos(int i)
 double TH14K1::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 {
 	int const LBDelay = 100; // szybkosc + zasilanie sterujacego
-	//   static double const BPT_K[/*?*/ /*-1..4*/ (4) - (-1) + 1][2] =
-	//{ (10, 0), (4, 1), (0, 1), (4, 0), (4, -1), (15, -1) };
 	double const NomPress = 5.0;
 
 	auto BCP = static_cast<int>(std::lround(i_bcp));
@@ -4262,8 +4489,6 @@ double TFD1::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	double DP;
 	double temp;
 
-	//  MaxBP:=4;
-	//  temp:=std::min(i_bcp*MaxBP,std::min(5.0,HP));
 	temp = std::min(i_bcp * MaxBP, HP); // 0011
 	DP = 10.0 * std::min(std::abs(temp - BP), 0.1) * PF(temp, BP, 0.0006 * (temp > BP ? 3.0 : 2.0)) * dt * Speed;
 	BP = BP - DP;

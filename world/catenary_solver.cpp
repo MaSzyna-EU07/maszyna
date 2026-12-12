@@ -2,14 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
+#include <limits>
 #include <numeric>
+#include <ranges>
 #include <stdexcept>
 
 namespace catenary {
 
 double network_type::y_length( double const Span ) const {
-    for( auto const &entry : y_length_by_span ) {
-        if( Span >= entry.first ) { return entry.second; }
+    for( auto const &[ minSpan, yLength ] : y_length_by_span ) {
+        if( Span >= minSpan ) { return yLength; }
     }
     return 0.0;
 }
@@ -24,23 +27,26 @@ class cable {
 public:
     cable( double Length, double Ystart, double Yend ) : m_length( Length ), m_ystart( Ystart ), m_yend( Yend ) {}
     // strefy muszą pokrywać całą długość bez przerw, w kolejności rosnącego x
-    void add_zone( double X0, double X1, double Tension, double Weight ) { m_zones.push_back( { X0, X1, Tension, Weight } ); }
+    void add_zone( double X0, double X1, double Tension, double Weight ) { m_zones.emplace_back( X0, X1, Tension, Weight ); }
     void add_load( double X, double Force ) { m_loads.push_back( { X, Force } ); }
     void solve() {
-        std::sort( m_loads.begin(), m_loads.end(), []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
+        std::ranges::sort( m_loads, []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
         // punkty podziału: granice stref i siły skupione
         m_nodes.clear();
         m_nodes.push_back( 0.0 );
         for( auto const &zone : m_zones ) { m_nodes.push_back( zone.x1 ); }
         for( auto const &load : m_loads ) { m_nodes.push_back( load.x ); }
-        std::sort( m_nodes.begin(), m_nodes.end() );
-        m_nodes.erase( std::unique( m_nodes.begin(), m_nodes.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), m_nodes.end() );
+        std::ranges::sort( m_nodes );
+        m_nodes.erase( std::ranges::unique( m_nodes, []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ).begin(), m_nodes.end() );
         // y(L) - y(0) = suma po odcinkach całki (R - W(x)) / H ; W(x) = obciążenie na lewo od x
         // na odcinku bez sił skupionych: W(x) = W0 + w (x - x0)  ->  całka = [ (R - W0) d - w d^2 / 2 ] / H
-        double sumcoefficient { 0.0 }, sumconstant { 0.0 }, loadleft { 0.0 };
+        double sumcoefficient { 0.0 };
+        double sumconstant { 0.0 };
+        double loadleft { 0.0 };
         m_segments.clear();
         for( std::size_t index = 0; index + 1 < m_nodes.size(); ++index ) {
-            auto const x0 { m_nodes[ index ] }, x1 { m_nodes[ index + 1 ] };
+            auto const x0 { m_nodes[ index ] };
+            auto const x1 { m_nodes[ index + 1 ] };
             for( auto const &load : m_loads ) {
                 if( std::abs( load.x - x0 ) < 1e-9 ) { loadleft += load.force; }
             }
@@ -48,7 +54,7 @@ public:
             auto const d { x1 - x0 };
             sumcoefficient += d / zone.tension;
             sumconstant += ( -loadleft * d - 0.5 * zone.weight * d * d ) / zone.tension;
-            m_segments.push_back( { x0, x1, zone.tension, zone.weight, loadleft } );
+            m_segments.emplace_back( x0, x1, zone.tension, zone.weight, loadleft );
             loadleft += zone.weight * d;
         }
         // dodatnie y w górę, lina opada gdy R - W > 0, stąd znak minus
@@ -73,15 +79,29 @@ public:
     std::vector<double> const &nodes() const { return m_nodes; }
 
 private:
-    struct zone { double x0, x1, tension, weight; };
-    struct segment { double x0, x1, tension, weight, loadleft; double y0 { 0.0 }; };
+    struct zone {
+        double x0;
+        double x1;
+        double tension;
+        double weight;
+    };
+    struct segment {
+        double x0;
+        double x1;
+        double tension;
+        double weight;
+        double loadleft;
+        double y0 { 0.0 };
+    };
     zone const &zone_at( double X ) const {
         for( auto const &zone : m_zones ) {
             if( X <= zone.x1 + 1e-9 ) { return zone; }
         }
         return m_zones.back();
     }
-    double m_length, m_ystart, m_yend;
+    double m_length;
+    double m_ystart;
+    double m_yend;
     std::vector<zone> m_zones;
     std::vector<point_load> m_loads;
     std::vector<double> m_nodes;
@@ -96,8 +116,7 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     auto const length { Input.length };
     if( length <= 0.0 ) { throw std::invalid_argument( "span length must be positive" ); }
     if( Input.hanger_gaps.size() < 2 ) { throw std::invalid_argument( "at least one hanger is required" ); }
-    auto const gapsum { std::accumulate( Input.hanger_gaps.begin(), Input.hanger_gaps.end(), 0.0 ) };
-    if( std::abs( gapsum - length ) > 0.01 ) { throw std::invalid_argument( "hanger gaps do not add up to span length" ); }
+    if( auto const gapsum { std::accumulate( Input.hanger_gaps.begin(), Input.hanger_gaps.end(), 0.0 ) }; std::abs( gapsum - length ) > 0.01 ) { throw std::invalid_argument( "hanger gaps do not add up to span length" ); }
     if( Type.messenger_tension <= 0.0 ) { throw std::invalid_argument( "messenger tension must be positive" ); }
 
     span_result result;
@@ -128,7 +147,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     if( Type.y_tension <= 0.0 ) { ylength = 0.0; }
     auto const reachstart { Input.y_at_start ? 0.5 * ylength : 0.0 };
     auto const reachend { Input.y_at_end ? 0.5 * ylength : 0.0 };
-    auto const hasystart { reachstart > 0.0 }, hasyend { reachend > 0.0 };
+    auto const hasystart { reachstart > 0.0 };
+    auto const hasyend { reachend > 0.0 };
     auto const hasy { hasystart || hasyend };
     result.y_length = hasy ? ylength : 0.0;
 
@@ -140,7 +160,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     auto const yweight { Type.y_mass * gravity };
 
     // siła pionowa przekazywana przez koniec linki Y na linę nośną (połowa linki po jednej stronie podwieszenia)
-    double ystartforce { 0.0 }, yendforce { 0.0 };
+    double ystartforce { 0.0 };
+    double yendforce { 0.0 };
     for( std::size_t index = 0; index < count; ++index ) {
         if( on_y_start( positions[ index ] ) ) { ystartforce += loads[ index ]; }
         if( on_y_end( positions[ index ] ) ) { yendforce += loads[ index ]; }
@@ -185,18 +206,19 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
             auto const x { positions[ index ] };
             if( Atend ? on_y_end( x ) : on_y_start( x ) ) { yloads.push_back( { Atend ? length - x : x, loads[ index ] } ); }
         }
-        std::sort( yloads.begin(), yloads.end(), []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
+        std::ranges::sort( yloads, []( point_load const &L, point_load const &R ) { return L.x < R.x; } );
         // zacisk może leżeć poniżej górnej liny, np. gdy dolna lina jest do niej przypięta od spodu
         auto const junction { messenger.height( Atend ? length - reach : reach ) - lowerdrop };
         // nachylenie w punkcie s: ( ciężar linki na odcinku 0..s + wieszaki na 0..s ) / naciąg ; wysokość liczona wstecz od zacisku
-        std::vector<double> stations { 0.0, reach };
+        std::vector stations { 0.0, reach };
         for( auto const &load : yloads ) { stations.push_back( load.x ); }
         std::sort( stations.begin(), stations.end() );
         stations.erase( std::unique( stations.begin(), stations.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), stations.end() );
         std::vector<double> heights( stations.size() );
         heights.back() = junction;
         for( auto index = stations.size() - 1; index > 0; --index ) {
-            auto const s0 { stations[ index - 1 ] }, s1 { stations[ index ] };
+            auto const s0 { stations[ index - 1 ] };
+            auto const s1 { stations[ index ] };
             double carried { 0.0 };
             for( auto const &load : yloads ) {
                 if( load.x <= s0 + 1e-9 ) { carried += load.force; }
@@ -250,8 +272,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
             double x { step };
             while( x < length ) { nodes.push_back( x ); x += step; }
         }
-        std::sort( nodes.begin(), nodes.end() );
-        nodes.erase( std::unique( nodes.begin(), nodes.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-6; } ), nodes.end() );
+        std::ranges::sort( nodes );
+        nodes.erase( std::ranges::unique( nodes, []( double L, double R ) { return std::abs( L - R ) < 1e-6; } ).begin(), nodes.end() );
         for( auto const x : nodes ) {
             auto const y { messenger.height( x ) };
             result.messenger.push_back( { x, y } );
@@ -299,11 +321,11 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     auto const total { mine.reach + Neighbour.reach };
     cable rope { total, mine.junction, Neighbour.junction };
     rope.add_zone( 0.0, total, Type.y_tension, Type.y_mass * gravity );
-    for( auto const &load : mine.loads ) { rope.add_load( mine.reach - load.first, load.second ); }
-    for( auto const &load : Neighbour.loads ) { rope.add_load( mine.reach + load.first, load.second ); }
+    for( auto const &[ loadOffset, loadForce ] : mine.loads ) { rope.add_load( mine.reach - loadOffset, loadForce ); }
+    for( auto const &[ loadOffset, loadForce ] : Neighbour.loads ) { rope.add_load( mine.reach + loadOffset, loadForce ); }
     rope.solve();
     // punkty linki w tym przęśle: oś podwieszenia, wieszaki, zacisk
-    std::vector<double> stations { 0.0, mine.reach };
+    std::vector stations { 0.0, mine.reach };
     for( auto const &load : mine.loads ) { stations.push_back( load.first ); }
     std::sort( stations.begin(), stations.end() );
     stations.erase( std::unique( stations.begin(), stations.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), stations.end() );
@@ -311,7 +333,7 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     for( auto const s : stations ) {
         points.push_back( { Atend ? Length - s : s, rope.height( mine.reach - s ) } );
     }
-    if( Atend ) { std::reverse( points.begin(), points.end() ); }
+    if( Atend ) { std::ranges::reverse( points ); }
     for( auto &item : Span.hangers ) {
         if( false == item.on_y ) { continue; }
         for( auto const &point : points ) {
@@ -320,5 +342,41 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     }
     ( Atend ? Span.y_end : Span.y_start ) = points;
 }
+
+namespace {
+
+double constexpr kVeeStep { 0.05 };
+
+double
+vee_clearance( std::vector<double> const &Hangers, double const Center, double const Arm ) {
+    auto nearest { std::numeric_limits<double>::infinity() };
+    for( auto const hanger : Hangers ) {
+        for( auto const clamp : { Center - Arm, Center, Center + Arm } ) { nearest = std::min( nearest, std::abs( hanger - clamp ) ); }
+    }
+    return nearest;
+}
+
+} // namespace
+
+double
+vee_center( std::vector<double> const &Hangers, double const Length, double const Arm, double const Near ) {
+    auto best { 0.5 * Length };
+    auto bestclearance { -1.0 };
+    auto const steps { static_cast<int>( 0.5 * Length / kVeeStep ) };
+    for( int k = 0; k <= steps; ++k ) {
+        for( auto const sign : { 1.0, -1.0 } ) {
+            auto const center { 0.5 * Length + sign * k * kVeeStep };
+            if( center - Arm < Near || center + Arm > Length - 0.5 ) { continue; }
+            auto const clearance { vee_clearance( Hangers, center, Arm ) };
+            if( clearance >= kVeeHangerGap ) { return center; }
+            if( clearance > bestclearance ) {
+                best = center;
+                bestclearance = clearance;
+            }
+        }
+    }
+    return best;
+}
+
 
 } // namespace catenary

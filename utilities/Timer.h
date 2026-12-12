@@ -28,9 +28,23 @@ void set_delta_override(double v);
 // every frame advances the clocks by this many seconds, whatever the real time; 0 = real time (test mode)
 void set_fixed_step(double v);
 
+// with physics.fixedstep the simulation goes in frames of its own between the frames drawn. while one runs, GetDeltaTime() is its
+// length and GetTime() the time at its end; after it, GetDeltaTime() is the delta of the drawn frame again. the time of the
+// simulation then goes only by these frames, not by the frames drawn
+void set_simulation_frames(bool On);
+void begin_simulation_frame(double Length);
+void end_simulation_frame();
+
 void ResetTimers();
 
+// sets the time of the simulation GetTime() goes on from: the one a loaded simulation snapshot was taken at
+void set_time(double v);
+
 void UpdateTimers(bool pause);
+
+// the real time gone by since UpdateTimers() took the time of the frame, seconds: how long the work of the frame has taken so far.
+// 0 with the fixed step of the test mode, whose frames last as long as said
+double GetSinceUpdate();
 
 class stopwatch {
 
@@ -184,6 +198,7 @@ struct subsystem_stopwatches {
     stopwatch sim_commands;
     stopwatch sim_ui; // 50 Hz routines: ui panels, tooltips
     stopwatch sim_camera;
+    stopwatch sim_poses; // physics.fixedstep: the poses of the vehicles kept before the last frame of the simulation
     // parts of sim_dynamics, simulation::state_manager::update() and vehicle_table::update(), made a few times in a frame
     frame_stopwatch sim_animations; // queued animations of the scenery models
     frame_stopwatch sim_powergrid;
@@ -206,6 +221,7 @@ struct subsystem_stopwatches {
         unsigned int ai { 0 };
         unsigned int active { 0 };
         unsigned int steps { 0 };
+        unsigned int kinematic { 0 }; // physics.lod: in the consists going kinematically
         // enabled vehicles of each kind (see vehicles_forces_kind), and of them the ones standing still
         std::array<unsigned int, 4> kind {};
         std::array<unsigned int, 4> standing {};
@@ -241,7 +257,9 @@ struct subsystem_stopwatches {
                 part.commit(); }
             for( auto &part : vehicles_update_kind ) {
                 part.commit(); }
-            vehicleslast = vehicles;
+            // with physics.fixedstep a drawn frame may run no step of the simulation: the counts of the last one that did are kept
+            if( vehicles.steps > 0 ) {
+                vehicleslast = vehicles; }
             vehicles = {}; }
     stopwatch mainloop_total;
     // parts of the main loop outside the simulation and Render(), for the debug panel
@@ -252,6 +270,10 @@ struct subsystem_stopwatches {
     stopwatch loop_renderer_update; // gfx_renderer::Update()
     stopwatch loop_terrain; // terrain streaming
     stopwatch loop_tasks; // task queue
+    stopwatch loop_frame_start; // gfx_renderer::Frame_Start()
+    stopwatch loop_sync; // the continuous commands and the sum of the positions for the network
+    stopwatch loop_poses; // physics.fixedstep: the vehicles put where they are drawn, and the particles (loop_particles) updated after
+    stopwatch loop_swap; // the vehicles put back where they are, the swap of the buffers, the events of the mode, the network
     stopwatch mainloop_period; // start to start, the wait for fpslimit included
 };
 

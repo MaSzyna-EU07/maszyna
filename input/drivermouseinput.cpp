@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
@@ -353,6 +354,8 @@ drivermouse_input::button( int const Button, int const Action ) {
                     if( node == nullptr
                      || typeid(*node) != typeid(TAnimModel) )
                         return;
+                    // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                    if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
                     simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
         }
         // right button controls panning
@@ -647,6 +650,12 @@ drivermouse_input::default_bindings() {
             none } },
         { "genset_sw:", {
             gensettoggle,
+            none } },
+        { "genset_on_bt:", {
+            gensetenable,
+            none } },
+        { "genset_off_bt:", {
+            gensetdisable,
             none } },
         { "motorblowersfront_sw:", {
             motorblowerstogglefront,
@@ -1216,6 +1225,42 @@ drivermouse_input::default_bindings() {
 			wiperswitchincrease,
 			wiperswitchdecrease
          } },
+        { "wiper1_sw:",{
+			wiper1switchincrease,
+			wiper1switchdecrease } },
+        { "wiper1cutoff_sw:",{
+			wiper1cutofftoggle,
+			none } },
+        { "wiper1drive:",{
+			wiper1handle,
+			none } },
+        { "wiper2_sw:",{
+			wiper2switchincrease,
+			wiper2switchdecrease } },
+        { "wiper2cutoff_sw:",{
+			wiper2cutofftoggle,
+			none } },
+        { "wiper2drive:",{
+			wiper2handle,
+			none } },
+        { "wiper3_sw:",{
+			wiper3switchincrease,
+			wiper3switchdecrease } },
+        { "wiper3cutoff_sw:",{
+			wiper3cutofftoggle,
+			none } },
+        { "wiper3drive:",{
+			wiper3handle,
+			none } },
+        { "wiper4_sw:",{
+			wiper4switchincrease,
+			wiper4switchdecrease } },
+        { "wiper4cutoff_sw:",{
+			wiper4cutofftoggle,
+			none } },
+        { "wiper4drive:",{
+			wiper4handle,
+			none } },
 
     };
 }

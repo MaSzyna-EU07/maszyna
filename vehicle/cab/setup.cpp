@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
+#include "vehicle/cabdefinitions.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -60,6 +61,10 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	    {"reverserkey:", {dsbReverserKey, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"buzzer:", {dsbBuzzer, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"buzzershp:", {dsbBuzzerShp, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
+	    {"etcsinfo:", {etcsInfoSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
+	    {"etcsoverspeed:", {etcsOverspeedSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
+	    {"etcswarning:", {etcsWarningSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
+	    {"etcsclick:", {etcsClickSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"radiostop:", {m_radiostop, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"slipalarm:", {dsbSlipAlarm, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"distancecounter:", {m_distancecounterclear, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
@@ -165,7 +170,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	std::vector<std::reference_wrapper<std::optional<sound_source>>> sounds = {
 	    dsbReverserKey, dsbNastawnikJazdy, dsbNastawnikBocz, dsbSwitch,        dsbPneumaticSwitch, rsHiss,         rsHissU,   rsHissE,   rsHissX,      rsHissT,      rsSBHiss,
 	    rsSBHissU,      rsFadeSound,       rsRunningNoise,   rsResonanceNoise, rsWindSound,        rsHuntingNoise, dsbHasler, dsbBuzzer, dsbBuzzerShp, dsbSlipAlarm, m_distancecounterclear,
-	    m_rainsound,    m_radiostop};
+	    m_rainsound,    m_radiostop,       etcsInfoSound,    etcsOverspeedSound, etcsWarningSound,  etcsClickSound};
 	for (auto &sound : sounds)
 	{
 		if (sound.get())
@@ -177,7 +182,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	return true;
 }
 
-bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
+void TTrain::clearCab()
 {
 	m_controlmapper.clear();
 	// clear python screens
@@ -188,7 +193,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	std::vector<std::reference_wrapper<std::optional<sound_source>>> sounds = {
 	    dsbReverserKey, dsbNastawnikJazdy, dsbNastawnikBocz, dsbSwitch,        dsbPneumaticSwitch, rsHiss,         rsHissU,   rsHissE,   rsHissX,      rsHissT,      rsSBHiss,
 	    rsSBHissU,      rsFadeSound,       rsRunningNoise,   rsResonanceNoise, rsWindSound,        rsHuntingNoise, dsbHasler, dsbBuzzer, dsbBuzzerShp, dsbSlipAlarm, m_distancecounterclear,
-	    m_rainsound,    m_radiostop};
+	    m_rainsound,    m_radiostop,       etcsInfoSound,    etcsOverspeedSound, etcsWarningSound,  etcsClickSound};
 	for (auto const &sound : sounds)
 	{
 		if (sound.get())
@@ -208,27 +213,16 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	}
 	// reset view angles
 	pMechViewAngle = {0.0, 0.0};
+	DynamicObject->mdKabina = nullptr; // likwidacja wskaźnika na dotychczasową kabinę
+}
 
+bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
+{
 	is_cab_initialized = true; // the attempt may fail, but it's the attempt that counts
 
 	bool parse = false;
-	int cabindex = 0;
-	DynamicObject->mdKabina = nullptr; // likwidacja wskaźnika na dotychczasową kabinę
-	switch (NewCabNo)
-	{ // ustalenie numeru kabiny do wczytania
-	case -1:
-		cabindex = 2;
-		break;
-	case 1:
-		cabindex = 1;
-		break;
-	case 0:
-		cabindex = 0;
-		break;
-	default:
-		break;
-	}
-	iCabn = cabindex;
+	// ustalenie numeru kabiny do wczytania
+	int const cabindex{cab_definitions::Index(NewCabNo)};
 
 	std::string cabstr("cab" + std::to_string(cabindex) + "definition:");
 
@@ -244,7 +238,15 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		parser >> token;
 	} while (token != "" && token != cabstr);
 
-	if (token == cabstr)
+	if (token != cabstr)
+	{
+		// the .mmd has no such cab: the cab loaded so far stays as it is, the caller decides what to do without the new one
+		return false;
+	}
+	clearCab();
+	iCabn = cabindex;
+	auto const nullvector{glm::vec3()};
+
 	{
 		// jeśli znaleziony wpis kabiny
 		Cabine[cabindex].Load(parser);
@@ -474,10 +476,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			}
 		}
 	}
-	else
-	{
-		return false;
-	}
 	/*
 	    if (DynamicObject->mdKabina)
 	    {
@@ -624,6 +622,9 @@ void TTrain::clear_cab_controls()
 	ggBrakeProfileR.Clear();
 	ggBrakeOperationModeCtrl.Clear();
 	ggWiperSw.Clear();
+	std::ranges::for_each(wiperSwitchGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperCutOffGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
 	ggAutoRelayButton.Clear();
 	ggMainOffButton.Clear();
@@ -774,6 +775,8 @@ void TTrain::clear_cab_controls()
 	ggOilFuelPumpButton.Clear();
 	ggTractionModeSwitch.Clear();
 	ggGensetButton.Clear();
+	ggGensetOnButton.Clear();
+	ggGensetOffButton.Clear();
 	ggMotorBlowersFrontButton.Clear();
 	ggMotorBlowersRearButton.Clear();
 	ggMotorBlowersAllOffButton.Clear();
@@ -836,6 +839,12 @@ void TTrain::clear_cab_controls()
 	btLampkaSprezarkaBOff.Clear();
 	btLampkaFuelPumpOff.Clear();
 	btLampkaOilPump.Clear();
+	btLampkaGenset.Clear();
+	btLampkaGensetStart.Clear();
+	btLampkaGensetB.Clear();
+	btLampkaGensetFuel.Clear();
+	btLampkaTractionGenset.Clear();
+	btLampkaTractionCatenary.Clear();
 	btLampkaNapNastHam.Clear();
 	btLampkaOporyB.Clear();
 	btLampkaStycznB.Clear();
@@ -1097,7 +1106,12 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggWiperSw.SubModel != nullptr)
 	{
-		ggWiperSw.PutValue(static_cast<float>(occupied->WiperSwitchPos()));
+		ggWiperSw.PutValue(static_cast<float>(occupied->wipers.SelectorPosition()));
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperSwitchGauges[wiper].PutValue(static_cast<float>(occupied->wipers.SelectorPosition(wiper)));
+		wiperCutOffGauges[wiper].PutValue(occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f);
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
@@ -1287,6 +1301,12 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-compressorboff:", btLampkaSprezarkaBOff},
 	    {"i-fuelpumpoff:", btLampkaFuelPumpOff},
 	    {"i-oilpump:", btLampkaOilPump},
+	    {"i-genset:", btLampkaGenset},
+	    {"i-gensetstart:", btLampkaGensetStart},
+	    {"i-gensetb:", btLampkaGensetB},
+	    {"i-gensetfuel:", btLampkaGensetFuel},
+	    {"i-tractiongenset:", btLampkaTractionGenset},
+	    {"i-tractioncatenary:", btLampkaTractionCatenary},
 	    {"i-voltbrake:", btLampkaNapNastHam},
 	    {"i-resistorsb:", btLampkaOporyB},
 	    {"i-contactorsb:", btLampkaStycznB},
@@ -1482,6 +1502,8 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"oilfuelpump_sw:", ggOilFuelPumpButton},
 	                                                          {"tractionmode_sw:", ggTractionModeSwitch},
 	                                                          {"genset_sw:", ggGensetButton},
+	                                                          {"genset_on_bt:", ggGensetOnButton},
+	                                                          {"genset_off_bt:", ggGensetOffButton},
 	                                                          {"oilpressb:", ggOilPressB},
 	                                                          {"motorblowersfront_sw:", ggMotorBlowersFrontButton},
 	                                                          {"motorblowersrear_sw:", ggMotorBlowersRearButton},
@@ -1599,7 +1621,19 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"invertertoggle12_bt:", ggInverterToggleButtons[11]},
 	                                                          {"pantvalvesupdate_bt:", ggPantValvesUpdate},
 	                                                          {"pantvalvesoff_bt:", ggPantValvesOff},
-	                                                          {"wipers_sw:", ggWiperSw}};
+	                                                          {"wipers_sw:", ggWiperSw},
+	                                                          {"wiper1_sw:", wiperSwitchGauges[0]},
+	                                                          {"wiper2_sw:", wiperSwitchGauges[1]},
+	                                                          {"wiper3_sw:", wiperSwitchGauges[2]},
+	                                                          {"wiper4_sw:", wiperSwitchGauges[3]},
+	                                                          {"wiper1cutoff_sw:", wiperCutOffGauges[0]},
+	                                                          {"wiper2cutoff_sw:", wiperCutOffGauges[1]},
+	                                                          {"wiper3cutoff_sw:", wiperCutOffGauges[2]},
+	                                                          {"wiper4cutoff_sw:", wiperCutOffGauges[3]},
+	                                                          {"wiper1drive:", wiperDriveGauges[0]},
+	                                                          {"wiper2drive:", wiperDriveGauges[1]},
+	                                                          {"wiper3drive:", wiperDriveGauges[2]},
+	                                                          {"wiper4drive:", wiperDriveGauges[3]}};
 	{
 		auto const lookup{gauges.find(Label)};
 		if (lookup != gauges.end())
@@ -1874,6 +1908,13 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
 		gauge.AssignFloat(&controlled->OilPump.pressure);
+	}
+	else if (Label == "gensetfuellevel:")
+	{
+		// the fuel in the tank of the genset of a dual-mode vehicle [l]
+		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
+		gauge.Load(Parser, DynamicObject);
+		gauge.AssignDouble(&controlled->Genset.fuel_level);
 	}
 	else if (Label == "oiltemp:")
 	{

@@ -17,12 +17,17 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
+#include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/blackboxrecorder.h"
 #include "vehicle/Train.h"
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
+#include "scene/farterrain.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/logfiles.h"
@@ -37,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
 #include <chrono>
 #include <filesystem>
@@ -77,6 +83,18 @@ ui_layer uilayerstaticinitializer;
 
 namespace
 {
+// gfx.textures.streaming not set in eu07.ini: the textures are streamed with the vulkan renderer, which was measured with it, and
+// read whole with opengl as before
+void default_texture_streaming()
+{
+	if (Global.gfx_texture_streaming_set)
+		return;
+	Global.gfx_texture_streaming = (Global.GfxRenderer == "vulkan");
+	// the settings were logged before the renderer was chosen
+	if (Global.gfx_texture_streaming)
+		WriteLog("gfx.textures.streaming yes: the default of the vulkan renderer");
+}
+
 #ifdef _WIN32
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
@@ -136,6 +154,20 @@ void write_performance_log()
 	slow = 0;
 	stalled = 0;
 	frames = 0;
+	// the simulation of the drawn frame, part by part, and what the vehicle update went through in its last frame
+	auto const &parts{Timer::subsystem};
+	auto const &vehicles{parts.vehicleslast};
+	out << std::format("simulation: {:.2f} ms, vehicles {:.2f} ms (prepare {:.2f}, forces {:.2f}, update {:.2f}, of it ai {:.2f}), cabs {:.2f} ms, events {:.2f} ms\n",
+	    parts.sim_total.average(), parts.sim_dynamics.average(), parts.vehicles_prepare.average(), parts.vehicles_forces.average(), parts.vehicles_update.average(),
+	    parts.vehicles_ai.average(), parts.sim_trains.average(), parts.sim_events.average());
+	out << std::format("vehicles: {} enabled, {} with the ai, {} with the physics on, {} kinematic, {} steps, {} threads\n", vehicles.enabled, vehicles.ai, vehicles.active, vehicles.kinematic, vehicles.steps,
+	    vehicles.threads);
+	out << std::format("simulation parts [ms]: scripting {:.2f}, environment {:.2f}, commands {:.2f}, ui {:.2f}, camera {:.2f}, precipitation {:.2f}, animations {:.2f}, powergrid {:.2f}, roads {:.2f}, secondary {:.2f}, lights {:.2f}, poses {:.2f}\n",
+	    parts.sim_scripting.average(), parts.sim_environment.average(), parts.sim_commands.average(), parts.sim_ui.average(), parts.sim_camera.average(), parts.sim_precipitation.average(),
+	    parts.sim_animations.average(), parts.sim_powergrid.average(), parts.sim_roads.average(), parts.sim_secondary.average(), parts.sim_lights.average(), parts.sim_poses.average());
+	out << std::format("main loop parts [ms]: input {:.2f}, ui frame {:.2f}, audio {:.2f}, particles {:.2f}, renderer update {:.2f}, terrain {:.2f}, tasks {:.2f}, render {:.2f}, frame start {:.2f}, sync {:.2f}, poses {:.2f}, swap {:.2f}\n",
+	    parts.loop_input.average(), parts.loop_ui_frame.average(), parts.loop_audio.average(), parts.loop_particles.average(), parts.loop_renderer_update.average(), parts.loop_terrain.average(),
+	    parts.loop_tasks.average(), parts.gfx_total.average(), parts.loop_frame_start.average(), parts.loop_sync.average(), parts.loop_poses.average(), parts.loop_swap.average());
 	out << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
 }
 } // namespace
@@ -648,10 +680,15 @@ double eu07_application::generate_sync()
 	if (Timer::GetDeltaTime() == 0.0)
 		return 0.0;
 	double sync = 0.0;
-	for (const TDynamicObject *vehicle : simulation::Vehicles.sequence())
+	// the sum of the positions only matters to the machines of a network session; the draw of Random() is made in any case, so that
+	// the draws after it stay the same
+	if (m_network && (m_network->servers || m_network->client))
 	{
-		auto const pos{vehicle->GetPosition()};
-		sync += pos.x + pos.y + pos.z;
+		for (const TDynamicObject *vehicle : simulation::Vehicles.sequence())
+		{
+			auto const pos{vehicle->GetPosition()};
+			sync += pos.x + pos.y + pos.z;
+		}
 	}
 	sync += Random(1.0, 100.0);
 	return sync;
@@ -685,6 +722,10 @@ int eu07_application::run()
 {
 	auto frame{0};
 	frame_pacer framepacer;
+	// the window of the test mode is hidden and takes no input: its messages are looked at a few times a second. looked for
+	// every frame, PeekMessage gives up the rest of the time slice of the thread when there are none, which in a short frame
+	// came to a tenth of it
+	auto nextpoll{std::chrono::steady_clock::now()};
 	Timer::subsystem.mainloop_period.start();
 	// main application loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty())
@@ -693,9 +734,15 @@ int eu07_application::run()
 		Timer::subsystem.mainloop_period.stop();
 		Timer::subsystem.mainloop_period.start();
 		Timer::subsystem.mainloop_total.start();
+		Timer::subsystem.loop_frame_start.start();
 		GfxRenderer->Frame_Start();
+		Timer::subsystem.loop_frame_start.stop();
 		Timer::subsystem.loop_input.start();
-		glfwPollEvents();
+		if (false == Global.test.enabled || std::chrono::steady_clock::now() >= nextpoll)
+		{
+			glfwPollEvents();
+			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
+		}
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -771,9 +818,11 @@ int eu07_application::run()
 					return 0;
 
 				// update continuous commands
+				Timer::subsystem.loop_sync.start();
 				simulation::Commands.update();
 
 				double sync = generate_sync();
+				Timer::subsystem.loop_sync.stop();
 
 				// if we're the server
 				if (m_network && m_network->servers)
@@ -833,15 +882,38 @@ int eu07_application::run()
 		// once the simulation is live (avoid streaming while the scenery is still loading)
 		Timer::subsystem.loop_terrain.start();
 		if (simulation::is_ready && EditorTerrain.active())
+		{
 			EditorTerrain.update(Global.pCamera.Pos);
+			// the spans of the power lines over the chunks just loaded hang as the air is now
+			simulation::PowerLines.Update();
+		}
+		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
+		if (simulation::is_ready && scene::FarTerrain.Active())
+			scene::FarTerrain.Update();
 		Timer::subsystem.loop_terrain.stop();
+
+		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
+		{
+			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
+				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
+			if (streamsgeometry)
+				gfx::geometry_streamer::instance().update();
+		}
 
 		Timer::subsystem.loop_tasks.start();
 		m_taskqueue.update();
 		m_screenqueue.update();
 		Timer::subsystem.loop_tasks.stop();
 
-		if (!GfxRenderer->Render())
+		Timer::subsystem.loop_poses.start();
+		m_modes[m_modestack.top()]->begin_render();
+		Timer::subsystem.loop_poses.stop();
+		auto const rendered { GfxRenderer->Render() };
+		Timer::subsystem.loop_swap.start();
+		m_modes[m_modestack.top()]->end_render();
+		if (!rendered)
 			break;
 
 		GfxRenderer->SwapBuffers();
@@ -859,6 +931,7 @@ int eu07_application::run()
 
 		if (m_network)
 			m_network->update();
+		Timer::subsystem.loop_swap.stop();
 
 		Timer::subsystem.mainloop_total.stop();
 		write_performance_log();
@@ -922,6 +995,11 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
+	log_memory_report("as the program closes");
+	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
+	// count as well as those loaded with it
+	LogFilesInAnotherCase();
 	step("the sleepers laid in the background");
 	// the sleepers laid in the background read the scenery, which goes below
 	track_sleepers::stop_background();
@@ -991,7 +1069,7 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	if (m_modestack.empty())
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}
@@ -1002,7 +1080,9 @@ void eu07_application::render_ui()
 void eu07_application::begin_ui_frame()
 {
 
-	if (m_modestack.empty())
+	// in the test mode nobody sees the window (hidden, the null renderer): no ui frames, whose start polled the window,
+	// the mouse and the gamepads every frame through imgui's glfw backend
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}
@@ -1398,10 +1478,15 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 
 	// a test run is known before the rest of the command line is read (Global.test.enabled, see init()), so a
 	// command line it can't take ends with the error code of the test, not with 0, which would pass it
-	auto const testcommandline{simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc))};
+	std::vector<char const *> const arguments(Argv, Argv + Argc);
+	auto const testcommandline{simulation::parse_test_command_line(arguments)};
 	if (false == testcommandline.error.empty())
 	{
-		simulation::test().conclude(simulation::test_result::error, testcommandline.error);
+		if (false == simulation::test().conclude(simulation::test_result::error, testcommandline.error))
+		{
+			// not a test run (--test-no-assets alone): told in the log, as any other start that fails
+			ErrorLog("Bad init: " + testcommandline.error);
+		}
 		return -1;
 	}
 	if (testcommandline.timeout.has_value())
@@ -1414,12 +1499,24 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		Global.test.wall_timeout = testcommandline.wall_timeout;
 		Global.test.wall_timeout_from_command_line = true;
 	}
+	Global.test.build_caches = false == testcommandline.build_caches.empty();
+	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
+
+	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
+	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
+	if (false == snapshotcommandline.error.empty())
+	{
+		std::cerr << snapshotcommandline.error << std::endl;
+		simulation::test().conclude(simulation::test_result::error, snapshotcommandline.error);
+		return -1;
+	}
 
 	fs::path iniPath = user_config_path("eu07.ini");
 
 	// a test reads the settings of the game folder only (and those given with -ini), not the player's own
-	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it
-	if (false == Global.test.enabled && !iniPath.empty() && fs::exists(iniPath))
+	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
+	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
+	if ((false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
 		Global.LoadIniFile(iniPath.string().c_str());
 	}
@@ -1435,6 +1532,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// process command line arguments
 	bool sceneryfromcommandline{false};
 	bool editwithoutscenery{false};
+	bool seedfromcommandline{false};
+	bool vehiclefromcommandline{false};
 	for (int i = 1; i < Argc; ++i)
 	{
 
@@ -1453,6 +1552,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			if (i + 1 < Argc)
 			{
 				Global.local_start_vehicle = ToLower(Argv[++i]);
+				vehiclefromcommandline = true;
 			}
 		}
 		else if (token == "-edit")
@@ -1479,6 +1579,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				{
 					Global.random_seed = *seed;
 					Global.random_seed_given = true;
+					seedfromcommandline = true;
 					WriteLog(std::format("seed given on the command line: {} -> {}", Argv[i], Global.random_seed));
 				}
 			}
@@ -1493,6 +1594,24 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--player-settings")
+		{
+			// taken from the command line above, applied once the settings files are read
+		}
+		else if (token == "--build-caches")
+		{
+			// the scenario whose caches are built (the command line above), loaded as one given with -s
+			if (i + 1 < Argc)
+			{
+				Global.SceneryFile = ToLower(Argv[++i]);
+				sceneryfromcommandline = true;
+			}
+		}
+		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
+		{
+			// taken from the command line above, with their values
+			i += simulation::snapshot::option_value_count(token);
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1500,6 +1619,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			if (i + 1 < Argc)
 			{
 				Global.LoadIniFile(Argv[++i]);
+				Global.ini_files.emplace_back(Argv[i]);
+			}
+			// debug.memorystats given there counts from here on, before the scenery is loaded
+			if (Global.debug_memorystats)
+			{
+				start_heap_counting();
 			}
 		}
 		else
@@ -1510,13 +1635,27 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]" << std::endl;
+			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
+			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
+			          << " [--build-caches scenariofile [--keep-binary-terrain] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
+
+	simulation::snapshot::request(snapshotcommandline);
+	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
+	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
+	{
+		Global.random_seed = *seed;
+		Global.random_seed_given = true;
+		WriteLog(std::format("seed taken from the snapshot to load: {}", Global.random_seed));
+	}
+	// and the player goes on in the vehicle they were in
+	if (auto const vehicle{simulation::snapshot::requested_player_vehicle()}; false == vehicle.empty() && false == vehiclefromcommandline)
+		Global.local_start_vehicle = vehicle;
 
 	if (Global.test.enabled)
 	{
@@ -1525,7 +1664,16 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, "--test needs a scenery given with -s");
 			return -1;
 		}
+		// the command line wins over test.noassets of the settings files
+		if (testcommandline.no_assets)
+		{
+			Global.test.no_assets = true;
+		}
 		simulation::apply_test_mode_settings();
+		if (Global.test.skip_assets())
+		{
+			WriteLog("test: no textures, sounds, terrain nor models of the scenery loaded, model instances without a name left out (test.noassets)");
+		}
 	}
 
 	// a renderer this build doesn't have: the values of the removed renderers are taken for "default" as eu07.ini is read
@@ -1604,6 +1752,7 @@ void eu07_application::select_gfx_backend()
 	{
 		m_gfxbackend = factory->backend("modern");
 	}
+	default_texture_streaming();
 
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
@@ -1686,6 +1835,7 @@ int eu07_application::fallback_to_opengl(std::string const &Reason)
 	crashreport_add_info("gfxrenderer_fallback", Reason);
 	Global.GfxRenderer = "default";
 	m_gfxbackend = gfx_renderer_factory::get_instance()->backend("modern");
+	default_texture_streaming();
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
 
@@ -1748,6 +1898,8 @@ int eu07_application::init_gfx()
 		// the reason is in the log already
 		GfxRenderer->Shutdown();
 		GfxRenderer.reset();
+		// the shutdown of the vulkan renderer stopped the streaming of the geometry; opengl streams it too
+		gfx::geometry_streamer::instance().resume();
 		if (fallback_to_opengl("the renderer failed to start") != 0)
 		{
 			return -1;

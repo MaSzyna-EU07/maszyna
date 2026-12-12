@@ -45,6 +45,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46localshadows.h"
 #include "rendering/opengl46/opengl46cabprobe.h"
 #include "rendering/opengl46/opengl46skyocclusion.h"
+#include "rendering/opengl46/opengl46snowwake.h"
+#include "rendering/opengl46/opengl46snow.h"
 #include "rendering/opengl46/opengl46instancecull.h"
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
@@ -89,6 +91,17 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::geometry_handle Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
     // creates a new geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// the compact streams stay as they are: a bank whose chunks are all of them keeps them on the gpu, 28 bytes a vertex
+	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// until a program can't be had in its variant for the compact layout (gfx::opengl46_vaogeometrybank::CompactUsable())
+	bool Keeps_Compact() const override;
+	std::vector<std::string> Memory_Lines() override;
+    // the streaming of the geometry (modelstreaming)
+	bool Streams_Geometry() const override;
+	void Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source ) override;
+	gfx::geometry_handle Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type ) override;
+	void Pin_Bank( gfx::geometrybank_handle const &Bank ) override;
+	void Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority ) override;
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 	bool Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) override;
 	// replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts
@@ -96,6 +109,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     // adds supplied vertex data at the end of specified chunk
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase( gfx::geometry_handle const &Geometry ) override;
+	void ClearBank( gfx::geometrybank_handle const &Bank ) override;
     // provides direct access to index data of specfied chunk
     gfx::index_array const &
         Indices( gfx::geometry_handle const &Geometry ) const override;
@@ -237,11 +251,16 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void walk_cull_face(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
+	void walk_additive(bool const Enabled) override;
 	void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) override;
 	void walk_light_query(TSubModel *Submodel, bool const Begin) override;
 	// the gpu culling of the instances, models and sleepers, the depth pass of the whole scene
 	void walk_region_begin() override;
 	void walk_editor_cursor() override;
+	bool walkMainView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
+	}
 	bool walk_instances_begin() override;
 	void walk_instances_end() override;
 	gfx::geometrybank_manager &walk_geometry() override;
@@ -331,7 +350,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
-    void setup_env_map(gl::cubemap *tex);
+    // the wind swaying the trees of TreeGenX, in the world, and the time they sway by (tree_sway.glsl): once a frame
+    void setup_tree_wind();
+    void setup_env_map(gl::cubemap const *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);
     // sends the header of the light buffer and the sun to the gpu
@@ -349,11 +370,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// draws the parts of the cube shadow maps of the scenery lamps which need it in this frame
 	void Render_lamp_shadows();
 	// one part of the map of a scenery lamp: the scenery, or the vehicles by it (and Cab, the occupied cab) over a copy of it
-	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab);
+	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab);
 	// picks the headlights which get shadow maps in this frame and draws the maps which need it
 	void Render_headlight_shadows();
 	// the map of the headlights in the slot: the scene within reach ahead of them (and Cab, the occupied cab), without their vehicle
-	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab);
+	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab);
 	// the culling of one of the maps of lamps and headlights (Global.gfx_gpucull_shadows_headlights, _lamps), the one at Index of
 	// Culls, made when it's first needed; nullptr when the instances of the map go through the cpu
 	opengl46_instance_cull *Light_Shadow_Cull(std::vector<std::unique_ptr<opengl46_instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
@@ -363,7 +384,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// end of the vehicle. the beam texture is projected with it (Update_Lights()) and the shadow map of the headlights drawn with it.
 	// Position in world space, Rotation from world axes to its axes; Near is the distance of the near plane from the projector
 	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview);
-	bool Render(world_environment *Environment);
+	bool Render(world_environment const *Environment);
 	// places supplied modelview matrices in the instance buffer of the frame. returns: base instance of the first of them
 	std::uint32_t Upload_Instance_Modelviews( glm::mat4 const *Modelviews, std::size_t const Count );
 	// the room for Count modelviews in the instance buffer of the frame, for the gpu to write. returns: base instance of the first
@@ -477,14 +498,24 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::vector<texture_handle> const &Model_Textures( TModel3d *Model );
 	// has the data of the textures read ahead of the camera, with gfx.textures.streaming
 	void Update_Texture_Prefetch();
+	// the parts of the read ahead of textures
+	void Prefetch_Material( material_handle const Material, glm::dvec3 const &Camera );
+	void Prefetch_Model( TModel3d *Model, glm::dvec3 const &Camera );
+	void Prefetch_Cell( scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin );
+	void Prefetch_Instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin );
+	void Prefetch_Vehicles( glm::dvec3 const &Camera, double const Range );
 	void Render_particles();
 	void Render_precipitation();
 	// the view of the colour pass being drawn, for the particles of the gpu
 	opengl46_gpu_particles::view Particles_View() const;
 	// the grass of the heightmap terrain around the camera of the main view; Future: the matrix of the motion vectors
 	void Render_grass(glm::mat4 const &Future);
+	// the surface of the drifts of the snow, over the ground drawn (opengl46_snow)
+	void Render_snow(glm::mat4 const &Future);
   void Render_vr_models();
 	void Render_editor_overlay();
+	// iskrzenie pantografów (catenary_arcing): smugi iskier i rdzeń łuku, dodawane do obrazu, jasne (HDR, łapie je bloom)
+	void Render_catenary_arcing();
 	// writes the lighting of the pass about to be drawn to the light buffer: the sun, the ambient light and the fog, and the headlights of Lights
 	// unless Headlights is false, as in the pass which draws the environment map, where lights of vehicles would only get baked into the map.
 	// Clustered tells the shading to take the headlights from the lists of the clusters (see Cull_Lights()) and not to go through the first few.
@@ -551,9 +582,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_ao m_ao;
 	// true while the environment map bound for the shading is the real one (not the empty stand-in of the reflection pass)
 	bool m_envmap_bound{false};
-	/*
-	    float m_sunandviewangle; // cached dot product of sunlight and camera vectors
-    */
 	texture_handle m_suntexture{-1};
     texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
@@ -579,12 +607,12 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	double m_updateaccumulator{0.0};
 	std::string m_debugtimestext;
 	std::string m_pickdebuginfo;
-	//debug_stats m_debugstats;
 	std::string m_debugstatstext;
 	std::vector<info_section> m_debugsections; // the same data in sections, for the debug panel
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
 	// (GL_NVX_gpu_memory_info), -1 not asked yet
 	void Update_Memory_Info();
+	memory_report Memory_Report() const override;
 	std::string m_memorytext;
 	std::chrono::steady_clock::time_point m_memorytime {};
 	int m_nvxmemory { -1 };
@@ -595,7 +623,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	glm::vec4 m_baseambient{0.0f, 0.0f, 0.0f, 1.0f};
 	glm::vec4 m_shadowcolor{colors::shadow};
-	//    TEnvironmentType m_environment { e_flat };
 	float m_specularopaquescalefactor{1.f};
     float m_speculartranslucentscalefactor{1.f};
 
@@ -848,6 +875,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	bool m_cabprobepass = false;
 	// the occlusion of the sky and of the sun by the scenery around the camera (tunnels, bridges, roofs: the track T)
 	opengl46_sky_occlusion m_skyocclusion;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, for the fog volume
+	OpenGL46SnowWake m_snowwake;
+	// the snow lying around the camera, from the maps above
+	opengl46_snow m_snow;
 
     double m_precipitationrotation;
 
@@ -874,7 +905,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// matrices of their instances past the ones placed earlier in the frame, and draw them from that base instance.
 	// persistently mapped with Global.gfx_bufferstreaming
 	std::unique_ptr<gl::frame_stream> m_instancestream;
-	gl::scene_ubs scene_ubs;
+	gl::scene_ubs scene_ubs{};
 	// the vehicle whose wipers the timers of the blades in scene_ubs (wiper_timer_out / wiper_timer_return) follow
 	TDynamicObject const *m_wipervehicle{nullptr};
 	// the insects that vehicle met so far: seconds of driving at 100 km/h (scene_ubs.rain_wind.w)
@@ -894,6 +925,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::geometrybank_handle m_editor_overlay_bank;
 	std::vector<gfx::geometry_handle> m_editor_overlay_geometry;
 	unsigned int m_editor_overlay_revision{0};
+	gfx::geometrybank_handle m_arcing_bank;
+	std::vector<gfx::geometry_handle> m_arcing_geometry; // smugi wg temperatury iskier, ostatnia: rdzenie łuków
+	std::size_t m_arcing_revision{0};
 	std::unique_ptr<gl::program> m_freespot_shader;
     std::unique_ptr<gl::program> m_billboard_shader;
 	// the glare of a light point is as bright as the part of its point seen in the main view, counted by a pair of occlusion
@@ -919,6 +953,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		gl::query all{gl::query::SAMPLES_PASSED};
 		bool pending{false}; // the queries were issued and their results aren't read yet
 		float share{0.f}; // the part of the point seen, by the last results read
+		// the part of the glare drawn: the share, followed over time with Global.gfx_lights_glare_fade (gfx::glare_fade()) so that
+		// a flake of snow going past the point doesn't blink the glare, the share itself without
+		float shown{0.f};
 		unsigned int frame{0}; // the frame the point was last drawn in the main view
 	};
 	// the visibility of the point the walk draws, for the queries around it (walk_light_query())
@@ -953,6 +990,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::vec3                        m_ssao_kernel[32];
 
 	std::unique_ptr<gl::program> m_shadow_shader;
+	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)
 	std::unique_ptr<gl::program> m_alpha_shadow_shader;
 
 	std::unique_ptr<gl::framebuffer> m_pick_fb;

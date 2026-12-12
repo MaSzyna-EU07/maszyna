@@ -275,8 +275,7 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 		auto const here{station_at(lengths, from)};
 		auto const available{forward ? lengths.back() - here : here};
 		// what's left of a piece of a roundabout carries on round, so it can be shorter than a road of its own
-		auto const shortest{state.roundabout ? editor_ring::shortest_piece : road_limits_for(state.surfacetype).shortest_road};
-		if (remaining <= 0.0 || available >= remaining + shortest)
+		if (auto const shortest{state.roundabout ? editor_ring::shortest_piece : road_limits_for(state.surfacetype).shortest_road}; remaining <= 0.0 || available >= remaining + shortest)
 		{
 			// the cut is put here; with nothing left to go the piece is kept whole
 			Cut.road = piece;
@@ -1387,7 +1386,7 @@ editor_road::loose_end editor_road::find_end(glm::dvec3 const &Point, double con
 }
 
 std::vector<segment_data> editor_road::plan(glm::dvec3 const &Start, glm::dvec2 const *Direction, glm::dvec3 const &Target, glm::dvec2 const *Enddirection, bool const Straight,
-                                            road_surface_type const Type, double const Halfwidth, std::string &Error)
+                                            road_surface_type const Type, double const Halfwidth, std::string &Error, bool const Exact)
 {
 	std::vector<segment_data> pieces;
 	glm::dvec2 const chord{Target.x - Start.x, Target.z - Start.z};
@@ -1445,7 +1444,7 @@ std::vector<segment_data> editor_road::plan(glm::dvec3 const &Start, glm::dvec2 
 	{
 		// only the far end is tied: the same road as the one leading back from there, turned around
 		glm::dvec2 const back{-*Enddirection};
-		auto reversed{plan(Target, &back, Start, nullptr, Straight, Type, Halfwidth, Error)};
+		auto reversed{plan(Target, &back, Start, nullptr, Straight, Type, Halfwidth, Error, Exact)};
 		for (auto &piece : reversed)
 		{
 			std::swap(piece.points[segment_data::point::start], piece.points[segment_data::point::end]);
@@ -1465,7 +1464,8 @@ std::vector<segment_data> editor_road::plan(glm::dvec3 const &Start, glm::dvec2 
 	glm::dvec2 const left{forward.y, -forward.x};
 	auto const along{glm::dot(chord, forward)};
 	auto const side{glm::dot(chord, left)};
-	if (Straight || std::abs(side) < 0.02 * span)
+	// a road just off straight ahead is made straight, unless it's asked for as it is (Alt): then only one practically on the line
+	if (Straight || std::abs(side) < (Exact ? 1e-4 : 0.02) * span)
 	{
 		if (along < limits.shortest_road)
 		{
@@ -1876,8 +1876,7 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	// how far the junction takes the road back along it and ahead of the centre
 	std::array<double, 2> reaches{reach, reach};
 	glm::dvec2 ringcentre{0.0};
-	double ringradius{0.0};
-	if (layout.roundabout && ring_circle(layout, T, ringcentre, ringradius))
+	if (double ringradius{0.0}; layout.roundabout && ring_circle(layout, T, ringcentre, ringradius))
 	{
 		// the ring bends away from a road leaving it to the outside, so their edges meet sooner than on a straight road; and a road
 		// leaving at a slant meets the edge of the ring sooner on the side it leans away from. the room of a straight road, measured

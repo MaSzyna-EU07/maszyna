@@ -16,12 +16,16 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/shadersource.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <format>
 
 namespace
 {
@@ -82,7 +86,7 @@ void vulkan14_renderer::destroy_cull()
 	}
 	for (auto *culls : {&cull.headlights, &cull.lamps})
 	{
-		for (auto &culling : *culls)
+		for (auto const &culling : *culls)
 		{
 			if (culling)
 			{
@@ -233,7 +237,7 @@ void vulkan14_renderer::suspend_rendering()
 void vulkan14_renderer::resume_rendering()
 {
 	auto &draw{*m_draw};
-	auto &resume{draw.resume};
+	auto const &resume{draw.resume};
 	if (draw.rendering || (false == resume.valid) || (draw.targets == nullptr))
 	{
 		return;
@@ -256,19 +260,26 @@ void vulkan14_renderer::resume_rendering()
 	auto const blending{draw.blending};
 	auto const cullface{draw.cullface};
 	auto const glare{draw.glare};
+	auto const additive{draw.additive};
 	auto const depthmask_off{draw.depthmask_off};
+	auto const decal{draw.decal};
+	auto const biasHeld{draw.biasHeld};
 	auto *program{draw.program};
 	auto const textures{draw.textures};
 	start_draws(*draw.targets, static_cast<int>(draw.extent.width), static_cast<int>(draw.extent.height), set, shadows);
 	draw.blending = blending;
 	draw.cullface = cullface;
 	draw.glare = glare;
+	draw.additive = additive;
 	draw.depthmask_off = depthmask_off;
+	draw.decal = decal;
+	draw.biasHeld = biasHeld;
 	draw.program = program;
 	draw.textures = textures;
-	if (draw.depthpass)
+	if (draw.depthpass || draw.biasHeld)
 	{
-		// the bias of the depth pass of the scene (render_scene_depth())
+		// the bias of the depth pass of the scene (render_scene_depth()) and of the depth drawn inside the colour pass
+		// (draw_indirect_depth())
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
 	}
@@ -279,43 +290,89 @@ void vulkan14_renderer::resume_rendering()
 namespace
 {
 
-// the variant of a program of the scene for the multi draws (MODEL_DRAWS), null when its shaders can't be made. any thread
-std::shared_ptr<vk14::scene_program> multidraw_variant(vk14::shader_library &Shaders, std::string const &Defines, std::string const &Vertex, std::string const &Fragment, std::string const &Name)
+// a variant of a program of the scene, made of its shaders with a definition more: the multi draws (MODEL_DRAWS, of the same
+// vertices), or the chunks of the compact layout (COMPACT_VERTEX, vertex_kind::scene_compact). null when its shaders can't be made.
+// any thread
+struct variant_kind
+{
+	char const *define;
+	char const *label;
+	bool compact;
+	std::shared_ptr<vk14::scene_program> vk14::scene_program::*slot;
+	bool vk14::scene_program::*tried;
+	bool vk14::scene_program::*pending;
+};
+
+variant_kind const multidraw_kind{"#define MODEL_DRAWS\n", " (multi draws)", false, &vk14::scene_program::multidraw, &vk14::scene_program::multidraw_tried, &vk14::scene_program::multidraw_pending};
+variant_kind const compact_kind{"#define COMPACT_VERTEX\n", " (compact)", true, &vk14::scene_program::compact, &vk14::scene_program::compact_tried, &vk14::scene_program::compact_pending};
+
+// the locations vk14::vertex_kind::scene_compact gives (layout_of()): the position, the texture coordinates, the user data, the
+// tangent frame as a quaternion
+constexpr std::array<std::uint32_t, 4> compact_locations{0, 2, 4, 5};
+
+// whether the vertex shader reads only what the compact layout gives. the COMPACT_VERTEX variant of a vertex.vert older than the
+// layout (a game folder whose shaders/vk14 predates it) compiles all the same and reads the normal and the tangent of basic_vertex,
+// which aren't there: the geometry would be drawn black
+bool reads_compact_layout(vk14::shader_code const &Vertex)
+{
+	return std::ranges::all_of(gfx::SpirvInputLocations(Vertex.spirv), [](std::uint32_t const Location) { return std::ranges::find(compact_locations, Location) != compact_locations.end(); });
+}
+
+std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders, std::string const &Defines, std::string const &Vertex, std::string const &Fragment, std::string const &Name,
+                                                  vk14::vertex_kind const Vertices, variant_kind const &Kind)
 {
 	try
 	{
 		auto variant{std::make_shared<vk14::scene_program>()};
-		variant->defines = Defines + "#define MODEL_DRAWS\n";
+		variant->defines = Defines + Kind.define;
 		variant->vertex = Shaders.get(Vertex, variant->defines);
+		if (Kind.compact && (false == reads_compact_layout(*variant->vertex)))
+		{
+			vk14::compact_layout_failed(Name, std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give", Vertex));
+			return nullptr;
+		}
 		variant->fragment = Shaders.get(Fragment, variant->defines);
 		variant->vertex_name = Vertex;
 		variant->fragment_name = Fragment;
-		variant->vertices = vk14::vertex_kind::scene;
-		variant->name = Name + " (multi draws)";
-		variant->multidraw_tried = true;
+		variant->vertices = Kind.compact ? vk14::vertex_kind::scene_compact : Vertices;
+		variant->name = Name + Kind.label;
+		// a variant has no variant of its own kind. the one of the multi draws makes a compact one of its own (both definitions), which
+		// the multi draws of the chunks of the compact layout take; the compact one makes none more
+		(*variant).*Kind.tried = true;
+		if (Kind.compact)
+		{
+			variant->multidraw_tried = true;
+		}
 		return variant;
 	}
 	catch (gfx::shader_exception const &Exception)
 	{
 		vk14::log_error(Exception.what());
+		if (Kind.compact)
+		{
+			// without the variant the chunks of the compact layout would be left out for good: their banks go back to basic_vertex
+			vk14::compact_layout_failed(Name, "didn't compile");
+		}
 	}
 	return nullptr;
 }
 
 } // namespace
 
-vk14::scene_program *vulkan14_renderer::multidraw_program(vk14::scene_program &Program, bool &Pending)
+vk14::scene_program *vulkan14_renderer::program_variant(vk14::scene_program &Program, bool &Pending, bool const Compact)
 {
+	auto const &kind{Compact ? compact_kind : multidraw_kind};
 	// made by one of the threads walking the passes (M2)
-	std::lock_guard<std::mutex> lock(Program.mutex);
+	std::scoped_lock lock(Program.mutex);
 	Pending = false;
-	if (Program.multidraw_tried)
+	if (Program.*kind.tried)
 	{
-		Pending = Program.multidraw_pending;
-		return Program.multidraw.get();
+		Pending = Program.*kind.pending;
+		return (Program.*kind.slot).get();
 	}
-	Program.multidraw_tried = true;
-	if (Program.vertex_name.empty() || Program.fragment_name.empty() || (Program.vertices != vk14::vertex_kind::scene))
+	Program.*kind.tried = true;
+	auto const scene{(Program.vertices == vk14::vertex_kind::scene) || ((false == Compact) && (Program.vertices == vk14::vertex_kind::scene_compact))};
+	if (Program.vertex_name.empty() || Program.fragment_name.empty() || (false == scene))
 	{
 		return nullptr;
 	}
@@ -325,21 +382,32 @@ vk14::scene_program *vulkan14_renderer::multidraw_program(vk14::scene_program &P
 		// its shaders are compiled by the background threads (gfx.vulkan.asyncresources), the draws left out till they are, as the
 		// ones without their pipeline are: the walk doesn't wait for the compiler, nor do the other threads binding the program for
 		// its lock. the program outlives the threads (stopped first when the scene goes)
-		Program.multidraw_pending = true;
+		Program.*kind.pending = true;
 		Pending = true;
-		ctx.background.add([&shaders = ctx.shaders, program = &Program, defines = Program.defines, vertex = Program.vertex_name, fragment = Program.fragment_name, name = Program.name]() {
-			auto variant{multidraw_variant(shaders, defines, vertex, fragment, name)};
+		ctx.background.add([&shaders = ctx.shaders, program = &Program, defines = Program.defines, vertex = Program.vertex_name, fragment = Program.fragment_name, name = Program.name,
+		                    vertices = Program.vertices, &kind]() {
+			auto variant{make_variant(shaders, defines, vertex, fragment, name, vertices, kind)};
 			std::scoped_lock const made{program->mutex};
-			program->multidraw = std::move(variant);
-			program->multidraw_pending = false;
+			(*program).*kind.slot = std::move(variant);
+			(*program).*kind.pending = false;
 		});
 		return nullptr;
 	}
-	Program.multidraw = multidraw_variant(ctx.shaders, Program.defines, Program.vertex_name, Program.fragment_name, Program.name);
-	return Program.multidraw.get();
+	Program.*kind.slot = make_variant(ctx.shaders, Program.defines, Program.vertex_name, Program.fragment_name, Program.name, Program.vertices, kind);
+	return (Program.*kind.slot).get();
 }
 
-bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend)
+vk14::scene_program *vulkan14_renderer::multidraw_program(vk14::scene_program &Program, bool &Pending)
+{
+	return program_variant(Program, Pending, false);
+}
+
+vk14::scene_program *vulkan14_renderer::compact_program(vk14::scene_program &Program, bool &Pending)
+{
+	return program_variant(Program, Pending, true);
+}
+
+bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -362,7 +430,8 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set con
 		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
 		return false;
 	}
-	if (false == bind_scene_pipeline(Program, *draw.targets, Blend, static_cast<int>(chunk.topology)))
+	auto *program{program_for(Program, chunk)};
+	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, Blend, static_cast<int>(chunk.topology))))
 	{
 		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
 		return false;
@@ -383,7 +452,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set con
 	}
 	else
 	{
-		auto &draws{scene.draws};
+		auto const &draws{scene.draws};
 		auto &window{draw.draws_window};
 		auto const size{static_cast<VkDeviceSize>(Count) * draws.stride};
 		auto slice{(window.open && (size <= draws.window)) ? draw.draws_cache.allocate_before(size, draws.stride, window.base, window.base + draws.window) : vk14::ring_slice{}};
@@ -437,14 +506,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set con
 		commands->push_constants2(&info);
 		draw.pushed_draw = block;
 	}
-	if ((chunk.vertices != draw.vertices) || (chunk.userdata != draw.userdata))
-	{
-		VkBuffer const buffers[2]{chunk.vertices, chunk.userdata};
-		VkDeviceSize const offsets[2]{0, 0};
-		commands->bind_vertex_buffers(0, 2, buffers, offsets);
-		draw.vertices = chunk.vertices;
-		draw.userdata = chunk.userdata;
-	}
+	bind_chunk_buffers(chunk);
 	auto const offset{static_cast<VkDeviceSize>(Cull.draw_command_offset(Set, First))};
 	if (chunk.indices != VK_NULL_HANDLE)
 	{
@@ -522,7 +584,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14:
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	auto const commands{m_commands};
 	// as in draw_indirect_colour(): the seed the draws were recorded with
 	TSubModel::iVariantSeed = 0;
@@ -565,6 +627,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	{
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
+		draw.biasHeld = true;
 	}
 	walk_blending(false);
 	// the draws without the alpha test first, then the ones with it, one program each
@@ -616,13 +679,16 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	if (insidecolour)
 	{
 		commands->set_depth_bias_enable(VK_FALSE);
+		// the draws of the colour pass set theirs again (apply_draw_state())
+		draw.biasHeld = false;
+		draw.depthBias = -1;
 	}
 	return counts;
 }
 
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	indirect_counts counts;
 	auto const count{m_indirectdraws.size()};
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
@@ -710,10 +776,10 @@ void vulkan14_renderer::render_instances_indirect()
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull.main};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	auto const commands{m_commands};
 	auto const viewport{static_cast<std::size_t>(m_current_viewport - m_viewports.data())};
-	auto *targets{viewport < scene.targets.size() ? &scene.targets[viewport] : nullptr};
+	auto const *targets{viewport < scene.targets.size() ? &scene.targets[viewport] : nullptr};
 	auto const projection{OpenGLMatrices.data(GL_PROJECTION)};
 
 	suspend_rendering();
@@ -911,7 +977,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	{
 		return;
 	}
-	auto &targets{scene.targets[Viewport]};
+	auto const &targets{scene.targets[Viewport]};
 	auto const commands{m_commands};
 	vk14::barriers(commands, {vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
 	gfx::shadow_fit::view const view{m_colorpass.pass_camera.position(), m_colorpass.pass_camera.projection(), glm::mat3{m_colorpass.pass_camera.modelview()},

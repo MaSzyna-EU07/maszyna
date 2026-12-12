@@ -94,6 +94,17 @@ const char* locale::lookup_n(const char *singular, const char *plural, long long
 	return forms[form].empty() ? (n == 1 ? singular : plural) : forms[form].c_str();
 }
 
+std::string locale::translated_texts() const
+{
+	std::string texts;
+	for (auto const &[msgid, msgstr] : lang_mapping)
+		texts += msgstr;
+	for (auto const &[msgid, forms] : plural_mapping)
+		for (auto const &form : forms)
+			texts += form;
+	return texts;
+}
+
 std::size_t locale::plural_form(long long n) const
 {
 	n = std::llabs(n);
@@ -269,6 +280,8 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "oilfuelpump_sw:", STRN("oil and fuel pumps") },
 	    { "tractionmode_sw:", STRN("traction mode selector") },
 	    { "genset_sw:", STRN("diesel generator") },
+	    { "genset_on_bt:", STRN("diesel generator start") },
+	    { "genset_off_bt:", STRN("diesel generator stop") },
 	    { "motorblowersfront_sw:", STRN("motor blowers A") },
 	    { "motorblowersrear_sw:", STRN("motor blowers B") },
 	    { "motorblowersalloff_sw:", STRN("all motor blowers") },
@@ -411,6 +424,18 @@ std::string locale::label_cab_control(std::string const &Label)
 	    {"universal28:", STRN("interactive part")},
 	    {"universal29:", STRN("interactive part")},
 	    { "wipers_sw:", STRN("wipers mode selector") },
+	    { "wiper1_sw:", STRN("wiper switch") },
+	    { "wiper1cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper1drive:", STRN("wiper drive handle") },
+	    { "wiper2_sw:", STRN("wiper switch") },
+	    { "wiper2cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper2drive:", STRN("wiper drive handle") },
+	    { "wiper3_sw:", STRN("wiper switch") },
+	    { "wiper3cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper3drive:", STRN("wiper drive handle") },
+	    { "wiper4_sw:", STRN("wiper switch") },
+	    { "wiper4cutoff_sw:", STRN("wiper cut-off valve") },
+	    { "wiper4drive:", STRN("wiper drive handle") },
 	};
 
 	auto const it = cabcontrols_labels.find( Label );

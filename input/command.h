@@ -405,6 +405,22 @@ enum class user_command
     quitsimulation,
 	wiperswitchincrease,
 	wiperswitchdecrease,
+	wiper1switchincrease,
+	wiper2switchincrease,
+	wiper3switchincrease,
+	wiper4switchincrease,
+	wiper1switchdecrease,
+	wiper2switchdecrease,
+	wiper3switchdecrease,
+	wiper4switchdecrease,
+	wiper1cutofftoggle,
+	wiper2cutofftoggle,
+	wiper3cutofftoggle,
+	wiper4cutofftoggle,
+	wiper1handle,
+	wiper2handle,
+	wiper3handle,
+	wiper4handle,
 	lightsset,
 	fmradiotoggle,
 	fmradiovolumeincrease,
@@ -459,6 +475,13 @@ enum class user_command
 	gensettoggle,
 	gensetenable,
 	gensetdisable,
+	// the flashlight of the player (Global.flashlight), at the end so the numbers of the commands before it stay as they were.
+	// an entity command, taken by the camera of the player (TCamera::OnCommand()): it isn't sent to the other machines of a network game
+	flashlighttoggle,
+	snapshotsave, // writes a snapshot of the simulation to the snapshots folder (simulation/simulationsnapshotworld.h)
+	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
+	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
+	etcsdmi,
 	none = -1
 };
 

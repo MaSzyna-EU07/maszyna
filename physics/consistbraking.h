@@ -42,6 +42,10 @@ class ConsistBrakeBlending
 	// the figures of the last step for the debug screen, in the order of Labels
 	static constexpr std::array<std::string_view, 8> Labels{"masa: ", "amax: ", "Fzad: ", "FmPN: ", "FmED: ", "FrED: ", "FzPN: ", "nPrF: "};
 	std::array<double, 8> const &Figures() const { return figures; }
+	// the demand of the ED brake of the step before [N], which the next one is held to: read and put back by a snapshot of the
+	// simulation
+	double LastElectrodynamicDemand() const { return lastEdDemand; }
+	void RestoreLastElectrodynamicDemand(double const Demand) { lastEdDemand = Demand; }
 
   private:
 	struct Step;
@@ -73,6 +77,7 @@ class ConsistBrakeBlending
 	double logTime{0.0};
 	double logInactiveTime{0.0};
 	int logCount{0};
+	bool logUnavailable{false}; // the log couldn't be opened (no MEDLOGS folder): it isn't tried again
 };
 
 } // namespace physics

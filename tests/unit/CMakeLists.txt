@@ -24,29 +24,73 @@ add_executable(${UNIT_TESTS_NAME}
 	editor_stubs.cpp
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# and the grade lines of the roads, evened out and rounded off
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
+	# and the places the brush of the editor puts its models at
+	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
-	# and the fouling points of the switches, widened in the curves as the gauge is
+	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# the answer of the live weather read into a report
+	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
+	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
-	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
+	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
+	# and where the tracks and the roads cross, for the road collisions
+	"${CMAKE_SOURCE_DIR}/world/WayCrossing.cpp"
+	# and the layout of the islands of the light and the dark palettes
+	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the ktx2 texture files, with the zstd their levels are packed with
+	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
+	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the map the haze of the snow the vehicles throw up is drawn from
+	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
+	# and the guard against the graphics driver crashing on a program
+	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# the snow lying, as the weather lays it, drifts and melts it
+	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
+	# and the weather made of the climate of a place
+	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
+	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
+	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
+	# and the suspensions and the supports of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
+	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
+	# and the catalogue of the structures of the catenary, with the choice of a card from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_catalog.cpp"
+	# and the solver of the spans of the catenary
+	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
+	# and the types of the catenary with the wires and fittings of a span
+	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the shader files made ready to compile: their includes, the directives of the materials
+	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
 target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_core)
+# eu07_core is compiled for link-time optimization with USE_LTO (CMakeLists.txt): without it here MSVC meets those objects in
+# a link without /LTCG and restarts the link with it, after a warning
+if(USE_LTO)
+	set_property(TARGET ${UNIT_TESTS_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
 
 # a precompiled header, as the game has: the system and library headers of stdafx.h and doctest are parsed once, not
 # again in each of the files. the vehicle physics stays out of it, its unscoped enums (end::front...) would clash with
@@ -69,7 +113,7 @@ if (WITH_WASM)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
 # the names the tests CAPTURE are often C strings, shown as text rather than pointers
-target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
+target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" EU07_GAME_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 # the folders of the tests that write files (the scripts of test_script_screen_host.cpp) are made in the build folder,
 # and removed by the test that made them
 target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")
