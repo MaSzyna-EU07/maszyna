@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <limits>

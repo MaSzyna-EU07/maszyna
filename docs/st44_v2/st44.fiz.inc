@@ -49,8 +49,9 @@ Engine: EngineType=DieselElectric Trans=15:68 TransEff=0.975 Volt=570 WindingRes
 // the emergency excitation: 30 V on positions 1-2 and 3600 A / 325 V on 15 (A) by the magnetising current (I)
 DEExcitation: SelectiveExcitation=Yes CurrentRatio=0.0926 Slope=0.717 SettingA=-182.9 SettingB=1.0095 SettingFromPosition=4 RegulatingShare=0.187 RegulatorFromPosition=4 RegulatorTime=6.0 RegulatorDeadBand=0.01 AmplistatMin=0.5 AmplistatMax=8.5 AmplistatBias=4.25 AmplistatGain=0.25 AmplistatTime=0.15 StabilisingGain=0.12 StabilisingTime=0.3 MagnetisingTurns=188 DemagnetisingTurns=140 DemagnetisingCurrent=1.3 ExciterEmf=240 ExciterAT=1200 ExciterRpm=1800 ExciterRatio=2.408 ExciterRes=0.08 GenFieldRes=1.2 GenFieldTimeConst=0.9 EmfA=687.5 EmfB=120 EmfC=0.8 GenRpm=750 EmergencyLow=1.0 EmergencyHigh=4.6 EmergencyLowPositions=2
 // the six motors ED-107/ED-118 each on its own branch (ch. 5): the magnetisation at full field from fig. 5-9 (I, rms 0.4 %); the fields
-// shunted to 0.486 and 0.281 of the current, as the curves of fig. 5-9 give them and fig. 1-2 confirms (I; the shunts 0.023/0.011 ohm
-// would give 0.61/0.34, R-05); resistances at 15 C (L); 4.5 mH (Z); 7 kW constant losses a motor (I, fig. 1-2); the generator 1.9 mohm (Z);
+// shunted by the book's resistors, 0.023 ohm, then 0.011 ohm in parallel with it (A): 0.61 and 0.34 of the current with the field hot
+// (R-05; the shunted curves of fig. 5-9 would give 0.486 and 0.281, not consistent with the rest of that figure); resistances at 15 C (L);
+// 4.5 mH (Z); 5.4 kW of iron and mechanical losses a motor (I, fig. 5-9); the generator 1.9 mohm (Z);
 // the slip relays BB303 between the motors 1-2, 3-4, 5-6: 2.7 V of the bridge, back at 0.85 of it (A)
 DEMotors: FluxA=4.4895 FluxB=250.2 FluxC=0.003474 ShuntRes=0.023|0.00744 ArmatureRes=0.02112 FieldRes=0.0105 Inductance=0.0045 BrushDrop=2.0 ConstantLoss=5400 MinLossRpm=300 GenArmatureRes=0.0019 GenBrushDrop=2.0 GenConstantLoss=30000 GenRatedRpm=750 MotorHeatCapacity=499100 MotorHeatTime=3600 GenHeatCapacity=1021200 GenHeatConductance=1600 SlipRelayVoltage=2.7 SlipRelayReturn=0.85
 // the two water circuits (ch. 3): 950 l of water, 800 kg of oil, pumps 75 m3/h, oil 930 l/min (A); the fan 1600 mm, 1395 rpm at 750,

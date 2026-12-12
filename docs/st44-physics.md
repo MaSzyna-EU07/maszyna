@@ -37,7 +37,9 @@ curve of fig. 5-5, c = 0.717 comes from point B of fig. 11-9 (2000 A, 470 V); po
 - The regulating winding takes up to 18.7 % of the setting (470 V of the selective characteristic without ID against
   578 V of the external one on position 15). The governor's plunger moves the core of ID in when the rack is over the rack
   that holds the shaft power of the position (`DEExcitationSettings:`), out when under, in 6 s for the whole stroke. That
-  is how the hyperbola of the power comes about.
+  is how the hyperbola of the power comes about. The last column of `DEExcitationSettings:`, the shaft power on five
+  motors, is used only with `PoweredAxlesEmergency`, which the file doesn't set: without it the column is read and left
+  unused.
 - The amplistat drives the magnetising winding of the exciter W-600 (188 turns) against its demagnetising one (140 turns,
   1.3 A), 0.5–8.5 A; the stabilising transformer TS feeds the rate of the exciter's voltage back. The exciter, at 2.408
   times the speed of the engine, feeds the field of GP-312 (1.2 Ω, 0.9 s), whose electromotive force goes with the field
@@ -116,8 +118,6 @@ The water heater, switched on with the water pump, warms the block of the engine
 
 ## The numbers (tests/unit/test_st44.cpp)
 
-| | the file | the book |
-|---|---|---|
 On position 15 the load regulator holds the rated 1470 kW of the 14D40 less the 14.8 kW its exhaust silencer costs on
 the locomotive (p. 91, 150, 401): 1455.2 kW. The other positions hold what table 11-2 gives on the locomotive. The force
 is compared in the state of the book's measurement: accelerating on position 15, the engine hot with the fan of the
@@ -138,6 +138,8 @@ ones. Under 12 km/h the slip relays work at the limit of adhesion, as the book's
 gives 284 and 233 kN against 316 and 250 kN (points B and C): the generator there gives what fig. 5-5 shows, but the
 losses of the motors by fig. 5-9 at 700–800 A don't let the book's force out; the book's figures don't agree there.
 
+| what | the file | the book |
+|---|---|---|
 | shunting, accelerating on position 15 | 38 and 57 km/h | 35 and 50–55 km/h, 2450 and 2250 A |
 | shunting with 1500 t | 38.1 and 53.5 km/h | 35 and 50–55 km/h |
 | idling | 25 kg/h | 25 kg/h |

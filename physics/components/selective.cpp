@@ -71,7 +71,7 @@ double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
 {
 	auto const &guard{engineGuard};
 	// the rated revolutions: those of the last position of WWList
-	auto const rated{guard.ratedRpm > 0.0 ? guard.ratedRpm : DElist[MainCtrlPosNo].RPM};
+	auto const rated{DElist[MainCtrlPosNo].RPM};
 	if (rated <= 0.0 || Rpm <= 0.0)
 	{
 		return 0.0;

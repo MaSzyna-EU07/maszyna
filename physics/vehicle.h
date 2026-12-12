@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 //---------------------------------------------------------------------------
 // Q: 20160805 - odlaczenie pliku fizyki .pas od kompilacji
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -846,7 +847,6 @@ class Vehicle
 		double auxiliaryLinear{0.0};
 		double compressorPower{0.0};
 		double compressorLightShare{0.15};
-		double ratedRpm{0.0}; // 0, the revolutions of the last position of WWList
 		// the starter: the generator as a series motor on the battery. its flux StarterFluxA tanh(I/StarterFluxB) [N m/A],
 		// the resistance of its circuit with the battery's [ohm], the electromotive force of the battery [V]; the moment of
 		// the engine turned over at 75 degrees of the oil [N m], more by CrankingOilFactor a degree under it
