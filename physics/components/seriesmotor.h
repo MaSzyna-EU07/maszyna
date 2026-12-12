@@ -65,56 +65,56 @@ class SeriesMotor
 
 	// the flux linkage [V s / rad] at the current [A], the stage of shunting leaving FieldShare of it to the field. the field
 	// turns round with the current, and the electromotive force with it
-	double Flux(double const Current, double const FieldShare) const
+	double Flux(double const current, double const fieldShare) const
 	{
-		auto const field{std::max(FieldShare - config.armatureReaction, 0.0) * std::abs(Current)};
-		return std::copysign(config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field, Current);
+		auto const field{std::max(fieldShare - config.armatureReaction, 0.0) * std::abs(current)};
+		return std::copysign(config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field, current);
 	}
 	// its slope by the current [V s / rad / A], the same either way of the current
-	double FluxSlope(double const Current, double const FieldShare) const
+	double FluxSlope(double const current, double const fieldShare) const
 	{
-		auto const share{std::max(FieldShare - config.armatureReaction, 0.0)};
-		auto const cosh{std::cosh(share * std::abs(Current) / config.fluxKnee)};
+		auto const share{std::max(fieldShare - config.armatureReaction, 0.0)};
+		auto const cosh{std::cosh(share * std::abs(current) / config.fluxKnee)};
 		return share * (config.fluxSaturation / config.fluxKnee / (cosh * cosh) + config.fluxSlope);
 	}
 	// the resistance of the circuit of the motor [ohm] with FieldShare of the current in its field, at the temperature [deg C]
-	double Resistance(double const FieldShare, double const Temperature) const
+	double Resistance(double const fieldShare, double const temperature) const
 	{
-		return config.resistance * (1.0 - config.fieldShare + config.fieldShare * FieldShare) * (copperZero + Temperature) / (copperZero + config.resistanceTemperature);
+		return config.resistance * (1.0 - config.fieldShare + config.fieldShare * fieldShare) * (copperZero + temperature) / (copperZero + config.resistanceTemperature);
 	}
 	// the drop on the brushes [V], with the sign of the current
-	double BrushDrop(double const Current) const { return config.brushDrop * std::tanh(Current / brushCurrent); }
+	double BrushDrop(double const current) const { return config.brushDrop * std::tanh(current / brushCurrent); }
 	// the losses [W]: of the bearings and the air, which go with the speed; of the iron, with the speed and the square of the
 	// flux, so that the weakened field of a fast run loses little; and the additional ones of the load, with the speed too,
 	// so that the load takes a moment off the shaft at any speed and no power at standstill
-	double Losses(double const Omega, double const Current, double const FieldShare) const { return LossMoment(std::abs(Omega), Current, FieldShare) * std::abs(Omega); }
+	double Losses(double const omega, double const current, double const fieldShare) const { return LossMoment(std::abs(omega), current, fieldShare) * std::abs(omega); }
 	// the moment the losses take [N m], against the turning: as dry friction, through 0 with the direction of the turning
-	double LossMoment(double const Omega, double const Current, double const FieldShare) const
+	double LossMoment(double const omega, double const current, double const fieldShare) const
 	{
-		auto const speed{std::abs(Omega) / ratedOmega()};
-		auto const flux{Flux(Current, FieldShare) / Flux(config.ratedCurrent, 1.0)};
+		auto const speed{std::abs(omega) / ratedOmega()};
+		auto const flux{Flux(current, fieldShare) / Flux(config.ratedCurrent, 1.0)};
 		auto const mechanical{config.idleLoss * (1.0 - config.ironLossShare)};
 		auto const iron{config.idleLoss * config.ironLossShare * std::pow(speed, ironLossExponent - 1.0) * flux * flux};
-		return (mechanical + iron + loadLossAtRatedSpeed(Current)) / ratedOmega() * std::tanh(Omega / reversalSpeed);
+		return (mechanical + iron + loadLossAtRatedSpeed(current)) / ratedOmega() * std::tanh(omega / reversalSpeed);
 	}
 	// the moment on the shaft [N m] at the current [A] and the angular speed [rad/s]
-	double Moment(double const Current, double const Omega, double const FieldShare) const { return Flux(Current, FieldShare) * Current - LossMoment(Omega, Current, FieldShare); }
+	double Moment(double const current, double const omega, double const fieldShare) const { return Flux(current, fieldShare) * current - LossMoment(omega, current, fieldShare); }
 	// the temperature of the windings [deg C] a step later, carrying the current at the stage given in the air of Ambient
-	double Heat(double const Temperature, double const Current, double const FieldShare, double const Ambient, bool const Blowers, double const dt) const
+	double Heat(double const temperature, double const current, double const fieldShare, double const ambient, bool const blowersOn, double const dt) const
 	{
-		auto const heat{Current * Current * Resistance(FieldShare, Temperature) + loadLossHeat * loadLossAtRatedSpeed(Current)};
+		auto const heat{current * current * Resistance(fieldShare, temperature) + loadLossHeat * loadLossAtRatedSpeed(current)};
 		auto const ratedCooling{config.ratedCurrent * config.ratedCurrent * config.resistance / config.temperatureRise};
-		auto const cooling{ratedCooling * (Blowers ? 1.0 : stillAirCooling)};
+		auto const cooling{ratedCooling * (blowersOn ? 1.0 : stillAirCooling)};
 		// the heat capacity of the windings is that of ThermalTime with the blowers running: without them the time gets longer
-		return Temperature + (heat - cooling * (Temperature - Ambient)) / (ratedCooling * config.thermalTime) * dt;
+		return temperature + (heat - cooling * (temperature - ambient)) / (ratedCooling * config.thermalTime) * dt;
 	}
 
   private:
 	double ratedOmega() const { return config.ratedSpeed * std::numbers::pi / 30.0; }
 	// the additional losses of the load at RatedSpeed [W]
-	double loadLossAtRatedSpeed(double const Current) const
+	double loadLossAtRatedSpeed(double const current) const
 	{
-		auto const load{std::abs(Current) / config.ratedCurrent};
+		auto const load{std::abs(current) / config.ratedCurrent};
 		return config.loadLoss * load * load * load;
 	}
 	// the angular speed over which the losses turn the other way with the motor [rad/s]

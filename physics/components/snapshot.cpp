@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <span>
@@ -590,6 +591,18 @@ struct physics::Vehicle::snapshot_members
 		};
 	}
 
+	// the two latches of the relays of the field shunting as one number: 1 no stage gone out yet, 2 a stage held out by the
+	// current. a snapshot of an earlier build of this branch has only the first
+	static double weakening_flags(FieldWeakeningRelays::State const &State)
+	{
+		return (State.firstDrop ? 1.0 : 0.0) + (State.held ? 2.0 : 0.0);
+	}
+	static FieldWeakeningRelays::State weakening_of(double const Stage, double const Timer, double const Flags)
+	{
+		auto const flags{static_cast<int>(Flags)};
+		return {.stage = static_cast<int>(Stage), .timer = Timer, .firstDrop = (flags % 2) != 0, .held = flags >= 2};
+	}
+
 	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
 	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors;
 	// then what its last step gave: the current and the voltage of the generator, the power it took from the shaft, the
@@ -597,8 +610,8 @@ struct physics::Vehicle::snapshot_members
 	static std::vector<double> dieselcircuit_numbers(Vehicle const &V)
 	{
 		auto const state{V.dieselCircuit.Save()};
-		std::vector<double> numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
-		                            static_cast<double>(state.weakening.stage), state.weakening.timer, state.weakening.firstDrop ? 1.0 : 0.0,
+		std::vector numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
+		                            static_cast<double>(state.weakening.stage), state.weakening.timer, weakening_flags(state.weakening),
 		                            protections_number(state.idleCauses), state.groups.voltage};
 		numbers.insert(numbers.end(), state.groups.currents.begin(), state.groups.currents.end());
 		std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
@@ -607,6 +620,7 @@ struct physics::Vehicle::snapshot_members
 		numbers.insert(numbers.end(), state.last.moments.begin(), state.last.moments.end());
 		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
 		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
+		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
 		return numbers;
 	}
 
@@ -617,7 +631,7 @@ struct physics::Vehicle::snapshot_members
 		DieselElectricCircuit::State state;
 		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
 		state.regulator = Numbers[3];
-		state.weakening = {static_cast<int>(Numbers[4]), Numbers[5], Numbers[6] != 0.0};
+		state.weakening = weakening_of(Numbers[4], Numbers[5], Numbers[6]);
 		state.idleCauses = protections_of(Numbers[7]);
 		state.groups.voltage = Numbers[8];
 		auto rest{Numbers.subspan(dieselcircuit_scalars)};
@@ -627,7 +641,7 @@ struct physics::Vehicle::snapshot_members
 		rest = rest.subspan(MotorGroups::maxGroups);
 		std::ranges::copy(rest.first(MotorGroups::maxMotors), state.groups.temperatures.begin());
 		rest = rest.subspan(MotorGroups::maxMotors);
-		if (rest.size() == dieselcircuit_outcome)
+		if (rest.size() >= dieselcircuit_outcome)
 		{
 			state.last.current = rest[0];
 			state.last.voltage = rest[1];
@@ -636,8 +650,12 @@ struct physics::Vehicle::snapshot_members
 			std::ranges::copy(rest.first(MotorGroups::maxMotors), state.last.moments.begin());
 			rest = rest.subspan(MotorGroups::maxMotors);
 			V.wheelsetForceShared = rest[0] != 0.0;
-			std::ranges::copy(rest.subspan(1), V.wheelsetForceShares.begin());
+			std::ranges::copy(rest.subspan(1, MotorGroups::maxMotors), V.wheelsetForceShares.begin());
+			rest = rest.subspan(1 + MotorGroups::maxMotors);
 		}
+		// whether the fuse is the overcurrent relays' own; an earlier build of this branch didn't keep it, and a fuse blown
+		// with a relay tripped was then theirs
+		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && std::ranges::any_of(state.groups.tripped, std::identity{}) : rest[0] != 0.0;
 		V.dieselCircuit.Restore(state);
 	}
 	static constexpr std::size_t dieselcircuit_scalars{9};
@@ -682,7 +700,8 @@ struct physics::Vehicle::snapshot_members
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
 		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))};
-		    (values.size() == dieselcircuit_size || values.size() == dieselcircuit_size + dieselcircuit_outcome) && V.dieselCircuit.IsDefined())
+		    (values.size() == dieselcircuit_size || values.size() == dieselcircuit_size + dieselcircuit_outcome || values.size() == dieselcircuit_size + dieselcircuit_outcome + 1) &&
+		    V.dieselCircuit.IsDefined())
 		{
 			restore_dieselcircuit(V, values);
 		}

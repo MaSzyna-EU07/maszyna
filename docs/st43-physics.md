@@ -47,7 +47,9 @@ of the parts knows the vehicle, so the tests drive them alone as well.
    drop on their circuits and the inductance of the group.
 5. The relays of the field shunting: the next stage comes in when the rheostat has reached the contact of its microswitch,
    that is, when the generator can't hold the power of the position any more; a stage goes out when the current of the
-   generator reaches `DropCurrent`. The relays may let in all the stages of `SCPN`: the driver's switch of the third stage
+   generator reaches `DropCurrent`, and no stage comes in again until the current has fallen under `ReturnCurrent`:
+   otherwise the stage taken out would come in at once, its current would go over the relays again, and the contactors
+   would chatter. The relays may let in all the stages of `SCPN`: the driver's switch of the third stage
    has no cab control yet.
 
 The force is that of the moments of the motors through the gear, each wheelset with its own share (`WheelsetAdhesion` takes
@@ -90,10 +92,12 @@ log says which and the vehicle runs without the circuit.
 - `FieldRheostat:` ... `END-FRH`: a row for each contact, its resistance [ohm], from the most excitation on.
 - `LoadSchedule:` ... `END-LSCH`: a row for each position from 0 on, the power of the engine on it [kW]. Either list given
   again replaces the one before.
-- `FieldWeakening:` `StagePlate1` to `StagePlate4`, `BlockPlate`, `DropCurrent` [A], `DropDelay` [s].
+- `FieldWeakening:` `StagePlate1` to `StagePlate4`, `BlockPlate`, `DropCurrent` [A], `DropDelay` [s], `ReturnCurrent` [A]
+  (without it 0.85 of `DropCurrent`).
 - `EmergencyContactor:` `Blowers`, `Temperatures`, `Security` (Yes/No), `PipePressure` [bar].
 - `Brake:` `RapidOnSpeed`, `RapidOffSpeed` [km/h]: the rapid step of an `LSt` comes in over the first and stays until the
-  speed falls under the second (the two-stage LSt1: 60 and 50 km/h). Without them, at 55 km/h as before.
+  speed falls under the second (the two-stage LSt1: 60 and 50 km/h). Without them, at 55 km/h as before. Only
+  `BrakeValve=LSt` reads them: the `EStED` valve switches its rapid step at `RV` and leaves them aside.
 
 With the circuit defined, `Ftmax`, `Vhyp`, `Vadd`, `Cr`, `MotorParamTable:` and the power, voltage and current columns of
 `WWList:` aren't read for the force; `WWList:` gives the revolutions of the positions.

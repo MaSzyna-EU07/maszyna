@@ -806,17 +806,18 @@ class TLSt : public TESt4R
 
 	// double CylFlowSpeed[2][2]; // zmienna nie używana
 
-  protected:
-	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
-	double LBP = 0.0; // cisnienie hamulca pomocniczego
-	/// <summary>Rapid step ratio (1 - RMR; see SetRM).</summary>
-	double RM = 0.0; // przelozenie rapida
 	/// <summary>Speed the rapid step comes in over [km/h].</summary>
 	double rapidOnSpeed = 55.0;
 	/// <summary>Speed the rapid step goes out under [km/h]; the same as rapidOnSpeed, no hysteresis.</summary>
 	double rapidOffSpeed = 55.0;
 	/// <summary>The rapid step in, held between the two speeds.</summary>
 	bool rapidStage = false;
+
+  protected:
+	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
+	double LBP = 0.0; // cisnienie hamulca pomocniczego
+	/// <summary>Rapid step ratio (1 - RMR; see SetRM).</summary>
+	double RM = 0.0; // przelozenie rapida
 	/// <summary>ED brake state (0..1) — relaxes the pneumatic brake when ED is active.</summary>
 	double EDFlag = 0.0; // luzowanie hamulca z powodu zalaczonego ED
 
@@ -885,6 +886,8 @@ class TEStED : public TLSt
 
   public:
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
+	/// <summary>The EStED switches its rapid step at RV (CylinderFlow()), so the speeds of the LSt's two stages don't apply to it.</summary>
+	void SetRapidSpeeds(double const /*On*/, double const /*Off*/) override { /* no effect for this device type */ }
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
 	/// <summary>Initialises the EStED — sets up Miedzypoj, ImplsRes and the nozzle characteristics.</summary>

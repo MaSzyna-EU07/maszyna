@@ -26,36 +26,36 @@ double physics::CompoundGenerator::fieldWindingResistance() const
 	return config.fieldResistance * (copperZero + config.fieldTemperature) / (copperZero + referenceTemperature);
 }
 
-double physics::CompoundGenerator::ExternalResistance(double const Rheostat, int const Position, bool const AllGroups) const
+double physics::CompoundGenerator::ExternalResistance(double const rheostat, int const position, bool const allGroups) const
 {
-	auto resistance{config.fixedResistance + Rheostat};
-	if (Position <= 1)
+	auto resistance{config.fixedResistance + rheostat};
+	if (position <= 1)
 	{
 		resistance += config.startResistance1;
 	}
-	if (Position <= 2)
+	if (position <= 2)
 	{
 		resistance += config.startResistance2;
 	}
-	if (false == AllGroups)
+	if (false == allGroups)
 	{
 		resistance += config.groupOutResistance;
 	}
 	return resistance;
 }
 
-double physics::CompoundGenerator::SupplyVoltage(double const GeneratorRpm) const
+double physics::CompoundGenerator::SupplyVoltage(double const generatorRpm) const
 {
 	if (config.fieldVoltageSpeed <= 0.0)
 	{
 		return config.fieldVoltage;
 	}
-	return config.fieldVoltage * std::clamp(GeneratorRpm / config.fieldVoltageSpeed, 0.0, 1.0);
+	return config.fieldVoltage * std::clamp(generatorRpm / config.fieldVoltageSpeed, 0.0, 1.0);
 }
 
-void physics::CompoundGenerator::UpdateField(FieldInputs const &In)
+void physics::CompoundGenerator::UpdateField(FieldInputs const &in)
 {
-	if (In.dt <= 0.0)
+	if (in.dt <= 0.0)
 	{
 		return;
 	}
@@ -63,17 +63,17 @@ void physics::CompoundGenerator::UpdateField(FieldInputs const &In)
 	// the time of the winding stays as its resistance grows with the temperature
 	auto const inductance{config.fieldTime * winding};
 	auto const damped{config.dampingResistance > 0.0};
-	if (In.excited && In.supplyVoltage > 0.0)
+	if (in.excited && in.supplyVoltage > 0.0)
 	{
-		auto const external{std::max(ExternalResistance(In.rheostat, In.position, In.allGroups), 1e-6)};
+		auto const external{std::max(ExternalResistance(in.rheostat, in.position, in.allGroups), 1e-6)};
 		// implicit: the winding and its damping resistor together behind the external resistance
 		auto const conductance{1.0 / external + (damped ? 1.0 / config.dampingResistance : 0.0)};
-		fieldCurrent = (inductance / In.dt * fieldCurrent + In.supplyVoltage / external / conductance) / (inductance / In.dt + winding + 1.0 / conductance);
+		fieldCurrent = (inductance / in.dt * fieldCurrent + in.supplyVoltage / external / conductance) / (inductance / in.dt + winding + 1.0 / conductance);
 	}
 	else if (damped)
 	{
 		// the field dies away through the damping resistor
-		fieldCurrent = inductance / In.dt * fieldCurrent / (inductance / In.dt + winding + config.dampingResistance);
+		fieldCurrent = inductance / in.dt * fieldCurrent / (inductance / in.dt + winding + config.dampingResistance);
 	}
 	else
 	{
@@ -81,27 +81,27 @@ void physics::CompoundGenerator::UpdateField(FieldInputs const &In)
 	}
 	if (config.shuntResistance > 0.0)
 	{
-		shuntCurrent += (std::max(In.terminalVoltage, 0.0) / config.shuntResistance - shuntCurrent) * In.dt / (config.shuntTime + In.dt);
+		shuntCurrent += (std::max(in.terminalVoltage, 0.0) / config.shuntResistance - shuntCurrent) * in.dt / (config.shuntTime + in.dt);
 	}
 }
 
-double physics::CompoundGenerator::RatedEmf(double const Ampereturns) const
+double physics::CompoundGenerator::RatedEmf(double const ampereturns) const
 {
-	auto const magnitude{std::abs(Ampereturns)};
+	auto const magnitude{std::abs(ampereturns)};
 	auto const rise{config.emfSaturation * std::tanh(magnitude / config.emfKnee) + config.emfSlope * magnitude};
 	// the series winding stronger than the others turns the field round against the residual one
-	return Ampereturns >= 0.0 ? config.emfResidual + rise : config.emfResidual - rise;
+	return ampereturns >= 0.0 ? config.emfResidual + rise : config.emfResidual - rise;
 }
 
-double physics::CompoundGenerator::Emf(double const GeneratorRpm, double const ArmatureCurrent) const
+double physics::CompoundGenerator::Emf(double const generatorRpm, double const armatureCurrent) const
 {
-	return GeneratorRpm / config.ratedSpeed * RatedEmf(Excitation(ArmatureCurrent));
+	return generatorRpm / config.ratedSpeed * RatedEmf(Excitation(armatureCurrent));
 }
 
-double physics::CompoundGenerator::EmfSlope(double const GeneratorRpm, double const ArmatureCurrent) const
+double physics::CompoundGenerator::EmfSlope(double const generatorRpm, double const armatureCurrent) const
 {
-	auto const cosh{std::cosh(Excitation(ArmatureCurrent) / config.emfKnee)};
-	return -GeneratorRpm / config.ratedSpeed * config.seriesTurns * (config.emfSaturation / config.emfKnee / (cosh * cosh) + config.emfSlope);
+	auto const cosh{std::cosh(Excitation(armatureCurrent) / config.emfKnee)};
+	return -generatorRpm / config.ratedSpeed * config.seriesTurns * (config.emfSaturation / config.emfKnee / (cosh * cosh) + config.emfSlope);
 }
 
 double physics::CompoundGenerator::ArmatureResistance() const
@@ -109,35 +109,35 @@ double physics::CompoundGenerator::ArmatureResistance() const
 	return config.armatureResistance * (copperZero + temperature) / (copperZero + config.armatureTemperature);
 }
 
-double physics::CompoundGenerator::TerminalVoltage(double const GeneratorRpm, double const ArmatureCurrent) const
+double physics::CompoundGenerator::TerminalVoltage(double const generatorRpm, double const armatureCurrent) const
 {
-	return Emf(GeneratorRpm, ArmatureCurrent) - ArmatureResistance() * ArmatureCurrent - (ArmatureCurrent > 0.0 ? config.brushDrop : 0.0);
+	return Emf(generatorRpm, armatureCurrent) - ArmatureResistance() * armatureCurrent - (armatureCurrent > 0.0 ? config.brushDrop : 0.0);
 }
 
-double physics::CompoundGenerator::ConstantLoss(double const GeneratorRpm) const
+double physics::CompoundGenerator::ConstantLoss(double const generatorRpm) const
 {
-	return config.constantLoss * std::pow(std::max(GeneratorRpm, 0.0) / config.ratedSpeed, constantLossExponent);
+	return config.constantLoss * std::pow(std::max(generatorRpm, 0.0) / config.ratedSpeed, constantLossExponent);
 }
 
-double physics::CompoundGenerator::ShaftPower(double const GeneratorRpm, double const ArmatureCurrent) const
+double physics::CompoundGenerator::ShaftPower(double const generatorRpm, double const armatureCurrent) const
 {
-	return (Emf(GeneratorRpm, ArmatureCurrent) * ArmatureCurrent + ConstantLoss(GeneratorRpm)) / config.gearEfficiency;
+	return (Emf(generatorRpm, armatureCurrent) * armatureCurrent + ConstantLoss(generatorRpm)) / config.gearEfficiency;
 }
 
-void physics::CompoundGenerator::Heat(double const ArmatureCurrent, double const Ambient, double const dt)
+void physics::CompoundGenerator::Heat(double const armatureCurrent, double const ambient, double const dt)
 {
 	auto const cooling{config.ratedCurrent * config.ratedCurrent * config.armatureResistance / config.temperatureRise};
 	if (cooling <= 0.0 || config.thermalTime <= 0.0)
 	{
 		return;
 	}
-	auto const heat{ArmatureCurrent * ArmatureCurrent * config.armatureResistance};
-	temperature += (heat - cooling * (temperature - Ambient)) / (cooling * config.thermalTime) * dt;
+	auto const heat{armatureCurrent * armatureCurrent * config.armatureResistance};
+	temperature += (heat - cooling * (temperature - ambient)) / (cooling * config.thermalTime) * dt;
 }
 
-void physics::CompoundGenerator::Restore(State const &Saved)
+void physics::CompoundGenerator::Restore(State const &saved)
 {
-	fieldCurrent = Saved.fieldCurrent;
-	shuntCurrent = Saved.shuntCurrent;
-	temperature = Saved.temperature;
+	fieldCurrent = saved.fieldCurrent;
+	shuntCurrent = saved.shuntCurrent;
+	temperature = saved.temperature;
 }

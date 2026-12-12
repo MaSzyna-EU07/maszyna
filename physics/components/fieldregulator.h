@@ -54,18 +54,18 @@ class FieldRegulator
 		double dt{0.0}; // [s]
 	};
 	// a step: the contact the brush is on after it, 1 the most excitation
-	double Update(Inputs const &In);
+	double Update(Inputs const &in);
 
 	// the contact the brush is on, from 1 (the most excitation) to the number of contacts (the least), between two on its way
 	double Contact() const { return contact > 0.0 ? contact : static_cast<double>(config.steps.size()); }
 	// the resistance of the rheostat there [ohm]
 	double Resistance() const;
 	// a microswitch closed: the brush at the contact given or nearer the most excitation
-	bool ContactClosed(int const Plate) const { return Contact() <= Plate + 0.5; }
+	bool ContactClosed(int const plate) const { return Contact() <= plate + 0.5; }
 
 	// the state of the regulator, for a snapshot
 	double Save() const { return contact; }
-	void Restore(double const Saved) { contact = Saved; }
+	void Restore(double const saved) { contact = saved; }
 
   private:
 	double contact{0.0}; // 0: not yet moved, at the least excitation

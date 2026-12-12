@@ -54,9 +54,9 @@ class MotorGroups
 	bool IsDefined() const { return config.groups > 0 && config.inSeries > 0 && Motors() <= maxMotors && static_cast<std::size_t>(config.groups) <= maxGroups; }
 	std::size_t Motors() const { return static_cast<std::size_t>(config.groups) * static_cast<std::size_t>(config.inSeries); }
 	// the wheelset of the motor at the place given of the group given: the groups take a motor of each bogie in turn
-	std::size_t MotorOf(std::size_t const Group, std::size_t const Place) const { return Group + Place * static_cast<std::size_t>(config.groups); }
+	std::size_t MotorOf(std::size_t const group, std::size_t const place) const { return group + place * static_cast<std::size_t>(config.groups); }
 	// the share of the current the field keeps at the stage
-	double FieldShare(int Stage) const;
+	double FieldShare(int stage) const;
 	int Stages() const { return static_cast<int>(config.fieldShares.size()) - 1; }
 
 	// what a step goes by
@@ -78,21 +78,21 @@ class MotorGroups
 		std::array<double, maxMotors> moments{}; // of each motor [N m], in the direction it drives in
 	};
 	// a step of the circuit
-	Result Update(Inputs const &In, CompoundGenerator const &Generator, SeriesMotor const &Motor);
+	Result Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor);
 
 	// the current of a group [A]
-	double Current(std::size_t const Group) const { return currents[Group]; }
+	double Current(std::size_t const group) const { return currents[group]; }
 	// the greatest current of a group [A]
 	double GreatestCurrent() const;
 	// the overcurrent relay of a group tripped, its contactor held open
-	bool IsTripped(std::size_t const Group) const { return tripped[Group]; }
+	bool IsTripped(std::size_t const group) const { return tripped[group]; }
 	bool IsAnyTripped() const;
 	// the controller back at 0: the overcurrent relays drop out
 	void ResetOvercurrent() { tripped.fill(false); }
 	// a wheel-slip relay picked up
 	bool IsSlipping() const { return slipping; }
 	// half the difference of the voltages of the motors of a group [V]
-	double SlipVoltage(std::size_t const Group) const { return slipVoltages[Group]; }
+	double SlipVoltage(std::size_t const group) const { return slipVoltages[group]; }
 
 	// the state of the groups, for a snapshot
 	struct State
@@ -103,7 +103,7 @@ class MotorGroups
 		double voltage{0.0};
 	};
 	State Save() const { return {currents, temperatures, tripped, lastVoltage}; }
-	void Restore(State const &Saved);
+	void Restore(State const &saved);
 
   private:
 	std::array<double, maxGroups> currents{};

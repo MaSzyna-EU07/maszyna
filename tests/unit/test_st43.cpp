@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -83,9 +84,12 @@ struct effort {
 };
 constexpr std::array book_effort{effort{15.0, 25200.0}, effort{20.0, 21058.0}, effort{30.0, 15104.0}, effort{40.0, 11143.0}, effort{60.0, 7520.0}, effort{80.0, 5692.0}, effort{100.0, 4615.0}};
 
-// docs/st43_v1/st43.fiz with each text of Changes found in it put the other way, written to the folder; the path of the copy
+// docs/st43_v1/st43.fiz with each text of Changes found in it put the other way, written to the folder; the path of the copy.
+// the copy's lines end in \n whatever the checkout gave the file (CRLF on Windows with core.autocrlf), so that a text of
+// Changes that spans lines is found on every system
 std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
 	auto text{definition::source(st43_fiz).text()};
+	std::erase(text, '\r');
 	for (auto const &[from, to] : Changes) {
 		auto const at{text.find(from)};
 		REQUIRE(at != std::string::npos);
@@ -95,9 +99,9 @@ std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pa
 }
 
 // whether a line logged has the text
-bool logged(test::log_capture const &Log, std::string const &Text) {
+bool logged(test::log_capture const &Log, std::string_view const Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the entry of the vehicle in a snapshot, as a reader of the file gets it
@@ -231,7 +235,8 @@ TEST_CASE("st43 circuit: the generator bends its voltage down to the short circu
 	circuit.generator.Restore({23.6, 3.7, 75.0});
 	CHECK(circuit.generator.TerminalVoltage(1080.0, 0.0) == doctest::Approx(987.0).epsilon(0.03));
 	auto shorted{0.0};
-	for (auto current{3000.0}; current < 4500.0 && shorted == 0.0; current += 10.0) {
+	for (int step = 0; step < 150 && shorted == 0.0; ++step) {
+		auto const current{3000.0 + 10.0 * step};
 		circuit.generator.Restore({23.6, std::max(circuit.generator.TerminalVoltage(1080.0, current), 0.0) / 266.76, 75.0});
 		if (circuit.generator.TerminalVoltage(1080.0, current) <= 0.0) {
 			shorted = current;
@@ -328,7 +333,8 @@ TEST_CASE("st43: the stages of field shunting come in as the regulator runs out 
 	// the speed rising half a km/h a second
 	std::array<double, 4> in{};
 	auto stage{0};
-	for (auto speed{30.0}; speed < 100.0; speed += 0.5) {
+	for (int step = 0; step < 140; ++step) {
+		auto const speed{30.0 + 0.5 * step};
 		hold_speed(driven, speed, 1.0);
 		if (loco->Circuit().Stage() > stage) {
 			stage = loco->Circuit().Stage();
@@ -342,12 +348,32 @@ TEST_CASE("st43: the stages of field shunting come in as the regulator runs out 
 	CHECK(in[1] == doctest::Approx(46.0).epsilon(0.05));
 	CHECK(in[2] == doctest::Approx(56.0).epsilon(0.05));
 	CHECK(in[3] == doctest::Approx(70.0).epsilon(0.05));
-	// slowed down under load, the current of the generator reaches 2500 A and the relays take the stages out
-	for (auto speed{100.0}; speed > 18.0; speed -= 0.5) {
-		hold_speed(driven, speed, 1.0);
+	// slowed down under load, the current of the generator reaches 2500 A and the relays take the stages out, each once:
+	// a stage taken out isn't let in again while the current stays over the relays' return current, so the contactors
+	// don't chatter in the band where the current with the stage in is over 2500 A and without it under
+	auto changes{0};
+	auto last{loco->Circuit().Stage()};
+	auto const count_changes = [&loco, &changes, &last](double) {
+		if (loco->Circuit().Stage() != last) {
+			++changes;
+			last = loco->Circuit().Stage();
+		}
+	};
+	for (int step = 0; step < 164; ++step) {
+		hold_speed(driven, 100.0 - 0.5 * step, 1.0, count_changes);
 	}
+	MESSAGE("slowing from 100 to 18 km/h the stage changed ", changes, " times");
 	CHECK(loco->Circuit().Stage() == 0);
+	CHECK(changes == 3);
 	CHECK_FALSE(loco->Circuit().IsIdleForced());
+	// and speeding up again through the same band, each stage comes in once and stays
+	changes = 0;
+	for (int step = 0; step < 164; ++step) {
+		hold_speed(driven, 18.0 + 0.5 * step, 1.0, count_changes);
+	}
+	MESSAGE("speeding up from 18 to 100 km/h the stage changed ", changes, " times");
+	CHECK(loco->Circuit().Stage() == 3);
+	CHECK(changes == 3);
 }
 
 TEST_CASE("st43: the overcurrent relay of a group takes the engine to idling until the controller is back at 0") {
@@ -482,9 +508,9 @@ TEST_CASE("st43: notched to 1 coasting fast, the groups take their current from 
 	auto least{0.0};
 	auto most{0.0};
 	hold_speed(driven, 95.0, 10.0, [&loco, &least, &most](double) {
-		for (std::size_t g = 0; g < 3; ++g) {
-			least = std::min(least, loco->Circuit().groups.Current(g));
-			most = std::max(most, loco->Circuit().groups.Current(g));
+		for (std::size_t group = 0; group < 3; ++group) {
+			least = std::min(least, loco->Circuit().groups.Current(group));
+			most = std::max(most, loco->Circuit().groups.Current(group));
 		}
 	});
 	MESSAGE("position 1 at 95 km/h: the groups between ", least, " and ", most, " A, ", loco->Circuit().Voltage(), " V");
@@ -587,11 +613,19 @@ TEST_CASE("st43 circuit: the relays take the stages of the field shunting out th
 	CHECK(out[2] == doctest::Approx(physics::FieldWeakeningRelays::firstDropDelay).epsilon(0.25));
 	CHECK(out[1] - out[2] == doctest::Approx(2.5).epsilon(0.01));
 	CHECK(out[0] - out[1] == doctest::Approx(2.5).epsilon(0.01));
-	// the current back under it: they stay out until the regulator's microswitches let them in again
+	// the current under DropCurrent but over the return current: the microswitch closed, a stage taken out stays out
+	in.generatorCurrent = 0.5 * (relays.config.dropCurrent + relays.ReturnCurrent());
+	for (int i = 0; i < 100; ++i) {
+		relays.Update(in);
+	}
+	CHECK(relays.Stage() == 0);
+	CHECK(relays.IsHeld());
+	// the current back under the return current: they stay out until the regulator's microswitches let them in again
 	in.generatorCurrent = 2000.0;
 	in.stageContacts = {};
 	relays.Update(in);
 	CHECK(relays.Stage() == 0);
+	CHECK_FALSE(relays.IsHeld());
 	in.stageContacts = {true, false, false, false};
 	relays.Update(in);
 	relays.Update(in);

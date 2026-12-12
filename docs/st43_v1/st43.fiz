@@ -218,9 +218,10 @@ MotorGroups: Groups=3 InSeries=2 Overcurrent=1250 SlipVoltage=45 FieldShare1=0.7
 // 1250 A (b p. 160), the wheel-slip relay 29 at 45 V (b p. 161). the field of a motor keeps 74.7, 56.9 and 40 % of the
 // current at the three stages of shunting (i fig. 1-10, 3-11)
 
-FieldWeakening: StagePlate1=5 StagePlate2=3 StagePlate3=1 BlockPlate=7 DropCurrent=2500 DropDelay=2.5
+FieldWeakening: StagePlate1=5 StagePlate2=3 StagePlate3=1 BlockPlate=7 DropCurrent=2500 DropDelay=2.5 ReturnCurrent=2125
 // the microswitches on the cams of the rheostat (b fig. 2-36) and the relays 55, which take a stage out at 2500 A of the
-// generator, each next one 2.5 s later (b cz. 2 p. 51-53, from nr 313; 2 s before)
+// generator, each next one 2.5 s later (b cz. 2 p. 51-53, from nr 313; 2 s before). ReturnCurrent, under which they let
+// a stage in again (a: 0.85 of the pick-up, that of a usual current relay; the book gives none)
 
 EmergencyContactor: Blowers=Yes Temperatures=Yes Security=Yes PipePressure=1.0
 // the contactor 76: no excitation and the engine idling until the controller is back at 0, when an overcurrent relay trips,

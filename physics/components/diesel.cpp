@@ -604,7 +604,7 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 
 // the fill of the fuel rack the engine is meant to run at on the position: that giving the power of LoadSchedule at the
 // revolutions it has, which the field regulator holds
-double physics::Vehicle::DieselCircuitRackSchedule(int const Position) const
+double physics::Vehicle::dieselCircuitRackSchedule(int const position) const
 {
 	auto const rpm{60.0 * enrot};
 	auto const omega{Pirazy2 * enrot};
@@ -615,12 +615,12 @@ double physics::Vehicle::DieselCircuitRackSchedule(int const Position) const
 		return 0.0;
 	}
 	// under the first position the regulator holds the load at, it is that of this position
-	auto const power{dieselCircuit.Schedule(std::max(Position, dieselCircuit.regulator.config.firstPosition))};
+	auto const power{dieselCircuit.Schedule(std::max(position, dieselCircuit.regulator.config.firstPosition))};
 	return std::clamp((1000.0 * power / omega + friction) / full, 0.0, 1.0);
 }
 
 // the boost protection of the engine holding the fuel back: the rack asks for more than the air burns
-bool physics::Vehicle::DieselCircuitBoostLimited() const
+bool physics::Vehicle::dieselCircuitBoostLimited() const
 {
 	if (false == dieselGovernor.IsEngaged())
 	{
@@ -633,7 +633,7 @@ bool physics::Vehicle::DieselCircuitBoostLimited() const
 }
 
 // the protections which make the emergency contactor of the main circuit act now
-physics::DieselElectricCircuit::Protections physics::Vehicle::DieselCircuitIdleCauses() const
+physics::DieselElectricCircuit::Protections physics::Vehicle::dieselCircuitIdleCauses() const
 {
 	auto const &config{dieselCircuit.config};
 	return {
@@ -646,7 +646,7 @@ physics::DieselElectricCircuit::Protections physics::Vehicle::DieselCircuitIdleC
 
 // the angular speed of each traction motor [rad/s] in the direction it drives in: with AdhesionModel=Polach that of its own
 // wheelset, else that of the wheels together
-void physics::Vehicle::DieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &Omega) const
+void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &omega) const
 {
 	// rolling against the reverser the motors turn backwards; with the reverser in neutral they take no current anyway
 	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
@@ -656,12 +656,12 @@ void physics::Vehicle::DieselCircuitMotorSpeeds(std::array<double, MotorGroups::
 	for (std::size_t k = 0; k < motors; ++k)
 	{
 		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * M_PI * wheelDiameter};
-		Omega[k] = rim * 2.0 / wheelDiameter * Transmision.Ratio * direction;
+		omega[k] = rim * 2.0 / wheelDiameter * Transmision.Ratio * direction;
 	}
 }
 
 // what the main circuit of a diesel-electric's own parts misses of the rest of the definition; empty, nothing
-std::string physics::Vehicle::DieselCircuitMissing() const
+std::string physics::Vehicle::dieselCircuitMissing() const
 {
 	if (EngineType != TEngineType::DieselElectric)
 	{
@@ -687,13 +687,13 @@ std::string physics::Vehicle::DieselCircuitMissing() const
 	return {};
 }
 
-void physics::Vehicle::CompleteDieselCircuitDefinition()
+void physics::Vehicle::completeDieselCircuitDefinition()
 {
 	if (false == dieselCircuit.generator.config.enabled)
 	{
 		return;
 	}
-	if (auto const missing{DieselCircuitMissing()}; false == missing.empty())
+	if (auto const missing{dieselCircuitMissing()}; false == missing.empty())
 	{
 		WriteLog(std::format("MainGenerator: the main circuit needs {}, the vehicle runs without it", missing));
 		dieselCircuit.generator.config.enabled = false;
@@ -702,15 +702,15 @@ void physics::Vehicle::CompleteDieselCircuitDefinition()
 
 // the groups of motors the disconnector takes out (PoweredAxlesEmergency): the last ones, as many as hold the motors it
 // takes out of those of the main circuit
-void physics::Vehicle::DieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &Out) const
+void physics::Vehicle::dieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &out) const
 {
 	auto const &config{dieselCircuit.groups.config};
 	auto const motors{static_cast<int>(dieselCircuit.groups.Motors())};
 	auto const outMotors{motors - std::clamp(nPoweredAxles, 0, motors)};
 	auto const outGroups{(outMotors + config.inSeries - 1) / config.inSeries};
-	for (auto g = config.groups - outGroups; g < config.groups; ++g)
+	for (auto group = config.groups - outGroups; group < config.groups; ++group)
 	{
-		Out[static_cast<std::size_t>(g)] = true;
+		out[static_cast<std::size_t>(group)] = true;
 	}
 }
 
@@ -719,7 +719,7 @@ bool physics::Vehicle::DieselCircuitInCharge() const
 	return EIMCtrlType == 0 && false == ShuntMode && dieselCircuit.IsDefined();
 }
 
-std::span<double const> physics::Vehicle::WheelsetForceShares() const
+std::span<double const> physics::Vehicle::circuitForceShares() const
 {
 	if (false == wheelsetForceShared || false == DieselCircuitInCharge())
 	{
@@ -740,9 +740,9 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .contactors = lineContactors.IsClosed() && lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .engineRevolutions = enrot,
 	    .rack = dieselGovernor.Rack(),
-	    .rackSchedule = DieselCircuitRackSchedule(position),
-	    .boostLimited = DieselCircuitBoostLimited(),
-	    .idleCauses = DieselCircuitIdleCauses(),
+	    .rackSchedule = dieselCircuitRackSchedule(position),
+	    .boostLimited = dieselCircuitBoostLimited(),
+	    .idleCauses = dieselCircuitIdleCauses(),
 	    .excitationCut = excitationProtection.IsCut(),
 	    // without blowers of its own in the definition the motors count as cooled
 	    .blowers = MotorBlowers[VehicleEnd::front].speed == 0.f || MotorBlowers[VehicleEnd::front].is_active || MotorBlowers[VehicleEnd::rear].is_active,
@@ -751,8 +751,8 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
 	};
-	DieselCircuitMotorSpeeds(inputs.motorOmega);
-	DieselCircuitGroupsOut(inputs.groupsOut);
+	dieselCircuitMotorSpeeds(inputs.motorOmega);
+	dieselCircuitGroupsOut(inputs.groupsOut);
 	auto const wasTripped{dieselCircuit.groups.IsAnyTripped()};
 	dieselCircuit.Update(inputs);
 
@@ -762,15 +762,17 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	EnginePower = 0.001 * dieselCircuit.Voltage() * dieselCircuit.Current();
 	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
 	scndCtrlPos = dieselCircuit.Stage();
-	// the overcurrent relay of a group shows as the fuse; it drops out with the controller back at 0, and takes the fuse it
-	// set with it
+	// the overcurrent relay of a group shows as the fuse; it drops out with the controller back at 0, and takes the fuse with
+	// it only when it was the one that blew it
 	if (dieselCircuit.groups.IsAnyTripped())
 	{
+		circuitBlewFuse = circuitBlewFuse || false == FuseFlag;
 		FuseOff();
 	}
-	else if (wasTripped)
+	else if (wasTripped && circuitBlewFuse)
 	{
 		FuseFlag = false;
+		circuitBlewFuse = false;
 	}
 
 	// the force at the rims of each wheelset, the losses of the transmission against the way the moment goes

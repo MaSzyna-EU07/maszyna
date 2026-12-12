@@ -79,31 +79,31 @@ class CompoundGenerator
 		double dt{0.0}; // [s]
 	};
 	// a step of the currents of the separate and the shunt winding
-	void UpdateField(FieldInputs const &In);
+	void UpdateField(FieldInputs const &in);
 
 	// the resistance of the circuit of the separate winding outside it [ohm]
-	double ExternalResistance(double Rheostat, int Position, bool AllGroups) const;
+	double ExternalResistance(double rheostat, int position, bool allGroups) const;
 	// the voltage the auxiliary network gives the separate winding at the revolutions of the generator [V]
-	double SupplyVoltage(double GeneratorRpm) const;
+	double SupplyVoltage(double generatorRpm) const;
 	// the excitation [A of the separate winding] with the current of the armature given
-	double Excitation(double const ArmatureCurrent) const { return fieldCurrent + config.shuntTurns * shuntCurrent - config.seriesTurns * ArmatureCurrent; }
+	double Excitation(double const armatureCurrent) const { return fieldCurrent + config.shuntTurns * shuntCurrent - config.seriesTurns * armatureCurrent; }
 	// the electromotive force at RatedSpeed [V] by the excitation
-	double RatedEmf(double Ampereturns) const;
+	double RatedEmf(double ampereturns) const;
 	// the electromotive force [V] at the revolutions of the generator and the current of the armature
-	double Emf(double GeneratorRpm, double ArmatureCurrent) const;
+	double Emf(double generatorRpm, double armatureCurrent) const;
 	// its slope by the current of the armature [V / A], not over 0
-	double EmfSlope(double GeneratorRpm, double ArmatureCurrent) const;
+	double EmfSlope(double generatorRpm, double armatureCurrent) const;
 	// the resistance of the armature's circuit [ohm] at its temperature now
 	double ArmatureResistance() const;
 	// the voltage at the terminals [V]
-	double TerminalVoltage(double GeneratorRpm, double ArmatureCurrent) const;
+	double TerminalVoltage(double generatorRpm, double armatureCurrent) const;
 	// the losses which don't go with the load [W]
-	double ConstantLoss(double GeneratorRpm) const;
+	double ConstantLoss(double generatorRpm) const;
 	// the power the generator takes from the crankshaft [W], giving the current at the revolutions of the generator
-	double ShaftPower(double GeneratorRpm, double ArmatureCurrent) const;
+	double ShaftPower(double generatorRpm, double armatureCurrent) const;
 
 	// the temperature of the armature follows the heat of its current, in the air of Ambient [deg C]
-	void Heat(double ArmatureCurrent, double Ambient, double dt);
+	void Heat(double armatureCurrent, double ambient, double dt);
 
 	double FieldCurrent() const { return fieldCurrent; }
 	double ShuntCurrent() const { return shuntCurrent; }
@@ -117,7 +117,7 @@ class CompoundGenerator
 		double temperature{20.0};
 	};
 	State Save() const { return {fieldCurrent, shuntCurrent, temperature}; }
-	void Restore(State const &Saved);
+	void Restore(State const &saved);
 
   private:
 	// the resistance of the separate winding at the temperature it runs at [ohm]

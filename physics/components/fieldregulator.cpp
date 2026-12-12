@@ -13,27 +13,27 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 
-double physics::FieldRegulator::Update(Inputs const &In)
+double physics::FieldRegulator::Update(Inputs const &in)
 {
-	if (false == IsDefined() || In.dt <= 0.0)
+	if (false == IsDefined() || in.dt <= 0.0)
 	{
 		return Contact();
 	}
 	auto const last{static_cast<double>(config.steps.size())};
 	auto const fullSpeed{(last - 1.0) / std::max(config.travelTime, 1e-3)};
 	auto speed{0.0};
-	if (false == In.regulating || In.towardsMinimum || In.slipping)
+	if (false == in.regulating || in.towardsMinimum || in.slipping)
 	{
 		// towards the least excitation
-		speed = fullSpeed * (In.slipping ? config.slipSpeed : 1.0);
+		speed = fullSpeed * (in.slipping ? config.slipSpeed : 1.0);
 	}
-	else if (auto const error{In.rack - In.schedule}; std::abs(error) >= config.rackDeadBand)
+	else if (auto const error{in.rack - in.schedule}; std::abs(error) >= config.rackDeadBand)
 	{
 		// the pilot valve opens with the rack off its schedule: over it, the engine is overloaded
 		auto const opening{(error - std::copysign(config.rackDeadBand, error)) / std::max(config.rackBand, 1e-6)};
 		speed = fullSpeed * std::clamp(opening, -1.0, 1.0);
 	}
-	contact = std::clamp(Contact() + speed * In.dt, 1.0, last);
+	contact = std::clamp(Contact() + speed * in.dt, 1.0, last);
 	return contact;
 }
 

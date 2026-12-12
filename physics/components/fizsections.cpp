@@ -262,6 +262,8 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 
 	extract_value(brakes.config.rapidRatio, "RM", line, "1");
 	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+	// the two speeds of the rapid step of an LSt valve (TLSt::SetRapidSpeeds()); the EStED, which derives from it, switches
+	// at RV and doesn't read them
 	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
 	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
 }
@@ -1550,6 +1552,7 @@ void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
 	extract_value(config.blockPlate, "BlockPlate", line, "");
 	read_not_negative(config.dropCurrent, "DropCurrent", line);
 	read_not_negative(config.dropDelay, "DropDelay", line);
+	read_not_negative(config.returnCurrent, "ReturnCurrent", line);
 }
 
 // EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0

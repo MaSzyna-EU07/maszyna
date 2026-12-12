@@ -1590,15 +1590,6 @@ class Vehicle
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
 	void DieselElectricCircuitStep(double dt);
-	// the parts of DieselElectricCircuitStep()
-	double DieselCircuitRackSchedule(int Position) const;
-	bool DieselCircuitBoostLimited() const;
-	DieselElectricCircuit::Protections DieselCircuitIdleCauses() const;
-	void DieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &Omega) const;
-	void DieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &Out) const;
-	std::string DieselCircuitMissing() const;
-	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
-	std::span<double const> WheelsetForceShares() const;
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -1969,6 +1960,15 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// the parts of DieselElectricCircuitStep()
+	double dieselCircuitRackSchedule(int position) const;
+	bool dieselCircuitBoostLimited() const;
+	DieselElectricCircuit::Protections dieselCircuitIdleCauses() const;
+	void dieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &omega) const;
+	void dieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &out) const;
+	std::string dieselCircuitMissing() const;
+	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
+	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2112,6 +2112,7 @@ class Vehicle
 	DieselElectricCircuit dieselCircuit; // the main circuit of MainGenerator:, MotorGroups: and the rest
 	std::array<double, MotorGroups::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselCircuit
 	bool wheelsetForceShared{false}; // the shares are those of the last step
+	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselCircuit, which the relay mends dropping out
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2174,6 +2175,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	void LoadFIZ_TableRow(std::string const &inputline);
 	void LoadFIZ_Param(std::string const &line);
@@ -2256,7 +2258,7 @@ class Vehicle
 	// after the definition is read: what a diesel-electric's keys give only together
 	void CompleteDieselElectricDefinition();
 	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
-	void CompleteDieselCircuitDefinition();
+	void completeDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

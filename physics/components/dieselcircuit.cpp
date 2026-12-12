@@ -12,87 +12,87 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 
-double physics::DieselElectricCircuit::Schedule(int const Position) const
+double physics::DieselElectricCircuit::Schedule(int const position) const
 {
 	if (config.schedule.empty())
 	{
 		return 0.0;
 	}
-	return config.schedule[static_cast<std::size_t>(std::clamp(Position, 0, static_cast<int>(config.schedule.size()) - 1))];
+	return config.schedule[static_cast<std::size_t>(std::clamp(position, 0, static_cast<int>(config.schedule.size()) - 1))];
 }
 
-void physics::DieselElectricCircuit::Restore(State const &Saved)
+void physics::DieselElectricCircuit::Restore(State const &saved)
 {
-	generator.Restore(Saved.generator);
-	regulator.Restore(Saved.regulator);
-	groups.Restore(Saved.groups);
-	weakening.Restore(Saved.weakening);
-	idleCauses = Saved.idleCauses;
-	last = Saved.last;
-	shaftPower = Saved.shaftPower;
+	generator.Restore(saved.generator);
+	regulator.Restore(saved.regulator);
+	groups.Restore(saved.groups);
+	weakening.Restore(saved.weakening);
+	idleCauses = saved.idleCauses;
+	last = saved.last;
+	shaftPower = saved.shaftPower;
 }
 
-void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &In)
+void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
 {
-	if (In.position <= 0)
+	if (in.position <= 0)
 	{
 		// the controller back at 0 drops the contactor and the overcurrent relays
 		idleCauses = {};
 		groups.ResetOvercurrent();
 		return;
 	}
-	idleCauses.Add(In.idleCauses);
+	idleCauses.Add(in.idleCauses);
 	idleCauses.overcurrent = idleCauses.overcurrent || groups.IsAnyTripped();
 }
 
-void physics::DieselElectricCircuit::Update(Inputs const &In)
+void physics::DieselElectricCircuit::Update(Inputs const &in)
 {
-	if (false == IsDefined() || In.dt <= 0.0)
+	if (false == IsDefined() || in.dt <= 0.0)
 	{
 		return;
 	}
-	updateIdleContactor(In);
-	blowersMissing = config.idleWithoutBlowers && false == In.blowers;
-	auto const powered{In.contactors && In.position >= 1};
-	auto const allGroups{std::ranges::none_of(In.groupsOut, [](bool const Out) { return Out; })};
-	auto const holdsLoad{In.position >= regulator.config.firstPosition};
+	updateIdleContactor(in);
+	blowersMissing = config.idleWithoutBlowers && false == in.blowers;
+	auto const powered{in.contactors && in.position >= 1};
+	auto const allGroups{std::ranges::none_of(in.groupsOut, [](bool const Out) { return Out; })};
+	auto const holdsLoad{in.position >= regulator.config.firstPosition};
 	// the excitation contactor: not with the emergency contactor picked up, nor with the vehicle's protection cutting the
 	// excitation; with the engine held at idling only on the positions the regulator doesn't hold the load at
-	excited = powered && false == IsIdleForced() && false == In.excitationCut && (false == blowersMissing || false == holdsLoad);
-	auto const generatorRpm{60.0 * In.engineRevolutions * generator.config.gearRatio};
+	excited = powered && false == IsIdleForced() && false == in.excitationCut && (false == blowersMissing || false == holdsLoad);
+	auto const generatorRpm{60.0 * in.engineRevolutions * generator.config.gearRatio};
 
 	regulator.Update(FieldRegulator::Inputs{
-	    .rack = In.rack,
-	    .schedule = In.rackSchedule,
+	    .rack = in.rack,
+	    .schedule = in.rackSchedule,
 	    .regulating = holdsLoad && excited && false == IsEngineHeldIdling(),
-	    .towardsMinimum = In.boostLimited,
+	    .towardsMinimum = in.boostLimited,
 	    .slipping = groups.IsSlipping(),
-	    .dt = In.dt,
+	    .dt = in.dt,
 	});
 	generator.UpdateField(CompoundGenerator::FieldInputs{
 	    .supplyVoltage = generator.SupplyVoltage(generatorRpm),
 	    .excited = excited,
 	    .rheostat = regulator.Resistance(),
-	    .position = In.position,
+	    .position = in.position,
 	    .allGroups = allGroups,
 	    .terminalVoltage = last.voltage,
-	    .dt = In.dt,
+	    .dt = in.dt,
 	});
 
 	MotorGroups::Inputs circuit{
-	    .omega = In.motorOmega,
+	    .omega = in.motorOmega,
 	    .stage = weakening.Stage(),
 	    .generatorRpm = generatorRpm,
-	    .ambient = In.ambient,
-	    .blowers = In.blowers,
-	    .dt = In.dt,
+	    .ambient = in.ambient,
+	    .blowers = in.blowers,
+	    .dt = in.dt,
 	};
 	for (std::size_t g = 0; g < MotorGroups::maxGroups; ++g)
 	{
-		circuit.closed[g] = powered && false == groups.IsTripped(g) && false == In.groupsOut[g];
+		circuit.closed[g] = powered && false == groups.IsTripped(g) && false == in.groupsOut[g];
 	}
 	last = groups.Update(circuit, generator, motor);
-	generator.Heat(last.current, In.ambient, In.dt);
+	generator.Heat(last.current, in.ambient, in.dt);
 	shaftPower = generator.ShaftPower(generatorRpm, last.current);
 
 	FieldWeakeningRelays::Inputs relays{
@@ -100,8 +100,8 @@ void physics::DieselElectricCircuit::Update(Inputs const &In)
 	    .blockContact = weakening.config.blockPlate <= 0 || regulator.ContactClosed(weakening.config.blockPlate),
 	    // not with a group of motors out: the current of the others would trip their relays
 	    .allowed = excited && allGroups,
-	    .stages = std::min(In.stages, groups.Stages()),
-	    .dt = In.dt,
+	    .stages = std::min(in.stages, groups.Stages()),
+	    .dt = in.dt,
 	};
 	for (std::size_t stage = 0; stage < FieldWeakeningRelays::maxStages; ++stage)
 	{

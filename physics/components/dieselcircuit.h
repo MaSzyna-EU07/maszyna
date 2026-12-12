@@ -66,13 +66,13 @@ class DieselElectricCircuit
 
 		bool Any() const { return overcurrent || waterTemperature || oilTemperature || pipePressure || security; }
 		// these and those given
-		void Add(Protections const &Other)
+		void Add(Protections const &other)
 		{
-			overcurrent = overcurrent || Other.overcurrent;
-			waterTemperature = waterTemperature || Other.waterTemperature;
-			oilTemperature = oilTemperature || Other.oilTemperature;
-			pipePressure = pipePressure || Other.pipePressure;
-			security = security || Other.security;
+			overcurrent = overcurrent || other.overcurrent;
+			waterTemperature = waterTemperature || other.waterTemperature;
+			oilTemperature = oilTemperature || other.oilTemperature;
+			pipePressure = pipePressure || other.pipePressure;
+			security = security || other.security;
 		}
 	};
 
@@ -84,7 +84,7 @@ class DieselElectricCircuit
 	// the circuit is defined: all its parts are there
 	bool IsDefined() const { return generator.config.enabled && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
 	// the power of the engine's shaft the regulator holds on the position [kW]
-	double Schedule(int Position) const;
+	double Schedule(int position) const;
 
 	// what a step goes by
 	struct Inputs
@@ -107,13 +107,13 @@ class DieselElectricCircuit
 		double dt{0.0}; // [s]
 	};
 	// a step of the whole circuit
-	void Update(Inputs const &In);
+	void Update(Inputs const &in);
 
 	// the generator's current [A] and voltage [V] after the last step
 	double Current() const { return last.current; }
 	double Voltage() const { return last.voltage; }
 	// the moment of a motor [N m], in the direction it drives in
-	double MotorMoment(std::size_t const Motor) const { return last.moments[Motor]; }
+	double MotorMoment(std::size_t const index) const { return last.moments[index]; }
 	// the power the generator takes from the crankshaft [W]
 	double ShaftPower() const { return shaftPower; }
 	// the emergency contactor picked up: no excitation, the engine idling, until the controller is back at 0
@@ -139,11 +139,11 @@ class DieselElectricCircuit
 		double shaftPower{0.0};
 	};
 	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses, last, shaftPower}; }
-	void Restore(State const &Saved);
+	void Restore(State const &saved);
 
   private:
 	// the emergency contactor by the protections acting now
-	void updateIdleContactor(Inputs const &In);
+	void updateIdleContactor(Inputs const &in);
 
 	MotorGroups::Result last{};
 	double shaftPower{0.0};

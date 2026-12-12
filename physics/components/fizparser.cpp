@@ -19,11 +19,13 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <functional>
 #include <limits>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -1028,6 +1030,35 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	return false;
 }
 
+// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselcircuit.h), kept in fizlines
+// by its name; returns whether the line is one
+bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	struct section
+	{
+		std::string_view title;
+		std::string_view name;
+		void (Vehicle::*load)(std::string const &);
+	};
+	static constexpr std::array sections{
+	    section{"MainGenerator:", "MainGenerator", &Vehicle::LoadFIZ_MainGenerator},
+	    section{"TractionMotor:", "TractionMotor", &Vehicle::LoadFIZ_TractionMotor},
+	    section{"MotorGroups:", "MotorGroups", &Vehicle::LoadFIZ_MotorGroups},
+	    section{"FieldRegulator:", "FieldRegulator", &Vehicle::LoadFIZ_FieldRegulator},
+	    section{"FieldWeakening:", "FieldWeakening", &Vehicle::LoadFIZ_FieldWeakening},
+	    section{"EmergencyContactor:", "EmergencyContactor", &Vehicle::LoadFIZ_EmergencyContactor},
+	};
+	auto const found{std::ranges::find_if(sections, [&inputline](section const &Section) { return issection(Section.title, inputline); })};
+	if (found == sections.end())
+	{
+		return false;
+	}
+	startBPT = false;
+	fizlines.try_emplace(std::string{found->name}, inputline);
+	(this->*found->load)(inputline);
+	return true;
+}
+
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
 bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
@@ -1072,47 +1103,8 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
-	// the main circuit of a diesel-electric by its own parts (physics/components/dieselcircuit.h)
-	if (issection("MainGenerator:", inputline))
+	if (loadFizCircuitSection(inputline, fizlines))
 	{
-		startBPT = false;
-		fizlines.try_emplace("MainGenerator", inputline);
-		LoadFIZ_MainGenerator(inputline);
-		return true;
-	}
-	if (issection("TractionMotor:", inputline))
-	{
-		startBPT = false;
-		fizlines.try_emplace("TractionMotor", inputline);
-		LoadFIZ_TractionMotor(inputline);
-		return true;
-	}
-	if (issection("MotorGroups:", inputline))
-	{
-		startBPT = false;
-		fizlines.try_emplace("MotorGroups", inputline);
-		LoadFIZ_MotorGroups(inputline);
-		return true;
-	}
-	if (issection("FieldRegulator:", inputline))
-	{
-		startBPT = false;
-		fizlines.try_emplace("FieldRegulator", inputline);
-		LoadFIZ_FieldRegulator(inputline);
-		return true;
-	}
-	if (issection("FieldWeakening:", inputline))
-	{
-		startBPT = false;
-		fizlines.try_emplace("FieldWeakening", inputline);
-		LoadFIZ_FieldWeakening(inputline);
-		return true;
-	}
-	if (issection("EmergencyContactor:", inputline))
-	{
-		startBPT = false;
-		fizlines.try_emplace("EmergencyContactor", inputline);
-		LoadFIZ_EmergencyContactor(inputline);
 		return true;
 	}
 
