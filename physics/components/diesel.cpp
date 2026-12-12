@@ -745,6 +745,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .excitationCut = excitationProtection.IsCut(),
 	    // without blowers of its own in the definition the motors count as cooled
 	    .blowers = MotorBlowers[VehicleEnd::front].speed == 0.f || MotorBlowers[VehicleEnd::front].is_active || MotorBlowers[VehicleEnd::rear].is_active,
+	    // all the stages of SCPN: the driver's switch of the third stage has no cab control yet
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
@@ -758,6 +759,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Im = dieselCircuit.groups.GreatestCurrent();
 	EngineVoltage = dieselCircuit.Voltage();
 	EnginePower = 0.001 * dieselCircuit.Voltage() * dieselCircuit.Current();
+	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
 	scndCtrlPos = dieselCircuit.Stage();
 	// the overcurrent relay of a group shows as the fuse; it drops out with the controller back at 0, and takes the fuse it
 	// set with it

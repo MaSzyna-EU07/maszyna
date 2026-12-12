@@ -60,8 +60,8 @@ Engine: EngineType=DieselElectric Trans=15:69 TransEff=0.975 nmax=38.33 Ftmax=31
 // take (b p. 13); the force itself comes from the main circuit below. AIM: the set revolutions rise 55 rpm a second (a).
 // PressureSwitch=No: the pressure switch E74 of the brake pipe is in EmergencyContactor:. MotorBlowersSpeed: 2450 rpm (b p. 144).
 // The engine Sulzer 12LDA28 by the balance of its moments: EngineInertia (a: crankshafts, gear and the rotors of the
-// generators), the governor (a), GeneratorEff=1: the main circuit gives the governor what its generator takes from the
-// shaft. AuxiliaryPower: of the 2100 KM the generator gets 1960 KM (b p. 109), the rest drives the auxiliaries. TurboTime (a), BoostRatio: the
+// generators), the governor (a). GeneratorEff doesn't change the load of the main circuit, which gives the governor what
+// its generator takes from the shaft itself. AuxiliaryPower: of the 2100 KM the generator gets 1960 KM (b p. 109), the rest drives the auxiliaries. TurboTime (a), BoostRatio: the
 // air of 1.1 kG/cm2 of boost (b p. 27) against that of the atmosphere. CrankingRpm, CrankingTime, SmokeDelay: the main
 // generator turns the engine as a series motor from the battery, to the idling revolutions in 2.3 s (i).
 // FuelSFC: 173 g/KMh (b p. 27), FuelIdle (i). The thermostats: the water 92 and the oil 89 degrees take the engine to

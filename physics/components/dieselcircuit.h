@@ -102,7 +102,7 @@ class DieselElectricCircuit
 		// with SecurityExcitationOff=Yes), which holds it until the controller is back at 0 itself
 		bool excitationCut{false};
 		bool blowers{true}; // the blowers of the motors running
-		int stages{0}; // the stages of field shunting the driver's switch leaves
+		int stages{0}; // the stages of field shunting the relays may let in
 		double ambient{20.0}; // [deg C]
 		double dt{0.0}; // [s]
 	};

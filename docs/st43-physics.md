@@ -34,7 +34,8 @@ of the parts knows the vehicle, so the tests drive them alone as well.
 
 1. The emergency contactor: an overcurrent relay of a group, the water or the oil too hot, the brake pipe under
    `PipePressure`, the security system braking. Picked up, it stays until the controller is back at 0, which also drops the
-   overcurrent relays.
+   overcurrent relays. The vehicle's own excitation protection (the overspeed relay, `SecurityExcitationOff=Yes`) takes
+   the excitation off as well, for as long as it holds its cut itself.
 2. The field regulator. The governor's rack over the fill the position is meant to run at (`LoadSchedule:`, the power of the
    engine on each position, at the revolutions the engine has) moves the rheostat towards the least excitation, under it
    towards the most, at most the whole range in `TravelTime`. Below `FirstPosition`, with the boost protection of the engine
@@ -46,34 +47,49 @@ of the parts knows the vehicle, so the tests drive them alone as well.
    drop on their circuits and the inductance of the group.
 5. The relays of the field shunting: the next stage comes in when the rheostat has reached the contact of its microswitch,
    that is, when the generator can't hold the power of the position any more; a stage goes out when the current of the
-   generator reaches `DropCurrent`.
+   generator reaches `DropCurrent`. The relays may let in all the stages of `SCPN`: the driver's switch of the third stage
+   has no cab control yet.
 
 The force is that of the moments of the motors through the gear, each wheelset with its own share (`WheelsetAdhesion` takes
-the shares). The load of the engine is what the generator takes from the shaft, so `GeneratorEff=1` in the file.
+the shares). The load of the engine is what the generator takes from the shaft, its gear (`GearEff`) and its constant losses
+(`ConstLoss`) with it. `GeneratorEff` of `Engine:` doesn't change it: the circuit hands the governor its load multiplied by
+the efficiency the governor divides by, and with `DieselFullLoad:` the governor has no other use for it.
+
+With the reverser at 0 there is no step of the traction, so the circuit runs on with its line contactors open: no current,
+the engine's load only the constant losses of the generator. Shunting (`ShuntMode`) and the integrated controller
+(`EIMCtrlType`) take the vehicle's older way of the current and the force; the circuit has no part in them.
 
 ### What the cab shows
 
 `EngineVoltage` is the voltage of the generator; the ammeter 0 its current, the ammeters 1 to 3 the currents of the groups
-(`ShowCurrent()`); `Im` the current of a motor (the group carrying the most). The field shunting shows in `ScndCtrlPos`, a
-tripped overcurrent relay as the fuse. The ammeter of the ST43's desk is that of a group of motors, 0 to 1200 A:
+(`ShowCurrent()`); `Im` the current of a motor (the group carrying the most). The field shunting shows in `ScndCtrlPos`:
+the circuit sets it to the stage of its relays every step, as with `AutoRelay=Yes`, which the file has, so the second
+controller of the cab has no say in it. A tripped overcurrent relay blows the fuse, and the controller back at 0 mends the
+fuse it blew; one blown by anything else stays blown. The ammeter of the ST43's desk is that of a group of motors, 0 to 1200 A:
 `docs/st43_v1/st43-272.mmd` is the present file with the scale of `hvcurrent1:` for it.
 
 ## The new sections and keys
 
-All optional. A section missing leaves the circuit undefined, and the vehicle as before.
+All optional. A section missing leaves the circuit undefined, and the vehicle as before. With `MainGenerator:` the circuit
+also needs `EngineType=DieselElectric`, `DieselTorqueModel=Yes` (the regulator holds the governor's rack), `LoadSchedule:`
+and as many motors in `MotorGroups:` (`Groups` times `InSeries`) as the vehicle has powered axles; without one of them the
+log says which and the vehicle runs without the circuit.
 
 - `MainGenerator:` `RatedSpeed` [rpm], `GearRatio`, `GearEff`, `EmfResidual` [V], `EmfSat` [V], `EmfKnee` [A], `EmfSlope`
   [V/A], `ShuntTurns`, `SeriesTurns`, `ArmatureRes` [ohm], `ArmatureTemp` [°C], `BrushDrop` [V], `FieldRes` [ohm at 20 °C],
   `FieldTemp` [°C], `FieldTime` [s], `DampingRes` [ohm], `FixedRes` [ohm], `StartRes1`, `StartRes2` [ohm], `GroupOutRes`
   [ohm], `FieldVoltage` [V], `FieldVoltageSpeed` [rpm], `ShuntRes` [ohm], `ShuntTime` [s], `ConstLoss` [W], `TempRise` [K],
-  `RatedCurrent` [A], `ThermalTime` [s], `StarterRes` [ohm].
+  `RatedCurrent` [A], `ThermalTime` [s].
 - `TractionMotor:` `FluxSat` [V s], `FluxKnee` [A], `FluxSlope` [V s/A], `ArmatureReaction`, `Resistance` [ohm],
   `ResistanceTemp` [°C], `FieldResShare`, `BrushDrop` [V], `IdleLoss` [W], `IronLossShare`, `LoadLoss` [W], `RatedSpeed`
-  [rpm], `RatedCurrent` [A], `Inductance` [H], `TempRise` [K], `ThermalTime` [s].
+  [rpm], `RatedCurrent` [A], `Inductance` [H], `TempRise` [K], `ThermalTime` [s] (with the blowers running).
+  `ArmatureReaction` is under 1, `FieldResShare` and `IronLossShare` from 0 to 1; a value out of that is told in the log
+  and left.
 - `MotorGroups:` `Groups`, `InSeries`, `Overcurrent` [A], `SlipVoltage` [V], `FieldShare1` to `FieldShare4`.
 - `FieldRegulator:` `TravelTime` [s], `RackBand`, `RackDeadBand`, `SlipSpeed`, `FirstPosition`.
 - `FieldRheostat:` ... `END-FRH`: a row for each contact, its resistance [ohm], from the most excitation on.
-- `LoadSchedule:` ... `END-LSCH`: a row for each position from 0 on, the power of the engine on it [kW].
+- `LoadSchedule:` ... `END-LSCH`: a row for each position from 0 on, the power of the engine on it [kW]. Either list given
+  again replaces the one before.
 - `FieldWeakening:` `StagePlate1` to `StagePlate4`, `BlockPlate`, `DropCurrent` [A], `DropDelay` [s].
 - `EmergencyContactor:` `Blowers`, `Temperatures`, `Security` (Yes/No), `PipePressure` [bar].
 - `Brake:` `RapidOnSpeed`, `RapidOffSpeed` [km/h]: the rapid step of an `LSt` comes in over the first and stays until the
@@ -107,12 +123,14 @@ Alone from rest, a position a second while the groups carry under 1100 A: 60 km/
 
 ## What stays with the parts MaSzyna already has
 
-- The starter: the generator turning the engine as a series motor from the battery is in `CompoundGenerator::Start()`, but
-  the start of the engine is still the cranking of the governor (`CrankingRpm`, `CrankingTime`), set to what that gives.
+- The starter: the generator turns the engine as a series motor from the battery, but the start of the engine is the
+  cranking of the governor (`CrankingRpm`, `CrankingTime`), set to what that gives.
 - The cooling: the thermal model of MaSzyna with the thresholds of the ST43, not its hydrostatic fan drive.
 - The brake valve of nr 1 to 276 (Knorr with the DZ driver's valve) has no model; the file is the Oerlikon one (from nr 277).
-- The disconnector of the motor groups and the driver's switch of the third stage of shunting have no cab controls yet:
-  the parts take them (`Inputs::groupsOut`, `Inputs::stages`).
+- The disconnector of the motor groups and the driver's switch of the third stage of shunting have no cab controls of their
+  own yet. The disconnector is that of `PoweredAxlesEmergency` (the SM31's): it takes out the last groups, as many as hold
+  the motors it leaves without power, and `GroupOutRes` with them. The relays of the field shunting get all the stages of
+  `SCPN` (`Inputs::stages`), as though the switch were always on.
 - The passive vigilance device of nr 1 to 115 (by the distance run).
 
 ## For the SVN

@@ -238,7 +238,7 @@ TEST_CASE("st43 circuit: the generator bends its voltage down to the short circu
 		}
 	}
 	MESSAGE("short circuit at ", shorted, " A");
-	CHECK(shorted == doctest::Approx(3880.0).epsilon(0.05));
+	CHECK(shorted == doctest::Approx(3880.0).epsilon(0.02));
 }
 
 TEST_CASE("st43: started, the engine idles at 350 rpm and the generator gives nothing") {
@@ -297,7 +297,7 @@ TEST_CASE("st43: each position holds the power of the engine the book gives it, 
 		auto const power{mean_held(driven, 40.0, 5.0, [&loco] { return loco->Governor().ShaftPower(); }) / 0.73549875};
 		MESSAGE("position ", book.position, ": ", 60.0 * loco->enrot, " rpm, ", power, " KM (book ", book.power, "), contact ", loco->Circuit().regulator.Contact(), ", stage ", loco->Circuit().Stage());
 		CHECK(60.0 * loco->enrot == doctest::Approx(book.rpm).epsilon(0.02));
-		CHECK(power == doctest::Approx(book.power).epsilon(0.06));
+		CHECK(power == doctest::Approx(book.power).epsilon(0.04));
 	}
 }
 
@@ -312,7 +312,7 @@ TEST_CASE("st43: the starting positions keep the engine idling and the regulator
 		hold_speed(driven, 0.5, 12.0);
 		auto const force{loco->Ft() / kilogram_force};
 		MESSAGE("position ", position, ": ", force, " kG (book about ", book[static_cast<std::size_t>(position) - 1], "), ", loco->Circuit().Current(), " A");
-		CHECK(force == doctest::Approx(book[static_cast<std::size_t>(position) - 1]).epsilon(0.2));
+		CHECK(force == doctest::Approx(book[static_cast<std::size_t>(position) - 1]).epsilon(0.08));
 		CHECK(60.0 * loco->enrot == doctest::Approx(350.0).epsilon(0.03));
 		CHECK(loco->Circuit().regulator.Contact() == doctest::Approx(40.0));
 	}
@@ -339,9 +339,9 @@ TEST_CASE("st43: the stages of field shunting come in as the regulator runs out 
 	CHECK(stage == 3);
 	CHECK(loco->ScndCtrlPos() == 3);
 	// the model: 46, 56 and 70 km/h with the separate winding warm
-	CHECK(in[1] == doctest::Approx(46.0).epsilon(0.1));
-	CHECK(in[2] == doctest::Approx(56.0).epsilon(0.1));
-	CHECK(in[3] == doctest::Approx(70.0).epsilon(0.1));
+	CHECK(in[1] == doctest::Approx(46.0).epsilon(0.05));
+	CHECK(in[2] == doctest::Approx(56.0).epsilon(0.05));
+	CHECK(in[3] == doctest::Approx(70.0).epsilon(0.05));
 	// slowed down under load, the current of the generator reaches 2500 A and the relays take the stages out
 	for (auto speed{100.0}; speed > 18.0; speed -= 0.5) {
 		hold_speed(driven, speed, 1.0);

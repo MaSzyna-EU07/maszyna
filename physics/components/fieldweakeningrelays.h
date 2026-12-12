@@ -49,7 +49,7 @@ class FieldWeakeningRelays
 		std::array<bool, maxStages> stageContacts{}; // the microswitch of each stage closed
 		bool blockContact{true}; // the microswitch that allows any stage closed
 		bool allowed{false}; // the excitation on, all the groups of motors in
-		int stages{0}; // the stages the driver's switch leaves
+		int stages{0}; // the stages it may let in
 		double dt{0.0}; // [s]
 	};
 	// a step: the stage after it
