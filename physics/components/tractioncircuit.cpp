@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <numeric>
+#include <span>
 
 namespace physics
 {
@@ -24,6 +26,42 @@ namespace
 double copper(double const Resistance, double const From, double const Temperature)
 {
 	return Resistance * (235.0 + Temperature) / (235.0 + From);
+}
+
+// the voltage of the generator of the electromotive force on the branches of currents I = A U + B: a branch whose current
+// would go back is held at none, so it is left out and the voltage found again without it
+double solveVoltage(double const Emf, double const BrushDrop, double const Resistance, std::span<double> const A, std::span<double> const B)
+{
+	auto voltage{std::max(Emf, 0.0)};
+	for (std::size_t pass = 0; pass <= A.size(); ++pass)
+	{
+		auto const sumA{std::accumulate(A.begin(), A.end(), 0.0)};
+		if (sumA <= 0.0)
+		{
+			return std::max(Emf, 0.0);
+		}
+		auto const sumB{std::accumulate(B.begin(), B.end(), 0.0)};
+		voltage = (Emf - BrushDrop - Resistance * sumB) / (1.0 + Resistance * sumA);
+		if (Emf <= 0.0)
+		{
+			voltage = std::max(voltage, 0.0);
+		}
+		auto left{false};
+		for (std::size_t k = 0; k < A.size(); ++k)
+		{
+			if (A[k] > 0.0 && A[k] * voltage + B[k] < 0.0)
+			{
+				A[k] = 0.0;
+				B[k] = 0.0;
+				left = true;
+			}
+		}
+		if (false == left)
+		{
+			break;
+		}
+	}
+	return voltage;
 }
 
 } // namespace
@@ -86,8 +124,6 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 	// each closed branch: I_new = A U + B, its electromotive force linearised in the current
 	std::vector<double> a(count, 0.0);
 	std::vector<double> b(count, 0.0);
-	auto sumA{0.0};
-	auto sumB{0.0};
 	for (std::size_t k = 0; k < count; ++k)
 	{
 		if (false == In.closed[k])
@@ -108,21 +144,8 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 		auto const denominator{1.0 + In.dt * (resistance + stiffness) / config.inductance};
 		a[k] = In.dt / config.inductance / denominator;
 		b[k] = (currents[k] - In.dt / config.inductance * (counter - stiffness * before + config.brushDrop)) / denominator;
-		sumA += a[k];
-		sumB += b[k];
 	}
-	if (sumA > 0.0)
-	{
-		voltage = (In.emf - config.generatorBrushDrop - generatorResistance * sumB) / (1.0 + generatorResistance * sumA);
-		if (In.emf <= 0.0)
-		{
-			voltage = std::max(voltage, 0.0);
-		}
-	}
-	else
-	{
-		voltage = std::max(In.emf, 0.0);
-	}
+	voltage = solveVoltage(In.emf, config.generatorBrushDrop, generatorResistance, a, b);
 	current = 0.0;
 	moments.assign(count, 0.0);
 	for (std::size_t k = 0; k < count; ++k)
