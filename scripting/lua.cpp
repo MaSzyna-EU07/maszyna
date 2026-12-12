@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include <string_view>
+
 lua::lua()
 {
     state = luaL_newstate();
@@ -45,6 +47,9 @@ lua::lua()
 		{"dynobj_getname", scriptapi_dynobj_getname},
 		{"dynobj_putvalues", scriptapi_dynobj_putvalues},
 		{"dynobj_getnextisolated", scriptapi_dynobj_getnextisolated},
+		{"dynobj_getlength", scriptapi_dynobj_getlength},
+		{"dynobj_getenginetype", scriptapi_dynobj_getenginetype},
+		{"dynobj_getcoupler", scriptapi_dynobj_getcoupler},
 		{"spawn_trainset", scriptapi_spawn_trainset},
 		{"memcell_find", scriptapi_memcell_find},
 		{"memcell_read", scriptapi_memcell_read},
@@ -430,6 +435,81 @@ int lua::scriptapi_dynobj_getnextisolated(lua_State *L)
 		return 0;
 	lua_pushlstring(L, isolated->asName.data(), isolated->asName.size());
 	return 1;
+}
+
+namespace
+{
+
+// the kind of drive by the word of the .fiz (physics::Vehicle::LoadFIZ_EngineDecode()), "None" for a vehicle without one
+std::string_view engineTypeName(TEngineType const type)
+{
+	using enum TEngineType;
+	switch (type)
+	{
+	case Dumb:
+		return "Dumb";
+	case WheelsDriven:
+		return "WheelsDriven";
+	case ElectricSeriesMotor:
+		return "ElectricSeriesMotor";
+	case ElectricInductionMotor:
+		return "ElectricInductionMotor";
+	case DieselEngine:
+		return "DieselEngine";
+	case SteamEngine:
+		return "SteamEngine";
+	case DieselElectric:
+		return "DieselElectric";
+	case Main:
+		return "Main";
+	default:
+		return "None";
+	}
+}
+
+} // namespace
+
+// the length of the vehicle in metres, as the simulator counts it: over the buffers, with the adapters of its couplers
+int lua::scriptapi_dynobj_getlength(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const &vehicle{*dyn->physics};
+	lua_pushnumber(L, vehicle.Dim.L + vehicle.Couplers[VehicleEnd::front].adapter_length + vehicle.Couplers[VehicleEnd::rear].adapter_length);
+	return 1;
+}
+
+// the kind of drive of the vehicle, as its .fiz names it
+int lua::scriptapi_dynobj_getenginetype(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	if (!dyn)
+		return 0;
+	auto const name{engineTypeName(dyn->physics->EngineType)};
+	lua_pushlstring(L, name.data(), name.size());
+	return 1;
+}
+
+// what stands at the end of the vehicle (0 front, 1 rear): dynobj_getcoupler(vehicle, end) gives the vehicle touching it, the end
+// of that vehicle facing this one, and what the coupling joins (the bits of the couplings of the scenery, 0 for vehicles which
+// only touch). nil when nothing touches that end
+int lua::scriptapi_dynobj_getcoupler(lua_State *L)
+{
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	auto const end{luaL_checkinteger(L, 2)};
+	luaL_argcheck(L, end == 0 || end == 1, 2, "0 (front) or 1 (rear) expected");
+	if (!dyn)
+		return 0;
+	auto const vehicleEnd{EndOf(static_cast<int>(end))};
+	auto const &coupler{dyn->physics->Couplers[vehicleEnd]};
+	auto *other{dyn->physics->Neighbours[vehicleEnd].vehicle};
+	if (coupler.Connected == nullptr || other == nullptr || other->physics != coupler.Connected)
+		return 0;
+	lua_sandbox::push_handle(L, lua_sandbox::handle_kind::vehicle, other);
+	lua_pushinteger(L, coupler.ConnectedNr);
+	lua_pushinteger(L, coupler.CouplingFlag.Bits());
+	return 3;
 }
 
 int lua::scriptapi_memcell_find(lua_State *L)
