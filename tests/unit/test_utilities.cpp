@@ -41,6 +41,11 @@ struct file_case_log {
 	~file_case_log() { Global.FileCaseLog = before; }
 };
 
+// whether the file system finds a name in any case (that of Windows, and of macOS as it comes): Written is in the folder
+bool finds_any_case(test::scratch_folder const &Folder, std::string const &Written) {
+	return std::filesystem::exists(Folder.path(ToLower(Written)));
+}
+
 // the polish letters in windows-1250, as in test_win1250.cpp
 std::string const kWin1250{"\xA5\xC6\xCA\xA3\xD1\xD3\x8C\x8F\xAF\xB9\xE6\xEA\xB3\xF1\xF3\x9C\x9F\xBF"};
 
@@ -730,12 +735,8 @@ TEST_CASE("utilities: a terrain file is found in another case, by its text or by
 TEST_CASE("utilities: a file is written over in another case, or made in its folders as they're named on the disk") {
 	test::scratch_folder const folder{"utilities_cased_write"};
 	folder.write("Scenery/Braniewo/Base.scm", "x");
-	// on Windows the names are given back as asked, the file system finding them in any case; elsewhere as they're on the disk
-#ifdef _WIN32
-	bool const cased{false};
-#else
-	bool const cased{true};
-#endif
+	// where the file system finds the names in any case (Windows, macOS) they're given back as asked; elsewhere as they're on the disk
+	bool const cased{false == finds_any_case(folder, "Scenery/Braniewo/Base.scm")};
 
 	// a file there in another case: written under its name on the disk, not joined by a second one next to it
 	auto const existing{FileOnDiskToWrite(folder.path("scenery/braniewo/base.scm"))};
@@ -776,13 +777,14 @@ TEST_CASE("utilities: a file found only in another case is logged once with logs
 	CHECK_FALSE(FileOnDiskToWrite(folder.path("scenery/braniewo/teren/nowa.scm")).empty());
 
 	auto const lines{log.lines()};
-#ifdef _WIN32
-	// the file system finds the names in any case, the name asked for is the one given back: nothing to log
-	CHECK(lines.empty());
-#else
+	if (finds_any_case(folder, "Scenery/Braniewo/Base.scm"))
+	{
+		// the file system finds the names in any case, the name asked for is the one given back: nothing to log
+		CHECK(lines.empty());
+		return;
+	}
 	REQUIRE(lines.size() == 1);
 	CHECK(lines.front().find(folder.path("Scenery/Braniewo/Base.scm")) != std::string::npos);
-#endif
 }
 
 TEST_CASE("utilities: the files found only in another case are counted, and without logs.filecase only the count is logged") {
@@ -791,7 +793,7 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	folder.write("Textures/Kozki/Tor.dds", "x");
 	file_case_log const opted{false};
 	test::log_capture const log;
-	[[maybe_unused]] auto const before{FilesInAnotherCase()};
+	auto const before{FilesInAnotherCase()};
 
 	// two files in another case, one asked for twice, one asked for in its own case, one which isn't there in any case
 	CHECK_FALSE(FileCased(folder.path("scenery/kozki/base.scm")).empty());
@@ -804,11 +806,13 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 
 	LogFilesInAnotherCase();
 	auto const lines{log.lines()};
-#ifdef _WIN32
-	// nothing found in another case, nothing to count nor to log
-	CHECK(FilesInAnotherCase() == 0);
-	CHECK(lines.empty());
-#else
+	if (finds_any_case(folder, "Scenery/Kozki/Base.scm"))
+	{
+		// nothing found in another case: nothing more counted, and only the count of the run so far logged, if there's one
+		CHECK(FilesInAnotherCase() == before);
+		CHECK(lines.size() == (before == 0 ? 0U : 1U));
+		return;
+	}
 	auto const count{FilesInAnotherCase()};
 	CHECK(count == before + 2);
 	// the one line, with the count of the whole run so far and the way to have them listed
@@ -816,7 +820,6 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	CHECK(lines.front().find(": " + std::to_string(count) + " (") != std::string::npos);
 	CHECK(lines.front().find("logs.filecase yes") != std::string::npos);
 	CHECK(lines.front().find("Kozki") == std::string::npos);
-#endif
 }
 
 TEST_CASE("utilities: the time a file was changed is given, zero for a file which isn't there") {
