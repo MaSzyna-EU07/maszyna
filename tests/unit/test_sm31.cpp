@@ -420,7 +420,7 @@ TEST_CASE("sm31 generator: the balance of the circuit gives the force of the mod
 	std::getline(file, line); // the header
 	int rows{0};
 	while (std::getline(file, line)) {
-		std::replace(line.begin(), line.end(), ',', ' ');
+		std::ranges::replace(line, ',', ' ');
 		std::istringstream row{line};
 		int position{0};
 		double speed{0.0};
@@ -799,6 +799,29 @@ TEST_CASE("sm31 excitation: over 80 km/h the force goes with the line contactors
 	vehicle plain{tripped_at_full_power(sm31_regulated(), 70.0, 70.0, 20.0)};
 	MESSAGE("at 70 km/h again: ", loco->Ft(), " N, without the relay ", plain->Ft(), " N");
 	CHECK(loco->Ft() == doctest::Approx(plain->Ft()).epsilon(0.02));
+}
+
+// the traction, the relay with it, isn't worked out with the reverser in neutral: coasting in neutral doesn't make the
+// relay drop out, it does once the reverser is put back, the controller at 0 and the speed at 80 km/h or less
+TEST_CASE("sm31 excitation: coasting over 80 km/h in neutral, the relay stays picked up") {
+	auto loco{tripped_at_full_power(sm31_regulated().set("Engine", "OverspeedExcitationOff", 80), 70.0, 81.0, 5.0)};
+	auto const driven{test::driving(loco)};
+	REQUIRE(loco->ExcitationGuard().IsOverspeedTripped());
+	for (int i = 0; i < 60 && loco->MainCtrlPowerPos() > 0; ++i) {
+		loco->DecMainCtrl(1);
+	}
+	for (int i = 0; i < 3 && loco->DirActive > 0; ++i) {
+		loco->DirectionBackward();
+	}
+	REQUIRE(loco->DirActive == 0);
+	hold_speed(driven, 90.0, 5.0);
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	hold_speed(driven, 75.0, 2.0);
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	loco->DirectionForward();
+	REQUIRE(loco->DirActive == 1);
+	hold_speed(driven, 75.0, 2.0);
+	CHECK_FALSE(loco->ExcitationGuard().IsOverspeedTripped());
 }
 
 TEST_CASE("sm31 excitation: the relay works without DEGenUI too") {
@@ -1278,38 +1301,78 @@ TEST_CASE("sm31 polach: on a dry rail at full power from rest the wheels hold, a
 	CHECK(polach == doctest::Approx(plain).epsilon(0.02));
 }
 
-TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
-	test::track const slippery{0.02, 0.0}; // leaves: mu0 0.073
+namespace {
+
+// notched up from rest on the track, a notch a second, for 30 s: the speed after 10 s and after 30 s, whether a wheelset
+// slipped, the most slip of one, and the most force of the wheelsets on the rail to their load
+struct notched_up_run {
+	double early_speed{0.0};
+	double speed{0.0};
+	bool slipped{false};
+	double most_slip{0.0};
+	double most_adhesion{0.0};
+};
+
+void note_wheelsets(physics::Vehicle const &Loco, notched_up_run &Run) {
+	Run.slipped = Run.slipped || Loco.SlippingWheels();
+	for (auto const slip : Loco.Wheelsets().SlipVelocities()) {
+		Run.most_slip = std::max(Run.most_slip, std::abs(slip));
+	}
+	auto const forces{Loco.Wheelsets().CreepForces()};
+	auto const loads{Loco.Wheelsets().NormalLoads()};
+	REQUIRE(forces.size() == 6);
+	auto force{0.0};
+	auto load{0.0};
+	for (std::size_t k = 0; k < forces.size(); ++k) {
+		force += forces[k];
+		load += loads[k];
+	}
+	Run.most_adhesion = std::max(Run.most_adhesion, force / load);
+}
+
+notched_up_run notch_up_from_rest(test::track const &Track) {
 	vehicle loco{sm31_polach(), 0.0, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	get_going(driven);
-	// from rest: the controller to 1, the line contactors waited for, then up a notch a second
+	// the controller to 1, the line contactors waited for, then up a notch a second
 	loco->IncMainCtrl(1);
 	for (int i = 0; i < 90 && false == loco->lineContactors.IsClosed(); ++i) {
-		test::drive(driven, slippery, 1.0);
+		test::drive(driven, Track, 1.0);
 	}
 	REQUIRE(loco->lineContactors.IsClosed());
-	bool slipped{false};
-	double most_slip{0.0};
+	notched_up_run run;
 	for (int second = 0; second < 30; ++second) {
 		if (false == loco->IsMainCtrlMaxPowerPos()) {
 			loco->IncMainCtrl(1);
 		}
-		test::drive(driven, slippery, 1.0);
-		slipped = slipped || loco->SlippingWheels();
-		for (auto const slip : loco->Wheelsets().SlipVelocities()) {
-			most_slip = std::max(most_slip, std::abs(slip));
+		test::drive(driven, Track, 1.0);
+		note_wheelsets(loco.physics(), run);
+		if (second == 9) {
+			run.early_speed = loco.speed();
 		}
 	}
-	auto const forces{loco->Wheelsets().CreepForces()};
-	auto const loads{loco->Wheelsets().NormalLoads()};
-	MESSAGE("slippery: ", loco.speed(), " km/h after 30 s, the most slip ", most_slip, " m/s, the leading wheelset ", forces[0] / loads[0], ", the trailing ", forces[5] / loads[5]);
-	CHECK(slipped);
-	REQUIRE(forces.size() == 6);
-	for (std::size_t k = 0; k < forces.size(); ++k) {
-		// no wheelset takes more than mu0 of the rail
-		CHECK(std::abs(forces[k]) <= 0.55 * 0.02 / 0.15 * loads[k]);
-	}
+	run.speed = loco.speed();
+	return run;
+}
+
+} // namespace
+
+// on leaves the wheelsets slip, and the force they give is held near the peak of the law rather than lost: the
+// locomotive gathers speed slower than on a dry rail, but goes on gathering it
+TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
+	test::track const slippery{0.02, 0.0}; // leaves: mu0 0.073
+	auto const mu0{0.55 * 0.02 / 0.15};
+	auto const dry{notch_up_from_rest(level)};
+	auto const wet{notch_up_from_rest(slippery)};
+	MESSAGE("after 10 s: ", dry.early_speed, " km/h on a dry rail, ", wet.early_speed, " km/h on leaves; after 30 s: ", dry.speed, " and ", wet.speed, " km/h; the most slip ", wet.most_slip, " m/s, the most force of the wheelsets ", wet.most_adhesion, " of their load, ", dry.most_adhesion, " on a dry rail");
+	CHECK_FALSE(dry.slipped);
+	CHECK(wet.slipped);
+	CHECK(wet.early_speed < 0.97 * dry.early_speed);
+	CHECK(wet.speed > wet.early_speed);
+	// the force less than on a dry rail, held near the peak of the law, which is under mu0 at the slip
+	CHECK(wet.most_adhesion < dry.most_adhesion);
+	CHECK(wet.most_adhesion > 0.7 * mu0);
+	CHECK(wet.most_adhesion <= mu0);
 }
 
 TEST_CASE("sm31 polach: braked standing on a grade, the locomotive holds") {
@@ -1400,7 +1463,7 @@ TEST_CASE("sm31 model: standing, notched up a notch a second, the engine sags an
 		if (second < 11) {
 			loco->IncMainCtrl(1);
 		}
-		hold_speed(driven, 0.5, 1.0, [&](double) {
+		hold_speed(driven, 0.5, 1.0, [&loco, &lowest_idle, &highest_full, second](double) {
 			auto const rpm{60.0 * loco->enrot};
 			if (second >= 1 && second <= 3) {
 				lowest_idle = std::min(lowest_idle, rpm);
