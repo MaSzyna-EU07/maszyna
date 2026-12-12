@@ -938,6 +938,43 @@ start_order( world_logic_cache::statement_table const &Table ) {
     return world_logic_cache::start_statements( Table );
 }
 
+// the order the statements of the tape are replayed in: that of EU07_WORLD_REPLAY_ORDER, of the start regions (world.regions), or
+// of the tape
+void
+order_replay( deserializer_state &State, world_logic_cache::statement_table const &Table ) {
+
+    State.order = replay_order( Table );
+    if( false == State.order.empty() ) {
+        WriteLog( std::format( "Logic cache: {} statements replayed in the order of EU07_WORLD_REPLAY_ORDER={}", State.order.size(), std::getenv( "EU07_WORLD_REPLAY_ORDER" ) ) );
+    }
+    else if( State.order = start_order( Table ); false == State.order.empty() ) {
+        State.partial = true;
+        std::set<std::uint64_t> regions;
+        std::set<std::uint64_t> loaded;
+        for( auto const &item : Table.statements ) {
+            if( item.region == 0 ) { continue; }
+            regions.insert( item.region );
+            if( std::ranges::binary_search( Table.start_regions, item.region ) ) { loaded.insert( item.region ); }
+        }
+        WriteLog( std::format(
+            "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
+            State.order.size(), Table.statements.size(), loaded.size(), regions.size() ) );
+        // the events of the regions left out which events of the whole package set off wait for their regions
+        std::unordered_map<std::string, std::uint64_t> deferred;
+        for( auto const &[ name, region ] : Table.deferred_events ) {
+            if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
+                deferred.emplace( name, region );
+            }
+        }
+        simulation::Events.defer( std::move( deferred ) );
+    }
+    if( true == State.order.empty() ) {
+        // the statements in the order of the tape
+        State.order.resize( Table.statements.size() );
+        std::iota( State.order.begin(), State.order.end(), std::size_t { 0 } );
+    }
+}
+
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version. not a version number of
@@ -1007,36 +1044,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->logicsource = logicSource( cachefile );
         state->shapes = std::move( shapes );
         state->cachesettings = std::move( settings );
-        state->order = replay_order( table );
-        if( false == state->order.empty() ) {
-            WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
-        }
-        else if( state->order = start_order( table ); false == state->order.empty() ) {
-            state->partial = true;
-            std::set<std::uint64_t> regions;
-            std::set<std::uint64_t> loaded;
-            for( auto const &item : table.statements ) {
-                if( item.region == 0 ) { continue; }
-                regions.insert( item.region );
-                if( std::ranges::binary_search( table.start_regions, item.region ) ) { loaded.insert( item.region ); }
-            }
-            WriteLog( std::format(
-                "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
-                state->order.size(), table.statements.size(), loaded.size(), regions.size() ) );
-            // the events of the regions left out which events of the whole package set off wait for their regions
-            std::unordered_map<std::string, std::uint64_t> deferred;
-            for( auto const &[ name, region ] : table.deferred_events ) {
-                if( false == std::ranges::binary_search( table.start_regions, region ) ) {
-                    deferred.emplace( name, region );
-                }
-            }
-            simulation::Events.defer( std::move( deferred ) );
-        }
-        if( true == state->order.empty() ) {
-            // the statements in the order of the tape
-            state->order.resize( table.statements.size() );
-            std::iota( state->order.begin(), state->order.end(), std::size_t { 0 } );
-        }
+        order_replay( *state, table );
         // each statement replays with its order (replay_statement()), so the first event of a repeated name is known before it loads
         simulation::Events.FirstOfRepeatedNames( table.repeated_events );
         state->replaytable = std::move( table );

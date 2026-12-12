@@ -125,6 +125,7 @@ TEST_CASE("with world.terrain a cache recorded where an included SBT file gave t
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
 		input.startRecording(recorder);
 		while (!input.getToken<std::string>().empty()) {
+			// the tokens only go onto the tape
 		}
 	}
 	auto const files{recorder.files()};
