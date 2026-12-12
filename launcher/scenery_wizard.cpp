@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorPlaces.hpp"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
@@ -29,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <optional>
 
 namespace
 {
@@ -44,6 +46,8 @@ std::array<int, 4> constexpr sides{1, 2, 5, 10};
 double constexpr large_range{50.0};
 // m a pixel: zoomed out more than this the centre clicked may be off by hundreds of metres
 double constexpr coarse_scale{60.0};
+// the rows of the list of the places found seen at once
+std::size_t constexpr town_rows{8};
 
 ImVec4 const warning_colour{1.f, 0.78f, 0.3f, 1.f};
 ImVec4 const error_colour{1.f, 0.45f, 0.35f, 1.f};
@@ -281,20 +285,13 @@ void ui::scenerywizard_panel::render_place()
 	{
 		glm::dvec2 typed;
 		if (editor_geo::parse_place(m_place, typed))
-		{
-			m_status.clear();
-			m_map.pick(typed);
-			// the square goes with the centre and is shown whole; an area of the user's stays, the map goes to the centre
-			if (m_shape == range_shape::square)
-				show_range();
-			else
-				m_map.show(typed, 8.0);
-		}
+			centre_on(typed);
 		else
 			m_status = STR("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992");
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Degrees as the online maps copy them (latitude, longitude), or the X and Y of PUWG 1992, the coordinates of the Polish maps of geoportal.gov.pl"));
+	render_town_search();
 	if (false == m_map.picked())
 		return;
 	auto const degrees{editor_geo::to_degrees(m_map.point())};
@@ -303,6 +300,94 @@ void ui::scenerywizard_panel::render_place()
 		ImGui::SetTooltip(STR_C("X %.0f, Y %.0f in PUWG 1992; the point 0 0 0 of the scenery"), m_map.point().y, m_map.point().x);
 	if (m_map.scale() > coarse_scale)
 		wrapped(warning_colour, STR("Zoom the map in with the wheel, to put the centre exactly"));
+}
+
+void ui::scenerywizard_panel::centre_on(glm::dvec2 const &Point)
+{
+	m_status.clear();
+	m_map.pick(Point);
+	// the square goes with the centre and is shown whole; an area of the user's stays, the map goes to the centre
+	if (m_shape == range_shape::square)
+		show_range();
+	else
+		m_map.show(Point, 8.0);
+}
+
+void ui::scenerywizard_panel::render_town_search()
+{
+	// a build which can't ask a server has the coordinates alone
+	if (false == editor_places::search::available())
+		return;
+	m_towns.update();
+	auto const button{STR("Search##town")};
+	ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.f - ImGui::GetStyle().ItemSpacing.x));
+	auto const entered{ImGui::InputTextWithHint("##town", STR_C("or find a town or village by name"), m_town.data(), m_town.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"));
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_towns.busy());
+	if (ImGui::Button(button.c_str()) || entered)
+	{
+		m_towns.ask(m_town.data());
+		m_town_listed = true;
+	}
+	ImGui::EndDisabled();
+	if (false == m_town_listed)
+		return;
+	if (m_towns.busy())
+		ImGui::TextDisabled("%s", STR_C("Searching..."));
+	else if (m_towns.failed())
+		wrapped(warning_colour, STR("The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"));
+	else if (m_towns.found().empty() && false == m_towns.query().empty())
+		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+	else
+		render_town_list();
+	wrapped_disabled(STR("Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"));
+}
+
+void ui::scenerywizard_panel::render_town_list()
+{
+	auto const &found{m_towns.found()};
+	if (found.empty())
+		return;
+	auto const rows{static_cast<float>(std::min(found.size(), town_rows))};
+	if (false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
+		return;
+	std::optional<std::size_t> clicked;
+	for (std::size_t i = 0; i < found.size(); ++i)
+	{
+		auto const &place{found[i]};
+		auto const label{std::format("{}{}  {}##town{}", place.name, place.town ? STR(" (town)") : std::string{}, place.where, i)};
+		if (ImGui::Selectable(label.c_str(), false))
+			clicked = i;
+		// where it is, as the centre will be put
+		if (auto const degrees{editor_places::degrees(place)}; degrees && ImGui::IsItemHovered())
+			ImGui::SetTooltip(STR_C("%.4f N, %.4f E"), degrees->x, degrees->y);
+	}
+	ImGui::EndListBox();
+	if (clicked)
+		go_to_town(found[*clicked]);
+}
+
+void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
+{
+	auto const degrees{editor_places::degrees(Place)};
+	glm::dvec2 point{0.0};
+	if (degrees)
+		point = editor_geo::to_puwg(degrees->x, degrees->y);
+	// a position which isn't a number or lies outside Poland doesn't move the centre
+	if (false == degrees.has_value() || false == std::isfinite(point.x) || false == std::isfinite(point.y) || false == editor_geo::in_poland(point))
+	{
+		m_status = STR("The position of this place can't be used");
+		return;
+	}
+	centre_on(point);
+	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees->x, degrees->y)};
+	*typed.out = '\0';
+	// the name stays in the field, the list goes away until the next search
+	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};
+	*named.out = '\0';
+	m_town_listed = false;
 }
 
 void ui::scenerywizard_panel::render_range()

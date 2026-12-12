@@ -15096,12 +15096,6 @@ msgstr "Typy sieci na liniach (PKP PLK)"
 msgid "Line number##plk"
 msgstr "Numer linii##plk"
 
-msgid "Grade lines: %zu fitted, %zu track left"
-msgid_plural "Grade lines: %zu fitted, %zu tracks left"
-msgstr[0] "Niwelety: dopasowano %zu, został %zu tor"
-msgstr[1] "Niwelety: dopasowano %zu, zostały %zu tory"
-msgstr[2] "Niwelety: dopasowano %zu, zostało %zu torów"
-
 msgid "Wires"
 msgstr "Druty"
 
@@ -17496,27 +17490,14 @@ msgstr "Poza Polską:"
 msgid "Layer"
 msgstr "Warstwa"
 
-msgid "Orthophoto (geoportal.gov.pl)"
-msgstr "Ortofoto (geoportal.gov.pl)"
-
-
-
 msgid "Map: %s"
 msgstr "Mapa: %s"
 
 msgid "The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\nwhich come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"
 msgstr "Ortofoto z geoportal.gov.pl (a tam, gdzie go nie ma, z innych krajów) albo zamiast niego mapa lub zdjęcia ogólnoświatowe,\nktóre przychodzą dużo szybciej: do poruszania się po okolicy, potem z powrotem ortofoto do pracy. Lista: editor/foreign_sources.txt, linie map"
 
-
-
-msgid "Minimap"
-msgstr "Minimapa"
-
 msgid "A map around the camera (the map layers of editor/foreign_sources.txt): drag and zoom it, a double click takes the camera there"
 msgstr "Mapa wokół kamery (warstwy map z editor/foreign_sources.txt): przeciągaj i przybliżaj, dwuklik przenosi tam kamerę"
-
-msgid "Follow the camera"
-msgstr "Za kamerą"
 
 msgid "No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in the orthophoto settings."
 msgstr "Brak warstw map: mapa pochodzi z linii map w editor/foreign_sources.txt (OpenStreetMap, mapy topograficzne). Wrzuć plik do folderu symulatora i wczytaj ponownie źródła w ustawieniach ortofoto."
@@ -17841,9 +17822,6 @@ msgstr "%s  %04d-%d  %s, %s, A %.2f m"
 
 msgid "this side"
 msgstr "ta strona"
-
-msgid "other side"
-msgstr "druga strona"
 
 msgid "on the console"
 msgstr "na konsoli"
@@ -19368,9 +19346,6 @@ msgstr "Przegub"
 msgid "Spring"
 msgstr "Sprężyna"
 
-msgid "Chain"
-msgstr "Łańcuch"
-
 msgid "Variants"
 msgstr "Warianty"
 
@@ -20649,9 +20624,6 @@ msgstr "tekst"
 msgid "variants: %zu"
 msgstr "warianty: %zu"
 
-msgid "nothing"
-msgstr "nic"
-
 msgid " (the variant %s)"
 msgstr " (wariant %s)"
 
@@ -21126,7 +21098,6 @@ msgstr "Lampki kabiny ({})"
 msgid "Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."
 msgstr "Zapalane tylko tu, w edytorze, żeby je zobaczyć i postawić na nich źródło światła: świeci, gdy gra zapala lampkę."
 
-
 msgid "Hang cantilevers"
 msgstr "Wstawiaj zwisy"
 
@@ -21150,8 +21121,6 @@ msgstr "Naprawione zwisy: %d"
 
 msgid "The drops of this gantry, also those which came off it (up to 3 m away), on its beam again: the wires stay by the track, the card and the length of the drop fitted anew, the texture of the gantry"
 msgstr "Zwisy tej bramki, także odklejone (do 3 m), z powrotem na jej dźwigar: druty zostają przy torze, karta i długość zwisu dobrane od nowa, tekstura z bramki"
-
-
 
 msgid "m acknowledged before the border"
 msgstr "m przed granicą potwierdzenie"
@@ -21374,6 +21343,101 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+msgid "The origin of the scenery in PUWG 1992 isn't known: the map can't show the camera. It's set in Terrain, Terrain model, Location"
+msgstr "Nie znam punktu odniesienia scenerii w PUWG 1992: mapa nie pokaże kamery. Ustawia się go w Teren, Prawdziwy teren z map, Położenie"
+
+msgid "Show the camera##goto"
+msgstr "Pokaż kamerę##goto"
+
+msgid "Go to the point clicked"
+msgstr "Idź do klikniętego punktu"
+
+msgid "Camera: %.5f N, %.5f E (X %.0f, Y %.0f in PUWG 1992)"
+msgstr "Kamera: %.5f N, %.5f E (X %.0f, Y %.0f w PUWG 1992)"
+
+msgid "Find a town or village..."
+msgstr "Szukaj miasta lub wsi..."
+
+msgid "Go to the place found"
+msgstr "Idź do wyszukanego"
+
+msgid "Search##goto"
+msgstr "Szukaj##goto"
+
+msgid "The search isn't available now: OpenStreetMap didn't answer"
+msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada"
+
+msgid "Add the camera"
+msgstr "Dodaj kamerę"
+
+msgid "Name of the place..."
+msgstr "Nazwa miejsca..."
+
+msgid "place"
+msgstr "miejsce"
+
+msgid "Keeps where the camera stands and where it looks; kept next to the scenery, in <scenery>.kamery"
+msgstr "Zapamiętuje, gdzie stoi kamera i gdzie patrzy; zapis obok scenerii, w <sceneria>.kamery"
+
+msgid "None kept yet"
+msgstr "Jeszcze żadnej"
+
+msgid "Jump##place"
+msgstr "Skocz##place"
+
+msgid "Forget this place"
+msgstr "Usuń to miejsce"
+
+msgid "Go to###goto"
+msgstr "Idź do###goto"
+
+msgid "Map##goto"
+msgstr "Mapa##goto"
+
+msgid "Towns and villages##goto"
+msgstr "Miejscowości##goto"
+
+msgid "Places of the camera##goto"
+msgstr "Zapisane kamery##goto"
+
+msgid "Go to..."
+msgstr "Idź do..."
+
+msgid "A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."
+msgstr "Okno, które przenosi kamerę do punktu klikniętego na mapie Polski, do miasta lub wsi znalezionej po nazwie albo do miejsca kamery zapisanego obok scenerii."
+
+# the new scenery wizard: a town or a village found by name
+
+msgid "or find a town or village by name"
+msgstr "albo znajdź miasto lub wieś po nazwie"
+
+msgid "Search##town"
+msgstr "Szukaj##town"
+
+msgid "Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"
+msgstr "Szukane w OpenStreetMap po Enterze albo przyciskiem, jak chcą jego zasady: nie w trakcie pisania"
+
+msgid "Searching..."
+msgstr "Szukam..."
+
+msgid "The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada. Współrzędne można wpisać jak dotąd"
+
+msgid "No town or village of that name"
+msgstr "Nie ma miasta ani wsi o takiej nazwie"
+
+msgid " (town)"
+msgstr " (miasto)"
+
+msgid "%.4f N, %.4f E"
+msgstr "%.4f N, %.4f E"
+
+msgid "The position of this place can't be used"
+msgstr "Położenia tej miejscowości nie da się użyć"
+
+msgid "Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"
+msgstr "Miasta i wsie: (c) współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
 
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
