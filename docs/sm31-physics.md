@@ -56,7 +56,8 @@ moments on the crankshaft:
   `AuxiliaryPower=68` kW at 1000 rpm, in proportion to the revolutions (fans, pumps, the auxiliary generator, the exciter).
 - The main generator turns the engine as a starter towards `CrankingRpm=300` (`CrankingTime=1.5` s) until it fires at
   `SmokeDelay=5` s; the set speed ramps from 0 meanwhile, as the governor follows it, and takes it to idling from there.
-- Without `DieselFullLoad` the full-load moment is constant, 1.1 times the peak of `WWList`, as before.
+- Without `DieselFullLoad` the full-load moment is the same at all revolutions: that giving 1.1 times the peak power of
+  `WWList` through the generator, with the engine's own needs.
 
 The set revolutions of each position are the `WWList` column: 496 rpm on positions 0 to 4, then 72 rpm more each
 position, up to 1000 rpm on position 11. These are the four solenoids A, B, C and D of the PGEV: A +1, C +2, B +4,
@@ -69,10 +70,14 @@ Field shunting goes by the speed contacts of the speedometer, driven from a whee
 on at 30 and off at 28 km/h, stage II on at 43 and off at 41 km/h, from `MotorParamTable`), and by the current relay PB,
 as on the real locomotive:
 
-- A step up waits while the motor current is over `ShuntCurrentRelease=180` A.
-- Over `ShuntCurrentBlock=272.5` A the field goes back to full.
+- The current relay of a motor picks up once its current reaches `ShuntCurrentBlock=272.5` A, and drops out only when
+  it falls to `ShuntCurrentRelease=180` A. Picked up, it takes the field back to full: 0.1 s after, from whichever stage
+  straight to the full field, and no step up comes while it stays picked up. Released, the steps go by the speed alone,
+  whatever the current under 272.5 A.
 - A step up waits `ShuntDelay=3` s, the coil RW meanwhile driving the load regulator towards the least excitation at its
-  full speed (a third of its range in the 3 s); the force falls, it doesn't go. A stage drops at its speed of going down.
+  full speed (a third of its range in the 3 s); the force falls, it doesn't go. A stage drops at its speed of going down,
+  0.1 s after.
+- `RelayType=3` without `ShuntCurrentBlock` shunts no field, as before.
 - The file keeps `RelayType=1`: a build without these keys shunts by the speed alone, this one with `ShuntCurrentBlock`
   takes the relays above.
 
@@ -139,8 +144,8 @@ buzzer, then the brake. An alarm already on stays until it is acknowledged.
 
 A snapshot of the simulation keeps the governor (rack, integral, set speed, boost), the generator (excitation, field,
 load regulator), the relays of the shunting, the motor disconnector (with the powered axles and the rows of the
-positions it gives) and the slip of each wheelset, each only for a vehicle which has it: the snapshots of other vehicles
-are as they were.
+positions it gives), the slip of each wheelset, and the time the vigilance device has stood, each only for a vehicle
+which has it: the snapshots of other vehicles are as they were.
 
 ## What the driver does, from a dark cab to the first position
 
@@ -184,10 +189,11 @@ How this changes the driving:
    a build with this branch is out. An older build reads the file without errors but ignores the new keys and
    sections: it then drives the SM31 from `WWList` alone, which is closer to the book than the present file, but
    without the generator's balance; it shunts the field by the speed (`RelayType=1`).
-2. Add the line `emergencymotors_sw:` of `docs/sm31_v1/411d.mmd` to the three `.mmd` files.
-3. Add a submodel `przelacznik_os` to `cab.e3d` and the low-poly cabs for the switch. Until then the switch has no
+2. Add a submodel `przelacznik_os` to `cab.e3d` and the low-poly cabs for the switch. Until then the switch has no
    clickable item; the command `emergencymotorstoggle` has no default key and can be bound in
    `eu07_input-keyboard.ini`, for example `emergencymotorstoggle ctrl shift o`.
+3. Then add the line `emergencymotors_sw:` of `docs/sm31_v1/411d.mmd` to the three `.mmd` files: before the submodel is
+   in the cab, the line makes the log tell of a sub-model it can't find on every load.
 4. `lang/*.po`: the new text "running on part of the motors", the tooltip of the switch.
 
 Nothing in the code needs the SVN: without the new keys every vehicle, the present SM31 among them, runs as before.
@@ -211,7 +217,8 @@ falls to 80 kW (model 135 kW) and settles in 19 s (model 16 s).
 - K7: the device still counts only over `AwareMinSpeed`, so standing in forward it never alarms either.
   `StandAwareDelay` without `StandMaxSpeed`, and `ShuntCurrentBlock` without `ShuntCurrentRelease`, do nothing; the log
   says so when the vehicle is loaded. Governor keys the physics divides by (`EngineInertia`, `GovernorTi`,
-  `GeneratorEff`, `CrankingTime`) are taken only over 0, the others not under 0; the log tells of a value left out.
+  `GeneratorEff`, `CrankingTime`) and `GovernorGain` are taken only over 0, the others not under 0; the log tells of a
+  value left out.
 - K9: the vigilance braking takes the excitation off only with `SecurityExcitationOff=Yes`.
 
 ## Sources

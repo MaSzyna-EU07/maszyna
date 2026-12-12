@@ -17,9 +17,8 @@ Param. Category=train M=116400 Mred=15300 Vmax=80 PWR=880 SandCap=1500
 Dimensions: L=17.0 H=4.285 W=3.156 Cx=0.9
 // L ze zderzakami, H, W - maks. (A); Cx (Z) - opor powietrza liczy MaSzyna, wzor COBiRTK w modelu: 0,45*A*((V+10)/10)^2 kG, A=11,8 m2
 
-Wheels: D=1.065 Tw=1.435 AIM=4340 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach PivotHeight=0.69 Ad=3.9 Bd=8.75 Rmin=80
+Wheels: D=1.065 Tw=1.435 AIM=4340 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach Ad=3.9 Bd=8.75 Rmin=80
 // D - kolo polzuzyte 1,065 m (A, str. 11: podstawa wykresow ksiazki i modelu; nowe 1,100 m); AIM - suma 6 x 723 kg m2 (Z);
-// PivotHeight - czop skretu nad szyna: promien kola + 0,16 m (A, str. 20);
 // Ad - baza wozka 3,9 m (A), Bd - rozstaw czopow skretu 8,75 m (A) - wg MOVER.h: pivots = BDist, axle_base = ADist
 
 Brake: BrakeValve=LSt NBpA=4 MaxBP=4.3 MaxLBP=4.3 MaxASBP=1.3 BCN=12 BCR=0.1143 BCD=0.06 BCS=1.5 BRE=0.878 BCM=5.84 HiPP=5.0 LoPP=3.5 Vv=0.8 BVV=130 MinCP=7.5 MaxCP=8.0 CompressorSpeed=0.03 CompressorPower=Converter
@@ -564,4 +563,5 @@ DieselFullLoad:
 END-DFL
 
 // K6: przyczepnosc Polacha (Wear 258 (2005), tab. 2 - L; liscie i piasek - Z)
-Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 SandMu0Add=0.10
+// PivotHeight - czop skretu nad szyna: promien kola + 0,16 m (A, str. 20)
+Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 SandMu0Add=0.10 PivotHeight=0.69
