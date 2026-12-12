@@ -14,7 +14,7 @@ using test::vehicle;
 // TPrzekCiagly), in G and in P, with the empty/loaded lever in each of its three positions. bb43f559e made the
 // relay's impulse chamber 1 l and scaled the cylinder nozzles to the times of table 3-9 of the ESt3 data; #734
 // reverted that (#732), so the relay and the nozzles are again as before it, set by eye. this pins what the valve
-// does today, so a change of the relay or of the nozzles shows
+// does today, so that a change of the relay or of the nozzles shows here
 
 namespace {
 
@@ -123,9 +123,10 @@ TEST_CASE("ESt3AL2: fill and release times of the cylinder of a 413S wagon, G an
 	// measured with the revert of #734, held to 1% (the pressure) and 5% (the times). the fill time is to 95% of the
 	// pressure 60 s after the pipe was emptied, the release time down to 0.4 bar. both count from a step of the pipe,
 	// 5 to 0 bar and back at once, not from the rate of a driver's brake valve or of a test bench. for comparison only,
-	// UIC 540 asks for G fill 18-30 s, release 45-60 s, P fill 3-5 s, release 15-20 s: the fill times are longer, the
-	// release times about within. the emergency application gives the cylinder 0.15-0.25 bar more than the lever's
-	// TareMaxBP, MedMaxBP and MaxBP (1.5, 2.6, 3.8 bar)
+	// UIC 540 asks for G fill 18-30 s, release 45-60 s, P fill 3-5 s, release 15-20 s: the fill times are longer; the
+	// release times are within, but for the empty lever, which releases a little faster (G 43.0 s, P 14.6 s). the
+	// emergency application gives the cylinder 0.15-0.25 bar more than the lever's TareMaxBP, MedMaxBP and MaxBP (1.5,
+	// 2.6, 3.8 bar)
 	for (auto const &[name, delay, lever, applied, fill, release] : {
 	         expected{"G empty", bdelay_G, 1, 1.720, 35.44, 42.96},
 	         expected{"G medium", bdelay_G, 2, 2.845, 34.18, 51.86},
