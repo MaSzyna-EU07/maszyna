@@ -812,6 +812,12 @@ class Vehicle
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
+	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
+	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
+	// the SM41 after its S
+	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselCircuit.ContactorsPosition() : 1; }
+	// the master controller under that position: the line contactors aren't asked for yet
+	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1961,6 +1967,8 @@ class Vehicle
   private:
 	// the state and the definition no code outside the vehicle uses
 	// the parts of DieselElectricCircuitStep()
+	int dieselGovernorPosition() const;
+	double dieselCompressorLoad() const;
 	double dieselCircuitRackSchedule(int position) const;
 	bool dieselCircuitBoostLimited() const;
 	DieselElectricCircuit::Protections dieselCircuitIdleCauses() const;
@@ -2189,6 +2197,9 @@ class Vehicle
 	void LoadFIZ_FieldRegulator(std::string const &line);
 	void LoadFIZ_FieldWeakening(std::string const &line);
 	void LoadFIZ_EmergencyContactor(std::string const &line);
+	void LoadFIZ_Exciter(std::string const &line);
+	void LoadFIZ_PileRegulator(std::string const &line);
+	void LoadFIZ_FieldShunting(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2253,6 +2264,8 @@ class Vehicle
 	bool readDieselFullLoad(std::string const &line);
 	bool readFieldRheostat(std::string const &line);
 	bool readLoadSchedule(std::string const &line);
+	bool readCircuitTableRow(std::string const &line);
+	void openCircuitTableSection(std::string const &partLoadLine);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

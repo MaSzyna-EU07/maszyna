@@ -16,16 +16,24 @@ http://mozilla.org/MPL/2.0/.
 // WWList only gives the revolutions of the positions then, Ftmax, Vhyp, Vadd, Cr and MotorParamTable aren't read for it.
 // the emergency contactor of the circuit takes the excitation off and the engine to idling when a protection acts, until
 // the controller is back at 0.
+// the generator may be excited by an exciter with a carbon-pile regulator instead of the rheostat of the field regulator
+// (Exciter: and the rest, exciterregulation.h), as on the SM41: the positions of the controller then close the line
+// contactors and the relays of the excitation as ExcitationSteps: says, the field shunting is that of FieldShunting:
+// (fieldshuntsequence.h), the wheel-slip relay in the bridge of the motor groups puts a resistor into the circuit of the
+// exciter until the controller is back under SlipResetPosition, and with a group of motors out the same resistor stays in.
 // held by physics::Vehicle as dieselCircuit. as the parts of the main circuit (maincircuit.h): the definition in `config`,
 // the state behind queries and operations
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
 #include "physics/components/compoundgenerator.h"
+#include "physics/components/exciterregulation.h"
 #include "physics/components/fieldregulator.h"
+#include "physics/components/fieldshuntsequence.h"
 #include "physics/components/fieldweakeningrelays.h"
 #include "physics/components/motorgroups.h"
 #include "physics/components/seriesmotor.h"
@@ -41,6 +49,8 @@ class DieselElectricCircuit
 	FieldRegulator regulator;
 	MotorGroups groups;
 	FieldWeakeningRelays weakening;
+	ExciterRegulation excitation;
+	FieldShuntSequence shunting;
 
 	struct Config
 	{
@@ -52,6 +62,12 @@ class DieselElectricCircuit
 		bool idleOnTemperature{false}; // Temperatures: the water or the oil of the engine too hot
 		bool idleOnSecurity{false}; // Security: the vigilance device or the cab signalling braking
 		double idlePipePressure{0.0}; // PipePressure, of the brake pipe, under which it acts [bar]; 0, never
+		// Exciter:, with the excitation by an exciter
+		// SlipResetPosition, of the controller, under which the wheel-slip relay lets its resistor out of the exciter's
+		// circuit again
+		int slipResetPosition{1};
+		// OneGroupRack: the stop of the engine's rack with a group of motors out; 1, none
+		double oneGroupRack{1.0};
 	};
 	Config config;
 
@@ -82,7 +98,11 @@ class DieselElectricCircuit
 	static constexpr double leastSharedForce{100.0};
 
 	// the circuit is defined: all its parts are there
-	bool IsDefined() const { return generator.config.enabled && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
+	bool IsDefined() const { return generator.config.enabled && groups.IsDefined() && motor.IsDefined() && (regulator.IsDefined() || excitation.IsDefined()); }
+	// the generator is excited by an exciter with its own regulator, not through the rheostat of the field regulator
+	bool HasExciter() const { return excitation.IsDefined(); }
+	// the first position of the controller which closes the line contactors
+	int ContactorsPosition() const { return HasExciter() ? excitation.ContactorsPosition() : 1; }
 	// the power of the engine's shaft the regulator holds on the position [kW]
 	double Schedule(int position) const;
 
@@ -105,6 +125,10 @@ class DieselElectricCircuit
 		int stages{0}; // the stages of field shunting the relays may let in
 		double ambient{20.0}; // [deg C]
 		double dt{0.0}; // [s]
+		// with the excitation by an exciter
+		double batteryVoltage{26.0}; // [V]
+		bool manualShunting{false}; // the driver's button of the field shunting pressed
+		bool regulatorOut{false}; // the regulator of the exciter disconnected (the manual control)
 	};
 	// a step of the whole circuit
 	void Update(Inputs const &in);
@@ -125,7 +149,14 @@ class DieselElectricCircuit
 	// the excitation contactor closed in the last step
 	bool IsExcited() const { return excited; }
 	// the stage of field shunting
-	int Stage() const { return weakening.Stage(); }
+	int Stage() const { return HasExciter() ? static_cast<int>(shunting.IsAnyClosed()) : weakening.Stage(); }
+	// the position of the controller the engine's governor goes by: under that of the controller while the field shunting
+	// holds the valve of its further steps cut
+	int EnginePosition(int const position) const { return HasExciter() && shunting.IsValveCut() ? std::min(position, shunting.config.enginePosition) : position; }
+	// the stop of the engine's rack the circuit sets: with a group of motors out
+	double RackLimit() const { return oneGroup ? config.oneGroupRack : 1.0; }
+	// the wheel-slip relay has put its resistor into the circuit of the exciter
+	bool IsSlipLatched() const { return slipLatched; }
 
 	// the state of the circuit, for a snapshot
 	struct State
@@ -137,19 +168,26 @@ class DieselElectricCircuit
 		Protections idleCauses{};
 		MotorGroups::Result last{};
 		double shaftPower{0.0};
+		ExciterRegulation::State excitation{};
+		FieldShuntSequence::State shunting{};
+		bool slipLatched{false};
 	};
-	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses, last, shaftPower}; }
+	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses, last, shaftPower, excitation.Save(), shunting.Save(), slipLatched}; }
 	void Restore(State const &saved);
 
   private:
 	// the emergency contactor by the protections acting now
 	void updateIdleContactor(Inputs const &in);
+	// a step with the generator excited by an exciter
+	void updateWithExciter(Inputs const &in);
 
 	MotorGroups::Result last{};
 	double shaftPower{0.0};
 	Protections idleCauses{}; // held until the controller is back at 0
 	bool blowersMissing{false};
 	bool excited{false};
+	bool slipLatched{false}; // the resistor of the wheel-slip relay in the circuit of the exciter
+	bool oneGroup{false}; // a group of motors out in the last step
 };
 
 } // namespace physics

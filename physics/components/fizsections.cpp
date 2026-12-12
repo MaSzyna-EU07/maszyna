@@ -1480,12 +1480,24 @@ void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
 	read_positive(config.temperatureRise, "TempRise", line);
 	read_positive(config.ratedCurrent, "RatedCurrent", line);
 	read_positive(config.thermalTime, "ThermalTime", line);
+	// of a generator excited by an exciter (physics/components/exciterregulation.h)
+	read_not_negative(config.armatureReactionSquare, "ArmatureReactionSq", line);
+	extract_value(config.windingsFollowArmature, "WindingsFollowArmature", line, "");
+	read_not_negative(config.shuntWindingResistance, "ShuntWindingRes", line);
+	read_not_negative(config.shuntOpenResistance, "ShuntOpenRes", line);
+	read_not_negative(config.seriesWindingResistance, "SeriesWindingRes", line);
+	read_not_negative(config.heatResistance, "HeatRes", line);
 }
 
 // TractionMotor: a traction motor of a diesel-electric by its own curve (physics/components/seriesmotor.h)
 void physics::Vehicle::LoadFIZ_TractionMotor(std::string const &line)
 {
 	auto &config{dieselCircuit.motor.config};
+	// the curve of Froelich in place of the tanh one
+	read_not_negative(config.froelichSlope, "FroelichSlope", line);
+	read_not_negative(config.froelichBend, "FroelichBend", line);
+	read_not_negative(config.fluxResidual, "FluxResidual", line);
+	read_not_negative(config.fieldTemperatureRise, "FieldTempRise", line);
 	read_positive(config.fluxSaturation, "FluxSat", line);
 	read_positive(config.fluxKnee, "FluxKnee", line);
 	read_not_negative(config.fluxSlope, "FluxSlope", line);
@@ -1513,6 +1525,15 @@ void physics::Vehicle::LoadFIZ_MotorGroups(std::string const &line)
 	extract_value(config.inSeries, "InSeries", line, "");
 	read_not_negative(config.overcurrent, "Overcurrent", line);
 	read_not_negative(config.slipVoltage, "SlipVoltage", line);
+	// the fields of each group ahead of its armatures, shunted by a resistor, with a bridge between the two groups
+	extract_value(config.byBogie, "ByBogie", line, "");
+	read_not_negative(config.fieldShuntResistance, "FieldShuntRes", line);
+	read_not_negative(config.leadResistance, "LeadRes", line);
+	read_not_negative(config.bridgeResistance, "BridgeRes", line);
+	read_not_negative(config.bridgeCurrent, "BridgeCurrent", line);
+	read_not_negative(config.bridgeDelay, "BridgeDelay", line);
+	read_not_negative(config.blowersSpeed, "BlowersSpeed", line);
+	read_share(dieselCircuit.config.oneGroupRack, "OneGroupRack", line, false);
 	// the share of the current the field keeps at each stage of shunting, the full field first
 	config.fieldShares.assign(1, 1.0);
 	for (int stage = 1; stage <= static_cast<int>(FieldWeakeningRelays::maxStages); ++stage)
@@ -1555,6 +1576,61 @@ void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
 	read_not_negative(config.dropCurrent, "DropCurrent", line);
 	read_not_negative(config.dropDelay, "DropDelay", line);
 	read_not_negative(config.returnCurrent, "ReturnCurrent", line);
+}
+
+// Exciter: the exciter of the main generator with its three windings and their circuits
+// (physics/components/exciterregulation.h)
+void physics::Vehicle::LoadFIZ_Exciter(std::string const &line)
+{
+	auto &config{dieselCircuit.excitation.config};
+	read_positive(config.gearRatio, "GearRatio", line);
+	read_positive(config.ratedSpeed, "RatedSpeed", line);
+	read_not_negative(config.armatureResistance, "ArmatureRes", line);
+	read_positive(config.separateResistance, "SeparateRes", line);
+	read_positive(config.shuntResistance, "ShuntRes", line);
+	read_not_negative(config.shuntTurns, "ShuntTurns", line);
+	read_not_negative(config.seriesConductance, "SeriesConductance", line);
+	read_not_negative(config.fieldTime, "FieldTime", line);
+	read_not_negative(config.rectifierDrop, "RectifierDrop", line);
+	read_positive(config.potentiometer, "Potentiometer", line);
+	read_not_negative(config.separateSeriesResistor, "SeparateSeriesRes", line);
+	read_not_negative(config.slipResistor, "SlipRes", line);
+	read_not_negative(config.shuntSeriesResistor, "ShuntSeriesRes", line);
+	read_positive(config.feedbackResistor, "FeedbackRes", line);
+	read_not_negative(config.shuntOpenResistor, "ShuntOpenRes", line);
+	read_positive(config.efficiency, "Efficiency", line);
+	read_positive(config.batteryVoltage, "BatteryVoltage", line);
+	extract_value(dieselCircuit.config.slipResetPosition, "SlipResetPosition", line, "");
+}
+
+// PileRegulator: the carbon-pile regulator of the exciter and the tachogenerator feeding its coil
+// (physics/components/exciterregulation.h)
+void physics::Vehicle::LoadFIZ_PileRegulator(std::string const &line)
+{
+	auto &config{dieselCircuit.excitation.config};
+	read_positive(config.balanceCurrent, "BalanceCurrent", line);
+	read_positive(config.travelTime, "TravelTime", line);
+	read_not_negative(config.compliance, "Compliance", line);
+	read_positive(config.pileMinResistance, "PileMinRes", line);
+	read_positive(config.pileMaxResistance, "PileMaxRes", line);
+	read_positive(config.tachoResistance, "TachoRes", line);
+}
+
+// FieldShunting: the field shunting let in by the current of the generator's separate winding and taken out by a thermal
+// relay (physics/components/fieldshuntsequence.h)
+void physics::Vehicle::LoadFIZ_FieldShunting(std::string const &line)
+{
+	auto &config{dieselCircuit.shunting.config};
+	read_not_negative(config.pickupCurrent, "PickupCurrent", line);
+	read_share(config.returnShare, "ReturnShare", line, true);
+	read_not_negative(config.delay, "Delay", line);
+	read_not_negative(config.nextDelay, "NextDelay", line);
+	read_not_negative(config.tripCurrent, "TripCurrent", line);
+	read_positive(config.tripTime, "TripTime", line);
+	read_positive(config.thermalTime, "ThermalTime", line);
+	read_not_negative(config.tripCurrentOneGroup, "TripCurrentOneGroup", line);
+	read_share(config.resetHeat, "ResetHeat", line, true);
+	extract_value(config.enginePosition, "EnginePosition", line, "");
 }
 
 // EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0
@@ -1611,6 +1687,13 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	read_not_negative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
 	read_not_negative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
 	read_positive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
+	// a centrifugal governor with a droop and steps of the fill (DieselFillSteps:), and what its engine drives
+	read_not_negative(dieselGovernor.config.droop, "GovernorDroop", Input);
+	read_not_negative(dieselGovernor.config.deadBand, "GovernorDeadBand", Input);
+	read_not_negative(dieselGovernor.config.auxiliaryCubicPower, "AuxiliaryCubicPower", Input);
+	read_not_negative(dieselGovernor.config.auxiliaryQuadraticPower, "AuxiliaryQuadraticPower", Input);
+	read_not_negative(dieselGovernor.config.compressorPower, "CompressorShaftPower", Input);
+	read_not_negative(dieselGovernor.config.compressorIdleShare, "CompressorIdleShare", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

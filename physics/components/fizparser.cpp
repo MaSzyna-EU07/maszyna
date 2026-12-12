@@ -54,6 +54,35 @@ bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
 bool startFIELDRHEOSTAT;
 bool startLOADSCHEDULE;
+// the tables of the excitation by an exciter (physics/components/exciterregulation.h), of the measured curves of the main
+// generator (compoundgenerator.h) and of a governor with steps of the fill (dieselgovernor.h): the one being read
+enum class CircuitTable
+{
+	none,
+	exciterMagnetisation,
+	tachoGenerator,
+	excitationSteps,
+	generatorMagnetisation,
+	generatorIronLoss,
+	dieselPartLoad,
+	dieselFillSteps,
+};
+CircuitTable openCircuitTable{CircuitTable::none};
+struct CircuitTableName
+{
+	std::string_view title;
+	std::string_view closing;
+	CircuitTable table;
+};
+constexpr std::array circuitTables{
+    CircuitTableName{"ExciterMagnetisation:", "END-EXM", CircuitTable::exciterMagnetisation},
+    CircuitTableName{"TachoGenerator:", "END-TG", CircuitTable::tachoGenerator},
+    CircuitTableName{"ExcitationSteps:", "END-EXS", CircuitTable::excitationSteps},
+    CircuitTableName{"GeneratorMagnetisation:", "END-GM", CircuitTable::generatorMagnetisation},
+    CircuitTableName{"GeneratorIronLoss:", "END-GIL", CircuitTable::generatorIronLoss},
+    CircuitTableName{"DieselPartLoad:", "END-DPL", CircuitTable::dieselPartLoad},
+    CircuitTableName{"DieselFillSteps:", "END-DFS", CircuitTable::dieselFillSteps},
+};
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -594,6 +623,165 @@ bool physics::Vehicle::readFieldRheostat(std::string const &line)
 	return true;
 }
 
+namespace
+{
+
+// the numbers of a row of a table, as many as it has
+std::vector<double> row_numbers(std::string const &line)
+{
+	std::vector<double> numbers;
+	cParser parser(line);
+	while (parser.getTokens(1, false))
+	{
+		auto number{0.0};
+		parser >> number;
+		numbers.emplace_back(number);
+	}
+	return numbers;
+}
+
+// a point of a measured curve from a row of two numbers, kept in the order of its first one; whether it was one
+template <typename Point_> bool read_curve_point(std::vector<Point_> &curve, std::vector<double> const &numbers)
+{
+	if (numbers.size() < 2)
+	{
+		return false;
+	}
+	if (std::ranges::any_of(curve, [&numbers](Point_ const &Each) { return Each.x == numbers[0]; }))
+	{
+		// two points at the same place would make a step no curve has
+		return false;
+	}
+	curve.insert(std::ranges::upper_bound(curve, numbers[0], {}, &Point_::x), Point_{numbers[0], numbers[1]});
+	return true;
+}
+
+// a row of DieselPartLoad: the revolutions [rpm], the net moment at each fill [N m] and, optionally, the fuel for the work
+// at each fill and at the full one [g/kWh]
+bool read_part_load(physics::DieselGovernor::Config &config, std::vector<double> const &numbers)
+{
+	auto const fills{config.partFills.size()};
+	if (fills == 0 || numbers.size() < 1 + fills || numbers[0] <= 0.0)
+	{
+		return false;
+	}
+	physics::DieselGovernor::PartLoadPoint point;
+	point.rpm = numbers[0];
+	std::copy_n(numbers.begin() + 1, fills, point.moments.begin());
+	if (numbers.size() >= 2 + 2 * fills)
+	{
+		std::copy_n(numbers.begin() + 1 + static_cast<std::ptrdiff_t>(fills), fills + 1, point.consumption.begin());
+	}
+	config.partLoad.insert(std::ranges::upper_bound(config.partLoad, point.rpm, {}, &physics::DieselGovernor::PartLoadPoint::rpm), point);
+	return true;
+}
+
+} // namespace
+
+// the table of the main circuit or of the governor just opened: one given again replaces the one before. DieselPartLoad
+// gives its fills on its own line (Fill1, Fill2, ...), rising and under 1
+void physics::Vehicle::openCircuitTableSection(std::string const &partLoadLine)
+{
+	using enum CircuitTable;
+	switch (openCircuitTable)
+	{
+	case exciterMagnetisation:
+		dieselCircuit.excitation.config.magnetisation.clear();
+		break;
+	case tachoGenerator:
+		dieselCircuit.excitation.config.tachoFlux.clear();
+		break;
+	case excitationSteps:
+		dieselCircuit.excitation.config.steps.clear();
+		break;
+	case generatorMagnetisation:
+		dieselCircuit.generator.config.magnetisation.clear();
+		break;
+	case generatorIronLoss:
+		dieselCircuit.generator.config.ironLoss.clear();
+		break;
+	case dieselFillSteps:
+		dieselGovernor.config.fillSteps.clear();
+		break;
+	case dieselPartLoad:
+	{
+		auto &config{dieselGovernor.config};
+		config.partLoad.clear();
+		config.partFills.clear();
+		auto last{0.0};
+		for (std::size_t fill = 1; fill <= DieselGovernor::maxPartFills; ++fill)
+		{
+			auto value{0.0};
+			extract_value(value, std::format("Fill{}", fill), partLoadLine, "");
+			if (value <= last || value >= 1.0)
+			{
+				break;
+			}
+			config.partFills.emplace_back(value);
+			last = value;
+		}
+		if (config.partFills.empty())
+		{
+			WriteLog("Read DieselPartLoad: no Fill1 over 0 and under 1, the table is left out");
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+// a row of the table of the main circuit or of the governor being read (CircuitTable)
+bool physics::Vehicle::readCircuitTableRow(std::string const &line)
+{
+	using enum CircuitTable;
+	auto const numbers{row_numbers(line)};
+	++LISTLINE;
+	auto read{false};
+	switch (openCircuitTable)
+	{
+	case exciterMagnetisation:
+		read = read_curve_point(dieselCircuit.excitation.config.magnetisation, numbers);
+		break;
+	case tachoGenerator:
+		read = read_curve_point(dieselCircuit.excitation.config.tachoFlux, numbers);
+		break;
+	case generatorMagnetisation:
+		read = read_curve_point(dieselCircuit.generator.config.magnetisation, numbers);
+		break;
+	case generatorIronLoss:
+		read = read_curve_point(dieselCircuit.generator.config.ironLoss, numbers);
+		break;
+	case excitationSteps:
+		// the line contactors closed, the excitation on, the resistance of the potentiometer under its tap [ohm], the bias
+		// current of the regulator [A]
+		if (numbers.size() >= 4 && numbers[2] >= 0.0)
+		{
+			dieselCircuit.excitation.config.steps.emplace_back(numbers[0] != 0.0, numbers[1] != 0.0, numbers[2], numbers[3]);
+			read = true;
+		}
+		break;
+	case dieselPartLoad:
+		read = read_part_load(dieselGovernor.config, numbers);
+		break;
+	case dieselFillSteps:
+		// the revolutions with no load [rpm], the stop of the rack
+		if (numbers.size() >= 2 && numbers[0] > 0.0 && numbers[1] > 0.0 && numbers[1] <= 1.0)
+		{
+			dieselGovernor.config.fillSteps.emplace_back(numbers[0], numbers[1]);
+			read = true;
+		}
+		break;
+	default:
+		break;
+	}
+	if (false == read)
+	{
+		WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", std::ranges::find(circuitTables, openCircuitTable, &CircuitTableName::table)->title, LISTLINE));
+	}
+	return read;
+}
+
 // a row of LoadSchedule: the power the engine gives its shaft on the next position of the controller [kW], from position 0 on
 bool physics::Vehicle::readLoadSchedule(std::string const &line)
 {
@@ -831,6 +1019,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDIESELFULLLOAD = false;
 	startFIELDRHEOSTAT = false;
 	startLOADSCHEDULE = false;
+	openCircuitTable = CircuitTable::none;
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -1015,6 +1204,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startLOADSCHEDULE = false;
 		return true;
 	}
+	if (std::ranges::any_of(circuitTables, [&inputline](CircuitTableName const &Table) { return issection(Table.closing, inputline); }))
+	{
+		startBPT = false;
+		openCircuitTable = CircuitTable::none;
+		return true;
+	}
 	if (issection("endL", inputline))
 	{
 		startBPT = false;
@@ -1047,6 +1242,9 @@ bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::
 	    section{"FieldRegulator:", "FieldRegulator", &Vehicle::LoadFIZ_FieldRegulator},
 	    section{"FieldWeakening:", "FieldWeakening", &Vehicle::LoadFIZ_FieldWeakening},
 	    section{"EmergencyContactor:", "EmergencyContactor", &Vehicle::LoadFIZ_EmergencyContactor},
+	    section{"Exciter:", "Exciter", &Vehicle::LoadFIZ_Exciter},
+	    section{"PileRegulator:", "PileRegulator", &Vehicle::LoadFIZ_PileRegulator},
+	    section{"FieldShunting:", "FieldShunting", &Vehicle::LoadFIZ_FieldShunting},
 	};
 	auto const found{std::ranges::find_if(sections, [&inputline](section const &Section) { return issection(Section.title, inputline); })};
 	if (found == sections.end())
@@ -1459,6 +1657,15 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (auto const table{std::ranges::find_if(circuitTables, [&inputline](CircuitTableName const &Table) { return issection(Table.title, inputline); })}; table != circuitTables.end())
+	{
+		startBPT = false;
+		openCircuitTable = table->table;
+		LISTLINE = 0;
+		openCircuitTableSection(table->table == CircuitTable::dieselPartLoad ? inputline : std::string{});
+		return true;
+	}
+
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1600,6 +1807,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startLOADSCHEDULE)
 	{
 		readLoadSchedule(inputline);
+		return;
+	}
+	if (openCircuitTable != CircuitTable::none)
+	{
+		readCircuitTableRow(inputline);
 		return;
 	}
 	if (true == startWiperList)

@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <vector>
 
 namespace physics
@@ -36,6 +38,23 @@ class DieselGovernor
 		double fuelMoment{0.0}; // [N m], net, the boost settled: what the fuel pump allows
 		double airMoment{0.0}; // [N m], net, no boost: what the air of the atmosphere burns
 		double friction{0.0}; // [N m]
+	};
+
+	// the most fills DieselPartLoad gives the moment at, besides the full one
+	static constexpr std::size_t maxPartFills{4};
+	// a row of DieselPartLoad: the net moment of the engine [N m] at each of its fills of the rack under the full one, and
+	// the fuel it burns for the work it gives [g/kWh] at each of them and, last, at the full one (0, not given)
+	struct PartLoadPoint
+	{
+		double rpm{0.0};
+		std::array<double, maxPartFills> moments{};
+		std::array<double, maxPartFills + 1> consumption{};
+	};
+	// a row of DieselFillSteps: what a position of the controller sets a governor with steps of the fill to
+	struct FillStep
+	{
+		double noLoadRpm{0.0}; // the revolutions its spring holds with no load
+		double rackStop{1.0}; // the fill its stop lets the rack up to
 	};
 
 	struct Config
@@ -57,6 +76,29 @@ class DieselGovernor
 		double boostRatio{1.0};
 		double crankingRpm{0.0}; // CrankingRpm, the speed the starter turns the engine at; 0, the jump of the old start
 		double crankingTime{1.5}; // CrankingTime, how fast the starter gets there [s]
+
+		// a centrifugal governor with a droop in place of the PI one, as that of the Ganz-Jendrassik XVI Jv 170/240 of
+		// the SM41 (S. Bolewski, "Lokomotywy spalinowe serii SM40 i SM41", WKiL 1968, p. 114-116): the rack falls from
+		// its stop to none as the revolutions rise by GovernorDroop of those its spring is set to with no load; pneumatic
+		// cylinders set that spring and the stop of the rack for each step of the fill (DieselFillSteps:). what loads the
+		// engine has to hold the revolutions under the droop for the rack to rest on its stop: the regulator of the
+		// excitation does (exciterregulation.h)
+		double droop{0.0}; // GovernorDroop, of the revolutions set; 0, the PI governor
+		// GovernorDeadBand: the governor doesn't feel a change of the revolutions under this share of those set
+		double deadBand{0.0};
+		std::vector<FillStep> fillSteps; // DieselFillSteps:, from position 0 of the controller on
+		// DieselPartLoad:, with its fills (Fill1, Fill2, ..., rising, under 1): the moment isn't taken to go with the rack
+		// in a straight line from the friction to the full load, but through these
+		std::vector<double> partFills;
+		std::vector<PartLoadPoint> partLoad;
+		// AuxiliaryCubicPower, AuxiliaryQuadraticPower: what the fans and the gears of the engine's own needs take at the
+		// greatest revolutions, going with their cube and their square [kW], besides AuxiliaryPower
+		double auxiliaryCubicPower{0.0};
+		double auxiliaryQuadraticPower{0.0};
+		// CompressorShaftPower: what a compressor the engine drives itself takes at the greatest revolutions against its
+		// full pressure [kW]; CompressorIdleShare of it running light, its governor having cut it out
+		double compressorPower{0.0};
+		double compressorIdleShare{0.12};
 	};
 	Config config;
 
@@ -65,6 +107,8 @@ class DieselGovernor
 	static constexpr double auxiliaryShare{0.15};
 	// without DieselFullLoad: how much more than the top of WWList the engine gives at full load, the reserve of its rack
 	static constexpr double fullLoadReserve{1.1};
+	// the share of CompressorShaftPower a pumping compressor takes against no pressure
+	static constexpr double compressorLeastLoad{0.6};
 	// the longest step of the integration [s]
 	static constexpr double maxStep{0.005};
 
@@ -80,6 +124,7 @@ class DieselGovernor
 		double revolutions{0.0}; // of the engine now [1/s]
 		double load{0.0}; // the electric power the generator gives [kW]
 		double dt{0.0}; // [s]
+		double rackLimit{1.0}; // with GovernorDroop: the stop of the rack
 	};
 	// a step: the revolutions of the engine after it [1/s]
 	double Update(Inputs const &In);
@@ -114,6 +159,18 @@ class DieselGovernor
 	double AuxiliaryPower(double Rpm) const;
 	// the rack holding the revolutions given [1/s] with the load given [kW]
 	double SteadyRack(double Revolutions, double Load) const;
+	// the governor has a droop and steps of the fill
+	bool HasFillSteps() const { return config.droop > 0.0 && false == config.fillSteps.empty(); }
+	// what the position of the controller sets; past the last one, that
+	FillStep const &StepOf(int Position) const;
+	// the net moment of the engine at the rack and the revolutions given, the boost settled [N m]
+	double Moment(double Rack, double Rpm) const { return engineMoment(Rack, Rpm, 1.0); }
+	// the rack giving the moment at the revolutions [N m]
+	double RackFor(double NetMoment, double Rpm) const;
+	// DieselPartLoad gives the fuel the engine burns
+	bool HasFuelMap() const;
+	// the fuel the engine burns at the rack and the revolutions given [kg/h]
+	double FuelRate(double Rack, double Rpm) const;
 
 	// the state of the governor, for a snapshot
 	struct State
@@ -132,11 +189,17 @@ class DieselGovernor
 	double engineMoment(double Rack, double Rpm, double Boost) const;
 	// the error of the revolutions [1/s] relative to the rated ones
 	double relativeError(double Error) const;
+	// the rack of the governor with a droop a step later, at the revolutions of the engine [1/s]
+	void droopRack(double SetRevolutions, double Revolutions, double RackLimit, double Step);
+	// the net moment at a fill of DieselPartLoad, and the fuel for the work at it or at the full one [g/kWh]
+	double partMoment(std::size_t Fill, double Rpm) const;
+	double partConsumption(std::size_t Fill, double Rpm) const;
 
 	double maxRpm{0.0};
 	double maxGeneratorPower{0.0};
 	bool engaged{false};
-	double integral{0.0}; // of the governor, as a fill of the rack
+	// of the PI governor, as a fill of the rack; of the governor with a droop, the revolutions it feels [1/s]
+	double integral{0.0};
 	double rack{0.0};
 	double setRevolutions{0.0};
 	double boost{0.0};

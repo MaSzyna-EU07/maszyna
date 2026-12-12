@@ -261,6 +261,28 @@ existing data.
   group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
   on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
   `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
+- **The main circuit of a diesel-electric can be excited by an exciter with a carbon-pile regulator, and its engine can
+  have a centrifugal governor with steps of the fill** (the SM41's pull request, on #768): the exciter with its three
+  windings, the regulator and its tachogenerator, two groups of motors with their fields ahead of their armatures, a
+  resistor shunting the fields of each and a bridge between them for the wheel-slip relay, the field shunting by the
+  field current of the generator with its thermal relay, the map of the engine at its part fills, the compressor and the
+  fans on its shaft, each from optional keys, sections and tables of the `.fiz` (see the table below and
+  `docs/sm41-physics.md`). Without them a vehicle runs as before; with some of them but not all it runs as before and
+  the log says what is missing. Notices: nobody until `dynamic/pkp/sm41_v1` takes `docs/sm41_v1/sm41.fiz`. The SM41 then:
+  runs its engine up to 900 rpm on S with nothing closed, closes its line contactors on X and excites from 1a; holds the
+  revolutions of each position (845 to 1100 rpm) with the generator at 150 to 355 kW in place of the 180 to 412 kW of
+  its `WWList`; pulls 175 kN at 4 km/h, 60 kN at 20 and 16 kN at 80 km/h on 7i, by its circuit and not by
+  `Ftmax`, `Vhyp` and `Vadd`; shunts its field at 31 km/h on any position which reaches the top of the voltage, not
+  only on 7i, the engine falling to its first step for the second and a half it takes; its ammeter shows the current of
+  the generator (2100 A standing on 7i warm); its brake blocks press with a third of
+  the force (cylinders of 10" as the book has them, not of 0.236 m radius); its group relays trip at 1350 A; its
+  wheelsets slip each on its own (`AdhesionModel=Polach`) and a bogie spinning hands its current to the other through
+  the bridge. Cold, on 7g to 7i the engine is pulled down to 1030-1070 rpm between 12 and 40 km/h. Needs: the `.fiz` and
+  the `hvcurrent:` line of the `.mmd` of `docs/sm41_v1`, after a build with it is out.
+- **The AI notches a diesel-electric past the positions under the one which closes its line contactors** (the SM41's
+  pull request). It used to wait for the contactors from the first position on; with `ExcitationSteps:` closing them
+  later (the X of the SM41 after its S) it goes on up to that position and waits there. Notices: nobody without
+  `ExcitationSteps:`. Needs: nothing.
 - **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
   speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
   swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
@@ -319,3 +341,5 @@ All optional; without the key everything is as before. The data files are in the
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
+| `.fiz` Engine `GovernorDroop`, `GovernorDeadBand`, `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare`; `DieselFillSteps:` ... `END-DFS`, `DieselPartLoad: Fill1=...` ... `END-DPL` | With `DieselTorqueModel=Yes`: a centrifugal governor with a droop in place of the PI one, for each position the revolutions it holds with no load and the stop of its rack; the moment and the fuel of the engine at its part fills; the fans, gears and compressor the engine drives. | The SM41. | the SM41's |
+| `.fiz` `Exciter:`, `ExciterMagnetisation:` ... `END-EXM`, `PileRegulator:`, `TachoGenerator:` ... `END-TG`, `ExcitationSteps:` ... `END-EXS`, `FieldShunting:`, `GeneratorMagnetisation:` ... `END-GM`, `GeneratorIronLoss:` ... `END-GIL`; `MainGenerator:` `ArmatureReactionSq`, `WindingsFollowArmature`, `ShuntWindingRes`, `ShuntOpenRes`, `SeriesWindingRes`, `HeatRes`; `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise`; `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | The main circuit of a diesel-electric excited by an exciter with a carbon-pile regulator, see Physics and scenery and `docs/sm41-physics.md`. | `dynamic/pkp/sm41_v1/sm41-111.fiz`, `sm41-126.fiz`, `sm41-164.fiz` take `docs/sm41_v1/sm41.fiz`; their `.mmd` take its `hvcurrent:`. | the SM41's |

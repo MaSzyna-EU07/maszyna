@@ -351,6 +351,11 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
 		tmp = DElist[protection.PressureSwitchTripped() || dieselCircuit.IsEngineHeldIdling() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+	if (EIMCtrlType == 0 && dieselGovernor.HasFillSteps())
+	{
+		// a governor with steps of the fill: the revolutions its spring is set to with no load on the position
+		tmp = dieselGovernor.StepOf(dieselGovernorPosition()).noLoadRpm / 60.0;
+	}
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -432,9 +437,41 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		// it takes over at the revolutions the engine has, the revolutions set going on from where they are
 		dieselGovernor.Engage(enrot, load, cranking ? setRevolutions : -1.0);
 	}
-	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt});
+	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower)
+	load += dieselCompressorLoad();
+	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, dieselCircuit.RackLimit()) : 1.0};
+	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack
 	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);
+}
+
+// the position of the controller a governor with steps of the fill goes by: 0 with the engine held idling, and no higher
+// than the field shunting of the main circuit lets it while it holds the valve of the further steps cut
+int physics::Vehicle::dieselGovernorPosition() const
+{
+	if (protection.PressureSwitchTripped() || dieselCircuit.IsEngineHeldIdling())
+	{
+		return MainCtrlNoPowerPos();
+	}
+	return dieselCircuit.EnginePosition(mainCtrlPos);
+}
+
+// the power the compressor takes from the shaft of the engine which drives it [kW]: CompressorShaftPower at the greatest
+// revolutions against the full pressure, less against a lower one, CompressorIdleShare of it once its governor has cut it out
+double physics::Vehicle::dieselCompressorLoad() const
+{
+	auto const &config{dieselGovernor.config};
+	if (config.compressorPower <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const full{config.compressorPower * EngineRPMRatio()};
+	if (false == air.compressor.IsRunning())
+	{
+		return config.compressorIdleShare * full;
+	}
+	auto const pressure{air.compressor.config.maxPressure > 0.0 ? std::clamp(air.MainReservoirPressure() / air.compressor.config.maxPressure, 0.0, 1.0) : 1.0};
+	return full * std::lerp(DieselGovernor::compressorLeastLoad, 1.0, pressure);
 }
 
 void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
@@ -669,14 +706,26 @@ std::string physics::Vehicle::dieselCircuitMissing() const
 	}
 	if (false == dieselCircuit.IsDefined())
 	{
-		return "TractionMotor:, MotorGroups:, FieldRheostat:";
+		return "TractionMotor:, MotorGroups:, FieldRheostat: or Exciter: with its tables";
 	}
 	// the field regulator holds the rack of the governor at the fill of the position
 	if (false == dieselGovernor.config.enabled)
 	{
 		return "DieselTorqueModel=Yes";
 	}
-	if (dieselCircuit.config.schedule.empty())
+	if (dieselCircuit.HasExciter())
+	{
+		// the regulator of the exciter holds the revolutions of the position against the stop of the governor's rack
+		if (false == dieselGovernor.HasFillSteps())
+		{
+			return "GovernorDroop and DieselFillSteps:";
+		}
+		if (dieselCircuit.groups.HasFieldsAhead() && (dieselCircuit.groups.config.groups != 2 || false == dieselCircuit.groups.config.byBogie))
+		{
+			return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
+		}
+	}
+	else if (dieselCircuit.config.schedule.empty())
 	{
 		return "LoadSchedule:";
 	}
@@ -740,7 +789,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .contactors = lineContactors.IsClosed() && lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .engineRevolutions = enrot,
 	    .rack = dieselGovernor.Rack(),
-	    .rackSchedule = dieselCircuitRackSchedule(position),
+	    .rackSchedule = dieselCircuit.HasExciter() ? 0.0 : dieselCircuitRackSchedule(position),
 	    .boostLimited = dieselCircuitBoostLimited(),
 	    .idleCauses = dieselCircuitIdleCauses(),
 	    .excitationCut = excitationProtection.IsCut(),
@@ -750,6 +799,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .batteryVoltage = dieselCircuit.excitation.config.batteryVoltage,
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	dieselCircuitGroupsOut(inputs.groupsOut);
@@ -1836,10 +1886,15 @@ double physics::Vehicle::DieselFuelRate(double const Powerfactor) const
 void physics::Vehicle::DieselElectricFuel(double const dt)
 {
 	// with DieselTorqueModel the engine's own power is known: FuelSFC of it, FuelIdle the least it burns running
-	auto const rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
-	                     std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
-	                     DieselFuelRate(1.0)) /
-	                DieselEngine::fuelDensity};
+	auto rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
+	               std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
+	               DieselFuelRate(1.0)) /
+	          DieselEngine::fuelDensity};
+	if (dieselGovernor.HasFuelMap() && dieselGovernor.IsEngaged() && lineBreaker.IsClosed())
+	{
+		// by the map of the engine (DieselPartLoad:), at its rack and revolutions
+		rate = dieselGovernor.FuelRate(dieselGovernor.Rack(), 60.0 * enrot) / 3600.0 / DieselEngine::fuelDensity;
+	}
 	diesel.fuelConsumptionActual = rate * 3600.0;
 	diesel.fuelConsumedTotal += rate * dt;
 }

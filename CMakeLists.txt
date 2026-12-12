@@ -885,6 +885,7 @@ set(CORE_SOURCES
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
 "physics/components/compoundgenerator.cpp"
+"physics/components/exciterregulation.cpp"
 "physics/components/fieldregulator.cpp"
 "physics/components/motorgroups.cpp"
 "physics/components/dieselcircuit.cpp"

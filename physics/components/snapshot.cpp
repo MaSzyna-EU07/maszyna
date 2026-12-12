@@ -565,6 +565,10 @@ struct physics::Vehicle::snapshot_members
 		{
 			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V)));
 		}
+		if (V.dieselCircuit.IsDefined() && V.dieselCircuit.HasExciter())
+		{
+			Entry.set("dieselexciter", snap::numbers_text(dieselexciter_numbers(V)));
+		}
 	}
 
 	// the protections which made the emergency contactor of the main circuit act, as the bits of a number
@@ -658,6 +662,41 @@ struct physics::Vehicle::snapshot_members
 		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && std::ranges::any_of(state.groups.tripped, std::identity{}) : rest[0] != 0.0;
 		V.dieselCircuit.Restore(state);
 	}
+	// what the main circuit keeps besides with its generator excited by an exciter: the exciter and its regulator, the
+	// sequence of the field shunting, the latch of the wheel-slip relay, the temperatures of the fields of the motors and
+	// the bridge between the groups
+	static std::vector<double> dieselexciter_numbers(Vehicle const &V)
+	{
+		auto const state{V.dieselCircuit.Save()};
+		auto const &exciter{state.excitation};
+		auto const &shunting{state.shunting};
+		std::vector numbers{exciter.stroke, exciter.excitation, exciter.shuntCurrent, exciter.feedbackVoltage, exciter.voltage, exciter.shuntBranchCurrent,
+		                    shunting.pickedUp ? 1.0 : 0.0, shunting.running ? 1.0 : 0.0, shunting.closed[0] ? 1.0 : 0.0, shunting.closed[1] ? 1.0 : 0.0,
+		                    shunting.timer, shunting.nextTimer, shunting.heat, shunting.tripped ? 1.0 : 0.0,
+		                    state.slipLatched ? 1.0 : 0.0, state.groups.bridgeCurrent, state.groups.bridgeTimer};
+		numbers.insert(numbers.end(), state.groups.fieldTemperatures.begin(), state.groups.fieldTemperatures.end());
+		return numbers;
+	}
+	static void restore_dieselexciter(Vehicle &V, std::span<double const> const Numbers)
+	{
+		auto state{V.dieselCircuit.Save()};
+		state.excitation = {Numbers[0], Numbers[1], Numbers[2], Numbers[3], Numbers[4], Numbers[5]};
+		state.shunting = {.pickedUp = Numbers[6] != 0.0,
+		                  .running = Numbers[7] != 0.0,
+		                  .closed = {Numbers[8] != 0.0, Numbers[9] != 0.0},
+		                  .timer = Numbers[10],
+		                  .nextTimer = Numbers[11],
+		                  .heat = Numbers[12],
+		                  .tripped = Numbers[13] != 0.0};
+		state.slipLatched = Numbers[14] != 0.0;
+		state.groups.bridgeCurrent = Numbers[15];
+		state.groups.bridgeTimer = Numbers[16];
+		std::ranges::copy(Numbers.subspan(dieselexciter_scalars, MotorGroups::maxMotors), state.groups.fieldTemperatures.begin());
+		V.dieselCircuit.Restore(state);
+	}
+	static constexpr std::size_t dieselexciter_scalars{17};
+	static constexpr std::size_t dieselexciter_size{dieselexciter_scalars + MotorGroups::maxMotors};
+
 	static constexpr std::size_t dieselcircuit_scalars{9};
 	static constexpr std::size_t dieselcircuit_size{dieselcircuit_scalars + 2 * MotorGroups::maxGroups + MotorGroups::maxMotors};
 	static constexpr std::size_t dieselcircuit_outcome{3 + 2 * MotorGroups::maxMotors + 1};
@@ -704,6 +743,10 @@ struct physics::Vehicle::snapshot_members
 		    V.dieselCircuit.IsDefined())
 		{
 			restore_dieselcircuit(V, values);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("dieselexciter"))}; values.size() == dieselexciter_size && V.dieselCircuit.IsDefined() && V.dieselCircuit.HasExciter())
+		{
+			restore_dieselexciter(V, values);
 		}
 	}
 

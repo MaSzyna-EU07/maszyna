@@ -58,7 +58,100 @@ double physics::DieselGovernor::AuxiliaryPower(double const Rpm) const
 		return 0.0;
 	}
 	auto const top{config.auxiliaryPower >= 0.0 ? config.auxiliaryPower : auxiliaryShare * maxGeneratorPower};
-	return 1000.0 * top * std::max(Rpm, 0.0) / maxRpm;
+	auto const speed{std::max(Rpm, 0.0) / maxRpm};
+	return 1000.0 * top * std::max(Rpm, 0.0) / maxRpm + 1000.0 * (config.auxiliaryCubicPower * speed * speed * speed + config.auxiliaryQuadraticPower * speed * speed);
+}
+
+physics::DieselGovernor::FillStep const &physics::DieselGovernor::StepOf(int const Position) const
+{
+	static FillStep const none{};
+	if (config.fillSteps.empty())
+	{
+		return none;
+	}
+	return config.fillSteps[static_cast<std::size_t>(std::clamp(Position, 0, static_cast<int>(config.fillSteps.size()) - 1))];
+}
+
+namespace
+{
+
+// a column of DieselPartLoad at the revolutions given: linear between its rows, held past its ends
+template <typename Value_> double part_load(std::vector<physics::DieselGovernor::PartLoadPoint> const &Table, double const Rpm, Value_ const Value)
+{
+	if (Rpm <= Table.front().rpm)
+	{
+		return Value(Table.front());
+	}
+	auto const next{std::ranges::find_if(Table, [Rpm](auto const &Point) { return Point.rpm >= Rpm; })};
+	if (next == Table.end())
+	{
+		return Value(Table.back());
+	}
+	auto const &previous{*std::prev(next)};
+	auto const span{next->rpm - previous.rpm};
+	return span > 0.0 ? std::lerp(Value(previous), Value(*next), (Rpm - previous.rpm) / span) : Value(*next);
+}
+
+// how near the rack giving a moment is looked for
+constexpr int rackBisections{40};
+
+} // namespace
+
+double physics::DieselGovernor::partMoment(std::size_t const Fill, double const Rpm) const
+{
+	return part_load(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.moments[Fill]; });
+}
+
+double physics::DieselGovernor::partConsumption(std::size_t const Fill, double const Rpm) const
+{
+	return part_load(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.consumption[Fill]; });
+}
+
+bool physics::DieselGovernor::HasFuelMap() const
+{
+	return false == config.partLoad.empty() && false == config.partFills.empty() && config.partLoad.front().consumption[config.partFills.size()] > 0.0;
+}
+
+double physics::DieselGovernor::RackFor(double const NetMoment, double const Rpm) const
+{
+	auto low{0.0};
+	auto high{1.0};
+	for (int i = 0; i < rackBisections; ++i)
+	{
+		auto const middle{0.5 * (low + high)};
+		(Moment(middle, Rpm) < NetMoment ? low : high) = middle;
+	}
+	return 0.5 * (low + high);
+}
+
+double physics::DieselGovernor::FuelRate(double const Rack, double const Rpm) const
+{
+	if (false == HasFuelMap() || Rack <= 0.0 || Rpm <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const fills{config.partFills.size()};
+	auto const omega{angular(Rpm / 60.0)};
+	// at and over the least fill of the map: the fuel for the work, between the fills of the map
+	auto const mapped{[this, fills, Rpm, omega](double const Fill) {
+		auto upper{std::size_t{1}};
+		while (upper < fills && config.partFills[upper] < Fill)
+		{
+			++upper;
+		}
+		auto const from{config.partFills[upper - 1]};
+		auto const to{upper < fills ? config.partFills[upper] : 1.0};
+		auto const consumption{std::lerp(partConsumption(upper - 1, Rpm), partConsumption(upper, Rpm), std::clamp((Fill - from) / (to - from), 0.0, 1.0))};
+		return 1.0e-6 * consumption * std::max(Moment(Fill, Rpm), 0.0) * omega;
+	}};
+	auto const least{config.partFills.front()};
+	if (Rack >= least)
+	{
+		return mapped(std::min(Rack, 1.0));
+	}
+	// under it the map has nothing: the fuel goes with the indicated moment
+	auto const friction{FrictionMoment(Rpm)};
+	return mapped(least) * (Moment(Rack, Rpm) + friction) / (Moment(least, Rpm) + friction);
 }
 
 double physics::DieselGovernor::FuelMoment(double const Rpm) const
@@ -102,7 +195,31 @@ double physics::DieselGovernor::engineMoment(double const Rack, double const Rpm
 {
 	// the rack sets the fuel, which first overcomes the friction
 	auto const friction{FrictionMoment(Rpm)};
+	if (false == config.partLoad.empty() && false == config.partFills.empty())
+	{
+		// by the fills of DieselPartLoad: from the friction with no fuel through each of them to the full load
+		auto const fills{config.partFills.size()};
+		auto upper{std::size_t{0}};
+		while (upper < fills && config.partFills[upper] < Rack)
+		{
+			++upper;
+		}
+		auto const from{upper == 0 ? 0.0 : config.partFills[upper - 1]};
+		auto const to{upper < fills ? config.partFills[upper] : 1.0};
+		auto const momentFrom{upper == 0 ? -friction : partMoment(upper - 1, Rpm)};
+		auto const momentTo{upper < fills ? partMoment(upper, Rpm) : FuelMoment(Rpm)};
+		return std::min(momentFrom + (momentTo - momentFrom) * (Rack - from) / (to - from), AirMoment(Rpm, Boost));
+	}
 	return std::min(Rack * (FuelMoment(Rpm) + friction), AirMoment(Rpm, Boost) + friction) - friction;
+}
+
+void physics::DieselGovernor::droopRack(double const SetRevolutions, double const Revolutions, double const RackLimit, double const Step)
+{
+	// the governor feels the revolutions only once they have changed by half its dead band
+	auto const slack{0.5 * config.deadBand * SetRevolutions};
+	integral = std::clamp(integral, Revolutions - slack, Revolutions + slack);
+	auto const command{SetRevolutions > 0.0 ? std::clamp((SetRevolutions - integral) / (config.droop * SetRevolutions), 0.0, std::clamp(RackLimit, 0.0, 1.0)) : 0.0};
+	rack += (command - rack) * std::min(Step / std::max(config.rackTime, 1e-6), 1.0);
 }
 
 double physics::DieselGovernor::relativeError(double const Error) const
@@ -120,6 +237,10 @@ double physics::DieselGovernor::SteadyRack(double const Revolutions, double cons
 		return 0.0;
 	}
 	auto const needed{(1000.0 * std::max(Load, 0.0) / config.generatorEfficiency + AuxiliaryPower(rpm)) / omega + FrictionMoment(rpm)};
+	if (false == config.partLoad.empty())
+	{
+		return RackFor(needed - FrictionMoment(rpm), rpm);
+	}
 	return std::clamp(needed / full, 0.0, 1.0);
 }
 
@@ -141,6 +262,13 @@ void physics::DieselGovernor::Prime(double const SetRevolutions, double const Re
 	{
 		return;
 	}
+	if (config.droop > 0.0)
+	{
+		integral = Revolutions;
+		droopRack(SetRevolutions, Revolutions, 1.0, dt);
+		primed = true;
+		return;
+	}
 	auto const error{relativeError(SetRevolutions - Revolutions)};
 	auto const command{config.gain * error + integral};
 	if ((command > 0.0 && command < 1.0) || (command >= 1.0 && error < 0.0) || (command <= 0.0 && error > 0.0))
@@ -160,6 +288,10 @@ void physics::DieselGovernor::Engage(double const Revolutions, double const Load
 		// at once where it holds the engine
 		rack = SteadyRack(Revolutions, Load);
 		integral = rack;
+	}
+	if (config.droop > 0.0)
+	{
+		integral = Revolutions;
 	}
 	primed = false;
 	// the boost of the fuel the engine burns at it
@@ -203,14 +335,21 @@ double physics::DieselGovernor::Update(Inputs const &In)
 	auto const ratedPower{(FuelMoment(maxRpm) + FrictionMoment(maxRpm)) * angular(maxRpm / 60.0)};
 	for (int i = 0; i < steps; ++i)
 	{
-		auto const error{relativeError(In.setRevolutions - revolutions)};
-		auto const command{config.gain * error + integral};
-		// no winding up of the integral against the ends of the rack
-		if ((command > 0.0 && command < 1.0) || (command >= 1.0 && error < 0.0) || (command <= 0.0 && error > 0.0))
+		if (config.droop > 0.0)
 		{
-			integral += config.gain / config.integralTime * error * step;
+			droopRack(In.setRevolutions, revolutions, In.rackLimit, step);
 		}
-		rack += (std::clamp(command, 0.0, 1.0) - rack) * std::min(step / config.rackTime, 1.0);
+		else
+		{
+			auto const error{relativeError(In.setRevolutions - revolutions)};
+			auto const command{config.gain * error + integral};
+			// no winding up of the integral against the ends of the rack
+			if ((command > 0.0 && command < 1.0) || (command >= 1.0 && error < 0.0) || (command <= 0.0 && error > 0.0))
+			{
+				integral += config.gain / config.integralTime * error * step;
+			}
+			rack += (std::clamp(command, 0.0, 1.0) - rack) * std::min(step / config.rackTime, 1.0);
+		}
 		auto const rpm{60.0 * revolutions};
 		auto const omega{angular(revolutions)};
 		auto const moment{engineMoment(rack, rpm, boost)};
