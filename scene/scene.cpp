@@ -18,17 +18,123 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
+#include "utilities/workerpool.h"
 #include "scene/sn_utils.h"
+#include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
+#include "scene/shapeblocks.h"
+#include "scene/heightlayer.h"
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
+#include "vehicle/aiwire.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
+#include "world/worldtiles.h"
+#include "world/worldimport.h"
+#include "vehicle/Train.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <stdexcept>
+#include <set>
 
 namespace scene {
+
+namespace {
+
+// world.planet: the vertices of a shape or of lines go onto the body, and the normals turn with the axes of the scenery at its middle
+// (the shape is small against the body, so one turn for all of it). false, with nothing changed, when the scenery stays on the plane
+bool place_on_body( std::vector<world_vertex> &Vertices ) {
+
+    auto const *placement { world_geometry::current_scenery_placement() };
+    if( ( placement == nullptr ) || Vertices.empty() ) {
+        return false;
+    }
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    middle /= static_cast<double>( Vertices.size() );
+    glm::mat3 const frame { placement->frame( middle ) };
+    for( auto &vertex : Vertices ) {
+        vertex.position = placement->place( vertex.position );
+        vertex.normal = frame * vertex.normal;
+    }
+    return true;
+}
+
+// the middle of the vertices
+glm::dvec3 middle_of( std::vector<world_vertex> const &Vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    return middle / static_cast<double>( Vertices.size() );
+}
+
+} // namespace
 
 std::string const EU07_FILEEXTENSION_REGION { ".sbt" };
 std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 std::uint32_t const EU07_FILEVERSION_REGION { MAKE_ID4( 'S', 'B', 'T', '2' ) };
 std::map<std::string, basic_node *> Hierarchy;
+
+// name of the region file kept for specified scenario file, with the extension of the region's own files or the one given
+std::string
+region_file_name( std::string const &Scenariofile, std::string const &Extension ) {
+
+    auto filename { Scenariofile };
+    while( filename[ 0 ] == '$' ) {
+        // trim leading $ char rainsted utility may add to the base name for modified .scn files
+        filename.erase( 0, 1 );
+    }
+    erase_extension( filename );
+    filename = Global.asCurrentSceneryPath + filename;
+    filename += Extension;
+
+    return filename;
+}
+
+namespace {
+
+// reads the next section of a region file into the provided list. returns: the empty string on success, the reason
+// of the failure otherwise
+std::string
+read_region_section( std::istream &Input, std::uint32_t const Sectionlimit, std::vector<std::pair<std::uint32_t, std::unique_ptr<basic_section>>> &Sections ) {
+
+    // section index, followed by section data size (counted from the start of the index), followed by section data
+    std::uint32_t sectionindex;
+    std::uint32_t sectionsize;
+    if( auto const error { region_file::read_section_header( Input, Sectionlimit, sectionindex, sectionsize ) }; false == error.empty() ) {
+        return error;
+    }
+    // the section is read out of its own data, it can't reach into the next one
+    std::string data( sectionsize - region_file::section_header_size, '\0' );
+    Input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+    if( false == Input.good() ) {
+        return std::format( "ends inside section {}", sectionindex );
+    }
+    std::istringstream sectioninput { std::move( data ) };
+    auto section { std::make_unique<basic_section>() };
+    section->deserialize( sectioninput );
+    std::string error;
+    if( true == sectioninput.fail() ) {
+        error = std::format( "has section {} shorter than its content", sectionindex );
+    }
+    else if( sectioninput.peek() != std::char_traits<char>::eof() ) {
+        error = std::format( "has section {} longer than its content", sectionindex );
+    }
+    Sections.emplace_back( sectionindex, std::move( section ) );
+    return error;
+}
+
+} // namespace
  
 // potentially activates event handler with the same name as provided node, and within handler activation range
 void
@@ -57,25 +163,18 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
 
     for( auto *traction : m_directories.traction ) {
 
-        // współczynniki równania parametrycznego
-        auto const paramfrontdot = glm::dot( traction->vParametric, vFront );
-        auto const fRaParam =
-            -( glm::dot( traction->pPoint1, vFront ) - glm::dot( pantographposition, vFront ) )
-            / ( paramfrontdot != 0.0 ?
-                    paramfrontdot :
-                    0.001 ); // div0 trap
-
-        if( fRaParam < -0.001
-         || fRaParam > 1.001 ) { continue; }
+        // the span against the pantograph, the geometry the AI uses to find the wire as well
+        auto const contact = ai_wire::span_contact(
+            traction->pPoint1, traction->vParametric, pantographposition, vFront, vUp, vLeft, pantograph->fWidth );
         // jeśli tylko jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
-        // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
-        auto const vStyk = traction->pPoint1 + fRaParam * traction->vParametric;
-        // wektor musi się mieścić w przedziale ruchu pantografu
-        auto const vGdzie = vStyk - pantographposition;
-        auto fVertical = glm::dot( vGdzie, vUp );
+        if( false == contact.within ) { continue; }
+        // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert): the crossing moved with it,
+        // against the pantograph; with no wind it is the crossing as found
+        auto const swayed = ai_wire::moved( contact, traction->sway_at( contact.parameter ), vUp, vLeft, pantograph->fWidth );
+        auto fVertical = swayed.vertical;
         if( fVertical >= 0.0 ) {
             // jeśli ponad pantografem (bo może łapać druty spod wiaduktu)
-            auto const fHorizontal = std::abs( glm::dot( vGdzie, vLeft ) ) - pantograph->fWidth;
+            auto const fHorizontal = swayed.horizontal;
 
             if (Global.bEnableTraction
              && fVertical < pantograph->PantWys - 0.15 ) {
@@ -84,12 +183,12 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
                 // i do tego jeszcze wejdzie pod ślizg
                 if( fHorizontal <= 0.0 ) {
                     // 0.635 dla AKP-1 AKP-4E
-                    SetFlag( Vehicle->MoverParameters->DamageFlag, dtrain_pantograph );
+                    Vehicle->physics->DamageFlag.Set(VehicleDamage::pantograph);
                     pantograph->PantWys = -1.0; // ujemna liczba oznacza połamanie
                     pantograph->hvPowerWire = nullptr; // bo inaczej się zasila w nieskończoność z połamanego
-                    if( Vehicle->MoverParameters->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+                    if( Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
                         // liczba pantografów teraz będzie mniejsza
-                        --Vehicle->MoverParameters->EnginePowerSource.CollectorParameters.CollectorsNo;
+                        --Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo;
                     }
                     ErrorLog( "Bad traction: " + Vehicle->name() + " broke pantograph at " + to_string( pantographposition ), logtype::traction );
 
@@ -118,6 +217,25 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
             }
         }
     }
+}
+
+// checks whether a wire of the cell, not broken, is within reach of a pantograph at specified point
+bool
+basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
+
+    for( auto const *traction : m_directories.traction ) {
+        if( ( traction->DamageFlag & 128 ) != 0 ) {
+            // a broken wire powers nothing
+            continue;
+        }
+        // the wire where the wind blows it to, as the pantographs meet it (update_traction()); where it hangs still without the wind
+        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ) };
+        if( false == contact.within ) { continue; }
+        if( ai_wire::reaches( ai_wire::moved( contact, traction->sway_at( contact.parameter ), Up, Left, Halfwidth ), Minheight, Maxheight ) ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // legacy method, updates sounds and polls event launchers within radius around specified point
@@ -232,20 +350,36 @@ basic_cell::deserialize( std::istream &Input ) {
     m_area.deserialize( Input );
     // cell shapes
     // shape count followed by opaque shape data
+    // NOTE: a damaged count is cut short by the end of the data rather than followed
     auto itemcount { sn_utils::ld_uint32( Input ) };
-    while( itemcount-- ) {
+    while( ( itemcount-- ) && ( true == Input.good() ) ) {
         m_shapesopaque.emplace_back( shape_node().deserialize( Input ) );
     }
     itemcount = sn_utils::ld_uint32( Input );
-    while( itemcount-- ) {
+    while( ( itemcount-- ) && ( true == Input.good() ) ) {
         m_shapestranslucent.emplace_back( shape_node().deserialize( Input ) );
     }
     itemcount = sn_utils::ld_uint32( Input );
-    while( itemcount-- ) {
+    while( ( itemcount-- ) && ( true == Input.good() ) ) {
         m_lines.emplace_back( lines_node().deserialize( Input ) );
     }
     // cell activation flag
     m_active = true == m_active || false == m_shapesopaque.empty() || false == m_shapestranslucent.empty() || false == m_lines.empty();
+}
+
+// takes over the content restored from a file into another cell, as deserialize() would have added it to this one
+void
+basic_cell::merge( basic_cell &&Other ) {
+
+    m_area.center = Other.m_area.center;
+    m_area.radius = std::max( m_area.radius, Other.m_area.radius );
+    m_shapesopaque.insert( m_shapesopaque.end(), std::make_move_iterator( Other.m_shapesopaque.begin() ), std::make_move_iterator( Other.m_shapesopaque.end() ) );
+    m_shapestranslucent.insert( m_shapestranslucent.end(), std::make_move_iterator( Other.m_shapestranslucent.begin() ), std::make_move_iterator( Other.m_shapestranslucent.end() ) );
+    m_lines.insert( m_lines.end(), std::make_move_iterator( Other.m_lines.begin() ), std::make_move_iterator( Other.m_lines.end() ) );
+    m_active = true == m_active || true == Other.m_active;
+    Other.m_shapesopaque.clear();
+    Other.m_shapestranslucent.clear();
+    Other.m_lines.clear();
 }
 
 // sends content of the class in legacy (text) format to provided stream
@@ -352,7 +486,6 @@ void
 basic_cell::insert( TAnimModel *Instance ) {
 
     m_active = true;
-    m_instancecache.boundsversion = 0; // the renderer builds it anew
 
     auto const flags = Instance->Flags();
     auto alpha =
@@ -382,7 +515,7 @@ basic_cell::insert( TAnimModel *Instance ) {
             }
             auto &bucket { m_instancebuckets_opaque[ key ] };
             bucket.instances.emplace_back( Instance );
-            bucket.bounds.clear();
+            bucket.cache->records.clear();
         }
     }
    // re-calculate cell bounding area, in case model extends outside the cell's boundaries
@@ -455,8 +588,6 @@ basic_cell::unregister_end( TTrack *Path ) {
 void
 basic_cell::erase( TAnimModel *Instance ) {
 
-    m_instancecache.boundsversion = 0; // the renderer builds it anew
-
     auto const flags = Instance->Flags();
     auto alpha =
         Instance->Material() != nullptr ? Instance->Material()->textures_alpha : 0x30300030;
@@ -487,7 +618,7 @@ basic_cell::erase( TAnimModel *Instance ) {
             instances.erase(
                 std::remove( std::begin( instances ), std::end( instances ), Instance ),
                 std::end( instances ) );
-            bucket->second.bounds.clear();
+            bucket->second.cache->records.clear();
             if( instances.empty() ) {
                 bucket = m_instancebuckets_opaque.erase( bucket );
             }
@@ -533,6 +664,12 @@ basic_cell::erase( TEventLauncher *Launcher ) {
     m_eventlaunchers.erase(
         std::remove( std::begin( m_eventlaunchers ), std::end( m_eventlaunchers ), Launcher ),
         std::end( m_eventlaunchers ) );
+}
+
+void
+basic_cell::erase( sound_source *Sound ) {
+
+    std::erase( m_sounds, Sound );
 }
 
 // registers provided path in the lookup directory of the cell
@@ -678,12 +815,12 @@ basic_cell::center( glm::dvec3 Center ) {
 
 // generates renderable version of held non-instanced geometry
 void
-basic_cell::create_geometry( gfx::geometrybank_handle const &Bank ) {
+basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
 
     if( false == m_active ) { return; } // nothing to do here
 
-    for( auto &shape : m_shapesopaque )      { shape.create_geometry( Bank ); }
-    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( Bank ); }
+    for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
+    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     for( auto *path : m_paths )              { path->create_geometry( Bank ); }
     for( auto *traction : m_traction )       { traction->create_geometry( Bank ); }
     for( auto &lines : m_lines )             { lines.create_geometry( Bank ); }
@@ -785,6 +922,22 @@ basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographind
     }
 }
 
+// checks whether a wire of the section's cells around specified point is within reach of a pantograph at the point
+bool
+basic_section::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
+
+    auto const radius { EU07_CELLSIZE * 0.5 }; // the same area of interest the pantographs look for their wire in
+
+    for( auto const &cell : m_cells ) {
+        // we reject early cells which aren't within our area of interest
+        if( glm::length2( cell.area().center - Point ) < sq( cell.area().radius + radius )
+         && cell.wire_over( Point, Front, Up, Left, Halfwidth, Minheight, Maxheight ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // legacy method, polls event launchers within radius around specified point
 void
 basic_section::update_events( glm::dvec3 const &Location, float const Radius ) {
@@ -860,12 +1013,26 @@ basic_section::deserialize( std::istream &Input ) {
     m_area.deserialize( Input );
     // section shapes: shape count followed by shape data
     auto shapecount { sn_utils::ld_uint32( Input ) };
-    while( shapecount-- ) {
+    while( ( shapecount-- ) && ( true == Input.good() ) ) {
         m_shapes.emplace_back( shape_node().deserialize( Input ) );
     }
     // partitioned data
     for( auto &cell : m_cells ) {
         cell.deserialize( Input );
+    }
+}
+
+// takes over the content restored from a file into another section, as deserialize() would have added it to this one
+void
+basic_section::merge( basic_section &&Other ) {
+
+    m_area.center = Other.m_area.center;
+    m_area.radius = std::max( m_area.radius, Other.m_area.radius );
+    note_radius( m_area.radius );
+    m_shapes.insert( m_shapes.end(), std::make_move_iterator( Other.m_shapes.begin() ), std::make_move_iterator( Other.m_shapes.end() ) );
+    Other.m_shapes.clear();
+    for( std::size_t index { 0 }; index < m_cells.size(); ++index ) {
+        m_cells[ index ].merge( std::move( Other.m_cells[ index ] ) );
     }
 }
 
@@ -889,6 +1056,7 @@ basic_section::insert( shape_node Shape ) {
     m_area.radius = std::max<float>(
         m_area.radius,
 	    static_cast<float>( glm::length( m_area.center - shapedata.area.center ) + Shape.radius() ) );
+    note_radius( m_area.radius );
 
     if( true == shapedata.translucent
      || shapedata.rangesquared_max <= 90000.0
@@ -996,14 +1164,23 @@ void
 basic_section::center( glm::dvec3 Center ) {
 
     m_area.center = Center;
+    note_radius( m_area.radius );
     // set accordingly center points of the section's partitioning cells
     // NOTE: we should also update origin point for the contained nodes, but in practice we can skip this
     // as all nodes will be added only after the proper center point was set, and won't change
     auto const centeroffset = -( EU07_SECTIONSIZE / EU07_CELLSIZE / 2 * EU07_CELLSIZE ) + EU07_CELLSIZE / 2;
+    // on a curved body the cells are laid out in the local axes of the body at the middle of the section (its tile)
+    auto const tiled { sections_on_tiles() };
+    auto const toworld { tiled ? glm::transpose( world_geometry::local_frame( world_geometry::current_body(), Center ) ) : glm::dmat3 { 1.0 } };
     glm::dvec3 sectioncornercenter { m_area.center + glm::dvec3{ centeroffset, 0, centeroffset } };
     auto row { 0 }, column { 0 };
     for( auto &cell : m_cells ) {
-        cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        if( tiled ) {
+            cell.center( m_area.center + toworld * glm::dvec3 { centeroffset + column * EU07_CELLSIZE, 0.0, centeroffset + row * EU07_CELLSIZE } );
+        }
+        else {
+            cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        }
         if( ++column >= EU07_SECTIONSIZE / EU07_CELLSIZE ) {
             ++row;
             column = 0;
@@ -1015,9 +1192,10 @@ basic_section::center( glm::dvec3 Center ) {
 void
 basic_section::create_geometry() {
 
+    // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
+    // the region file and in binary terrain files to arrive
+    load_region_blocks();
     if( false == m_terrain.empty() ) {
-        // this is the first thing done with a section about to be drawn or modified, which makes it
-        // the moment for the geometry kept in binary terrain files to arrive
         load_terrain();
     }
 
@@ -1031,12 +1209,386 @@ basic_section::create_geometry() {
     if( m_geometrybank == null_handle ) {
         m_geometrybank = GfxRenderer->Create_Bank();
     }
+    // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
+    if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
+        shapeBank = GfxRenderer->Create_Bank();
+    }
 
+    CreateShapesFromBlock();
     for( auto &shape : m_shapes ) {
-        shape.create_geometry( m_geometrybank );
+        shape.create_geometry( ShapeBank() );
     }
     for( auto &cell : m_cells ) {
-        cell.create_geometry( m_geometrybank );
+        cell.create_geometry( m_geometrybank, ShapeBank() );
+    }
+}
+
+std::vector<shape_node *>
+basic_section::ShapesInOrder() {
+
+    std::vector<shape_node *> shapes;
+    for( auto &shape : m_shapes ) {
+        shapes.push_back( &shape );
+    }
+    for( auto &cell : m_cells ) {
+        if( false == cell.m_active ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            shapes.push_back( &shape );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            shapes.push_back( &shape );
+        }
+    }
+    return shapes;
+}
+
+namespace {
+
+static_assert( EU07_SECTIONTILELEVEL == 14, "the blocks of the cache of the shapes are kept under the tiles of the sections (scene/shapeblocks.cpp)" );
+
+// the name of the material, as the blocks of the cache of the shapes keep it
+std::string
+materialName( material_handle const Material ) {
+
+    return ( Material != null_handle ? GfxRenderer->Material( Material )->GetName() : std::string {} );
+}
+
+// the name of the material of the shape, as the blocks of the cache of the shapes keep it
+std::string
+shapeMaterial( shape_node const &Shape ) {
+
+    return materialName( Shape.data().material );
+}
+
+// what the shape is made of, as the blocks of the cache of the shapes keep it (its vertices, their user data and its origin hashed)
+shape_blocks::ShapeSource
+shapeSource( shape_node const &Shape ) {
+
+    auto const &data { Shape.data() };
+    return {
+        shapeMaterial( Shape ),
+        static_cast<std::uint32_t>( data.vertices.size() ),
+        data.translucent,
+        false == data.userdata.empty(),
+        shape_blocks::SourceHash( data.vertices, data.userdata, data.origin ) };
+}
+
+// whether the block was made of the shapes loaded, in their order
+bool
+blockMatches( shape_blocks::SectionBlock const &Block, std::vector<shape_node *> const &Shapes, shape_blocks::Reader const &Reader ) {
+
+    if( Block.shapes.size() != Shapes.size() ) { return false; }
+    std::vector<shape_blocks::ShapeSource> sources;
+    sources.reserve( Shapes.size() );
+    for( auto const *shape : Shapes ) {
+        sources.emplace_back( shapeSource( *shape ) );
+    }
+    return shape_blocks::BlockMatches( Block, sources, Reader );
+}
+
+} // namespace
+
+void
+basic_section::CreateShapesFromBlock() {
+
+    if( false == shapeBlock.has_value() ) { return; }
+    auto const source { std::move( *shapeBlock ) };
+    shapeBlock.reset();
+    if( source.whole ) {
+        RestoreShapes( source );
+        return;
+    }
+    if( false == shape_node::CompactGeometry() ) { return; }
+
+    auto const start { std::chrono::steady_clock::now() };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    if( false == source.reader->Read( source.tile, block, reason ) ) {
+        // a block the file says it has, which can't be read: the file is damaged. the shapes are made as always
+        static std::atomic<bool> told { false };
+        if( false == told.exchange( true ) ) {
+            WriteLog( "Shape cache: a block can't be read (" + reason + "), the shapes of its section are made from the scenery" );
+        }
+        return;
+    }
+    auto const shapes { ShapesInOrder() };
+    if( false == blockMatches( block, shapes, *source.reader ) ) { return; }
+    auto &stats { gfx::CompactShapeStats() };
+    for( std::size_t index = 0; index < shapes.size(); ++index ) {
+        auto const &record { block.shapes[ index ] };
+        if( record.vertexCount == 0 ) { continue; }
+        auto mesh { block.Mesh( index ) };
+        ++stats.meshes;
+        ++stats.cached;
+        stats.vertices += record.sourceVertices;
+        stats.welded += mesh.positions.size();
+        stats.indices += mesh.indices.size();
+        shapes[ index ]->CreateGeometry( ShapeBank(), mesh );
+    }
+    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+}
+
+namespace {
+
+// removes a region file which turned out to be damaged, so the next start writes it anew
+void
+remove_damaged_region_file( std::string const &Filename ) {
+
+    std::error_code error;
+    if( true == std::filesystem::remove( Filename, error ) ) {
+        WriteLog( "Bad file: \"" + Filename + "\" removed, it will be made anew from the scenery on the next start" );
+    }
+    else if( error ) {
+        ErrorLog( "Bad file: \"" + Filename + "\" can't be removed, " + error.message() + ". Remove it to have it made anew from the scenery" );
+    }
+}
+
+// the game's own region files found damaged at a section during the session. they're removed with the region, when no section
+// waits on them any more: removed at once, the sections still to load from the file would lose their geometry too
+std::set<std::string> &
+damaged_region_files() {
+
+    static std::set<std::string> files;
+    return files;
+}
+
+// notes a region file found damaged at a section: the game's own goes with the region, a file a scenery names stays
+void
+note_damaged_region_file( region_block const &Block ) {
+
+    if( false == Block.own ) {
+        ErrorLog( "Bad file: \"" + *Block.file + "\" is named by the scenery and stays; remove or replace it to have the section back" );
+        return;
+    }
+    damaged_region_files().insert( *Block.file );
+}
+
+// reads the section kept in the block of the region file and adds it to Section. returns: the empty string on success, what is wrong
+// with the file otherwise
+std::string
+readRegionBlock( region_block const &Block, basic_section &Section ) {
+
+    std::ifstream input( *Block.file, std::ios::binary );
+    std::string data( Block.size, '\0' );
+    input.seekg( static_cast<std::streamoff>( Block.offset ) );
+    input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+    if( false == input.good() ) {
+        return "can't be read at a section";
+    }
+    std::istringstream sectioninput { std::move( data ) };
+    basic_section section;
+    section.deserialize( sectioninput );
+    if( true == sectioninput.fail() ) {
+        return "has a section shorter than its content";
+    }
+    Section.merge( std::move( section ) );
+    return {};
+}
+
+} // namespace
+
+// loads the geometry of the section kept in the region file, if it waits there. a damaged block of the game's own region file has the
+// file removed with the region, as a damaged file is at a whole load, so the next start writes it anew rather than missing the
+// section on every start
+void
+basic_section::load_region_blocks() {
+
+    if( true == m_regionblocks.empty() ) { return; }
+    // the list is emptied first, as loading can lead back here
+    auto const blocks { std::move( m_regionblocks ) };
+    m_regionblocks.clear();
+    for( auto const &block : blocks ) {
+        if( auto const failure { readRegionBlock( block, *this ) }; false == failure.empty() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" " + failure + ", the geometry it holds is missing" );
+            note_damaged_region_file( block );
+        }
+    }
+}
+
+namespace {
+
+// a shape of a block which holds the shapes of its section whole, without its geometry
+shape_node
+restoredShape( shape_blocks::ShapeRecord const &Record, shape_blocks::ShapeNode const &Node, std::string const &Material ) {
+
+    shape_node::shapenode_data data;
+    data.area = { Node.center, Node.radius };
+    data.rangesquared_min = Node.rangeMinSquared;
+    data.rangesquared_max = Node.rangeMaxSquared;
+    data.visible = Node.visible;
+    data.translucent = Record.translucent;
+    data.material = ( Material.empty() ? null_handle : GfxRenderer->Fetch_Material( Material ) );
+    data.lighting.diffuse = Node.diffuse;
+    data.lighting.ambient = Node.ambient;
+    data.lighting.specular = Node.specular;
+    data.origin = Node.origin;
+    shape_node shape;
+    shape.Restore( Node.name, std::move( data ) );
+    return shape;
+}
+
+// the shapes of a block put ahead of those of a list, in their order
+void
+putAhead( std::vector<shape_node> &Shapes, std::vector<shape_node> &&Restored ) {
+
+    Shapes.insert( Shapes.begin(), std::make_move_iterator( Restored.begin() ), std::make_move_iterator( Restored.end() ) );
+}
+
+} // namespace
+
+void
+basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    auto const read { Source.reader->Read( Source.tile, block, reason ) };
+    auto const placed {
+        ( block.nodes.size() == block.shapes.size() )
+     && std::ranges::all_of( block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
+            return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < m_cells.size() ); } )
+     && std::ranges::all_of( block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
+    if( ( false == read ) || ( false == placed ) ) {
+        // the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
+        // start reads the scenery and writes it anew
+        static std::atomic<bool> told { false };
+        if( false == told.exchange( true ) ) {
+            ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( read ? std::string { "places a shape outside its section" } : reason ) ) );
+        }
+        damaged_region_files().insert( Source.reader->FileName() );
+        return;
+    }
+    for( auto const &cell : block.cells ) {
+        auto &area { m_cells[ cell.cell ].m_area };
+        area.radius = std::max( area.radius, cell.radius );
+    }
+    std::vector<shape_node> own;
+    std::vector<std::vector<shape_node>> opaque( m_cells.size() );
+    std::vector<std::vector<shape_node>> translucent( m_cells.size() );
+    auto &stats { gfx::CompactShapeStats() };
+    for( std::size_t index = 0; index < block.shapes.size(); ++index ) {
+        auto const &record { block.shapes[ index ] };
+        if( record.vertexCount == 0 ) {
+            // not whole finite triangles, nothing the gpu can be given
+            continue;
+        }
+        auto const &node { block.nodes[ index ] };
+        auto shape { restoredShape( record, node, Source.reader->Name( record.material ) ) };
+        auto mesh { block.Mesh( index ) };
+        ++stats.meshes;
+        ++stats.cached;
+        stats.vertices += record.sourceVertices;
+        stats.welded += mesh.positions.size();
+        stats.indices += mesh.indices.size();
+        shape.CreateGeometry( ShapeBank(), mesh );
+        if( node.cell == shape_blocks::ShapeNode::sectionLevel ) {
+            own.push_back( std::move( shape ) );
+        }
+        else {
+            ( record.translucent ? translucent : opaque )[ node.cell ].push_back( std::move( shape ) );
+        }
+    }
+    putAhead( m_shapes, std::move( own ) );
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        auto &cell { m_cells[ index ] };
+        if( opaque[ index ].empty() && translucent[ index ].empty() ) { continue; }
+        cell.m_active = true;
+        putAhead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
+        putAhead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
+    }
+    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+}
+
+void
+basic_section::ReleaseShapes() {
+
+    shapenode_sequence().swap( m_shapes );
+    for( auto &cell : m_cells ) {
+        basic_cell::shapenode_sequence().swap( cell.m_shapesopaque );
+        basic_cell::shapenode_sequence().swap( cell.m_shapestranslucent );
+    }
+}
+
+std::vector<shape_blocks::GroundShape> const *
+basic_section::StoredGround() {
+
+    if( false == groundBlock.has_value() ) { return nullptr; }
+    if( false == storedGround.has_value() ) {
+        std::vector<shape_blocks::GroundShape> ground;
+        if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
+            // the file is damaged: the section is without its ground this session, and the file goes with the region
+            static std::atomic<bool> told { false };
+            if( false == told.exchange( true ) ) {
+                ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the ground of its section is missing", groundBlock->reader->FileName(), reason ) );
+            }
+            damaged_region_files().insert( groundBlock->reader->FileName() );
+        }
+        storedGround = std::move( ground );
+    }
+    return &*storedGround;
+}
+
+bool
+basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
+
+    auto const holdsshapes {
+        ( false == m_shapes.empty() )
+     || std::ranges::any_of( m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } ) };
+    if( ( m_regionblocks.empty() && m_terrain.empty() ) || holdsshapes ) { return false; }
+    // the binary terrain places its shapes by the middle of the section and of its cells, as they are when it's loaded: after the
+    // blocks of the region file, which bring their own
+    Apart.m_area = m_area;
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        Apart.m_cells[ index ].center( m_cells[ index ].m_area.center );
+    }
+    // a damaged block is left to the load of the section, which tells of it
+    if( false == std::ranges::all_of( m_regionblocks, [ &Apart ]( region_block const &Block ) { return readRegionBlock( Block, Apart ).empty(); } ) ) {
+        return false;
+    }
+    // a damaged terrain block is told here and again at the load. the load leaves out the same shapes, so the block of the section,
+    // made of the shapes read here, matches the section loaded and serves the shapes it has
+    for( auto const &block : m_terrain ) {
+        terrain_file::load( Apart, block );
+    }
+    return true;
+}
+
+void
+basic_section::defer( region_block Block, bounding_area const &Area ) {
+
+    m_area.center = Area.center;
+    m_area.radius = std::max( m_area.radius, Area.radius );
+    note_radius( m_area.radius );
+    m_regionblocks.emplace_back( std::move( Block ) );
+}
+
+namespace {
+
+std::atomic<float> &
+largest_section_radius() {
+
+    static std::atomic<float> radius { 0.f };
+    return radius;
+}
+
+} // namespace
+
+float
+basic_section::largest_radius() {
+
+    return largest_section_radius().load( std::memory_order_relaxed );
+}
+
+void
+basic_section::note_radius( float const Radius ) {
+
+    auto &largest { largest_section_radius() };
+    auto seen { largest.load( std::memory_order_relaxed ) };
+    // another thread may have raised it meanwhile: compare_exchange_weak takes in seen what it holds now
+    while( Radius > seen ) {
+        if( largest.compare_exchange_weak( seen, Radius, std::memory_order_relaxed ) ) {
+            break;
+        }
     }
 }
 
@@ -1090,8 +1642,12 @@ glm::vec3 basic_section::find_nearest_track_point(const glm::dvec3 &point)
 basic_cell &
 basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
-	auto const column = static_cast<int>( std::floor( ( Location.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
-	auto const row = static_cast<int>( std::floor( ( Location.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
+	// on a curved body the cells are laid out in the local axes of the body at the middle of the section
+	auto const local { sections_on_tiles() ?
+	    world_geometry::local_frame( world_geometry::current_body(), m_area.center ) * ( Location - m_area.center ) + m_area.center :
+	    Location };
+	auto const column = static_cast<int>( std::floor( ( local.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
+	auto const row = static_cast<int>( std::floor( ( local.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
 
     return
         m_cells[
@@ -1101,14 +1657,143 @@ basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
 
 
-basic_region::basic_region() {
+static_assert( section_key {}.face == world_geometry::plane_face, "a key of the plane has the face of the plane" );
 
-    m_sections.fill( nullptr );
+section_key
+section_key_at( glm::dvec3 const &Location ) {
+
+    if( sections_on_tiles() ) {
+        // the tile of the cube under the point, as seen from the centre of the body
+        auto const tile { world_geometry::tile_at( Location, EU07_SECTIONTILELEVEL ) };
+        auto const place { tile.to_face_ij() };
+        return { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
+    }
+    return {
+        static_cast<std::int32_t>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ),
+        static_cast<std::int32_t>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
 }
+
+glm::dvec3
+section_center( section_key const Key ) {
+
+    if( Key.face != world_geometry::plane_face ) {
+        // the middle of the tile on the surface of the body
+        auto const tile { world_geometry::tile_id::from_face_ij( Key.face, EU07_SECTIONTILELEVEL, static_cast<std::uint32_t>( Key.column ), static_cast<std::uint32_t>( Key.row ) ) };
+        return world_geometry::current_body().surface_along( world_geometry::centre_direction( tile ) );
+    }
+    auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
+    glm::dvec3 const regioncornercenter { centeroffset, 0, centeroffset };
+    return regioncornercenter + glm::dvec3{ Key.column * EU07_SECTIONSIZE, 0.0, Key.row * EU07_SECTIONSIZE };
+}
+
+section_key
+classic_section_key( std::uint32_t const Index ) {
+
+    return {
+        static_cast<std::int32_t>( Index / EU07_REGIONSIDESECTIONCOUNT ),
+        static_cast<std::int32_t>( Index % EU07_REGIONSIDESECTIONCOUNT ) };
+}
+
+std::uint32_t
+classic_section_index( section_key const Key ) {
+
+    return static_cast<std::uint32_t>( Key.row * EU07_REGIONSIDESECTIONCOUNT + Key.column );
+}
+
+bool
+classic_section( section_key const Key ) {
+
+    return Key.face == world_geometry::plane_face
+        && Key.row >= 0 && Key.row < EU07_REGIONSIDESECTIONCOUNT && Key.column >= 0 && Key.column < EU07_REGIONSIDESECTIONCOUNT;
+}
+
+std::string
+region_file_extension() {
+
+    return region_bounded() ? EU07_FILEEXTENSION_REGION : ".unbounded" + EU07_FILEEXTENSION_REGION;
+}
+
+std::string
+binary_terrain_extension() {
+
+    return region_bounded() ? ".btf" : ".unbounded.btf";
+}
+
+std::string
+classic_region_file_extension() {
+
+    return EU07_FILEEXTENSION_REGION;
+}
+
+bool
+region_bounded() {
+
+    // a curved body has no square around a zero: its sections are the tiles of the cube
+    return false == Global.world_binary && false == sections_on_tiles();
+}
+
+bool
+sections_on_tiles() {
+
+    return world_geometry::current_body().curved();
+}
+
+namespace {
+
+glm::i64vec3
+tile_cube_corner( glm::dvec3 const &Point ) {
+
+    return glm::i64vec3 { glm::floor( Point / EU07_TILECUBESIZE ) };
+}
+
+std::uint64_t
+tile_cube_key( glm::i64vec3 const &Corner ) {
+
+    // 21 bits a coordinate: +-2^20 cubes of 2 km, more than any body reaches
+    constexpr std::int64_t bias { std::int64_t { 1 } << 20 };
+    constexpr std::uint64_t mask { ( std::uint64_t { 1 } << 21 ) - 1 };
+    return ( ( static_cast<std::uint64_t>( Corner.x + bias ) & mask ) << 42 )
+         | ( ( static_cast<std::uint64_t>( Corner.y + bias ) & mask ) << 21 )
+         | ( static_cast<std::uint64_t>( Corner.z + bias ) & mask );
+}
+
+} // namespace
+
+int
+region_index_low( int const Index ) {
+
+    return region_bounded() ? std::max( 0, Index ) : Index;
+}
+
+int
+region_index_high( int const Index ) {
+
+    return region_bounded() ? std::min( EU07_REGIONSIDESECTIONCOUNT - 1, Index ) : Index;
+}
+
+bool
+section_in_region( int const Row, int const Column ) {
+
+    return false == region_bounded() || classic_section( section_key { Row, Column } );
+}
+
+basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    for( auto *section : m_sections ) { if( section != nullptr ) { delete section; } }
+    for( auto const &[ key, section ] : m_sections ) { delete section; }
+    // no section waits on a damaged file any more, and the next start writes it anew
+    for( auto const &file : damaged_region_files() ) {
+        remove_damaged_region_file( file );
+    }
+    damaged_region_files().clear();
+}
+
+basic_section *
+basic_region::find_section( section_key const Key ) const {
+
+    auto const found { m_sections.find( Key ) };
+    return found != m_sections.end() ? found->second : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -1168,130 +1853,663 @@ basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographinde
     }
 }
 
+// checks whether there's a contact wire over specified point, within reach of a pantograph there
+bool
+basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, double const Halfwidth, double const Minheight, double const Maxheight ) const {
+
+    // the vertical up and the horizontal left of the heading. the tilt of the track in curves is left out
+    auto const up { glm::dvec3 { 0.0, 1.0, 0.0 } };
+    auto const left { glm::cross( up, Front ) };
+    auto const leftlength { glm::length( left ) };
+    if( leftlength <= 0.0 ) {
+        // no heading along the ground
+        return false;
+    }
+    // a list of its own, not the shared scratchpad of the region
+    std::vector<basic_section *> sectionlist;
+    sections( Point, EU07_CELLSIZE * 0.5, sectionlist );
+    for( auto const *section : sectionlist ) {
+        if( section->wire_over( Point, Front, up, left / leftlength, Halfwidth, Minheight, Maxheight ) ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+// the region file to read the geometry of the scenario from, as it's named on the disk: the region's own, or with world.binary on
+// the plane, while the file of the unbounded region isn't there, the file of the classic square, made by a load without world.binary
+// or brought with the scenery. the two hold the same sections for a scenery within the square; a file with anything in the
+// sections along the edge of the square isn't taken for one
+std::string
+region_file_to_read( std::string const &Scenariofile ) {
+
+    // the names the scenery includes come in lowercase
+    auto const own { FileOnDisk( region_file_name( Scenariofile ) ) };
+    if( true == region_bounded() || true == sections_on_tiles() ) {
+        return own;
+    }
+    return region_file::FileToRead(
+        own, FileOnDisk( region_file_name( Scenariofile, EU07_FILEEXTENSION_REGION ) ), EU07_FILEHEADER, EU07_FILEVERSION_REGION, EU07_REGIONSIDESECTIONCOUNT );
+}
+
+} // namespace
+
 // checks whether specified file is a valid region data file
 bool
 basic_region::is_scene( std::string const &Scenariofile ) const {
 
-    auto filename { Scenariofile };
-    while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-        filename.erase( 0, 1 );
-    }
-    erase_extension( filename );
-    filename = Global.asCurrentSceneryPath + filename;
-    filename += EU07_FILEEXTENSION_REGION;
+    auto const filename { region_file_to_read( Scenariofile ) };
 
     if( false == FileExists( filename ) ) {
         return false;
     }
-    // file type and version check
+    // file type and version check, and whether the sections add up to the whole file. a file cut short (by a write
+    // interrupted with an older version, or a copy) is caught here, while the scenery can still be loaded from the text
     std::ifstream input( filename, std::ios::binary );
-
-    uint32_t headermain{ sn_utils::ld_uint32( input ) };
-    uint32_t headertype{ sn_utils::ld_uint32( input ) };
-
-    if( headermain != EU07_FILEHEADER || headertype != EU07_FILEVERSION_REGION ) {
-        // wrong file type
+    if( auto const layout { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, classic_section_count ) };
+        false == layout.empty() ) {
+        WriteLog( "Bad file: \"" + filename + "\" " + layout + ", ignored" );
         return false;
     }
 
     return true;
 }
 
-// stores content of the class in file with specified name
-void
+// stores content of the class in file with specified name. returns: true if the file was written, false otherwise
+bool
 basic_region::serialize( std::string const &Scenariofile ) const {
 
-    auto filename { Scenariofile };
-    while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-        filename.erase( 0, 1 );
+    if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
+        // the indices of the file reach only as far as the classic square
+        WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
+        return false;
     }
-    erase_extension( filename );
-    filename = Global.asCurrentSceneryPath + filename;
-    filename += EU07_FILEEXTENSION_REGION;
+    // a file there in another case is written over, not joined by a second one next to it
+    auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
 
-    std::ofstream output { filename, std::ios::binary };
-
-    // region file version 1
-    // header: EU07SBT + version (0-255)
-    sn_utils::ls_uint32( output, EU07_FILEHEADER );
-    sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
-    // sections
-    // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
-    std::uint32_t sectioncount { 0 };
-    for( auto *section : m_sections ) {
-        if( section != nullptr ) {
-            ++sectioncount;
-        }
+    // the file is written under a temporary name and takes the final one only when complete, so a write cut short
+    // (a crash, the process killed) leaves no partial file to be read on the next start
+    auto const error { region_file::write_through_temporary( filename, [ this ]( std::ostream &output ) {
+        // region file version 1
+        // header: EU07SBT + version (0-255)
+        sn_utils::ls_uint32( output, EU07_FILEHEADER );
+        sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
+        // sections
+        // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
+        auto const sectioncount { static_cast<std::uint32_t>( m_sections.size() ) };
+        // section count, followed by section data
+        sn_utils::ls_uint32( output, sectioncount );
+        for( auto const &[ key, section ] : m_sections ) {
+            // section data: section index, followed by length of section data, followed by section data
+            sn_utils::ls_uint32( output, classic_section_index( key ) );
+            section->serialize( output );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
+        return false;
     }
-    // section count, followed by section data
-    sn_utils::ls_uint32( output, sectioncount );
-    std::uint32_t sectionindex { 0 };
-    for( auto *section : m_sections ) {
-        // section data: section index, followed by length of section data, followed by section data
-        if( section != nullptr ) {
-            sn_utils::ls_uint32( output, sectionindex );
-            section->serialize( output ); }
-        ++sectionindex;
-    }
+    return true;
 }
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise
 bool
-basic_region::deserialize( std::string const &Scenariofile ) {
+basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile ) {
 
-    auto filename { Scenariofile };
-    while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-        filename.erase( 0, 1 );
+    auto const filename { region_file_to_read( Scenariofile ) };
+    if( filename != FileOnDisk( region_file_name( Scenariofile ) ) ) {
+        WriteLog( "Region file: \"" + filename + "\" of the classic square stands in for the missing \"" + region_file_name( Scenariofile ) + "\"" );
     }
-    erase_extension( filename );
-    filename = Global.asCurrentSceneryPath + filename;
-    filename += EU07_FILEEXTENSION_REGION;
 
     if( false == FileExists( filename ) ) {
 		Global.file_binary_terrain_state = false;
         return false;
     }
     // region file version 1
-    // file type and version check
+    // file type and version check, and whether the sections add up to the whole file
     std::ifstream input( filename, std::ios::binary );
-
-    uint32_t headermain { sn_utils::ld_uint32( input ) };
-    uint32_t headertype { sn_utils::ld_uint32( input ) };
-
-    if( headermain != EU07_FILEHEADER || headertype != EU07_FILEVERSION_REGION ) {
-        // wrong file type
-        WriteLog( "Bad file: \"" + filename + "\" is of either unrecognized type or version" );
+    auto const sectionlimit { classic_section_count };
+    auto error { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, sectionlimit ) };
+    if( false == error.empty() ) {
+        ErrorLog( "Bad file: \"" + filename + "\" " + error + ", the geometry it holds is missing" );
         return false;
     }
+    if( true == Global.world_binary ) {
+        // the new world format: the file is only looked through, and each section takes its geometry when it comes into use
+        return defer_sections( input, filename, sectionlimit, Ownfile );
+    }
     // sections
-    // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
-    // section count
-    auto sectioncount { sn_utils::ld_uint32( input ) };
-    while( sectioncount-- ) {
-        // section index, followed by section data size, followed by section data
-        auto const sectionindex { sn_utils::ld_uint32( input ) };
-        auto const sectionsize { sn_utils::ld_uint32( input ) };
-        if( m_sections[ sectionindex ] == nullptr ) {
-            m_sections[ sectionindex ] = new basic_section();
+    // the sections are restored apart from the region, which takes them over only once the whole file was read
+    // without a fault: a damaged file leaves nothing of itself behind
+    std::vector<std::pair<std::uint32_t, std::unique_ptr<basic_section>>> sections;
+    try {
+        input.clear();
+        input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+        // section count
+        auto sectioncount { sn_utils::ld_uint32( input ) };
+        sections.reserve( sectioncount );
+        while( ( sectioncount-- ) && ( true == error.empty() ) ) {
+            error = read_region_section( input, sectionlimit, sections );
         }
-        m_sections[ sectionindex ]->deserialize( input );
+    }
+    catch( std::exception const &Exception ) {
+        error = std::string( "can't be read, " ) + Exception.what();
+    }
+    if( false == error.empty() ) {
+        ErrorLog( "Bad file: \"" + filename + "\" " + error + ", the geometry it holds is missing" );
+        return false;
+    }
+    for( auto &[ sectionindex, section ] : sections ) {
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = section.release();
+            index_section( key, target );
+        }
+        else {
+            target->merge( std::move( *section ) );
+        }
     }
 
     return true;
+}
+
+namespace {
+
+// the names of the materials of the blocks of the cache of the shapes, each once
+struct MaterialNames {
+    std::vector<std::string> names;
+    std::unordered_map<std::string, std::uint32_t> index;
+
+    std::uint32_t of( std::string const &Name ) {
+        auto const [ entry, added ] { index.try_emplace( Name, static_cast<std::uint32_t>( names.size() ) ) };
+        if( added ) { names.push_back( Name ); }
+        return entry->second;
+    }
+};
+
+// the block of the shapes of a section, the meshes as create_geometry() makes them
+shape_blocks::SectionBlock
+makeShapeBlock( std::vector<shape_node *> const &Shapes, MaterialNames &Names, std::size_t &Welded ) {
+
+    shape_blocks::SectionBlock block;
+    for( auto const *shape : Shapes ) {
+        auto const source { shapeSource( *shape ) };
+        shape_blocks::ShapeRecord record;
+        record.material = Names.of( source.material );
+        record.sourceVertices = source.vertices;
+        record.translucent = source.translucent;
+        record.source = source.source;
+        gfx::CompactMesh mesh;
+        if( false == shape->MakeCompactMesh( mesh ) ) {
+            // made as it always was, when its section's geometry is made
+            mesh = {};
+        }
+        Welded += mesh.positions.size();
+        block.Add( record, mesh );
+    }
+    return block;
+}
+
+// the cache of the shapes made of the shapes of all the sections. those whose geometry waits in the region and the terrain files are
+// read apart and go on waiting, so their vertices aren't kept for the rest of the session; the others (which hold shapes of their
+// own already) have their waiting geometry loaded for it. returns: whether it was written
+bool
+writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<std::pair<world_geometry::tile_id, shape_blocks::SectionBlock>> blocks;
+    MaterialNames names;
+    std::size_t shapecount { 0 };
+    std::size_t welded { 0 };
+    for( auto const &[ key, section ] : Sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) ) { continue; }
+        basic_section apart;
+        auto *source { section };
+        if( section->ReadDeferredGeometry( apart ) ) {
+            source = &apart;
+        }
+        else {
+            section->load_region_blocks();
+            if( false == section->m_terrain.empty() ) {
+                section->load_terrain();
+            }
+        }
+        auto const shapes { source->ShapesInOrder() };
+        if( true == shapes.empty() ) { continue; }
+        shapecount += shapes.size();
+        blocks.emplace_back( *tile, makeShapeBlock( shapes, names, welded ) );
+    }
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
+        return false;
+    }
+    WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, in {} ms", Filename, blocks.size(), shapecount, welded,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+} // namespace
+
+void
+basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto reader { std::make_shared<shape_blocks::Reader>() };
+    if( auto const reason { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reason.empty() ) {
+        WriteLog( "Shape cache not used (" + reason + "), made of the shapes of the scenery" );
+        if( false == writeShapeBlocks( m_sections, Filename, Engine, Source ) ) { return; }
+        reader = std::make_shared<shape_blocks::Reader>();
+        if( auto const reopened { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reopened.empty() ) {
+            ErrorLog( "Bad shape cache: \"" + Filename + "\" written can't be read: " + reopened );
+            return;
+        }
+    }
+    std::size_t attached { 0 };
+    for( auto &[ key, section ] : m_sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( true == section->m_geometrycreated ) || ( false == reader->HasBlock( *tile ) ) ) { continue; }
+        section->shapeBlock = basic_section::ShapeBlockSource { reader, *tile };
+        ++attached;
+    }
+    WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it", Filename, attached ) );
+}
+
+namespace {
+
+// whether the section holds any shape, of its own or in its cells
+bool
+holdsShapes( basic_section const &Section ) {
+
+    return ( false == Section.m_shapes.empty() )
+        || std::ranges::any_of( Section.m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } );
+}
+
+// what the blocks of the shapes held whole by their sections came to
+struct StoredCounts {
+    std::size_t shapes { 0 };
+    std::size_t welded { 0 };
+    std::size_t refused { 0 };
+};
+
+// the numbers of the materials of the shapes held whole, by their handles. they're given on one thread in the order the blocks meet
+// the shapes, before the blocks are made on the threads of the pool, so the file is the same made on one thread or on many
+struct MaterialNumbers {
+    MaterialNames names;
+    std::unordered_map<material_handle, std::uint32_t> byHandle;
+
+    void add( material_handle const Material ) {
+        if( false == byHandle.contains( Material ) ) {
+            byHandle.emplace( Material, names.of( materialName( Material ) ) );
+        }
+    }
+};
+
+// whether the block which holds the shapes of a section whole keeps the shapes of its cell: an active one with shapes
+bool
+keptCell( basic_cell const &Cell ) {
+
+    return Cell.m_active && ( ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ) );
+}
+
+// visits the shapes the block which holds the shapes of the section whole keeps, in its order, the order the section makes their
+// geometry (ShapesInOrder()): its own (ShapeNode::sectionLevel), then those of its kept cells (keptCell()), opaque before
+// translucent, each with the index of its cell. the one walk of both the gathering of the materials and the making of the block, so
+// a shape the block takes always has its material numbered
+template <typename Section_, typename Visitor_>
+void
+forEachWholeShape( Section_ &Section, Visitor_ const &Visit ) {
+
+    for( auto &shape : Section.m_shapes ) {
+        Visit( shape, shape_blocks::ShapeNode::sectionLevel );
+    }
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        auto &cell { Section.m_cells[ index ] };
+        if( false == keptCell( cell ) ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+    }
+}
+
+// the materials of the shapes the section holds whole, each once, in the order wholeShapeBlock() meets them
+std::vector<material_handle>
+wholeShapeMaterials( basic_section const &Section ) {
+
+    std::vector<material_handle> materials;
+    forEachWholeShape( Section, [ &materials ]( shape_node const &Shape, std::uint32_t ) {
+        if( std::ranges::find( materials, Shape.data().material ) == materials.end() ) { materials.push_back( Shape.data().material ); } } );
+    return materials;
+}
+
+// adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node
+void
+addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+
+    auto const &data { Shape.data() };
+    shape_blocks::ShapeRecord record;
+    record.material = Materials.byHandle.at( data.material );
+    record.sourceVertices = static_cast<std::uint32_t>( data.vertices.size() );
+    record.translucent = data.translucent;
+    gfx::CompactMesh mesh;
+    if( false == Shape.MakeCompactMesh( mesh ) ) {
+        // no whole finite triangles: nothing the gpu can be given, left out
+        mesh = {};
+        ++Counts.refused;
+    }
+    ++Counts.shapes;
+    Counts.welded += mesh.positions.size();
+    Block.Add( record, mesh );
+    shape_blocks::ShapeNode node;
+    node.cell = Cell;
+    node.name = Shape.Name();
+    node.center = data.area.center;
+    node.radius = data.area.radius;
+    node.rangeMinSquared = data.rangesquared_min;
+    node.rangeMaxSquared = data.rangesquared_max;
+    node.visible = data.visible;
+    node.diffuse = data.lighting.diffuse;
+    node.ambient = data.lighting.ambient;
+    node.specular = data.lighting.specular;
+    node.origin = data.origin;
+    Block.nodes.push_back( std::move( node ) );
+}
+
+// the block which holds the shapes of the section whole, in the order the section makes their geometry (ShapesInOrder())
+shape_blocks::SectionBlock
+wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+
+    shape_blocks::SectionBlock block;
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        if( auto const &cell { Section.m_cells[ index ] }; keptCell( cell ) ) {
+            block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
+        }
+    }
+    forEachWholeShape( Section, [ &block, &Materials, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
+        Shape.radius(); // the radius is worked out when it's first asked for
+        addWholeShape( Shape, Cell, block, Materials, Counts ); } );
+    return block;
+}
+
+// a section whose shapes go to the cache, and the tile of its block
+struct StoredSection {
+    world_geometry::tile_id tile;
+    basic_section *section;
+};
+
+// the block of a section made and packed, with what it came to
+struct PackedSection {
+    shape_blocks::PackedBlock packed;
+    std::string failure;
+    StoredCounts counts;
+};
+
+// numbers the materials of the sections, in the order of the sections and of their shapes. the materials are gathered on the
+// threads of the pool and numbered on one thread, so the numbers are the same gathered on one thread or on many
+void
+numberWholeShapeMaterials( std::vector<StoredSection> const &Sections, MaterialNumbers &Materials ) {
+
+    std::vector<std::vector<material_handle>> materials( Sections.size() );
+    Workers().run( Sections.size(), worker_pool::capacity(), [ &materials, &Sections ]( std::size_t const Index ) {
+        materials[ Index ] = wholeShapeMaterials( *Sections[ Index ].section ); } );
+    for( auto const &section : materials ) {
+        for( auto const material : section ) { Materials.add( material ); }
+    }
+}
+
+// makes, encodes and packs the block of the section
+PackedSection
+packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials ) {
+
+    PackedSection result;
+    shape_blocks::PlacedBlock placed { Stored.tile, Stored.section->area().radius, shape_blocks::Encode( wholeShapeBlock( *Stored.section, Materials, result.counts ) ) };
+    result.failure = shape_blocks::Pack( std::move( placed ), result.packed );
+    return result;
+}
+
+// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order given to both: the next blocks of
+// the file are made and packed a batch at a time on the threads of the pool, each section's shapes being its own, and each is let
+// go of once the file takes it. a large scenery holds one batch of blocks packed, rather than all of them, besides its shapes
+class WholeShapeBlockPacker {
+
+public:
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials ) :
+        sections { Sections },
+        materials { Materials },
+        fileOrder { Order } {}
+    // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
+    std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        if( false == packed.contains( Index ) ) { packBatch(); }
+        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials ) ); }
+        auto node { packed.extract( Index ) };
+        auto &section { node.mapped() };
+        counts.shapes += section.counts.shapes;
+        counts.welded += section.counts.welded;
+        counts.refused += section.counts.refused;
+        Packed = std::move( section.packed.tile );
+        failure = std::move( section.failure );
+        return failure;
+    }
+    StoredCounts const &Counts() const { return counts; }
+    // the failure of the last block handed over
+    std::string const &Failure() const { return failure; }
+
+private:
+    // makes and packs the next batch of the blocks of the file
+    void packBatch() {
+        auto const threads { worker_pool::capacity() };
+        auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
+        std::vector<PackedSection> batch( count );
+        Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
+            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials ); } );
+        for( std::size_t index = 0; index < count; ++index ) {
+            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+        }
+        nextInOrder += count;
+    }
+
+    // the blocks a thread makes in a batch: enough for the threads to share out blocks of different sizes evenly
+    static constexpr std::size_t batchPerThread { 4 };
+    std::vector<StoredSection> const &sections;
+    MaterialNumbers const &materials;
+    std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())
+    std::size_t nextInOrder { 0 }; // the place in fileOrder of the next batch
+    std::unordered_map<std::size_t, PackedSection> packed; // the blocks of the batch not handed over yet
+    StoredCounts counts;
+    std::string failure;
+};
+
+} // namespace
+
+bool
+basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    for( auto const &[ key, section ] : m_sections ) {
+        if( ( false == shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() ) && holdsShapes( *section ) ) {
+            // the cache can't hold it, so it holds none: the shapes stay with their sections and the next start reads the scenery again
+            WriteLog( "Shape cache not written: the shapes of the scenery reach beyond the 16384 km the cache keeps, they are made from the scenery" );
+            return false;
+        }
+    }
+    // the sections with shapes and the names of their materials, in the order of the region, all known ahead of the blocks. the
+    // blocks are made and packed a batch at a time as the file takes them, and let go of once written: a large scenery holds one batch
+    // of blocks besides its shapes, which stay with their sections until the file is written and read back
+    std::vector<StoredSection> sections;
+    std::vector<std::pair<world_geometry::tile_id, float>> table;
+    for( auto const &[ key, section ] : m_sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
+        sections.emplace_back( *tile, section );
+        table.emplace_back( *tile, section->area().radius );
+    }
+    MaterialNumbers materials;
+    numberWholeShapeMaterials( sections, materials );
+    auto const order { shape_blocks::FileOrder( table ) };
+    WholeShapeBlockPacker packer { sections, order, materials };
+    auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, order, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == packer.Failure().empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
+        return false;
+    }
+    if( false == error.empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, error ) );
+        return false;
+    }
+    WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
+        Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+void
+basic_region::ReleaseStoredShapes() {
+
+    // the cache holds them now, and the sections make them of it as they're drawn; one drawn already wouldn't, so it keeps its own
+    for( auto const &[ key, section ] : m_sections ) {
+        if( shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() && ( false == section->m_geometrycreated ) ) {
+            section->ReleaseShapes();
+        }
+    }
+}
+
+bool
+basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source, height_layer::Heightmap const &Terrain ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<height_layer::Surface> surfaces;
+    MaterialNames names;
+    auto const gather = [ &surfaces, &names ]( std::vector<shape_node> const &Shapes ) {
+        for( auto const &shape : Shapes ) {
+            if( shape.data().terrain && ( false == shape.data().vertices.empty() ) ) {
+                surfaces.emplace_back( std::span<world_vertex const> { shape.data().vertices }, names.of( shapeMaterial( shape ) ) );
+            }
+        }
+    };
+    for( auto const &[ key, section ] : m_sections ) {
+        gather( section->m_shapes );
+        for( auto const &cell : section->m_cells ) {
+            gather( cell.m_shapesopaque );
+            gather( cell.m_shapestranslucent );
+        }
+    }
+    if( surfaces.empty() && Terrain.chunks.empty() ) {
+        WriteLog( "Height layer not written: the scenery has neither terrain files nor heightmap terrain" );
+        return false;
+    }
+    height_layer::Summary summary;
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {
+        if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, Source, summary ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
+        return false;
+    }
+    std::string levels;
+    for( std::size_t lod = 0; lod < summary.tiles.size(); ++lod ) {
+        levels += std::format( "{}{}", lod == 0 ? "" : "/", summary.tiles[ lod ] );
+    }
+    WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
+        Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
+        summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+void
+basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader ) {
+
+    std::size_t attached { 0 };
+    for( auto const &[ tile, radius ] : Reader->Sections() ) {
+        auto const place { tile.to_face_ij() };
+        section_key const key { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = new basic_section();
+            target->center( section_center( key ) );
+            index_section( key, target );
+        }
+        // a section drawn before kept its shapes (ReleaseStoredShapes()), which are its ground then, as without world.terrain
+        if( ( true == target->m_geometrycreated ) && holdsShapes( *target ) ) { continue; }
+        // the ground of the logic is read of the block whatever is drawn
+        target->groundBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        if( true == target->m_geometrycreated ) { continue; }
+        target->m_area.radius = std::max( target->m_area.radius, radius );
+        basic_section::note_radius( target->m_area.radius );
+        target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        ++attached;
+    }
+    storesGround = true;
+    WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it alone (world.terrain)", Reader->FileName(), attached ) );
+}
+
+// looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
+// it comes into use, with its bounding area at once so it can be culled before. returns: true on success, false otherwise
+bool
+basic_region::defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile ) {
+
+    auto const file { std::make_shared<std::string const>( Filename ) };
+    Input.clear();
+    Input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+    auto sectioncount { sn_utils::ld_uint32( Input ) };
+    std::size_t deferred { 0 };
+    while( sectioncount-- > 0 ) {
+        std::uint32_t sectionindex { 0 };
+        std::uint32_t sectionsize { 0 };
+        if( auto const error { region_file::read_section_header( Input, Sectionlimit, sectionindex, sectionsize ) }; false == error.empty() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" " + error + ", the geometry it holds is missing" );
+            return false;
+        }
+        auto const dataoffset { static_cast<std::uint64_t>( Input.tellg() ) };
+        auto const datasize { sectionsize - region_file::section_header_size };
+        // the section data, after the index and the size its header holds, begins with its bounding area
+        bounding_area area;
+        area.deserialize( Input );
+        if( false == Input.good() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" ends inside a section, the geometry it holds is missing" );
+            return false;
+        }
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = new basic_section();
+            target->center( section_center( key ) );
+            index_section( key, target );
+        }
+        target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
+        ++deferred;
+        Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
+    }
+    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
+    return true;
+}
+
+// removes the region file of specified scenario file, which turned out to be damaged, so the next start writes it anew
+void
+basic_region::discard_scene( std::string const &Scenariofile ) const {
+
+    remove_damaged_region_file( region_file_name( Scenariofile ) );
 }
 
 // sends content of the class in legacy (text) format to provided stream
 void
 basic_region::export_as_text( std::ostream &Output ) const {
 
-    for( auto *section : m_sections ) {
+    for( auto const &[ key, section ] : m_sections ) {
         // text format export dumps only relevant basic objects from non-empty sections
-        if( section != nullptr ) {
-            section->export_as_text( Output );
-        }
+        section->export_as_text( Output );
     }
 }
 
@@ -1395,6 +2613,7 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
                 vertex.position += offset;
             }
         }
+        place_on_body( shape.m_data.vertices );
         // calculate bounding area
         for( auto const &vertex : shape.m_data.vertices ) {
             shape.m_data.area.center += vertex.position;
@@ -1407,10 +2626,15 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
             }
         }
     }
+    else if( place_on_body( shape.m_data.vertices ) ) {
+        // the shapes of the terrain models come in the coordinates of the scenery, and go onto the body as well
+        shape.m_data.area.center = middle_of( shape.m_data.vertices );
+    }
     // move the data into appropriate section(s)
     for( auto &shape : shapes ) {
         // with the potential splitting done we can calculate each chunk's bounding radius
 		shape.invalidate_radius();
+        note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
             section( shape.m_data.area.center ).insert( shape );
@@ -1449,6 +2673,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
             vertex.position += offset;
         }
     }
+    place_on_body( Lines.m_data.vertices );
     // calculate bounding area
     for( auto const &vertex : Lines.m_data.vertices ) {
         Lines.m_data.area.center += vertex.position;
@@ -1456,6 +2681,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     Lines.m_data.area.center /= Lines.m_data.vertices.size();
     Lines.compute_radius();
     // move the data into appropriate section
+    note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
         section( Lines.m_data.area.center ).insert( Lines );
@@ -1561,6 +2787,37 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 
     Sections.clear();
 
+    if( sections_on_tiles() ) {
+        // the tiles of the cube have no rows and columns across the edges of its faces: the sections near the point are looked for in
+        // the cubes of space their centres can lie in, as far as the radius and the largest section reach
+        auto const reach { static_cast<double>( Radius ) + basic_section::largest_radius() };
+        auto const low { tile_cube_corner( Point - reach ) };
+        auto const high { tile_cube_corner( Point + reach ) };
+        auto const span { high - low + glm::i64vec3 { 1 } };
+        auto const cubes { span.x * span.y * span.z };
+        if( cubes > static_cast<std::int64_t>( m_sections.size() ) ) {
+            // more cubes than sections: each section is looked at once
+            for( auto const &[ key, section ] : m_sections ) {
+                if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+                    Sections.emplace_back( section );
+                }
+            }
+            return;
+        }
+        std::vector<std::pair<section_key, basic_section *>> found;
+        for( std::int64_t index = 0; index < cubes; ++index ) {
+            gather_tile_sections(
+                tile_cube_key( low + glm::i64vec3 { index / ( span.y * span.z ), index / span.z % span.y, index % span.z } ),
+                Point, Radius, found );
+        }
+        // in the order of their keys, as the whole region gives them
+        std::ranges::sort( found, {}, &std::pair<section_key, basic_section *>::first );
+        for( auto const &[ key, section ] : found ) {
+            Sections.emplace_back( section );
+        }
+        return;
+    }
+
     auto const centerx { static_cast<int>( std::floor( Point.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const centerz { static_cast<int>( std::floor( Point.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const sectioncount { 2 * static_cast<int>( std::ceil( Radius / EU07_SECTIONSIZE ) ) };
@@ -1571,13 +2828,10 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
     auto const padding { 0.0 }; // { EU07_SECTIONSIZE * 0.25 }; // TODO: check if we can get away with padding of 0
 
     for( int row = originz; row <= originz + sectioncount; ++row ) {
-        if( row < 0 ) { continue; }
-        if( row >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
         for( int column = originx; column <= originx + sectioncount; ++column ) {
-            if( column < 0 ) { continue; }
-            if( column >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
+            if( false == section_in_region( row, column ) ) { continue; }
 
-            auto *section { m_sections[ row * EU07_REGIONSIDESECTIONCOUNT + column ] };
+            auto *section { find_section( row, column ) };
             if( section != nullptr
              && glm::length2(section->area().center - Point) <= sq(section->area().radius + padding + Radius) ) {
 
@@ -1591,6 +2845,13 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 bool
 basic_region::point_inside( glm::dvec3 const &Location ) {
 
+    if( false == region_bounded() ) {
+        // as far as the nodes reach; a broken point still stays out, and so does one far beyond any world (a typo such as 1e13),
+        // whose section key wouldn't fit in its integers: a million kilometres, past the Moon
+        constexpr double sanity_bound { 1e9 };
+        return std::isfinite( Location.x ) && std::isfinite( Location.z )
+            && std::abs( Location.x ) < sanity_bound && std::abs( Location.z ) < sanity_bound;
+    }
     double const regionboundary = EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE;
     return Location.x > -regionboundary && Location.x < regionboundary && Location.z > -regionboundary && Location.z < regionboundary;
 }
@@ -1602,6 +2863,10 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 
     if( Shape.m_data.vertices.size() != 3 ) {
         // tylko gdy jeden trójkąt
+        return false;
+    }
+    if( sections_on_tiles() ) {
+        // the squares of the plane cut nothing on a curved body: the triangle goes to the tile of its middle
         return false;
     }
 
@@ -1777,46 +3042,68 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 basic_section &
 basic_region::section( glm::dvec3 const &Location ) {
 
-    auto const column { static_cast<int>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
-    auto const row    { static_cast<int>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
+    auto const located { section_key_at( Location ) };
+    // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded (world.binary)
+    section_key const key {
+        region_index_high( region_index_low( located.row ) ),
+        region_index_high( region_index_low( located.column ) ),
+        located.face };
 
-    auto &section =
-        m_sections[
-              std::clamp( row,    0, EU07_REGIONSIDESECTIONCOUNT - 1 ) * EU07_REGIONSIDESECTIONCOUNT
-            + std::clamp( column, 0, EU07_REGIONSIDESECTIONCOUNT - 1 ) ] ;
+    auto &section { m_sections[ key ] };
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
         section = new basic_section();
-        // assign center of the section
-        auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
-        glm::dvec3 regioncornercenter { centeroffset, 0, centeroffset };
-        section->center( regioncornercenter + glm::dvec3{ column * EU07_SECTIONSIZE, 0.0, row * EU07_SECTIONSIZE } );
+        // assign center of the section. NOTE: the column and the row before the clamp, as it always was
+        section->center( section_center( located ) );
+        index_section( key, section );
     }
 
     return *section;
 }
 
+void
+basic_region::index_section( section_key const &Key, basic_section *Section ) {
+
+    if( false == sections_on_tiles() ) {
+        return;
+    }
+    m_tilecubes[ tile_cube_key( tile_cube_corner( Section->area().center ) ) ].emplace_back( Key, Section );
+}
+
+void
+basic_region::gather_tile_sections( std::uint64_t const Cube, glm::dvec3 const &Point, float const Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const {
+
+    auto const lookup { m_tilecubes.find( Cube ) };
+    if( lookup == m_tilecubes.end() ) {
+        return;
+    }
+    for( auto const &[ key, section ] : lookup->second ) {
+        if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+            Found.emplace_back( key, section );
+        }
+    }
+}
+
 void basic_region::create_map_geometry()
 {
+    // made once, when the map is first drawn: until then it would only take memory, and a renderer without the map never draws it
+    if( m_map_geometrybank != null_handle ) { return; }
     m_map_geometrybank = GfxRenderer->Create_Bank();
 
-    for (int row = 0; row < EU07_REGIONSIDESECTIONCOUNT; row++)
-        for (int column = 0; column < EU07_REGIONSIDESECTIONCOUNT; column++)
-        {
-            basic_section *s = m_sections[row * EU07_REGIONSIDESECTIONCOUNT + column];
-            if (s)
-                s->create_map_geometry(m_map_geometrybank);
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->create_map_geometry( m_map_geometrybank );
+    }
 }
 
 // loads all geometry kept in binary terrain files which wasn't needed so far
 void basic_region::load_terrain()
 {
-    for( auto *section : m_sections ) {
-        if( section != nullptr ) {
-            section->load_terrain();
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_region_blocks();
+    }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_terrain();
     }
 }
 

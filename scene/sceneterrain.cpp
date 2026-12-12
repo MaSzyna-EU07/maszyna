@@ -455,7 +455,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 					Message = "node of type \"" + nodedata.type + "\" (line " + std::to_string(input.Line()) + ") can't be a part of binary terrain";
 					return false;
 				}
-				auto shape{shape_node().import(input, nodedata)};
+				auto shape{shape_node().import_from(input, nodedata)};
 				// the shapes are all sent to the section cells, which groups them the way it'd be done for translucent geometry.
 				// whether they can be merged into section-wide pieces instead is decided when the file is loaded, see the layout notes
 				shape.m_data.translucent = true;
@@ -491,13 +491,15 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 
 	// sections holding any geometry
 	std::vector<std::uint32_t> sections;
-	for (std::size_t index{0}; index < region->m_sections.size(); ++index)
+	for (auto const &[key, section] : region->all_sections())
 	{
-		auto const *section{region->m_sections[index]};
-		if (section == nullptr)
+		if (false == classic_section(key))
 		{
-			continue;
+			// the indices of the file reach only as far as the classic square
+			Message = "terrain beyond the square of +-250 km can't be a part of binary terrain";
+			return false;
 		}
+		auto const index{classic_section_index(key)};
 		if (std::any_of(std::begin(section->m_cells), std::end(section->m_cells), [](basic_cell const &Cell) { return false == Cell.m_shapestranslucent.empty(); }))
 		{
 			sections.emplace_back(static_cast<std::uint32_t>(index));
@@ -544,7 +546,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		std::string directory;
 		for (auto const sectionindex : sections)
 		{
-			auto *section{region->m_sections[sectionindex]};
+			auto *section{region->find_section(classic_section_key(sectionindex))};
 			data.clear();
 			put(data, EU07_TERRAINBLOCK);
 			put(data, sectionindex);
@@ -756,7 +758,8 @@ std::uint16_t terrain_file::reference_of(std::string const &File)
 	for (std::size_t index{0}; index < list.size() && index < std::numeric_limits<std::uint16_t>::max(); ++index)
 	{
 		auto const base{Global.asCurrentSceneryPath + list[index].file};
-		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf"))
+		// the binary file of the scenery out of the classic square has an extension of its own (scene::binary_terrain_extension())
+		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf") || file.ends_with(base + scene::binary_terrain_extension()))
 		{
 			return static_cast<std::uint16_t>(index + 1);
 		}
@@ -799,7 +802,7 @@ bool read_text_triangles(std::string const &Text, terrain_reference const &Refer
 			input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
 			if (nodedata.type == "triangles" || nodedata.type == "triangle_strip" || nodedata.type == "triangle_fan")
 			{
-				auto const shape{shape_node().import(input, nodedata)};
+				auto const shape{shape_node().import_from(input, nodedata)};
 				auto const &data{shape.data()};
 				auto const *material{GfxRenderer->Material(data.material)};
 				auto const name{material != nullptr ? material->GetName() : std::string{}};
@@ -942,7 +945,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const &Visit, std::string *Message, bool *Text)
 {
 	auto const textfile{Global.asCurrentSceneryPath + Reference.file + ".txtf"};
-	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + ".btf"};
+	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + binary_terrain_extension()};
 	std::string message;
 	auto result{false};
 	auto const fromtext{FileExists(textfile)};
@@ -1006,7 +1009,7 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 		block.offset = reader.get<std::uint64_t>();
 		block.size = reader.get<std::uint32_t>();
 		auto const radius{reader.get<float>()};
-		if (false == reader.good() || sectionindex >= Region.m_sections.size())
+		if (false == reader.good() || sectionindex >= classic_section_count)
 		{
 			break;
 		}
@@ -1070,7 +1073,7 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 		if (true == Section.m_geometrycreated)
 		{
 			// the section was put to use already, it won't prepare the geometry on its own
-			Shape.create_geometry(Section.m_geometrybank);
+			Shape.create_geometry(Section.ShapeBank());
 		}
 		Shapes.emplace_back(std::move(Shape));
 	};
@@ -1130,6 +1133,8 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 				vertex.texture.t = std::clamp(vertex.texture.t, 0.001f, 0.999f);
 			}
 		}
+		// a file written by an older build can hold the zero normals of its text
+		fill_missing_normals(shapedata.vertices);
 
 		if (true == shapedata.translucent || shapedata.rangesquared_max <= 90000.0 || shapedata.rangesquared_min > 0.0)
 		{

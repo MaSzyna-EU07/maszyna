@@ -1,0 +1,34 @@
+{
+  "description": "No road collisions at a junction by default (physics.collisions new, physics.collisions.road yes, physics.collisions.road.junctions no, the default): the Golf and the Fiat 126p of eu07_td_road_junction_hit meet on the junction of two roads at 48 km/h and pass through each other, as the traffic of the sceneries does, which doesn't give way.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_junction.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none autotest_road_a 18.5 50.0",
+      "node -1 0 {{vehicle}}_golf dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none autotest_road_b 20.0 50.0",
+      "node -1 0 {{vehicle}}_fiat dynamic road\\fiat126p 73blue 73a 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new"
+  ],
+  "expect": "timeout",
+  "duration": 40,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "road collisions: the crossing zones of \\d+ level crossings and 0 crossings of roads"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "road collision: |wrecked in a road collision|derailment: autotest_"
+    }
+  ]
+}

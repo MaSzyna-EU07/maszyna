@@ -139,6 +139,7 @@ void node_layers::clear()
 	m_shapeserased = false;
 	m_templates.clear();
 	m_instances.clear();
+	m_directives->clear();
 	m_instance = 0;
 	m_initialized = false;
 	m_terraindirective = false;
@@ -393,6 +394,23 @@ bool node_layers::editable(basic_node const *Node, std::string *Reason) const
 	{
 		return false;
 	}
+	if (Node->m_generated)
+	{
+		if (Reason != nullptr)
+		{
+			*Reason = STR_C("it's made by the game while it runs (the moths at a lamp), not a part of the scenery");
+		}
+		return false;
+	}
+	if (Node->m_catenary)
+	{
+		// moved, copied or deleted by itself it would part from the catenary which keeps it (and is rebuilt from its own file)
+		if (Reason != nullptr)
+		{
+			*Reason = STR_C("it's a part of the catenary, which is changed with the Catenary tool (F6)");
+		}
+		return false;
+	}
 	auto const nodelayer{resolve(Node->layer())};
 	if (false == valid(nodelayer))
 	{
@@ -542,9 +560,8 @@ bool node_layers::is_descendant(layer_handle Layer, layer_handle const Ancestor)
 
 std::string node_layers::path(layer_handle const Layer) const
 {
-	auto const named{Global.asCurrentSceneryPath + layer(Layer).name};
-	auto const cased{FileCased(named)};
-	return cased.empty() ? named : cased;
+	// read and written as it's named on the disk; a new file is made in the folders as they're named there
+	return FileOnDiskToWrite(Global.asCurrentSceneryPath + layer(Layer).name);
 }
 
 // stores current state of the layer file, to detect later whether it was changed behind our back
@@ -601,8 +618,8 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 		Reason = STR_C("too many layers");
 		return null_handle;
 	}
-	auto const taken{std::any_of(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })};
-	if (taken || FileExists(Global.asCurrentSceneryPath + Name))
+	// a file there in another case counts as well, path() would write over it
+	if (auto const taken{std::any_of(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
 	{
 		Reason = format(STR_C("the file \"%s\" already exists"), Name.c_str());
 		return null_handle;
@@ -849,7 +866,8 @@ namespace
 {
 // marks of the lines the editor keeps track of. The letters the starters read in a scenery file are left to them: the title //$n,
 // the description //$d, the attachments //$f, the image //$i, the id //$l and the old scenery //$a, in the trainsets //$o and //$r
-std::array<char const *, 11> const editormarks{"//$p", "//$h", "//$r", "//$b", "//$c", "//$o", "//$s", "//$k", "//$z", "//$w", "//$t"};
+// the filled areas of the area fill //$u
+std::array<char const *, 12> const editormarks{"//$p", "//$h", "//$r", "//$b", "//$c", "//$o", "//$s", "//$k", "//$z", "//$w", "//$t", "//$u"};
 
 // the marks some of these had before, on the letters of the starters: the download area //$z was //$a, the shared grade lines //$w
 // were //$n, the fitted tracks //$t were //$f. Their lines are read only by the word the editor wrote in them, or by the start of
@@ -885,7 +903,7 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 		std::string on, state, next;
 		return words >> on >> state && on == "on" && (state == "0" || state == "1") && (false == static_cast<bool>(words >> next) || next == "origin" || next == "year");
 	}
-	static std::array<std::pair<std::string_view, std::array<std::string_view, 11>>, 7> const words{{
+	static std::array<std::pair<std::string_view, std::array<std::string_view, 11>>, 8> const words{{
 	    {"//$h", {"#", "alignment", "source", "ends", "norms", "pieces", "kept", "vertex", "click", "element", "end"}},
 	    {"//$r", {"#", "switch", "slip", "crossing", "double", "connection"}},
 	    {"//$s", {"#", "station"}},
@@ -893,6 +911,7 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	    {"//$z", {"#", "point"}},
 	    {"//$w", {"#", "gradeline"}},
 	    {"//$t", {"#", "fitted"}},
+	    {"//$u", {"#", "area", "outline", "template", "end"}},
 	}};
 	auto const lookup{std::find_if(words.begin(), words.end(), [&](auto const &Entry) { return Entry.first == Mark; })};
 	if (lookup == words.end())
@@ -1132,12 +1151,17 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return included.directive;
 	}
+	if (auto const kept{m_directives->find(Instance)}; kept != m_directives->end())
+	{
+		return kept->second;
+	}
 	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
 	std::ifstream input{path(included.layer), std::ios_base::binary};
 	if (false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
 	{
 		return {};
 	}
+	m_directives->emplace(Instance, text);
 	return text;
 }
 

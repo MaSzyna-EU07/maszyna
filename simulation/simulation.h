@@ -12,12 +12,18 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Classes.h"
 #include "world/Event.h"
-#include "vehicle/Train.h"
 #include "rendering/particles.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
+
+namespace bufferstop {
+struct notice;
+}
+namespace derailment {
+struct notice;
+}
 
 namespace simulation {
 
@@ -39,7 +45,7 @@ public:
         process_commands();
  	// create model from node string
 	TAnimModel *
-	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position);
+	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
 	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
@@ -73,9 +79,46 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
+	// with world.regions: loads the regions of the logic the vehicles came near
+	void
+	    update_regions( double const Deltatime ) { m_serializer.update_regions( Deltatime ); }
+	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
+	std::optional<std::vector<std::vector<std::uint64_t>>> const &
+	    late_regions() const { return m_serializer.late_regions(); }
+	// with world.regions: the regions of the logic let go of, with what they keep
+	std::map<std::uint64_t, state_serializer::released_region> const &
+	    released_regions() const { return m_serializer.released_regions(); }
+	// with world.regions: lets go of again the regions a snapshot had let go of (state_serializer::release_restored())
+	void
+	    release_restored( std::map<std::uint64_t, region_release::region_state> States ) { m_serializer.release_restored( std::move( States ) ); }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
+    // the vehicle derailed: the log, the black box, the test mode, and the scenery which asked for it. the scenery's
+    // memory cells __simulation.derailment and <vehicle>:derailed get the notice (derailment::cell_text(), value 1 the
+    // speed [km/h], value 2 the code of the cause) at once, then its events of those names run, the vehicle their
+    // activator. __simulation.derailment holds the last derailment of a frame, its event runs once, for the first:
+    // an event of one vehicle reads the cell of that vehicle. a scenery declares those it wants: nothing is made at the
+    // start, where a node made would take a draw of the random numbers and change every run
+    void
+        report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
+    // name of the memory cell and of the event of a derailment of any vehicle
+    static constexpr std::string_view derailment_name { "__simulation.derailment" };
+    // the vehicle hit a buffer stop (physics/bufferstop.h): the scenery's memory cells __simulation.bufferstop and
+    // <track>:bufferstop get the notice (bufferstop::cell_text(), value 1 the speed [km/h], value 2 the code of the
+    // outcome) at once, then its events of those names run, the vehicle their activator. as for a derailment, the
+    // scenery declares those it wants, nothing is made otherwise
+    void
+        report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice );
+    // name of the memory cell and of the event of a hit on any buffer stop
+    static constexpr std::string_view bufferstop_name { "__simulation.bufferstop" };
+    // the vehicle ran through the switch (world/switchfork.h) at the Speed [km/h]: the scenery which asked for it. its
+    // memory cell __simulation.runthrough gets "<switch> <vehicle>", value 1 the speed, value 2 the way the blades were
+    // pushed over to, then its event of that name runs, the vehicle its activator. the events <switch>:forced+ and
+    // <switch>:forced- of the scenery run as they always did. as with the derailment, nothing is made at the start
+    void
+        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed );
+    static constexpr std::string_view run_through_name { "__simulation.runthrough" };
 
 private:
 // methods
@@ -87,6 +130,8 @@ private:
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather, time, date;
+        // the weather report last written to __simulation.metar, to tell when something else changed it
+        std::string metar;
     } m_scriptinginterface;
 };
 
@@ -101,6 +146,9 @@ extern road_table Roads;
 extern sweep_table Sweeps;
 extern junction_table Junctions;
 extern roadpoint_table Roadpoints;
+extern TrackPointTable TrackPoints;
+extern powerline_table PowerLines;
+extern powerpole_table PowerPoles;
 extern traction_table Traction;
 extern powergridsource_table Powergrid;
 extern instance_table Instances;

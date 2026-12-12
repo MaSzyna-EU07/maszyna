@@ -6,18 +6,34 @@
 #include "stdafx.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneterrain.h"
+#include "world/worldcache.h"
 
 #include <cstdlib>
 #include <iostream>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
 
 // settings ---------------------------------------------------------------------------------------
 
-global_settings &GetGlobalSettings() {
+std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+
+global_settings &global_settings_detail::make() {
 	// defaults, as before reading eu07.ini
 	static global_settings settings;
+	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
 	return settings;
+}
+
+// timers of the debug panel, which the physics counts its switching in ---------------------------------
+
+namespace Timer {
+subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
 }
 
 // logs: quiet, unless EU07_UNIT_TESTS_LOG is set --------------------------------------------------
@@ -27,9 +43,39 @@ bool log_enabled() {
 	static bool const enabled{std::getenv("EU07_UNIT_TESTS_LOG") != nullptr};
 	return enabled;
 }
+
+// the lines kept for a test that checks what goes to the log, from any thread; see unit_tests_log_capture()
+std::mutex &captured_mutex() {
+	static std::mutex mutex;
+	return mutex;
+}
+
+std::optional<std::vector<std::string>> &captured_lines() {
+	static std::optional<std::vector<std::string>> lines;
+	return lines;
+}
+
 } // namespace
 
+// for the tests: keeps every line logged from now on (true), or stops keeping them and forgets them (false)
+void unit_tests_log_capture(bool const Enabled) {
+	std::scoped_lock lock{captured_mutex()};
+	captured_lines() = Enabled ? std::make_optional<std::vector<std::string>>() : std::nullopt;
+}
+
+// for the tests: the lines kept so far
+std::vector<std::string> unit_tests_logged_lines() {
+	std::scoped_lock lock{captured_mutex()};
+	return captured_lines().value_or(std::vector<std::string>{});
+}
+
 void WriteLog(const char *str, logtype const, bool const isError) {
+	if (str != nullptr) {
+		std::scoped_lock lock{captured_mutex()};
+		if (captured_lines().has_value()) {
+			captured_lines()->emplace_back(str);
+		}
+	}
 	if (log_enabled() && str != nullptr) {
 		(isError ? std::cerr : std::cout) << str << "\n";
 	}
@@ -76,6 +122,11 @@ void node_layers::instance_begin(std::string const &, source_span const &) { // 
 // the same as the game's, in scene/scenenode.cpp
 float basic_node::radius_() const {
 	return 0.f;
+}
+
+// the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
+std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
+	return world_cache::crc32({reinterpret_cast<std::byte const *>(Data), Size});
 }
 
 } // namespace scene

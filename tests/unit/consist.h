@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "vehicle.h"
+#include "physics/components/hosetrains.h"
 
 class TDynamicObject;
 
@@ -21,8 +22,8 @@ namespace test {
 class consist {
 public:
 	// everything a coupler can join, as two vehicles of a train coupled by a crew
-	static constexpr int full_coupling{coupling::coupler | coupling::brakehose | coupling::mainhose | coupling::control | coupling::gangway | coupling::heating |
-	                                   coupling::permanent | coupling::power110v | coupling::power24v | coupling::highvoltage};
+	static constexpr CouplingSet full_coupling{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control | Coupling::gangway | Coupling::heating |
+	                                   Coupling::permanent | Coupling::power110v | Coupling::power24v | Coupling::highVoltage};
 
 	consist();
 	~consist();
@@ -31,8 +32,8 @@ public:
 
 	// a vehicle at the back of the train, its front coupler joined to the rear one of the last vehicle with
 	// the given coupling (coupling flags), Gap [m] between their buffers. Cab as for a vehicle. a vehicle
-	// with no coupling (coupling::faux) is free on the same track, as one about to be coupled or hit
-	vehicle &add(definition const &Definition, int Cab = 0, int Coupling = full_coupling, double Velocity = 0.0, double Gap = 0.0);
+	// with no coupling (Coupling::none) is free on the same track, as one about to be coupled or hit
+	vehicle &add(definition const &Definition, int Cab = 0, CouplingSet couplings = full_coupling, double Velocity = 0.0, double Gap = 0.0);
 
 	vehicle &operator[](std::size_t Index) { return *m_vehicles[Index]; }
 	std::size_t size() const { return m_vehicles.size(); }
@@ -43,15 +44,23 @@ public:
 	// distance between the couplers of the vehicle and the one behind it [m], negative when the buffers press
 	double gap(std::size_t Index) const;
 
+	// whether the trains of the hose exchange are kept from one step to the next, as the game keeps them (the default), or
+	// worked out again in every step
+	void keep_hose_trains(bool Keep) { m_keephosetrains = Keep; }
+
 private:
 	void update_neighbours();
+	void update_brake_pipes(double Dt);
 
 	std::vector<std::unique_ptr<vehicle>> m_vehicles;
 	std::vector<double> m_positions; // of the vehicles' middles along the track
-	// the physics reaches a neighbouring vehicle through its TDynamicObject, for its MoverParameters alone.
+	// the physics reaches a neighbouring vehicle through its TDynamicObject, for its physics alone.
 	// the game's object can't be made without the rest of the game, so it's a stand-in: storage of its size
 	// with that one member set, never constructed, which only the physics ever looks into
 	std::vector<std::vector<std::byte>> m_objects;
+	// the trains of the hoses kept from one step to the next, as vehicle_table::update_brake_pipes() keeps them
+	physics::hose_trains_cache m_hosetrains;
+	bool m_keephosetrains{true};
 };
 
 } // namespace test

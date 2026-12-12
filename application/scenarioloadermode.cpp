@@ -15,14 +15,21 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/memoryreport.h"
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
+#include "vehicle/DynObj.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
+#include "model/materialdata.h"
 
+#include <filesystem>
 #include <format>
+#include <system_error>
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
@@ -39,6 +46,23 @@ bool scenarioloader_mode::update() {
 	if (!Global.ready_to_load)
 		// waiting for network connection
 		return true;
+
+	if (m_closing > 0) {
+		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
+		// window answering meanwhile; then on to the simulation
+		auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
+		if( done < total ) {
+			m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
+			return true;
+		}
+		if( false == geometry_ready() ) {
+			return true;
+		}
+		m_closing = 0;
+		Application.pop_mode();
+		Application.push_mode( eu07_application::mode::driver );
+		return true;
+	}
 
 	if (!state) {
 		WriteLog("using simulation seed: " + std::to_string(Global.random_seed), logtype::generic);
@@ -89,6 +113,32 @@ bool scenarioloader_mode::update() {
 		Application.push_mode(eu07_application::mode::launcher);
 		return true;
 	}
+	if (Global.test.build_caches) {
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
+		auto const keepterrain{Global.test.keep_binary_terrain && false == state->binaryTerrainWritten};
+		if (false == Global.test.keep_binary_terrain && false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
+			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
+			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
+			// its own on the first load, and the caches are current from the second on
+			std::error_code error;
+			auto const removed{std::filesystem::remove(state->binaryTerrain, error)};
+			if (error) {
+				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
+			}
+			else if (removed) {
+				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
+			}
+			else {
+				// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+				// on the plane), which comes with the scenery and stays
+				state->binaryTerrain.clear();
+			}
+		}
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten, keepterrain)};
+		state.reset();
+		simulation::test().finish(verdict.result, verdict.reason);
+		return true;
+	}
 	// the loading state holds the scenario file open, which on some systems keeps the file from being replaced
 	// when the scenery is saved in the editor. it'd also get in the way of another load
 	state.reset();
@@ -96,12 +146,55 @@ bool scenarioloader_mode::update() {
 	audio::renderer.complete_buffers();
 
 	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	// with debug.memorystats: where the memory of the scenery went
+	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue
 
-	Application.pop_mode();
-	Application.push_mode( eu07_application::mode::driver );
+	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
+	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
+	// of this mode is always the loader's, made in the constructor
+	m_userinterface->set_progress(std::string{});
+	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
+	m_closing = 1;
 
     return true;
+}
+
+// the geometry of the streamed models around the start (modelstreaming) loaded with the loading screen kept, so the simulation starts with
+// them drawn; two minutes at most, the rest comes as it's drawn
+bool scenarioloader_mode::geometry_ready() {
+	auto const geometry { GfxRenderer->Streams_Geometry() };
+	if( ( false == geometry ) && ( false == GfxRenderer->Prefetches_Textures() ) ) {
+		return true;
+	}
+	auto &streamer { gfx::geometry_streamer::instance() };
+	if( false == m_geometryasked ) {
+		m_geometryasked = true;
+		m_geometrystart = std::chrono::steady_clock::now();
+		// where the simulation starts: the vehicle of the player, or the free camera
+		auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
+		auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
+		GfxRenderer->Collect_Start_Textures( true );
+		gfx::model_prefetch::instance().update( start, true );
+		GfxRenderer->Collect_Start_Textures( false );
+		m_geometrytotal = geometry ? streamer.pending() : 0;
+	}
+	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu
+	auto left { ( geometry ? streamer.finish( std::chrono::milliseconds { 50 } ) : 0 ) + GfxRenderer->Textures_Being_Read() };
+	if( left == 0 ) {
+		left = GfxRenderer->Make_Start_Textures();
+	}
+	if( m_geometrytotal < left ) {
+		m_geometrytotal = left;
+	}
+	if( ( left == 0 ) || ( std::chrono::steady_clock::now() - m_geometrystart > std::chrono::minutes { 2 } ) ) {
+		WriteLog( std::format( "Geometry of the streamed models around the start loaded, {} of {} in {} ms", m_geometrytotal - std::min( left, m_geometrytotal ), m_geometrytotal,
+		                       std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_geometrystart ).count() ) );
+		return true;
+	}
+	auto const done { m_geometrytotal - std::min( left, m_geometrytotal ) };
+	m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( std::max<std::size_t>( m_geometrytotal, 1 ) ), 0.f );
+	return false;
 }
 
 bool scenarioloader_mode::is_command_processor() const {
@@ -114,9 +207,14 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+    // a file the last load missed may have been put in since; the lookups are made again for this load
+    audio::renderer.clear_file_lookups();
+    ClearTextureTests();
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));
+	// the notice of a load before is gone
+	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
 }
 
 // maintenance method, called when the mode is deactivated
