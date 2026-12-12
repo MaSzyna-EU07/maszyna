@@ -1117,6 +1117,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
             state->order.resize( table.statements.size() );
             std::iota( state->order.begin(), state->order.end(), std::size_t { 0 } );
         }
+        // each statement replays with its order (replay_statement()), so the first event of a repeated name is known before it loads
+        simulation::Events.FirstOfRepeatedNames( table.repeated_events );
         state->replaytable = std::move( table );
         return state;
     }
@@ -1952,6 +1954,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
             item.context = state->statements.context_index( context );
+            item.cachedShapes = m_statementmade.cachedShapes;
             state->statements.statements.push_back( item );
             state->surroundings.push_back( made_surroundings( token, location, context ) );
             statementstart = state->recorder.position();
@@ -2046,6 +2049,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
         // scenario file, as which of them the includes read isn't known
         auto sources { files };
+        // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
+        auto const recordedstatements { state->statements.statements.size() };
         if( true == error.empty() && false == state->reusefailure.empty() ) {
             error = state->reusefailure;
         }
@@ -2106,6 +2111,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                     taken += run.count;
                 }
                 WriteLog( std::format( "Logic cache: {} statements of {} includes taken over from \"{}\", not recorded", taken, state->reusedruns.size(), state->reusefile ) );
+            }
+            if( auto const leftout { recordedstatements - state->statements.statements.size() }; leftout > 0 ) {
+                WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
             }
         }
         state->recording = false;
@@ -2346,6 +2354,10 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
         if( auto const [ entry, added ] { m_recording->eventstatements.try_emplace( event->name(), m_recording->statements.statements.size() ) }; false == added ) {
+            if( entry->second != std::string::npos ) {
+                // the first event of the name leads it
+                m_recording->statements.repeated_events.emplace_back( event->name(), entry->second );
+            }
             entry->second = std::string::npos;
         }
     }
@@ -2599,7 +2611,8 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
 }
 
 // reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
-// tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache
+// tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache. the
+// logic cache leaves the statement out altogether (world_logic_cache::split_tape)
 void
 readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
 
@@ -2948,6 +2961,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         material_handle material { null_handle };
         if( false == skip ) {
             readTriangleShape( Input, Scratchpad, nodedata, material );
+            // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
+            m_statementmade.cachedShapes = ( m_recording != nullptr ) && Scratchpad.binary.terrainBlocks;
         }
         else {
             if( true == Scratchpad.binary.terrain ) {
@@ -3878,8 +3893,9 @@ state_serializer::readTerrainModel( cParser &Input, scene::scratch_data &Scratch
         }
         else {
             // its shapes go to the cache of the shapes, not onto the tape. a model that can't be loaded leaves nothing out of the tape
-            // that the replay would read
+            // that the replay would read. the statement is left off the logic cache (world_logic_cache::split_tape)
             Input.ReadUnrecorded( "endmodel", [ this, &Input, &Scratchpad, &Nodedata ]() { static_cast<void>( importTerrainModel( Input, Scratchpad, Nodedata ) ); } );
+            m_statementmade.cachedShapes = ( m_recording != nullptr );
         }
         return true;
     }

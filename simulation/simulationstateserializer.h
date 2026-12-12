@@ -289,11 +289,12 @@ private:
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
-    // surroundings, and whether it is a node of geometry
+    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
         std::size_t models { 0 };
         std::uint64_t tile { 0 };
         bool geometry { false };
+        bool cachedShapes { false };
     } m_statementmade;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]

@@ -56,6 +56,9 @@ struct statement {
 	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
 	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
 	bool vehicles{false};
+	// a node of a shape the cache of the shapes holds (world.terrain): its replay makes nothing, so split_tape() leaves it out of the
+	// table and of the tapes of the segments. never in a table written
+	bool cachedShapes{false};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -103,6 +106,9 @@ struct statement_table {
 	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
 	// crew commands of the events name
 	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
+	// the events whose name more than one statement gives, each with the statement of the first of them, which leads the name
+	// (repeated_names): a load by statements keeps it the lead whatever order the events load in
+	std::vector<std::pair<std::string, std::uint64_t>> repeated_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -206,7 +212,11 @@ inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
 // a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
-// and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
+// and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
+// and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
+// which go with the statement after them. a run of them alone keeps its last one, which holds those entries. the statements the
+// repeated events name (statement_table::repeated_events) are renumbered as those before them are left out. returns the empty
+// string on success, the reason of the failure otherwise
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
@@ -233,8 +243,9 @@ struct reused_run {
 };
 // split_tape() for a tape recorded with runs of statements taken over from the shared segments of another cache, which aren't on the
 // tape: splits the statements recorded and puts the segments taken over (moved from Reused) in between, in the order of the table,
-// each statement on its segment. Source: the table of the cache the runs come from. returns the empty string on success, the reason
-// of the failure otherwise
+// each statement on its segment. no statement is left out, so the repeated events (statement_table::repeated_events) keep their
+// statements: one of the shapes of the cache (statement::cachedShapes) is refused. Source: the table of the cache the runs come from.
+// returns the empty string on success, the reason of the failure otherwise
 std::string split_reused(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
 // the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
 // as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it

@@ -1054,7 +1054,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
+   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
+   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
    caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about

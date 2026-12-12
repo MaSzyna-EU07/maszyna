@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iosfwd>
 #include <optional>
 #include <span>
@@ -166,6 +167,14 @@ struct PackedTile {
 std::string PackTile(tile_block const &Tile, std::uint8_t LodCount, PackedTile &Packed);
 // writes the file as write() above, with its tiles packed ahead (PackTile()); the tiles of the contents aren't read
 std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles);
+// packs the tile Index of a file in the order of the file, for write() below. returns the empty string on success, the reason of the
+// failure otherwise
+using tile_packer = std::function<std::string(std::size_t Index, PackedTile &Packed)>;
+// writes the file as write() above, of Count tiles packed by Pack one at a time as they are written, in the order of the file (by
+// tile and level of detail, each once), each let go of once written: a writer of many tiles holds only one of them packed. the tiles
+// of the contents aren't read. returns the empty string on success, the reason of the failure otherwise (that of Pack, or a tile out
+// of the order of the file)
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t Count, tile_packer const &Pack);
 
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
 std::uint32_t crc32(std::span<std::byte const> Data);

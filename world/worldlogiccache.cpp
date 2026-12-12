@@ -472,7 +472,7 @@ std::string encode_statements(statement_table const &Table) {
 	put_varint(bytes, Table.start_regions.size());
 	for (auto const region : Table.start_regions)
 		put_varint(bytes, region);
-	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles}) {
+	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles, &Table.repeated_events}) {
 		put_varint(bytes, named->size());
 		for (auto const &[name, region] : *named) {
 			put_varint(bytes, name.size());
@@ -502,7 +502,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
 	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
-	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles))
+	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles)
+	    || !get_deferred(Bytes, position, result.repeated_events))
 		return false;
 	if (position != Bytes.size())
 		return false;
@@ -915,6 +916,51 @@ bool copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 	return scenario;
 }
 
+// copies the statement the reader is moved to onto the tape of the segment of the index, and moves it there. one of the shapes of
+// the cache leaves only the entries it holds besides its tokens and texts; Leftout is where the first of those left out since the
+// last statement copied began, which the next statement copied begins at, so that it holds what they did on the way. returns: whether
+// a token of the scenario file, the first file of the tape, was among the entries of the statement, copied or left out
+bool copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, statement &Item, std::uint32_t const Segment, std::optional<std::size_t> &Leftout) {
+	if (Item.cachedShapes) {
+		if (!Leftout.has_value())
+			Leftout = Writer.position();
+		auto scenario{false};
+		while (Reader.next_kind() != parser_tape::entry_kind::end) {
+			auto const kind{Reader.next_kind()};
+			if (kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
+				Writer.side_effect(kind);
+			Reader.pop();
+			scenario = scenario || (kind == parser_tape::entry_kind::token && Reader.current().file == 0);
+		}
+		return scenario;
+	}
+	Item.offset = Leftout.value_or(Writer.position());
+	Item.start = Writer.last_state();
+	Item.segment = Segment;
+	Leftout.reset();
+	return copy_entries(Reader, Writer);
+}
+
+// a run of statements of the shapes of the cache alone keeps its last one, which holds what they did on the way
+void keep_last_of_shapes(std::span<statement> const Run) {
+	if (!Run.empty() && std::ranges::all_of(Run, &statement::cachedShapes))
+		Run.back().cachedShapes = false;
+}
+
+// the statements of the repeated events as they are once the statements of the shapes of the cache before them are left out of the
+// table; the statement of an event is never one of those
+void renumber_repeated_events(statement_table &Table) {
+	if (Table.repeated_events.empty())
+		return;
+	std::vector<std::uint64_t> leftout;
+	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
+		if (Table.statements[index].cachedShapes)
+			leftout.push_back(index);
+	}
+	for (auto &event : Table.repeated_events)
+		event.second -= static_cast<std::uint64_t>(std::ranges::lower_bound(leftout, event.second) - leftout.begin());
+}
+
 void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {
 	for (std::size_t start = 0; start < Bytes.size(); start += tape_part_size) {
 		auto const length{std::min(tape_part_size, Bytes.size() - start)};
@@ -1177,17 +1223,16 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		spilled_segment spilled;
 		if (auto const error{(shared && !Spillfiles.empty()) ? start_spill(std::format("{}{}", Spillfiles, Segments.size()), writer, spilled) : std::string{}}; !error.empty())
 			return error;
+		keep_last_of_shapes(std::span{statements}.subspan(first, last - first));
+		std::optional<std::size_t> leftout;
 		auto scenariotokens{false};
 		for (auto index{first}; index < last; ++index) {
 			auto &item{statements[index]};
 			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(item.offset)};
 			reader.seek(begin, statement_end(Table, index, Tape.size()), item.start, Files);
-			item.offset = writer.position();
-			item.start = writer.last_state();
-			item.segment = static_cast<std::uint32_t>(Segments.size());
 			if (index == first && skipleading)
 				skip_leading(reader);
-			scenariotokens = copy_entries(reader, writer) || scenariotokens;
+			scenariotokens = copy_statement(reader, writer, item, static_cast<std::uint32_t>(Segments.size()), leftout) || scenariotokens;
 		}
 		// the include is held whole when nothing of the scenario file came within the run, and what ends the run comes after the include
 		// ended: the end, a cut, the opening of another include, or a statement of the scenario file
@@ -1216,6 +1261,10 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		Segments.push_back(std::move(part));
 		first = last;
 	}
+	renumber_repeated_events(Table);
+	// the table of a tape of millions of statements gives back the memory of those left out
+	if (std::erase_if(statements, [](statement const &Item) { return Item.cachedShapes; }) > 0)
+		statements.shrink_to_fit();
 	return {};
 }
 
@@ -1269,6 +1318,10 @@ std::string split_reused(std::string_view const Tape, std::vector<std::string> c
 		return "the runs taken over don't lie in the table";
 	if (!std::ranges::all_of(Runs, [&Reused, &Source](reused_run const &Run) { return takes_whole_segment(Run, Reused, Source); }))
 		return "a run taken over isn't the whole of its segment";
+	// the statements of the table keep their numbers, as the repeated events name them (statement_table::repeated_events): none is
+	// left out as a statement of the shapes of the cache (world.terrain), whose recording takes over no include
+	if (std::ranges::any_of(statements, &statement::cachedShapes))
+		return "a statement of the shapes of the cache in a tape with includes taken over";
 	statement_table recorded;
 	recorded.statements.reserve(recordedindices.size());
 	for (auto const index : recordedindices)

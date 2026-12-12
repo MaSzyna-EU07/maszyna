@@ -305,16 +305,10 @@ basic_event::export_as_text( std::ostream &Output ) const {
 }
 
 void
-basic_event::append( basic_event *Event ) {
-    // doczepienie kolejnych z tą samą nazwą
-    // TODO: remove recursion
-    if( m_sibling )
-        m_sibling->append( Event ); // rekurencja! - góra kilkanaście eventów będzie potrzebne
-    else {
-        m_sibling = Event;
-        Event->m_passive = false; // ten doczepiony może być tylko kolejkowany
-    }
-};
+basic_event::LeadRepeatedName( bool const Lead ) {
+
+    leadsName = Lead;
+}
 
 // returns: true if the event should be executed immediately
 bool
@@ -1197,7 +1191,8 @@ logvalues_event::export_as_text_( std::ostream &Output ) const {
 void
 multi_event::init() {
 
-    auto const conditiontchecksmemcell { ( m_conditions.flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
+    // the lead of a repeated name has its comparison off (LeadRepeatedName()), and the cells it compares named as for any other
+    auto const conditiontchecksmemcell { ( ( m_conditions.flags | leadComparison ) & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
     // not all multi-events have memory cell checks, for the ones which don't we can keep quiet about it
     init_targets( simulation::Memory, "memory cell", conditiontchecksmemcell );
     if( m_ignored ) {
@@ -1213,6 +1208,7 @@ multi_event::init() {
                 otherconditions ? std::string() : " and it always runs the events before its else" ) );
         }
         m_conditions.flags &= ~( flags::text | flags::value1 | flags::value2 );
+        leadComparison = 0;
         m_ignored = false;
     }
     // conditional data
@@ -1374,6 +1370,23 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
                 m_children.emplace_back( token, nullptr, m_conditions.has_else == false );
             }
         }
+    }
+}
+
+void
+multi_event::LeadRepeatedName( bool const Lead ) {
+
+    if( Lead == LeadsRepeatedName() ) {
+        return;
+    }
+    basic_event::LeadRepeatedName( Lead );
+    auto constexpr comparison { static_cast<unsigned int>( flags::text | flags::value1 | flags::value2 ) };
+    if( Lead ) {
+        leadComparison = m_conditions.flags & comparison;
+        m_conditions.flags &= ~comparison;
+    }
+    else {
+        m_conditions.flags |= std::exchange( leadComparison, 0u );
     }
 }
 
@@ -2633,8 +2646,12 @@ event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 // TBD, TODO: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
+    // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)
+    Event->statementOrder = table_statement_order().value_or( lastOrder + 1 );
+    lastOrder = std::max( lastOrder, Event->statementOrder );
     // najpierw sprawdzamy, czy nie ma, a potem dopisujemy
     auto lookup = m_eventmap.find( Event->m_name );
+    auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
         auto const size = Event->m_name.size();
@@ -2658,33 +2675,34 @@ event_manager::insert( basic_event *Event ) {
             return false;
         }
 
-        auto *duplicate = m_events[ lookup->second ];
-        if( Global.bJoinEvents ) {
-            // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->append( Event );
-        }
-        else {
-            // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
-            // can be cleaned up if pointers to events were replaced with handles
+        // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
+        // can be cleaned up if pointers to events were replaced with handles
+        if( false == Global.bJoinEvents && false == m_quietstart ) {
+            // a region of the logic loading again told it when it loaded first
             ErrorLog( "Bad scenario: duplicate event name \"" + Event->m_name + "\"" );
-            duplicate->append( Event ); // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->m_ignored = true; // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
         }
+        comesfirst = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
     }
 
     m_events.emplace_back( Event );
     m_eventbirths.resize( m_events.size(), 0 );
     ++m_lastbirth;
     m_eventbirths.back() = m_lastbirth;
+    if( comesfirst ) {
+        lookup->second = m_events.size() - 1;
+    }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
-        if( Event->m_ignored != true
+        if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
         }
+        // the first of a repeated name leads it also while the events after it aren't loaded, as a whole load ignores it. given after
+        // the start queue, as a whole load queues it there before the next event of the name comes in
+        Event->LeadRepeatedName( repeatedNames.LeadsAlone( *Event, Global.bJoinEvents ) );
     }
 
     return true;
@@ -2745,7 +2763,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     Event->m_activator = Owner;
     if( Event->is_instant() ) {
         // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
-        if( false == Event->m_ignored ) {
+        if( false == Event->Ignored() ) {
             Event->run();
         }
         // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki (and if there's no joint event it'll be set to null and processing will end here)
@@ -2758,7 +2776,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
                 || Event->m_inqueue > 0 ) );
     }
     if( Event != nullptr
-     && false == Event->m_ignored ) {
+     && false == Event->Ignored() ) {
         // standardowe dodanie do kolejki
         Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
         Event->m_lostcalllogged = false;
@@ -2872,7 +2890,7 @@ event_manager::CheckQuery() {
         }
         else // a jak nazwa jest unikalna, to kolejka idzie dalej
             QueryRootEvent = QueryRootEvent->m_next; // NULL w skrajnym przypadku
-        if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
+        if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
             if( Global.own_draws() ) {
@@ -2994,6 +3012,9 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     }
     m_events = std::move( events );
     m_eventbirths = std::move( births );
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    // the events of a name left stay in their order
+    repeated_names<basic_event>::Relink( m_events, taken );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
     std::unordered_set<std::string> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
@@ -3006,13 +3027,17 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
             entry = m_eventmap.erase( entry );
         }
     }
-    // one pass over the events left for all the names: the first of each takes it
+    // one pass over the events left for all the names: the first of each in the order of the statements takes it, and doesn't lead
     for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
-        if( m_events[ index ] != nullptr && orphaned.contains( m_events[ index ]->m_name ) ) {
-            m_eventmap.try_emplace( m_events[ index ]->m_name, index );
+        auto const *event { m_events[ index ] };
+        if( event == nullptr || false == orphaned.contains( event->m_name ) ) {
+            continue;
+        }
+        if( auto const [ entry, added ] { m_eventmap.try_emplace( event->m_name, index ) };
+            false == added && event->StatementOrder() < m_events[ entry->second ]->StatementOrder() ) {
+            entry->second = index;
         }
     }
-    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
     std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
     auto const unbind = [ &taken ]( basic_event *&Event ) {
         if( taken.contains( Event ) ) {
