@@ -1983,7 +1983,14 @@ void TLSt::CylinderFlowLSt(double const BCP, double const BVP, double const CVP,
 {
 	double dV;
 	double temp;
-	RapidTemp = RapidTemp + (RM * int(Vel > 55 && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
+	auto rapid{Vel > rapidOnSpeed && (BrakeDelayFlag & bdelay_R) == bdelay_R};
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// RapidOnSpeed, RapidOffSpeed: once in, the rapid step stays until the speed falls under the lower one
+		rapidStage = (BrakeDelayFlag & bdelay_R) == bdelay_R && (Vel > rapidOnSpeed || (rapidStage && Vel > rapidOffSpeed));
+		rapid = rapidStage;
+	}
+	RapidTemp = RapidTemp + (RM * int(rapid) - RapidTemp) * dt / 2;
 	temp = 1 - RapidTemp;
 	if (EDFlag > 0.2)
 		temp = 10000;

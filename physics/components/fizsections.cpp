@@ -260,6 +260,8 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 
 	extract_value(brakes.config.rapidRatio, "RM", line, "1");
 	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
+	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
 }
 
 } // namespace
@@ -1416,6 +1418,126 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
 	extract_value(config.bogieBase, "BogieBase", line, "");
+}
+
+// MainGenerator: the main generator of a diesel-electric by its windings (physics/components/compoundgenerator.h)
+void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
+{
+	auto &config{dieselCircuit.generator.config};
+	config.enabled = true;
+	read_positive(config.ratedSpeed, "RatedSpeed", line);
+	read_positive(config.gearRatio, "GearRatio", line);
+	read_positive(config.gearEfficiency, "GearEff", line);
+	extract_value(config.emfResidual, "EmfResidual", line, "");
+	read_positive(config.emfSaturation, "EmfSat", line);
+	read_positive(config.emfKnee, "EmfKnee", line);
+	read_not_negative(config.emfSlope, "EmfSlope", line);
+	read_not_negative(config.shuntTurns, "ShuntTurns", line);
+	read_not_negative(config.seriesTurns, "SeriesTurns", line);
+	read_not_negative(config.armatureResistance, "ArmatureRes", line);
+	extract_value(config.armatureTemperature, "ArmatureTemp", line, "");
+	read_not_negative(config.brushDrop, "BrushDrop", line);
+	read_positive(config.fieldResistance, "FieldRes", line);
+	extract_value(config.fieldTemperature, "FieldTemp", line, "");
+	read_not_negative(config.fieldTime, "FieldTime", line);
+	read_not_negative(config.dampingResistance, "DampingRes", line);
+	read_not_negative(config.fixedResistance, "FixedRes", line);
+	read_not_negative(config.startResistance1, "StartRes1", line);
+	read_not_negative(config.startResistance2, "StartRes2", line);
+	read_not_negative(config.groupOutResistance, "GroupOutRes", line);
+	read_positive(config.fieldVoltage, "FieldVoltage", line);
+	read_not_negative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
+	read_not_negative(config.shuntResistance, "ShuntRes", line);
+	read_not_negative(config.shuntTime, "ShuntTime", line);
+	read_not_negative(config.constantLoss, "ConstLoss", line);
+	read_positive(config.temperatureRise, "TempRise", line);
+	read_positive(config.ratedCurrent, "RatedCurrent", line);
+	read_positive(config.thermalTime, "ThermalTime", line);
+	read_not_negative(config.starterResistance, "StarterRes", line);
+}
+
+// TractionMotor: a traction motor of a diesel-electric by its own curve (physics/components/seriesmotor.h)
+void physics::Vehicle::LoadFIZ_TractionMotor(std::string const &line)
+{
+	auto &config{dieselCircuit.motor.config};
+	read_positive(config.fluxSaturation, "FluxSat", line);
+	read_positive(config.fluxKnee, "FluxKnee", line);
+	read_not_negative(config.fluxSlope, "FluxSlope", line);
+	read_not_negative(config.armatureReaction, "ArmatureReaction", line);
+	read_positive(config.resistance, "Resistance", line);
+	extract_value(config.resistanceTemperature, "ResistanceTemp", line, "");
+	read_not_negative(config.fieldShare, "FieldResShare", line);
+	read_not_negative(config.brushDrop, "BrushDrop", line);
+	read_not_negative(config.idleLoss, "IdleLoss", line);
+	read_not_negative(config.ironLossShare, "IronLossShare", line);
+	read_not_negative(config.loadLoss, "LoadLoss", line);
+	read_positive(config.ratedSpeed, "RatedSpeed", line);
+	read_positive(config.ratedCurrent, "RatedCurrent", line);
+	read_positive(config.inductance, "Inductance", line);
+	read_positive(config.temperatureRise, "TempRise", line);
+	read_positive(config.thermalTime, "ThermalTime", line);
+}
+
+// MotorGroups: the traction motors in groups on the generator (physics/components/motorgroups.h)
+void physics::Vehicle::LoadFIZ_MotorGroups(std::string const &line)
+{
+	auto &config{dieselCircuit.groups.config};
+	extract_value(config.groups, "Groups", line, "");
+	extract_value(config.inSeries, "InSeries", line, "");
+	read_not_negative(config.overcurrent, "Overcurrent", line);
+	read_not_negative(config.slipVoltage, "SlipVoltage", line);
+	// the share of the current the field keeps at each stage of shunting, the full field first
+	config.fieldShares.assign(1, 1.0);
+	for (int stage = 1; stage <= static_cast<int>(FieldWeakeningRelays::maxStages); ++stage)
+	{
+		auto share{0.0};
+		extract_value(share, std::format("FieldShare{}", stage), line, "");
+		if (share <= 0.0 || share > 1.0)
+		{
+			break;
+		}
+		config.fieldShares.emplace_back(share);
+	}
+	if (false == dieselCircuit.groups.IsDefined())
+	{
+		WriteLog(std::format("MotorGroups: {} groups of {} motors can't be made, the motors stay ungrouped", config.groups, config.inSeries));
+		config.groups = 0;
+	}
+}
+
+// FieldRegulator: the field regulator of the generator (physics/components/fieldregulator.h)
+void physics::Vehicle::LoadFIZ_FieldRegulator(std::string const &line)
+{
+	auto &config{dieselCircuit.regulator.config};
+	read_positive(config.travelTime, "TravelTime", line);
+	read_positive(config.rackBand, "RackBand", line);
+	read_not_negative(config.rackDeadBand, "RackDeadBand", line);
+	read_positive(config.slipSpeed, "SlipSpeed", line);
+	extract_value(config.firstPosition, "FirstPosition", line, "");
+}
+
+// FieldWeakening: the relays of the motors' field shunting (physics/components/fieldweakeningrelays.h)
+void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
+{
+	auto &config{dieselCircuit.weakening.config};
+	for (std::size_t stage = 0; stage < FieldWeakeningRelays::maxStages; ++stage)
+	{
+		extract_value(config.stagePlates[stage], std::format("StagePlate{}", stage + 1), line, "");
+	}
+	extract_value(config.blockPlate, "BlockPlate", line, "");
+	read_not_negative(config.dropCurrent, "DropCurrent", line);
+	read_not_negative(config.dropDelay, "DropDelay", line);
+}
+
+// EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0
+// (physics/components/dieselcircuit.h)
+void physics::Vehicle::LoadFIZ_EmergencyContactor(std::string const &line)
+{
+	auto &config{dieselCircuit.config};
+	extract_value(config.idleWithoutBlowers, "Blowers", line, "");
+	extract_value(config.idleOnTemperature, "Temperatures", line, "");
+	extract_value(config.idleOnSecurity, "Security", line, "");
+	read_not_negative(config.idlePipePressure, "PipePressure", line);
 }
 
 // Engine: of a diesel-electric

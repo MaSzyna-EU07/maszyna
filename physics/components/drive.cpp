@@ -493,7 +493,7 @@ public:
 	{
 		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
 		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
-		if (false == vehicle.Generator().HasTables())
+		if (false == vehicle.Generator().HasTables() && false == vehicle.Circuit().IsDefined())
 		{
 			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 		}
@@ -512,8 +512,14 @@ public:
 		}
 		updateRadiatorFans(vehicle, dt);
 	}
-	double ShowCurrent(physics::Vehicle const &vehicle, int const /*ammeter*/) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
+		if (auto const &circuit{vehicle.Circuit()}; circuit.IsDefined())
+		{
+			// the ammeter of each group of motors; the others, the current of the generator
+			auto const group{ammeter > 0 && ammeter <= circuit.groups.config.groups};
+			return std::fabs(group ? circuit.groups.Current(static_cast<std::size_t>(ammeter) - 1) : circuit.Current());
+		}
 		return std::fabs(vehicle.Im);
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override

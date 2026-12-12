@@ -559,7 +559,43 @@ struct physics::Vehicle::snapshot_members
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
 			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
 		}
+		if (V.dieselCircuit.IsDefined())
+		{
+			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V.dieselCircuit.Save())));
+		}
 	}
+
+	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
+	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors
+	static std::vector<double> dieselcircuit_numbers(DieselElectricCircuit::State const &State)
+	{
+		std::vector<double> numbers{State.generator.fieldCurrent, State.generator.shuntCurrent, State.generator.temperature, State.regulator,
+		                            static_cast<double>(State.weakening.stage), State.weakening.timer, State.weakening.firstDrop ? 1.0 : 0.0,
+		                            static_cast<double>(State.idleCauses), State.groups.voltage};
+		numbers.insert(numbers.end(), State.groups.currents.begin(), State.groups.currents.end());
+		std::ranges::transform(State.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
+		numbers.insert(numbers.end(), State.groups.temperatures.begin(), State.groups.temperatures.end());
+		return numbers;
+	}
+
+	static DieselElectricCircuit::State dieselcircuit_state(std::vector<double> const &Numbers)
+	{
+		DieselElectricCircuit::State state;
+		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
+		state.regulator = Numbers[3];
+		state.weakening = {static_cast<int>(Numbers[4]), Numbers[5], Numbers[6] != 0.0};
+		state.idleCauses = static_cast<unsigned>(Numbers[7]);
+		state.groups.voltage = Numbers[8];
+		auto next{Numbers.begin() + dieselcircuit_scalars};
+		std::copy_n(next, MotorGroups::maxGroups, state.groups.currents.begin());
+		next += MotorGroups::maxGroups;
+		std::transform(next, next + MotorGroups::maxGroups, state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
+		next += MotorGroups::maxGroups;
+		std::copy_n(next, MotorGroups::maxMotors, state.groups.temperatures.begin());
+		return state;
+	}
+	static constexpr std::size_t dieselcircuit_scalars{9};
+	static constexpr std::size_t dieselcircuit_size{dieselcircuit_scalars + 2 * MotorGroups::maxGroups + MotorGroups::maxMotors};
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
 	{
@@ -592,6 +628,10 @@ struct physics::Vehicle::snapshot_members
 		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))}; values.size() == dieselcircuit_size && V.dieselCircuit.IsDefined())
+		{
+			V.dieselCircuit.Restore(dieselcircuit_state(values));
 		}
 	}
 

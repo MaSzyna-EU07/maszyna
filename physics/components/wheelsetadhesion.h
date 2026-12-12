@@ -89,6 +89,9 @@ class WheelsetAdhesion
 		double dt{0.0}; // [s]
 		double pivotBase{0.0}; // of the vehicle, Bd, taken without PivotBase; 0 as well, no transfer of the load
 		double bogieBase{0.0}; // of the vehicle, Ad, taken without BogieBase
+		// the share of the tractive force each wheelset carries, where its motors don't share it alike (dieselcircuit.h);
+		// empty, the powered ones carry it alike
+		std::span<double const> forceShares{};
 	};
 	// a step: the force of all the wheelsets on the rails along the axis of the vehicle [N]
 	double Update(Inputs const &In);

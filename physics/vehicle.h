@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
+#include "physics/components/dieselcircuit.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -805,6 +806,9 @@ class Vehicle
 	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
 	// (physics/components/dieselgovernor.h)
 	DieselGovernor const &Governor() const { return dieselGovernor; }
+	// the main circuit of a diesel-electric by its own parts: MainGenerator:, TractionMotor:, MotorGroups:, FieldRegulator:,
+	// FieldWeakening: (physics/components/dieselcircuit.h)
+	DieselElectricCircuit const &Circuit() const { return dieselCircuit; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1582,6 +1586,14 @@ class Vehicle
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
+	void DieselElectricCircuitStep(double dt);
+	// the parts of DieselElectricCircuitStep()
+	double DieselCircuitRackSchedule(int Position) const;
+	bool DieselCircuitBoostLimited() const;
+	unsigned DieselCircuitIdleCauses() const;
+	void DieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &Omega) const;
+	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
+	std::span<double const> WheelsetForceShares() const;
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -2092,6 +2104,9 @@ class Vehicle
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
+	DieselElectricCircuit dieselCircuit; // the main circuit of MainGenerator:, MotorGroups: and the rest
+	std::array<double, MotorGroups::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselCircuit
+	bool wheelsetForceShared{false}; // the shares are those of the last step
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2161,6 +2176,12 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
+	void LoadFIZ_MainGenerator(std::string const &line);
+	void LoadFIZ_TractionMotor(std::string const &line);
+	void LoadFIZ_MotorGroups(std::string const &line);
+	void LoadFIZ_FieldRegulator(std::string const &line);
+	void LoadFIZ_FieldWeakening(std::string const &line);
+	void LoadFIZ_EmergencyContactor(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2223,6 +2244,8 @@ class Vehicle
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
+	bool readFieldRheostat(std::string const &line);
+	bool readLoadSchedule(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

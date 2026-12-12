@@ -217,7 +217,11 @@ double physics::WheelsetAdhesion::Update(Inputs const &In)
 	auto total{0.0};
 	for (std::size_t k = 0; k < count; ++k)
 	{
-		auto const moment{k < static_cast<std::size_t>(In.powered) && In.powered > 0 ? In.tractiveForce / In.powered * In.radius : 0.0};
+		auto moment{k < static_cast<std::size_t>(In.powered) && In.powered > 0 ? In.tractiveForce / In.powered * In.radius : 0.0};
+		if (In.forceShares.size() == count)
+		{
+			moment = In.tractiveForce * In.forceShares[k] * In.radius;
+		}
 		slip[k] = solveWheelset(In, k, moment, brakeMoment);
 		forces[k] = polach::Coefficient(In.rail, creep_of(slip[k], In.speed), slip[k], config.referenceCreep) * loads[k];
 		total += forces[k];
