@@ -254,7 +254,8 @@ std::string search_url(std::string_view const Server, std::string_view const Que
 std::vector<place> read_answer(std::string_view const Answer)
 {
 	std::vector<place> result;
-	auto const answer{nlohmann::json::parse(Answer.begin(), Answer.end(), nullptr, false)};
+	// = and not braces: a json in braces is an array holding it on GCC (the initializer list constructor), not a copy
+	auto const answer = nlohmann::json::parse(Answer.begin(), Answer.end(), nullptr, false);
 	if (false == answer.is_array())
 		return result;
 	for (auto const &entry : answer)

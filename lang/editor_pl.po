@@ -21404,8 +21404,8 @@ msgstr "%.4f N, %.4f E"
 msgid "The position of this place can't be used"
 msgstr "Położenia tej miejscowości nie da się użyć"
 
-msgid "Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"
-msgstr "Miasta i wsie: (c) współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
+msgid "Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"
+msgstr "Miasta i wsie: © współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
 
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
