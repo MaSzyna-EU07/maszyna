@@ -84,8 +84,16 @@ void physics::Vehicle::SelectiveEngineGuard()
 	// picked up, they drop out LoadSheddingHysteresis under their temperatures
 	auto const margin{loadShed ? guard.loadOffHysteresis : 0.0};
 	loadShed = overTemperature(water, guard.waterLoadOff, margin) || overTemperature(oil, guard.oilLoadOff, margin);
-	// the safety governor stops the engine over its speed
-	if (guard.overspeedRpm > 0.0 && 60.0 * enrot >= guard.overspeedRpm && lineBreaker.IsClosed())
+	// the safety governor stops the engine over its speed, and keeps it from starting again until it has stopped
+	if (guard.overspeedRpm > 0.0 && 60.0 * enrot >= guard.overspeedRpm)
+	{
+		engineOverspeed = true;
+	}
+	else if (enrot <= 0.0)
+	{
+		engineOverspeed = false;
+	}
+	if (engineOverspeed && lineBreaker.IsClosed())
 	{
 		MainSwitch(false, range_t::local);
 	}

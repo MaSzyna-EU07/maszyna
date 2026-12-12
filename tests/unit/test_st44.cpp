@@ -403,3 +403,27 @@ TEST_CASE("st44: the thermostatic relays take the load off at 93 degrees of the 
 	CHECK_FALSE(at(87.5));
 	CHECK_FALSE(at(90.0));
 }
+
+TEST_CASE("st44: the safety governor stops the engine over its speed, and it doesn't start again until it has stopped") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	// set under the idling revolutions, it trips at once
+	auto &guard{loco->EngineGuardForTest()};
+	auto const overspeed{guard.overspeedRpm};
+	guard.overspeedRpm = 390.0;
+	loco.run(0.5, level);
+	CHECK_FALSE(loco->lineBreaker.IsClosed());
+	CHECK(loco->EngineOverspeed());
+	guard.overspeedRpm = overspeed;
+	// still turning: the engine doesn't start
+	driven.cab.MainSwitch(true);
+	loco.run(2.0, level);
+	CHECK(loco->enrot > 0.0);
+	CHECK_FALSE(loco->lineBreaker.IsClosed());
+	CHECK(loco->EngineOverspeed());
+	test::drive(driven, level, 30.0);
+	CHECK(loco->enrot == 0.0);
+	CHECK_FALSE(loco->EngineOverspeed());
+	CHECK(test::start_up(driven, level));
+}

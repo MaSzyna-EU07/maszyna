@@ -1042,6 +1042,12 @@ bool physics::Vehicle::dizel_StartupCheck()
 			diesel.startupRequested = false;
 		}
 	}
+	// the safety governor of an engine of DEExcitation tripped: not until the engine has stopped
+	if (true == engineOverspeed)
+	{
+		engineisready = false;
+		diesel.startupRequested = false;
+	}
 	// test the water circuits and water temperature
 	if (true == diesel.heat.PA)
 	{

@@ -100,7 +100,7 @@ engine, the more of them the colder the oil: 1830 A at once, about 790 A after 5
 - `LoadSheddingWaterTemperature=93 LoadSheddingOilTemperature=73`: TRW and TRM take the load off; the engine idles and the
   lamp of the load taken off (`i-loadoff:`) is lit. They give the load back `LoadSheddingHysteresis` under their
   temperatures (5 K when not given, assumed as the thermostats of the shutters; the book gives no differential).
-- `EngineOverspeedRpm=872`: the safety governor stops the engine.
+- `EngineOverspeedRpm=872`: the safety governor stops the engine, which doesn't start again until it has stopped.
 
 ### The cooling (`CoolingModel=HeatBalance`, `Cooling:`, `dieselcooling.h`)
 

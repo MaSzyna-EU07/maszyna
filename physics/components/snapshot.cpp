@@ -564,7 +564,8 @@ struct physics::Vehicle::snapshot_members
 		{
 			auto const excitation{V.selectiveExcitation.Save()};
 			Entry.set("excitation", snap::numbers_text(std::vector<double>{excitation.output, excitation.fieldCurrent, excitation.exciterVoltage, excitation.stabilising,
-			                                                                excitation.core, V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0}));
+			                                                                excitation.core, V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0,
+			                                                                V.engineOverspeed ? 1.0 : 0.0}));
 		}
 		if (V.tractionCircuit.config.enabled)
 		{
@@ -620,11 +621,12 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 7 && V.selectiveExcitation.config.enabled)
+		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 8 && V.selectiveExcitation.config.enabled)
 		{
 			V.selectiveExcitation.Restore({values[0], values[1], values[2], values[3], values[4]});
 			V.emergencyExcitation = values[5] != 0.0;
 			V.loadShed = values[6] != 0.0;
+			V.engineOverspeed = values[7] != 0.0;
 		}
 		if (auto const values{snap::text_numbers(Entry.text("motorcircuit"))}; values.size() >= 3 && V.tractionCircuit.config.enabled)
 		{

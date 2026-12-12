@@ -864,6 +864,8 @@ class Vehicle
 	EngineGuardConfig &EngineGuardForTest() { return engineGuard; }
 	// the engine unloaded by its temperatures
 	bool LoadShed() const { return loadShed; }
+	// the safety governor tripped by the speed of the engine: the engine doesn't start again until it has stopped
+	bool EngineOverspeed() const { return engineOverspeed; }
 	// the emergency excitation switched on
 	bool EmergencyExcitation() const { return emergencyExcitation; }
 	bool EmergencyExcitationSwitch(bool State);
@@ -2195,6 +2197,7 @@ class Vehicle
 	std::array<double, 33> selectiveSetPowerEmergency{};
 	std::vector<double> motorForces; // of each powered wheelset at its rims [N], by DEMotors
 	bool loadShed{false};
+	bool engineOverspeed{false}; // the safety governor tripped, until the engine has stopped
 	bool emergencyExcitation{false};
 	CoolingSwitches coolingSwitches;
 	double starterCurrent{0.0};
