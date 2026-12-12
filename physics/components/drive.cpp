@@ -535,7 +535,9 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
-		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1)
+		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
+		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1 &&
+		    false == vehicle.ExcitationGuard().IsOverspeedTripped())
 		{
 			vehicle.lineContactors.Close();
 		}

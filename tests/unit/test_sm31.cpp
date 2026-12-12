@@ -693,29 +693,36 @@ TEST_CASE("sm31 fuel: at full power the fuel follows the power of the generator"
 
 // ------------------------------------------------------------------------------------------- K9, the excitation cut
 
-TEST_CASE("sm31 excitation: the overspeed relay cuts above its speed and gives it back 2 km/h under it") {
+TEST_CASE("sm31 excitation: the overspeed relay cuts above its speed and holds it until the controller is back at 0") {
+	// the book, p. 112-113: PSM drops SPR, which at a power position holds only on its own contact
 	physics::ExcitationProtection guard;
 	guard.config.overspeed = 80.0;
-	guard.Update(80.0, false);
+	guard.Update(80.0, false, false);
 	CHECK_FALSE(guard.IsCut());
-	guard.Update(80.5, false);
+	guard.Update(80.5, false, false);
 	CHECK(guard.IsCut());
 	CHECK(guard.IsOverspeedTripped());
-	guard.Update(78.5, false);
+	// slower, the controller still at a power position: held
+	guard.Update(60.0, false, false);
 	CHECK(guard.IsCut());
-	guard.Update(77.9, false);
+	// the controller at 0 while still over the speed of the relay: held
+	guard.Update(81.0, false, true);
+	CHECK(guard.IsCut());
+	// the controller at 0 under it: given back
+	guard.Update(79.0, false, true);
 	CHECK_FALSE(guard.IsCut());
+	CHECK_FALSE(guard.IsOverspeedTripped());
 }
 
 TEST_CASE("sm31 excitation: the security system braking cuts it only with SecurityExcitationOff") {
 	physics::ExcitationProtection guard;
-	guard.Update(120.0, true);
+	guard.Update(120.0, true, false);
 	CHECK_FALSE(guard.IsCut());
 	guard.config.securityBraking = true;
-	guard.Update(10.0, true);
+	guard.Update(10.0, true, false);
 	CHECK(guard.IsCut());
 	CHECK_FALSE(guard.IsOverspeedTripped());
-	guard.Update(10.0, false);
+	guard.Update(10.0, false, false);
 	CHECK_FALSE(guard.IsCut());
 }
 
@@ -730,46 +737,58 @@ TEST_CASE("sm31 excitation: a definition without the new keys reads none of them
 
 namespace {
 
-// at full power with the speed held, then the force at each speed of Speeds after Seconds at it
-std::vector<double> force_at_speeds(definition const &Definition, std::vector<double> const &Speeds, double const Seconds) {
-	vehicle loco{Definition, Speeds.front(), "sm31", 1};
+// at full power with the speed held at Speed, then the speed held at Over for Seconds
+vehicle tripped_at_full_power(definition const &Definition, double const Speed, double const Over, double const Seconds) {
+	vehicle loco{Definition, Speed, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	REQUIRE(test::start_up(driven, level));
 	test::release_brakes(driven.cab);
 	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
 		loco->DirectionForward();
 	}
-	notch_up_held(driven, Speeds.front());
+	notch_up_held(driven, Speed);
 	REQUIRE(loco->IsMainCtrlMaxPowerPos());
-	std::vector<double> forces;
-	for (auto const speed : Speeds) {
-		hold_speed(driven, speed, Seconds);
-		REQUIRE(loco->lineContactors.IsClosed());
-		forces.push_back(loco->Ft());
-	}
-	return forces;
+	REQUIRE(loco->lineContactors.IsClosed());
+	hold_speed(driven, Over, Seconds);
+	return loco;
 }
 
 } // namespace
 
-TEST_CASE("sm31 excitation: at full power over 80 km/h the force goes, under 78 km/h it comes back") {
-	std::vector const speeds{70.0, 81.0, 79.0, 77.0};
-	auto const plain{force_at_speeds(sm31_regulated(), speeds, 20.0)};
-	auto const guarded{force_at_speeds(sm31_regulated().set("Engine", "OverspeedExcitationOff", 80), speeds, 20.0)};
-	MESSAGE("without the relay: ", plain[0], " ", plain[1], " ", plain[2], " ", plain[3], " N");
-	MESSAGE("with it: ", guarded[0], " ", guarded[1], " ", guarded[2], " ", guarded[3], " N");
-	CHECK(plain[1] > 10000.0);
-	CHECK(guarded[0] == doctest::Approx(plain[0]));
-	CHECK(std::abs(guarded[1]) < 100.0);
-	CHECK(std::abs(guarded[2]) < 100.0);
-	CHECK(guarded[3] == doctest::Approx(plain[3]).epsilon(0.02));
+TEST_CASE("sm31 excitation: over 80 km/h the force goes with the line contactors, and comes back only after the controller at 0") {
+	auto const definition{sm31_regulated().set("Engine", "OverspeedExcitationOff", 80)};
+	auto loco{tripped_at_full_power(definition, 70.0, 81.0, 20.0)};
+	auto const driven{test::driving(loco)};
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	CHECK_FALSE(loco->lineContactors.IsClosed());
+	CHECK(std::abs(loco->Ft()) < 100.0);
+	// slower, the controller left at full power: still no force, the contactors open
+	hold_speed(driven, 70.0, 20.0);
+	MESSAGE("at 70 km/h, the controller at full power: ", loco->Ft(), " N");
+	CHECK(loco->IsMainCtrlMaxPowerPos());
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	CHECK_FALSE(loco->lineContactors.IsClosed());
+	CHECK(std::abs(loco->Ft()) < 100.0);
+	// the controller back to 0 and up again: the force as without the relay
+	for (int i = 0; i < 60 && loco->MainCtrlPowerPos() > 0; ++i) {
+		loco->DecMainCtrl(1);
+	}
+	hold_speed(driven, 70.0, 2.0);
+	CHECK_FALSE(loco->ExcitationGuard().IsOverspeedTripped());
+	notch_up_held(driven, 70.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	hold_speed(driven, 70.0, 20.0);
+	CHECK(loco->lineContactors.IsClosed());
+	vehicle plain{tripped_at_full_power(sm31_regulated(), 70.0, 70.0, 20.0)};
+	MESSAGE("at 70 km/h again: ", loco->Ft(), " N, without the relay ", plain->Ft(), " N");
+	CHECK(loco->Ft() == doctest::Approx(plain->Ft()).epsilon(0.02));
 }
 
 TEST_CASE("sm31 excitation: the relay works without DEGenUI too") {
-	std::vector const speeds{70.0, 81.0};
-	auto const guarded{force_at_speeds(definition::load("sm31_book").set("Engine", "OverspeedExcitationOff", 80), speeds, 5.0)};
-	CHECK(guarded[0] > 10000.0);
-	CHECK(guarded[1] == 0.0);
+	auto loco{tripped_at_full_power(definition::load("sm31_book").set("Engine", "OverspeedExcitationOff", 80), 70.0, 81.0, 5.0)};
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	CHECK_FALSE(loco->lineContactors.IsClosed());
+	CHECK(loco->Ft() == 0.0);
 }
 
 TEST_CASE("sm31 excitation: the vigilance braking takes the force with SecurityExcitationOff") {

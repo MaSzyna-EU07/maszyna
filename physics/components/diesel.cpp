@@ -447,8 +447,11 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 {
 	double PosRatio;
 	auto const tmpV{nrotValue * Pirazy2 * 0.5 * wheelDiameter * DirAbsolute};
-	// the overspeed relay goes by the speedometer, driven from a wheelset
-	excitationProtection.Update(std::abs(tmpV) * 3.6, SecuritySystem.is_braking());
+	// the overspeed relay goes by the speedometer, driven from a wheelset; picked up, it opens the line contactors too, and they
+	// close again only from the first position once the master controller has been back at 0
+	excitationProtection.Update(std::abs(tmpV) * 3.6, SecuritySystem.is_braking(), false == (MainCtrlPowerPos() > 0));
+	if (excitationProtection.IsOverspeedTripped())
+		lineContactors.Open();
 	// the current by the characteristic of the generator, DEGenUI:
 	auto const balanced{EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;

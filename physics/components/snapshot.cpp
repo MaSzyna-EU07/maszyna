@@ -549,6 +549,11 @@ struct physics::Vehicle::snapshot_members
 			auto const disconnector{V.motorDisconnector.Save()};
 			Entry.set("motordisconnector", snap::numbers_text(std::vector<double>{disconnector.on ? 1.0 : 0.0, static_cast<double>(disconnector.normalAxles)}));
 		}
+		if (V.excitationProtection.config.overspeed > 0.0)
+		{
+			// the cut of the overspeed relay, held until the master controller is back at 0
+			Entry.set("overspeedtripped", snap::numbers_text(std::vector<double>{V.excitationProtection.SaveOverspeedTripped() ? 1.0 : 0.0}));
+		}
 		if (V.wheelsetAdhesion.config.enabled)
 		{
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
@@ -579,6 +584,10 @@ struct physics::Vehicle::snapshot_members
 				V.nPoweredAxles = std::min(V.motorDisconnector.config.poweredAxles, V.motorDisconnector.NormalAxles());
 			}
 			V.PutDEListRows();
+		}
+		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
+		{
+			V.excitationProtection.RestoreOverspeedTripped(values[0] != 0.0);
 		}
 		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
 		{

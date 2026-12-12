@@ -80,8 +80,11 @@ On a grade with a heavy train the field goes back to full by itself.
 
 ### What takes the excitation away (K9)
 
-- `OverspeedExcitationOff=80`: the speed relay takes the excitation off above 80 km/h and gives it back below
-  78 km/h. The engine keeps running and the force is zero.
+- `OverspeedExcitationOff=80`: above 80 km/h the overspeed relay PSM (the contacts S23 of the speedometer) drops the
+  auxiliary contactor SPR, which takes off the excitation (SWW, SWP) and opens the line contactors (SPL, SL1-SL6). At a
+  power position SPR holds only on its own contact, so the cut stays however slow the train gets: the force comes
+  back only after the master controller is taken to 0 (contacts G17-G18) with the speed at 80 km/h or less, and then
+  from position 1 up (the book, p. 112-113). The engine keeps running. The state of the relay is kept in snapshots.
 - `SecurityExcitationOff=Yes`: a braking by the vigilance device or the cab signalling takes the excitation off as
   well. Before, only `EmergencyBrakeMainOff` cut the traction, by stopping the engine.
 
@@ -168,7 +171,8 @@ How this changes the driving:
   leaves the leading wheelsets slip first, so sand (`shift s`) and slower notching are what helps.
 - **Over 30 and 43 km/h the field is shunted by itself, with a 3 s delay.** A heavy train on a grade brings it back to
   full field by the current.
-- **Over 80 km/h the force goes**, and comes back below 78 km/h.
+- **Over 80 km/h the force goes and the line contactors open.** It does not come back by itself when the train slows:
+  take the master controller to 0 (at 80 km/h or less) and notch up again from position 1.
 - **A brake application by the vigilance device or the cab signalling takes the force at once**, with the engine
   left running.
 - **With a motor out of order**: the master controller to 0, then the OS switch (`emergencymotors_sw`, or a key bound
