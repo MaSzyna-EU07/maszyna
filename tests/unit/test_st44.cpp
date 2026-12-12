@@ -1,0 +1,273 @@
+#include "stdafx.h"
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <string>
+
+#include "consist.h"
+#include "doctest.h"
+#include "drive.h"
+
+#include "physics/components/selectiveexcitation.h"
+#include "physics/components/shuntresistancerelay.h"
+#include "physics/components/tractioncircuit.h"
+
+// the ST44 (M62) with the 14D40 engine as its book gives it (E. Domański, Z. Ożóg, "Lokomotywy spalinowe serii ST44", WKiŁ
+// 1984): docs/st44_v2/st44.fiz.inc, the file proposed for dynamic/pkp/st44_v2, read by the parser of the game. the reference
+// values are the book's (fig. 1-2, table 11-2, p. 330) and those of the physics model the file comes from (docs/st44-physics.md)
+
+using test::definition;
+using test::vehicle;
+
+namespace {
+
+constexpr test::track level{0.15, 0.0};
+constexpr double step_time{0.01};
+char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
+
+// the vehicle's speed held, as on a roller rig, the vigilance acknowledged once a second
+void hold_speed(test::driven const &Driven, double const Speed, double const Seconds, std::function<void()> const &Each = {}) {
+	auto const steps{static_cast<int>(std::lround(Seconds / step_time))};
+	auto const steps_a_second{static_cast<int>(std::lround(1.0 / step_time))};
+	for (int i = 0; i < steps; ++i) {
+		if (i % steps_a_second == 0 && Driven.cab.SecuritySystem.is_blinking()) {
+			Driven.cab.SecuritySystemReset();
+		}
+		Driven.controlling.SetSpeedForTest(Speed);
+		Driven.run(step_time, level);
+		if (Each) {
+			Each();
+		}
+	}
+}
+
+// started up, the brakes released, the direction forward
+void get_going(test::driven const &Driven) {
+	REQUIRE(test::start_up(Driven, level));
+	test::release_brakes(Driven.cab);
+	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
+		Driven.controlling.DirectionForward();
+	}
+	test::drive(Driven, level, 20.0);
+}
+
+// the master controller up a notch a second to the position, the speed held
+void notch_up_held(test::driven const &Driven, double const Speed, int const Position) {
+	auto &loco{Driven.controlling};
+	for (int i = 0; i < 60 && loco.MainCtrlPowerPos() < Position; ++i) {
+		loco.IncMainCtrl(1);
+		hold_speed(Driven, Speed, 1.0);
+	}
+}
+
+} // namespace
+
+TEST_CASE("st44: the file reads, with every part of the new physics") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	CHECK(loco->EngineType == TEngineType::DieselElectric);
+	CHECK(loco->MainCtrlPosNo == 15);
+	CHECK(loco->DElist[15].RPM == doctest::Approx(750.0));
+	CHECK(loco->DElist[1].RPM == doctest::Approx(400.0));
+	CHECK(loco->Excitation().config.enabled);
+	CHECK(loco->Circuit().config.enabled);
+	CHECK(loco->ShuntResistance().Enabled());
+	CHECK(loco->Cooling().config.enabled);
+	CHECK(loco->Governor().config.enabled);
+	CHECK(loco->Wheelsets().config.enabled);
+	CHECK(loco->Excitation().config.lowSettings[2] == doctest::Approx(224.0));
+	CHECK(loco->SelectiveSetPower(15) == doctest::Approx(1440.3));
+	CHECK(loco->HasEmergencyExcitation());
+}
+
+TEST_CASE("st44 excitation: held steady, the selective node gives the three pieces of the characteristic") {
+	physics::SelectiveExcitation excitation;
+	excitation.config.enabled = true;
+	auto const s{excitation.Setting(15, 750.0, 750.0, 1.0)};
+	CHECK(s == doctest::Approx(574.2).epsilon(0.002));
+	// with the core of ID all in the setting is that of the selective characteristic without the regulating winding: 470 V
+	CHECK(excitation.Setting(15, 750.0, 750.0, 0.0) == doctest::Approx(470.0).epsilon(0.01));
+	// the first positions go with the speed of the engine alone
+	excitation.config.lowSettings[1] = 147.5;
+	CHECK(excitation.Setting(1, 380.0, 400.0, 0.0) == doctest::Approx(147.5 * 380.0 / 400.0));
+}
+
+TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less current, the bridge relay picking up") {
+	physics::TractionCircuit circuit;
+	circuit.config.enabled = true;
+	circuit.config.slipRelayVoltage = 2.7;
+	bool const closed[6]{true, true, true, true, true, true};
+	// 20 km/h on wheels of 1.05 m through 68:15; the first wheelset slipping 35 % faster
+	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
+	double const omega[6]{1.35 * base, base, base, base, base, base};
+	for (int i = 0; i < 300; ++i) {
+		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+	}
+	auto const currents{circuit.Currents()};
+	MESSAGE("currents ", currents[0], " and ", currents[1], " A, generator ", circuit.Voltage(), " V");
+	CHECK(currents[0] < 0.8 * currents[1]);
+	CHECK(circuit.IsSlipping());
+}
+
+TEST_CASE("st44 relays: U/I of the generator shunts the field up and back with the delay") {
+	physics::ShuntResistanceRelay relay;
+	relay.config.pickUp = {0.1954, 0.1804};
+	relay.config.dropOut = {0.095, 0.1035};
+	auto stage{0};
+	// at 35 km/h: 2450 A at 500 V, over the pick-up of the first stage; the second waits for its own
+	for (int i = 0; i < 150; ++i) {
+		stage = relay.Update({.voltage = 500.0, .current = 2450.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+	}
+	CHECK(stage == 1);
+	for (int i = 0; i < 200; ++i) {
+		stage = relay.Update({.voltage = 480.0, .current = 2600.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+	}
+	CHECK(stage == 2);
+	for (int i = 0; i < 200; ++i) {
+		stage = relay.Update({.voltage = 350.0, .current = 3500.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+	}
+	CHECK(stage == 1);
+}
+
+TEST_CASE("st44: from a dark cab the starter turns the engine, it fires and idles at 400 rpm") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	auto &cab{driven.cab};
+	cab.BatterySwitch(true);
+	cab.CabActivisation();
+	cab.FuelPumpSwitch(true);
+	cab.OilPumpSwitch(true);
+	loco->WaterPumpBreakerSwitch(true);
+	loco->WaterPumpSwitch(true);
+	test::drive(driven, level, 15.0);
+	cab.MainSwitch(true);
+	auto peak{0.0};
+	auto time{0.0};
+	while (time < 40.0 && false == (loco->Governor().IsEngaged() && std::abs(60.0 * loco->enrot - 400.0) < 15.0)) {
+		hold_speed(driven, 0.0, 0.1, [&loco, &peak] { peak = std::max(peak, loco->StarterCurrent()); });
+		time += 0.1;
+	}
+	test::drive(driven, level, 15.0);
+	MESSAGE("starter peak ", peak, " A, idling after ", time, " s at ", 60.0 * loco->enrot, " rpm, battery ", loco->lowVoltage.BatteryVoltage(), " of ", loco->lowVoltage.config.nominalBatteryVoltage, " V");
+	CHECK(peak > 1500.0);
+	CHECK(time < 25.0);
+	CHECK(60.0 * loco->enrot == doctest::Approx(400.0).epsilon(0.02));
+}
+
+TEST_CASE("st44: at full power the force at speed is the book's") {
+	struct point {
+		double speed;
+		double force;
+	};
+	// fig. 1-2 of the book [kN]; within 8 %: the book takes the auxiliaries at their full, the model as they run
+	for (auto const &[speed, force] : {point{20.0, 191.5}, point{50.0, 82.9}, point{80.0, 51.2}}) {
+		vehicle loco{definition::source(st44_file), speed, "st44", 1};
+		auto const driven{test::driving(loco)};
+		get_going(driven);
+		notch_up_held(driven, speed, 15);
+		REQUIRE(loco->MainCtrlPowerPos() == 15);
+		hold_speed(driven, speed, 40.0);
+		INFO(speed, " km/h: ", loco->Ft(), " N, ", loco->Im, " A, ", loco->EngineVoltage, " V, stage ", loco->ScndCtrlPos(), ", ", 60.0 * loco->enrot, " rpm");
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(force).epsilon(0.08));
+	}
+}
+
+TEST_CASE("st44: the power of the generator on the positions holds the book's hyperbola") {
+	// table 11-2 on the locomotive: positions 8 and 15 at 20 km/h, in the hyperbola of the load regulator
+	struct point {
+		int position;
+		double power;
+	};
+	for (auto const &[position, power] : {point{8, 670.0}, point{15, 1232.0}}) {
+		vehicle loco{definition::source(st44_file), 20.0, "st44", 1};
+		auto const driven{test::driving(loco)};
+		get_going(driven);
+		notch_up_held(driven, 20.0, position);
+		hold_speed(driven, 20.0, 40.0);
+		auto const generator{loco->EngineVoltage * loco->Im / 1000.0};
+		INFO("position ", position, ": ", generator, " kW, ", loco->Im, " A, ", loco->EngineVoltage, " V, the core of ID ", loco->Excitation().Core());
+		// the book's power with the fan of the radiators at its full; running cooler, the generator gets what the fan doesn't take
+		CHECK(generator >= 0.95 * power);
+		CHECK(generator <= 1.10 * power);
+	}
+}
+
+TEST_CASE("st44: the pressure switch of the brake pipe takes the excitation under 3.0 bar and gives it back over 4.5") {
+	vehicle loco{definition::source(st44_file), 20.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up_held(driven, 20.0, 8);
+	hold_speed(driven, 20.0, 10.0);
+	REQUIRE(loco->Im > 1000.0);
+	loco.hold_brake_pipe(2.9);
+	hold_speed(driven, 20.0, 5.0);
+	CHECK(loco->protection.PressureSwitchTripped());
+	CHECK(loco->lineContactors.IsClosed());
+	CHECK(loco->Im < 100.0);
+	loco.hold_brake_pipe(4.0);
+	hold_speed(driven, 20.0, 5.0);
+	CHECK(loco->protection.PressureSwitchTripped());
+	loco.hold_brake_pipe(4.6);
+	hold_speed(driven, 20.0, 10.0);
+	CHECK_FALSE(loco->protection.PressureSwitchTripped());
+	CHECK(loco->Im > 1000.0);
+}
+
+TEST_CASE("st44: an hour idling burns the book's 25 kg") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::drive(driven, level, 120.0);
+	MESSAGE("idling: ", loco->diesel.fuelConsumptionActual * 0.85, " kg/h");
+	CHECK(loco->diesel.fuelConsumptionActual * 0.85 == doctest::Approx(25.0).epsilon(0.15));
+}
+
+TEST_CASE("st44: with a train of 1500 t the relays shunt the field at the book's 35 and 50 km/h") {
+	test::consist train;
+	train.add(definition::source(st44_file), 1);
+	for (int i = 0; i < 25; ++i) {
+		train.add(definition::load("wagon").set("Param", "M", 60000));
+	}
+	auto const driven{test::driving(train)};
+	get_going(driven);
+	auto &loco{driven.controlling};
+	auto first{0.0};
+	auto second{0.0};
+	for (int t = 0; t < 900 && second == 0.0; ++t) {
+		if (loco.MainCtrlPowerPos() < 15 && t % 3 == 0) {
+			loco.IncMainCtrl(1);
+		}
+		test::drive(driven, level, 1.0);
+		if (first == 0.0 && loco.ScndCtrlPos() >= 1) {
+			first = loco.V() * 3.6;
+		}
+		if (second == 0.0 && loco.ScndCtrlPos() >= 2) {
+			second = loco.V() * 3.6;
+		}
+	}
+	MESSAGE("shunting at ", first, " and ", second, " km/h");
+	CHECK(first == doctest::Approx(35.0).epsilon(0.10));
+	CHECK(second == doctest::Approx(50.0).epsilon(0.10));
+}
+
+
+TEST_CASE("st44 cooling: by hand the switches of the desk work the shutters and the fan, without air they stay shut") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	loco->dizel_HeatSet(40.f);
+	REQUIRE(loco->Cooling().config.enabled);
+	test::drive(driven, level, 30.0);
+	// automatic and cold: shut and still
+	CHECK_FALSE(loco->Cooling().EngineShutters());
+	CHECK(loco->Cooling().FanRpm() < 1.0);
+	loco->CoolingSwitch(0, false);
+	loco->CoolingSwitch(1, true);
+	loco->CoolingSwitch(3, true);
+	test::drive(driven, level, 30.0);
+	MESSAGE("by hand: fan ", loco->Cooling().FanRpm(), " rpm at ", 60.0 * loco->enrot, " rpm of the engine");
+	CHECK(loco->Cooling().EngineShutters());
+	CHECK_FALSE(loco->Cooling().OilShutters());
+	// the fan 1395 rpm at 750 of the engine, idling at 400
+	CHECK(loco->Cooling().FanRpm() == doctest::Approx(1395.0 * 400.0 / 750.0).epsilon(0.05));
+}
