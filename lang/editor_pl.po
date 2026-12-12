@@ -15096,12 +15096,6 @@ msgstr "Typy sieci na liniach (PKP PLK)"
 msgid "Line number##plk"
 msgstr "Numer linii##plk"
 
-msgid "Grade lines: %zu fitted, %zu track left"
-msgid_plural "Grade lines: %zu fitted, %zu tracks left"
-msgstr[0] "Niwelety: dopasowano %zu, został %zu tor"
-msgstr[1] "Niwelety: dopasowano %zu, zostały %zu tory"
-msgstr[2] "Niwelety: dopasowano %zu, zostało %zu torów"
-
 msgid "Wires"
 msgstr "Druty"
 
@@ -17496,9 +17490,6 @@ msgstr "Poza Polską:"
 msgid "Layer"
 msgstr "Warstwa"
 
-msgid "Orthophoto (geoportal.gov.pl)"
-msgstr "Ortofoto (geoportal.gov.pl)"
-
 
 
 msgid "Map: %s"
@@ -17509,14 +17500,8 @@ msgstr "Ortofoto z geoportal.gov.pl (a tam, gdzie go nie ma, z innych krajów) a
 
 
 
-msgid "Minimap"
-msgstr "Minimapa"
-
 msgid "A map around the camera (the map layers of editor/foreign_sources.txt): drag and zoom it, a double click takes the camera there"
 msgstr "Mapa wokół kamery (warstwy map z editor/foreign_sources.txt): przeciągaj i przybliżaj, dwuklik przenosi tam kamerę"
-
-msgid "Follow the camera"
-msgstr "Za kamerą"
 
 msgid "No map layers: the map comes from the map lines of editor/foreign_sources.txt (OpenStreetMap, topographic maps). Put the file in the folder of the simulator and reload the sources in the orthophoto settings."
 msgstr "Brak warstw map: mapa pochodzi z linii map w editor/foreign_sources.txt (OpenStreetMap, mapy topograficzne). Wrzuć plik do folderu symulatora i wczytaj ponownie źródła w ustawieniach ortofoto."
@@ -17839,11 +17824,11 @@ msgstr "Więcej wysięgników na tym słupie###second"
 msgid "%s  %04d-%d  %s, %s, A %.2f m"
 msgstr "%s  %04d-%d  %s, %s, A %.2f m"
 
-msgid "this side"
-msgstr "ta strona"
+msgid "this side of the pole"
+msgstr "po tej stronie słupa"
 
-msgid "other side"
-msgstr "druga strona"
+msgid "other side of the pole"
+msgstr "po drugiej stronie słupa"
 
 msgid "on the console"
 msgstr "na konsoli"
@@ -20648,9 +20633,6 @@ msgstr "tekst"
 
 msgid "variants: %zu"
 msgstr "warianty: %zu"
-
-msgid "nothing"
-msgstr "nic"
 
 msgid " (the variant %s)"
 msgstr " (wariant %s)"

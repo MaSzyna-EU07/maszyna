@@ -10437,7 +10437,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 					if (other == nullptr)
 						continue;
 					glm::dvec2 const way{other->at[0] - other->pole[0], other->at[2] - other->pole[2]};
-					auto const label{format(STR_C("%s  %04d-%d  %s, %s, A %.2f m"), other->name.c_str(), other->card, other->execution, glm::dot(out, way) >= 0.0 ? STR_C("this side") : STR_C("other side"),
+					auto const label{format(STR_C("%s  %04d-%d  %s, %s, A %.2f m"), other->name.c_str(), other->card, other->execution, glm::dot(out, way) >= 0.0 ? STR_C("this side of the pole") : STR_C("other side of the pole"),
 					                        other->has_spread ? STR_C("on the console") : STR_C("in the axis"), glm::length(way))};
 					ImGui::PushID(static_cast<int>(index));
 					if (ImGui::Selectable(label.c_str(), index == selected))
@@ -13721,36 +13721,36 @@ void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 {
 	Hints.clear();
 	if (m_catenary.page != 0 || m_catenary.pole_insert)
-		Hints.push_back({"LMB by a track", "places a pole on that side, with the card for its distance"});
-	Hints.push_back({"LMB on a pole", "selects it: the settings then change it at once"});
+		Hints.emplace_back("LMB by a track", "places a pole on that side, with the card for its distance");
+	Hints.emplace_back("LMB on a pole", "selects it: the settings then change it at once");
 	if (m_catenary.page == 0)
-		Hints.push_back({"Ins", m_catenary.pole_insert ? "editing only: no new poles by a click" : "placing new poles by the tracks"});
-	Hints.push_back({"LMB on a tensioning device", "selects the anchor and its chain"});
-	Hints.push_back({"Drag a tensioning device", "moves the anchor pole along the track"});
+		Hints.emplace_back("Ins", m_catenary.pole_insert ? "editing only: no new poles by a click" : "placing new poles by the tracks");
+	Hints.emplace_back("LMB on a tensioning device", "selects the anchor and its chain");
+	Hints.emplace_back("Drag a tensioning device", "moves the anchor pole along the track");
 	if (m_catenary.page != 0 || m_catenary.pole_insert)
-		Hints.push_back({"LMB under a span", "puts the pole into the chain between the two poles"});
+		Hints.emplace_back("LMB under a span", "puts the pole into the chain between the two poles");
 	if (m_catenary.chaining && m_catenary.last >= 0 && m_catenary.selected < 0)
 	{
-		Hints.push_back({"Esc", "ends the chain: the next pole starts a new one"});
-		Hints.push_back({"Shift+A", "anchors the end of the chain to a pole standing (LMB on it)"});
+		Hints.emplace_back("Esc", "ends the chain: the next pole starts a new one");
+		Hints.emplace_back("Shift+A", "anchors the end of the chain to a pole standing (LMB on it)");
 	}
 	if (m_catenary.selected < 0 && m_catenary.page == 0)
 	{
-		Hints.push_back({"X", "swaps the next pole: short <-> long cantilever"});
-		Hints.push_back({"M", "the next span: at the cursor / recommended / own"});
+		Hints.emplace_back("X", "swaps the next pole: short <-> long cantilever");
+		Hints.emplace_back("M", "the next span: at the cursor / recommended / own");
 	}
 	if (m_catenary.selected >= 0)
 	{
 		if (m_catenary.umbrella_from >= 0)
-			Hints.push_back({"LMB by the other track", "the second cantilever of the umbrella on this pole"});
-		Hints.push_back({"C", "the chain goes on from the selected pole"});
-		Hints.push_back({"Shift+A", "the first or last pole of a chain: its end anchored to a pole standing (LMB on it)"});
-		Hints.push_back({"X", "swaps the selected pole: short <-> long cantilever"});
-		Hints.push_back({"Del", "removes the selected pole"});
-		Hints.push_back({"Esc", "lets go of the selected pole"});
+			Hints.emplace_back("LMB by the other track", "the second cantilever of the umbrella on this pole");
+		Hints.emplace_back("C", "the chain goes on from the selected pole");
+		Hints.emplace_back("Shift+A", "the first or last pole of a chain: its end anchored to a pole standing (LMB on it)");
+		Hints.emplace_back("X", "swaps the selected pole: short <-> long cantilever");
+		Hints.emplace_back("Del", "removes the selected pole");
+		Hints.emplace_back("Esc", "lets go of the selected pole");
 	}
 	else if (m_catenary.anchor_selected >= 0)
-		Hints.push_back({"Del", "removes the selected anchor"});
+		Hints.emplace_back("Del", "removes the selected anchor");
 }
 
 bool catenary_editor::catenary_on_key(int const Key, int const Action, int const Mods)
