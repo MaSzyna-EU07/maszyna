@@ -314,8 +314,8 @@ TEST_CASE("sm41 circuit: a bogie spinning drives a current through the bridge an
 	CHECK(circuit.IsSlipLatched());
 	// the relay holds its resistor in the circuit of the exciter after the slip is over: standing again, the current is
 	// about two thirds of what it was (the book: 1000-1350 A against 2000-2200 A; the physics model 1480 A)
-	for (auto speed = 10.0; speed > 0.0; speed -= 0.25) {
-		run_circuit(circuit, position_7g, 1100.0, motor_speeds(speed), 0.25);
+	for (auto step = 40; step > 0; --step) {
+		run_circuit(circuit, position_7g, 1100.0, motor_speeds(0.25 * step), 0.25);
 	}
 	run_circuit(circuit, position_7g, 1180.0, motor_speeds(0.0), 15.0);
 	MESSAGE("standing on 7g with the resistor of the wheel-slip relay in: ", circuit.Current(), " A, before ", before, " A");
@@ -593,7 +593,8 @@ TEST_CASE("sm41: running up on 7i the field is shunted once, the engine falling 
 	auto leastRpm{2000.0};
 	auto changes{0};
 	auto stage{0};
-	for (auto speed = 15.0; speed <= 80.0; speed += 0.01) {
+	for (auto step = 0; step < 6500; ++step) {
+		auto const speed{15.0 + 0.01 * step};
 		hold_speed(driven, speed, 0.05);
 		auto const &circuit{loco->Circuit()};
 		if (circuit.Stage() != stage) {
