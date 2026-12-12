@@ -814,6 +814,95 @@ map_settings( world_logic_cache::load_settings Settings ) {
     return Settings;
 }
 
+// the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
+// scenario changed of them on the way (config)
+std::uint64_t
+directive_settings( deserializer_state const &State ) {
+
+    auto settings { State.cachesettings };
+    settings.load_traction = Global.bLoadTraction;
+    settings.file_binary_terrain = Global.file_binary_terrain;
+    settings.planet = Global.world_planet;
+    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
+    return world_logic_cache::settings_hash( settings );
+}
+
+// asked at each include directive of the scenario file while the tape is recorded: the tape of the shared segment of the cache taken
+// over which holds the same include, to be replayed in place of its files, or none, the include being noted then where it opens
+std::shared_ptr<parser_tape::reader>
+tape_of_include( deserializer_state &State, std::string const &File, std::vector<std::string> const &Parameters ) {
+
+    auto const key { world_logic_cache::include_key( File, Parameters, transformations_of( State.scratchpad.location ), directive_settings( State ), State.scratchpad.binary.terrain ) };
+    if( State.reused.has_value() && State.reusefailure.empty() ) {
+        auto const &cache { *State.reused };
+        if( auto const lookup { cache.includes.find( key ) }; lookup != cache.includes.end() ) {
+            // the statement whose keyword the include gives is the next one of the table
+            State.reusedruns.push_back( { State.statements.statements.size(), 0, lookup->second, cache.first[ lookup->second ] } );
+            return std::make_shared<parser_tape::reader>( cache.segments[ lookup->second ].bytes() );
+        }
+    }
+    State.includekeys.insert_or_assign( State.recorder.position(), key );
+    return nullptr;
+}
+
+// counts the statement just read, which began at a token of a tape taken over or not (Reused) with the given number of runs taken
+// over, into its run. a statement which ended on the other side of the boundary of a tape taken over, or within another one, has no
+// place on a tape, and the tape recorded can't be written
+void
+count_reused( deserializer_state &State, bool const Reused, std::size_t const Runs ) {
+
+    if( Runs == 0 && State.reusedruns.empty() && false == Reused ) { return; }
+    auto const consistent {
+        State.input.tapeIncluded() == Reused
+     && State.reusedruns.size() == Runs
+     && ( false == Reused || ( Runs > 0 && State.reusedruns.back().first + State.reusedruns.back().count == State.statements.statements.size() ) ) };
+    if( false == consistent ) {
+        if( true == State.reusefailure.empty() ) {
+            State.reusefailure = std::format( "statement {} crosses the boundary of an include taken over", State.statements.statements.size() );
+        }
+        return;
+    }
+    if( true == Reused ) {
+        ++State.reusedruns.back().count;
+    }
+}
+
+// the logic caches whose includes a recording of the scenario may take over: its own, out of date, the one of the scenario without the
+// trainsets chosen in the launcher, and that of the scenario the launcher wrote this one from ($ put ahead of its name)
+std::vector<std::string>
+reusable_caches( std::string const &Scenariofile, std::string const &Cachefile ) {
+
+    std::vector<std::string> caches { Cachefile };
+    auto base { Scenariofile };
+    auto const name { base.find_last_of( "/\\" ) + 1 };
+    base.erase( name, base.find_first_not_of( '$', name ) - name );
+    for( auto const &scenario : { Scenariofile, base } ) {
+        if( auto const cache { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, scenario, false ) ) }; std::ranges::find( caches, cache ) == caches.end() ) {
+            caches.push_back( cache );
+        }
+    }
+    return caches;
+}
+
+// takes over the includes of the first of the caches which has any as they were, for the recording of the state
+void
+take_over_includes( deserializer_state &State, std::vector<std::string> const &Caches, std::uint64_t const Engine ) {
+
+    for( auto const &cache : Caches ) {
+        std::error_code error;
+        if( false == std::filesystem::exists( std::filesystem::path { cache }, error ) ) { continue; }
+        world_logic_cache::reusable_cache reusable;
+        if( auto const reason { world_logic_cache::read_reusable( cache, cache_folder( cache ), Engine, State.cachesettings, reusable ) }; false == reason.empty() ) {
+            WriteLog( std::format( "Logic cache: the includes of \"{}\" not taken over ({})", cache, reason ) );
+            continue;
+        }
+        WriteLog( std::format( "Logic cache: the includes of \"{}\" held by its {} shared segments stand in for those of the scenario which are the same, only the rest is read and recorded", cache, reusable.includes.size() ) );
+        State.reused = std::move( reusable );
+        State.reusefile = cache;
+        return;
+    }
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state
 void
 write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
@@ -1055,6 +1144,14 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     state->tapefile = std::move( tapefile );
     state->tapestream.emplace( std::move( tape ) );
     state->recorder.spill( *state->tapestream );
+    // the includes are noted as they open, for their shared segments to be taken over by a load of another version of the scenario.
+    // with the shapes kept off the tape (world.terrain) a segment doesn't hold all of its include, and the source of the world format
+    // splits a tape which has all of them
+    state->input.tapeIncludes( [ recorded = state.get() ]( std::string const &File, std::vector<std::string> const &Parameters ) {
+        return tape_of_include( *recorded, File, Parameters ); } );
+    if( ( false == Terrainblocks ) && ( false == world_source_write_asked() ) && ( false == Global.test.build_caches ) ) {
+        take_over_includes( *state, reusable_caches( Scenariofile, cachefile ), logic_cache_engine() );
+    }
     return state;
 }
 
@@ -1836,6 +1933,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     while( false == token.empty() ) {
 
         world_logic_cache::context context;
+        // the statement comes from a tape taken over in place of an include, and the runs of such so far, the read of its keyword
+        // having begun one perhaps. its place on that tape is set as the tape recorded is split
+        auto const reused { Input.tapeIncluded() };
+        auto const runs { state->reusedruns.size() };
         if( true == state->recording ) {
             simulation::Region->take_insert();
             context = transformations_of( Scratchpad.location );
@@ -1844,6 +1945,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         deserialize_statement( *state, token );
 
         if( true == state->recording ) {
+            count_reused( *state, reused, runs );
             world_logic_cache::statement item;
             item.offset = statementstart;
             item.start = statementstate;
@@ -1943,13 +2045,29 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
             write_world_source( *state, tape, files );
         }
+        auto const spillfiles { spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} };
+        // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
+        // scenario file, as which of them the includes read isn't known
+        auto sources { files };
         // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
         auto const recordedstatements { state->statements.statements.size() };
-        if( true == error.empty() ) {
-            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
+        if( true == error.empty() && false == state->reusefailure.empty() ) {
+            error = state->reusefailure;
         }
+        else if( true == error.empty() && false == state->reusedruns.empty() ) {
+            error = world_logic_cache::split_reused( tape, files, includes, state->reusedruns, state->reused->segments, state->reused->statements, state->statements, segments, spillfiles );
+            for( auto const &name : std::span { state->reused->files }.subspan( 1 ) ) {
+                if( std::ranges::find( sources, name ) == sources.end() ) {
+                    sources.push_back( name );
+                }
+            }
+        }
+        else if( true == error.empty() ) {
+            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spillfiles );
+        }
+        world_logic_cache::name_includes( segments, state->includekeys );
         if( true == error.empty() ) {
-            error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
+            error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, sources, logic_cache_engine(), state->cachesettings, state->statements );
         }
         auto const tapesize { tape.size() };
         auto const segmentstext { segments_text( segments ) };
@@ -1987,12 +2105,21 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
             WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
+            if( false == state->reusedruns.empty() ) {
+                std::size_t taken { 0 };
+                for( auto const &run : state->reusedruns ) {
+                    taken += run.count;
+                }
+                WriteLog( std::format( "Logic cache: {} statements of {} includes taken over from \"{}\", not recorded", taken, state->reusedruns.size(), state->reusefile ) );
+            }
             if( auto const leftout { recordedstatements - state->statements.statements.size() }; leftout > 0 ) {
                 WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
             }
         }
         state->recording = false;
     }
+    // the segments taken over, mapped from their temporary files, go
+    state->reused.reset();
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
