@@ -843,7 +843,11 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 4:
 	{
-		ShuntFieldRelaysType4(dt);
+		// without ShuntResistanceOn none, as before the relays of type 4
+		if (shuntResistanceRelay.Enabled())
+		{
+			ShuntFieldRelaysType4(dt);
+		}
 		break;
 	}
 	case 41:

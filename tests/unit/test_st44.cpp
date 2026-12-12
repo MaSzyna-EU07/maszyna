@@ -446,3 +446,15 @@ TEST_CASE("st44: the safety governor stops the engine over its speed, and it doe
 	CHECK_FALSE(loco->EngineOverspeed());
 	CHECK(test::start_up(driven, level));
 }
+
+TEST_CASE("st44 relays: RelayType=4 without ShuntResistanceOn leaves the field full, as it did before") {
+	// the ST44 of the game as it is, without the keys of this branch
+	vehicle loco{definition::fiz("st44_v2/m62-1151").set("Engine", "RelayType", "4"), 40.0, "m62", 1};
+	REQUIRE_FALSE(loco->ShuntResistance().Enabled());
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up_held(driven, 60.0, 15);
+	hold_speed(driven, 60.0, 10.0);
+	REQUIRE(loco->Im > 500.0);
+	CHECK(loco->ScndCtrlPos() == 0);
+}
