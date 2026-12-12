@@ -1065,7 +1065,12 @@ std::string on_disk_to_write(std::string const &Filename, bool const Report)
 
 std::string FileCased(std::filesystem::path const &Filename)
 {
+#ifdef __APPLE__
+	// the file systems of macOS name the files in utf-8 only: a name of the data in 1250 is looked for as its utf-8
+	return file_cased(std::filesystem::path{data_text_to_utf8(Filename.string())}, true);
+#else
 	return file_cased(Filename, true);
+#endif
 }
 
 std::string FileOnDisk(std::string const &Filename)
@@ -1076,7 +1081,12 @@ std::string FileOnDisk(std::string const &Filename)
 
 std::string FileOnDiskToWrite(std::string const &Filename)
 {
+#ifdef __APPLE__
+	// as FileCased(): a new file named in 1250 couldn't even be made there
+	return on_disk_to_write(data_text_to_utf8(Filename), true);
+#else
 	return on_disk_to_write(Filename, true);
+#endif
 }
 
 std::size_t FilesInAnotherCase()

@@ -822,6 +822,21 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	CHECK(lines.front().find("Kozki") == std::string::npos);
 }
 
+#ifdef __APPLE__
+TEST_CASE("utilities: on macOS a name in 1250 finds the file named in utf-8, and a new one is named in utf-8") {
+	test::scratch_folder const folder{"utilities_cased_1250"};
+	// "Łódź" as the data has it, in 1250, and as the file system of macOS names it, in utf-8
+	std::string const win1250{"\xA3\xF3" "d\x9F"};
+	std::string const utf8{"\xC5\x81\xC3\xB3" "d\xC5\xBA"};
+	folder.write("Scenery/" + utf8 + ".scm", "x");
+
+	CHECK(FileCased(folder.path("Scenery/" + win1250 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
+	CHECK(FileOnDiskToWrite(folder.path("Scenery/" + win1250 + "_nowa.scm")) == folder.path("Scenery/" + utf8 + "_nowa.scm"));
+	// a name in utf-8 is the same name
+	CHECK(FileCased(folder.path("Scenery/" + utf8 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
+}
+#endif
+
 TEST_CASE("utilities: the time a file was changed is given, zero for a file which isn't there") {
 	test::scratch_folder const folder{"utilities_modified"};
 	auto const name{folder.write("fresh.txt", "x")};
