@@ -459,7 +459,7 @@ TEST_CASE("shape spill: the shape a shape merges into is found among those near 
 	nan.rangeMax = std::numeric_limits<double>::quiet_NaN();
 	keys.push_back(nan);
 
-	std::mt19937_64 random{20261212};
+	std::mt19937_64 random{20261212}; // NOSONAR: deterministic test data, not security
 	auto const uniform = [&random](double const Low, double const High) { return Low + (High - Low) * (static_cast<double>(random() >> 11) / 9007199254740992.0); };
 	// centres in a few clusters, on and around the edges of the cubes of 32 m the index sorts them into, far from the zero and beyond
 	// its limits, and some that aren't numbers

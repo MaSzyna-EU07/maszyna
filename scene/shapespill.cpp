@@ -377,6 +377,12 @@ void hashInto( std::size_t &Hash, glm::vec4 const &Value ) {
     hashInto( Hash, valueBits( Value.w ) );
 }
 
+// whether a value of the key isn't a number, which makes the key equal to none, itself included (operator==)
+bool holdsNaN( MergeKey const &Key ) {
+    return std::isnan( Key.rangeMin ) || std::isnan( Key.rangeMax ) || glm::any( glm::isnan( Key.lighting.diffuse ) )
+        || glm::any( glm::isnan( Key.lighting.ambient ) ) || glm::any( glm::isnan( Key.lighting.specular ) );
+}
+
 } // namespace
 
 MergeKey
@@ -462,7 +468,7 @@ MergeCandidates::Add( MergeKey const &Key, glm::dvec3 const &Center ) {
     auto const index { entries.size() };
     auto &entry { entries.emplace_back() };
     entry.center = Center;
-    if( false == ( Key == Key ) ) {
+    if( holdsNaN( Key ) ) {
         // a value that isn't a number: merges with none
         return;
     }
