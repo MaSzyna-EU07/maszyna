@@ -342,7 +342,7 @@ void ui::scenerywizard_panel::render_town_search()
 		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
 	else
 		render_town_list();
-	wrapped_disabled(STR("Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"));
+	wrapped_disabled(STR("Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"));
 }
 
 void ui::scenerywizard_panel::render_town_list()

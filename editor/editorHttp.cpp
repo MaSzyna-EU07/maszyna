@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorHttp.hpp"
+#include "version_info.h"
 
 #if defined(_WIN32)
 #include <winhttp.h>
@@ -250,7 +251,8 @@ class transfer
 client::client() :
 	m_platform(std::make_unique<platform>())
 {
-	wchar_t const *agent = L"MaSzyna-editor";
+	// the editor names itself and its build, as the usage policies of the services (Nominatim's among them) ask
+	wchar_t const *agent = L"MaSzyna-editor/" GIT_HASH;
 #ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 	m_platform->session = ::WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 #endif
@@ -458,7 +460,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 
 	curl.easy_reset(handle);
 	curl.easy_setopt(handle, CURLOPT_URL, Url.c_str());
-	curl.easy_setopt(handle, CURLOPT_USERAGENT, "MaSzyna-editor");
+	curl.easy_setopt(handle, CURLOPT_USERAGENT, "MaSzyna-editor/" GIT_HASH);
 	if (auto const &certificates{certificates_file()}; false == certificates.empty())
 	{
 		curl.easy_setopt(handle, CURLOPT_CAINFO, certificates.c_str());
