@@ -896,6 +896,8 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	}
 }
 
+// a step of 0.033 s, which the governor splits into seven of 0.0047 s, against steps of 0.001 s: the load of 600 kW at
+// once dips the engine by 157 rpm, and the two stay within 1 rpm of each other all the way
 TEST_CASE("sm31 governor: the steps of the integration don't change the answer") {
 	auto coarse{sm31_governor()};
 	auto fine{sm31_governor()};
@@ -903,13 +905,30 @@ TEST_CASE("sm31 governor: the steps of the integration don't change the answer")
 	fine.Engage(1000.0 / 60.0, 0.0);
 	auto coarse_revolutions{1000.0 / 60.0};
 	auto fine_revolutions{1000.0 / 60.0};
-	for (int i = 0; i < 100; ++i) {
-		coarse_revolutions = coarse.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = coarse_revolutions, .load = 600.0, .dt = 0.04});
-		for (int j = 0; j < 8; ++j) {
-			fine_revolutions = fine.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = fine_revolutions, .load = 600.0, .dt = 0.005});
+	auto lowest{1000.0};
+	auto farthest{0.0};
+	for (int i = 0; i < 300; ++i) {
+		coarse_revolutions = coarse.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = coarse_revolutions, .load = 600.0, .dt = 0.033});
+		for (int j = 0; j < 33; ++j) {
+			fine_revolutions = fine.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = fine_revolutions, .load = 600.0, .dt = 0.001});
 		}
-		REQUIRE(60.0 * coarse_revolutions == doctest::Approx(60.0 * fine_revolutions).epsilon(0.001));
+		lowest = std::min(lowest, 60.0 * fine_revolutions);
+		farthest = std::max(farthest, 60.0 * std::abs(coarse_revolutions - fine_revolutions));
 	}
+	MESSAGE("the dip to ", lowest, " rpm; the steps of 0.033 s at most ", farthest, " rpm from those of 0.001 s");
+	CHECK(1000.0 - lowest > 100.0);
+	CHECK(farthest < 1.0);
+	CHECK(60.0 * coarse_revolutions == doctest::Approx(60.0 * fine_revolutions).epsilon(1e-4));
+}
+
+TEST_CASE("sm31 governor: primed without time passing, with RackTime=0, the rack stays where it is") {
+	auto governor{sm31_governor()};
+	governor.config.rackTime = 0.0;
+	governor.Prime(300.0 / 60.0, 100.0 / 60.0, 0.0);
+	CHECK(governor.Rack() == 0.0);
+	governor.Prime(300.0 / 60.0, 100.0 / 60.0, 0.01);
+	CHECK(std::isfinite(governor.Rack()));
+	CHECK(governor.Rack() > 0.0);
 }
 
 TEST_CASE("sm31 governor: a definition without DieselTorqueModel keeps the ramp") {
@@ -1513,7 +1532,7 @@ TEST_CASE("sm31 bad input: governor keys the physics divides by are taken only o
 	                   .set("Engine", "GovernorTi", 0)
 	                   .set("Engine", "GeneratorEff", -1)
 	                   .set("Engine", "CrankingTime", 0)
-	                   .set("Engine", "GovernorGain", -3)};
+	                   .set("Engine", "GovernorGain", 0)};
 	vehicle loco{bad, 0.0, "sm31", 1};
 	auto const &config{loco->Governor().config};
 	CHECK(config.inertia == doctest::Approx(210.0));

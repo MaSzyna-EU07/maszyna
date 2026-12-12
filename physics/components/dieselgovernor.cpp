@@ -137,6 +137,10 @@ double physics::DieselGovernor::Crank(double const Revolutions, double const dt)
 void physics::DieselGovernor::Prime(double const SetRevolutions, double const Revolutions, double const dt)
 {
 	setRevolutions = SetRevolutions;
+	if (dt <= 0.0)
+	{
+		return;
+	}
 	auto const error{relativeError(SetRevolutions - Revolutions)};
 	auto const command{config.gain * error + integral};
 	if ((command > 0.0 && command < 1.0) || (command >= 1.0 && error < 0.0) || (command <= 0.0 && error > 0.0))

@@ -1448,11 +1448,11 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// running on part of the motors (physics/components/motordisconnector.h); without it, none
 	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
 	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
-	// a value the governor divides by is taken only over 0, a time or a gain at least 0: others leave the default, told in
-	// the log
+	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
+	// default, told in the log
 	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
 	read_positive(dieselGovernor.config.inertia, "EngineInertia", Input);
-	read_not_negative(dieselGovernor.config.gain, "GovernorGain", Input);
+	read_positive(dieselGovernor.config.gain, "GovernorGain", Input);
 	read_positive(dieselGovernor.config.integralTime, "GovernorTi", Input);
 	read_not_negative(dieselGovernor.config.rackTime, "RackTime", Input);
 	read_positive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
