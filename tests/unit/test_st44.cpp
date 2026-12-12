@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -135,6 +136,15 @@ TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixt
 	CHECK_FALSE(circuit.IsSlipping());
 }
 
+namespace {
+
+// a step of 0.01 s of the circuit at 340 V of the generator turning at 750 rpm
+void step_at_340(physics::TractionCircuit &Circuit, std::span<bool const> const Closed, std::span<double const> const Omega) {
+	Circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = Closed, .omega = Omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+}
+
+} // namespace
+
 TEST_CASE("st44 circuit: a motor run away from the generator is left out of its voltage, which agrees with its current") {
 	physics::TractionCircuit circuit;
 	circuit.config.enabled = true;
@@ -142,17 +152,14 @@ TEST_CASE("st44 circuit: a motor run away from the generator is left out of its 
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
 	std::array<double, 6> omega{};
 	omega.fill(base);
-	auto const step{[&circuit, closed, &omega] {
-		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
-	}};
 	for (int i = 0; i < 300; ++i) {
-		step();
+		step_at_340(circuit, closed, omega);
 	}
 	REQUIRE(circuit.Currents().size() == omega.size());
 	REQUIRE(circuit.Currents()[0] > 500.0);
 	// the first wheelset spun up five times as fast: its motor's electromotive force over the voltage, its current none
 	omega[0] = 5.0 * base;
-	step();
+	step_at_340(circuit, closed, omega);
 	CHECK(circuit.Currents()[0] == 0.0);
 	auto const resistance{circuit.config.generatorResistance * (235.0 + circuit.GeneratorTemperature()) / (235.0 + 20.0)};
 	CHECK(circuit.Voltage() == doctest::Approx(340.0 - circuit.config.generatorBrushDrop - resistance * circuit.Current()).epsilon(0.0005));
