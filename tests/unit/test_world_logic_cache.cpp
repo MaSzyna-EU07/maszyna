@@ -1143,3 +1143,79 @@ TEST_CASE("a trainset whose statements have one region and one vehicles flag is 
 		CHECK_FALSE(table.statements[index].vehicles);
 	}
 }
+
+TEST_CASE("a load by regions keeps the segments of the statements it can still replay, the others go") {
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(1), statement_in(0), statement_in(2), statement_in(3)};
+	table.statements[0].segment = 0;
+	table.statements[1].segment = 1;
+	table.statements[2].segment = 1;
+	table.statements[3].segment = 2;
+	CHECK(world_logic_cache::SegmentsInUse(table, 4, {0, 3}) == std::vector<bool>{true, false, true, false});
+	CHECK(world_logic_cache::SegmentsInUse(table, 4, {2}) == std::vector<bool>{false, true, false, false});
+	// an index past the table, or a statement of a segment past those given, uses none
+	CHECK(world_logic_cache::SegmentsInUse(table, 2, {3, 7}) == std::vector<bool>{false, false});
+	CHECK(world_logic_cache::SegmentsInUse(table, 3, {}) == std::vector<bool>{false, false, false});
+}
+
+TEST_CASE("the statements kept for the regions loaded later end where they did in the whole table, with their contexts renumbered") {
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(1), statement_in(1), statement_in(2), statement_in(2), statement_in(3)};
+	std::vector<std::uint64_t> const offsets{0, 10, 0, 25, 40};
+	std::vector<std::uint32_t> const segments{0, 0, 1, 1, 1};
+	std::vector<std::uint32_t> const contexts{0, 1, 1, 2, 0};
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		table.statements[index].offset = offsets[index];
+		table.statements[index].segment = segments[index];
+		table.statements[index].context = contexts[index];
+	}
+	for (auto const x : {1.0, 2.0, 3.0}) {
+		world_logic_cache::context item;
+		item.has_offset = true;
+		item.offset_x = x;
+		table.contexts.push_back(item);
+	}
+	// each once, in any order; an index past the table is left out
+	auto const kept{world_logic_cache::KeepStatements(table, {4, 2, 0, 4, 9}, {30, 60})};
+	CHECK(kept.indices == std::vector<std::size_t>{0, 2, 4});
+	REQUIRE(kept.statements.size() == 3);
+	// the next statement of the whole table on the segment, left out or not, ends it; the last of a segment ends ahead of the end mark
+	CHECK(kept.ends == std::vector<std::uint64_t>{10, 25, 59});
+	CHECK(kept.statements[1].region == table.statements[2].region);
+	CHECK(kept.statements[1].offset == 0);
+	REQUIRE(kept.contexts.size() == 2);
+	CHECK(kept.contexts[kept.statements[0].context].offset_x == 1.0);
+	CHECK(kept.contexts[kept.statements[1].context].offset_x == 2.0);
+	CHECK(kept.contexts[kept.statements[2].context].offset_x == 1.0);
+	CHECK(kept.Find(2) == 1);
+	CHECK(kept.Find(4) == 2);
+	CHECK(kept.Find(3) == std::string::npos);
+	CHECK(kept.Find(10) == std::string::npos);
+}
+
+TEST_CASE("the tapes kept for the regions loaded later are mapped from temporary files with the same bytes, the others let go of") {
+	test::scratch_folder const folder{"kept_segments"};
+	std::vector<world_logic_cache::segment> segments(4);
+	segments[0].tape = "the tape of a region still waiting";
+	segments[1].tape = "the tape of the whole package, replayed already";
+	segments[2].tape = "";
+	segments[3].tape = "another tape still needed";
+	auto const name{folder.path("scenario.logic.eu07")};
+	auto const kept{world_logic_cache::KeepSegments(segments, {true, false, true, true}, name)};
+	CHECK(kept.held == 0);
+	CHECK(kept.dropped >= std::string_view{"the tape of the whole package, replayed already"}.size());
+	CHECK(kept.mapped >= std::string_view{"the tape of a region still waiting"}.size() + std::string_view{"another tape still needed"}.size());
+	REQUIRE(segments[0].mapped != nullptr);
+	CHECK(segments[0].tape.empty());
+	CHECK(segments[0].bytes() == "the tape of a region still waiting");
+	CHECK(segments[3].bytes() == "another tape still needed");
+	// let go of: no bytes left
+	CHECK(segments[1].mapped == nullptr);
+	CHECK(segments[1].bytes().empty());
+	// an empty tape stays as it is
+	CHECK(segments[2].mapped == nullptr);
+	CHECK(segments[2].bytes().empty());
+	// the files go with the mappings
+	segments.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
+}

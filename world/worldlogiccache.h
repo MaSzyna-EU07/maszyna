@@ -302,6 +302,34 @@ std::string read(std::string const &Filename, std::uint64_t Engine, load_setting
 // writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
 // of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// with world.regions, once a load by regions started: whether each of the segments holds one of the statements of the indices, those a
+// region loaded later can still replay
+std::vector<bool> SegmentsInUse(statement_table const &table, std::size_t segments, std::vector<std::size_t> const &statements);
+// the statements a load by regions can still replay once it started, cut out of its table: each with its index in the whole table and
+// where it ends on the tape of its segment, sorted by the index, and the contexts they refer to, renumbered
+struct KeptStatements {
+	std::vector<std::size_t> indices;
+	std::vector<statement> statements;
+	std::vector<std::uint64_t> ends;
+	std::vector<context> contexts;
+
+	// the place of the statement of the index among those kept; npos for one which isn't
+	std::size_t Find(std::size_t index) const;
+};
+// the statements of the indices (each once, any order; those past the table left out). a statement ends where the next one of the whole
+// table on its segment begins, or ahead of the end mark of the tape of the segment (sizes: the bytes of the tape of each segment)
+KeptStatements KeepStatements(statement_table const &table, std::vector<std::size_t> indices, std::vector<std::size_t> const &sizes);
+// what KeepSegments() did with the tapes, in bytes: those let go of, those moved out of memory into temporary files, and those which
+// stayed in memory, as their file couldn't be written
+struct KeptSegments {
+	std::size_t dropped{0};
+	std::size_t mapped{0};
+	std::size_t held{0};
+};
+// keeps the tapes of the segments in use only: the others go, and those held in memory go into temporary files named after the file
+// given, with a number of their own, and are mapped from there (segment::mapped), as a large shared segment is read: the system can
+// drop their pages again. the bytes the replay reads stay the same
+KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
 // string when the statements can be replayed, the reason why not otherwise

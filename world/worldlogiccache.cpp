@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <optional>
 #include <fstream>
@@ -1471,6 +1472,94 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	Segments = std::move(parts);
 	Statements = std::move(table);
 	return {};
+}
+
+std::vector<bool> SegmentsInUse(statement_table const &table, std::size_t const segments, std::vector<std::size_t> const &statements) {
+	std::vector<bool> used(segments, false);
+	for (auto const index : statements)
+		if (index < table.statements.size() && table.statements[index].segment < segments)
+			used[table.statements[index].segment] = true;
+	return used;
+}
+
+std::size_t KeptStatements::Find(std::size_t const index) const {
+	auto const place{std::ranges::lower_bound(indices, index)};
+	return (place == indices.end() || *place != index) ? std::string::npos : static_cast<std::size_t>(place - indices.begin());
+}
+
+KeptStatements KeepStatements(statement_table const &table, std::vector<std::size_t> indices, std::vector<std::size_t> const &sizes) {
+	std::erase_if(indices, [&table](std::size_t const index) { return index >= table.statements.size(); });
+	std::ranges::sort(indices);
+	auto const [last, end]{std::ranges::unique(indices)};
+	indices.erase(last, end);
+	KeptStatements kept;
+	kept.statements.reserve(indices.size());
+	kept.ends.reserve(indices.size());
+	std::vector<std::uint32_t> renumbered(table.contexts.size(), std::numeric_limits<std::uint32_t>::max());
+	for (auto const index : indices) {
+		auto item{table.statements[index]};
+		auto const next{index + 1};
+		kept.ends.push_back((next < table.statements.size() && table.statements[next].segment == item.segment) ? table.statements[next].offset
+		                                                                                                       : sizes[item.segment] - 1);
+		if (item.context < renumbered.size()) {
+			if (renumbered[item.context] == std::numeric_limits<std::uint32_t>::max()) {
+				renumbered[item.context] = static_cast<std::uint32_t>(kept.contexts.size());
+				kept.contexts.push_back(table.contexts[item.context]);
+			}
+			item.context = renumbered[item.context];
+		}
+		kept.statements.push_back(item);
+	}
+	kept.indices = std::move(indices);
+	return kept;
+}
+
+namespace {
+
+// the tape held in memory moved into a temporary file of the name and mapped from there. returns: false, the tape staying in memory,
+// when the file can't be written or mapped
+bool mapHeldTape(segment &part, std::string const &filename) {
+	auto const temporary{std::format("{}.{:x}.tmp", filename, unique_number())};
+	{
+		std::ofstream output{std::filesystem::path{temporary}, std::ios::binary | std::ios::trunc};
+		output.write(part.tape.data(), static_cast<std::streamsize>(part.tape.size()));
+		output.close();
+		if (!output) {
+			std::error_code ignored;
+			std::filesystem::remove(std::filesystem::path{temporary}, ignored);
+			return false;
+		}
+	}
+	// the file goes with the mapping
+	auto mapped{std::make_shared<MappedFile const>(std::filesystem::path{temporary}, true)};
+	if (!mapped->IsMapped() || mapped->Bytes() != part.tape)
+		return false;
+	part.mapped = std::move(mapped);
+	std::string{}.swap(part.tape);
+	return true;
+}
+
+} // namespace
+
+KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename) {
+	KeptSegments result;
+	for (std::size_t index = 0; index < segments.size(); ++index) {
+		auto &part{segments[index]};
+		if (index >= used.size() || !used[index]) {
+			result.dropped += part.tape.capacity() + (part.mapped != nullptr ? part.mapped->Bytes().size() : 0);
+			std::string{}.swap(part.tape);
+			part.mapped.reset();
+			continue;
+		}
+		if (part.mapped != nullptr || part.tape.empty())
+			continue;
+		auto const held{part.tape.capacity()};
+		if (mapHeldTape(part, filename))
+			result.mapped += held;
+		else
+			result.held += held;
+	}
+	return result;
 }
 
 } // namespace world_logic_cache
