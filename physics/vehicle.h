@@ -1668,6 +1668,8 @@ class Vehicle
 	void DieselElectricBalance(double dt);
 	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
 	void DieselElectricSelective(double dt);
+	// whether the step goes by DieselElectricSelective(): DEExcitation and DEMotors, driven by the master controller
+	bool IsSelectiveDrive() const { return EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled; }
 	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
 	void ShuntFieldRelaysType4(double dt);
 	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]

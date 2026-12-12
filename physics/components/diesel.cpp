@@ -436,7 +436,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the electric power taken from the generator, that of the step before: without DEGenUI less the engine's own needs it
 	// carries (AfterTractionForce), which the governor counts itself; and the train heating
 	auto load{EnginePower};
-	if (selectiveExcitation.config.enabled && tractionCircuit.config.enabled)
+	if (IsSelectiveDrive())
 	{
 		// the generator by its electromagnetic power and its losses, the engine's own needs by the machines it drives: as
 		// power at the shaft, which the governor takes through GeneratorEff
@@ -483,7 +483,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	if (excitationProtection.IsOverspeedTripped())
 		lineContactors.Open();
 	// the current by the amplistat and the main circuit of each motor, DEExcitation and DEMotors:
-	auto const selective{EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled};
+	auto const selective{IsSelectiveDrive()};
 	// the current by the characteristic of the generator, DEGenUI:
 	auto const balanced{false == selective && EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
@@ -526,6 +526,8 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
+	// the forces of the motors each, which DieselElectricSelective() gives anew; without it the wheelsets share the force evenly
+	motorForces.clear();
 	if (selective)
 	{
 		DieselElectricSelective(dt);
