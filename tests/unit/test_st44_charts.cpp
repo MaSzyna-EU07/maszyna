@@ -21,7 +21,11 @@ namespace {
 
 constexpr test::track flat{0.15, 0.0};
 constexpr double dt{0.01};
-char const *const file{"docs/st44_v2/st44.fiz.inc"};
+// ST44_FIZ: another file to compare, the one of the game say
+char const *fiz() {
+	auto const *other{std::getenv("ST44_FIZ")};
+	return other ? other : "docs/st44_v2/st44.fiz.inc";
+}
 constexpr double windings{110.0};
 
 std::string out(std::string const &Name) {
@@ -103,7 +107,7 @@ void at_current(test::driven const &Driven, test::vehicle &Loco, double const Cu
 } // namespace
 
 TEST_CASE("st44 charts: force" * doctest::skip()) {
-	vehicle loco{definition::source(file), 5.0, "st44", 1};
+	vehicle loco{definition::source(fiz()), 5.0, "st44", 1};
 	auto const driven{test::driving(loco)};
 	start(driven, loco, 5.0, 15, loco_state);
 	hold(driven, 5.0, 20.0, loco_state, loco);
@@ -138,7 +142,7 @@ TEST_CASE("st44 charts: power on the positions" * doctest::skip()) {
 	csv << "position;where;I_A;U_V;P_kW;v_km_h;rpm\n";
 	for (int position = 1; position <= 15; ++position) {
 		for (int where = 0; where < 2; ++where) {
-			vehicle loco{definition::source(file), 15.0, "st44", 1};
+			vehicle loco{definition::source(fiz()), 15.0, "st44", 1};
 			auto const driven{test::driving(loco)};
 			on_resistor(loco);
 			if (where == 1) {
@@ -158,7 +162,7 @@ TEST_CASE("st44 charts: generator" * doctest::skip()) {
 	std::ofstream csv{out("generator.csv")};
 	csv << "position;I_A;U_V;v_km_h\n";
 	for (int position : {1, 3, 6, 9, 12, 15}) {
-		vehicle loco{definition::source(file), 0.3, "st44", 1};
+		vehicle loco{definition::source(fiz()), 0.3, "st44", 1};
 		auto const driven{test::driving(loco)};
 		on_resistor(loco);
 		make_stand(loco);
@@ -173,3 +177,31 @@ TEST_CASE("st44 charts: generator" * doctest::skip()) {
 	}
 }
 
+
+TEST_CASE("st44 charts: a train of 1500 t" * doctest::skip()) {
+	test::consist train;
+	train.add(definition::source(fiz()), 1);
+	for (int i = 0; i < 25; ++i) {
+		train.add(definition::load("wagon").set("Param", "M", 60000));
+	}
+	auto const driven{test::driving(train)};
+	REQUIRE(test::start_up(driven, flat));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && driven.controlling.DirActive <= 0; ++i) {
+		driven.controlling.DirectionForward();
+	}
+	test::drive(driven, flat, 180.0); // the brake pipe of the train filled
+	auto &loco{driven.controlling};
+	std::ofstream csv{out("train.csv")};
+	csv << "t_s;v_km_h;F_kN;I_A;U_V;stage;position;rpm\n";
+	for (int t = 0; t < 1200 && loco.V() * 3.6 < 90.0; ++t) {
+		if (loco.MainCtrlPowerPos() < 15 && t % 3 == 0) {
+			loco.IncMainCtrl(1);
+		}
+		if (driven.cab.SecuritySystem.is_blinking()) {
+			driven.cab.SecuritySystemReset();
+		}
+		test::drive(driven, flat, 1.0);
+		csv << t + 1 << ';' << loco.V() * 3.6 << ';' << loco.Ft() / 1000.0 << ';' << loco.Im << ';' << loco.EngineVoltage << ';' << loco.ScndCtrlPos() << ';' << loco.MainCtrlPowerPos() << ';' << 60.0 * loco.enrot << '\n';
+	}
+}
