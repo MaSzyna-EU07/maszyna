@@ -477,10 +477,6 @@ class TBrake
 	/// </summary>
 	virtual std::vector<double> latches() const;
 	virtual void latches(std::vector<double> const &State);
-	/// <summary>Share of the full cylinder pressure the distributor settles at for the given share
-	/// of the full service pipe drop. Used only to predict the brake force; the default is proportional.</summary>
-	/// <param name="Ratio">Share of the full service brake pipe drop.</param>
-	virtual double GetBrakeRatio(double const Ratio) const { return Ratio; }
 	/// <summary>
 	/// Sets the brake delay (G/P/R/M) selector if requested mode is supported.
 	/// </summary>

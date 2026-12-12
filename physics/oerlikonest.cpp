@@ -16,11 +16,6 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include "physics/oerlikonest.h"
 #include "utilities/utilities.h"
 
-// wstepny nacisk sprezyn na glowny przyrzad rozrzadczy, wyrazony jako roznica cisnien ZS - PG [bar]
-static double const dPSprezyny = 0.21;
-// najmniejszy stopien hamowania w cylindrze [bar] (tablica 3-9, proby 12 i 22: 0,25-0,30)
-static double const pStopnia = 0.28;
-
 double d2A( double const d )
 {
     return d * d * 0.7854 / 1000.0;
@@ -223,11 +218,10 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
     CheckReleaser(dt);
 
     // luzowanie
-    double const cel{ CelBCP( CVP, VVP ) };
     if ((BrakeStatus & b_hld) == b_off)
         dV =
             PF(0.0, BCP, Nozzles[dTO] * nastG + (1.0 - nastG) * Nozzles[dOO])
-            * dt * (0.1 + 4.9 * std::min(0.2, BCP - (cel > 0.0 ? cel + 0.1 : 0.0))); // bez stopnia luzuje do zera
+            * dt * (0.1 + 4.9 * std::min(0.2, BCP - ((CVP - 0.05 - VVP) * BVM + 0.1)));
     else
         dV = 0.0;
     Przekladniki[1]->Flow(-dV);
@@ -235,7 +229,7 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
     if ( (BrakeStatus & b_on) == b_on && BCP * HBG300 < MaxBP )
         dV =
             PF( BVP, BCP, Nozzles[dTN] * (nastG + 2.0 * (BCP < Podskok ? 1.0 : 0.0)) + Nozzles[dON] * (1.0 - nastG) )
-            * dt * (0.1 + 4.9 * std::min( 0.2, cel - BCP ) );
+            * dt * (0.1 + 4.9 * std::min( 0.2, (CVP - 0.05 - VVP) * BVM - BCP ) );
     else
         dV = 0;
     Przekladniki[1]->Flow(-dV);
@@ -356,7 +350,7 @@ void TNESt3::Init( double const PP, double const HPP, double const LPP, double c
     Miedzypoj->CreateCap(5.0);
     Miedzypoj->CreatePress(PP);
 
-    BVM = 1.0 / (HPP - dPSprezyny - LPP) * MaxBP;
+    BVM = 1.0 / (HPP - 0.05 - LPP) * MaxBP;
 
     BrakeDelayFlag = BDF;
 
@@ -386,24 +380,6 @@ double TNESt3::GetCRP()
     return CntrlRes->P();
 }
 
-double TNESt3::GetBrakeRatio( double const Ratio ) const // udzial cisnienia w cylindrze dla udzialu spadku w PG
-{
-    if( MaxBP <= 0.0 || BVM <= 0.0 ) {
-        return Ratio;
-    }
-    // pelny spadek sluzbowy w PG (HPP - LPP), odtworzony z przelozenia
-    double const spadek{ MaxBP / BVM + dPSprezyny };
-    double const cel{ ( Ratio * spadek - dPSprezyny ) * BVM };
-    return ( cel > 0.0 ? std::max( cel, pStopnia ) / MaxBP : 0.0 );
-}
-
-double TNESt3::CelBCP( double const CVP, double const VVP ) const // docelowe cisnienie w cylindrze
-{
-    double const cel{ ( CVP - dPSprezyny - VVP ) * BVM };
-    // gdy zawor hamuje, nie daje mniej niz najmniejszy stopien
-    return ( cel > 0.0 ? std::max( cel, pStopnia ) : cel );
-}
-
 void TNESt3::CheckState(double const BCP, double & /*dV1*/) // glowny przyrzad rozrzadczy
 {
     double const VVP{ ValveRes->P() };
@@ -414,13 +390,13 @@ void TNESt3::CheckState(double const BCP, double & /*dV1*/) // glowny przyrzad r
         Przys_blok = false;
 
     // sprawdzanie stanu
-    if (double const cel{ CelBCP( CVP, VVP ) }; BCP < cel - 0.01 * BVM && Przys_blok)
+    if (VVP + 0.01 + BCP / BVM < CVP - 0.05 && Przys_blok)
         BrakeStatus |= b_on | b_hld; // hamowanie stopniowe
-    else if (BCP - 0.1 > cel + 0.01 * BVM)
+    else if (VVP - 0.01 + (BCP - 0.1) / BVM > CVP - 0.05)
         BrakeStatus &= ~( b_on | b_hld ); // release
-    else if (BCP > cel)
+    else if (VVP + BCP / BVM > CVP - 0.05)
         BrakeStatus &= ~b_on; // zatrzymanie napelaniania
-    else if (BCP - 0.1 < cel && BCP > 0.25) // zatrzymanie luzowania
+    else if (VVP + (BCP - 0.1) / BVM < CVP - 0.05 && BCP > 0.25) // zatrzymanie luzowania
         BrakeStatus |= b_hld;
 
     if( ( BrakeStatus & b_hld ) == 0 )
@@ -449,7 +425,7 @@ void TNESt3::CheckReleaser(double const dt) // odluzniacz
     // odluzniacz automatyczny
     if ((BrakeStatus & b_rls) == b_rls)
     {
-        CntrlRes->Flow(PF(CVP, 0, 0.0049) * dt); // ZS 15 l z 5,0 do 0,4 bar w 23 s (proba odbioru nr 27)
+        CntrlRes->Flow(PF(CVP, 0, 0.02) * dt);
         if (CVP < VVP + 0.3 || false == autom)
             BrakeStatus &= ~b_rls;
     }
@@ -518,18 +494,6 @@ void TNESt3::SetLP(double const TM, double const LM, double const TBP)
 void TNESt3::SetLBP(double const P)
 {
     LBP = P;
-}
-
-void TNESt3::ScaleNozzlesForAL2() // dysze cylindra przy przekladniku AL2
-{
-    if( PrzekCiagly == nullptr ) {
-        return;
-    }
-    // dysze cylindra skalibrowane na komore impulsowa przekladnika AL2 (1 l) wg czasow z tablicy 3-9
-    Nozzles[dON] *= 0.914;
-    Nozzles[dTN] *= 0.885;
-    Nozzles[dOO] *= 0.82;
-    Nozzles[dTO] *= 0.8;
 }
 
 void TNESt3::SetSize( int const size, std::string const &params ) // ustawianie dysz (rozmiaru ZR)
@@ -630,7 +594,7 @@ void TNESt3::SetSize( int const size, std::string const &params ) // ustawianie 
     { // dON,dOO,dTN,dTO,dP,dS
         Nozzles[dON] = 3.7;
         Nozzles[dOO] = 2.50;
-        Nozzles[dTN] = 1.62;
+        Nozzles[dTN] = 1.65;
         Nozzles[dTO] = 1.39;
         Nozzles[dP] = 2.65;
         Nozzles[dPd] = 1.80;
@@ -719,8 +683,6 @@ void TNESt3::SetSize( int const size, std::string const &params ) // ustawianie 
     Nozzles[dSd] = 1.1;
     Nozzles[dSm] = 0.9;
 
-    ScaleNozzlesForAL2();
-
     // przeliczanie z mm^2 na l/m
     for (auto &nozzle : Nozzles)
     {
@@ -729,8 +691,7 @@ void TNESt3::SetSize( int const size, std::string const &params ) // ustawianie 
     for (int i = 1; i < 4; ++i)
     {
         Przekladniki[i]->BrakeRes = BrakeRes;
-        // komora impulsowa przekladnika AL2 ma 1 l
-        Przekladniki[i]->CreateCap( ( Przekladniki[i] == PrzekCiagly ) ? 1.0 : i );
+        Przekladniki[i]->CreateCap(i);
         Przekladniki[i]->CreatePress(BrakeCyl->P());
         if (i < 3)
             Przekladniki[i]->Next = Przekladniki[i + 1];

@@ -1050,7 +1050,6 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 {
 	double press = 0;
-	ratio = brakes.distributor->GetBrakeRatio(ratio);
 	if (brakes.config.maxPressureMass > 2)
 	{
 		press = brakes.config.maxCylinderPressure[1] + (brakes.config.maxCylinderPressure[3] - brakes.config.maxCylinderPressure[1]) * std::min(1.0, (totalMass - emptyMass) / (brakes.config.maxPressureMass - emptyMass));

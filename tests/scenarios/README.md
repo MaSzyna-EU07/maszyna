@@ -591,18 +591,19 @@ the train rolls back meanwhile.
 
 | case | fragment | train | what it shows |
 | --- | --- | --- | --- |
-| `et41_coal_td_downgrade_restriction` | `td_downgrade_restriction.scn`: 600 m level, 3500 m down 20 per mille, 20 km/h from 1500 to 1900 m down, the signal 3000 m down | ET41, 25 coal wagons 412W with 40 t each, G (about 1670 t) | passes: through the restriction at 10.5 km/h at the lowest, stops at the signal (3078 m) |
+| `et41_coal_td_downgrade_restriction` | `td_downgrade_restriction.scn`: 600 m level, 3500 m down 20 per mille, 20 km/h from 1500 to 1900 m down, the signal 3000 m down | ET41, 25 coal wagons 412W with 40 t each, G (about 1670 t) | `xfail` (#732): with the ESt3 characteristic as before #263 (#734) it dips to 2.4 km/h in the restriction in the test mode, 7.1 km/h with `physics.fixedstep no` (4.4 and 10.5 km/h on 37cfc5323, before #734); stops at the signal (3085 m) |
 | `et22_764_td_downgrade_restriction` | the same | ET22, 20 heavy wagons 764 with 84 t each (about 2650 t) | `xfail`: dips to 8.5 km/h in the 20 km/h restriction (below the 10 km/h #263 counts as a defect); it doesn't stop |
-| `st43_steel_td_downgrade12_long` | `td_downgrade12_long.scn`: 900 m level, 6500 m down 12 per mille, no wire, the signal 6000 m down | ST43, 45 coil wagons 425S, G | passes: holds 35-37.5 km/h of the 40 all the way down, never below 20 km/h, stops at the signal |
-| `et41_coal_td_upgrade_start` | `td_upgrade_signal_start.scn`: 600 m level, 2500 m up 10 per mille, a signal 1000 m up that clears at 10:42, another 2300 m up | the ET41 with 25 coal wagons | passes: stops at the first signal with the whole train on the gradient, moves off 4.7 s after it clears, 10 km/h after 52 s, rolls back 0.04 m |
+| `st43_steel_td_downgrade12_long` | `td_downgrade12_long.scn`: 900 m level, 6500 m down 12 per mille, no wire, the signal 6000 m down | ST43, 45 coil wagons 425S, G | passes: dips to 11.7 km/h about 1 km down (20 km/h on 37cfc5323, before #734), never above 40.8 km/h, stops at the signal |
+| `et41_coal_td_upgrade_start` | `td_upgrade_signal_start.scn`: 600 m level, 2500 m up 10 per mille, a signal 1000 m up that clears at 10:42, another 2300 m up | the ET41 with 25 coal wagons | passes: stops at the first signal with the whole train on the gradient, moves off 41.5 s after it clears, 10 km/h after 82 s, rolls back 0.03 m (13.7 s, 47 s and 0.01 m on 37cfc5323, before #734; with `physics.fixedstep no` 10 km/h after 101 s, against 46 s) |
 | `eu07a_coaches_td_upgrade_long` | `td_upgrade_long.scn`: 600 m level, 5500 m up 10 per mille, the signal 5300 m up | EU07A (303E), 8 coaches (about 360 t), passenger timetable at 80 km/h | passes: 80 km/h at 1430 m, never below 73.8 km/h on the climb |
 | `et41_coal_td_slippery_start` | `td_level_signal.scn`: 2100 m level, the signal 1000 m ahead | ET41, 25 coal wagons with 60 t each (about 2170 t), `friction 0.3` | passes with the fix of this branch: gets going and stops at the signal (1082 m, at 392 s); before it, 395 slips in 1500 s and 75 m |
 
 What the AI still does with heavy trains, without a case that fails on it:
 
 - On a steep descent into a restriction a heavy G train holds the speed by applying and releasing the train brake in
-  turn. Its brake takes 10-15 s to release, so it falls well below the limit before the brake lets go: 10.5-12 km/h
-  for the ET41 with coal wagons, 8.5 km/h for the ET22 with the 764 wagons (the `xfail` above), in a 20 km/h
+  turn. Its brake takes 10-15 s to release, so it falls well below the limit before the brake lets go: 2.4 km/h in
+  the test mode and 7.1 km/h with `physics.fixedstep no` for the ET41 with coal wagons (4.4 and 10.5-12 km/h before
+  #734), 8.5 km/h for the ET22 with the 764 wagons (both `xfail` above), in a 20 km/h
   restriction. #263 reported this train stopping before the restriction in 10 of 12 runs; on staging it no longer
   does, also with `friction 0.5` and with the wagons fully loaded.
 - Starting uphill, a heavy train pulls against its train brake while the brake releases (#265): in
