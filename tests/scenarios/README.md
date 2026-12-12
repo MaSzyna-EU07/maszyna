@@ -600,8 +600,9 @@ the train rolls back meanwhile.
 What the AI still does with heavy trains, without a case that fails on it:
 
 - On a steep descent into a restriction a heavy G train holds the speed by applying and releasing the train brake in
-  turn. Its brake takes 10-15 s to release, so it falls well below the limit before the brake lets go: 2.4 km/h (10.5-12 km/h before #734)
-  for the ET41 with coal wagons, 8.5 km/h for the ET22 with the 764 wagons (the `xfail` above), in a 20 km/h
+  turn. Its brake takes 10-15 s to release, so it falls well below the limit before the brake lets go: 2.4 km/h in
+  the test mode and 7.1 km/h with `physics.fixedstep no` for the ET41 with coal wagons (4.4 and 10.5-12 km/h before
+  #734), 8.5 km/h for the ET22 with the 764 wagons (both `xfail` above), in a 20 km/h
   restriction. #263 reported this train stopping before the restriction in 10 of 12 runs; on staging it no longer
   does, also with `friction 0.5` and with the wagons fully loaded.
 - Starting uphill, a heavy train pulls against its train brake while the brake releases (#265): in
