@@ -350,7 +350,7 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
-		tmp = DElist[protection.PressureSwitchTripped() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+		tmp = DElist[(protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -387,6 +387,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		dieselGovernor.SetRating(rated.rpm, rated.genPower);
 	}
 	auto const cranking{dieselGovernor.config.crankingRpm > 0.0};
+	starterCurrent = 0.0;
 	// the revolutions set ramp from where they were: with a starter from 0 as it begins to turn the engine, else from the
 	// engine's own
 	auto const rampFrom{dieselGovernor.IsEngaged() || cranking ? dieselGovernor.SetRevolutions() : enrot};
@@ -401,7 +402,20 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	{
 		// the starter turns the engine; it fires once the countdown of SmokeDelay is over, the speed set going up meanwhile
 		dieselGovernor.Prime(setRevolutions, enrot, dt);
-		enrot = dieselGovernor.Crank(enrot, dt);
+		if (engineGuard.starterFluxA > 0.0 && engineGuard.crankingMoment > 0.0)
+		{
+			// the generator turns the engine as a series motor on the battery against the compression and the friction of
+			// the engine, the more of it the colder the oil
+			auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+			auto const resisting{engineGuard.crankingMoment * (1.0 + engineGuard.crankingOilFactor * std::max(0.0, 75.0 - oil))};
+			auto const driving{SelectiveStarterMoment(enrot)};
+			auto const balance{enrot > 0.0 || driving > resisting ? driving - resisting : 0.0};
+			enrot = std::max(enrot + balance / (dieselGovernor.config.inertia * 2.0 * M_PI) * dt, 0.0);
+		}
+		else
+		{
+			enrot = dieselGovernor.Crank(enrot, dt);
+		}
 		return;
 	}
 	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
@@ -413,7 +427,14 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the electric power taken from the generator, that of the step before: without DEGenUI less the engine's own needs it
 	// carries (AfterTractionForce), which the governor counts itself; and the train heating
 	auto load{EnginePower};
-	if (false == dieselGenerator.HasTables())
+	if (selectiveExcitation.config.enabled && tractionCircuit.config.enabled)
+	{
+		// the generator by its electromagnetic power and its losses, the engine's own needs by the machines it drives: as
+		// power at the shaft, which the governor takes through GeneratorEff
+		auto const omega{2.0 * M_PI * enrot};
+		load = (tractionCircuit.GeneratorMoment(omega) * omega + SelectiveAuxiliaryPower(60.0 * enrot)) / 1000.0 * dieselGovernor.config.generatorEfficiency;
+	}
+	else if (false == dieselGenerator.HasTables())
 	{
 		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
 	}
@@ -452,8 +473,10 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	excitationProtection.Update(std::abs(tmpV) * 3.6, SecuritySystem.is_braking(), false == (MainCtrlPowerPos() > 0));
 	if (excitationProtection.IsOverspeedTripped())
 		lineContactors.Open();
+	// the current by the amplistat and the main circuit of each motor, DEExcitation and DEMotors:
+	auto const selective{EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled};
 	// the current by the characteristic of the generator, DEGenUI:
-	auto const balanced{EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
+	auto const balanced{false == selective && EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -486,7 +509,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = currentgenpower / DElist[MainCtrlPosNo].GenPower;
 		// stosunek mocy teraz do mocy max
 		// NOTE: Mains in this context is working diesel engine
-		if (true == lineContactors.IsClosed() && false == balanced)
+		if (true == lineContactors.IsClosed() && false == balanced && false == selective)
 			ft = DieselElectricForce(tmpV, power, PosRatio, tmp);
 		else
 			ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -494,7 +517,11 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
-	if (balanced)
+	if (selective)
+	{
+		DieselElectricSelective(dt);
+	}
+	else if (balanced)
 	{
 		DieselElectricBalance(dt);
 	}
@@ -1077,6 +1104,10 @@ bool physics::Vehicle::dizel_Update(double dt)
 	}
 
 	dizel_Heat(dt);
+	if (selectiveExcitation.config.enabled)
+	{
+		SelectiveEngineGuard();
+	}
 
 	return DU;
 }
@@ -1609,6 +1640,7 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 	diesel.heat.Twy2 = Value;
 	diesel.heat.temperatura1 = Value;
 	diesel.heat.temperatura2 = Value;
+	dieselCooling.Set(Value);
 }
 
 // calculates diesel engine temperature and heat transfers
@@ -1637,6 +1669,13 @@ void physics::Vehicle::DieselElectricFuel(double const dt)
 
 void physics::Vehicle::dizel_Heat(double const dt)
 {
+	if (dieselCooling.config.enabled)
+	{
+		// CoolingModel=HeatBalance: the temperatures by the heat balance of the engine and its two circuits
+		HeatBalanceCooling(dt);
+		updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
+		return;
+	}
 
 	auto const qs{44700.0};
 	auto const Cs{11000.0};

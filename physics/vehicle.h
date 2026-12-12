@@ -39,6 +39,10 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
+#include "physics/components/selectiveexcitation.h"
+#include "physics/components/tractioncircuit.h"
+#include "physics/components/shuntresistancerelay.h"
+#include "physics/components/dieselcooling.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -805,6 +809,63 @@ class Vehicle
 	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
 	// (physics/components/dieselgovernor.h)
 	DieselGovernor const &Governor() const { return dieselGovernor; }
+	// the excitation of the generator by an amplistat and its selective node, DEExcitation (physics/components/selectiveexcitation.h)
+	SelectiveExcitation const &Excitation() const { return selectiveExcitation; }
+	// the main circuit with a branch and a current for each motor, DEMotors (physics/components/tractioncircuit.h)
+	TractionCircuit const &Circuit() const { return tractionCircuit; }
+	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
+	ShuntResistanceRelay const &ShuntResistance() const { return shuntResistanceRelay; }
+	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
+	DieselCooling const &Cooling() const { return dieselCooling; }
+	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
+	// the speed of the engine stopping it
+	struct EngineGuardConfig
+	{
+		double oilExcitationPressure{0.0}; // OilExcitationPressure [MPa]: under it no excitation; 0, none
+		double waterLoadOff{0.0}; // LoadSheddingWaterTemperature [degrees C]: over it the engine idles unloaded; 0, none
+		double oilLoadOff{0.0}; // LoadSheddingOilTemperature
+		double overspeedRpm{0.0}; // EngineOverspeedRpm: over it the engine stops; 0, none
+		// the shaft power of the engine's own needs [kW] at its rated revolutions: with the cube of the revolutions (fans,
+		// pumps) and in proportion to them (the auxiliary machines); the compressor it drives, loaded and running light
+		double auxiliaryCubic{0.0};
+		double auxiliaryLinear{0.0};
+		double compressorPower{0.0};
+		double compressorLightShare{0.15};
+		double ratedRpm{0.0}; // 0, the revolutions of the last position of WWList
+		// the starter: the generator as a series motor on the battery. its flux StarterFluxA tanh(I/StarterFluxB) [N m/A],
+		// the resistance of its circuit with the battery's [ohm], the electromotive force of the battery [V]; the moment of
+		// the engine turned over at 75 degrees of the oil [N m], more by CrankingOilFactor a degree under it
+		double starterFluxA{0.0};
+		double starterFluxB{700.0};
+		double starterResistance{0.034};
+		double starterBatteryEmf{64.0};
+		double crankingMoment{0.0};
+		double crankingOilFactor{0.008};
+	};
+	EngineGuardConfig const &EngineGuard() const { return engineGuard; }
+	// the engine unloaded by its temperatures
+	bool LoadShed() const { return loadShed; }
+	// the emergency excitation switched on
+	bool EmergencyExcitation() const { return emergencyExcitation; }
+	bool EmergencyExcitationSwitch(bool State);
+	// the switches of the cooling on the desk (CoolingModel=HeatBalance): automatic, the water and oil shutters and the fan
+	// by hand
+	struct CoolingSwitches
+	{
+		bool automatic{true};
+		bool waterShutters{false};
+		bool oilShutters{false};
+		bool fan{false};
+	};
+	CoolingSwitches const &CoolingControl() const { return coolingSwitches; }
+	bool CoolingSwitch(int Which, bool State); // 0 automatic, 1 water shutters, 2 oil shutters, 3 fan
+	bool HasEmergencyExcitation() const { return selectiveExcitation.config.enabled; }
+	// the current of the starter [A], the generator turning the engine over
+	double StarterCurrent() const { return starterCurrent; }
+	// the shaft power of the engine's own needs at the revolutions [W]
+	double SelectiveAuxiliaryPower(double Rpm) const;
+	// the shaft power the load regulator holds at the position [kW], from DEExcitationSettings
+	double SelectiveSetPower(int Position) const;
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1582,6 +1643,16 @@ class Vehicle
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
+	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
+	void DieselElectricSelective(double dt);
+	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
+	void ShuntFieldRelaysType4(double dt);
+	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]
+	double SelectiveStarterMoment(double Revolutions);
+	// the protections of the engine of DEExcitation in the step
+	void SelectiveEngineGuard();
+	// the cooling by the heat balance in the step
+	void HeatBalanceCooling(double dt);
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -2092,6 +2163,20 @@ class Vehicle
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
+	SelectiveExcitation selectiveExcitation; // the excitation of DEExcitation
+	TractionCircuit tractionCircuit; // the main circuit of DEMotors
+	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
+	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
+	EngineGuardConfig engineGuard;
+	// DEExcitationSettings: the setting of the positions under SettingFromPosition, the shaft power of the load regulator on
+	// all the motors and on part of them [kW], by the position
+	std::array<double, 33> selectiveSetPower{};
+	std::array<double, 33> selectiveSetPowerEmergency{};
+	std::vector<double> motorForces; // of each powered wheelset at its rims [N], by DEMotors
+	bool loadShed{false};
+	bool emergencyExcitation{false};
+	CoolingSwitches coolingSwitches;
+	double starterCurrent{0.0};
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2161,6 +2246,12 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
+	// DEExcitation: the amplistat, the exciter and the generator (physics/components/selectiveexcitation.h)
+	void LoadFIZ_DEExcitation(std::string const &line);
+	// DEMotors: the main circuit with a branch for each motor (physics/components/tractioncircuit.h)
+	void LoadFIZ_DEMotors(std::string const &line);
+	// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h)
+	void LoadFIZ_Cooling(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2222,6 +2313,9 @@ class Vehicle
 	bool readWWListEmergency(std::string const &line);
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
+	// a row of DEExcitationSettings: the position, its setting [V] under SettingFromPosition, the shaft power of the load
+	// regulator [kW] on all the motors and, optionally, on part of them
+	bool readDEExcitationSettings(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();

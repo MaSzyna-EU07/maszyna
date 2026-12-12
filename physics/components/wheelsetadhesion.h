@@ -58,7 +58,22 @@ class WheelsetAdhesion
 		double pivotHeight{0.0}; // PivotHeight, of the bogie pivots over the rail [m]; 0, the radius of the wheels
 		double pivotBase{0.0}; // PivotBase, between the bogie pivots [m]; 0, Bd of Wheels:
 		double bogieBase{0.0}; // BogieBase, between the outer wheelsets of a bogie [m]; 0, Ad of Wheels:
+		// SpeedMuA, SpeedMuB, SpeedMuC: mu0 falling with the speed of the vehicle as the design adhesion of a traction book has
+		// it, mu(V) = A + B / (C + V) [V in km/h], taken relative to its value standing; SpeedMuB 0, none
+		double speedA{0.0};
+		double speedB{0.0};
+		double speedC{1.0};
 	};
+	// the share of mu0 at the speed [m/s] by SpeedMu
+	double SpeedFactor(double Speed) const
+	{
+		if (config.speedB <= 0.0 || config.speedC <= 0.0)
+		{
+			return 1.0;
+		}
+		auto const v{3.6 * (Speed < 0.0 ? -Speed : Speed)};
+		return (config.speedA + config.speedB / (config.speedC + v)) / (config.speedA + config.speedB / config.speedC);
+	}
 	Config config;
 
 	// the friction of a dry rail the parameters of DryMu0 go with: that of the track, Steel2Steel_friction
@@ -89,6 +104,9 @@ class WheelsetAdhesion
 		double dt{0.0}; // [s]
 		double pivotBase{0.0}; // of the vehicle, Bd, taken without PivotBase; 0 as well, no transfer of the load
 		double bogieBase{0.0}; // of the vehicle, Ad, taken without BogieBase
+		// the forces of the motors of the powered wheelsets each, which share the tractive force among them where their motors
+		// differ (DEMotors); empty, it is shared evenly
+		std::span<double const> shares{};
 	};
 	// a step: the force of all the wheelsets on the rails along the axis of the vehicle [N]
 	double Update(Inputs const &In);

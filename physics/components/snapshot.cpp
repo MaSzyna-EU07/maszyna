@@ -559,6 +559,33 @@ struct physics::Vehicle::snapshot_members
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
 			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
 		}
+		// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance)
+		if (V.selectiveExcitation.config.enabled)
+		{
+			auto const excitation{V.selectiveExcitation.Save()};
+			Entry.set("excitation", snap::numbers_text(std::vector<double>{excitation.output, excitation.fieldCurrent, excitation.exciterVoltage, excitation.stabilising,
+			                                                                excitation.core, V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0}));
+		}
+		if (V.tractionCircuit.config.enabled)
+		{
+			auto const circuit{V.tractionCircuit.Save()};
+			std::vector<double> values{circuit.generatorTemperature, circuit.slipping ? 1.0 : 0.0, static_cast<double>(circuit.currents.size())};
+			values.insert(values.end(), circuit.currents.begin(), circuit.currents.end());
+			values.insert(values.end(), circuit.temperatures.begin(), circuit.temperatures.end());
+			Entry.set("motorcircuit", snap::numbers_text(values));
+		}
+		if (V.shuntResistanceRelay.Enabled())
+		{
+			Entry.set("shuntresistance", snap::numbers_text(std::vector<double>{V.shuntResistanceRelay.Timer()}));
+		}
+		if (V.dieselCooling.config.enabled)
+		{
+			auto const cooling{V.dieselCooling.Save()};
+			auto const &switches{V.coolingSwitches};
+			Entry.set("cooling", snap::numbers_text(std::vector<double>{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
+			                                                             cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
+			                                                             switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0}));
+		}
 	}
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
@@ -592,6 +619,34 @@ struct physics::Vehicle::snapshot_members
 		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 7 && V.selectiveExcitation.config.enabled)
+		{
+			V.selectiveExcitation.Restore({values[0], values[1], values[2], values[3], values[4]});
+			V.emergencyExcitation = values[5] != 0.0;
+			V.loadShed = values[6] != 0.0;
+		}
+		if (auto const values{snap::text_numbers(Entry.text("motorcircuit"))}; values.size() >= 3 && V.tractionCircuit.config.enabled)
+		{
+			auto const count{static_cast<std::size_t>(values[2])};
+			if (values.size() == 3 + 2 * count)
+			{
+				TractionCircuit::State state;
+				state.generatorTemperature = values[0];
+				state.slipping = values[1] != 0.0;
+				state.currents.assign(values.begin() + 3, values.begin() + 3 + static_cast<std::ptrdiff_t>(count));
+				state.temperatures.assign(values.begin() + 3 + static_cast<std::ptrdiff_t>(count), values.end());
+				V.tractionCircuit.Restore(state);
+			}
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntresistance"))}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
+		{
+			V.shuntResistanceRelay.Restore(values[0]);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; values.size() == 10 && V.dieselCooling.config.enabled)
+		{
+			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
+			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
 		}
 	}
 

@@ -1,0 +1,270 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// a diesel-electric whose generator is excited by an amplistat and its selective node, with a branch and a current for each
+// of its motors (DEExcitation, DEMotors), the protections of its engine, its starter and its cooling by the heat balance:
+// the ST44 (M62) by its book, E. Domański, Z. Ożóg, "Lokomotywy spalinowe serii ST44", WKiŁ 1984
+
+#include "stdafx.h"
+#include "physics/vehicle.h"
+#include "utilities/Globals.h"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <numbers>
+#include <numeric>
+#include <span>
+#include <vector>
+
+namespace
+{
+
+constexpr double radiansARevolution{2.0 * std::numbers::pi};
+
+} // namespace
+
+double physics::Vehicle::SelectiveSetPower(int const Position) const
+{
+	if (Position <= 0 || Position >= static_cast<int>(selectiveSetPower.size()))
+	{
+		return 0.0;
+	}
+	if (motorDisconnector.IsOn() && selectiveSetPowerEmergency[Position] > 0.0)
+	{
+		return selectiveSetPowerEmergency[Position];
+	}
+	return selectiveSetPower[Position];
+}
+
+double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
+{
+	auto const &guard{engineGuard};
+	// the rated revolutions: those of the last position of WWList
+	auto const rated{guard.ratedRpm > 0.0 ? guard.ratedRpm : DElist[MainCtrlPosNo].RPM};
+	if (rated <= 0.0 || Rpm <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const ratio{Rpm / rated};
+	auto power{1000.0 * (guard.auxiliaryCubic * ratio * ratio * ratio + guard.auxiliaryLinear * ratio)};
+	// the compressor turns with the engine: loaded while it pumps, running light with its suction valves lifted
+	if (guard.compressorPower > 0.0)
+	{
+		power += 1000.0 * guard.compressorPower * ratio * (air.compressor.IsRunning() ? 1.0 : guard.compressorLightShare);
+	}
+	// the exciter and the fan of the radiators, whatever they take now
+	power += selectiveExcitation.ExciterPower() * ratio;
+	if (dieselCooling.config.enabled)
+	{
+		power += dieselCooling.FanPower();
+	}
+	return power;
+}
+
+void physics::Vehicle::SelectiveEngineGuard()
+{
+	auto const &guard{engineGuard};
+	// the thermostatic relays of the water and the oil take the load off: the engine idles until they cool down
+	auto const water{dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy};
+	auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+	loadShed = (guard.waterLoadOff > 0.0 && water >= guard.waterLoadOff) || (guard.oilLoadOff > 0.0 && oil >= guard.oilLoadOff);
+	// the safety governor stops the engine over its speed
+	if (guard.overspeedRpm > 0.0 && 60.0 * enrot >= guard.overspeedRpm && lineBreaker.IsClosed())
+	{
+		MainSwitch(false, range_t::local);
+	}
+}
+
+bool physics::Vehicle::EmergencyExcitationSwitch(bool const State)
+{
+	if (false == selectiveExcitation.config.enabled || State == emergencyExcitation)
+	{
+		return false;
+	}
+	emergencyExcitation = State;
+	return true;
+}
+
+bool physics::Vehicle::CoolingSwitch(int const Which, bool const State)
+{
+	if (false == dieselCooling.config.enabled)
+	{
+		return false;
+	}
+	auto &target{Which == 0 ? coolingSwitches.automatic : (Which == 1 ? coolingSwitches.waterShutters : (Which == 2 ? coolingSwitches.oilShutters : coolingSwitches.fan))};
+	if (target == State)
+	{
+		return false;
+	}
+	target = State;
+	return true;
+}
+
+double physics::Vehicle::SelectiveStarterMoment(double const Revolutions)
+{
+	auto const &guard{engineGuard};
+	if (guard.starterFluxA <= 0.0)
+	{
+		starterCurrent = 0.0;
+		return 0.0;
+	}
+	// the battery's voltage against what it is made for: a run down battery turns the engine over slower
+	auto const nominal{lowVoltage.config.nominalBatteryVoltage};
+	auto const charge{nominal > 0.0f && lowVoltage.BatteryVoltage() > 0.0 ? std::clamp(lowVoltage.BatteryVoltage() / nominal, 0.0, 1.2) : 1.0};
+	auto const emf{guard.starterBatteryEmf * charge};
+	auto const omega{radiansARevolution * std::max(Revolutions, 0.0)};
+	// the current at which the battery, less the drop on the circuit and the brushes, meets the counter force of the
+	// generator turning as a series motor
+	auto low{0.0};
+	auto high{emf / guard.starterResistance};
+	for (int i = 0; i < 50; ++i)
+	{
+		auto const middle{0.5 * (low + high)};
+		auto const margin{emf - middle * guard.starterResistance - 2.0 - guard.starterFluxA * std::tanh(middle / guard.starterFluxB) * omega};
+		(margin > 0.0 ? low : high) = middle;
+	}
+	starterCurrent = 0.5 * (low + high);
+	return guard.starterFluxA * std::tanh(starterCurrent / guard.starterFluxB) * starterCurrent;
+}
+
+// the main circuit of DEMotors on the generator of DEExcitation: the field of the generator after the amplistat and its
+// exciter, the current of each motor on its own wheelset, the force at the rims of each
+void physics::Vehicle::DieselElectricSelective(double const dt)
+{
+	auto const engineRpm{60.0 * enrot};
+	auto const position{mainCtrlPos};
+	auto const circuitClosed{lineContactors.IsClosed() && false == FuseFlag};
+	// what takes the excitation away: the overspeed relay or the security system, the slip relays, the pressure switch of
+	// the brake pipe (RDW), the oil pressure (RDM2), the load taken off by the temperatures
+	auto const oilOk{engineGuard.oilExcitationPressure <= 0.0 || OilPump.pressure >= engineGuard.oilExcitationPressure};
+	auto const excited{circuitClosed && false == excitationProtection.IsCut() && false == tractionCircuit.IsSlipping() && false == protection.PressureSwitchTripped() && oilOk && false == loadShed};
+	auto const positionRpm{DElist[position].RPM};
+	auto setRack{-1.0};
+	if (dieselGovernor.IsEngaged() && position > 0 && positionRpm > 0.0)
+	{
+		// the rack the plunger of the load regulator is set to: that holding the set shaft power at the revolutions of the
+		// position, the engine's own needs in it, with GeneratorEff=1 and AuxiliaryPower=0 as the ST44 takes them
+		setRack = dieselGovernor.SteadyRack(positionRpm / 60.0, SelectiveSetPower(position) * dieselGovernor.config.generatorEfficiency);
+	}
+	SelectiveExcitation::Inputs const excitation{
+	    .position = excited ? position : 0,
+	    .engineRpm = engineRpm,
+	    .positionRpm = positionRpm,
+	    .voltage = tractionCircuit.Voltage(),
+	    .current = tractionCircuit.Current(),
+	    .excited = excited,
+	    .emergency = emergencyExcitation,
+	    .fieldTemperature = tractionCircuit.GeneratorTemperature(),
+	    .rack = dieselGovernor.Rack(),
+	    .setRack = setRack,
+	    .dt = dt,
+	};
+	auto const emf{selectiveExcitation.Update(excitation)};
+	// the speed of each motor in the direction it drives: each on the wheelset it drives, which may slip
+	auto const count{static_cast<std::size_t>(std::max(nAxles, 0))};
+	std::vector<double> omega(count, 0.0);
+	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
+	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
+	for (std::size_t k = 0; k < count; ++k)
+	{
+		auto revolutions{nrotValue};
+		if (slips.size() == count)
+		{
+			auto const mean{std::accumulate(slips.begin(), slips.end(), 0.0) / static_cast<double>(count)};
+			revolutions += (slips[k] - mean) / (std::numbers::pi * wheelDiameter);
+		}
+		omega[k] = revolutions * direction * radiansARevolution * Transmision.Ratio;
+	}
+	// the line contactors of the motors, those running on part of the motors left out
+	std::unique_ptr<bool[]> closed{new bool[std::max<std::size_t>(count, 1)]};
+	for (std::size_t k = 0; k < count; ++k)
+	{
+		closed[k] = circuitClosed && static_cast<int>(k) < nPoweredAxles;
+	}
+	TractionCircuit::Inputs const circuit{
+	    .emf = emf,
+	    .generatorRpm = engineRpm,
+	    .closed = std::span<bool const>(closed.get(), count),
+	    .omega = omega,
+	    .stage = scndCtrlPos,
+	    .ambient = Global.AirTemperature + 5.0,
+	    .dt = dt,
+	};
+	auto const moments{tractionCircuit.Update(circuit)};
+	Im = tractionCircuit.Current();
+	EngineVoltage = tractionCircuit.Voltage();
+	EnginePower = EngineVoltage * Im / 1000.0;
+	// the force at the rims of each wheelset: the gears lose on the way to the rails, and on the way back from them
+	motorForces.assign(count, 0.0);
+	auto total{0.0};
+	for (std::size_t k = 0; k < moments.size(); ++k)
+	{
+		auto const moment{moments[k]};
+		auto const geared{moment * omega[k] >= 0.0 ? moment * Transmision.Efficiency : moment / std::max(Transmision.Efficiency, 0.01)};
+		motorForces[k] = geared * Transmision.Ratio * 2.0 / wheelDiameter;
+		total += motorForces[k];
+	}
+	ft = total * DirAbsolute;
+	Fw = nPoweredAxles > 0 ? ft / nPoweredAxles : 0.0;
+	Mw = Fw * wheelDiameter / 2.0;
+	motorMoment = Transmision.Ratio > 0.0 ? Mw / Transmision.Ratio : 0.0;
+}
+
+// the relays of type 4: the stage by the resistance the generator works into, U/I
+void physics::Vehicle::ShuntFieldRelaysType4(double const dt)
+{
+	ShuntResistanceRelay::Inputs const inputs{
+	    .voltage = std::abs(EngineVoltage),
+	    .current = std::abs(Im),
+	    .stage = scndCtrlPos,
+	    .lastStage = scndCtrlPosNo,
+	    .dt = dt,
+	};
+	scndCtrlPos = shuntResistanceRelay.Update(inputs);
+}
+
+// the cooling by the heat balance: the temperatures of the heat model taken from it, so the gauges, the thermostats and
+// the protections go by them
+void physics::Vehicle::HeatBalanceCooling(double const dt)
+{
+	auto const running{lineBreaker.IsClosed() && dieselGovernor.IsEngaged()};
+	auto const shaft{running ? 1000.0 * dieselGovernor.ShaftPower() : 0.0};
+	auto const fuel{running ? diesel.fuelConsumptionActual * DieselEngine::fuelDensity / 3600.0 : 0.0};
+	DieselCooling::Inputs const inputs{
+	    .fuel = fuel,
+	    .shaftPower = shaft,
+	    .engineRpm = 60.0 * enrot,
+	    .ambient = Global.AirTemperature,
+	    .speed = std::abs(travelSpeed),
+	    .automatic = coolingSwitches.automatic,
+	    .waterShutters = coolingSwitches.waterShutters,
+	    .oilShutters = coolingSwitches.oilShutters,
+	    .fan = coolingSwitches.fan,
+	    // the cylinders of the shutters and of the coupling work on the air of the main reservoir through a reducing valve
+	    // to 0.575 MPa (A); under 3 bar they don't (Z)
+	    .air = air.MainReservoirPressure() >= 3.0,
+	    .dt = dt,
+	};
+	dieselCooling.Update(inputs);
+	auto &heat{diesel.heat};
+	heat.Te = static_cast<float>(Global.AirTemperature);
+	heat.Ts = static_cast<float>(dieselCooling.EngineWater());
+	heat.Twy = static_cast<float>(dieselCooling.EngineWater());
+	heat.Tsr = static_cast<float>(dieselCooling.EngineWater());
+	heat.To = static_cast<float>(dieselCooling.Oil());
+	heat.Twy2 = static_cast<float>(dieselCooling.OilWater());
+	heat.Tsr2 = static_cast<float>(dieselCooling.OilWater());
+	heat.temperatura1 = heat.Twy;
+	heat.temperatura2 = heat.Twy2;
+	heat.rpmw = static_cast<float>(dieselCooling.FanRpm());
+	heat.rpmw2 = heat.rpmw;
+	heat.zaluzje1 = dieselCooling.EngineShutters();
+	heat.zaluzje2 = dieselCooling.OilShutters();
+}

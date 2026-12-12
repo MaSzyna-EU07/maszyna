@@ -50,6 +50,7 @@ bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
+bool startDEEXCITATIONSETTINGS;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -568,6 +569,37 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	return true;
 }
 
+// a row of DEExcitationSettings: the position, the setting of the amplistat [V] where the position has no tachometric
+// setting (0 elsewhere), the shaft power the load regulator holds [kW], and optionally that running on part of the motors
+bool physics::Vehicle::readDEExcitationSettings(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog("Read DEExcitationSettings: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	int position{0};
+	double setting{0.0};
+	double power{0.0};
+	parser >> position >> setting >> power;
+	if (position < 0 || position >= static_cast<int>(selectiveSetPower.size()))
+	{
+		WriteLog("Read DEExcitationSettings: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		return false;
+	}
+	selectiveExcitation.config.lowSettings[position] = std::max(setting, 0.0);
+	selectiveSetPower[position] = std::max(power, 0.0);
+	if (true == parser.getTokens(1, false))
+	{
+		double emergency{0.0};
+		parser >> emergency;
+		selectiveSetPowerEmergency[position] = std::max(emergency, 0.0);
+	}
+	return true;
+}
+
 // a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
 // the air burns without boost and, optionally, the moment of its friction [N m]
 bool physics::Vehicle::readDieselFullLoad(std::string const &line)
@@ -787,6 +819,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDEGENUI = false;
 	startDEGENUIEMERGENCY = false;
 	startDIESELFULLLOAD = false;
+	startDEEXCITATIONSETTINGS = false;
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -959,6 +992,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDIESELFULLLOAD = false;
 		return true;
 	}
+	if (issection("END-DXS", inputline))
+	{
+		startBPT = false;
+		startDEEXCITATIONSETTINGS = false;
+		return true;
+	}
 	if (issection("endL", inputline))
 	{
 		startBPT = false;
@@ -1015,6 +1054,30 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		startBPT = false;
 		fizlines.try_emplace("Polach", inputline);
 		LoadFIZ_Polach(inputline);
+		return true;
+	}
+
+	if (issection("DEExcitation:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("DEExcitation", inputline);
+		LoadFIZ_DEExcitation(inputline);
+		return true;
+	}
+
+	if (issection("DEMotors:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("DEMotors", inputline);
+		LoadFIZ_DEMotors(inputline);
+		return true;
+	}
+
+	if (issection("Cooling:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Cooling", inputline);
+		LoadFIZ_Cooling(inputline);
 		return true;
 	}
 
@@ -1350,6 +1413,14 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("DEExcitationSettings:", inputline))
+	{
+		startBPT = false;
+		startDEEXCITATIONSETTINGS = true;
+		LISTLINE = 0;
+		return true;
+	}
+
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1481,6 +1552,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startDIESELFULLLOAD)
 	{
 		readDieselFullLoad(inputline);
+		return;
+	}
+	if (true == startDEEXCITATIONSETTINGS)
+	{
+		readDEExcitationSettings(inputline);
 		return;
 	}
 	if (true == startWiperList)

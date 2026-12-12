@@ -863,7 +863,7 @@ bool physics::Vehicle::MotorConnectorsCheck()
 	// (on some vehicles it watches the brake pipe alone)
 	protection.UpdatePressureSwitch(brakes.cylinderPressure, brakePipe.Pressure());
 
-	if (true == protection.PressureSwitchTripped())
+	if (true == protection.PressureSwitchTripped() && false == protection.config.excitationOnly)
 	{
 		return false;
 	}

@@ -808,6 +808,12 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 1:
 	{
+		if (shuntResistanceRelay.Enabled())
+		{
+			// with ShuntResistanceOn the relays of type 4: an older build, without it, shunts by the speed
+			ShuntFieldRelaysType4(dt);
+			break;
+		}
 		if (shuntRelay.config.currentBlock > 0.0)
 		{
 			// with the current relay of ShuntCurrentBlock the relays of type 3: an older build, without it, shunts by the speed
@@ -833,6 +839,11 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	case 3:
 	{
 		ShuntFieldRelaysType3(tmpV, dt);
+		break;
+	}
+	case 4:
+	{
+		ShuntFieldRelaysType4(dt);
 		break;
 	}
 	case 41:

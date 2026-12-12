@@ -1247,6 +1247,8 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 // held to what the rails take, shared as the slip of the vehicle as a whole does
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
+	auto rail{wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
+	rail.mu0 *= wheelsetAdhesion.SpeedFactor(travelSpeed);
 	WheelsetAdhesion::Inputs const inputs{
 	    .speed = travelSpeed,
 	    .radius = 0.5 * wheelDiameter,
@@ -1256,10 +1258,11 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .powered = nPoweredAxles,
 	    .tractiveForce = FTrain,
 	    .brakeForce = brakingForce,
-	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
+	    .rail = rail,
 	    .dt = dt,
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,
+	    .shares = motorForces,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
 	slippingWheels = wheelsetAdhesion.IsSlipping();
