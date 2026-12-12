@@ -838,6 +838,7 @@ class Vehicle
 		double oilExcitationPressure{0.0}; // OilExcitationPressure [MPa]: under it no excitation; 0, none
 		double waterLoadOff{0.0}; // LoadSheddingWaterTemperature [degrees C]: over it the engine idles unloaded; 0, none
 		double oilLoadOff{0.0}; // LoadSheddingOilTemperature
+		double loadOffHysteresis{5.0}; // LoadSheddingHysteresis: how far under them the relays drop out again [K]
 		double overspeedRpm{0.0}; // EngineOverspeedRpm: over it the engine stops; 0, none
 		// the shaft power of the engine's own needs [kW] at its rated revolutions: with the cube of the revolutions (fans,
 		// pumps) and in proportion to them (the auxiliary machines); the compressor it drives, loaded and running light

@@ -98,7 +98,8 @@ engine, the more of them the colder the oil: 1830 A at once, about 790 A after 5
   3.0 bar of the brake pipe and gives it back over 4.5, the line contactors stay closed.
 - `OilExcitationPressure=0.22`: RDM2, no excitation under 0.22 MPa of oil.
 - `LoadSheddingWaterTemperature=93 LoadSheddingOilTemperature=73`: TRW and TRM take the load off; the engine idles and the
-  lamp of the load taken off (`i-loadoff:`) is lit.
+  lamp of the load taken off (`i-loadoff:`) is lit. They give the load back `LoadSheddingHysteresis` under their
+  temperatures (5 K when not given, assumed as the thermostats of the shutters; the book gives no differential).
 - `EngineOverspeedRpm=872`: the safety governor stops the engine.
 
 ### The cooling (`CoolingModel=HeatBalance`, `Cooling:`, `dieselcooling.h`)

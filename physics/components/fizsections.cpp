@@ -1613,6 +1613,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	read_not_negative(engineGuard.oilExcitationPressure, "OilExcitationPressure", Input);
 	read_not_negative(engineGuard.waterLoadOff, "LoadSheddingWaterTemperature", Input);
 	read_not_negative(engineGuard.oilLoadOff, "LoadSheddingOilTemperature", Input);
+	read_not_negative(engineGuard.loadOffHysteresis, "LoadSheddingHysteresis", Input);
 	read_not_negative(engineGuard.overspeedRpm, "EngineOverspeedRpm", Input);
 	read_not_negative(engineGuard.auxiliaryCubic, "AuxiliaryCubicPower", Input);
 	read_not_negative(engineGuard.auxiliaryLinear, "AuxiliaryLinearPower", Input);

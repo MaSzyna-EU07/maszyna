@@ -385,3 +385,21 @@ TEST_CASE("st44 cooling: at -10 degrees the engine is too cold to start until it
 	CHECK(test::start_up(driven, level));
 	CHECK(loco->Governor().IsEngaged());
 }
+
+TEST_CASE("st44: the thermostatic relays take the load off at 93 degrees of the water and give it back 5 under") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	auto const at{[&loco, &driven](double const Water) {
+		loco->SetCoolingForTest(Water, 60.0, 50.0);
+		loco.run(0.1, level);
+		return loco->LoadShed();
+	}};
+	CHECK_FALSE(at(92.0));
+	CHECK(at(93.5));
+	// between: as they were, no hunting about the temperature
+	CHECK(at(90.0));
+	CHECK(at(88.5));
+	CHECK_FALSE(at(87.5));
+	CHECK_FALSE(at(90.0));
+}

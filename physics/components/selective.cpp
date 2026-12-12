@@ -28,6 +28,12 @@ namespace
 
 constexpr double radiansARevolution{2.0 * std::numbers::pi};
 
+// a thermostatic relay at its temperature less the margin: 0, none
+bool overTemperature(double const Value, double const Limit, double const Margin)
+{
+	return Limit > 0.0 && Value >= Limit - Margin;
+}
+
 } // namespace
 
 double physics::Vehicle::SelectiveSetPower(int const Position) const
@@ -75,7 +81,9 @@ void physics::Vehicle::SelectiveEngineGuard()
 	// the thermostatic relays of the water and the oil take the load off: the engine idles until they cool down
 	auto const water{dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy};
 	auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
-	loadShed = (guard.waterLoadOff > 0.0 && water >= guard.waterLoadOff) || (guard.oilLoadOff > 0.0 && oil >= guard.oilLoadOff);
+	// picked up, they drop out LoadSheddingHysteresis under their temperatures
+	auto const margin{loadShed ? guard.loadOffHysteresis : 0.0};
+	loadShed = overTemperature(water, guard.waterLoadOff, margin) || overTemperature(oil, guard.oilLoadOff, margin);
 	// the safety governor stops the engine over its speed
 	if (guard.overspeedRpm > 0.0 && 60.0 * enrot >= guard.overspeedRpm && lineBreaker.IsClosed())
 	{
