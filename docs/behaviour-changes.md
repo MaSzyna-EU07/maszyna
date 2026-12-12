@@ -272,6 +272,22 @@ existing data.
   - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
     with the log line `Logic cache not recorded`.
   - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **`world.terrain` is on by default** (`world.terrain no` brings the shapes on the tape of the logic and the binary
+  terrain files back): with `world.binary`, the triangles of the scenery are kept in a cache of the shapes beside the
+  cache of the logic, `<scenario>.shapes.eu07`, and each section gets its shapes from it when it is drawn first. The
+  `.sbt` and `.btf` files are neither read nor written then, except an included `.sbt` that gives the geometry of the
+  scenery (line 107), which is used as before, with no cache of the shapes (#766). Notices:
+  - The first start after an update of the exe records the cache of the shapes with the cache of the logic. Turning the
+    key on or off records the cache of the logic once more (the key is part of its source hash).
+  - Large sceneries start faster with less memory: calkowo_v2 (Vulkan, Steam data) 13 s and 8.1 GB peak on a cached
+    start instead of 44 s and 9.7 GB, 86 s instead of 160 s on the start that records. The cache of the shapes takes
+    77 MB there, 5-7 MB on Glinojeck and wrzosy_roj34800.
+  - The sceneries look the same: Vulkan screenshots of td, Glinojeck, wrzosy_roj34800, line 107 and calkowo_v2 from the
+    cab and from 30 to 1000 m above differ from those without the key no more than two runs without it differ from each
+    other. The frame times of a drive on calkowo_v2 are the same.
+  - Where the folder of the sceneries can't be written, the binary terrain files are used as without the key (#765).
+  - The caches of the release packages match a start with the key only when `--build-caches` keeps it (#770); without
+    that, every player records both caches of each scenery on the first start after an update.
 
 ## Data keys that need new data
 
