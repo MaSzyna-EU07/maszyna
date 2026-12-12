@@ -74,6 +74,9 @@ struct deserializer_state {
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
+	// with world.regions, once the start is loaded: the statements the regions loaded later and let go of can still replay, cut out of
+	// the table, whose statements and contexts go (state_serializer::trimRegions())
+	world_logic_cache::KeptStatements kept;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
 	std::size_t ordercursor { 0 };
@@ -188,6 +191,10 @@ private:
     void replay_statement( deserializer_state &State, std::size_t Index );
     // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
     void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // with world.regions, once the start is loaded: what is kept for the regions loaded later and let go of, and only that. the state of
+    // the load goes when nothing is left to load later; otherwise the statements no region can replay any more and their tapes go, and
+    // the tapes kept in memory are mapped from temporary files (world_logic_cache::KeepStatements(), KeepSegments())
+    void trimRegions();
     // replays the statements of the regions, in the order of the tape, and initializes what they made
     void load_regions( std::vector<std::uint64_t> const &Regions );
     // with world.regions: lets go of the regions of the logic no vehicle has needed for a while (simulation/regionrelease.h)
