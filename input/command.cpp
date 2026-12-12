@@ -479,6 +479,12 @@ commanddescription_sequence Commands_descriptions = {
     {"flashlighttoggle", command_target::entity, command_mode::oneoff},
     {"snapshotsave", command_target::simulation, command_mode::oneoff},
     {"etcsdmi", command_target::vehicle, command_mode::oneoff},
+    {"emergencymotorstoggle", command_target::vehicle, command_mode::oneoff},
+    {"emergencyexcitationtoggle", command_target::vehicle, command_mode::oneoff},
+    {"coolingautomatictoggle", command_target::vehicle, command_mode::oneoff},
+    {"watershutterstoggle", command_target::vehicle, command_mode::oneoff},
+    {"oilshutterstoggle", command_target::vehicle, command_mode::oneoff},
+    {"radiatorfantoggle", command_target::vehicle, command_mode::oneoff},
 };
 
 // Maps of command and coresponding strings
@@ -936,6 +942,12 @@ std::unordered_map<std::string, user_command> const commandMap = {
     {"flashlighttoggle", user_command::flashlighttoggle},
     {"snapshotsave", user_command::snapshotsave},
     {"etcsdmi", user_command::etcsdmi},
+    {"emergencymotorstoggle", user_command::emergencymotorstoggle},
+    {"emergencyexcitationtoggle", user_command::emergencyexcitationtoggle},
+    {"coolingautomatictoggle", user_command::coolingautomatictoggle},
+    {"watershutterstoggle", user_command::watershutterstoggle},
+    {"oilshutterstoggle", user_command::oilshutterstoggle},
+    {"radiatorfantoggle", user_command::radiatorfantoggle},
 	{"none", user_command::none}};
 
 } // namespace simulation

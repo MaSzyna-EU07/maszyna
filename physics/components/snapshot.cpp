@@ -524,6 +524,166 @@ struct physics::Vehicle::snapshot_members
 
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
 	// from what the one before left there
+	// the parts of a diesel-electric's physics of the SM31 (DieselTorqueModel, DEGenUI, the relays of RelayType 3, the motor
+	// disconnector, AdhesionModel=Polach): kept only for a vehicle which has them, so others' snapshots stay as they were
+	static void capture_dieselelectric(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.dieselGovernor.config.enabled)
+		{
+			auto const governor{V.dieselGovernor.Save()};
+			Entry.set("governor", snap::numbers_text(std::vector<double>{governor.engaged ? 1.0 : 0.0, governor.integral, governor.rack, governor.setRevolutions, governor.boost}));
+		}
+		if (V.dieselGenerator.HasTables())
+		{
+			auto const generator{V.dieselGenerator.Save()};
+			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
+			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
+		}
+		if (V.shuntRelay.config.currentBlock > 0.0)
+		{
+			auto const relay{V.shuntRelay.Save()};
+			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
+		}
+		if (V.motorDisconnector.IsAvailable())
+		{
+			auto const disconnector{V.motorDisconnector.Save()};
+			Entry.set("motordisconnector", snap::numbers_text(std::vector<double>{disconnector.on ? 1.0 : 0.0, static_cast<double>(disconnector.normalAxles)}));
+		}
+		if (V.excitationProtection.config.overspeed > 0.0)
+		{
+			// the cut of the overspeed relay, held until the master controller is back at 0
+			Entry.set("overspeedtripped", snap::numbers_text(std::vector<double>{V.excitationProtection.SaveOverspeedTripped() ? 1.0 : 0.0}));
+		}
+		if (V.wheelsetAdhesion.config.enabled)
+		{
+			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
+			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+		}
+		capture_selective(Entry, V);
+	}
+
+	// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance, the
+	// starter of StarterFluxA)
+	static void capture_selective(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.selectiveExcitation.config.enabled)
+		{
+			auto const excitation{V.selectiveExcitation.Save()};
+			Entry.set("excitation", snap::numbers_text(std::vector<double>{excitation.output, excitation.fieldCurrent, excitation.exciterVoltage, excitation.stabilising,
+			                                                                excitation.core, V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0,
+			                                                                V.engineOverspeed ? 1.0 : 0.0}));
+		}
+		if (V.tractionCircuit.config.enabled)
+		{
+			auto const circuit{V.tractionCircuit.Save()};
+			std::vector<double> values{circuit.generatorTemperature, circuit.slipping ? 1.0 : 0.0, static_cast<double>(circuit.currents.size())};
+			values.insert(values.end(), circuit.currents.begin(), circuit.currents.end());
+			values.insert(values.end(), circuit.temperatures.begin(), circuit.temperatures.end());
+			values.insert(values.end(), {circuit.voltage, circuit.current, circuit.emf});
+			Entry.set("motorcircuit", snap::numbers_text(values));
+		}
+		if (V.shuntResistanceRelay.Enabled())
+		{
+			Entry.set("shuntresistance", snap::numbers_text(std::vector<double>{V.shuntResistanceRelay.Timer()}));
+		}
+		if (V.dieselCooling.config.enabled)
+		{
+			auto const cooling{V.dieselCooling.Save()};
+			auto const &switches{V.coolingSwitches};
+			Entry.set("cooling", snap::numbers_text(std::vector<double>{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
+			                                                             cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
+			                                                             switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0}));
+		}
+		if (V.engineGuard.starterFluxA > 0.0 && V.engineGuard.crankingMoment > 0.0)
+		{
+			// how long the starter has been turning the engine, which it gives up on after StarterTimeLimit
+			Entry.set("cranking", snap::numbers_text(std::vector<double>{V.crankingTime}));
+		}
+	}
+
+	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const values{snap::text_numbers(Entry.text("governor"))}; values.size() == 5 && V.dieselGovernor.config.enabled)
+		{
+			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
+		}
+		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
+		{
+			// -1, no position yet
+			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+			else
+				Entry.refuse("generator", "its position isn't one of the controller");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntrelay"))}; values.size() == 3)
+		{
+			if (auto const pending{snap::whole_number(values[1], -1, 1)}; pending.has_value())
+				V.shuntRelay.Restore({values[0] != 0.0, *pending, values[2]});
+			else
+				Entry.refuse("shuntrelay", "its change waiting isn't -1, 0 or 1");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("motordisconnector"))}; values.size() == 2 && V.motorDisconnector.IsAvailable())
+		{
+			// the disconnector as it was, with the powered axles and the rows of the positions it gives; the powered axles
+			// with all the motors are the vehicle's own
+			V.motorDisconnector.Restore({values[0] != 0.0});
+			V.nPoweredAxles = V.motorDisconnector.PoweredAxles();
+			V.PutDEListRows();
+		}
+		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
+		{
+			V.excitationProtection.RestoreOverspeedTripped(values[0] != 0.0);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
+		{
+			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+		apply_selective(V, Entry);
+	}
+
+	static void apply_selective(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 8 && V.selectiveExcitation.config.enabled)
+		{
+			V.selectiveExcitation.Restore({values[0], values[1], values[2], values[3], values[4]});
+			V.emergencyExcitation = values[5] != 0.0;
+			V.loadShed = values[6] != 0.0;
+			V.engineOverspeed = values[7] != 0.0;
+		}
+		if (auto const values{snap::text_numbers(Entry.text("motorcircuit"))}; values.size() >= 3 && V.tractionCircuit.config.enabled)
+		{
+			// the generator, the count of the motors, their currents and temperatures, the voltage, current and
+			// electromotive force of the generator
+			auto const motors{snap::whole_number(values[2], 0, static_cast<int>(TractionCircuit::maxMotors))};
+			if (auto const count{static_cast<std::size_t>(motors.value_or(0))}; motors.has_value() && values.size() == 6 + 2 * count)
+			{
+				auto const temperatures{values.begin() + 3 + static_cast<std::ptrdiff_t>(count)};
+				TractionCircuit::State state;
+				state.generatorTemperature = values[0];
+				state.slipping = values[1] != 0.0;
+				state.currents.assign(values.begin() + 3, temperatures);
+				state.temperatures.assign(temperatures, temperatures + static_cast<std::ptrdiff_t>(count));
+				state.voltage = values[3 + 2 * count];
+				state.current = values[4 + 2 * count];
+				state.emf = values[5 + 2 * count];
+				V.tractionCircuit.Restore(state);
+			}
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntresistance"))}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
+		{
+			V.shuntResistanceRelay.Restore(values[0]);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; values.size() == 10 && V.dieselCooling.config.enabled)
+		{
+			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
+			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)
+		{
+			V.crankingTime = std::max(values[0], 0.0);
+		}
+	}
+
 	static void capture_power(snap::record &Entry, Vehicle const &V)
 	{
 		std::vector<double> circuits;
@@ -1150,6 +1310,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::air(*this, parts, save);
 	members::capture_brake(Entry, *this);
 	members::capture_power(Entry, *this);
+	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
 	members::capture_couplers(Entry, *this);
 	members::capture_derailment(Entry, *this);
@@ -1179,6 +1340,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::put(*this, parts);
 	members::apply_brake(*this, Entry);
 	members::apply_power(*this, Entry);
+	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
 	members::apply_couplers(*this, Entry);
 	members::apply_derailment(*this, Entry);

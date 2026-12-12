@@ -482,6 +482,12 @@ enum class user_command
 	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
 	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
 	etcsdmi,
+	emergencymotorstoggle, // running on part of the motors (PoweredAxlesEmergency), at the end as the commands above
+	emergencyexcitationtoggle, // the emergency excitation of the generator (DEExcitation), at the end as the commands above
+	coolingautomatictoggle, // the automatic control of the radiators (CoolingModel=HeatBalance)
+	watershutterstoggle, // the shutters of the water radiator by hand
+	oilshutterstoggle, // the shutters of the oil radiator by hand
+	radiatorfantoggle, // the fan of the radiators by hand
 	none = -1
 };
 

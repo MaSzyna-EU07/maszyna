@@ -593,6 +593,7 @@ void TTrain::clear_cab_controls()
 	btLampkaOgrzewanieSkladu.Clear(11);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Clear(-1);
+	btLampkaLoadOff.Clear(-1);
 	btLampkaWaterOverheat.Clear(-1);
 	btLampkaWaterAuxOverheat.Clear(-1);
 	btLampkaEngineOverheat.Clear(-1);
@@ -626,6 +627,12 @@ void TTrain::clear_cab_controls()
 	std::ranges::for_each(wiperCutOffGauges, [](TGauge &gauge) { gauge.Clear(); });
 	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
+	ggEmergencyMotorsSwitch.Clear();
+	ggEmergencyExcitationSwitch.Clear();
+	ggCoolingAutoSwitch.Clear();
+	ggWaterShuttersSwitch.Clear();
+	ggOilShuttersSwitch.Clear();
+	ggRadiatorFanSwitch.Clear();
 	ggAutoRelayButton.Clear();
 	ggMainOffButton.Clear();
 	ggMainOnButton.Clear();
@@ -1009,6 +1016,12 @@ void TTrain::set_cab_controls(int const Cab)
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
 	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
+	ggEmergencyMotorsSwitch.PutValue(controlled->EmergencyMotors() ? 1.f : 0.f);
+	ggEmergencyExcitationSwitch.PutValue(controlled->EmergencyExcitation() ? 1.f : 0.f);
+	ggCoolingAutoSwitch.PutValue(controlled->CoolingControl().automatic ? 1.f : 0.f);
+	ggWaterShuttersSwitch.PutValue(controlled->CoolingControl().waterShutters ? 1.f : 0.f);
+	ggOilShuttersSwitch.PutValue(controlled->CoolingControl().oilShutters ? 1.f : 0.f);
+	ggRadiatorFanSwitch.PutValue(controlled->CoolingControl().fan ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
 	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	// lights
@@ -1256,6 +1269,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-comp_ovld:", btLampkaNadmSpr},
 	    // overheat indicator lamps
 	    {"i-oil_overheat:", btLampkaOilOverheat},
+	    {"i-loadoff:", btLampkaLoadOff},
 	    {"i-water_overheat:", btLampkaWaterOverheat},
 	    {"i-wateraux_overheat:", btLampkaWaterAuxOverheat},
 	    {"i-engine_overheat:", btLampkaEngineOverheat},
@@ -1433,6 +1447,12 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"brakeprofiler_sw:", ggBrakeProfileR},
 	                                                          {"brakeopmode_sw:", ggBrakeOperationModeCtrl},
 	                                                          {"maxcurrent_sw:", ggMaxCurrentCtrl},
+	                                                          {"emergencymotors_sw:", ggEmergencyMotorsSwitch},
+	                                                          {"emergencyexcitation_sw:", ggEmergencyExcitationSwitch},
+	                                                          {"coolingauto_sw:", ggCoolingAutoSwitch},
+	                                                          {"watershutters_sw:", ggWaterShuttersSwitch},
+	                                                          {"oilshutters_sw:", ggOilShuttersSwitch},
+	                                                          {"radiatorfan_sw:", ggRadiatorFanSwitch},
 	                                                          {"autorelay_sw:", ggAutoRelayButton},
 	                                                          {"main_off_bt:", ggMainOffButton},
 	                                                          {"main_on_bt:", ggMainOnButton},

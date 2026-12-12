@@ -511,6 +511,68 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	}
 }
 
+// running on part of the motors: the switch moves only with the master controller at 0
+void TTrain::OnCommand_emergencymotorstoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyMotors())
+	{
+		return;
+	}
+	Train->controlled->EmergencyMotorsSwitch(false == Train->controlled->EmergencyMotors());
+	Train->ggEmergencyMotorsSwitch.UpdateValue(Train->controlled->EmergencyMotors() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+// the emergency excitation of the generator: the amplistat left out, the exciter fed from the 75 V circuit through its resistor
+void TTrain::OnCommand_emergencyexcitationtoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyExcitation())
+	{
+		return;
+	}
+	Train->controlled->EmergencyExcitationSwitch(false == Train->controlled->EmergencyExcitation());
+	Train->ggEmergencyExcitationSwitch.UpdateValue(Train->controlled->EmergencyExcitation() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+namespace
+{
+// a switch of the radiators on the desk: the vehicle driven from the cab, the switch's gauge and its sound
+template <typename SwitchState>
+void toggleCoolingSwitch(physics::Vehicle &Vehicle, command_data const &Command, physics::Vehicle::CoolingSwitchKind const Which, TGauge &Gauge,
+                         std::optional<sound_source> &Sound, SwitchState const &State)
+{
+	if (Command.action != GLFW_PRESS || false == Vehicle.Cooling().config.enabled)
+	{
+		return;
+	}
+	Vehicle.CoolingSwitch(Which, false == State(Vehicle.CoolingControl()));
+	Gauge.UpdateValue(State(Vehicle.CoolingControl()) ? 1.0F : 0.0F, Sound);
+}
+} // namespace
+
+void TTrain::OnCommand_coolingautomatictoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::automatic, Train->ggCoolingAutoSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.automatic; });
+}
+
+void TTrain::OnCommand_watershutterstoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::waterShutters, Train->ggWaterShuttersSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.waterShutters; });
+}
+
+void TTrain::OnCommand_oilshutterstoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::oilShutters, Train->ggOilShuttersSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.oilShutters; });
+}
+
+void TTrain::OnCommand_radiatorfantoggle(TTrain *Train, command_data const &Command)
+{
+	toggleCoolingSwitch(*Train->controlled, Command, physics::Vehicle::CoolingSwitchKind::fan, Train->ggRadiatorFanSwitch, Train->dsbSwitch,
+	                    [](physics::Vehicle::CoolingSwitches const &Switches) { return Switches.fan; });
+}
+
 void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_data const &Command)
 {
 

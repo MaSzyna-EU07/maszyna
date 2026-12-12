@@ -1,0 +1,567 @@
+// ======================================================================================================
+// SM31 (Fablok 411D) - plik fizyki dla dynamic/pkp/sm31_v1 (411d.fiz, 411d-025.fiz, 411d-143.fiz - ten sam plik)
+// Wymaga kodu z PR "SM31: diesel-electric physics" (DEGenUI, DieselTorqueModel, WWListEmergency, Polach, StandAwareDelay).
+// Starszy exe czyta go bez bledu, ale pomija nowe klucze i sekcje (bez DEGenUI sila z WWList jak dotad).
+// Opis modelu, czynnosci maszynisty i zrodla: docs/sm31-physics.md w repozytorium kodu.
+// ======================================================================================================
+// SM31 (Fablok 411D) - plik fizyki dla MaSzyny, EngineType=DieselElectric
+// Zrodlo wartosci: 02_parametry/sm31_parametry.yaml i sm31_identyfikacja.yaml (kod pewnosci przy kazdej pozycji),
+// tabele WWList i MotorParamTable wygenerowane z modelu fizycznego (model/maszyna_eksport.py).
+// Klucze sprawdzone z parserem MaSzyny (physics/components/fizsections.cpp). Jednostki MaSzyny: masa kg, predkosc km/h, moc kW,
+// cisnienia hamulca w barach, wymiary m. Pozycje oznaczone (Z) to zalozenia - patrz 05_rejestr_zalozen_i_brakow.md.
+// Porownanie z plikiem gry pkp/sm31_v1/411d-025.fiz (kopia publiczna w repozytorium MaSzyna-Reloaded).
+
+Param. Category=train M=116400 Mred=15300 Vmax=80 PWR=880 SandCap=1500
+// M - masa sluzbowa z pelnymi zapasami (A); Mred = 6 J_red / r^2, J_red = 723 kg m2 (Z); SandCap - 950 l piasku (A)
+
+Dimensions: L=17.0 H=4.285 W=3.156 Cx=0.9
+// L ze zderzakami, H, W - maks. (A); Cx (Z) - opor powietrza liczy MaSzyna, wzor COBiRTK w modelu: 0,45*A*((V+10)/10)^2 kG, A=11,8 m2
+
+Wheels: D=1.065 Tw=1.435 AIM=4340 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach Ad=3.9 Bd=8.75 Rmin=80
+// D - kolo polzuzyte 1,065 m (A, str. 11: podstawa wykresow ksiazki i modelu; nowe 1,100 m); AIM - suma 6 x 723 kg m2 (Z);
+// Ad - baza wozka 3,9 m (A), Bd - rozstaw czopow skretu 8,75 m (A) - wg MOVER.h: pivots = BDist, axle_base = ADist
+
+Brake: BrakeValve=LSt NBpA=4 MaxBP=4.3 MaxLBP=4.3 MaxASBP=1.3 BCN=12 BCR=0.1143 BCD=0.06 BCS=1.5 BRE=0.878 BCM=5.84 HiPP=5.0 LoPP=3.5 Vv=0.8 BVV=130 MinCP=7.5 MaxCP=8.0 CompressorSpeed=0.03 CompressorPower=Converter
+// NBpA=4 = liczba WSTAWEK na os (2 kola x 1 klocek (Z) x 2 wstawki (A, str. 20)); bez BM -> material P10 (friction.cpp TP10 = wzor Karwatzkiego
+// z N w kN na wstawke) - identyczny z modelem (mu rownowazne 80->0 km/h: 0,100 wobec 0,099). Plik gry: NBpA=4 BM=P10-Bgu daje 0,113 i mu 0,405 przy postoju.
+// CISNIENIA W BARACH (parser: BrakeVVolume = MaxBP/(5-MaxBP)...): MaxBP 4,3 bar LSt1 (Cw-1 zal. 9; ZP zasilany z przewodu zasilajacego - str. 48), MaxLBP 4,3 bar FD1 (A), MaxASBP 1,3 bar przeciwposlizg (A),
+// HiPP/LoPP 5,0/3,5 bar (A), WCS 7,5/8,0 bar (A); 12 cylindrow 9" (BCR promien [m]), skok 60 mm, sprezyna 1,5 kN (Z), przekladnia 5,84 (A),
+// sprawnosc 0,878 (I z 87 %); Vv - zbiornik glowny 0,8 m3 (A; parser: Compressor = CompressedVolume/VeselVolume); BVV - zbiornik pomocniczy 130 l (A); sprezarka 108 m3/h = 0,03 m3/s (A)
+// CompressorPower=Converter: sprezarka elektryczna PCSOb-74a z sieci 110 V (pradnica pomocnicza / bateria); 'Main' oznacza dla spalinowych naped od silnika
+
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.15 FmaxB=740 kC=4800 DmaxC=0.15 FmaxC=780 beta=0.58 AllowedFlag=35
+// sprzeg srubowy i zderzaki - brak w ksiazce (B-10); wartosci z pliku gry pkp/sm31_v1/411d (parser: k [kN/m], Fmax [kN] - mnozy x1000)
+
+// IniCDelay, SCDelay, ConverterStart(Delay) - wartosci z pliku gry 411d (G); przetwornica = pradnica pomocnicza LSPm-280 rusza z silnikiem (A) -> Automatic; Rmin 80 m (A, str. 10)
+Cntrl. BrakeSystem=Pneumatic BCPN=6 BrakeDelays=GP BrakeHandle=FV4a LocBrakeHandle=FD1 LocalBrake=PneumaticBrake ASB=Manual MCPN=11 SCPN=2 AutoRelay=Yes CoupledCtrl=No ManualBrake=Yes IniCDelay=0.5 SCDelay=0.1 ConverterStart=Automatic ConverterStartDelay=7
+-1 0.54 -1 15 Pneumatic
+ 0 0.50 -1 9 Pneumatic
+ 1 0.45 -1 9 Pneumatic
+ 2 0.42 -1 9 Pneumatic
+ 3 0.38 -1 9 Pneumatic
+ 4 0.34 -1 9 Pneumatic
+ 5 0.29 -1 9 Pneumatic
+ 6 0.00 -1 15 Pneumatic
+// tabela pozycji FV4a [MPa w PG]: -1 napelnianie uderzeniowe (+40 kPa, Z), 0 jazda 0,50, 1 I stopien 0,45, 4 pelne 0,34, 5 ponowne 0,29, 6 nagle (A, str. 48-49);
+// pozycje 2-3 posrednie; FlowSpeed jak w pliku gry. MCPN 11 pozycji jazdy (A), SCPN 2 stopnie bocznikowania (A);
+// ASB=Manual - przycisk urzadzenia przeciwposlizgowego (A); pozycja H nastawnika = hamulec dodatkowy - brak odpowiednika w MaSzynie
+
+Security: AwareSystem=Active,CabSignal AwareDelay=60 AwareMinSpeed=0 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=6 StandAwareDelay=15 StandMaxSpeed=30 RadioStop=Yes
+// czuwak (A, str. 103-105): 60 s + 2,5 s + 2,5 s; zakleszczenie przycisku -> hamowanie po ok. 6 s (MaxHoldTime);
+// cykl postojowy 15 s przy v<30 km/h i nawrotniku w 0 (StandAwareDelay/StandMaxSpeed); CabSignal i RadioStop jak w dotychczasowym pliku gry
+
+Engine: EngineType=DieselElectric Trans=16:75 TransEff=0.975 Volt=750 WindingRes=0.0275 nmax=36.67 Ftmax=419130 Flat=0 Vhyp=8.0 Vadd=0.9 Cr=1.139 RelayType=1 ShuntCurrentBlock=272.5 ShuntCurrentRelease=180 ShuntDelay=3 ShuntSpeedHysteresis=2 GenExcitationTime=0.35 GenFieldTime=1.2 LoadRegulatorTime=9 FuelSFC=225 FuelIdle=14.5 DieselTorqueModel=Yes EngineInertia=210 GovernorGain=3.0 GovernorTi=1.2 RackTime=0.12 GeneratorEff=0.94 AuxiliaryPower=68 TurboTime=1.5 BoostRatio=1.0 CrankingRpm=300 CrankingTime=1.5 SmokeDelay=5 OverspeedExcitationOff=80 SecurityExcitationOff=Yes PoweredAxlesEmergency=3 CoolingFanStages=4 AIM=0.85 RPMDecRate=1.0 WaterAuxCircuit=Yes WaterShutters=Yes WaterAuxShutters=Yes WaterCoolingTemperature=85 WaterAuxCoolingTemperature=65 WaterMaxTemperature=92 WaterAuxMaxTemperature=72 WaterMinTemperature=40 OilMinTemperature=20 OilMaxTemperature=90 WaterCoolingFanSpeed=1.192 NominalCoolingPower=880 WaterCoolingOffTemperature=75 WaterAuxCoolingOffTemperature=54 HeaterMinTemperature=47 HeaterMaxTemperature=57 OilMinPressure=0.15 OilMaxPressure=0.6
+// Trans 75/16 = 4,687 (A; liczby zebow Z); TransEff (Z); Volt - napiecie max pradnicy (A); WindingRes - opor obwodow 6 silnikow rownolegle:
+// 0,165 Ohm / 6 (uzwojenia ok. 50 st.C, I; opor obwodu silnikow w bilansie pradnicy (DEGenUI)); nmax - obroty max silnika trakcyjnego [obr/s] (A: 2200 obr/min, str. 70);
+// Ftmax [N], Vhyp, Vadd [km/h], Cr - dopasowane do F(v) modelu na poz. 11 wg DieselElectricForce() (06_maszyna/sm31_tabele.txt, rms 3,0 %);
+// AIM - bezwladnosc obrotow silnika w MaSzynie: enrot += dt/AIM [obr/s] -> 0,85 = 71 obr/min/s (DSU SM42: 500->1000 obr/min w 7 s, PGEV);
+// RPMDecRate - mnoznik szybkosci spadku obrotow (1,0 = symetrycznie); AIM i RPMDecRate dzialaja tylko bez DieselTorqueModel
+// RelayType=1 z ShuntCurrentBlock - bocznikowanie wg predkosciomierza (SZ1 30/28, SZ2 43/41 km/h) i pradu silnika (PB 272,5/180 A),
+// opoznienie 3 s (A, str. 99-101); starsza wersja gry bez tych kluczy bocznikuje wg samej predkosci;
+// GenExcitationTime - wzbudnica 0,35 s, GenFieldTime - pole pradnicy glownej 1,2 s (Z);
+// DieselTorqueModel... - obroty z bilansu momentow i regulatora PGEV (GovernorGain na wzgledny uchyb obrotow, 3,0 = 0,0286 na rad/s),
+// moment silnika wg DieselFullLoad z turbosprezarka TurboTime 1,5 s, potrzeby wlasne AuxiliaryPower 68 kW przy 1000 obr/min (model: ok. 34 kW na biegu jalowym, wentylator, pompy, pradnica pomocnicza, wzbudnica);
+// CrankingRpm/CrankingTime/SmokeDelay - rozruch pradnica glowna do ok. 300 obr/min, zaplon po 5 s (model); OverspeedExcitationOff/SecurityExcitationOff - zdjecie wzbudzenia
+// (przekaznik predkosci 80 km/h, hamowanie z czuwaka); PoweredAxlesEmergency - jazda na 3 silnikach (WWListEmergency);
+// CoolingFanStages - jeden wentylator chlodnicy, 4 katy lopatek; WaterCooling(Aux)OffTemperature - histereza TCH1/TCH2
+
+TurboPos: TurboPos=5
+// jak w dotychczasowym pliku gry (dzwiek turbosprezarki)
+
+Circuit: ImaxLo=3300 ImaxHi=3300
+// przekazniki nadmiarowe PN 550 A na silnik (A) x 6 = 3300 A; parser: Imax=ImaxLo, FuseOff gdy Im > Imax (po ograniczeniu do Imax pozycji z WWList)
+
+// chlodzenie, olej, podgrzewacz - istniejacy model cieplny MaSzyny (dizel_Heat)
+// progi z ksiazki (A): TCH1 85/75 st.C (obieg glowny), TCH2 65/54 (obieg pomocniczy), TW1 92 (bieg jalowy), TO1 90, TO2 20 (blokada rozruchu),
+// minima rozruchowe woda 40 / olej 20, P40 47/57 st.C; wentylator 1,192 x obroty silnika; wspolczynniki HeatK* - domyslne MaSzyny (Z)
+// (klucze dopisane na koncu linii Engine:)
+
+Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=110 LMaxCurrent=100
+// oswietlenie z pradnicy pomocniczej 110 V (A); wartosci jak w pliku gry 411d
+
+
+// Tabele wygenerowane z modelu fizycznego SM31 (model/maszyna_eksport.py, D:/dev/sm31/fizyka)
+
+// MotorParamTable (DieselElectric): idx mfi mIsat fi Isat Iup Idown
+// idx 0 - pelne pole, 1 - bocznikowanie I (RB1), 2 - bocznikowanie II (RB1||RB2); Iup/Idown w km/h (RelayType=1)
+MotorParamTable:
+0 16.568 56.7 939 13.678 30 0   // rms 1.7 %
+1 15.887 108.6 1726 27.348 43 28   // rms 2.1 %
+2 14.592 147.2 2149 40.360 999 41   // rms 1.8 %
+END-MPT
+
+// WWList: RPM GenPower[kW] Umax[V] Imax[A] - z modelu (moc max 2-25 km/h, U0 przy RRW max, I przy postoju)
+WWList:
+496 0 0 0   // poz. 0
+496 0 0 0   // poz. 1
+496 19 122 489   // poz. 2
+496 78 202 1066   // poz. 3
+496 104 245 1455   // poz. 4
+568 188 348 1912   // poz. 5
+640 288 442 2540   // poz. 6
+712 384 514 2932   // poz. 7
+784 473 589 3081   // poz. 8
+856 582 667 3110   // poz. 9
+928 709 747 3132   // poz. 10
+1000 811 825 3151   // poz. 11
+END-WWL
+
+// K2:
+// DEGenUI: generator terminal voltage U [V] against its current I [A], steady state, per controller position
+// (load regulator settled, engine at the position's revolutions). Rows: position I U. From the SM31 model
+// (06_maszyna/sm31_steady_state_by_position.csv), made non-increasing in I (isotonic fit). Positions 0-1: none.
+DEGenUI:
+2 0 122.0
+2 113 100.9
+2 124 98.9
+2 138 96.6
+2 150 94.4
+2 161 92.4
+2 173 90.1
+2 188 87.3
+2 222 80.7
+2 253 74.6
+2 293 66.5
+2 318 61.3
+2 346 55.2
+2 380 47.9
+2 419 39.0
+2 464 28.1
+2 494 21.9
+3 0 202.0
+3 204 180.2
+3 227 177.9
+3 254 175.0
+3 277 172.2
+3 287 171.0
+3 299 169.5
+3 324 166.3
+3 360 161.6
+3 438 151.3
+3 510 141.3
+3 607 127.0
+3 668 117.5
+3 740 105.8
+3 823 91.6
+3 915 74.2
+3 1016 53.6
+3 1069 42.1
+4 0 245.0
+4 255 223.4
+4 284 221.1
+4 321 218.0
+4 350 215.7
+4 363 214.6
+4 379 213.2
+4 392 212.1
+4 414 210.3
+4 470 205.4
+4 538 181.0
+4 612 164.9
+4 738 148.3
+4 818 137.2
+4 910 123.4
+4 1023 107.0
+4 1177 88.6
+4 1421 68.5
+4 1463 54.1
+5 0 348.0
+5 378 327.9
+5 395 327.0
+5 422 325.4
+5 486 321.8
+5 525 319.5
+5 548 318.2
+5 571 316.8
+5 597 311.0
+5 627 311.0
+5 672 277.2
+5 749 236.4
+5 860 213.8
+5 1027 187.3
+5 1124 169.9
+5 1225 149.5
+5 1391 129.5
+5 1560 105.6
+5 1887 83.2
+5 2139 72.8
+6 0 442.0
+6 492 421.4
+6 524 419.8
+6 550 418.4
+6 634 414.0
+6 664 412.4
+6 696 389.2
+6 762 376.3
+6 772 374.3
+6 856 331.6
+6 957 281.0
+6 1109 252.2
+6 1289 214.1
+6 1431 194.5
+6 1542 169.6
+6 1758 146.9
+6 2078 124.2
+6 2419 98.7
+6 2654 86.5
+7 0 514.0
+7 579 490.9
+7 629 489.0
+7 650 488.1
+7 750 483.5
+7 785 469.4
+7 798 469.4
+7 815 439.8
+7 886 430.7
+7 912 420.8
+7 1012 370.6
+7 1164 316.5
+7 1300 275.5
+7 1566 236.0
+7 1660 209.2
+7 1895 187.2
+7 2128 161.6
+7 2415 135.2
+7 2881 111.7
+7 3030 96.4
+8 0 589.0
+8 670 560.6
+8 743 557.1
+8 852 542.5
+8 862 542.5
+8 898 524.5
+8 932 512.6
+8 987 474.3
+8 1003 473.0
+8 1033 455.6
+8 1148 399.3
+8 1358 343.2
+8 1565 301.0
+8 1847 253.6
+8 2026 228.1
+8 2203 200.2
+8 2474 173.8
+8 2787 146.7
+8 3048 116.4
+8 3075 97.7
+9 0 667.0
+9 763 631.7
+9 856 627.0
+9 875 626.0
+9 947 595.7
+9 959 594.9
+9 987 570.1
+9 1006 554.7
+9 1025 554.7
+9 1042 547.7
+9 1094 518.1
+9 1114 515.7
+9 1161 487.2
+9 1340 432.5
+9 1528 362.3
+9 1752 315.7
+9 2079 266.0
+9 2316 240.9
+9 2564 213.8
+9 2857 186.5
+9 3044 154.4
+9 3087 117.6
+9 3108 98.6
+10 0 747.0
+10 862 705.4
+10 956 692.8
+10 992 678.9
+10 1038 645.0
+10 1078 615.2
+10 1116 595.2
+10 1140 589.9
+10 1196 555.0
+10 1208 555.0
+10 1326 521.5
+10 1459 449.9
+10 1727 381.0
+10 2001 331.9
+10 2328 277.8
+10 2548 250.3
+10 2804 222.4
+10 3048 192.6
+10 3084 155.7
+10 3116 118.4
+10 3132 99.3
+11 0 825.0
+11 963 779.1
+11 1042 746.2
+11 1112 726.0
+11 1132 695.4
+11 1144 688.5
+11 1179 665.1
+11 1227 642.7
+11 1256 626.5
+11 1295 599.1
+11 1333 593.5
+11 1435 540.9
+11 1681 476.6
+11 1990 401.0
+11 2244 345.6
+11 2575 288.4
+11 2855 261.9
+11 3058 231.1
+11 3086 194.0
+11 3113 156.6
+11 3138 119.1
+11 3150 99.8
+END-DGU
+
+// jazda awaryjna na 3 silnikach (OS): elektromagnes D na poz. 10-11 -> 784/856 obr/min (A, str. 99), rezystor RWA w obwodzie
+// wzbudnicy - wiersze i DEGenUIEmergency ze stanu ustalonego modelu na 3 silnikach (I max 623 A na silnik)
+WWListEmergency:
+496 0 0 0   // poz. 0
+496 0 0 0   // poz. 1
+496 16 113 400   // poz. 2
+496 54 178 775   // poz. 3
+496 90 208 1033   // poz. 4
+568 191 303 1450   // poz. 5
+640 277 388 1725   // poz. 6
+712 378 465 1788   // poz. 7
+784 469 541 1834   // poz. 8
+856 562 616 1868   // poz. 9
+784 469 541 1834   // poz. 10
+856 562 616 1868   // poz. 11
+END-WWLE
+
+// DEGenUIEmergency: as DEGenUI, running on three motors (OS switch, RWA in the exciter circuit, book 3.10.13);
+// rows: position I[A] (the three motors together) U[V]. From the SM31 model, made non-increasing in I.
+DEGenUIEmergency:
+2 0 113.4
+2 20 108.4
+2 31 106.5
+2 43 104.4
+2 58 101.8
+2 71 99.6
+2 86 97.0
+2 102 94.1
+2 125 89.8
+2 147 85.6
+2 178 79.6
+2 199 75.4
+2 226 70.0
+2 259 63.0
+2 303 53.6
+2 360 40.8
+2 400 33.1
+3 0 178.1
+3 32 174.9
+3 42 173.6
+3 56 172.0
+3 71 170.1
+3 82 168.7
+3 97 166.8
+3 119 164.0
+3 145 160.5
+3 174 156.6
+3 218 150.7
+3 262 144.6
+3 327 135.1
+3 373 128.2
+3 432 119.0
+3 508 106.6
+3 604 90.0
+3 714 68.7
+3 775 56.6
+4 0 208.5
+4 38 205.5
+4 50 204.5
+4 60 203.6
+4 74 202.3
+4 84 201.4
+4 98 200.1
+4 116 198.4
+4 143 195.9
+4 176 192.7
+4 214 189.1
+4 273 183.3
+4 334 177.0
+4 428 165.8
+4 496 157.1
+4 583 145.2
+4 693 129.3
+4 823 108.9
+4 964 84.5
+4 1033 70.8
+5 0 303.3
+5 56 299.3
+5 74 298.1
+5 88 297.1
+5 98 296.4
+5 109 295.6
+5 125 294.5
+5 145 293.0
+5 174 291.0
+5 217 287.8
+5 272 283.7
+5 338 278.4
+5 442 266.7
+5 557 253.1
+5 739 229.9
+5 862 212.8
+5 999 191.6
+5 1131 166.2
+5 1262 138.5
+5 1389 108.8
+5 1450 93.0
+6 0 388.2
+6 72 383.4
+6 95 381.9
+6 113 380.6
+6 126 379.8
+6 142 378.6
+6 162 377.0
+6 189 374.8
+6 227 371.7
+6 287 366.7
+6 365 359.9
+6 464 351.1
+6 641 334.1
+6 850 312.1
+6 1025 264.9
+6 1150 240.5
+6 1272 213.5
+6 1466 189.2
+6 1573 157.7
+6 1675 124.9
+6 1725 107.6
+7 0 464.9
+7 86 457.9
+7 97 457.0
+7 114 455.7
+7 124 454.8
+7 136 453.8
+7 151 452.5
+7 170 450.9
+7 195 448.8
+7 229 445.9
+7 277 441.7
+7 354 434.8
+7 461 424.9
+7 600 409.9
+7 846 378.7
+7 1088 342.4
+7 1304 290.1
+7 1410 261.1
+7 1507 230.2
+7 1593 197.6
+7 1674 163.9
+7 1751 129.3
+7 1788 111.0
+8 0 541.0
+8 101 535.6
+8 114 534.9
+8 134 533.7
+8 146 533.0
+8 161 532.1
+8 179 531.0
+8 203 529.5
+8 233 526.4
+8 274 522.2
+8 335 515.8
+8 435 504.8
+8 580 488.0
+8 776 463.1
+8 1076 412.4
+8 1293 363.1
+8 1467 303.6
+8 1550 271.8
+8 1620 238.3
+8 1686 203.8
+8 1748 168.5
+8 1806 132.5
+8 1834 113.6
+9 0 616.1
+9 116 607.8
+9 130 606.8
+9 153 605.3
+9 167 604.3
+9 184 603.1
+9 206 601.6
+9 233 599.6
+9 269 597.0
+9 320 593.2
+9 398 587.3
+9 536 576.2
+9 734 547.6
+9 988 505.5
+9 1287 436.4
+9 1454 378.0
+9 1591 313.6
+9 1652 279.5
+9 1705 244.3
+9 1755 208.5
+9 1802 172.0
+9 1847 134.9
+9 1868 115.5
+10 0 541.0
+10 101 535.6
+10 114 534.9
+10 134 533.7
+10 146 533.0
+10 161 532.1
+10 179 531.0
+10 203 529.5
+10 233 526.4
+10 274 522.2
+10 335 515.8
+10 435 504.8
+10 580 488.0
+10 776 463.1
+10 1076 412.5
+10 1292 363.2
+10 1467 303.7
+10 1550 271.9
+10 1620 238.4
+10 1686 204.0
+10 1748 168.7
+10 1806 132.7
+10 1834 113.7
+11 0 616.1
+11 116 607.8
+11 130 606.8
+11 153 605.3
+11 167 604.3
+11 184 603.1
+11 206 601.6
+11 233 599.6
+11 269 597.0
+11 320 593.2
+11 398 587.3
+11 536 576.2
+11 734 547.7
+11 988 505.6
+11 1287 436.5
+11 1454 378.1
+11 1591 313.7
+11 1652 279.6
+11 1704 244.4
+11 1755 208.6
+11 1802 172.1
+11 1846 135.1
+11 1868 115.6
+END-DGUE
+
+// DieselFullLoad - moment netto silnika [N m] przy pelnej dawce: z doladowaniem ustalonym / bez doladowania, moment tarcia (olej 80 st.C)
+// (model, silnik_spalinowy.py)
+DieselFullLoad:
+300 9025 7102 534
+400 9385 7039 597
+496 9405 6970 666
+568 9358 6914 722
+640 9298 6854 782
+712 9234 6790 847
+784 9165 6721 915
+856 9092 6648 988
+928 9015 6571 1065
+1000 8934 6490 1146
+END-DFL
+
+// K6: przyczepnosc Polacha (Wear 258 (2005), tab. 2 - L; liscie i piasek - Z)
+// PivotHeight - czop skretu nad szyna: promien kola + 0,16 m (A, str. 20)
+Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 SandMu0Add=0.10 PivotHeight=0.69
