@@ -215,7 +215,7 @@ void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 	if (main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) && chosen)
 		go_to_plan(planOf(*Origin, *point));
 	ImGui::EndDisabled();
-	credit_line(STR("Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"));
+	credit_line(STR("Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"));
 }
 
 void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
