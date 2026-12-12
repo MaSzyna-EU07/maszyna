@@ -253,7 +253,12 @@ existing data.
     scenery. That start takes longer on large sceneries (calkowo_v2 160 s instead of 63 s, null renderer, Steam data);
     the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of 10-13 s, with less memory:
     0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
-    consists, time or weather than the last one (a random overcast too) records it again. The trainsets chosen in the
+    consists, time or weather than the last one (a random overcast too) records it again, but only the scenario file:
+    the includes which are as they were (the same file, parameters, transformations and settings at the directive) are
+    taken over from the shared segments of the cache out of date, or of the cache of `<scenery>.scn`, unless
+    `world.terrain` is on (calkowo_v2 37 s
+    instead of 101 s for a whole recording and 32-43 s with `world.binary no`; peak 3.9 GB, against 3.8 GB and 3.3 GB).
+    The cache names the include each shared segment holds in a new block (`INCL`). The trainsets chosen in the
     built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
     With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
     the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each

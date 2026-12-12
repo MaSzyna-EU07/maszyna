@@ -71,6 +71,16 @@ struct deserializer_state {
 	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
 	// the region of that statement. the nodes made by no statement, as the cells built into the simulation, aren't here
 	std::unordered_map<void const *, std::size_t> nodestatements;
+	// while the tape is recorded: the include of the scenario file which opened at each place on it, as world_logic_cache::include_key()
+	// names it, so that its shared segment can stand in for it in a load of another version of the scenario file
+	std::map<std::size_t, std::uint64_t> includekeys;
+	// the logic cache whose shared segments stand in for the includes of the scenario file which are as they were, while only the rest
+	// is recorded: one out of date of the scenario, or that of the scenario the launcher wrote this one from. the runs of statements
+	// taken from them so far, and why the tape recorded with them can't be written after all
+	std::string reusefile;
+	std::optional<world_logic_cache::reusable_cache> reused;
+	std::vector<world_logic_cache::reused_run> reusedruns;
+	std::string reusefailure;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
