@@ -511,12 +511,12 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	return true;
 }
 
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile) {
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets) {
 	// the Rainsted marks stay: a scenario written with them holds other trainsets and time than the one without
 	auto name{Scenariofile};
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find_first_of("/\\", dot) == std::string::npos)
 		name.erase(dot);
-	return Sceneryfolder + name + ".logic.eu07";
+	return Sceneryfolder + name + (Chosentrainsets ? ".trainsets.logic.eu07" : ".logic.eu07");
 }
 
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
@@ -1268,6 +1268,15 @@ void RemoveStaleTapeFiles(std::string const &Cachefile) {
 			std::filesystem::remove(entry->path(), ignored);
 		}
 	}
+}
+
+std::filesystem::path OpenTapeFile(std::string const &Cachefile, std::ofstream &Output) {
+	RemoveStaleTapeFiles(Cachefile);
+	std::filesystem::path file{TapeFileName(Cachefile)};
+	Output.open(file, std::ios::binary | std::ios::trunc);
+	if (!Output.is_open())
+		return {};
+	return file;
 }
 
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t const Hash) {

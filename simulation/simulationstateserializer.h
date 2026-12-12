@@ -33,7 +33,7 @@ namespace simulation {
 struct deserializer_state {
 	std::string scenariofile;
 	// the file the tape being recorded goes out to as it's recorded, next to the cache, rather than held in memory: the tape of a
-	// scenery whose geometry is read from its text holds every token of it. none when the file couldn't be made
+	// scenery whose geometry is read from its text holds every token of it. none when no tape is recorded
 	std::filesystem::path tapefile;
 	std::optional<std::ofstream> tapestream;
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of

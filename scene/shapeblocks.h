@@ -173,8 +173,10 @@ std::optional<world_geometry::tile_id> SectionTile( int Face, int Row, int Colum
 // the hash of the layout of the blocks in this build
 std::uint64_t EngineHash( std::uint64_t Build );
 
-// the file of the scenario: scenery/<name>.shapes.eu07, next to its cache of the logic
-std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile );
+// the file of the scenario: scenery/<name>.shapes.eu07 next to its cache of the logic, named as that cache is
+// (world_logic_cache::file_name): the $ marks of the starter stay, and with the trainsets chosen in the launcher (Chosentrainsets) it
+// is scenery/<name>.trainsets.shapes.eu07
+std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets );
 
 // writes the file: the blocks under their tiles, the names of the materials. returns: the empty string on success, the reason of the
 // failure otherwise

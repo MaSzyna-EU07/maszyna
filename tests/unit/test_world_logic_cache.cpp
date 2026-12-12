@@ -27,6 +27,8 @@ TEST_CASE("the logic cache is named after the scenario file, with the Rainsted m
 	// a scenario written by the starter with other trainsets and time has a cache of its own
 	CHECK(world_logic_cache::file_name("scenery/", "$$wrzosy.scn") == "scenery/$$wrzosy.logic.eu07");
 	CHECK(world_logic_cache::file_name("scenery/", "noextension") == "scenery/noextension.logic.eu07");
+	// the trainsets chosen in the launcher have a cache of their own, which leaves the one of the scenario as it comes
+	CHECK(world_logic_cache::file_name("scenery/", "linia053_wrzosy.scn", true) == "scenery/linia053_wrzosy.trainsets.logic.eu07");
 }
 
 TEST_CASE("the FNV-1a hash is the standard one") {
@@ -899,6 +901,23 @@ TEST_CASE("the files of the tapes a load the game ended during left go as the ne
 		INFO(name);
 		CHECK(std::filesystem::exists(folder.path(name)));
 	}
+}
+
+TEST_CASE("the tape file opens next to the cache, and not where the folder can't be written") {
+	// a folder which can't be written (here one that isn't there) gives no tape file: the scenery isn't recorded for nothing
+	test::scratch_folder const folder{"logic_tape_file"};
+	auto const stale{folder.write("a.logic.eu07.1f.tape.tmp", "tape")};
+	std::ofstream output;
+	auto const tape{world_logic_cache::OpenTapeFile(folder.path("a.logic.eu07"), output)};
+	REQUIRE_FALSE(tape.empty());
+	CHECK(output.is_open());
+	CHECK(std::filesystem::exists(tape));
+	CHECK(tape.filename().string().starts_with("a.logic.eu07."));
+	CHECK_FALSE(std::filesystem::exists(stale));
+	output.close();
+	std::ofstream refused;
+	CHECK(world_logic_cache::OpenTapeFile(folder.path("missing/a.logic.eu07"), refused).empty());
+	CHECK_FALSE(refused.is_open());
 }
 
 TEST_CASE("a mapped temporary file goes with the mapping") {

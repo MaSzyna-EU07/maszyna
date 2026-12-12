@@ -245,6 +245,33 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
+  is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
+  `logic/` beside it), and read back from it while its sources are unchanged. Notices:
+  - The cache is recorded on the first start after every update of the exe (the cache holds the build's identity, as
+    the tokens it holds are the ones the loader of that build asked for), and after a change of the files of the
+    scenery. That start takes longer on large sceneries (calkowo_v2 160 s instead of 63 s, null renderer, Steam data);
+    the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of 10-13 s, with less memory:
+    0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
+    consists, time or weather than the last one (a random overcast too) records it again. The trainsets chosen in the
+    built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
+    With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
+    the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each
+    cache of the logic, instead of one per scenery shared by all of them, which every other start wrote over.
+  - While the cache is replayed, the table of its statements and the parts of its tape under 64 MB are held until the
+    load ends: calkowo_v2 (2.8 million statements, about 0.3 GB of table) peaks about 0.4 GB higher than without it.
+  - The geometry files get names of their own: `<scenery>.unbounded.sbt` and `<terrain file>.unbounded.btf`. A
+    `<scenery>.sbt` which is there and has nothing in the sections along the edge of the square of +-250 km is read in
+    place of the first; otherwise the first start reads the scenery from its text and writes `<scenery>.unbounded.sbt`,
+    and the cache is recorded on the second start, so a scenery without terrain files and without a usable `.sbt` has
+    two slow starts. A scenery reaching past +-250 km gets no `.sbt`: its geometry is replayed from the cache on every
+    start and loaded whole, with no `.sbt` to defer its sections. It keeps the nodes past +-250 km instead of leaving them out or putting them into
+    the sections at the edge.
+  - Turned off again, the classic `.sbt` and `.btf` files are written next to the `.unbounded` ones, which stay, as do
+    the logic caches.
+  - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
+    with the log line `Logic cache not recorded`.
+  - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
 
 ## Data keys that need new data
 
