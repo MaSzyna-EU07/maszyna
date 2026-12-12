@@ -856,20 +856,23 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
 
 // puts the statements of each trainset whose consist stands with no driver into the first region of its vehicles, binding the others
 // to it: a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded. a trainset
-// whose statements hold anything else than its own stays with the whole package. returns: the number of consists placed
+// whose statements hold anything else than its own stays with the whole package, and so does every other trainset, all of its
+// statements: one of them in a region (a vehicle which made a track at the free end of its own) would be replayed apart from it.
+// returns: the number of consists placed
 std::size_t
 place_trainsets( deserializer_state &State ) {
 
     auto &statements { State.statements.statements };
     std::size_t placed { 0 };
     for( auto const &trainset : State.trainsets ) {
-        if( trainset.keeps || trainset.regions.empty() || trainset.last >= statements.size() || trainset.first > trainset.last ) {
+        if( trainset.last >= statements.size() || trainset.first > trainset.last ) {
             continue;
         }
         auto const others { std::ranges::any_of(
             std::span { statements }.subspan( trainset.first, trainset.last - trainset.first + 1 ),
             []( world_logic_cache::statement const &Item ) { return Item.region != 0; } ) };
-        if( others ) {
+        if( trainset.keeps || trainset.regions.empty() || others ) {
+            world_logic_cache::KeepTogether( State.statements, trainset.first, trainset.last );
             continue;
         }
         auto const region { std::ranges::min( trainset.regions ) };
@@ -887,6 +890,18 @@ place_trainsets( deserializer_state &State ) {
     }
     std::ranges::sort( State.statements.parked_vehicles );
     return placed;
+}
+
+// a trainset whose statements are split across regions, or across the vehicles flag, once the statements are placed is a fault of the
+// placement: a load by regions would make its vehicles with no trainset open. it is logged, and the trainset goes with the whole package
+void
+checkTrainsets( deserializer_state &state ) {
+
+    for( auto const &trainset : state.trainsets ) {
+        if( true == world_logic_cache::KeepTogether( state.statements, trainset.first, trainset.last ) ) {
+            ErrorLog( std::format( R"(Bad logic cache: the statements of the trainset of vehicle "{}" were split across regions, it goes with the whole package)", trainset.vehicles.front() ) );
+        }
+    }
 }
 
 // the regions a load by regions starts with: those around the vehicles which keep regions loaded, those of the parked vehicles the
@@ -1915,6 +1930,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
         auto const placedisolated { bind_references( *state ) };
+        checkTrainsets( *state );
         state->statements.start_regions = starting_regions( *state );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };

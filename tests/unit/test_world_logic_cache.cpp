@@ -1105,3 +1105,41 @@ TEST_CASE("a load by regions starts with the statements of its start regions, th
 	table.start_regions = {std::min(west, east), std::max(west, east)};
 	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 6, 1, 3, 4, 5});
 }
+
+TEST_CASE("the statements of a trainset with a driver stay together when its vehicle made a track at the free end of its own") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	world_logic_cache::statement_table table;
+	// 0: a cell; 1-3: trainset, the vehicle, whose track made at the free end of its own (TTrack::NullCreate()) gave its statement the
+	// region, and endtrainset
+	table.statements = {statement_in(west), statement_in(0), statement_in(west), statement_in(0)};
+	table.start_regions = {west};
+	CHECK_FALSE(world_logic_cache::StatementsTogether(table, 1, 3));
+	// split, the vehicle is replayed ahead of its trainset, with none open
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 1, 3});
+
+	CHECK(world_logic_cache::KeepTogether(table, 1, 3));
+	CHECK(world_logic_cache::StatementsTogether(table, 1, 3));
+	CHECK(world_logic_cache::region_of_statement(table, 2) == 0);
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 1, 2, 3});
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 1, 3));
+}
+
+TEST_CASE("a trainset whose statements have one region and one vehicles flag is together and stays as it is") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	world_logic_cache::statement_table table;
+	// 0-2: a consist standing with no driver, placed in its region; 3-5: one of the whole package; 6-8: one split by the vehicles flag
+	table.statements = {statement_in(west, true), statement_in(west, true), statement_in(west, true), statement_in(0), statement_in(0), statement_in(0), statement_in(west, true), statement_in(west), statement_in(west, true)};
+	auto const before{table.statements};
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 0, 2));
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 3, 5));
+	// past the table, or the wrong way round: nothing to keep together
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 7, 9));
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 2, 1));
+	CHECK(table.statements == before);
+
+	CHECK(world_logic_cache::KeepTogether(table, 6, 8));
+	for (std::size_t index = 6; index <= 8; ++index) {
+		CHECK(table.statements[index].region == 0);
+		CHECK_FALSE(table.statements[index].vehicles);
+	}
+}

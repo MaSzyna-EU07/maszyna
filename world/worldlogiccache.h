@@ -134,6 +134,13 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
 // the region of the statement of the index; none (0) for an index past the table, as std::string::npos
 std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+// whether the statements from first to last, those of a trainset (trainset, its vehicles, endtrainset), have one region and one
+// vehicles flag: a load by regions replays a vehicle apart from its trainset otherwise, and makes it with no trainset open
+bool StatementsTogether(statement_table const &table, std::size_t first, std::size_t last);
+// puts the statements from first to last, those of a trainset, with the whole package unless they're together already. the statement
+// of a vehicle gets a region of its own when the vehicle made a track on the run at the free end of its track (TTrack::NullCreate()).
+// returns: whether it moved them
+bool KeepTogether(statement_table &table, std::size_t first, std::size_t last);
 
 // an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
 // gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
