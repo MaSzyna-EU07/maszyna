@@ -462,6 +462,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("novoltrelay", P.protection.noVoltage);
 		Visit("overvoltrelay", P.protection.overvoltage);
 		Visit("pressureswitch", P.protection.pressureSwitch);
+		Visit("pressureswitchpipe", P.protection.pipeTripped);
 		Visit("delayctrl", V.delayCtrlFlag);
 		Visit("autorelay", V.autoRelayFlag);
 		Visit("slipping", V.slippingWheels);

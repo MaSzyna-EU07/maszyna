@@ -206,8 +206,10 @@ class ProtectionRelays
 	// the pressure switch in the step, from the pressures [bar]
 	void UpdatePressureSwitch(double const cylinderPressure, double const pipePressure)
 	{
-		auto const pipe{config.pipeOn > config.pipeOff ? pipePressure < config.pipeOff || (pressureSwitch && pipePressure < config.pipeOn) : pipePressure < config.pipeOff};
-		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipe);
+		// the brake pipe's own trip holds between PressureSwitchOff and PressureSwitchOn; a trip by the cylinders doesn't
+		pipeTripped = config.hasPressureSwitch &&
+		              (config.pipeOn > config.pipeOff ? pipePressure < config.pipeOff || (pipeTripped && pipePressure < config.pipeOn) : pipePressure < config.pipeOff);
+		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipeTripped);
 	}
 
 	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
@@ -217,10 +219,11 @@ class ProtectionRelays
 		bool overvoltage{true};
 		bool ground{true};
 		bool pressureSwitch{false};
+		bool pipeTripped{false};
 	};
 	Snapshot TakeSnapshot() const
 	{
-		return {noVoltage, overvoltage, ground, pressureSwitch};
+		return {noVoltage, overvoltage, ground, pressureSwitch, pipeTripped};
 	}
 	void RestoreSnapshot(Snapshot const &State)
 	{
@@ -228,6 +231,7 @@ class ProtectionRelays
 		overvoltage = State.overvoltage;
 		ground = State.ground;
 		pressureSwitch = State.pressureSwitch;
+		pipeTripped = State.pipeTripped;
 	}
 
   private:
@@ -235,6 +239,7 @@ class ProtectionRelays
 	bool overvoltage{true};
 	bool ground{true};
 	bool pressureSwitch{false};
+	bool pipeTripped{false}; // by the brake pipe alone
 };
 
 // what the converter of the vehicle needs to know in the step
