@@ -67,7 +67,7 @@ double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
 		power += 1000.0 * guard.compressorPower * ratio * (air.compressor.IsGovernorLocked() ? guard.compressorLightShare : 1.0);
 	}
 	// the exciter and the fan of the radiators, whatever they take now
-	power += selectiveExcitation.ExciterPower() * ratio;
+	power += selectiveExcitation.ExciterPower();
 	if (dieselCooling.config.enabled)
 	{
 		power += dieselCooling.FanPower();
