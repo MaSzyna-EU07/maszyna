@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Event.h"
+#include "world/worldimport.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "vehicle/DynObj.h"
@@ -33,7 +35,13 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "widgets/map_objects.h"
+#include "physics/vehicle.h"
+
+#include <format>
+#include <unordered_set>
 
 void
 basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
@@ -42,19 +50,36 @@ basic_event::event_conditions::bind( basic_event::node_sequence *Nodes ) {
 }
 
 void
-basic_event::event_conditions::init() {
+basic_event::event_conditions::init( std::string_view const Eventname ) {
 
     tracks.clear();
 
-    if( flags & ( flags::track_busy | flags::track_free ) ) {
-        for( auto &target : *memcompare_cells ) {
-            tracks.emplace_back( simulation::Paths.find( std::get<std::string>( target ) ) );
-            if( tracks.back() == nullptr ) {
-                // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
-//                m_ignored = true; // deaktywacja
-//                ErrorLog( "Bad event: track \"" + std::get<std::string>( target ) + "\" referenced in event \"" + asName + "\" doesn't exist" );
-                flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
-            }
+    if( ( flags & ( flags::track_busy | flags::track_free ) ) == 0 ) {
+        return;
+    }
+    auto const *testname { ( flags & flags::track_free ) != 0 ? "trackfree" : "trackoccupied" };
+    if( memcompare_cells->empty() ) {
+        // the test goes over the targets of the event, so with none it has nothing to test and passes
+        ErrorLog( std::format( "Bad event: \"{}\" has no track to test with {}, so this test passes every time", Eventname, testname ) );
+    }
+    for( auto &target : *memcompare_cells ) {
+        tracks.emplace_back( simulation::Paths.find( std::get<std::string>( target ) ) );
+        if( tracks.back() == nullptr ) {
+            // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
+//            m_ignored = true; // deaktywacja
+            ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
+            flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
+        }
+    }
+}
+
+void
+basic_event::event_conditions::collect_tracks( references &References ) const {
+
+    for( auto const *track : tracks ) {
+        if( track != nullptr ) {
+            References.nodes.push_back( static_cast<scene::basic_node const *>( track ) );
+            References.names.push_back( track->name() );
         }
     }
 }
@@ -280,16 +305,10 @@ basic_event::export_as_text( std::ostream &Output ) const {
 }
 
 void
-basic_event::append( basic_event *Event ) {
-    // doczepienie kolejnych z tą samą nazwą
-    // TODO: remove recursion
-    if( m_sibling )
-        m_sibling->append( Event ); // rekurencja! - góra kilkanaście eventów będzie potrzebne
-    else {
-        m_sibling = Event;
-        Event->m_passive = false; // ten doczepiony może być tylko kolejkowany
-    }
-};
+basic_event::LeadRepeatedName( bool const Lead ) {
+
+    leadsName = Lead;
+}
 
 // returns: true if the event should be executed immediately
 bool
@@ -364,7 +383,7 @@ updatevalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // conditional data
     m_conditions.bind( &m_targets );
-    m_conditions.init();
+    m_conditions.init( m_name );
 }
 
 // event type string
@@ -400,7 +419,7 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input );
+            m_conditions.deserialize( Input, m_name );
             // NOTE: condition deserialization leaves preloaded next token
         }
     }
@@ -608,6 +627,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     if( false == Scratchpad.location.offset.empty() ) {
         m_input.location += Scratchpad.location.offset.top();
     }
+    // world.planet: onto the body
+    m_input.location = world_geometry::scenery_point( m_input.location );
 
     std::string token;
     Input.getTokens( 1, false ); // komendy 'case sensitive'
@@ -721,7 +742,7 @@ putvalues_event::run_() {
     else {
         // przekazanie do pojazdu
         WriteLog( " Vehicle: [" + m_activator->name() +"]" );
-        m_activator->MoverParameters->PutCommand(
+        m_activator->physics->PutCommand(
             m_input.data_text,
             m_input.data_value_1,
             m_input.data_value_2,
@@ -938,6 +959,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -949,10 +973,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -977,10 +999,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1021,10 +1043,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1033,7 +1055,7 @@ whois_event::run_() {
                         m_activator->ctOwner ) };
                 auto const consistbrakelevel { (
                     owner != nullptr ?
-                        owner->fReady :
+                        owner->BrakesReleaseLevel() :
                         -1.0 ) };
                 auto const collisiondistance { (
                     owner != nullptr ?
@@ -1041,45 +1063,45 @@ whois_event::run_() {
                         -1.0 ) };
 
                 targetcell->UpdateValues(
-                    m_activator->MoverParameters->TypeName, // typ pojazdu
+                    m_activator->physics->TypeName, // typ pojazdu
                     consistbrakelevel,
                     collisiondistance,
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
                     "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[type: " + m_activator->MoverParameters->TypeName + "], "
+                    + "[type: " + m_activator->physics->TypeName + "], "
                     + "[consist brake level: " + to_string( consistbrakelevel, 2 ) + "], "
                     + "[obstacle distance: " + to_string( collisiondistance, 2 ) + " m]" );
             }
             else {
                 // jeśli parametry ładunku
                 targetcell->UpdateValues(
-                    m_activator->MoverParameters->LoadType.name, // nazwa ładunku
-                    m_activator->MoverParameters->LoadAmount, // aktualna ilość
-                    m_activator->MoverParameters->MaxLoad, // maksymalna ilość
+                    m_activator->physics->LoadType.name, // nazwa ładunku
+                    m_activator->physics->LoadAmount(), // aktualna ilość
+                    m_activator->physics->MaxLoad(), // maksymalna ilość
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
                     "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[load type: " + m_activator->MoverParameters->LoadType.name + "], "
-                    + "[current load: " + to_string( m_activator->MoverParameters->LoadAmount, 2 ) + "], "
-                    + "[max load: " + to_string( m_activator->MoverParameters->MaxLoad, 2 ) + "]" );
+                    + "[load type: " + m_activator->physics->LoadType.name + "], "
+                    + "[current load: " + to_string( m_activator->physics->LoadAmount(), 2 ) + "], "
+                    + "[max load: " + to_string( m_activator->physics->MaxLoad(), 2 ) + "]" );
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
-                m_activator->MoverParameters->Power, // moc pojazdu silnikowego: 0 dla wagonu
+                m_activator->physics->Power, // moc pojazdu silnikowego: 0 dla wagonu
                 m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
             WriteLog(
                 "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
                 + "[destination: " + m_activator->asDestination + "], "
                 + "[direction: " + std::to_string( m_activator->DirectionGet() ) + "], "
-                + "[engine power: " + to_string( m_activator->MoverParameters->Power, 2 ) + "]" );
+                + "[engine power: " + to_string( m_activator->physics->Power, 2 ) + "]" );
         }
         // +0
         else {
@@ -1169,22 +1191,45 @@ logvalues_event::export_as_text_( std::ostream &Output ) const {
 void
 multi_event::init() {
 
-    auto const conditiontchecksmemcell { ( m_conditions.flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
+    // the lead of a repeated name has its comparison off (LeadRepeatedName()), and the cells it compares named as for any other
+    auto const conditiontchecksmemcell { ( ( m_conditions.flags | leadComparison ) & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
     // not all multi-events have memory cell checks, for the ones which don't we can keep quiet about it
     init_targets( simulation::Memory, "memory cell", conditiontchecksmemcell );
     if( m_ignored ) {
         // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
+        if( conditiontchecksmemcell
+         && std::ranges::any_of( m_targets, []( basic_node const &Target ) { return std::get<scene::basic_node *>( Target ) == nullptr; } ) ) {
+            // init_targets() named the missing cell; say what it does to the event, as it isn't what the scenery asks for
+            // the track and probability tests still apply, only the comparison is off
+            auto const otherconditions { ( m_conditions.flags & ( flags::track_busy | flags::track_free | flags::probability ) ) != 0 };
+            ErrorLog( std::format(
+                "Bad event: \"{}\" compares a memory cell which doesn't exist, so its memcompare test is off{}",
+                m_name,
+                otherconditions ? std::string() : " and it always runs the events before its else" ) );
+        }
         m_conditions.flags &= ~( flags::text | flags::value1 | flags::value2 );
+        leadComparison = 0;
         m_ignored = false;
     }
     // conditional data
     m_conditions.bind( &m_targets );
-    m_conditions.init();
+    m_conditions.init( m_name );
     // child events bindings
     for( auto &childevent : m_children ) {
         std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
-        if( std::get<basic_event *>( childevent ) == nullptr ) {
+        if( std::get<basic_event *>( childevent ) == nullptr
+         && false == simulation::Events.is_deferred( std::get<std::string>( childevent ) ) ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find event \"" + std::get<std::string>( childevent ) + "\"" );
+        }
+    }
+}
+
+void
+multi_event::rebind_children() {
+
+    for( auto &childevent : m_children ) {
+        if( std::get<basic_event *>( childevent ) == nullptr ) {
+            std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
         }
     }
 }
@@ -1220,6 +1265,66 @@ std::vector<scene::basic_node *> basic_event::target_nodes() const {
     return result;
 }
 
+void
+basic_event::collect_references( references &References ) const {
+
+    for( auto const *node : target_nodes() ) {
+        References.nodes.push_back( node );
+        References.names.push_back( node->name() );
+    }
+}
+
+void
+input_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.nodes.push_back( source );
+        References.names.push_back( source->name() );
+    }
+}
+
+void
+updatevalues_event::collect_references( references &References ) const {
+
+    input_event::collect_references( References );
+    m_conditions.collect_tracks( References );
+}
+
+void
+multi_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    m_conditions.collect_tracks( References );
+    for( auto const &child : m_children ) {
+        if( auto const *event { std::get<basic_event *>( child ) }; event != nullptr ) {
+            References.events.push_back( event );
+        }
+    }
+}
+
+void
+sound_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    for( auto const &target : m_sounds ) {
+        if( auto const *sound { std::get<sound_source *>( target ) }; sound != nullptr ) {
+            References.nodes.push_back( sound );
+            References.names.push_back( sound->name() );
+        }
+    }
+}
+
+void
+texture_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.nodes.push_back( source );
+        References.names.push_back( source->name() );
+    }
+}
+
 std::vector<std::string> multi_event::dump_children_names() const {
     std::vector<std::string> result;
     for (auto const &childevent : m_children) {
@@ -1247,7 +1352,7 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input );
+            m_conditions.deserialize( Input, m_name );
             // NOTE: condition block comes last so we can bail out afterwards
             break;
         }
@@ -1268,6 +1373,23 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+void
+multi_event::LeadRepeatedName( bool const Lead ) {
+
+    if( Lead == LeadsRepeatedName() ) {
+        return;
+    }
+    basic_event::LeadRepeatedName( Lead );
+    auto constexpr comparison { static_cast<unsigned int>( flags::text | flags::value1 | flags::value2 ) };
+    if( Lead ) {
+        leadComparison = m_conditions.flags & comparison;
+        m_conditions.flags &= ~comparison;
+    }
+    else {
+        m_conditions.flags |= std::exchange( leadComparison, 0u );
+    }
+}
+
 // run() subclass details
 void
 multi_event::run_() {
@@ -1279,8 +1401,12 @@ multi_event::run_() {
         WriteLog( "Type: Multi-event" );
         for( auto &childwrapper : m_children ) {
             auto *childevent { std::get<basic_event*>( childwrapper ) };
-            if( childevent == nullptr ) { continue; }
             if( std::get<bool>( childwrapper ) != conditiontest ) { continue; }
+            if( childevent == nullptr ) {
+                // an event of a region of the logic not loaded yet runs when it is
+                simulation::Events.launch_deferred( std::get<std::string>( childwrapper ), m_activator );
+                continue;
+            }
 
             if( childevent != this ) {
                 // normalnie dodać
@@ -1558,6 +1684,10 @@ animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        // clips and channels go by the model, not by its submodels
+        return;
+    }
     if( m_animationtype == 4 ) {
         // vmd animations target whole model
         return;
@@ -1639,11 +1769,40 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 2 ]
             >> m_animationparams[ 3 ];
     }
+    else if( token == "clip" ) {
+        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
+        // stops the clips playing
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = clip_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 1.0;
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
+    else if( token == "channel" ) {
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = channel_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 0.0;
+            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
             m_animationfilename = token;
-            std::ifstream file( paths::models + m_animationfilename, std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation size, previously held in param 7
@@ -1674,6 +1833,10 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        run_clips();
+        return;
+    }
 	// animation modes target specific submodels
 	m_animationcontainers.remove_if([this](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1704,6 +1867,27 @@ animation_event::run_() {
 }
 
 void
+animation_event::run_clips() const {
+
+    for( auto const &target : m_targets ) {
+        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        if( model == nullptr ) { continue; }
+        if( m_animationtype == channel_animation ) {
+            if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+                ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find channel " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+            }
+            continue;
+        }
+        if( m_animationparams[ 0 ] <= 0.0 ) {
+            model->stop_clips();
+        }
+        else if( false == model->play_clip( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find clip " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+        }
+    }
+}
+
+void
 animation_event::finish() const {
 
     for (auto const &container : m_animationcontainers) {
@@ -1717,6 +1901,10 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        Output << ( m_animationtype == clip_animation ? "clip " : "channel " ) << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+        return;
+    }
     // animation type
     Output << (
         m_animationtype == 1 ? "rotate" :
@@ -1877,6 +2065,12 @@ switch_event::run_() {
     for( auto &target : m_targets ) {
         auto *targettrack { static_cast<TTrack *>( std::get<scene::basic_node *>( target ) ) };
         if( targettrack == nullptr ) { continue; }
+        // a switch run through stays as the wheels left it, out of use until checked (physics.derailment new with
+        // physics.derailment.runthrough yes)
+        if( targettrack->eType == tt_Switch
+         && targettrack->throw_refused( m_switchstate ) ) {
+            continue;
+        }
         // event effect code
         targettrack->Switch(
             m_switchstate,
@@ -1958,6 +2152,53 @@ void
 track_event::export_as_text_( std::ostream &Output ) const {
 
     Output << m_velocity << ' ';
+}
+
+
+
+// prepares event for use
+void
+disconnector_event::init() {
+    // odłączniki to nie węzły scenerii: szukane po nazwie przy wykonaniu
+}
+
+// event type string
+std::string
+disconnector_event::type() const {
+
+    return "disconnector";
+}
+
+// deserialize() subclass details
+void
+disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
+    Input.getTokens();
+    std::string state;
+    Input >> state;
+    m_state = ( state == "open" ? 1 : state == "earthed" ? 2 : 0 );
+    if( state != "open" && state != "earthed" && state != "closed" ) {
+        ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
+    }
+    // preload next token
+    Input.getTokens();
+}
+
+// run() subclass details
+void
+disconnector_event::run_() {
+    WriteLog( std::string( "Type: Disconnector [" ) + catenary::disconnector_state_name( m_state ) + "]" );
+    for( auto const &target : m_targets ) {
+        if( false == catenary_disconnector_switch( std::get<std::string>( target ), m_state ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) can't find disconnector \"" + std::get<std::string>( target ) + "\"" );
+        }
+    }
+}
+
+// export_as_text() subclass details
+void
+disconnector_event::export_as_text_( std::ostream &Output ) const {
+
+    Output << catenary::disconnector_state_name( m_state ) << ' ';
 }
 
 
@@ -2282,6 +2523,7 @@ make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
     else if( type == "switch" )       { event = new switch_event(); }
     else if( type == "trackvel" )     { event = new track_event(); }
     else if( type == "trackbuckle" )  { event = new buckle_event(); }
+    else if( type == "disconnector" ) { event = new disconnector_event(); }
     else if( type == "sound" )        { event = new sound_event(); }
     else if( type == "texture" )      { event = new texture_event(); }
     else if( type == "animation" )    { event = new animation_event(); }
@@ -2330,6 +2572,10 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
             // TBD, TODO: consider ability/way to execute event2
+            if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
+                // the event is in a region of the logic not loaded yet, and runs when it loads
+                continue;
+            }
             simulation::Events.AddToQuery( launcher->Event1, nullptr );
         }
     }
@@ -2339,10 +2585,29 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
+    auto const owndraws { Global.own_draws() };
+    if( owndraws ) {
+        ++m_drawframe;
+        m_drawruns.clear();
+    }
     // process currently queued events
     CheckQuery();
     // test list of global events for possible new additions to the queue
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
     for( auto *launcher : m_launcherqueue ) {
+        if( owndraws ) {
+            // a test run without the assets: the launcher draws from an engine of its own, see m_drawframe
+            engine.engine.reset();
+            engine.seed[ 0 ] = own_draw_seed( m_drawframe, 4 );
+            engine.seed[ 1 ] = own_draw_key( launcher->name() );
+            set_thread_lazy_random_engine( &engine );
+        }
+        if( launcher->Event1 == nullptr ) {
+            // nothing to launch, unless the event is in a region of the logic not loaded yet
+            update_deferred_launcher( *launcher );
+            continue;
+        }
 		if (launcher->check_conditions() && launcher->Event1) {
 			// NOTE: we're presuming global events aren't going to use event2
 
@@ -2357,14 +2622,36 @@ event_manager::update() {
 			}
 		}
     }
+    set_thread_lazy_random_engine( mainengine );
+}
+
+void
+event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
+
+    if( false == is_deferred( Launcher.asEvent1Name ) || false == Launcher.check_conditions() ) {
+        return;
+    }
+    if( Launcher.check_activation() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        launch_deferred( Launcher.asEvent1Name, nullptr );
+    }
+    if( Launcher.check_activation_key() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        // the command keeps the launch when it comes, as the event isn't there (simulation::state_manager::process_commands())
+        m_relay.post( user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &Launcher.asEvent1Name );
+    }
 }
 
 // adds provided event to the collection. returns: true on success
 // TBD, TODO: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
+    // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)
+    Event->statementOrder = table_statement_order().value_or( lastOrder + 1 );
+    lastOrder = std::max( lastOrder, Event->statementOrder );
     // najpierw sprawdzamy, czy nie ma, a potem dopisujemy
     auto lookup = m_eventmap.find( Event->m_name );
+    auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
         auto const size = Event->m_name.size();
@@ -2388,29 +2675,34 @@ event_manager::insert( basic_event *Event ) {
             return false;
         }
 
-        auto *duplicate = m_events[ lookup->second ];
-        if( Global.bJoinEvents ) {
-            // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->append( Event );
-        }
-        else {
-            // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
-            // can be cleaned up if pointers to events were replaced with handles
+        // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
+        // can be cleaned up if pointers to events were replaced with handles
+        if( false == Global.bJoinEvents && false == m_quietstart ) {
+            // a region of the logic loading again told it when it loaded first
             ErrorLog( "Bad scenario: duplicate event name \"" + Event->m_name + "\"" );
-            duplicate->append( Event ); // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->m_ignored = true; // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
         }
+        comesfirst = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
     }
 
     m_events.emplace_back( Event );
+    m_eventbirths.resize( m_events.size(), 0 );
+    ++m_lastbirth;
+    m_eventbirths.back() = m_lastbirth;
+    if( comesfirst ) {
+        lookup->second = m_events.size() - 1;
+    }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
-        if( Event->m_ignored != true
+        if( Event->Ignored() != true
+         && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
         }
+        // the first of a repeated name leads it also while the events after it aren't loaded, as a whole load ignores it. given after
+        // the start queue, as a whole load queues it there before the next event of the name comes in
+        Event->LeadRepeatedName( repeatedNames.LeadsAlone( *Event, Global.bJoinEvents ) );
     }
 
     return true;
@@ -2448,14 +2740,30 @@ event_manager::FindEvent( std::string const &Name )
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
 
+    if( m_suspended )          { return false; } // a saved state is being put back, see suspend()
     if( Event->m_passive )     { return false; } // jeśli może być dodany do kolejki (nie używany w skanowaniu)
-    if( Event->m_inqueue > 0 ) { return false; } // jeśli nie dodany jeszcze do kolejki
+    if( Event->m_inqueue > 0 ) { // jeśli nie dodany jeszcze do kolejki
+        // a call of another train is lost, the event runs once, for whoever queued it first.
+        // logged once per stay in the queue, as a standing vehicle repeats its event0 call every frame,
+        // and not for the other vehicles of the same train, which repeat its eventall0 call
+        if( Owner != Event->m_activator
+         && false == Event->m_lostcalllogged
+         && false == ( Owner != nullptr && Owner->is_connected( Event->m_activator ) ) ) {
+            Event->m_lostcalllogged = true;
+            WriteLog( std::format(
+                "EVENT ALREADY IN QUEUE, NOT ADDED{}: {}{}",
+                Owner ? " by " + Owner->asName : std::string(),
+                Event->m_name,
+                Event->m_activator ? " (queued by " + Event->m_activator->asName + ")" : std::string() ) );
+        }
+        return false;
+    }
 
     // kolejka eventów jest posortowana względem (fStartTime)
     Event->m_activator = Owner;
     if( Event->is_instant() ) {
         // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
-        if( false == Event->m_ignored ) {
+        if( false == Event->Ignored() ) {
             Event->run();
         }
         // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki (and if there's no joint event it'll be set to null and processing will end here)
@@ -2468,8 +2776,10 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
                 || Event->m_inqueue > 0 ) );
     }
     if( Event != nullptr
-     && false == Event->m_ignored ) {
+     && false == Event->Ignored() ) {
         // standardowe dodanie do kolejki
+        Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
+        Event->m_lostcalllogged = false;
         ++Event->m_inqueue; // zabezpieczenie przed podwójnym dodaniem do kolejki
         WriteLog( "EVENT ADDED TO QUEUE" + ( Owner ? " by " + Owner->asName : "" ) + ": " + Event->m_name );
         Event->m_launchtime = delay + std::abs( Event->m_delay ) + Timer::GetTime(); // czas od uruchomienia scenerii
@@ -2529,6 +2839,37 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     return true;
 }
 
+// takes every event out of the queue
+void
+event_manager::clear_queue() {
+
+    while( QueryRootEvent != nullptr ) {
+        auto *queued { QueryRootEvent };
+        QueryRootEvent = queued->m_next;
+        queued->m_next = nullptr;
+        queued->m_inqueue = 0;
+    }
+}
+
+// puts the event in the queue to run at the given time, with none of its delays added
+bool
+event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime ) {
+
+    if( Event == nullptr || Event->m_inqueue > 0 ) { return false; }
+
+    Event->m_activator = Activator;
+    Event->m_launchtime = Launchtime;
+    Event->m_inqueue = 1;
+    // behind the events which run no later than it does, the way AddToQuery() keeps the queue
+    auto **link { &QueryRootEvent };
+    while( *link != nullptr && ( *link )->m_launchtime <= Launchtime ) {
+        link = &( *link )->m_next;
+    }
+    Event->m_next = *link;
+    *link = Event;
+    return true;
+}
+
 // legacy method, executes queued events
 bool
 event_manager::CheckQuery() {
@@ -2544,14 +2885,27 @@ event_manager::CheckQuery() {
             QueryRootEvent->m_launchtime = m_workevent->m_launchtime; // czas musi być ten sam, bo nie jest aktualizowany
             QueryRootEvent->m_activator = m_workevent->m_activator; // pojazd aktywujący
             QueryRootEvent->m_inqueue = 1;
+            QueryRootEvent->m_lostcalllogged = false;
             // w sumie można by go dodać normalnie do kolejki, ale trzeba te połączone posortować wg czasu wykonania
         }
         else // a jak nazwa jest unikalna, to kolejka idzie dalej
             QueryRootEvent = QueryRootEvent->m_next; // NULL w skrajnym przypadku
-        if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
+        if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            m_workevent->run();
+            if( Global.own_draws() ) {
+                // a test run without the assets: the run draws from an engine of its own, see m_drawframe
+                lazy_random_engine engine;
+                engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );
+                engine.seed[ 1 ] = own_draw_key( m_workevent->m_name ) + 0x9e3779b9u * m_drawruns[ m_workevent ]++;
+                auto *const mainengine { thread_lazy_random_engine() };
+                set_thread_lazy_random_engine( &engine );
+                m_workevent->run();
+                set_thread_lazy_random_engine( mainengine );
+            }
+            else {
+                m_workevent->run();
+            }
         } // if (tmpEvent->bEnabled)
     } // while
     return true;
@@ -2560,24 +2914,229 @@ event_manager::CheckQuery() {
 // legacy method, initializes events after deserialization from scenario file
 void
 event_manager::InitEvents() {
+    InitEvents( 0 );
+}
+
+void
+event_manager::InitEvents( std::size_t const First, std::unordered_set<basic_event const *> const &Reloaded ) {
     //łączenie eventów z pozostałymi obiektami
-    for( auto *event : m_events ) {
+    for( auto index { First }; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
         event->init();
-        if( event->m_delay < 0 ) { AddToQuery( event, nullptr ); }
+        if( event->m_delay < 0 && false == Reloaded.contains( event ) ) { AddToQuery( event, nullptr ); }
     }
 }
 
 // legacy method, initializes event launchers after deserialization from scenario file
+bool
+event_manager::launch_deferred( std::string const &Name, TDynamicObject const *Owner ) {
+
+    auto const lookup { m_deferred.find( Name ) };
+    if( lookup == m_deferred.end() ) {
+        return false;
+    }
+    m_deferredlaunches[ lookup->second ].emplace_back( Name, Owner != nullptr ? Owner->name() : std::string {} );
+    return true;
+}
+
+void
+event_manager::rebind_deferred() {
+
+    for( auto *event : m_events ) {
+        if( auto *multi { dynamic_cast<multi_event *>( event ) }; multi != nullptr ) {
+            multi->rebind_children();
+        }
+    }
+    auto const rebind = [ this ]( basic_event *&Event, std::string const &Name ) {
+        if( Event == nullptr && Name != "none" ) {
+            Event = FindEvent( Name );
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher->IsGlobal() || launcher->IsRadioActivated() ) {
+            rebind( launcher->Event1, launcher->asEvent1Name );
+            rebind( launcher->Event2, launcher->asEvent2Name );
+        }
+    }
+}
+
+void
+event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
+
+    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
+    if( released > 0 ) {
+        rebind_deferred();
+    }
+    for( auto const region : Regions ) {
+        auto const lookup { m_deferredlaunches.find( region ) };
+        if( lookup == m_deferredlaunches.end() ) {
+            continue;
+        }
+        auto const launches { std::move( lookup->second ) };
+        m_deferredlaunches.erase( lookup );
+        for( auto const &[ name, owner ] : launches ) {
+            if( auto *event { FindEvent( name ) }; event != nullptr ) {
+                AddToQuery( event, owner.empty() ? nullptr : simulation::Vehicles.find( owner ) );
+            }
+        }
+    }
+}
+
+void
+event_manager::defer_region( std::vector<std::string> const &Names, std::uint64_t const Region ) {
+
+    for( auto const &name : Names ) {
+        m_deferred.try_emplace( name, Region );
+    }
+}
+
+std::vector<basic_event *>
+event_manager::take_out( std::function<bool( basic_event const * )> const &Taken ) {
+
+    std::vector<basic_event *> out;
+    auto constexpr gone { static_cast<std::size_t>( -1 ) };
+    std::vector<std::size_t> places( m_events.size(), gone );
+    event_sequence events;
+    std::vector<std::uint64_t> births;
+    for( std::size_t index = 0; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
+        if( event != nullptr && Taken( event ) ) {
+            out.push_back( event );
+            continue;
+        }
+        places[ index ] = events.size();
+        events.push_back( event );
+        births.push_back( index < m_eventbirths.size() ? m_eventbirths[ index ] : 0 );
+    }
+    if( out.empty() ) {
+        return out;
+    }
+    m_events = std::move( events );
+    m_eventbirths = std::move( births );
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    // the events of a name left stay in their order
+    repeated_names<basic_event>::Relink( m_events, taken );
+    // a name leads to the first event of the name, the later ones are appended to it (insert())
+    std::unordered_set<std::string> orphaned;
+    for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
+        if( auto const place { places[ entry->second ] }; place != gone ) {
+            entry->second = place;
+            ++entry;
+        }
+        else {
+            orphaned.insert( entry->first );
+            entry = m_eventmap.erase( entry );
+        }
+    }
+    // one pass over the events left for all the names: the first of each in the order of the statements takes it, and doesn't lead
+    for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
+        auto const *event { m_events[ index ] };
+        if( event == nullptr || false == orphaned.contains( event->m_name ) ) {
+            continue;
+        }
+        if( auto const [ entry, added ] { m_eventmap.try_emplace( event->m_name, index ) };
+            false == added && event->StatementOrder() < m_events[ entry->second ]->StatementOrder() ) {
+            entry->second = index;
+        }
+    }
+    std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
+    auto const unbind = [ &taken ]( basic_event *&Event ) {
+        if( taken.contains( Event ) ) {
+            Event = nullptr;
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher != nullptr ) {
+            unbind( launcher->Event1 );
+            unbind( launcher->Event2 );
+        }
+    }
+    return out;
+}
+
+std::vector<TEventLauncher *>
+event_manager::take_out_launchers( std::function<bool( TEventLauncher const * )> const &Taken ) {
+
+    auto out { m_inputdrivenlaunchers.take_out( Taken ) };
+    auto radio { m_radiodrivenlaunchers.take_out( Taken ) };
+    out.insert( out.end(), radio.begin(), radio.end() );
+    std::unordered_set<TEventLauncher const *> const taken { out.begin(), out.end() };
+    std::erase_if( m_launcherqueue, [ &taken ]( TEventLauncher const *Launcher ) { return taken.contains( Launcher ); } );
+    return out;
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<basic_event * const> Events ) const {
+
+    return table_births::of( m_events, m_eventbirths, Events );
+}
+
+std::vector<std::uint64_t>
+event_manager::births_of( std::span<TEventLauncher * const> Launchers ) const {
+
+    // each launcher is in one of the two tables, the other one gives it none
+    auto births { m_inputdrivenlaunchers.births_of( Launchers ) };
+    auto const radio { m_radiodrivenlaunchers.births_of( Launchers ) };
+    for( std::size_t index = 0; index < births.size(); ++index ) {
+        births[ index ] = std::max( births[ index ], radio[ index ] );
+    }
+    return births;
+}
+
+void
+event_manager::settle( std::span<basic_event * const> Events, std::span<std::uint64_t const> Births ) {
+
+    auto const order { table_births::settle( m_events, m_eventbirths, m_lastbirth, Events, Births ) };
+    if( order.empty() ) {
+        return;
+    }
+    table_births::reorder( m_events, order );
+    table_births::reorder( m_eventbirths, order );
+    auto const moved { table_births::moves( order ) };
+    for( auto &[ name, place ] : m_eventmap ) {
+        place = moved[ place ];
+    }
+}
+
+std::vector<std::size_t>
+event_manager::launcher_places() const {
+
+    std::vector<std::size_t> places;
+    auto const &input { m_inputdrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < input.size(); ++index ) {
+        places.push_back( static_cast<std::size_t>( m_inputdrivenlaunchers.birth( index ) ) - 1 );
+    }
+    auto const first { static_cast<std::size_t>( m_inputdrivenlaunchers.last_birth() ) };
+    auto const &radio { m_radiodrivenlaunchers.sequence() };
+    for( std::size_t index = 0; index < radio.size(); ++index ) {
+        places.push_back( first + static_cast<std::size_t>( m_radiodrivenlaunchers.birth( index ) ) - 1 );
+    }
+    return places;
+}
+
+void
+event_manager::settle( std::span<TEventLauncher * const> Launchers, std::span<std::uint64_t const> Births ) {
+
+    m_inputdrivenlaunchers.settle( Launchers, Births );
+    m_radiodrivenlaunchers.settle( Launchers, Births );
+}
+
 void
 event_manager::InitLaunchers() {
 
-    std::vector<basic_table<TEventLauncher> *> launchertables {
-        &m_inputdrivenlaunchers,
-        &m_radiodrivenlaunchers
+    InitLaunchers( { 0, 0 } );
+}
+
+void
+event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) {
+
+    std::vector<std::pair<basic_table<TEventLauncher> *, std::size_t>> launchertables {
+        { &m_inputdrivenlaunchers, First.first },
+        { &m_radiodrivenlaunchers, First.second }
     };
 
-    for( auto *launchertable : launchertables ) {
-        for( auto *launcher : launchertable->sequence() ) {
+    for( auto const &[ launchertable, first ] : launchertables ) {
+        auto const &launchers { launchertable->sequence() };
+        for( auto index { first }; index < launchers.size(); ++index ) {
+            auto *launcher { launchers[ index ] };
 
             if( launcher->iCheckMask != 0 ) {
                 if( launcher->asMemCellName != "none" ) {
@@ -2592,16 +3151,17 @@ event_manager::InitLaunchers() {
                 }
             }
 
+            // an event in a region of the logic not loaded yet is bound when the region loads (release_deferred())
             if( launcher->asEvent1Name != "none" ) {
                 launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
-                if( launcher->Event1 == nullptr ) {
+                if( launcher->Event1 == nullptr && false == is_deferred( launcher->asEvent1Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent1Name + "\"" );
                 }
             }
 
             if( launcher->asEvent2Name != "none" ) {
                 launcher->Event2 = simulation::Events.FindEvent( launcher->asEvent2Name );
-                if( launcher->Event2 == nullptr ) {
+                if( launcher->Event2 == nullptr && false == is_deferred( launcher->asEvent2Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent2Name + "\"" );
                 }
             }

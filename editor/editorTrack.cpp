@@ -26,6 +26,7 @@ http:
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/asciiname.h"
 
 #include <algorithm>
 #include <cmath>
@@ -481,6 +482,12 @@ bool editor_track::name_valid(TTrack const &Track, std::string &Name, std::strin
 	if (Name.find_first_of(" \t\r\n\"';") != std::string::npos || Name.find("//") != std::string::npos)
 	{
 		Reason = "The name can't hold blanks, quotes, semicolons or //";
+		return false;
+	}
+	// the names the editor gives are plain ASCII: the code page of a scenery file decides what other letters turn into
+	if (false == ascii_name::plain(Name))
+	{
+		Reason = "The name can hold ASCII only: no Polish letters or other characters outside of it";
 		return false;
 	}
 	auto *owner{simulation::Paths.find(Name)};
@@ -3876,7 +3883,7 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	double constexpr reach{50.0};
 	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(point_at(Piece, nearest_parameter(Piece, Point)), Point); };
 	auto const scanned = [](std::pair<std::string, basic_event *> const &Event) {
-		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->m_ignored;
+		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->Ignored();
 	};
 	// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
 	auto const nearer = [&](std::pair<std::string, basic_event *> const &Event) {

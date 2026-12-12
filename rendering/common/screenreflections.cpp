@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/ubo.h"
 #include "utilities/Globals.h"
 
+#include <array>
+
 namespace
 {
 
@@ -59,7 +61,7 @@ void gfx::screen_reflections::begin_frame(glm::mat4 const &Projection, glm::dmat
 	{
 		m_reprojectioncab = glm::mat4{m_history.projection * glm::dmat4{m_history.view} * m_history.cab * glm::inverse(m_current.cab) * toworld};
 		// the vehicle stands on the origin of its model, along z, up to its height
-		auto const &dimensions{Cab->MoverParameters->Dim};
+		auto const &dimensions{Cab->Dimensions()};
 		glm::dvec3 const lower{-0.5 * dimensions.W - CAB_BOX_MARGIN, -CAB_BOX_MARGIN, -0.5 * dimensions.L - CAB_BOX_MARGIN};
 		glm::dvec3 const upper{0.5 * dimensions.W + CAB_BOX_MARGIN, dimensions.H + CAB_BOX_MARGIN, 0.5 * dimensions.L + CAB_BOX_MARGIN};
 		auto const centre{0.5 * (lower + upper)};
@@ -120,8 +122,8 @@ float gfx::screen_reflections::steps(int const Level)
 
 void gfx::screen_reflections::draw_debug_ui(char const *Raytracing) const
 {
-	char const *levels[]{"no", "low (16 steps)", "medium (32 steps)", "high (64 steps)"};
-	ImGui::Combo("screen space reflections (gfx.ssr)", &Global.gfx_ssr, levels, IM_ARRAYSIZE(levels));
+	std::array const levels{"no", "low (16 steps)", "medium (32 steps)", "high (64 steps)"};
+	ImGui::Combo("screen space reflections (gfx.ssr)", &Global.gfx_ssr, levels.data(), static_cast<int>(levels.size()));
 	ImGui::SliderFloat("longest ray, m (gfx.ssr.range)", &Global.gfx_ssr_range, 10.f, 2000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("roughest surface reflecting the scene (gfx.ssr.roughness)", &Global.gfx_ssr_roughness, 0.f, 1.f, "%.2f");
 	if (Global.gfx_ssr > 0)

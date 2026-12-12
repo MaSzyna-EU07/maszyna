@@ -13,8 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
-#include <cinttypes>
-#include <cstdio>
+#include <algorithm>
+#include <format>
+#include <functional>
 
 namespace vk14
 {
@@ -49,7 +50,7 @@ std::size_t constexpr freed_kept{16384};
 
 void add(std::uint64_t const Handle, entry &&Entry)
 {
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	g_live[Handle] = std::move(Entry);
 }
 
@@ -81,21 +82,23 @@ void remove(std::uint64_t const Handle) noexcept
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 std::string bytes(VkDeviceSize const Size)
 {
-	return (Size >= 1024 * 1024 ? std::to_string(Size / (1024 * 1024)) + " MiB" : Size >= 1024 ? std::to_string(Size / 1024) + " KiB" : std::to_string(Size) + " B");
+	if (Size >= 1024 * 1024)
+		return std::format("{} MiB", Size / (1024 * 1024));
+	if (Size >= 1024)
+		return std::format("{} KiB", Size / 1024);
+	return std::format("{} B", Size);
 }
 
 } // namespace
 
 void enable(bool const Enabled)
 {
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	g_enabled = Enabled;
 	g_live.clear();
 	g_freed.clear();
@@ -112,7 +115,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	{
 		return {};
 	}
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	// the addresses of the blocks of memory, from the buffers in them: an image is at the address of its block and its offset
 	std::unordered_map<VkDeviceMemory, VkDeviceAddress> blocks;
 	for (auto const &[handle, item] : g_live)
@@ -122,7 +125,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 			blocks.emplace(item.memory, item.address - item.offset);
 		}
 	}
-	auto const placed = [&](entry const &Item) -> VkDeviceAddress {
+	auto const placed = [&](entry const &Item) {
 		if (Item.address != 0)
 		{
 			return Item.address;
@@ -139,7 +142,8 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	// what holds the addresses
 	entry const *below{nullptr};
 	entry const *above{nullptr};
-	VkDeviceAddress belowend{0}, abovestart{0};
+	VkDeviceAddress belowend{0};
+	VkDeviceAddress abovestart{0};
 	std::size_t holders{0};
 	for (auto const &[handle, item] : g_live)
 	{
@@ -177,7 +181,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		{
 			++freed;
 			auto const ago{std::chrono::duration<double, std::milli>(now - it->freed).count()};
-			note("in the " + label(*it, address) + " let go " + std::to_string(static_cast<long long>(ago)) + " ms ago");
+			note(std::format("in the {} let go {} ms ago", label(*it, address), static_cast<long long>(ago)));
 		}
 	}
 	if (holders == 0)
@@ -202,9 +206,13 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 				{
 					break;
 				}
-				if (it->dedicated && (++count <= 8))
+				if (it->dedicated)
 				{
-					recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+					++count;
+					if (count <= 8)
+					{
+						recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+					}
 				}
 			}
 			std::size_t live{0};
@@ -224,7 +232,8 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		auto const upper{Upper - wrap};
 		entry const *holder{nullptr};
 		entry const *next{nullptr};
-		VkDeviceAddress holderstart{0}, nextstart{0};
+		VkDeviceAddress holderstart{0};
+		VkDeviceAddress nextstart{0};
 		for (auto const &[handle, item] : g_live)
 		{
 			auto const address{placed(item)};
@@ -287,6 +296,29 @@ VkDeviceAddress image_address(VmaAllocator const Allocator, VkDevice const Devic
 
 } // namespace address_registry
 
+// the uses of the memory
+
+std::string_view MemoryUseOf(std::string_view const Name, std::string_view const Group)
+{
+	if (false == Group.empty())
+	{
+		return Group;
+	}
+	auto const end{Name.find_last_not_of("0123456789 ")};
+	return (end == std::string_view::npos ? std::string_view{"unnamed"} : Name.substr(0, end + 1));
+}
+
+void MemoryCount::Release() noexcept
+{
+	if (tally != nullptr)
+	{
+		tally->bytes -= bytes;
+		--tally->count;
+	}
+	tally = nullptr;
+	bytes = 0;
+}
+
 // allocator
 
 allocator::~allocator()
@@ -337,6 +369,11 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	{
 		m_deviceheaps[i] = ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0);
 	}
+	deviceTypes.assign(memory.memoryTypeCount, false);
+	for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i)
+	{
+		deviceTypes[i] = ((memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0);
+	}
 	return true;
 }
 
@@ -370,22 +407,70 @@ VkSharingMode allocator::sharing(bool const Shared, std::uint32_t &Count, std::u
 
 void allocator::budget(VkDeviceSize &Usage, VkDeviceSize &Budget) const
 {
-	Usage = 0;
-	Budget = 0;
+	auto const summed{Heaps()};
+	Usage = summed.usage;
+	Budget = summed.budget;
+}
+
+MemoryHeaps allocator::Heaps() const
+{
+	MemoryHeaps result;
 	if (m_allocator == VK_NULL_HANDLE)
 	{
-		return;
+		return result;
 	}
 	std::vector<VmaBudget> budgets(m_heapcount);
 	vmaGetHeapBudgets(m_allocator, budgets.data());
 	for (std::uint32_t i = 0; i < m_heapcount; ++i)
 	{
-		if (m_deviceheaps[i])
+		if (false == m_deviceheaps[i])
 		{
-			Usage += budgets[i].usage;
-			Budget += budgets[i].budget;
+			continue;
+		}
+		result.usage += budgets[i].usage;
+		result.budget += budgets[i].budget;
+		result.blocks += budgets[i].statistics.blockBytes;
+		result.allocations += budgets[i].statistics.allocationBytes;
+	}
+	return result;
+}
+
+std::vector<MemoryUse> allocator::Uses() const
+{
+	std::vector<MemoryUse> result;
+	{
+		std::scoped_lock lock(tallyMutex);
+		result.reserve(tallies.size());
+		for (auto const &tally : tallies)
+		{
+			if (auto const count{tally.count.load()}; count > 0)
+			{
+				result.emplace_back(tally.group, tally.bytes.load(), count);
+			}
 		}
 	}
+	std::ranges::sort(result, std::ranges::greater{}, &MemoryUse::bytes);
+	return result;
+}
+
+MemoryCount allocator::Count(std::string_view const Group, std::uint32_t const Memorytype, VkDeviceSize const Bytes) const
+{
+	if ((Memorytype >= deviceTypes.size()) || (false == deviceTypes[Memorytype]))
+	{
+		return {};
+	}
+	std::string group{Group};
+	std::scoped_lock lock(tallyMutex);
+	auto lookup{tallyGroups.find(group)};
+	if (lookup == tallyGroups.end())
+	{
+		auto &made{tallies.emplace_back(group)};
+		lookup = tallyGroups.try_emplace(std::move(group), &made).first;
+	}
+	auto *tally{lookup->second};
+	tally->bytes += Bytes;
+	++tally->count;
+	return {tally, Bytes};
 }
 
 // buffer
@@ -406,6 +491,7 @@ buffer &buffer::operator=(buffer &&Other) noexcept
 		std::swap(m_size, Other.m_size);
 		std::swap(m_mapped, Other.m_mapped);
 		std::swap(m_address, Other.m_address);
+		std::swap(counted, Other.counted);
 	}
 	return *this;
 }
@@ -427,15 +513,16 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO;
+	using enum memory_kind;
 	switch (Kind)
 	{
-	case memory_kind::device:
+	case device:
 		allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 		break;
-	case memory_kind::upload:
+	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 		break;
-	case memory_kind::readback:
+	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 		break;
 	}
@@ -453,17 +540,22 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		m_allocation = VK_NULL_HANDLE;
 		return false;
 	}
-	if (registered)
+	if ((info.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0)
 	{
+		// taken here for every buffer which has one, so address() only reads it
 		VkBufferDeviceAddressInfo addressinfo{};
 		addressinfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
 		addressinfo.buffer = m_buffer;
 		m_address = vkGetBufferDeviceAddress(Allocator.device_handle(), &addressinfo);
+	}
+	if (registered)
+	{
 		address_registry::add(handle_value(m_buffer), {m_address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
 	}
 	m_allocator = Allocator.handle();
 	m_size = Size;
 	m_mapped = static_cast<std::uint8_t *>(allocated.pMappedData);
+	counted = Allocator.Count(MemoryUseOf(Name, {}), allocated.memoryType, allocated.size);
 	name_object(Allocator.device_handle(), VK_OBJECT_TYPE_BUFFER, handle_value(m_buffer), Name);
 	return true;
 }
@@ -478,26 +570,12 @@ void buffer::destroy()
 		}
 		vmaDestroyBuffer(m_allocator, m_buffer, m_allocation);
 	}
+	counted.Release();
 	m_buffer = VK_NULL_HANDLE;
 	m_allocation = VK_NULL_HANDLE;
 	m_size = 0;
 	m_mapped = nullptr;
 	m_address = 0;
-}
-
-VkDeviceAddress buffer::address() const
-{
-	if ((m_buffer == VK_NULL_HANDLE) || (m_address != 0))
-	{
-		return m_address;
-	}
-	VmaAllocatorInfo allocator{};
-	vmaGetAllocatorInfo(m_allocator, &allocator);
-	VkBufferDeviceAddressInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
-	info.buffer = m_buffer;
-	m_address = vkGetBufferDeviceAddress(allocator.device, &info);
-	return m_address;
 }
 
 void buffer::flush(VkDeviceSize Offset, VkDeviceSize Size) const
@@ -542,7 +620,7 @@ VkImageAspectFlags image::aspect() const
 	return VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
-bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name)
+bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name, std::string_view const Group)
 {
 	destroy();
 	m_desc = Desc;
@@ -573,6 +651,7 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	m_allocator = Allocator.handle();
 	m_device = Allocator.device_handle();
 	m_bytes = allocated.size;
+	counted = Allocator.Count(MemoryUseOf(Name, Group), allocated.memoryType, allocated.size);
 	if (address_registry::enabled())
 	{
 		// an image in a block of the allocator (the memory has device addresses there) is placed exactly; one in memory of its own isn't
@@ -616,6 +695,7 @@ void image::destroy()
 		}
 		vmaDestroyImage(m_allocator, m_image, m_allocation);
 	}
+	counted.Release();
 	m_view = VK_NULL_HANDLE;
 	m_image = VK_NULL_HANDLE;
 	m_allocation = VK_NULL_HANDLE;
@@ -675,7 +755,7 @@ void transition(command_stream *Commands, image &Image, VkImageLayout Layout, Vk
 
 void deletion_queue::push(std::uint64_t Value, std::function<void()> &&Deleter)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_entries.emplace_back(Value, std::move(Deleter));
 }
 
@@ -685,14 +765,14 @@ void deletion_queue::collect(std::uint64_t Completed)
 	// value of the frame too). the deleters run outside of the lock
 	std::vector<std::function<void()>> deleters;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		while ((false == m_entries.empty()) && (m_entries.front().first <= Completed))
 		{
 			deleters.emplace_back(std::move(m_entries.front().second));
 			m_entries.pop_front();
 		}
 	}
-	for (auto &deleter : deleters)
+	for (auto const &deleter : deleters)
 	{
 		deleter();
 	}
@@ -702,12 +782,12 @@ void deletion_queue::flush()
 {
 	std::deque<std::pair<std::uint64_t, std::function<void()>>> entries;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		entries.swap(m_entries);
 	}
-	for (auto &entry : entries)
+	for (auto const &[value, deleter] : entries)
 	{
-		entry.second();
+		deleter();
 	}
 }
 
@@ -730,14 +810,14 @@ void frame_ring::destroy()
 
 void frame_ring::begin_frame(std::uint32_t Frame)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_base = m_sizeperframe * Frame;
 	m_used = 0;
 }
 
 ring_slice frame_ring::allocate(VkDeviceSize Size, VkDeviceSize Alignment)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const alignment{std::max<VkDeviceSize>(Alignment, 4)};
 	auto const offset{(m_used + alignment - 1) / alignment * alignment};
 	if ((m_buffer.mapped() == nullptr) || (offset + Size > m_sizeperframe))
@@ -755,7 +835,7 @@ ring_slice frame_ring::allocate(VkDeviceSize Size, VkDeviceSize Alignment)
 
 void frame_ring::flush() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_buffer.flush(m_base, m_used);
 }
 

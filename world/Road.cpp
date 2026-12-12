@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Road.h"
+#include "world/worldimport.h"
 
 #include "world/RoadOrder.h"
 #include "world/Track.h"
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 namespace
 {
@@ -2322,7 +2324,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	m_state = state{};
 	Input.getTokens(3);
 	Input >> m_state.centre.x >> m_state.centre.y >> m_state.centre.z;
-	m_state.centre += Offset;
+	m_state.centre = world_geometry::scenery_point( m_state.centre + Offset );
 	std::vector<int> stoplines;
 	// what's said about the arms may come ahead of them, so it waits until all is read
 	std::vector<std::pair<int, std::string>> priorities;
@@ -2346,7 +2348,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			arm_data arm;
 			Input.getTokens(3);
 			Input >> arm.position.x >> arm.position.y >> arm.position.z;
-			arm.position += Offset;
+			arm.position = world_geometry::scenery_point( arm.position + Offset );
 			Input.getTokens(2);
 			Input >> arm.direction.x >> arm.direction.y;
 			Input.getTokens(3);
@@ -3160,8 +3162,8 @@ void junction_node::update(double const Deltatime)
 		if (first != nullptr)
 		{
 			gate.distance = nearest;
-			gate.speed = std::abs(first->MoverParameters->V);
-			gate.halflength = 0.5 * first->MoverParameters->Dim.L;
+			gate.speed = std::abs(first->physics->V());
+			gate.halflength = 0.5 * first->physics->Dim.L;
 			gate.taken = ways_of(gate, first);
 			gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
 		}

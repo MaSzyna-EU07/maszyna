@@ -7,8 +7,10 @@
 #include <vector>
 
 #include "input/command.h"
+#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "vehicle/Camera.h"
+#include "vehicle/DynObj.h"
 
 // the view matrix of the camera (TCamera::SetMatrix): the pitch (Angle.x) and the yaw (Angle.y) give the line of sight,
 // the roll (Angle.z) turns the view about that line, wherever the camera looks. The roll comes from the sway of the cab
@@ -78,7 +80,7 @@ std::vector<turn> const turns{
 	{-0.6f, -2.1f},
 };
 
-std::vector<float> const rolls{0.1f, -0.2f, 0.5f};
+std::vector const rolls{0.1f, -0.2f, 0.5f};
 
 } // namespace
 
@@ -153,4 +155,36 @@ TEST_CASE("camera: in the cab, the sway leaves the view out of a side window lev
 			CHECK(view.up.y == doctest::Approx(std::cos(static_cast<double>(roll))).epsilon(1e-9));
 		}
 	}
+}
+
+// the flashlight of the player (flashlighttoggle, Ctrl+Shift+F): the camera takes the command and switches it as the key
+// goes up, once for a press and its release, also with gfx.lights.clustered off (the log then says it lights nothing)
+TEST_CASE("camera: the flashlight is switched as its key goes up, a press and the repeats leave it") {
+	auto const flashlightbefore{Global.flashlight};
+	auto const clusteredbefore{Global.gfx_lights_clustered};
+	Global.flashlight = false;
+
+	TCamera camera;
+	camera.Init({}, {}, nullptr);
+	command_data command{};
+	command.command = user_command::flashlighttoggle;
+
+	for (auto const clustered : {true, false}) {
+		CAPTURE(clustered);
+		Global.gfx_lights_clustered = clustered;
+		command.action = GLFW_PRESS;
+		CHECK(camera.OnCommand(command));
+		CHECK_FALSE(Global.flashlight);
+		command.action = GLFW_REPEAT;
+		CHECK(camera.OnCommand(command));
+		CHECK_FALSE(Global.flashlight);
+		command.action = GLFW_RELEASE;
+		CHECK(camera.OnCommand(command));
+		CHECK(Global.flashlight);
+		CHECK(camera.OnCommand(command));
+		CHECK_FALSE(Global.flashlight);
+	}
+
+	Global.flashlight = flashlightbefore;
+	Global.gfx_lights_clustered = clusteredbefore;
 }

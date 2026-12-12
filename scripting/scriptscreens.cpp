@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -108,8 +109,8 @@ std::optional<std::string> read_regular_file(std::string const &Path)
 {
 	// a folder or a device (CON, NUL, COM1...) isn't a regular file
 	std::error_code error;
-	// in the code page of the system, as the game opens its files
-	std::filesystem::path const path{Path};
+	// in the code page of the system, as the game opens its files; named in another case on the disk on Linux
+	std::filesystem::path const path{FileOnDisk(Path)};
 	if (false == std::filesystem::is_regular_file(path, error))
 	{
 		return std::nullopt;
@@ -163,7 +164,7 @@ std::optional<std::string> output_limits::take_log(std::string_view Text)
 	}
 	// cut on the start of a UTF-8 character
 	auto end{max_log_line};
-	while (end > 0 && (static_cast<std::uint8_t>(Text[end]) & 0xC0) == 0x80)
+	while (end > 0 && (static_cast<std::byte>(Text[end]) & std::byte{0xC0}) == std::byte{0x80})
 	{
 		--end;
 	}

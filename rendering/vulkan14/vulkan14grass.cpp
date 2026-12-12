@@ -36,7 +36,7 @@ void grass_field::destroy()
 	m_resources = nullptr;
 }
 
-std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name)
+std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -99,7 +99,7 @@ void grass_field::gpu_release(std::uint64_t const Id)
 	if (m_resources != nullptr)
 	{
 		// the frames in flight may still read them
-		m_resources->deletions->push(m_resources->uploads->current_value(), [images = std::move(lookup->second.images)]() {});
+		m_resources->deletions->push(m_resources->uploads->current_value(), [images = std::move(lookup->second.images)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_chunks.erase(lookup);
 }

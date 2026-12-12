@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 // the lights the light preset selector (programmer) of the occupied cab gives one vehicle of the consist
 namespace lights_programmer {
@@ -23,18 +23,19 @@ struct consist_lights {
 	int rear;
 };
 
-// Cablights: the selector's lights for the occupied cab's front and back (Lights[end::front / end::rear]).
+// Cablights: the selector's lights for the occupied cab's front and back (Lights[VehicleEnd::front / VehicleEnd::rear]).
 // Cabfacinghead: the occupied cab faces the head of the consist.
-// Direction: the vehicle's iDirection, 1 when its end::front is towards the head of the consist.
-// Coupled: whether another vehicle is coupled at the vehicle's end::front / end::rear; an end with a coupled
+// Direction: the vehicle's iDirection, 1 when its VehicleEnd::front is towards the head of the consist.
+// Coupled: whether another vehicle is coupled at the vehicle's VehicleEnd::front / VehicleEnd::rear; an end with a coupled
 // vehicle stays dark
-inline consist_lights vehicle_lights(std::array<int, 2> const &Cablights, bool const Cabfacinghead, int const Direction, std::array<bool, 2> const &Coupled) {
-	auto const headlights{Cablights[Cabfacinghead ? end::front : end::rear]};
-	auto const rearlights{Cablights[Cabfacinghead ? end::rear : end::front]};
+inline consist_lights vehicle_lights(ByEnd<int> const &Cablights, bool const Cabfacinghead, int const Direction, ByEnd<bool> const &Coupled) {
+	using enum VehicleEnd;
+	auto const headlights{Cablights[Cabfacinghead ? front : rear]};
+	auto const rearlights{Cablights[Cabfacinghead ? rear : front]};
 	// the head lights go to the vehicle's end towards the head of the consist whichever way the cab faces,
 	// so the coupling which keeps them dark is the one at that same end (eu07/maszyna#395)
-	auto const headend{Direction > 0 ? end::front : end::rear};
-	auto const rearend{Direction > 0 ? end::rear : end::front};
+	auto const headend{Direction > 0 ? front : rear};
+	auto const rearend{Direction > 0 ? rear : front};
 	return {Coupled[headend] ? 0 : headlights, Coupled[rearend] ? 0 : rearlights};
 }
 

@@ -53,6 +53,29 @@ layout(std140, binding = WEATHER_UBO_BINDING) uniform weather_ubo
 	// xy: world x and z of the direction the wind at the clouds blows to (unit), z: its speed, m/s, w: scale of the erosion of the
 	// edges of the clouds by the detail noise
 	vec4 cloud_wind;
+	// the snow lying on the ground (gl::weather_ubs::snow_cover, snow.glsl): x the depth over open flat ground, m, y the share of it
+	// the wind can carry, z how wet it is, w how heavily the snow falls now. not named snow_cover here: snow_sprites.glsl of the
+	// snow on the glasses has a constant of that name, and mat_snow_windscreen.frag takes both
+	vec4 snow_ground;
+	// xy: world x and z of where the wind which made the drifts blew to (unit), z: how far the drifts are made, w: its speed, m/s
+	vec4 snow_drift;
+	// xy: world x and z of the wind at the ground now, m/s, z: the snow it carries along the ground, w: the snow stuck to the faces
+	// turned to the wind
+	vec4 snow_wind;
+	// what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the state the adhesion of the
+	// rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
+	vec4 surface_state;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake, gl::weather_ubs::snow_wake_*, snow_wake_map): xy world x and z of
+	// the middle of its map from the camera, z the height the bases of its texels are from, from the camera, w 1 when it holds any
+	vec4 snow_wake_origin;
+	// x: 1 / the side of the map, m, y: texels across it, z: the share of the side the haze fades out over at its edge, w: how much
+	// the haze billows, 0..1
+	vec4 snow_wake_params;
+	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
+	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+	mat4 snow_wake_clear;
+	// x: 1 with the spectral atmosphere (gfx.atmosphere.spectral)
+	vec4 sky_model;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 	// colour of the fog towards the horizon by the angle from the azimuth of the sun, 0 to 180 degrees, in the units of the
 	// scene. filled on the gpu from the sky-view table of the atmosphere
@@ -127,6 +150,34 @@ vec3 fog_whiten(vec3 color, float ground)
 	return mix(color, vec3(luminance), clamp(ground, 0.0, 1.0) * fog_light.z);
 }
 
+// light of the fog in a direction, with the share Ground of the dense ground fog in it and the extinction (1/m) where the light
+// is taken. a thin haze scatters the light once, so it has the colour of the sky that way (fog_color_world). a thick fog
+// (visibility under a few hundred metres, of whatever kind) scatters it many times over: its light comes from all around
+// evenly and is as bright as a white surface under the same sky and sun - so it is never brighter than the land around it,
+// also in the twilight, when the horizon towards the sunset still glows (weather_ambient: the ambient light times 1.3; the
+// shading gives a white surface 0.65 of the ambient light and 1.5 of the sunlight, a quarter of which reaches it on average).
+// only a small bright halo is left around the sun (the droplets send the light forward in a narrow lobe), when it is up
+vec3 fog_light_color(vec3 direction, float ground, float extinction)
+{
+	if (sky_model.x < 0.5)
+		return fog_whiten(fog_color_world(direction), ground);
+	// the ground fog: the colours of the horizon towards, across and away from the sun, evened out
+	float groundshare = clamp(ground, 0.0, 1.0);
+	vec3 color = fog_color_world(direction);
+	vec3 horizon = 0.25 * (fog_horizon[0].rgb + 2.0 * fog_horizon[FOG_HORIZON_SAMPLES / 2].rgb + fog_horizon[FOG_HORIZON_SAMPLES - 1].rgb);
+	color = mix(color, horizon, 0.9 * groundshare);
+	// the rest of a thick fog (the haze of a low visibility): a white surface under the sky and the sun
+	float thick = smoothstep(0.001, 0.01, extinction) * (1.0 - groundshare);
+	vec3 sun = weather_sun_direction.xyz;
+	float sunup = weather_sun_direction.w;
+	vec3 even = weather_ambient.rgb * 0.5 + weather_sun_color.rgb * (0.375 * sunup * max(sun.y, 0.0));
+	color = mix(color, even, thick);
+	float dense = max(groundshare, thick);
+	float towards = max(dot(direction, sun), 0.0);
+	color += weather_sun_color.rgb * (sunup * 0.5 * dense * pow(towards, 200.0));
+	return fog_whiten(color, ground);
+}
+
 // fog along a ray of the view between two distances, of the haze and the ground fog of the given extinctions: rgb the light it
 // adds, a what it lets through
 vec4 fog_analytic_with(vec3 direction, float near, float far, float haze, float ground)
@@ -134,7 +185,7 @@ vec4 fog_analytic_with(vec3 direction, float near, float far, float haze, float 
 	vec2 depth = fog_optical_depth(weather_camera.x, direction.y, near, far, haze, ground);
 	float total = depth.x + depth.y;
 	float transmittance = exp(-total);
-	vec3 light = fog_whiten(fog_color_world(direction), depth.y / max(total, 1e-6)) * fog_light_factor(fog_light.y) * fog_haze.w;
+	vec3 light = fog_light_color(direction, depth.y / max(total, 1e-6), total / max(far - near, 1e-3)) * fog_light_factor(fog_light.y) * fog_haze.w;
 	return vec4(light * (1.0 - transmittance), transmittance);
 }
 
@@ -144,7 +195,8 @@ vec4 fog_analytic(vec3 direction, float near, float far, bool sky)
 	return fog_analytic_with(direction, near, far, sky ? max(fog_haze.x - fog_haze.z, 0.0) : fog_haze.x, fog_ground.x);
 }
 
-// share of the key light the clouds let through to a point, World its offset from the camera
+// share of the key light the clouds let through to a point, World its offset from the camera in the local axes of the body at the
+// camera (gl::scene_ubs::world_frame), which the weather is worked out in
 float cloud_shadow(vec3 world)
 {
 	if (cloud_shadow_params.w < 0.5)

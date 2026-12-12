@@ -88,6 +88,9 @@ float length2(vec3 v)
 // the largest difference of the distance of a texel of the ambient occlusion from the one of the fragment (a share of it) the
 // texel is taken to be of the surface of the fragment at
 const float AO_SURFACE_MATCH = 0.05;
+// how much nearer than the depth before the colour at its own pixel (a share of its distance), over a pixel's worth of its slope, a
+// fragment may lie and still be of a surface that depth holds
+const float AO_HELD_MARGIN = 0.002;
 
 // how many more lamps and headlights the fragment traces contact shadows to, see add_headlights()
 int contact_shadow_budget = 0;
@@ -840,8 +843,11 @@ vec4 reflection_scene(vec3 fragnormal, float roughness, float weight)
 // from the depth of the opaque scene drawn before its colour (gfx.postfx.ao.lighting), half its size. the four nearest texels are
 // weighed by how close they are and by how close their distance is to the one of the fragment (as in postfx_ssao_apply.frag); where
 // none of them is of the surface of the fragment (what the depth before the colour doesn't hold: the blended surfaces, the grass,
-// the cab drawn after the precipitation, the edges of objects) there's no occlusion. the distance is the one along the axis of the
-// view, near / depth with the far plane at infinity
+// the cab drawn after the precipitation, the edges of objects) there's no occlusion. a surface it doesn't hold lying just in front of
+// one it holds (the parallax skin of a coach a few decimetres in front of its seats) matches that one too, so the fragment has to
+// be the surface the depth holds at its own pixel as well: that depth is at most about a pixel's worth of the slope farther (the
+// bias of the depth pass, the first sample with msaa). the distance is the one along the axis of the view, near / depth with the
+// far plane at infinity
 float ambient_occlusion()
 {
     if (ao_params.x <= 0.0)
@@ -850,6 +856,10 @@ float ambient_occlusion()
     ivec2 half_size = textureSize(scene_ao, 0);
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float distance = max(-f_pos.z, 1e-3);
+    float slope = (abs(dFdx(distance)) + abs(dFdy(distance))) / distance;
+    float helddepth = texelFetch(scene_depth, min(pixel, full_size - 1), 0).r;
+    if ((helddepth <= 0.0) || ((projection[3][2] / helddepth - distance) / distance > AO_HELD_MARGIN + 2.0 * slope))
+        return 1.0;
     vec2 position = vec2(pixel) * 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 fraction = position - vec2(base);
@@ -1103,6 +1113,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // inside the cab the cab is what the surroundings are, where the probe holds it
         if (cabprobe && (cab_probe_params.y > 0.0))
             envcolor = cab_probe_reflection(envcolor, fragnormal, env_roughness, cabambient);
+        // not in the occupied cab: it is drawn after the depth the rays are traced through, so a ray from its glass or a shiny part
+        // of its desk passes through the cab to the scenery outside, and takes the colour of the last frame there, the inside of
+        // the cab, the view out or the glass itself, jumping from one to another as the camera moves (the glass blinks seen from
+        // the side). its probe holds what it reflects
+        bool outofcab = (cab_interior < 0.5) || (cab_interior > 1.5);
 #ifdef PBR_COAT
         // the varnish reflects the surroundings as well. the scene is traced once, for the layer which shows more of it; the
         // other one reflects the environment map alone
@@ -1114,14 +1129,14 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         }
         float baseweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) * coat_through;
         float coatweight = cubemap_share * dot(coat_spec, vec3(1.0 / 3.0));
-        bool tracing = (ssr_params.x > 0.0) || (ssr_params2.z > 0.0);
+        bool tracing = outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
         if (tracing && (coatweight >= baseweight) && (coatweight > REFLECTION_SCENE_WEIGHT))
             coat_scenecolor = reflection_scene(fragnormal, coat_roughness, coatweight);
         else if (tracing && (baseweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness, baseweight);
 #else
         float sceneweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0));
-        if (((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (sceneweight > REFLECTION_SCENE_WEIGHT))
+        if (outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (sceneweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness, sceneweight);
 #endif
     }
@@ -1153,7 +1168,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float sun_NdotL = pow(NdotL, SUN_NDOTL_SHARPNESS);
 #endif
     // the clouds hold back the sun (the moon at night) where their shadow falls
-    float cloudsun = cloud_shadow(mat3(inv_view) * f_pos.xyz);
+    float cloudsun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
     // Sun HDR scale -> SUN_DIFFUSE_SCALE, the same for the diffuse and the specular light
     cloudsun *= skyoccl.y;
     vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun);

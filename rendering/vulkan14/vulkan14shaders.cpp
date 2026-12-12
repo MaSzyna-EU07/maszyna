@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -37,6 +38,7 @@ namespace
 
 EShLanguage language_of(gfx::shader_stage const Stage)
 {
+	using enum gfx::shader_stage;
 	switch (Stage)
 	{
 	case gfx::shader_stage::vertex:
@@ -53,6 +55,7 @@ EShLanguage language_of(gfx::shader_stage const Stage)
 
 VkShaderStageFlagBits stage_bit(gfx::shader_stage const Stage)
 {
+	using enum gfx::shader_stage;
 	switch (Stage)
 	{
 	case gfx::shader_stage::vertex:
@@ -163,6 +166,22 @@ template <typename Type_> void hash_value(std::uint64_t &Hash, Type_ const &Valu
 	hash_bytes(Hash, &Value, sizeof(Value));
 }
 
+// a compute pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuardedCompute()): the call
+// alone, nothing with a destructor in the way of a fault of the driver
+struct GuardedCompute
+{
+	VkDevice device{VK_NULL_HANDLE};
+	VkComputePipelineCreateInfo const *info{nullptr};
+	VkPipeline pipeline{VK_NULL_HANDLE};
+	VkResult result{VK_ERROR_UNKNOWN};
+};
+
+void runGuardedCompute(void *const context)
+{
+	auto *const job{static_cast<GuardedCompute *>(context)};
+	job->result = vkCreateComputePipelines(job->device, VK_NULL_HANDLE, 1, job->info, nullptr, &job->pipeline);
+}
+
 std::string user_cache_dir(std::string const &Name)
 {
 	// with a separator at the end
@@ -206,6 +225,7 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	}
 	if (m_binaries)
 	{
+		using enum gfx::shader_api;
 		// the binaries are compiled with the constants written in the files, the sources get those of the renderer
 		std::vector<std::string> differences;
 		if (false == gfx::shader_constants_match(gfx::shader_api::vulkan14, "common.glsl", Preamble, {}, differences))
@@ -237,7 +257,7 @@ void shader_library::shutdown()
 
 std::shared_ptr<shader_code const> shader_library::find(std::string const &Name, std::string const &Defines) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_shaders.find(Name + "|" + Defines)};
 	return (lookup != m_shaders.end() ? lookup->second : nullptr);
 }
@@ -246,7 +266,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 {
 	auto const key{Name + "|" + Defines};
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_shaders.find(key)};
 		if (lookup != m_shaders.end())
 		{
@@ -299,7 +319,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	}
 	// the text isn't needed any more
 	code->source.text = std::string();
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const [entry, added]{m_shaders.emplace(key, code)};
 	if (added)
 	{
@@ -347,7 +367,7 @@ std::vector<std::uint32_t> shader_library::compile(gfx::shader_source const &Sou
 
 std::string shader_library::info() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	return "shaders: " + std::to_string(m_shaders.size()) + " (" + std::to_string(m_frombinary) + " binaries, " + std::to_string(m_fromcache) + " from the cache, " + std::to_string(m_compiled) + " compiled)";
 }
 
@@ -421,6 +441,15 @@ bool pipeline_library::init(device const &Device, std::string &Reason)
 		}
 	}
 	log_info("pipeline cache " + m_cachepath + (data.empty() ? " (empty)" : " (" + std::to_string(data.size() / 1024) + " KiB)"));
+
+	// the driver the records of the crashes name: its build, as the identity of the pipeline cache tells it apart
+	auto const &caps{Device.caps()};
+	std::string uuid;
+	for (auto const byte : caps.pipeline_cache_uuid)
+	{
+		uuid += std::format("{:02x}", byte);
+	}
+	crashGuard.Init(cachedir, std::format("vulkan {:04x}:{:04x} {} {} {} {:08x} {}", caps.vendor_id, caps.device_id, caps.device_name, caps.driver_name, caps.driver_info, caps.driver_version, uuid));
 	return true;
 }
 
@@ -522,7 +551,7 @@ VkPrimitiveTopology topology_class_head(VkPrimitiveTopology const Topology)
 	return Topology;
 }
 
-std::vector<VkDynamicState> const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
+std::vector const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
                                                  VK_DYNAMIC_STATE_SCISSOR,
                                                  VK_DYNAMIC_STATE_CULL_MODE,
                                                  VK_DYNAMIC_STATE_FRONT_FACE,
@@ -540,7 +569,7 @@ std::vector<VkDynamicState> const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
 bool pipeline_library::find(pipeline_desc const &Desc, VkPipeline &Pipeline) const
 {
 	auto const key{key_of(Desc)};
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_pipelines.find(key)};
 	if (lookup == m_pipelines.end())
 	{
@@ -552,7 +581,7 @@ bool pipeline_library::find(pipeline_desc const &Desc, VkPipeline &Pipeline) con
 
 VkPipeline pipeline_library::keep(std::uint64_t const Key, VkPipeline const Pipeline, double const Milliseconds)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_creationms += Milliseconds;
 	auto const [entry, added]{m_pipelines.emplace(Key, Pipeline)};
 	if ((false == added) && (Pipeline != VK_NULL_HANDLE) && (entry->second != Pipeline))
@@ -567,7 +596,7 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 {
 	auto const key{key_of(Desc)};
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_pipelines.find(key)};
 		if (lookup != m_pipelines.end())
 		{
@@ -757,7 +786,8 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 	return keep(key, pipeline, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
-VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization, std::string const &Name)
+VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+                                     PipelineGuard const Guard)
 {
 	std::uint64_t key{14695981039346656037ull};
 	hash_value(key, Shader.get());
@@ -767,7 +797,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 		hash_value(key, value);
 	}
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_pipelines.find(key)};
 		if (lookup != m_pipelines.end())
 		{
@@ -787,36 +817,66 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	specialization.dataSize = Specialization.size() * sizeof(std::uint32_t);
 	specialization.pData = Specialization.data();
 
-	VkShaderModuleCreateInfo module{};
-	module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-	module.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
-	module.pCode = Shader->spirv.data();
+	VkShaderModuleCreateInfo moduleInfo{};
+	moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	moduleInfo.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
+	moduleInfo.pCode = Shader->spirv.data();
 
 	VkComputePipelineCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 	info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	info.stage.pNext = &module;
+	info.stage.pNext = &moduleInfo;
 	info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 	info.stage.pName = "main";
 	info.stage.pSpecializationInfo = (entries.empty() ? nullptr : &specialization);
 	info.layout = Layout;
 
 	VkPipeline pipeline{VK_NULL_HANDLE};
-	if (!VK14_VERIFY(vkCreateComputePipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
+	if (Guard == PipelineGuard::driverCrash)
+	{
+		// the program to the guard: the code and the constants, so a changed shader is tried again with a driver which crashed on it
+		std::uint64_t code{14695981039346656037ull};
+		hash_bytes(code, Shader->spirv.data(), Shader->spirv.size() * sizeof(std::uint32_t));
+		for (auto const value : Specialization)
+		{
+			hash_value(code, value);
+		}
+		pipeline = makeGuardedCompute(info, std::format("compute pipeline {} {:016x}", (Name.empty() ? Shader->name : Name), code), Name);
+	}
+	else if (!VK14_VERIFY(vkCreateComputePipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
 	{
 		log_error("the compute pipeline " + Name + " can't be made");
 		pipeline = VK_NULL_HANDLE;
 	}
-	else
+	if (pipeline != VK_NULL_HANDLE)
 	{
 		name_object(m_device->handle(), VK_OBJECT_TYPE_PIPELINE, handle_value(pipeline), Name);
 	}
 	return keep(key, pipeline, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
+VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo const &info, std::string const &key, std::string const &name)
+{
+	// no pipeline cache: the driver may have left a lock of it taken if it faulted in the middle. the drivers keep the compiled
+	// code on the disk themselves, so the pipeline is still made quickly in the sessions after
+	GuardedCompute job{m_device->handle(), &info};
+	auto const outcome{crashGuard.Run(key, &runGuardedCompute, &job)};
+	if (outcome != gfx::DriverCrashGuard::Outcome::made)
+	{
+		log_error("the compute pipeline " + name + " isn't made: the driver crashed on it");
+		return VK_NULL_HANDLE;
+	}
+	if (false == VK14_VERIFY(job.result))
+	{
+		log_error("the compute pipeline " + name + " can't be made");
+		return VK_NULL_HANDLE;
+	}
+	return job.pipeline;
+}
+
 std::string pipeline_library::info() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	char buffer[32] = {};
 	std::snprintf(buffer, sizeof(buffer), "%.1f", m_creationms);
 	return "pipelines: " + std::to_string(m_pipelines.size()) + " (made in " + buffer + " ms)";
@@ -898,6 +958,8 @@ std::string binding_preamble(bool const Raytracing)
 	define("SKY_OCCLUSION_HEIGHT_TEX", SKY_OCCLUSION_HEIGHT_TEX);
 	define("SKY_OCCLUSION_TEX", SKY_OCCLUSION_TEX);
 	define("CAB_PROBE_MASK_TEX", CAB_PROBE_MASK_TEX);
+	define("RAIN_CELLS_SSBO", RAIN_CELLS_SSBO);
+	define("SNOW_WAKE_TEX", SNOW_WAKE_TEX);
 	define("PASS_BINDING_COUNT", PASS_BINDING_COUNT);
 	define("MATERIAL_TEXTURE_FIRST", MATERIAL_TEXTURE_FIRST);
 	define("CL_CLUSTER_UBO", CL_CLUSTER_UBO);
@@ -930,6 +992,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("MAX_PARAMS", static_cast<unsigned int>(gl::MAX_PARAMS), "U");
 	define("MAX_HEADLIGHT_SHADOWS", static_cast<unsigned int>(gl::MAX_HEADLIGHT_SHADOWS), "U");
 	define("MAX_CAB_PROBE_LAMPS", static_cast<unsigned int>(gl::MAX_CAB_PROBE_LAMPS), "U");
+	define("WIPER_PASS_BUCKETS", static_cast<unsigned int>(gl::WIPER_PASS_BUCKETS));
 	define("CLUSTER_GRID_X", gl::CLUSTER_GRID_X);
 	define("CLUSTER_GRID_Y", gl::CLUSTER_GRID_Y);
 	define("CLUSTER_GRID_Z", gl::CLUSTER_GRID_Z);
@@ -969,6 +1032,8 @@ std::string binding_preamble(bool const Raytracing)
 	define("WATER_TRAIL", gl::WATER_TRAIL);
 	define("WATER_MAP", gl::WATER_MAP);
 	define("WATER_GROUP_SIZE", gl::WATER_GROUP_SIZE);
+	define("WATER_LAYER_TEXELS", gl::WATER_LAYER_TEXELS);
+	define("WATER_LAYER_BANDS", gl::WATER_LAYER_BANDS);
 	define("CAB_PROBE_SH_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_SIZE));
 	define("CAB_PROBE_SH_GROUP_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_GROUP_SIZE));
 	return preamble;

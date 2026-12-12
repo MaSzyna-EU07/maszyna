@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace vk14
 {
@@ -61,7 +62,7 @@ class swapchain
 	bool latency_sleep(VkSemaphore Semaphore, std::uint64_t Value) const;
 	// reflex: the point Marker of the frame with the id PresentId reached
 	void latency_marker(std::uint64_t PresentId, VkLatencyMarkerNV Marker) const;
-	void destroy();
+	void destroy() noexcept;
 
 	// the image of the frame Frame (index of the frame in flight), and Generated more for the frames generated from it, which are
 	// shown before it (as many of them as there is room for, generated_count())
@@ -181,6 +182,10 @@ class swapchain
 	void destroy_retired(bool Now);
 	// whether the swapchain has to be made anew before the next image
 	bool outdated() const;
+	// the outdated swapchain made anew for acquire(): what acquire() ends with when it can't be had now, nothing when it goes on
+	std::optional<acquire_result> rebuildForAcquire();
+	// the images of the generated frames of the frame, acquired after the one drawn
+	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};

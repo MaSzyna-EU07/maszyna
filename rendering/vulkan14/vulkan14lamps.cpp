@@ -44,8 +44,8 @@ void vulkan14_renderer::begin_local_shadow_rendering()
 
 void vulkan14_renderer::begin_local_shadow_target()
 {
-	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &ctx{*m_context};
+	auto const &scene{ctx.scene};
 	auto const &target{m_draw->local_target};
 	auto const commands{m_commands};
 	if ((target.map == nullptr) || (target.view == VK_NULL_HANDLE))
@@ -90,7 +90,7 @@ void vulkan14_renderer::end_local_shadow_rendering()
 // the maps in the layout the shading reads them in: the ones made or drawn since
 void vulkan14_renderer::ready_lamp_maps()
 {
-	auto &lamps{m_context->scene.lamps};
+	auto const &lamps{m_context->scene.lamps};
 	std::vector<vk14::image_use> uses;
 	for (auto *map : {lamps.cab_map(), lamps.lamp_maps(), lamps.headlight_maps()})
 	{
@@ -155,7 +155,7 @@ void vulkan14_renderer::render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	lamps.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? lamps.shadow_cab() : nullptr};
+	auto *cab{vehiclesrange > 0.0 ? vk14::local_shadow_maps::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : slots)
@@ -256,7 +256,7 @@ void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Ve
 }
 
 // the walk of the map of a lamp set up by render_lamp_shadow()
-void vulkan14_renderer::walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near)
+void vulkan14_renderer::walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject const *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near)
 {
 	// the near plane of the map, for shadowcube.vert, in the scene block begin_local_shadow_target() uploads
 	auto const previousnear{scene_ubs.shadow_fit.y};
@@ -302,7 +302,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		return;
 	}
 	// the occupied cab, as in render_lamp_shadows()
-	auto *cab{lamps.shadow_cab()};
+	auto *cab{vk14::local_shadow_maps::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -323,11 +323,11 @@ void vulkan14_renderer::render_headlight_shadows()
 		glm::dvec3 projector;
 		glm::mat3 rotation;
 		glm::mat4 projection;
-		float nearplane, fieldofview;
+		float nearplane;
+		float fieldofview;
 		headlight_projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
-		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
-		if (false == lamps.headlight_wanted(idx, moved, m_framestamp))
+		if (auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)}; false == lamps.headlight_wanted(idx, moved, m_framestamp))
 		{
 			continue;
 		}
@@ -352,7 +352,8 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	glm::dvec3 projector;
 	glm::mat3 rotation;
 	glm::mat4 projection;
-	float nearplane, fieldofview;
+	float nearplane;
+	float fieldofview;
 	headlight_projector(Light, projector, rotation, projection, nearplane, fieldofview);
 	auto const reach{nearplane + Global.gfx_lights_shadows_headlights_range};
 	// the shadow pass from the projector of the beam, with its projection. the distances which pick the details of the models
@@ -369,12 +370,19 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	camera.update_frustum(glm::perspective(fieldofview, 1.f, nearplane, reach));
 	setup_matrices();
 	auto const colorprojection{scene_ubs.projection};
+	auto const colorinvview{scene_ubs.inv_view};
+	auto const colorcamerahi{scene_ubs.camera_hi};
+	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	scene_ubs.projection = projection;
+	// the rotation and the place of the projector, as the ones of the sun in its shadows (walk_cascade())
+	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
+	gl::set_camera_place(scene_ubs, camera.position());
 	lamps.begin_headlight(Slot, projector, rotation, projection, Light.direction, m_framestamp);
 	begin_local_shadow_rendering();
 	// the instances culled on the gpu, each slot with a culling of its own; the occupied cab, within the reach
 	auto *cull{light_shadow_cull(m_context->scene.cull.headlights, Slot, Global.gfx_gpucull_shadows_headlights)};
-	auto *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
+	auto const *cab{((Cab != nullptr) && (Cab != Light.owner) && (glm::length(Cab->GetPosition() - projector) <= reach + Cab->radius())) ? Cab : nullptr};
 	auto const *owner{Light.owner};
 	if (walks_wanted())
 	{
@@ -391,11 +399,15 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 		lamps.end_headlight(static_cast<std::uint32_t>(m_renderpass.draw_stats.drawcalls));
 	}
 	scene_ubs.projection = colorprojection;
+	scene_ubs.inv_view = colorinvview;
+	scene_ubs.camera_hi = colorcamerahi;
+	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	m_renderpass = m_colorpass;
 }
 
 // the walk of the map of a set of headlights set up by render_headlight_shadow()
-void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObject *Cab, vk14::instance_cull *Cull)
+void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObject const *Cab, vk14::instance_cull *Cull)
 {
 	// the matrices of the projector (the walker's own, made from the pass it was given)
 	setup_matrices();
@@ -415,7 +427,7 @@ void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObje
 vk14::instance_cull *vulkan14_renderer::light_shadow_cull(std::vector<std::unique_ptr<vk14::instance_cull>> &Culls, std::size_t const Index, bool const Enabled)
 {
 	auto &ctx{*m_context};
-	auto &cull{ctx.scene.cull};
+	auto const &cull{ctx.scene.cull};
 	// the same conditions as those of the other passes in walk_region_begin()
 	if ((Global.gfx_gpucull == 0) || (false == Enabled) || (m_current_viewport == nullptr) || (false == m_current_viewport->main) || (false == cull.ready))
 	{
@@ -429,8 +441,7 @@ vk14::instance_cull *vulkan14_renderer::light_shadow_cull(std::vector<std::uniqu
 	{
 		// the buffers of its own, the records and the kernels of the main view
 		auto culling{std::make_unique<vk14::instance_cull>()};
-		vk14::cull_environment environment;
-		if (false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
+		if (vk14::cull_environment environment; false == culling->init(environment, ctx.device.handle(), ctx.pipelines, ctx.shaders, ctx.scene.pass_layout, &cull.main))
 		{
 			culling->destroy(ctx.device.handle());
 			return nullptr;

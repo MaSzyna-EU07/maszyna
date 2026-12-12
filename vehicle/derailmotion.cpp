@@ -10,12 +10,13 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/derailmotion.h"
 
-#include "McZapkie/derailment.h"
+#include "physics/derailment.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <random>
+#include <type_traits>
 
 namespace derail_motion {
 
@@ -84,6 +85,12 @@ constexpr double beam_reach{2.0};
 constexpr double beam_depth{1.5};
 // the buffers of two ends this far apart along the line between them are apart, the coupling straight between [m]
 constexpr double buffer_reach{0.1};
+// across the heading of a road wreck sliding sideways off the road surface, its wheels furrowing the soil of a verge or a
+// field: the soil trip, behind most of the rollovers of cars (NHTSA). chosen so that a car of the usual shape (the unit test
+// "a road wreck tripped over off the road") trips over reaching the field sideways at some 25 km/h and not at walking
+// speed, the order of the critical sliding velocity of the rollover metrics of NHTSA; an estimate, neither taken from a
+// soil trip test nor checked against the NHTSA figures. a higher one trips it hardly sooner: the energy of the roll limits it
+constexpr double soilTripFriction{2.5};
 
 } // namespace
 
@@ -95,8 +102,19 @@ double sliding_friction(double const Tipping, bool const Guided) {
 	return std::lerp(derailment::off_rails_friction, derailment::overturned_friction, share);
 }
 
+namespace {
+
+// it goes straight on as it was going, with no departure angle nor its scatter: off the end of the track, pushed off in a
+// collision, or thrown by a road collision, whose hit gives it its way (body::kick())
+bool straightOn(cause const Cause) {
+	using enum cause;
+	return Cause == end_of_track || Cause == collision || Cause == road;
+}
+
+} // namespace
+
 double departure_angle(cause const Cause, double const Speed, double const Acceleration) {
-	if (Cause == cause::end_of_track || Cause == cause::collision) {
+	if (straightOn(Cause)) {
 		return 0.0;
 	}
 	auto const sideways{std::sqrt(2.0 * std::abs(Acceleration) * climb_width)};
@@ -148,7 +166,12 @@ meeting meet(end_point const &First, end_point const &Second) {
 	auto const along{glm::dot(apart, result.push)};
 	auto const across{glm::dot(apart, left_of(result.push))};
 	auto const distance{glm::length(apart)};
-	result.pull = distance > 0.05 ? apart / distance : result.push;
+	// the coupling draws hook to hook, between the headstocks behind the buffers: along the bisector of the bend by the
+	// depth of both, across as far as the ends are apart across. so ends side by side with their buffers almost touching
+	// pull each other at a modest angle, not straight across (GH#579)
+	auto const hooks{apart + (outward - otherward) * hook_depth};
+	auto const hooksalong{glm::dot(hooks, result.push)};
+	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
 	auto const facing{glm::dot(outward, otherward) < 0.0};
@@ -157,8 +180,11 @@ meeting meet(end_point const &First, end_point const &Second) {
 		result.gap = along;
 	}
 	else if (along <= 0.0) {
-		// the ends went past each other, or one body turned about: only the coupling holds them, stretched
+		// the ends went past each other, or one body turned about: only the coupling holds them, stretched as far as the
+		// beams are apart, and it draws them back the way that closes it: between the beams, not hook to hook, whose line
+		// turns about over the hooks gone past each other
 		result.gap = distance;
+		result.pull = distance > 0.05 ? apart / distance : result.push;
 	}
 	else {
 		// apart, the coupling between the middles of the beams; as they come together, the buffers in line
@@ -190,7 +216,10 @@ footprint footprint_of(pose const &Pose, double const Length, double const Width
 	footprint result;
 	result.axis = level(Pose.front);
 	auto const left{left_of(result.axis)};
-	result.half_length = std::max(0.5 * Length - buffer_length, 0.5) * std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1);
+	auto const flat{std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1)};
+	auto const crushedfront{std::max(Pose.crushed_front, 0.0)};
+	auto const crushedrear{std::max(Pose.crushed_rear, 0.0)};
+	result.half_length = std::max(0.5 * (Length - crushedfront - crushedrear) - buffer_length, 0.5) * flat;
 	// the corners of its cross section, from the rails to the roof, as it is rolled
 	auto low{std::numeric_limits<double>::max()};
 	auto high{std::numeric_limits<double>::lowest()};
@@ -207,9 +236,10 @@ footprint footprint_of(pose const &Pose, double const Length, double const Width
 		}
 	}
 	result.half_width = 0.5 * (mostleft - mostright);
-	result.centre = glm::dvec3{Pose.position.x, 0.0, Pose.position.z} + left * (0.5 * (mostleft + mostright));
+	// the crushed ends move the middle of what is left of the body away from the end crushed more
+	result.centre = glm::dvec3{Pose.position.x, 0.0, Pose.position.z} + left * (0.5 * (mostleft + mostright)) + result.axis * (0.5 * (crushedrear - crushedfront) * flat);
 	// pitched, the ends rise and drop by the slope over half its length
-	auto const rise{std::abs(Pose.front.y) / std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1) * result.half_length};
+	auto const rise{std::abs(Pose.front.y) / flat * result.half_length};
 	result.low = low - rise;
 	result.high = high + rise;
 	return result;
@@ -320,6 +350,10 @@ glm::dvec3 velocity_at(contact_body const &Body, glm::dvec3 const &Point) {
 }
 
 glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second) {
+	return contact_impulse(Contact, First, Second, contact_restitution);
+}
+
+glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second, double const Restitution) {
 	auto const &normal{Contact.normal};
 	auto const relative{velocity_at(Second, Contact.point) - velocity_at(First, Contact.point)};
 	auto const closing{glm::dot(relative, normal)};
@@ -331,7 +365,7 @@ glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, co
 	if (inverse <= 0.0) {
 		return glm::dvec3{0.0};
 	}
-	auto const push{-(1.0 + contact_restitution) * closing / inverse};
+	auto const push{-(1.0 + Restitution) * closing / inverse};
 	glm::dvec3 result{normal * push};
 	// the friction of the sides sliding along each other, no more than stops the sliding
 	auto const sliding{relative - normal * closing};
@@ -452,6 +486,19 @@ double formation::height(double const X, double const Z) const {
 	return top - (across - half_width) / std::max(slope, 0.1);
 }
 
+bool formation::reaches(double const X, double const Z) const {
+	auto const across{std::abs(glm::dot(glm::dvec3{X, 0.0, Z} - glm::dvec3{point.x, 0.0, point.z}, left_of(level(direction))))};
+	return across <= half_width + std::max(toe, 0.0) * std::max(slope, 0.1);
+}
+
+bool formation::OnTop(double const X, double const Z) const {
+	return std::abs(glm::dot(glm::dvec3{X, 0.0, Z} - glm::dvec3{point.x, 0.0, point.z}, left_of(level(direction)))) <= half_width;
+}
+
+bool site::Firm(double const X, double const Z) const {
+	return m_terrain == nullptr || m_bed.OnTop(X, Z);
+}
+
 std::optional<double> site::height(double const X, double const Z, double const Ceiling) const {
 	auto const bed{m_bed.height(X, Z)};
 	std::optional<double> result;
@@ -461,6 +508,11 @@ std::optional<double> site::height(double const X, double const Z, double const 
 	}
 	else {
 		result = m_terrain->height(X, Z, Ceiling);
+		if (false == result.has_value() && false == m_bed.reaches(X, Z)) {
+			// terrain, but none here, and past the toe of the bed: nothing says where the ground is. (where the terrain
+			// has ground, the slope goes on under it, so a field deeper than the toe is found, not a floor at the toe)
+			return std::nullopt;
+		}
 	}
 	if (bed <= Ceiling && (false == result.has_value() || bed > *result)) {
 		result = bed;
@@ -495,7 +547,7 @@ void body::begin(start const &Start, vehicle_shape const &Shape, ground const &G
 	// out of the curve, the way it travels
 	auto const direction{Start.speed < 0.0 ? -1.0 : 1.0};
 	auto turn{Start.outward * direction * departure_angle(Start.reason, Start.speed, Start.acceleration)};
-	if (Start.reason != cause::end_of_track && Start.reason != cause::collision) {
+	if (false == straightOn(Start.reason)) {
 		turn += Scatter.departure;
 	}
 	m_front = level(turned(m_front, world_up, turn), m_front);
@@ -554,6 +606,7 @@ void body::advance(double const Dt, double const Distance, double const Speed, g
 	// along the way it goes: of the slope along the body and across it
 	m_grade = foot.grade * glm::dot(m_front, m_axis) + foot.cross * glm::dot(m_front, left_of_heading());
 	m_cross = foot.cross;
+	firm = Ground.Firm(m_position.x, m_position.z);
 	fall(Dt, foot.level, std::hypot(Distance, m_lateral * Dt));
 	slide(Dt, foot.cross);
 	tip(Dt, foot.cross, Speed);
@@ -622,7 +675,7 @@ void body::slide(double const Dt, double const Cross) {
 	auto const angle{std::atan(Cross)};
 	// down the slope, to the left positive; held by the friction of its weight on the slope
 	m_lateral -= gravity * std::sin(angle) * Dt;
-	auto const held{lateral_friction * gravity * std::cos(angle) * Dt};
+	auto const held{sidewaysFriction() * gravity * std::cos(angle) * Dt};
 	if (std::abs(m_lateral) <= held) {
 		m_lateral = 0.0;
 	}
@@ -637,7 +690,7 @@ double body::lateral_load(double const Cross, double const Speed) const {
 	if (m_grounded) {
 		if (m_lateral != 0.0) {
 			// sliding across, the friction under its wheels or its side trips it the way it slides
-			load = sign_of(m_lateral) * lateral_friction * gravity * std::cos(angle);
+			load = sign_of(m_lateral) * sidewaysFriction() * gravity * std::cos(angle);
 		}
 		else {
 			// standing on the slope, the weight pulls it down the slope, the friction holds its feet
@@ -654,6 +707,8 @@ double body::lateral_load(double const Cross, double const Speed) const {
 }
 
 void body::tip(double const Dt, double const Cross, double const Speed) {
+	// a wreck of a road collision tips over the same way: on the road its tyres slide under what lifts the wheels of a car,
+	// past it the soil trips it (soilTripFriction)
 	if (lying()) {
 		return;
 	}
@@ -688,11 +743,23 @@ glm::dvec3 body::left_of_heading() const {
 }
 
 double body::friction_along() const {
+	if (m_reason == cause::road) {
+		// on its tyres, rising to the friction of a body on its side as it tips over
+		return std::lerp(tyreFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+	}
 	return sliding_friction(m_tipping, m_guided);
 }
 
 double body::friction_across() const {
+	if (m_reason == cause::road) {
+		// across its tyres on the road, across its rims furrowing soft ground, and on its side the friction of the body
+		return std::lerp(firm ? tyreFriction : soilTripFriction, derailment::overturned_friction, std::clamp(m_tipping / half_turn, 0.0, 1.0));
+	}
 	return m_guided ? guided_friction : std::max(lateral_friction, friction_along());
+}
+
+double body::sidewaysFriction() const {
+	return m_reason == cause::road ? friction_across() : lateral_friction;
 }
 
 double body::friction_share(bool const Front) const {
@@ -751,6 +818,11 @@ void body::nudge(glm::dvec3 const &Offset) {
 	}
 	m_position += glm::dvec3{Offset.x, 0.0, Offset.z};
 	place();
+}
+
+void body::crushed(double const Front, double const Rear) {
+	m_pose.crushed_front = std::max(Front, 0.0);
+	m_pose.crushed_rear = std::max(Rear, 0.0);
 }
 
 double body::yaw() const {
@@ -902,6 +974,137 @@ void body::place() {
 	m_pose.front = front;
 	m_pose.left = tippedleft;
 	m_pose.up = tippedup;
+}
+
+template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit_ &&Visit) {
+	Visit(Body.m_active);
+	Visit(Body.m_reason);
+	auto &shape{Body.m_shape};
+	for (auto *value : {&shape.length, &shape.width, &shape.height, &shape.centre_of_gravity, &shape.contact_spacing, &shape.base, &shape.flexibility,
+	                    &shape.roll_centre, &shape.mass}) {
+		Visit(*value);
+	}
+	for (auto *value : {&Body.m_pivot, &Body.m_lever, &Body.m_reach, &Body.m_tipangle, &Body.m_gyration}) {
+		Visit(*value);
+	}
+	Visit(Body.m_position);
+	Visit(Body.m_front);
+	Visit(Body.m_axis);
+	Visit(Body.m_yawrate);
+	Visit(Body.m_yawgyration);
+	auto &scatter{Body.m_scatter};
+	for (auto *value : {&scatter.departure, &scatter.yaw, &scatter.yaw_rate, &scatter.friction_front, &scatter.friction_rear, &scatter.dig_in,
+	                    &scatter.dig_in_time, &scatter.dig_in_friction}) {
+		Visit(*value);
+	}
+	Visit(scatter.dig_in_side);
+	Visit(Body.m_time);
+	Visit(Body.m_reversals);
+	Visit(Body.m_trip);
+	for (auto &end : Body.m_ends) {
+		Visit(end.force);
+		Visit(end.along);
+		Visit(end.across);
+	}
+	Visit(Body.m_origin);
+	Visit(Body.m_line);
+	Visit(Body.m_fallspeed);
+	Visit(Body.m_grounded);
+	for (auto *value : {&Body.m_lateral, &Body.m_grade, &Body.m_pitch, &Body.m_cross}) {
+		Visit(*value);
+	}
+	Visit(Body.m_side);
+	Visit(Body.m_tipping);
+	Visit(Body.m_tiprate);
+	Visit(Body.m_guided);
+	Visit(Body.m_guideacceleration);
+	Visit(Body.m_guidespeed);
+	Visit(Body.m_outward);
+	Visit(Body.m_guidetime);
+	Visit(Body.m_speed);
+	Visit(Body.m_travelled);
+	Visit(Body.m_pose.position);
+	Visit(Body.m_pose.front);
+	Visit(Body.m_pose.left);
+	Visit(Body.m_pose.up);
+	// last: the list of an older build ends before it (state())
+	Visit(Body.firm);
+}
+
+std::vector<double> body::state() const {
+	std::vector<double> numbers;
+	members(*this, [&numbers](auto const &Value) {
+		using value_type = std::remove_cvref_t<decltype(Value)>;
+		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
+			numbers.insert(numbers.end(), {Value.x, Value.y, Value.z});
+		}
+		else if constexpr (std::is_enum_v<value_type>) {
+			numbers.emplace_back(static_cast<double>(static_cast<int>(Value)));
+		}
+		else {
+			numbers.emplace_back(static_cast<double>(Value));
+		}
+	});
+	return numbers;
+}
+
+bool body::state(std::span<double const> const State) {
+	auto restored{*this};
+	std::size_t index{0};
+	auto valid{true};
+	// a whole number within the range, or none
+	auto const whole = [](double const Number, int const Min, int const Max) -> std::optional<int> {
+		if (false == (Number >= Min && Number <= Max) || std::trunc(Number) != Number) {
+			return std::nullopt;
+		}
+		return static_cast<int>(Number);
+	};
+	members(restored, [&](auto &Value) {
+		using value_type = std::remove_cvref_t<decltype(Value)>;
+		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
+		if (index == State.size() && static_cast<void const *>(&Value) == &restored.firm) {
+			// a list of a build before the road wrecks: the ground firm, as it was to every vehicle off the rails
+			restored.firm = true;
+			return;
+		}
+		if (false == valid || index + count > State.size()) {
+			valid = false;
+			return;
+		}
+		auto const number{State[index]};
+		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
+			Value = glm::dvec3{State[index], State[index + 1], State[index + 2]};
+		}
+		else if constexpr (std::is_same_v<value_type, bool>) {
+			Value = (number != 0.0);
+		}
+		else if constexpr (std::is_enum_v<value_type>) {
+			if (auto const choice{whole(number, 0, static_cast<int>(cause::road))}; choice.has_value()) {
+				Value = static_cast<value_type>(*choice);
+			}
+			else {
+				valid = false;
+			}
+		}
+		else if constexpr (std::is_integral_v<value_type>) {
+			// the sides are -1, 0 or 1, the turns about of the heading a count
+			if (auto const choice{whole(number, -1000000, 1000000)}; choice.has_value()) {
+				Value = *choice;
+			}
+			else {
+				valid = false;
+			}
+		}
+		else {
+			Value = number;
+		}
+		index += count;
+	});
+	if (false == valid || index != State.size()) {
+		return false;
+	}
+	*this = restored;
+	return true;
 }
 
 } // namespace derail_motion

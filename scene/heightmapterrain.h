@@ -326,6 +326,11 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 //   'SPLT' paint weights: uint8 per sample per used layer, planar
 //   'HOLE' holes: uint16 samples less one, then uint8 per sample (255: cut)
 //   'GRAS' grass: uint16 samples less one, uint16 kinds[4], then uint8 density per sample per used kind, planar
+// the heights as the 'HGHT' slice holds them, appended to Out: the encoding, then the values
+void encode_heights(std::vector<float> const &Heights, std::vector<std::uint8_t> &Out);
+// Count heights of the data of an 'HGHT' slice. returns: false when the data isn't that of Count heights
+bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Count, std::vector<float> &Out);
+
 class pack_file
 {
   public:

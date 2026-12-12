@@ -13,9 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <format>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 
 namespace catenary {
 
@@ -41,11 +42,11 @@ bool structure_catalog::load( std::string const &Filename, std::vector<std::stri
 
 namespace {
 
-std::string trimmed( std::string const &Text ) {
+std::string trimmed( std::string_view Text ) {
     auto const first { Text.find_first_not_of( " \t" ) };
     if( first == std::string::npos ) { return {}; }
     auto const last { Text.find_last_not_of( " \t" ) };
-    return Text.substr( first, last - first + 1 );
+    return std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // karty: "1110-1119" (zakres) albo "0111"
@@ -53,7 +54,8 @@ bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
     auto const dash { Word.find( '-' ) };
     try {
         if( dash == std::string::npos ) { Cards.push_back( std::stoi( Word ) ); return true; }
-        auto const from { std::stoi( Word.substr( 0, dash ) ) }, to { std::stoi( Word.substr( dash + 1 ) ) };
+        auto const from { std::stoi( Word.substr( 0, dash ) ) };
+        auto const to { std::stoi( Word.substr( dash + 1 ) ) };
         if( to < from || to - from > 100 ) { return false; }
         for( int card = from; card <= to; ++card ) { Cards.push_back( card ); }
         return true;
@@ -76,7 +78,8 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
             Errors.push_back( "Catenary: file \"" + Source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
         };
         // słowa przed " : " i tytuł za nim
-        std::string head { line }, title;
+        std::string head { line };
+        std::string title;
         if( auto const colon { line.find( " : " ) }; colon != std::string::npos ) {
             head = line.substr( 0, colon );
             title = trimmed( line.substr( colon + 3 ) );
@@ -84,8 +87,7 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
         std::istringstream stream { head };
         std::vector<std::string> words;
         for( std::string word; stream >> word; ) { words.push_back( word ); }
-        // a line of white space other than spaces and tabs (\v, \f, \r) is as empty
-        if( words.empty() ) { continue; }
+        if( words.empty() ) { continue; } // same \v, \f, \r to też pusta linia
         auto const &keyword { words.front() };
         if( keyword == "text" ) {
             auto const body { trimmed( line.substr( 4 ) ) };
@@ -97,6 +99,15 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
             if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); continue; }
             try { lastgroup->executions.emplace_back( std::stoi( words[ 1 ] ), title ); }
             catch( ... ) { report( "bad execution number" ); }
+            continue;
+        }
+        if( keyword == "arms" ) {
+            // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
+            int contacts { 0 };
+            try { contacts = words.size() >= 3 ? std::stoi( words[ 1 ] ) : 0; }
+            catch( ... ) { contacts = 0; }
+            if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); continue; }
+            for( std::size_t k = 2; k < words.size(); ++k ) { m_arms[ words[ k ] ] = contacts; }
             continue;
         }
         if( words.size() < 2 ) { report( "\"" + keyword + "\" without an id" ); continue; }
@@ -115,6 +126,10 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
             group.title = title;
             for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
                 if( words[ k ] == "execution" ) { group.execution_user = ( words[ k + 1 ] != "reach" ); }
+                else if( words[ k ] == "stagger" ) {
+                    try { group.stagger = std::stod( words[ k + 1 ] ); }
+                    catch( std::exception const & ) { report( "group \"" + id + "\": stagger \"" + words[ k + 1 ] + "\" isn't a number" ); }
+                }
                 else { report( "group \"" + id + "\": unknown keyword \"" + words[ k ] + "\"" ); }
             }
             if( std::none_of( m_categories.begin(), m_categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
@@ -142,6 +157,10 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
                 else if( key == "curve" && k < words.size() ) { family.curve = ( words[ k++ ] == "yes" ? 1 : 0 ); }
                 else if( key == "toward" && k < words.size() ) { auto const &value { words[ k++ ] }; family.toward = ( value == "yes" ? 1 : value == "no" ? 0 : 2 ); }
                 else if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; }
+                else if( key == "stagger" && k < words.size() ) {
+                    try { family.stagger = std::stod( words[ k++ ] ); }
+                    catch( std::exception const & ) { report( "family \"" + id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); good = false; }
+                }
                 else { report( "family \"" + id + "\": unknown keyword \"" + key + "\"" ); good = false; }
             }
             if( false == good ) { text = nullptr; continue; }
@@ -173,32 +192,42 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
     }
 }
 
-catalog_group const *structure_catalog::group( std::string const &Id ) const {
+catalog_group const *structure_catalog::group( std::string_view Id ) const {
     for( auto const &group : m_groups ) { if( group.id == Id ) { return &group; } }
     return nullptr;
 }
 
-catalog_family const *structure_catalog::family( std::string const &Id ) const {
+catalog_family const *structure_catalog::family( std::string_view Id ) const {
     for( auto const &family : m_families ) { if( family.id == Id ) { return &family; } }
     return nullptr;
 }
 
 catalog_family const *structure_catalog::family_of( int const Card ) const {
     for( auto const &family : m_families ) {
-        if( std::find( family.cards.begin(), family.cards.end(), Card ) != family.cards.end() ) { return &family; }
+        if( std::ranges::find( family.cards, Card ) != family.cards.end() ) { return &family; }
     }
     return nullptr;
 }
 
 catalog_polegroup const *structure_catalog::polegroup_of( std::string const &Pole ) const {
     for( auto const &polegroup : m_polegroups ) {
-        if( std::find( polegroup.poles.begin(), polegroup.poles.end(), Pole ) != polegroup.poles.end() ) { return &polegroup; }
+        if( std::ranges::find( polegroup.poles, Pole ) != polegroup.poles.end() ) { return &polegroup; }
     }
     return nullptr;
 }
 
+int structure_catalog::arms_contacts( std::string const &Part ) const {
+    auto const found { m_arms.find( Part ) };
+    return found != m_arms.end() ? found->second : 0;
+}
+
+int structure_catalog::contacts_of( cantilever_scheme const &Scheme ) const {
+    auto const arms { Scheme.roles.find( "arms" ) };
+    return arms != Scheme.roles.end() ? arms_contacts( arms->second ) : 0;
+}
+
 catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
-    int const Card, bool const Curve, bool const Toward, int const Execution, double const Reach ) {
+    int const Card, bool const Curve, bool const Toward, int const Execution, double const Reach, int const Contacts ) {
 
     catalog_pick result;
     auto const *group { Catalog.group( Group ) };
@@ -216,6 +245,11 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
             cantilever_scheme const *other { nullptr };
             for( auto const &entry : Cantilevers.schemes() ) {
                 if( entry.first.first != card || false == in_band( entry.second ) ) { continue; }
+                // ramiona na inną liczbę przewodów jezdnych niż sieć: to wykonanie nie wchodzi w grę
+                if( Contacts > 0 ) {
+                    auto const holds { Catalog.contacts_of( entry.second ) };
+                    if( holds > 0 && holds != Contacts ) { continue; }
+                }
                 if( false == group->execution_user || entry.second.execution == Execution ) {
                     Pick.family = &Candidate;
                     Pick.scheme = &entry.second;
@@ -250,6 +284,10 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
         char text[ 32 ];
         std::snprintf( text, sizeof( text ), "%.2f", Reach );
         result.problem = std::string( "no card of the group covers A = " ) + text + " m" + ( Family.empty() ? std::string( Curve ? " on a curve" : " on a straight" ) + ( Toward ? ", wires towards the pole" : ", wires away from the pole" ) : std::string() );
+        // bez filtra liczby przewodów karta by była: brakuje tylko wykonania z ramionami na tyle przewodów, ile ma sieć
+        if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
+            result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
+        }
     }
     return result;
 }

@@ -21,11 +21,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/vec3.hpp>
 
-// the poses of the animated door wings of a vehicle, for the door position of the mover. a wing is posed alike
+// the poses of the animated door wings of a vehicle, for the door position of the physics. a wing is posed alike
 // in the main model and, when the low poly interior has a submodel of the same name, in the interior as well
 namespace door_wings {
 
-// the kinds of wing animation, numbered as DoorOpenMethod of the .fiz (TMoverParameters::door_data::type)
+// the kinds of wing animation, numbered as DoorOpenMethod of the .fiz (physics::door_data::type)
 inline constexpr int shift_type{1};
 inline constexpr int rotate_type{2};
 inline constexpr int fold_type{3};

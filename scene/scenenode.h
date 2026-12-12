@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "utilities/Classes.h"
@@ -16,6 +17,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/vertex.h"
 #include "rendering/geometrybank.h"
 #include "../utilities/uuid.hpp"
+
+namespace gfx {
+struct CompactMesh;
+}
 
 struct lighting_data {
 
@@ -74,6 +79,9 @@ struct node_data {
     instance_handle instance { 0 }; // include of an *.inc template which defines the node, if it isn't defined directly by a scenery layer file
 };
 
+// gives the vertices of each triangle with a zero normal the flat normal of the triangle, by its authored winding
+void fill_missing_normals( std::vector<world_vertex> &Vertices );
+
 // holds unique piece of geometry, covered with single material
 class shape_node
 {
@@ -104,6 +112,9 @@ public:
         // drawn pulled towards the camera in the depth buffer, over the surface it lies on: the photos of the editor laid on the
         // terrain. not kept by serialize()
         bool decal { false };
+        // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
+        // tape is recorded). not kept by serialize()
+        bool terrain { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -136,9 +147,23 @@ public:
     // adds content of provided node to already enclosed geometry. returns: true if merge could be performed
     bool
         merge( shape_node &Shape );
-    // generates renderable version of held non-instanced geometry in specified geometry bank
+    // generates renderable version of held non-instanced geometry in specified geometry bank. nothing for a shape made already
+    // (CreateGeometry())
     void
         create_geometry( gfx::geometrybank_handle const &Bank );
+    // the welded compact mesh of the triangles of the shape, as create_geometry() makes it in the compact layout. returns: false
+    // when they can't be made so (rendering/compactmesh.h)
+    bool
+        MakeCompactMesh( gfx::CompactMesh &Mesh ) const;
+    // generates the renderable geometry from the compact mesh of the shape (MakeCompactMesh(), or the block of the cache of the
+    // shapes that kept it, scene/shapeblocks.h) and lets go of the vertices
+    void
+        CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh );
+    // whether the shapes go to the renderer in the compact layout (gfx.geometry.compact, a renderer which keeps it): in banks of their
+    // own then, as a bank is drawn in the compact layout only when all its chunks are of it
+    static
+    bool
+        CompactGeometry();
     // calculates shape's bounding radius
     void
 	    compute_radius();
@@ -160,9 +185,27 @@ public:
     // sets whether the shape is drawn with the translucent geometry (used by generated geometry)
     void
         translucent( bool const Translucent );
+    // sets the distances the shape is drawn from, in metres; Max 0 or less: as far as the scene is drawn (used by generated
+    // geometry made in more than one detail)
+    void
+        range( double const Min, double const Max );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
+    // notes whether the shape comes from a terrain file the height layer is made of
+    void
+        terrain( bool const Terrain ) { m_data.terrain = Terrain; }
+    // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
+    // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
+    shape_node &
+        Restore( std::string Name, shapenode_data Data );
+    // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
+    bool
+        Restored() const {
+            return restored; }
+    std::string const &
+        Name() const {
+            return m_name; }
     // data access
     shapenode_data const &
         data() const;
@@ -174,6 +217,7 @@ private:
 // members
     std::string m_name;
     shapenode_data m_data;
+    bool restored { false }; // see Restored()
 };
 
 // set visibility
@@ -204,6 +248,12 @@ inline
 void
 shape_node::translucent( bool const Translucent ) {
     m_data.translucent = Translucent;
+}
+inline
+void
+shape_node::range( double const Min, double const Max ) {
+    m_data.rangesquared_min = Min * Min;
+    m_data.rangesquared_max = ( Max > 0.0 ? Max * Max : std::numeric_limits<double>::max() );
 }
 // data access
 inline
@@ -423,6 +473,7 @@ public:
     bool m_layerhidden { false }; // the node was visible until the editor hid its scenery layer, or the include which defines it
     bool m_preview { false }; // the node was made by the editor to show an include it placed or changed, and is replaced when the include changes
     bool m_catenary { false }; // a part the catenary assembled (world/catenary_scene.cpp): it's changed by the catenary tool, not edited as a node
+    bool m_generated { false }; // made by the game while it runs (the moths at the lamps, rendering/common/moths.cpp): not edited, not saved
     scene::layer_handle m_layer { null_handle }; // scenery layer this node belongs to, if any
     // include of an *.inc template which defines the node; 0 if the node is defined directly by a scenery layer file.
     // such nodes can't be rewritten one by one on scenery save. set only for scenery opened for editing

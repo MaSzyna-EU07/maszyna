@@ -15,7 +15,7 @@ layout(binding = SCENE_AO_TEX) uniform sampler2D scene_ao;
 // itself with again (gl::cab_probe_data)
 layout(binding = CAB_PROBE_TEX) uniform samplerCube cab_probe_light;
 layout(binding = CAB_PROBE_ALBEDO_TEX) uniform samplerCube cab_probe_albedo;
-layout(std430, binding = CAB_PROBE_SSBO_BINDING) readonly buffer cab_probe_ssbo
+layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 {
     vec4 cab_probe_sh[9];
 };
@@ -84,6 +84,9 @@ float length2(vec3 v)
 // the largest difference of the distance of a texel of the ambient occlusion from the one of the fragment (a share of it) the
 // texel is taken to be of the surface of the fragment at
 const float AO_SURFACE_MATCH = 0.05;
+// how much nearer than the depth before the colour at its own pixel (a share of its distance), over a pixel's worth of its slope, a
+// fragment may lie and still be of a surface that depth holds
+const float AO_HELD_MARGIN = 0.002;
 
 // how many more lamps and headlights the fragment traces contact shadows to, see add_headlights()
 int contact_shadow_budget = 0;
@@ -725,7 +728,7 @@ vec3 material_diffuse()
     return (value > 0.0 ? diffusecolor * (param[1].x / value) : vec3(0.0));
 }
 
-// directional part of the sky ambient light (sky_ssbo, bands 1 and 2 of the spherical harmonics) for a world space direction
+// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a world space direction
 vec3 sky_ambient_directional(vec3 n)
 {
     return sky_ambient_sh[1].rgb * (0.488603 * n.y)
@@ -826,8 +829,11 @@ vec4 reflection_scene(vec3 fragnormal, float roughness)
 // from the depth of the opaque scene drawn before its colour (gfx.postfx.ao.lighting), half its size. the four nearest texels are
 // weighed by how close they are and by how close their distance is to the one of the fragment (as in postfx_ssao_apply.frag); where
 // none of them is of the surface of the fragment (what the depth before the colour doesn't hold: the blended surfaces, the grass,
-// the cab drawn after the precipitation, the edges of objects) there's no occlusion. the distance is the one along the axis of the
-// view, near / depth with the far plane at infinity
+// the cab drawn after the precipitation, the edges of objects) there's no occlusion. a surface it doesn't hold lying just in front of
+// one it holds (the parallax skin of a coach a few decimetres in front of its seats) matches that one too, so the fragment has to
+// be the surface the depth holds at its own pixel as well: that depth is at most about a pixel's worth of the slope farther (the
+// bias of the depth pass, the first sample with msaa). the distance is the one along the axis of the view, near / depth with the
+// far plane at infinity
 float ambient_occlusion()
 {
     if (ao_params.x <= 0.0)
@@ -836,6 +842,10 @@ float ambient_occlusion()
     ivec2 half_size = textureSize(scene_ao, 0);
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float distance = max(-f_pos.z, 1e-3);
+    float slope = (abs(dFdx(distance)) + abs(dFdy(distance))) / distance;
+    float helddepth = texelFetch(scene_depth, min(pixel, full_size - 1), 0).r;
+    if ((helddepth <= 0.0) || ((projection[3][2] / helddepth - distance) / distance > AO_HELD_MARGIN + 2.0 * slope))
+        return 1.0;
     vec2 position = vec2(pixel) * 0.5;
     ivec2 base = ivec2(floor(position));
     vec2 fraction = position - vec2(base);
@@ -936,10 +946,130 @@ vec3 coat_reflection(vec3 ambientlight, vec3 envcolor, vec4 scenecolor, vec3 coa
 // reflectance of 4% at normal incidence), Reflectivity how much of the reflected surroundings is the cubemap rather than the
 // ambient light, Shadowtone the share of the sun left in its shadow (1 for the materials which take no shadows).
 // a Sunless surface (the interior of a cab) gets no light of the sun, where the sun falls it brightens the ambient light
+// the snow lying on the scenery (snow.glsl): every surface lit in the open takes it, apart from the ones which set this false
+// before they're lit (the grass, which the surface of the drifts buries, the water, the glass of the windscreens, the surface of the
+// drifts itself)
+bool snow_receiver = true;
+// the snow caught by leaves drawn on planes (the trees of crossed planes, the bushes): how much of it a fragment of an alpha
+// tested material holds, 0..1, set by snow_foliage_from() before it's lit; -1 for the rest
+float snow_foliage = -1.0;
+
+#include "snow.glsl"
+
+// the snow over the surface of the fragment: its colour, normal (view space) and gloss. how much of it covers the surface, 0..1
+float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
+{
+    mat3 toworld = mat3(inv_view);
+    vec3 world = toworld * f_pos.xyz;
+    vec3 worldnormal = normalize(toworld * fragnormal);
+    float depth;
+    float exposure;
+    float tracked;
+    float cover = snow_coverage(world, worldnormal, depth, exposure, tracked);
+    vec3 stable = vec3(world.x + sky_occlusion_origin.x, world.y + sky_occlusion_origin.z, world.z + sky_occlusion_origin.y);
+    if (snow_foliage > 0.0)
+    {
+        // the leaves hold what fell on them: as much as on open flat ground, a few centimetres of it whiten them
+        float fallen = smoothstep(0.0, 0.04, snow_ground.x) * (1.0 - snow_ground.z * 0.6);
+        cover = max(cover, snow_foliage * fallen);
+    }
+    if (cover <= 0.0)
+        return 0.0;
+    float pixel = length(fwidth(world));
+    snow_material(cover, stable, exposure, tracked, pixel, worldnormal, texturecolor, reflectivity, specularity);
+    fragnormal = normalize(transpose(toworld) * worldnormal);
+    return cover;
+}
+
+// the water and the ice the weather left on the surfaces in the open (surface_state: the state of environment/railsurface.h the
+// adhesion of the rails comes from, so the rails look as wet or as iced as the wheels find them): darker and glossier where wet,
+// glassy where glazed. none under a roof, a bridge, in a tunnel (where the rain doesn't fall, sky_occlusion_cover()), none under
+// the snow lying (Snow: how much of it covers the surface)
+void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
+{
+    mat3 toworld = mat3(inv_view);
+    vec3 worldnormal = normalize(toworld * fragnormal);
+    vec3 world = toworld * f_pos.xyz + worldnormal * 0.05;
+    float open = (1.0 - sky_occlusion_cover(world)) * (1.0 - clamp(snow, 0.0, 1.0));
+    if (open <= 0.0)
+        return;
+    // the faces turned up hold the water, the walls let it run off
+    float up = smoothstep(-0.2, 0.6, worldnormal.y);
+    float wet = clamp(surface_state.x, 0.0, 1.0) * open * mix(0.35, 1.0, up);
+    float ice = clamp(surface_state.y, 0.0, 1.0) * open * mix(0.5, 1.0, up);
+    float covered = max(wet, ice);
+    if (covered <= 0.001)
+        return;
+    // the water soaks into what isn't metal and darkens it; a glaze lightens it a little
+    float porous = 1.0 - clamp(metalic, 0.0, 1.0);
+    texturecolor *= mix(1.0, 0.62, wet * porous * 0.8);
+    texturecolor = mix(texturecolor, texturecolor * 0.85 + vec3(0.06, 0.07, 0.08), ice * 0.5);
+    // a film of water or ice: smooth and glossy
+    float roughness = clamp(1.0 - glossiness / max(abs(param[1].w), 1.0), 0.04, 1.0);
+    roughness = mix(roughness, min(roughness, 0.12), max(wet * 0.85, ice * 0.95));
+    glossiness = (1.0 - roughness) * max(abs(param[1].w), 1.0);
+    specularity = mix(specularity, max(specularity, 0.5), covered);
+    reflectivity = mix(reflectivity, max(reflectivity, 0.25), covered * 0.8);
+}
+
+// the snow on the leaves of an alpha tested material at Uv of Tex: their normals lie flat on planes standing upright, the snow
+// can't be laid on them by the slope. it lies on the upper edges of the clumps of leaves instead, where the texture is clear a
+// little above the fragment (up in the world, as the texture runs across the plane), and in flakes over the rest
+void snow_foliage_from(sampler2D tex, vec2 uv)
+{
+#ifndef NO_SNOW
+    if ((cab_interior > 0.5) || (false == snow_present()))
+        return;
+    mat3 toworld = mat3(inv_view);
+    vec3 world = toworld * f_pos.xyz;
+    vec3 dpx = dFdx(world);
+    vec3 dpy = dFdy(world);
+    vec2 dux = dFdx(uv);
+    vec2 duy = dFdy(uv);
+    vec3 normal = cross(dpx, dpy);
+    if (dot(normal, normal) < 1e-12)
+        return;
+    normal = normalize(normal);
+    // the world up laid on the plane, made of the steps of a pixel across and down the screen (least squares)
+    vec3 up = vec3(0.0, 1.0, 0.0) - normal * normal.y;
+    float a = dot(dpx, dpx);
+    float b = dot(dpx, dpy);
+    float c = dot(dpy, dpy);
+    float det = a * c - b * b;
+    if ((abs(det) < 1e-12) || (dot(up, up) < 0.04))
+        return;
+    vec2 steps = vec2(c * dot(dpx, up) - b * dot(dpy, up), a * dot(dpy, up) - b * dot(dpx, up)) / det;
+    vec2 uvup = steps.x * dux + steps.y * duy;
+    // clear 12 cm over the fragment: the top of a clump, and the snow cap on it. a texture with no holes around (a wall, a
+    // sign, a vehicle with the alpha test set) isn't leaves. sampled with the gradients of the uv taken above: after the discard of
+    // the alpha test and the returns here the control flow isn't uniform, and the level of detail texture() works out is undefined
+    vec2 uvside = vec2(-uvup.y, uvup.x);
+    float above = textureGrad(tex, uv + uvup * 0.12, dux, duy).a;
+    float threshold = max(opacity, 0.5);
+    float around = min(min(above, textureGrad(tex, uv - uvup * 0.12, dux, duy).a), min(textureGrad(tex, uv + uvside * 0.12, dux, duy).a, textureGrad(tex, uv - uvside * 0.12, dux, duy).a));
+    if (around >= threshold)
+        return;
+    float cap = (above < threshold) ? 1.0 : 0.0;
+    vec3 stable = vec3(world.x + sky_occlusion_origin.x, world.y + sky_occlusion_origin.z, world.z + sky_occlusion_origin.y);
+    float flakes = smoothstep(0.62, 0.78, snow_fbm(stable.xz * 9.0 + stable.y * 7.0));
+    snow_foliage = clamp(cap * (0.7 + 0.3 * snow_fbm(stable.xy * 5.0)) + flakes * 0.55, 0.0, 1.0);
+#endif
+}
+
 vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float reflectivity, float specularity, float shadowtone, bool sunless)
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
     texturecolor *= material_diffuse();
+#ifndef NO_SNOW
+    // not inside the cabs and the interiors of the vehicles, under their roofs
+    // a sunless surface takes none, but the leaves of the trees drawn so (no sun on their crossed planes), never in a cab
+    float snowcover = 0.0;
+    if (((false == sunless) || (snow_foliage > 0.0)) && snow_receiver && (cab_interior < 0.5) && snow_present())
+        snowcover = apply_snow(fragnormal, texturecolor, reflectivity, specularity);
+    // the water and the ice on the surfaces in the open: the ones the snow is laid on (not the water, the glass, the drifts)
+    if ((false == sunless) && snow_receiver && (cab_interior < 0.5) && (surface_state.x + surface_state.y > 0.01))
+        apply_wet(fragnormal, snowcover, texturecolor, reflectivity, specularity);
+#endif
     float polished = 0.0;
     if (sunless)
     {
@@ -1089,6 +1219,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         // inside the cab the cab is what the surroundings are, where the probe holds it
         if (cabprobe && (cab_probe_params.y > 0.0))
             envcolor = cab_probe_reflection(envcolor, fragnormal, env_roughness, cabambient);
+        // not in the occupied cab: it is drawn after the depth the rays are traced through, so a ray from its glass or a shiny part
+        // of its desk passes through the cab to the scenery outside, and takes the colour of the last frame there, the inside of
+        // the cab, the view out or the glass itself, jumping from one to another as the camera moves (the glass blinks seen from
+        // the side). its probe holds what it reflects
+        bool outofcab = (cab_interior < 0.5) || (cab_interior > 1.5);
 #ifdef PBR_COAT
         // the varnish reflects the surroundings as well. the scene is traced once, for the layer which shows more of it; the
         // other one reflects the environment map alone
@@ -1100,13 +1235,13 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
         }
         float baseweight = cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) * coat_through;
         float coatweight = cubemap_share * dot(coat_spec, vec3(1.0 / 3.0));
-        bool tracing = (ssr_params.x > 0.0) || (ssr_params2.z > 0.0);
+        bool tracing = outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0));
         if (tracing && (coatweight >= baseweight) && (coatweight > REFLECTION_SCENE_WEIGHT))
             coat_scenecolor = reflection_scene(fragnormal, coat_roughness);
         else if (tracing && (baseweight > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #else
-        if (((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
+        if (outofcab && ((ssr_params.x > 0.0) || (ssr_params2.z > 0.0)) && (cubemap_share * dot(cubemap_spec, vec3(1.0 / 3.0)) > REFLECTION_SCENE_WEIGHT))
             scenecolor = reflection_scene(fragnormal, env_roughness);
 #endif
     }
@@ -1138,7 +1273,7 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     float sun_NdotL = pow(NdotL, SUN_NDOTL_SHARPNESS);
 #endif
     // the clouds hold back the sun (the moon at night) where their shadow falls
-    float cloudsun = cloud_shadow(mat3(inv_view) * f_pos.xyz);
+    float cloudsun = cloud_shadow(mat3(world_frame) * (mat3(inv_view) * f_pos.xyz));
     // Sun HDR scale -> SUN_DIFFUSE_SCALE, the same for the diffuse and the specular light
     cloudsun *= skyoccl.y;
     vec3 sunlight = lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * cloudsun);

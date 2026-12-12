@@ -33,7 +33,7 @@ void python_taskqueue::acquire_lock()
 {
 }
 
-void python_taskqueue::release_lock()
+void python_taskqueue::release_lock() const
 {
 }
 

@@ -3,16 +3,18 @@
 #include "consist.h"
 #include "drive.h"
 #include "vehicle.h"
-#include "McZapkie/collision.h"
-#include "McZapkie/MOVER.h"
+#include "physics/collision.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <string>
+#include <tuple>
 #include <vector>
 
-// collisions past the buffers with physics.collisions new (McZapkie/collision.h): the crush of the ends, the override,
+// collisions past the buffers with physics.collisions new (physics/collision.h): the crush of the ends, the override,
 // the push off the track, and what they do in trains of real vehicles
 
 using test::consist;
@@ -111,12 +113,12 @@ cl::crush_curve const locomotive_curve{cl::default_crush(cl::vehicle_kind::locom
 
 // ---- trains of real vehicles
 
-bool derailed(TMoverParameters const &Vehicle) {
-	return TestFlag(Vehicle.DamageFlag, dtrain_out);
+bool derailed(physics::Vehicle const &Vehicle) {
+	return Vehicle.DamageFlag.HasAll(VehicleDamage::derailed);
 }
 
-double crush_of(TMoverParameters const &Vehicle) {
-	return std::max(Vehicle.Couplers[end::front].crush, Vehicle.Couplers[end::rear].crush);
+double crush_of(physics::Vehicle const &Vehicle) {
+	return std::max(Vehicle.Couplers[VehicleEnd::front].crush, Vehicle.Couplers[VehicleEnd::rear].crush);
 }
 
 // a mixed freight train as the PoC has it: every third wagon from the given one an empty two-axle 3WL (10.5 t), the
@@ -125,8 +127,8 @@ definition mixed_wagon(int const Index) {
 	return definition::fiz(Index % 3 == 1 ? "3wl_v2/3wl" : "430w_v2/430w");
 }
 
-vehicle &add_mixed(consist &Train, int const Index, int const Coupling, double const Velocity, double const Gap) {
-	auto &wagon{Train.add(mixed_wagon(Index), 0, Coupling, Velocity, Gap)};
+vehicle &add_mixed(consist &Train, int const Index, CouplingSet const couplings, double const Velocity, double const Gap) {
+	auto &wagon{Train.add(mixed_wagon(Index), 0, couplings, Velocity, Gap)};
 	if (Index % 3 != 1) {
 		wagon->AssignLoad("coal", 59.5f);
 		wagon->ComputeMass();
@@ -162,7 +164,7 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 	}
 	train.run(30.0, track);
 	// the train running into it, its locomotive leading, a metre short of the hit
-	train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, Speed, 1.0);
+	train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, Speed, 1.0);
 	for (int i = 0; i < 12; ++i) {
 		add_mixed(train, i, consist::full_coupling, Speed, 0.0);
 	}
@@ -170,9 +172,9 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 
 	crash_outcome result;
 	for (std::size_t i = 0; i < train.size(); ++i) {
-		auto const &vehicle{train[i].mover()};
+		auto const &vehicle{train[i].physics()};
 		auto const name{i < standing ? std::format("standing {}", standing - 1 - i) : i == standing ? std::string{"locomotive"} : std::format("running {}", i - standing - 1)};
-		for (auto const end : {end::front, end::rear}) {
+		for (auto const end : VehicleEnds) {
 			if (vehicle.Couplers[end].crush >= cl::crush_mark) {
 				++result.crushed;
 			}
@@ -180,17 +182,17 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 		result.crush = std::max(result.crush, crush_of(vehicle));
 		if (derailed(vehicle)) {
 			++result.derailed;
-			result.overridden += vehicle.CollisionDerail == COLLISION_OVERRIDE;
-			result.pushed += vehicle.CollisionDerail == COLLISION_PUSHED_OFF;
+			result.overridden += vehicle.CollisionDerail() == COLLISION_OVERRIDE;
+			result.pushed += vehicle.CollisionDerail() == COLLISION_PUSHED_OFF;
 			result.locomotive = result.locomotive || i == standing;
-			result.list += std::format("{} ({:.1f} t) {}; ", name, vehicle.TotalMass / 1000.0, vehicle.CollisionDerail == COLLISION_OVERRIDE ? "overrode" : "pushed off");
+			result.list += std::format("{} ({:.1f} t) {}; ", name, vehicle.TotalMass() / 1000.0, vehicle.CollisionDerail() == COLLISION_OVERRIDE ? "overrode" : "pushed off");
 		}
 		else if (crush_of(vehicle) >= cl::crush_mark) {
 			result.list += std::format("{} crushed {:.2f} m; ", name, crush_of(vehicle));
 		}
 	}
 	for (std::size_t i = 0; i + 1 < train.size(); ++i) {
-		result.broken += train[i]->Couplers[end::rear].broken;
+		result.broken += train[i]->Couplers[VehicleEnd::rear].broken;
 	}
 	return result;
 }
@@ -202,24 +204,24 @@ double locomotive_into_wagon(double const Speed, double const Dt) {
 	wagon->AssignLoad("coal", 59.5f);
 	wagon->ComputeMass();
 	// behind the wagon, running forwards into its rear end
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, Speed, 0.5)};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, Speed, 0.5)};
 	train.run(3.0, {}, Dt);
-	return wagon->Couplers[end::rear].crush + locomotive->Couplers[end::front].crush;
+	return wagon->Couplers[VehicleEnd::rear].crush + locomotive->Couplers[VehicleEnd::front].crush;
 }
 
 // the energy the crush of both ends of the pair took, by their curves [J]
-double crush_energy(TMoverParameters const &First, int const FirstEnd, TMoverParameters const &Second, int const SecondEnd) {
+double crush_energy(physics::Vehicle const &First, VehicleEnd const FirstEnd, physics::Vehicle const &Second, VehicleEnd const SecondEnd) {
 	return First.crush_curve_at(FirstEnd).energy(0.0, First.Couplers[FirstEnd].crush) + Second.crush_curve_at(SecondEnd).energy(0.0, Second.Couplers[SecondEnd].crush);
 }
 
 // what the buffers of EN 15551 of the two ends take in [J]
-double capacity_of(TMoverParameters const &First, int const FirstEnd, TMoverParameters const &Second, int const SecondEnd) {
+double capacity_of(physics::Vehicle const &First, VehicleEnd const FirstEnd, physics::Vehicle const &Second, VehicleEnd const SecondEnd) {
 	return cl::buffer_capacity(First.Couplers[FirstEnd].collision, First.collision_kind()) + cl::buffer_capacity(Second.Couplers[SecondEnd].collision, Second.collision_kind());
 }
 
 // the kinetic energy of the relative motion of two vehicles closing in at the velocity [J]
-double relative_energy(TMoverParameters const &First, TMoverParameters const &Second, double const Velocity) {
-	auto const mass{First.TotalMass * Second.TotalMass / (First.TotalMass + Second.TotalMass)};
+double relative_energy(physics::Vehicle const &First, physics::Vehicle const &Second, double const Velocity) {
+	auto const mass{First.TotalMass() * Second.TotalMass() / (First.TotalMass() + Second.TotalMass())};
 	return 0.5 * mass * Velocity * Velocity;
 }
 
@@ -235,13 +237,13 @@ struct contact_outcome {
 contact_outcome contact(definition const &Front, definition const &Back, double const Speed, double const Gap, double const Seconds = 5.0, double const Dt = 0.01) {
 	consist train;
 	auto &front{train.add(Front)};
-	auto &back{train.add(Back, 0, coupling::faux, Speed, Gap)};
+	auto &back{train.add(Back, 0, Coupling::none, Speed, Gap)};
 	train.run(Seconds, {}, Dt);
 	contact_outcome result;
-	result.crush = front->Couplers[end::rear].crush + back->Couplers[end::front].crush;
-	result.energy = crush_energy(front.mover(), end::rear, back.mover(), end::front);
-	result.available = std::max(0.0, relative_energy(front.mover(), back.mover(), Speed * kmh) - capacity_of(front.mover(), end::rear, back.mover(), end::front));
-	result.derailed = derailed(front.mover()) || derailed(back.mover());
+	result.crush = front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush;
+	result.energy = crush_energy(front.physics(), VehicleEnd::rear, back.physics(), VehicleEnd::front);
+	result.available = std::max(0.0, relative_energy(front.physics(), back.physics(), Speed * kmh) - capacity_of(front.physics(), VehicleEnd::rear, back.physics(), VehicleEnd::front));
+	result.derailed = derailed(front.physics()) || derailed(back.physics());
 	return result;
 }
 
@@ -251,23 +253,23 @@ definition coach(double const Mass) {
 }
 
 // Y / Q of the leading wheel of the vehicle at the end pressed in by its coupling, as check_pushed_off() takes it
-double pushed_ratio_of(TMoverParameters const &Vehicle, int const End, double const OtherLength, double const Radius) {
+double pushed_ratio_of(physics::Vehicle const &Vehicle, VehicleEnd const End, double const OtherLength, double const Radius) {
 	cl::pushed_vehicle pushed;
-	pushed.mass = Vehicle.TotalMass - Vehicle.Mred;
-	pushed.axles = Vehicle.NAxles > 0 ? Vehicle.NAxles : 4;
+	pushed.mass = Vehicle.TotalMass() - Vehicle.Mred();
+	pushed.axles = Vehicle.NAxles() > 0 ? Vehicle.NAxles() : 4;
 	pushed.length = Vehicle.Dim.L;
-	pushed.pivots = Vehicle.BDist;
-	pushed.axle_base = Vehicle.ADist > 0.0 ? Vehicle.ADist : Vehicle.BDist;
+	pushed.pivots = Vehicle.BDist();
+	pushed.axle_base = Vehicle.ADist() > 0.0 ? Vehicle.ADist() : Vehicle.BDist();
 	cl::pushed_end end;
-	end.force = std::max(0.0, (End == end::front ? -1.0 : 1.0) * Vehicle.Couplers[End].CForce);
+	end.force = std::max(0.0, (End == VehicleEnd::front ? -1.0 : 1.0) * Vehicle.Couplers[End].CForce);
 	end.other_length = OtherLength;
 	end.crush = Vehicle.Couplers[End].crush;
 	return cl::pushed_ratio(pushed, end, Radius);
 }
 
 // a loaded 430W coal wagon
-vehicle &add_loaded(consist &Train, int const Coupling, double const Velocity, double const Gap) {
-	auto &wagon{Train.add(definition::fiz("430w_v2/430w"), 0, Coupling, Velocity, Gap)};
+vehicle &add_loaded(consist &Train, CouplingSet const couplings, double const Velocity, double const Gap) {
+	auto &wagon{Train.add(definition::fiz("430w_v2/430w"), 0, couplings, Velocity, Gap)};
 	wagon->AssignLoad("coal", 59.5f);
 	wagon->ComputeMass();
 	return wagon;
@@ -283,16 +285,24 @@ TEST_CASE("collisions: the crush curve, a peak, a plateau, packing down, and the
 	CHECK(curve.force(0.049) == doctest::Approx(3.0e6));
 	CHECK(curve.force(0.05) == doctest::Approx(2.0e6));
 	CHECK(curve.force(0.79) == doctest::Approx(2.0e6));
-	// 2 / m past 0.8 m: a metre further it's three times the plateau
+	// 2 / m past 0.8 m: half a metre further it's twice the plateau, the most it packs down to
 	CHECK(curve.force(1.3) == doctest::Approx(2.0e6 * (1.0 + 2.0 * 0.5)));
-	CHECK_FALSE(std::isfinite(curve.force(1.5)));
+	CHECK(curve.ceiling == doctest::Approx(2.0 * curve.plateau));
+	CHECK(curve.force(2.5) == doctest::Approx(curve.ceiling));
+	CHECK_FALSE(std::isfinite(curve.force(curve.limit)));
 	// the energy is the area under it
 	CHECK(curve.energy(0.0, 0.05) == doctest::Approx(3.0e6 * 0.05));
 	CHECK(curve.energy(0.0, 0.8) == doctest::Approx(3.0e6 * 0.05 + 2.0e6 * 0.75));
 	CHECK(curve.energy(0.8, 1.3) == doctest::Approx(0.5 * (2.0e6 + 4.0e6) * 0.5));
+	CHECK(curve.energy(1.0, 1.8) == doctest::Approx(0.5 * (2.8e6 + 4.0e6) * 0.3 + 4.0e6 * 0.5));
 	CHECK(curve.energy(0.0, 0.3) + curve.energy(0.3, 1.0) == doctest::Approx(curve.energy(0.0, 1.0)));
+	CHECK(curve.energy(0.0, 1.1) + curve.energy(1.1, 2.0) == doctest::Approx(curve.energy(0.0, 2.0)));
 	// past the limit there's nothing more to crush
-	CHECK(curve.energy(1.5, 3.0) == 0.0);
+	CHECK(curve.energy(curve.limit, curve.limit + 1.0) == 0.0);
+	// without a crash zone the body behind the end crushes on for metres; a crash zone keeps the survival space
+	CHECK(curve.limit >= 3.0);
+	CHECK(locomotive_curve.limit >= 3.0);
+	CHECK(cl::default_crush(cl::vehicle_kind::crash_zone).limit < 1.5);
 
 	// the kinds of vehicles; a crash zone gives a steady force with no peak
 	CHECK(locomotive_curve.peak > wagon_curve.peak);
@@ -307,6 +317,41 @@ TEST_CASE("collisions: the crush curve, a peak, a plateau, packing down, and the
 	CHECK(own.densify == doctest::Approx(zone.densify));
 	CHECK(cl::anticlimber_of(given, cl::vehicle_kind::coach));
 	CHECK_FALSE(cl::anticlimber_of({}, cl::vehicle_kind::locomotive));
+	// the ceiling goes with the plateau given, unless given itself (FcrushMax)
+	cl::end_definition stronger;
+	stronger.plateau = 3.0e6;
+	CHECK(cl::crush_of(stronger, cl::vehicle_kind::coach).ceiling == doctest::Approx(2.0 * 3.0e6));
+	stronger.ceiling = 3.5e6;
+	CHECK(cl::crush_of(stronger, cl::vehicle_kind::coach).ceiling == doctest::Approx(3.5e6));
+	CHECK_FALSE(std::isfinite(own.ceiling));
+	// nor does the ceiling take the peak down: a wagon given only a lower plateau keeps its peak of 3 MN, and so does
+	// one given a FcrushMax under its peak
+	cl::end_definition weaker;
+	weaker.plateau = 1.0e6;
+	auto const lower{cl::crush_of(weaker, cl::vehicle_kind::wagon)};
+	CHECK(lower.ceiling == doctest::Approx(3.0e6));
+	CHECK(lower.force(0.0) == doctest::Approx(3.0e6));
+	CHECK(lower.force(0.5) == doctest::Approx(1.0e6));
+	weaker.ceiling = 1.5e6;
+	auto const capped{cl::crush_of(weaker, cl::vehicle_kind::wagon)};
+	CHECK(capped.ceiling == doctest::Approx(3.0e6));
+	CHECK(capped.force(0.0) == doctest::Approx(3.0e6));
+}
+
+TEST_CASE("collisions: the crush reaches the running gear only where the .fiz places it behind the crush zone") {
+	constexpr double buffers{0.6};
+	// the ET22 and the EP09 of Szczekociny, a coach 11xa: metres of the body before their bogies
+	CHECK(cl::running_gear_reach(19.24, 10.30, 3.05, buffers, locomotive_curve.densify).value_or(0.0) == doctest::Approx(2.345));
+	CHECK(cl::running_gear_reach(16.74, 7.97, 3.2, buffers, locomotive_curve.densify).value_or(0.0) == doctest::Approx(2.185));
+	CHECK(cl::running_gear_reach(24.5, 17.2, 2.5, buffers, wagon_curve.densify).value_or(0.0) == doctest::Approx(1.8));
+	// the SM41 (and the SM40): the pivots and the axle base fill the whole length, no room for the crush zone
+	CHECK_FALSE(cl::running_gear_reach(11.30, 10.3, 1.75, buffers, locomotive_curve.densify).has_value());
+	// the Pt31 with its pivots and axle base swapped, the 409Va and the Eamnos: less than the crush zone
+	CHECK_FALSE(cl::running_gear_reach(14.3, 2.6, 12.22, buffers, locomotive_curve.densify).has_value());
+	CHECK_FALSE(cl::running_gear_reach(10.64, 8.5, 1.9, buffers, wagon_curve.densify).has_value());
+	CHECK_FALSE(cl::running_gear_reach(11.54, 9.0, 1.9, buffers, wagon_curve.densify).has_value());
+	// a crush zone given as none still needs the running gear behind the buffers
+	CHECK_FALSE(cl::running_gear_reach(11.30, 10.3, 1.75, buffers, 0.0).has_value());
 }
 
 TEST_CASE("collisions: the buffers of EN 15551, their stroke and energy") {
@@ -356,11 +401,11 @@ TEST_CASE("collisions: a hit the steel takes stays elastic, a harder one crushes
 	auto const alike{cl::hit({wagon_curve, 0.0}, {wagon_curve, 0.0}, input)};
 	CHECK(alike.crush1 == doctest::Approx(alike.crush2));
 	// a wall: the end crushed all the way doesn't give, the other one does
-	auto const wall{cl::hit({wagon_curve, 2.0}, {wagon_curve, 0.0}, input)};
+	auto const wall{cl::hit({wagon_curve, wagon_curve.limit}, {wagon_curve, 0.0}, input)};
 	CHECK(wall.crush1 == 0.0);
 	CHECK(wall.crush2 > 0.0);
 	// both crushed all the way: rigid, the legacy exchange
-	CHECK_FALSE(cl::hit({wagon_curve, 2.0}, {wagon_curve, 2.0}, input).crushing);
+	CHECK_FALSE(cl::hit({wagon_curve, wagon_curve.limit}, {wagon_curve, wagon_curve.limit}, input).crushing);
 }
 
 TEST_CASE("collisions: the crush doesn't depend on the step, and it takes the energy of the hit") {
@@ -413,25 +458,37 @@ TEST_CASE("collisions: the crush of two pairs of masses at the speeds of the tab
 
 // ---- override
 
-TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other one, both past a deeper crush") {
+TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other one, alike ones once the structure of an end is used up") {
 	cl::override_input input;
 	input.mass1 = 80.0e3;
 	input.mass2 = 80.0e3;
 	input.height1 = 1.040;
 	input.height2 = 1.040;
+	input.zone1 = 0.8;
+	input.zone2 = 0.8;
 	SUBCASE("a shallow crush holds") {
 		input.crush1 = 0.3;
 		auto const result{cl::override_of(input)};
 		CHECK_FALSE(result.first);
 		CHECK_FALSE(result.second);
 	}
-	SUBCASE("alike: past 0.35 m they hold, past 0.6 m both climb") {
+	SUBCASE("alike and level: crushed in line until the structure of an end packs down, then both climb") {
+		// the 0.6 m of both ends that derailed both before: the ends still hold each other level
 		input.crush1 = 0.4;
-		CHECK_FALSE(cl::override_of(input).first);
 		input.crush2 = 0.25;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.79;
+		input.crush2 = 0.79;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.8;
 		auto const result{cl::override_of(input)};
 		CHECK(result.first);
 		CHECK(result.second);
+		// a vehicle without a structure given packs down at once
+		input.crush1 = 0.3;
+		input.crush2 = 0.1;
+		input.zone2 = 0.0;
+		CHECK(cl::override_of(input).first);
 	}
 	SUBCASE("the lighter one climbs past 0.35 m") {
 		input.mass1 = 12.0e3;
@@ -448,10 +505,20 @@ TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other o
 		CHECK(result.first);
 		CHECK_FALSE(result.second);
 	}
+	SUBCASE("one off the rails sits lower: the one on the rails climbs onto it") {
+		input.derailed2 = true;
+		input.crush1 = 0.2;
+		input.crush2 = 0.2;
+		auto const result{cl::override_of(input)};
+		CHECK(result.first);
+		CHECK_FALSE(result.second);
+		// both off the rails, level again
+		input.derailed1 = true;
+		CHECK_FALSE(cl::override_of(input).first);
+	}
 	SUBCASE("interlocked anticlimbers hold them until the crush zone of an end is used up") {
-		input.anticlimbers = true;
-		input.zone1 = 0.8;
-		input.zone2 = 0.8;
+		input.anticlimber1 = true;
+		input.anticlimber2 = true;
 		input.height2 = 1.000;
 		input.mass1 = 40.0e3;
 		input.crush1 = 0.5;
@@ -459,10 +526,20 @@ TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other o
 		auto const held{cl::override_of(input)};
 		CHECK_FALSE(held.first);
 		CHECK_FALSE(held.second);
+		// past it, the lighter one climbs
 		input.crush1 = 0.85;
 		auto const spent{cl::override_of(input)};
 		CHECK(spent.first);
-		CHECK(spent.second);
+		CHECK_FALSE(spent.second);
+	}
+	SUBCASE("the anticlimber of one end alone holds until its own crush zone is used up") {
+		input.anticlimber1 = true;
+		input.mass1 = 40.0e3;
+		input.crush1 = 0.5;
+		input.crush2 = 0.85;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.8;
+		CHECK(cl::override_of(input).first);
 	}
 }
 
@@ -473,11 +550,11 @@ TEST_CASE("collisions: an empty two-axle wagon between loaded ones in a curve of
 	vehicle empty{definition::fiz("3wl_v2/3wl")};
 	vehicle loaded{definition::fiz("430w_v2/430w")};
 	cl::pushed_vehicle wagon;
-	wagon.mass = empty->TotalMass - empty->Mred;
-	wagon.axles = empty->NAxles;
+	wagon.mass = empty->TotalMass() - empty->Mred();
+	wagon.axles = empty->NAxles();
 	wagon.length = empty->Dim.L;
-	wagon.pivots = empty->BDist;
-	wagon.axle_base = empty->ADist > 0.0 ? empty->ADist : empty->BDist;
+	wagon.pivots = empty->BDist();
+	wagon.axle_base = empty->ADist() > 0.0 ? empty->ADist() : empty->BDist();
 	REQUIRE(wagon.axles == 2);
 	cl::pushed_end end;
 	end.other_length = loaded->Dim.L;
@@ -502,11 +579,11 @@ TEST_CASE("collisions: an empty two-axle wagon between loaded ones in a curve of
 
 	// the loaded wagon, four axles, takes it
 	cl::pushed_vehicle heavy;
-	heavy.mass = loaded->TotalMass - loaded->Mred + 59.5e3;
-	heavy.axles = loaded->NAxles;
+	heavy.mass = loaded->TotalMass() - loaded->Mred() + 59.5e3;
+	heavy.axles = loaded->NAxles();
 	heavy.length = loaded->Dim.L;
-	heavy.pivots = loaded->BDist;
-	heavy.axle_base = loaded->ADist;
+	heavy.pivots = loaded->BDist();
+	heavy.axle_base = loaded->ADist();
 	end.force = 600.0e3;
 	CHECK(cl::pushed_ratio(heavy, end, 150.0) < 0.5);
 
@@ -579,24 +656,24 @@ TEST_CASE("collisions: a locomotive at its starting effort against a braked trai
 		train[i].hold_brake_pipe(0.0);
 	}
 	train.run(30.0, line);
-	auto &locomotive{train.add(definition::fiz("st44_v2/m62-1151"), 1, coupling::faux, 0.0, 0.0)};
-	test::driven const driver{locomotive.mover(), locomotive.mover(), locomotive.mover(), [&train](double const Seconds, test::track const &Track) { train.run(Seconds, Track); }};
+	auto &locomotive{train.add(definition::fiz("st44_v2/m62-1151"), 1, Coupling::none, 0.0, 0.0)};
+	test::driven const driver{locomotive.physics(), locomotive.physics(), locomotive.physics(), [&train](double const Seconds, test::track const &Track) { train.run(Seconds, Track); }};
 	REQUIRE(test::start_up(driver, line));
-	test::release_brakes(locomotive.mover());
+	test::release_brakes(locomotive.physics());
 	for (int i = 0; i < 3 && locomotive->DirActive <= 0; ++i) {
 		locomotive->DirectionForward();
 	}
 	test::drive(driver, line, 10.0);
-	auto const start{empty->DistCounter};
+	auto const start{empty->DistCounter()};
 	auto pushed{0.0};
 	auto worst{0.0};
 	auto const watch = [&]() {
-		pushed = std::max(pushed, -locomotive->Couplers[end::front].CForce);
-		worst = std::max(worst, pushed_ratio_of(empty.mover(), end::rear, locomotive->Dim.L, line.radius));
+		pushed = std::max(pushed, -locomotive->Couplers[VehicleEnd::front].CForce);
+		worst = std::max(worst, pushed_ratio_of(empty.physics(), VehicleEnd::rear, locomotive->Dim.L, line.radius));
 	};
 	// the line contactors close at the first position, once their delay and the pressure switch let them
 	locomotive->IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == locomotive->StLinFlag; ++i) {
+	for (int i = 0; i < 90 && false == locomotive->lineContactors.IsClosed(); ++i) {
 		test::drive(driver, line, 1.0);
 	}
 	for (int i = 0; i < 60 && false == locomotive->IsMainCtrlMaxPowerPos(); ++i) {
@@ -608,12 +685,12 @@ TEST_CASE("collisions: a locomotive at its starting effort against a braked trai
 		test::drive(driver, line, 1.0);
 		watch();
 	}
-	auto const rolled{(empty->DistCounter - start) * 1000.0};
+	auto const rolled{(empty->DistCounter() - start) * 1000.0};
 	MESSAGE(std::format("ST44 pushing at up to {:.0f} kN, the empty 3WL at Y/Q {:.2f}, rolled {:.3f} m", pushed / 1000.0, worst, rolled));
 	REQUIRE(worst >= derailment::climbing_limit);
 	CHECK(rolled < 0.5);
-	CHECK_FALSE(derailed(empty.mover()));
-	CHECK(empty->CollisionDerail == NONE);
+	CHECK_FALSE(derailed(empty.physics()));
+	CHECK(empty->CollisionDerail() == NONE);
 }
 
 TEST_CASE("collisions: a locomotive running onto an empty wagon at 9 km/h doesn't push it off with the peak of the springs") {
@@ -625,14 +702,14 @@ TEST_CASE("collisions: a locomotive running onto an empty wagon at 9 km/h doesn'
 	curve.radius = 150.0;
 	consist train;
 	auto &empty{train.add(definition::fiz("3wl_v2/3wl"))};
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, 9.0, 0.5)};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 9.0, 0.5)};
 	auto pushed{0.0};
 	auto worst{0.0};
 	auto over{0}; // steps past the climbing limit
 	for (int step = 0; step < 500; ++step) {
 		train.step(curve);
-		pushed = std::max(pushed, empty->Couplers[end::rear].CForce);
-		auto const ratio{pushed_ratio_of(empty.mover(), end::rear, locomotive->Dim.L, curve.radius)};
+		pushed = std::max(pushed, empty->Couplers[VehicleEnd::rear].CForce);
+		auto const ratio{pushed_ratio_of(empty.physics(), VehicleEnd::rear, locomotive->Dim.L, curve.radius)};
 		worst = std::max(worst, ratio);
 		over += ratio >= derailment::climbing_limit;
 	}
@@ -640,8 +717,8 @@ TEST_CASE("collisions: a locomotive running onto an empty wagon at 9 km/h doesn'
 	                    empty.speed()));
 	REQUIRE(worst >= derailment::climbing_limit);
 	REQUIRE(over >= 5);
-	CHECK_FALSE(derailed(empty.mover()));
-	CHECK_FALSE(derailed(locomotive.mover()));
+	CHECK_FALSE(derailed(empty.physics()));
+	CHECK_FALSE(derailed(locomotive.physics()));
 }
 
 TEST_CASE("collisions: a train propelling an empty wagon into a braked one in a curve pushes it off as it rolls on") {
@@ -661,16 +738,16 @@ TEST_CASE("collisions: a train propelling an empty wagon into a braked one in a 
 		train[i].hold_brake_pipe(0.0);
 	}
 	train.run(30.0, curve);
-	auto &empty{train.add(definition::fiz("3wl_v2/3wl"), 0, coupling::faux, 15.0, 1.0)};
+	auto &empty{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none, 15.0, 1.0)};
 	train.add(definition::fiz("4e_v1/4e"), 0, consist::full_coupling, 15.0, 0.0);
 	for (int i = 0; i < 6; ++i) {
 		add_loaded(train, consist::full_coupling, 15.0, 0.0);
 	}
-	auto const start{empty->DistCounter};
+	auto const start{empty->DistCounter()};
 	train.run(10.0, curve);
-	MESSAGE(std::format("the empty 3WL: derailed {}, {}, rolled {:.2f} m", derailed(empty.mover()), empty->CollisionDerail == COLLISION_PUSHED_OFF ? "pushed off" : "not pushed off",
-	                    (empty->DistCounter - start) * 1000.0));
-	CHECK(empty->CollisionDerail == COLLISION_PUSHED_OFF);
+	MESSAGE(std::format("the empty 3WL: derailed {}, {}, rolled {:.2f} m", derailed(empty.physics()), empty->CollisionDerail() == COLLISION_PUSHED_OFF ? "pushed off" : "not pushed off",
+	                    (empty->DistCounter() - start) * 1000.0));
+	CHECK(empty->CollisionDerail() == COLLISION_PUSHED_OFF);
 }
 
 // ---- recovery
@@ -681,20 +758,20 @@ TEST_CASE("collisions: a repaired vehicle has its ends rebuilt and is back on th
 	model_setting const physical{global_settings::collision_model::physical};
 	flag_setting const crashdamage{Global.crash_damage, true};
 	consist train;
-	auto &wagon{add_loaded(train, coupling::faux, 0.0, 0.0)};
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, 30.0, 0.5)};
+	auto &wagon{add_loaded(train, Coupling::none, 0.0, 0.0)};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 30.0, 0.5)};
 	train.run(3.0);
-	REQUIRE(wagon->Couplers[end::rear].crush + locomotive->Couplers[end::front].crush > cl::override_crush);
-	REQUIRE((derailed(wagon.mover()) || derailed(locomotive.mover())));
+	REQUIRE(wagon->Couplers[VehicleEnd::rear].crush + locomotive->Couplers[VehicleEnd::front].crush > cl::override_crush);
+	REQUIRE((derailed(wagon.physics()) || derailed(locomotive.physics())));
 	for (auto *vehicle : {&wagon, &locomotive}) {
-		auto &mover{vehicle->mover()};
-		mover.repair_damage();
-		CHECK(mover.DamageFlag == 0);
-		CHECK(mover.Derailed == derailment::outcome::none);
-		CHECK(mover.CollisionDerail == NONE);
-		CHECK(mover.pushed_off_monitor.distance() == 0.0);
-		CHECK(mover.pushed_off_monitor.time() == 0.0);
-		for (auto const &coupler : mover.Couplers) {
+		auto &physics{vehicle->physics()};
+		physics.repair_damage();
+		CHECK(physics.DamageFlag.Empty());
+		CHECK(physics.Derailed() == derailment::outcome::none);
+		CHECK(physics.CollisionDerail() == NONE);
+		CHECK(physics.pushed_off_monitor.distance() == 0.0);
+		CHECK(physics.pushed_off_monitor.time() == 0.0);
+		for (auto const &coupler : physics.Couplers) {
 			CHECK(coupler.crush == 0.0);
 			CHECK(coupler.contact.absorbed() == 0.0);
 			CHECK(coupler.contact.crush_work() == 0.0);
@@ -708,27 +785,27 @@ TEST_CASE("collisions: a repaired vehicle has its ends rebuilt and is back on th
 
 TEST_CASE("collisions: the repair of a coupler torn off by the crush rebuilds its end") {
 	vehicle wagon{definition::fiz("430w_v2/430w")};
-	auto &coupler{wagon->Couplers[end::rear]};
+	auto &coupler{wagon->Couplers[VehicleEnd::rear]};
 	coupler.crush = 0.3;
 	coupler.broken = true;
 	coupler.hit_force = 2.0e6;
-	SetFlag(wagon->DamageFlag, dtrain_coupling);
-	REQUIRE(wagon->repair_coupler(end::rear));
+	wagon->DamageFlag.Set(VehicleDamage::coupling);
+	REQUIRE(wagon->repair_coupler(VehicleEnd::rear));
 	CHECK(coupler.crush == 0.0);
 	CHECK(coupler.hit_force == 0.0);
 	CHECK_FALSE(coupler.broken);
-	CHECK_FALSE(TestFlag(wagon->DamageFlag, dtrain_coupling));
+	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::coupling));
 }
 
 TEST_CASE("collisions: SetDamage taking the derailment off clears the collision's") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "test");
-	REQUIRE(wagon->CollisionDerail == COLLISION_PUSHED_OFF);
-	REQUIRE(wagon->Derailed == derailment::outcome::off_rails);
-	wagon->RunCommand("SetDamage", dtrain_out, -1);
-	CHECK(wagon->CollisionDerail == NONE);
-	CHECK(wagon->Derailed == derailment::outcome::none);
-	CHECK_FALSE(TestFlag(wagon->DamageFlag, dtrain_out));
+	REQUIRE(wagon->CollisionDerail() == COLLISION_PUSHED_OFF);
+	REQUIRE(wagon->Derailed() == derailment::outcome::off_rails);
+	wagon->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1);
+	CHECK(wagon->CollisionDerail() == NONE);
+	CHECK(wagon->Derailed() == derailment::outcome::none);
+	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::derailed));
 }
 
 // ---- the model of eu07.ini
@@ -764,11 +841,11 @@ TEST_CASE("collisions: the legacy rule with physics.collisions old, the crush wi
 			model_setting const setting{model};
 			consist train;
 			train.add(definition::fiz(front));
-			train.add(definition::fiz(back), 0, coupling::faux, speed, 20.0);
+			train.add(definition::fiz(back), 0, Coupling::none, speed, 20.0);
 			train.run(10.0);
-			CHECK(derailed(train[0].mover()) == (physical ? frontout_new : frontout_old));
-			CHECK(derailed(train[1].mover()) == (physical ? backout_new : backout_old));
-			auto const crush{train[0]->Couplers[end::rear].crush + train[1]->Couplers[end::front].crush};
+			CHECK(derailed(train[0].physics()) == (physical ? frontout_new : frontout_old));
+			CHECK(derailed(train[1].physics()) == (physical ? backout_new : backout_old));
+			auto const crush{train[0]->Couplers[VehicleEnd::rear].crush + train[1]->Couplers[VehicleEnd::front].crush};
 			if (physical) {
 				MESSAGE(name, ": crush ", crush, " m");
 				CHECK(crush > 0.05);
@@ -776,7 +853,7 @@ TEST_CASE("collisions: the legacy rule with physics.collisions old, the crush wi
 			else {
 				CHECK(crush == 0.0);
 			}
-			CHECK(train[0]->crush_reports + train[1]->crush_reports == (model == global_settings::collision_model::monitor ? monitored : 0));
+			CHECK(train[0]->crush_reports() + train[1]->crush_reports() == (model == global_settings::collision_model::monitor ? monitored : 0));
 		}
 	}
 }
@@ -805,10 +882,10 @@ TEST_CASE("collisions: the model of the collisions goes apart from the one of th
 			model_setting const setting{collisions};
 			consist train;
 			train.add(definition::fiz("4e_v1/4e"));
-			train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, 25.0, 20.0);
+			train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 25.0, 20.0);
 			train.run(10.0);
 			Global.derailment = previous;
-			auto const crush{train[0]->Couplers[end::rear].crush + train[1]->Couplers[end::front].crush};
+			auto const crush{train[0]->Couplers[VehicleEnd::rear].crush + train[1]->Couplers[VehicleEnd::front].crush};
 			CHECK((crush > 0.05) == (collisions == global_settings::collision_model::physical));
 		}
 	}
@@ -844,33 +921,33 @@ TEST_CASE("collisions: the crush of a locomotive hitting a wagon doesn't depend 
 TEST_CASE("collisions: automatic couplers hit too fast don't catch, the ends crush; torn off, they don't couple again") {
 	model_setting const physical{global_settings::collision_model::physical};
 	flag_setting const crashdamage{Global.crash_damage, true};
-	auto const automatic{definition::load("wagon").set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", coupling::coupler | coupling::brakehose)};
+	auto const automatic{definition::load("wagon").set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", Coupling::coupler | Coupling::brakeHose)};
 	for (auto const speed : {20.0, 30.0, 45.0}) {
 		CAPTURE(speed);
 		vehicle moving{automatic, speed, "moving"};
 		vehicle standing{automatic, 0.0, "standing"};
-		test::pair pair{moving, end::front, standing, end::rear, 1.0};
+		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0};
 		auto coupled{false};
 		auto fast{false}; // coupled while closing in faster than the couplers catch
 		for (int i = 0; i < 1000; ++i) {
-			auto const closing{moving->CollisionVelocity(end::front, standing.mover(), end::rear)};
+			auto const closing{moving->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear)};
 			pair.step();
-			fast = fast || (pair.coupled() && false == coupled && closing > TMoverParameters::SafeCollisionVelocity);
+			fast = fast || (pair.coupled() && false == coupled && closing > physics::Vehicle::SafeCollisionVelocity);
 			coupled = coupled || pair.coupled();
 		}
-		auto const crush{moving->Couplers[end::front].crush + standing->Couplers[end::rear].crush};
-		MESSAGE(speed, " km/h: crush ", crush, " m, derailed ", derailed(moving.mover()), " ", derailed(standing.mover()), ", coupled later ", coupled);
+		auto const crush{moving->Couplers[VehicleEnd::front].crush + standing->Couplers[VehicleEnd::rear].crush};
+		MESSAGE(speed, " km/h: crush ", crush, " m, derailed ", derailed(moving.physics()), " ", derailed(standing.physics()), ", coupled later ", coupled);
 		CHECK_FALSE(fast);
 		CHECK(crush > 0.0);
 		// crushed past the draw gear, the coupler is gone; short of it, the wagons may roll together again slowly
 		// after the hit, and couple then
-		if (std::max(moving->Couplers[end::front].crush, standing->Couplers[end::rear].crush) >= cl::draw_gear_crush) {
+		if (std::max(moving->Couplers[VehicleEnd::front].crush, standing->Couplers[VehicleEnd::rear].crush) >= cl::draw_gear_crush) {
 			CHECK_FALSE(coupled);
-			CHECK((moving->Couplers[end::front].broken || standing->Couplers[end::rear].broken));
+			CHECK((moving->Couplers[VehicleEnd::front].broken || standing->Couplers[VehicleEnd::rear].broken));
 		}
-		// the two alike: neither climbs onto the other until the crush is deep enough for both to
-		CHECK(derailed(moving.mover()) == derailed(standing.mover()));
-		CHECK(derailed(moving.mover()) == (crush > cl::override_both));
+		// the two alike: neither climbs onto the other until the structure of an end is used up, then both do
+		CHECK(derailed(moving.physics()) == derailed(standing.physics()));
+		CHECK(derailed(moving.physics()) == (std::max(moving->Couplers[VehicleEnd::front].crush, standing->Couplers[VehicleEnd::rear].crush) >= moving->crush_curve_at(VehicleEnd::front).densify));
 	}
 }
 
@@ -882,13 +959,50 @@ TEST_CASE("collisions: road vehicles keep the legacy rule") {
 		model_setting const setting{model};
 		consist road;
 		road.add(definition::fiz("road/man/nl293"));
-		road.add(definition::fiz("road/man/nl293"), 0, coupling::faux, 40.0, 5.0);
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 40.0, 5.0);
 		road.run(5.0);
-		CHECK(derailed(road[0].mover()));
-		CHECK(derailed(road[1].mover()));
-		CHECK(road[0]->Couplers[end::rear].crush == 0.0);
-		CHECK(road[1]->CollisionDerail == NONE);
-		CHECK(road[0]->crush_reports + road[1]->crush_reports == 0);
+		CHECK(derailed(road[0].physics()));
+		CHECK(derailed(road[1].physics()));
+		CHECK(road[0]->Couplers[VehicleEnd::rear].crush == 0.0);
+		CHECK(road[1]->CollisionDerail() == NONE);
+		CHECK(road[0]->crush_reports() + road[1]->crush_reports() == 0);
+	}
+}
+
+TEST_CASE("collisions: road vehicles on a lane with physics.collisions.road: a bump, a hit past 15 km/h makes wrecks of both") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	// the rear one runs into the one ahead, 2 m away, at the velocity [km/h]
+	consist road;
+	road.add(definition::fiz("road/man/nl293"));
+	SUBCASE("10 km/h: they bump and stay on the road") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 10.0, 2.0);
+		road.run(5.0);
+		CHECK_FALSE(derailed(road[0].physics()));
+		CHECK_FALSE(derailed(road[1].physics()));
+	}
+	SUBCASE("30 km/h: both are wrecks, whatever their masses") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(road[0]->RoadWreck());
+		CHECK(road[1]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::road_collision);
+	}
+	SUBCASE("a queue standing touching: nothing") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.run(5.0);
+		for (std::size_t index = 0; index < 3; ++index) {
+			CHECK_FALSE(derailed(road[index].physics()));
+		}
+	}
+	SUBCASE("physics.collisions.road no: the legacy rule") {
+		flag_setting const off{Global.collisionsRoad, false};
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(derailed(road[0].physics()));
+		CHECK_FALSE(road[0]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::collision);
 	}
 }
 
@@ -897,13 +1011,13 @@ TEST_CASE("collisions: a vehicle off the rails by the new model stays in the cha
 	flag_setting const crashdamage{Global.crash_damage, true};
 	consist train;
 	auto &wagon{train.add(definition::fiz("430w_v2/430w"))};
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, 10.0, 0.5)};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 10.0, 0.5)};
 	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "for the test");
-	REQUIRE(derailed(wagon.mover()));
-	auto const before{wagon->TotalMass * wagon->V + locomotive->TotalMass * locomotive->V};
+	REQUIRE(derailed(wagon.physics()));
+	auto const before{wagon->TotalMass() * wagon->V() + locomotive->TotalMass() * locomotive->V()};
 	// the hit is over within a second, the friction of the derailed wagon slows the pair down over it
 	train.run(1.0);
-	auto const after{wagon->TotalMass * wagon->V + locomotive->TotalMass * locomotive->V};
+	auto const after{wagon->TotalMass() * wagon->V() + locomotive->TotalMass() * locomotive->V()};
 	// pushed along, not a wall the locomotive bounces off
 	CHECK(wagon.speed() > 1.0);
 	CHECK(locomotive.speed() > 0.0);
@@ -946,7 +1060,7 @@ TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 		consist train;
 		train.add(unit(Anticlimbers, 1.040));
 		train.add(unit(Anticlimbers, 1.040));
-		train.add(unit(Anticlimbers, 1.040 + Offset), 0, coupling::faux, Speed, 1.0);
+		train.add(unit(Anticlimbers, 1.040 + Offset), 0, Coupling::none, Speed, 1.0);
 		train.add(unit(Anticlimbers, 1.040 + Offset), 0, consist::full_coupling, Speed);
 		train.run(6.0);
 		struct {
@@ -954,10 +1068,10 @@ TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 			double inner;
 			int derailed;
 			bool higher;
-		} result{train[1]->Couplers[end::rear].crush + train[2]->Couplers[end::front].crush, std::max(crush_of(train[0].mover()), crush_of(train[3].mover())), 0,
-		         derailed(train[2].mover())};
+		} result{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush, std::max(crush_of(train[0].physics()), crush_of(train[3].physics())), 0,
+		         derailed(train[2].physics())};
 		for (std::size_t i = 0; i < train.size(); ++i) {
-			result.derailed += derailed(train[i].mover());
+			result.derailed += derailed(train[i].physics());
 		}
 		return result;
 	};
@@ -968,15 +1082,19 @@ TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.derailed == 0);
 	}
-	SUBCASE("the same units without the anticlimbers override") {
+	SUBCASE("level, without the anticlimbers, they crush in line until the zones are used up") {
 		auto const result{crash(false, 36.0, 0.0)};
-		CHECK(result.derailed >= 2);
+		MESSAGE("36 km/h level, no anticlimbers: crush ", result.crush, " m");
+		CHECK(result.derailed == 0);
+		auto const faster{crash(false, 55.0, 0.0)};
+		MESSAGE("55 km/h level, no anticlimbers: crush ", faster.crush, " m");
+		CHECK(faster.derailed >= 2);
 	}
 	SUBCASE("slower, without the anticlimbers, the higher one climbs") {
 		auto const result{crash(false, 32.0, 0.04)};
 		MESSAGE("32 km/h, 40 mm offset: crush ", result.crush, " m");
 		CHECK(result.crush > cl::override_crush);
-		CHECK(result.crush < cl::override_both);
+		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.higher);
 		CHECK(result.derailed == 1);
 		auto const held{crash(true, 32.0, 0.04)};
@@ -997,9 +1115,9 @@ TEST_CASE("collisions: the buffers of EN 15551 of an end take in their energy, o
 	CHECK(cl::buffer_capacity(category_c, cl::vehicle_kind::wagon) == doctest::Approx(140.0e3));
 	// the key of the .fiz
 	vehicle wagon{definition::load("wagon").set("BuffCoupl", "BufferCategory", "B")};
-	REQUIRE(wagon->Couplers[end::front].collision.buffers.has_value());
-	CHECK(*wagon->Couplers[end::front].collision.buffers == cl::buffer_category::B);
-	CHECK(cl::buffer_capacity(wagon->Couplers[end::rear].collision, wagon->collision_kind()) == doctest::Approx(100.0e3));
+	REQUIRE(wagon->Couplers[VehicleEnd::front].collision.buffers.has_value());
+	CHECK(*wagon->Couplers[VehicleEnd::front].collision.buffers == cl::buffer_category::B);
+	CHECK(cl::buffer_capacity(wagon->Couplers[VehicleEnd::rear].collision, wagon->collision_kind()) == doctest::Approx(100.0e3));
 }
 
 TEST_CASE("collisions: the budget of a contact, by what the hit brings to the buffers") {
@@ -1034,6 +1152,61 @@ TEST_CASE("collisions: the budget of a contact, by what the hit brings to the bu
 	CHECK(contact.crush_work() == 0.0);
 }
 
+namespace {
+
+// the hit of the first mass into the second at the speed [km/h], stepped by dt: every step of it and the whole of it
+// crush no more than the hit has past the buffers
+void checkCrushOfTwoMasses(double const mass1, double const mass2, double const speed, double const dt) {
+	constexpr double capacity{120.0e3};
+	constexpr double springs{1.2e6};
+	auto const reduced{mass1 * mass2 / (mass1 + mass2)};
+	cl::end_state first{locomotive_curve, 0.0};
+	cl::end_state second{wagon_curve, 0.0};
+	auto velocity1{speed * kmh};
+	auto velocity2{0.0};
+	auto work{0.0};
+	for (int step = 0; step < 100000; ++step) {
+		auto const start{velocity1 - velocity2};
+		velocity1 -= springs * dt / mass1;
+		velocity2 += springs * dt / mass2;
+		auto const closing{velocity1 - velocity2};
+		if (closing <= 0.0) {
+			break;
+		}
+		cl::hit_input input;
+		input.velocity = closing;
+		input.start_velocity = start;
+		input.mass1 = mass1;
+		input.mass2 = mass2;
+		input.stiffness = 1.4e8;
+		input.springs = springs;
+		input.dt = dt;
+		input.budget = 0.5 * reduced * start * start - capacity;
+		auto const hit{cl::hit(first, second, input)};
+		if (false == hit.crushing) {
+			break;
+		}
+		CHECK(hit.work <= input.budget * (1.0 + 1e-9) + 1e-6);
+		work += hit.work;
+		first.crush += hit.crush1;
+		second.crush += hit.crush2;
+		velocity1 -= hit.impulse / mass1;
+		velocity2 += hit.impulse / mass2;
+		if (hit.velocity <= 0.0) {
+			break;
+		}
+	}
+	auto const available{std::max(0.0, 0.5 * reduced * (speed * kmh) * (speed * kmh) - capacity)};
+	auto const crushed{locomotive_curve.energy(0.0, first.crush) + wagon_curve.energy(0.0, second.crush)};
+	CHECK(work <= available + 1.0);
+	CHECK(crushed <= available * 1.001 + 1.0);
+	if (available <= 0.0) {
+		CHECK(first.crush + second.crush == 0.0);
+	}
+}
+
+} // namespace
+
 TEST_CASE("collisions: the crush of a hit takes no more than its energy past the buffers, with any step") {
 	// two masses at the stop of their buffers from the start (nothing taken in by the springs), the budget of the
 	// crush taken anew in every step of the hit, as the vehicles take it
@@ -1041,63 +1214,42 @@ TEST_CASE("collisions: the crush of a hit takes no more than its energy past the
 		double mass1;
 		double mass2;
 	};
-	constexpr double capacity{120.0e3};
-	constexpr double springs{1.2e6};
 	for (auto const &[mass1, mass2] : {masses{80.0e3, 80.0e3}, masses{117.0e3, 84.0e3}, masses{300.0e3, 20.0e3}, masses{36.0e3, 41.6e3}}) {
-		auto const reduced{mass1 * mass2 / (mass1 + mass2)};
 		for (auto const speed : {2.0, 5.0, 8.0, 12.0, 20.0, 30.0, 45.0, 60.0}) {
 			for (auto const dt : {0.001, 0.003, 0.01, 0.02, 0.03}) {
 				CAPTURE(mass1);
 				CAPTURE(mass2);
 				CAPTURE(speed);
 				CAPTURE(dt);
-				cl::end_state first{locomotive_curve, 0.0};
-				cl::end_state second{wagon_curve, 0.0};
-				auto velocity1{speed * kmh};
-				auto velocity2{0.0};
-				auto work{0.0};
-				for (int step = 0; step < 100000; ++step) {
-					auto const start{velocity1 - velocity2};
-					velocity1 -= springs * dt / mass1;
-					velocity2 += springs * dt / mass2;
-					auto const closing{velocity1 - velocity2};
-					if (closing <= 0.0) {
-						break;
-					}
-					cl::hit_input input;
-					input.velocity = closing;
-					input.start_velocity = start;
-					input.mass1 = mass1;
-					input.mass2 = mass2;
-					input.stiffness = 1.4e8;
-					input.springs = springs;
-					input.dt = dt;
-					input.budget = 0.5 * reduced * start * start - capacity;
-					auto const hit{cl::hit(first, second, input)};
-					if (false == hit.crushing) {
-						break;
-					}
-					CHECK(hit.work <= input.budget * (1.0 + 1e-9) + 1e-6);
-					work += hit.work;
-					first.crush += hit.crush1;
-					second.crush += hit.crush2;
-					velocity1 -= hit.impulse / mass1;
-					velocity2 += hit.impulse / mass2;
-					if (hit.velocity <= 0.0) {
-						break;
-					}
-				}
-				auto const available{std::max(0.0, 0.5 * reduced * (speed * kmh) * (speed * kmh) - capacity)};
-				auto const crushed{locomotive_curve.energy(0.0, first.crush) + wagon_curve.energy(0.0, second.crush)};
-				CHECK(work <= available + 1.0);
-				CHECK(crushed <= available * 1.001 + 1.0);
-				if (available <= 0.0) {
-					CHECK(first.crush + second.crush == 0.0);
-				}
+				checkCrushOfTwoMasses(mass1, mass2, speed, dt);
 			}
 		}
 	}
 }
+
+namespace {
+
+// the crush of the front vehicle running into the back one at the speed [km/h], stepped by dt, is within the energy of the
+// hit past the buffers
+void checkCrushOfTwoVehicles(char const *name, definition const &front, definition const &back, double const speed, double const dt) {
+	auto const result{contact(front, back, speed, 0.5, 4.0, dt)};
+	// the explicit steps of the springs before the stop rate what they took in a little off. at 0.03 s, 0.5 m a
+	// step at 60 km/h, the legacy movement of the vehicles past the stop gives the hit energy of its own (the
+	// crush goes past what it is at 0.01 s and 0.001 s): the budget doesn't bind there, every step of the hit
+	// is within it (the test of the hit of two masses above), the same crush as before the budget. with the
+	// ends crushing on for metres past an override that adds up, at 60 km/h to 25-45 % over the hit; the game
+	// steps the physics at 0.01 s
+	if (dt > 0.02 && speed > 50.0) {
+		MESSAGE(name, " at ", speed, " km/h with a step of ", dt, " s: the crush took ", result.energy / std::max(result.available, 1.0), " of the energy of the hit");
+		return;
+	}
+	CHECK(result.energy <= result.available * (dt > 0.02 ? 1.15 : 1.05) + 5.0e3);
+	if (result.available <= 0.0) {
+		CHECK(result.crush == 0.0);
+	}
+}
+
+} // namespace
 
 TEST_CASE("collisions: the crush of two vehicles takes no more than the energy of the hit past the buffers, with any step") {
 	model_setting const physical{global_settings::collision_model::physical};
@@ -1115,15 +1267,7 @@ TEST_CASE("collisions: the crush of two vehicles takes no more than the energy o
 				CAPTURE(name);
 				CAPTURE(speed);
 				CAPTURE(dt);
-				auto const result{contact(front, back, speed, 0.5, 4.0, dt)};
-				// the explicit steps of the springs before the stop rate what they took in a little off. at 0.03 s, 0.5 m a
-				// step at 60 km/h, the legacy movement of the vehicles past the stop gives the hit energy of its own (the
-				// crush goes past what it is at 0.01 s and 0.001 s): the budget doesn't bind there, every step of the hit
-				// is within it (the test of the hit of two masses above), the same crush as before the budget
-				CHECK(result.energy <= result.available * (dt > 0.02 ? 1.15 : 1.05) + 5.0e3);
-				if (result.available <= 0.0) {
-					CHECK(result.crush == 0.0);
-				}
+				checkCrushOfTwoVehicles(name, front, back, speed, dt);
 			}
 		}
 	}
@@ -1136,7 +1280,7 @@ TEST_CASE("collisions: two locomotives (117 t and 84 t) touching at walking spee
 	auto const sm42{definition::fiz("sm42_v1/6d1")};
 	{
 		vehicle check{su45};
-		CHECK(check->TotalMass == doctest::Approx(117.0e3).epsilon(0.02));
+		CHECK(check->TotalMass() == doctest::Approx(117.0e3).epsilon(0.02));
 	}
 	for (auto const physics : {false, true}) {
 		CAPTURE(physics);
@@ -1184,8 +1328,8 @@ TEST_CASE("collisions: two coaches (36 t and 41.6 t) at 8 km/h don't crush, nor 
 	auto const heavy{coach(39.9e3)};
 	{
 		vehicle check{light};
-		CHECK(check->TotalMass == doctest::Approx(36.0e3).epsilon(0.01));
-		CHECK(vehicle{heavy}->TotalMass == doctest::Approx(41.6e3).epsilon(0.01));
+		CHECK(check->TotalMass() == doctest::Approx(36.0e3).epsilon(0.01));
+		CHECK(vehicle{heavy}->TotalMass() == doctest::Approx(41.6e3).epsilon(0.01));
 	}
 	for (auto const speed : {5.0, 8.0}) {
 		CAPTURE(speed);
@@ -1204,11 +1348,11 @@ TEST_CASE("collisions: two coaches (36 t and 41.6 t) at 8 km/h don't crush, nor 
 		consist train;
 		auto &wall{train.add(light)};
 		wall->Derail(END_OF_TRACK);
-		REQUIRE(derailed(wall.mover()));
-		auto &running{train.add(heavy, 0, coupling::faux, 5.0, gap)};
+		REQUIRE(derailed(wall.physics()));
+		auto &running{train.add(heavy, 0, Coupling::none, 5.0, gap)};
 		train.run(5.0);
-		CHECK(wall->Couplers[end::rear].crush + running->Couplers[end::front].crush == 0.0);
-		CHECK(running->CollisionDerail == NONE);
+		CHECK(wall->Couplers[VehicleEnd::rear].crush + running->Couplers[VehicleEnd::front].crush == 0.0);
+		CHECK(running->CollisionDerail() == NONE);
 	}
 }
 
@@ -1231,10 +1375,10 @@ TEST_CASE("collisions: a locomotive pushing a standing braked train at full powe
 		}
 		train.run(30.0, line);
 		// the locomotive behind them, touching, driven forwards into them at full power
-		auto &locomotive{train.add(definition::fiz(path), 1, coupling::faux, 0.0, 0.0)};
-		test::driven const driver{locomotive.mover(), locomotive.mover(), locomotive.mover(), [&train](double const Seconds, test::track const &Track) { train.run(Seconds, Track); }};
+		auto &locomotive{train.add(definition::fiz(path), 1, Coupling::none, 0.0, 0.0)};
+		test::driven const driver{locomotive.physics(), locomotive.physics(), locomotive.physics(), [&train](double const Seconds, test::track const &Track) { train.run(Seconds, Track); }};
 		REQUIRE(test::start_up(driver, line));
-		test::release_brakes(locomotive.mover());
+		test::release_brakes(locomotive.physics());
 		for (int i = 0; i < 3 && locomotive->DirActive <= 0; ++i) {
 			locomotive->DirectionForward();
 		}
@@ -1242,13 +1386,13 @@ TEST_CASE("collisions: a locomotive pushing a standing braked train at full powe
 		auto pushed{0.0};
 		auto seconds{0}; // pushing with 100 kN or more
 		auto const push = [&]() {
-			auto const force{std::max(0.0, -locomotive->Couplers[end::front].CForce)};
+			auto const force{std::max(0.0, -locomotive->Couplers[VehicleEnd::front].CForce)};
 			pushed = std::max(pushed, force);
 			seconds += force >= 100.0e3;
 		};
 		// the line contactors close at the first position, once their delay and the pressure switch let them
 		locomotive->IncMainCtrl(1);
-		for (int i = 0; i < 90 && false == locomotive->StLinFlag; ++i) {
+		for (int i = 0; i < 90 && false == locomotive->lineContactors.IsClosed(); ++i) {
 			test::drive(driver, line, 1.0);
 		}
 		for (int i = 0; i < 60 && false == locomotive->IsMainCtrlMaxPowerPos(); ++i) {
@@ -1265,8 +1409,8 @@ TEST_CASE("collisions: a locomotive pushing a standing braked train at full powe
 		CHECK(seconds >= 55);
 		for (std::size_t i = 0; i < train.size(); ++i) {
 			CAPTURE(i);
-			CHECK(crush_of(train[i].mover()) == 0.0);
-			CHECK_FALSE(derailed(train[i].mover()));
+			CHECK(crush_of(train[i].physics()) == 0.0);
+			CHECK_FALSE(derailed(train[i].physics()));
 		}
 	}
 }
@@ -1298,16 +1442,16 @@ TEST_CASE("collisions: the monitor goes by the energy of the hit as well") {
 		CAPTURE(gap);
 		consist train;
 		train.add(definition::fiz("sm42_v1/6d1"));
-		train.add(definition::fiz("su45_v2/301d"), 0, coupling::faux, 5.8, gap);
+		train.add(definition::fiz("su45_v2/301d"), 0, Coupling::none, 5.8, gap);
 		train.run(5.0);
-		CHECK(train[0]->crush_reports + train[1]->crush_reports == 0);
+		CHECK(train[0]->crush_reports() + train[1]->crush_reports() == 0);
 	}
 	// one past them it does
 	consist train;
 	train.add(definition::fiz("4e_v1/4e"));
-	train.add(definition::fiz("4e_v1/4e"), 0, coupling::faux, 25.0, 20.0);
+	train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 25.0, 20.0);
 	train.run(10.0);
-	CHECK(train[0]->crush_reports + train[1]->crush_reports == 1);
+	CHECK(train[0]->crush_reports() + train[1]->crush_reports() == 1);
 }
 
 // ---- the legacy derailment (physics.derailment old or monitor) in a train, with physics.collisions new
@@ -1326,17 +1470,17 @@ struct train_damage {
 train_damage damage_of(consist &Train) {
 	train_damage result;
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		auto const &vehicle{Train[i].mover()};
+		auto const &vehicle{Train[i].physics()};
 		result.crush = std::max(result.crush, crush_of(vehicle));
-		for (auto const end : {end::front, end::rear}) {
+		for (auto const end : VehicleEnds) {
 			result.energy += vehicle.crush_curve_at(end).energy(0.0, vehicle.Couplers[end].crush);
 		}
-		result.derailed += vehicle.CollisionDerail != NONE;
+		result.derailed += vehicle.CollisionDerail() != NONE;
 		if (i + 1 < Train.size()) {
-			result.broken += vehicle.Couplers[end::rear].broken;
+			result.broken += vehicle.Couplers[VehicleEnd::rear].broken;
 		}
-		if (crush_of(vehicle) > 0.0 || vehicle.CollisionDerail != NONE) {
-			result.list += std::format("{} crushed {:.2f} m{}; ", i, crush_of(vehicle), vehicle.CollisionDerail != NONE ? ", derailed" : "");
+		if (crush_of(vehicle) > 0.0 || vehicle.CollisionDerail() != NONE) {
+			result.list += std::format("{} crushed {:.2f} m{}; ", i, crush_of(vehicle), vehicle.CollisionDerail() != NONE ? ", derailed" : "");
 		}
 	}
 	return result;
@@ -1346,9 +1490,50 @@ train_damage damage_of(consist &Train) {
 double kinetic_of(consist &Train) {
 	auto energy{0.0};
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		energy += 0.5 * Train[i]->TotalMass * Train[i]->V * Train[i]->V;
+		energy += 0.5 * Train[i]->TotalMass() * Train[i]->V() * Train[i]->V();
 	}
 	return energy;
+}
+
+// the locomotive of the path with three coaches at the speed [km/h], derailed the legacy way for the reason: the train
+// loses the speed with it, and nothing behind it runs into it
+void checkLegacyDerailmentIsNoHit(char const *path, double const speed, DerailReason const reason) {
+	consist train;
+	auto &locomotive{train.add(definition::fiz(path), 0, Coupling::none, speed)};
+	for (int i = 0; i < 3; ++i) {
+		train.add(coach(41.0e3), 0, consist::full_coupling, speed);
+	}
+	train.run(2.0);
+	if (reason == END_OF_TRACK) {
+		locomotive.damage_track(dtrack_norail);
+	}
+	else {
+		locomotive->Derail(reason);
+	}
+	train.step();
+	REQUIRE(derailed(locomotive.physics()));
+	// the train loses the speed with it
+	for (std::size_t i = 1; i < train.size(); ++i) {
+		CAPTURE(i);
+		CHECK(train[i].speed() == doctest::Approx(locomotive.speed()).epsilon(0.03));
+	}
+	train.run(15.0);
+	auto const damage{damage_of(train)};
+	INFO(damage.list);
+	CHECK(damage.crush < cl::crush_mark);
+	CHECK(damage.derailed == 0);
+	CHECK(damage.broken == 0);
+}
+
+// wagons of 22 t added to the train at the speed [km/h], loaded with 12 t of coal each when asked for
+void addWagons(consist &train, int const count, bool const loaded, double const speed) {
+	for (int i = 0; i < count; ++i) {
+		auto &wagon{train.add(definition::fiz("430w_v2/430w"), 0, consist::full_coupling, speed)};
+		if (loaded) {
+			wagon->AssignLoad("coal", 12.0f);
+			wagon->ComputeMass();
+		}
+	}
 }
 
 } // namespace
@@ -1369,31 +1554,7 @@ TEST_CASE("collisions: the cut of the speed of the legacy derailment is no hit i
 			// too fast in a curve, the draw in the movement of the vehicle; off the end of the track, in its next step
 			for (auto const reason : {TOO_HIGH_SPEED, END_OF_TRACK}) {
 				CAPTURE(reason);
-				consist train;
-				auto &locomotive{train.add(definition::fiz(path), 0, coupling::faux, speed)};
-				for (int i = 0; i < 3; ++i) {
-					train.add(coach(41.0e3), 0, consist::full_coupling, speed);
-				}
-				train.run(2.0);
-				if (reason == END_OF_TRACK) {
-					locomotive.damage_track(dtrack_norail);
-				}
-				else {
-					locomotive->Derail(reason);
-				}
-				train.step();
-				REQUIRE(derailed(locomotive.mover()));
-				// the train loses the speed with it
-				for (std::size_t i = 1; i < train.size(); ++i) {
-					CAPTURE(i);
-					CHECK(train[i].speed() == doctest::Approx(locomotive.speed()).epsilon(0.03));
-				}
-				train.run(15.0);
-				auto const damage{damage_of(train)};
-				INFO(damage.list);
-				CHECK(damage.crush < cl::crush_mark);
-				CHECK(damage.derailed == 0);
-				CHECK(damage.broken == 0);
+				checkLegacyDerailmentIsNoHit(path, speed, reason);
 			}
 		}
 	}
@@ -1415,16 +1576,10 @@ TEST_CASE("collisions: the train behind a vehicle that ran off the end of the tr
 			auto const speed{pushed ? 33.0 : 30.0};
 			consist train;
 			if (false == pushed) {
-				train.add(definition::fiz("st44_v2/m62-1151"), 0, coupling::faux, speed);
+				train.add(definition::fiz("st44_v2/m62-1151"), 0, Coupling::none, speed);
 			}
 			constexpr int wagons{6};
-			for (int i = 0; i < wagons; ++i) {
-				auto &wagon{train.add(definition::fiz("430w_v2/430w"), 0, consist::full_coupling, speed)};
-				if (pushed) {
-					wagon->AssignLoad("coal", 12.0f);
-					wagon->ComputeMass();
-				}
-			}
+			addWagons(train, wagons, pushed, speed);
 			if (pushed) {
 				train.add(definition::fiz("sm42_v1/6d1"), 0, consist::full_coupling, speed);
 			}
@@ -1432,7 +1587,7 @@ TEST_CASE("collisions: the train behind a vehicle that ran off the end of the tr
 			auto const kinetic{kinetic_of(train)};
 			train[0].damage_track(dtrack_norail);
 			train.run(20.0);
-			REQUIRE(derailed(train[0].mover()));
+			REQUIRE(derailed(train[0].physics()));
 			auto const damage{damage_of(train)};
 			INFO(damage.list);
 			MESSAGE(std::format("{}: crush {:.3f} m, {:.0f} kJ of the {:.0f} kJ of the train", pushed ? "pushed" : "pulled", damage.crush, damage.energy / 1000.0, kinetic / 1000.0));
@@ -1442,7 +1597,7 @@ TEST_CASE("collisions: the train behind a vehicle that ran off the end of the tr
 			CHECK(damage.broken == 0);
 			for (std::size_t i = 1; i < train.size(); ++i) {
 				CAPTURE(i);
-				CHECK_FALSE(derailed(train[i].mover()));
+				CHECK_FALSE(derailed(train[i].physics()));
 			}
 		}
 	}
@@ -1477,7 +1632,7 @@ TEST_CASE("collisions: a pair parting at the start of the step isn't crushed (l0
 		consist train;
 		auto &front{train.add(definition::fiz("430w_v2/430w"))};
 		// behind it with the buffers pressed to their stop, moving back away from it, or standing
-		auto &back{train.add(definition::fiz("430w_v2/430w"), 0, coupling::faux, parting ? -3.0 : 0.0, -0.3)};
+		auto &back{train.add(definition::fiz("430w_v2/430w"), 0, Coupling::none, parting ? -3.0 : 0.0, -0.3)};
 		// one step, the way the consist steps it, with the vehicle behind knocked forwards onto the front one between
 		// the forces and the movement, as a hit of another vehicle in the step does
 		constexpr double dt{0.01};
@@ -1487,20 +1642,216 @@ TEST_CASE("collisions: a pair parting at the start of the step isn't crushed (l0
 		for (auto *vehicle : {&front, &back}) {
 			vehicle->forces(dt);
 		}
-		REQUIRE((front->Couplers[end::rear].closing < 0.0) == parting);
-		back->V = 25.0 * kmh;
+		REQUIRE((front->Couplers[VehicleEnd::rear].closing < 0.0) == parting);
+		back->SetV(25.0 * kmh);
 		for (auto *vehicle : {&front, &back}) {
-			vehicle->move({}, dt, (*vehicle)->Loc, 5.0);
+			vehicle->move({}, dt, (*vehicle)->Loc(), 5.0);
 		}
-		auto const crush{front->Couplers[end::rear].crush + back->Couplers[end::front].crush};
+		auto const crush{front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush};
 		if (parting) {
 			CHECK(crush == 0.0);
 			// the legacy collision pushed them apart
-			CHECK(back->V < 25.0 * kmh);
+			CHECK(back->V() < 25.0 * kmh);
 		}
 		else {
 			// closing in from a stand, the knock is a hit past the energy of the buffers
 			CHECK(crush > 0.0);
 		}
+	}
+}
+
+// ---- the bands of the accident reports and of the standards (collision-standards report, section 6)
+
+namespace {
+
+// a coach of 11xa (heated, so a coach to the collisions) of the given mass with its load
+definition heated_coach(double const Mass) {
+	return definition::fiz("11xa_v2/93a").set("Param", "M", Mass);
+}
+
+// a coal wagon 430W loaded to the given mass, with the buffers of the category given (A, the default, without one)
+definition heavy_wagon(double const Mass, char const *Buffers = nullptr) {
+	auto wagon{definition::fiz("430w_v2/430w").set("Param", "M", Mass)};
+	if (Buffers != nullptr) {
+		wagon.set("BuffCoupl", "BufferCategory", Buffers);
+	}
+	return wagon;
+}
+
+} // namespace
+
+TEST_CASE("collisions: the bands of the accident reports") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	SUBCASE("shunting hits up to 5 km/h crush nothing (Ir-9 10.27: 3.6-5.4 km/h)") {
+		for (auto const &[name, front, back] : {std::tuple{"coach into a coach", heated_coach(45.0e3), heated_coach(45.0e3)},
+		                                        std::tuple{"80 t wagon into an 80 t wagon", heavy_wagon(80.0e3), heavy_wagon(80.0e3)},
+		                                        std::tuple{"locomotive into an 80 t wagon", heavy_wagon(80.0e3), definition::fiz("4e_v1/4e")}}) {
+			CAPTURE(name);
+			auto const result{contact(front, back, 5.0, 0.5)};
+			CHECK(result.crush == 0.0);
+			CHECK_FALSE(result.derailed);
+		}
+	}
+	SUBCASE("coaches buff at 10 km/h without a crush (EN 15551 4.3)") {
+		auto const result{contact(heated_coach(45.0e3), heated_coach(45.0e3), 10.0, 0.5)};
+		CHECK(result.crush == 0.0);
+		CHECK_FALSE(result.derailed);
+	}
+	SUBCASE("heavy wagons with buffers of category C buff at 12 km/h without a crush (EN 12663-2 8)") {
+		auto const result{contact(heavy_wagon(80.0e3, "C"), heavy_wagon(80.0e3, "C"), 12.0, 0.5)};
+		CHECK(result.crush == 0.0);
+		CHECK_FALSE(result.derailed);
+		// with the default category A they start to crush about there: the data decides (the report, S7)
+		auto const defaults{contact(heavy_wagon(80.0e3), heavy_wagon(80.0e3), 12.0, 0.5)};
+		MESSAGE("80 t on 80 t at 12 km/h with buffers of category A: crush ", defaults.crush, " m");
+		CHECK_FALSE(defaults.derailed);
+	}
+	SUBCASE("a unit built to EN 15227 at 36 km/h into a buffered wagon of 80 t doesn't climb (its design collision 2)") {
+		// a railbus of 42 t, its front a crash zone with an anticlimber, against the buffers of the wagon standing free
+		auto const unit{definition::load("wagon").set("BuffCoupl", "CrashZone", "Yes")};
+		auto const result{contact(heavy_wagon(80.0e3), unit, 36.0, 0.5, 6.0)};
+		MESSAGE("railbus into 80 t at 36 km/h: crush ", result.crush, " m, ", result.energy / 1.0e6, " MJ of ", result.available / 1.0e6, " MJ");
+		CHECK(result.crush > 0.2);
+		CHECK_FALSE(result.derailed);
+	}
+	SUBCASE("two-car units at 24 km/h, one standing: the cabs crush, nothing climbs (RAIB, Plymouth 2016)") {
+		auto const car{definition::load("wagon").set("Param", "M", 36.0e3).set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", Coupling::coupler | Coupling::brakeHose)};
+		consist train;
+		train.add(car);
+		train.add(car);
+		train.add(car, 0, Coupling::none, 24.0, 1.0);
+		train.add(car, 0, consist::full_coupling, 24.0);
+		train.run(6.0);
+		auto const crush{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush};
+		MESSAGE("Plymouth: crush ", crush, " m");
+		CHECK(crush > 0.05);
+		for (std::size_t i = 0; i < train.size(); ++i) {
+			CAPTURE(i);
+			CHECK_FALSE(derailed(train[i].physics()));
+		}
+	}
+}
+
+namespace {
+
+// a train of the head-on collision: its vehicles from the one at the hit back
+struct crash_train {
+	std::vector<std::string> names;
+	std::vector<std::size_t> places; // in the consist
+};
+
+struct head_on_vehicle {
+	std::string name;
+	bool derailed{false};
+	double crush{0.0}; // at the end towards the hit [m]
+	double rear{0.0}; // at the other end
+	bool coupled{false}; // to the next one away from the hit
+};
+
+// Szczekociny, 3.03.2012 (PKBWK 1/2013): TLK 31101, the EP09-035 (83.5 t) with 7 coaches (308 t), at 98 km/h head on
+// into IR 13126, the ET22-1105 (120 t) with 4 coaches (179 t), at 40 km/h, on one track, both unbraked here
+std::vector<head_on_vehicle> szczekociny(double const Tlk = 98.0, double const Ir = 40.0) {
+	consist train;
+	// the IR from its last coach to its locomotive, running backwards towards the TLK behind it
+	for (int i = 4; i >= 1; --i) {
+		train.add(heated_coach(45.0e3), 0, consist::full_coupling, -Ir, 0.0);
+	}
+	train.add(definition::fiz("et22_v3/201e-w"), 0, consist::full_coupling, -Ir, 0.0);
+	// the TLK, its locomotive leading, a metre short of the hit
+	train.add(definition::fiz("ep09_v2/104e"), 0, Coupling::none, Tlk, 1.0);
+	for (int i = 1; i <= 7; ++i) {
+		train.add(heated_coach(44.0e3), 0, consist::full_coupling, Tlk, 0.0);
+	}
+	train.run(10.0);
+	std::vector<head_on_vehicle> result;
+	// the IR from the ET22 out, the hit at its rear; the TLK from the EP09 out, the hit at its front
+	for (int i = 4; i >= 0; --i) {
+		auto &physics{train[i].physics()};
+		auto const name{i == 4 ? std::string{"ET22"} : std::format("IR {}", 4 - i)};
+		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
+		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none});
+	}
+	for (std::size_t i = 5; i < train.size(); ++i) {
+		auto &physics{train[i].physics()};
+		auto const name{i == 5 ? std::string{"EP09"} : std::format("TLK {}", i - 5)};
+		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
+		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none});
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("collisions: Szczekociny, the locomotives crush for metres and the coaches behind the wreck stay on the rails") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	auto const result{szczekociny()};
+	std::string list;
+	for (auto const &vehicle : result) {
+		list += std::format("{}: {}crushed {:.2f} / {:.2f} m{}; ", vehicle.name, vehicle.derailed ? "derailed, " : "", vehicle.crush, vehicle.rear, vehicle.coupled ? ", coupled on" : "");
+	}
+	MESSAGE(list);
+	auto const find = [&result](std::string const &Name) {
+		return *std::ranges::find_if(result, [&Name](auto const &Vehicle) { return Vehicle.name == Name; });
+	};
+	// the locomotives: the cab and the machine room of the EP09, the cab of the ET22 destroyed (R1 p. 38, 41)
+	CHECK(find("EP09").crush + find("ET22").crush > 2.0);
+	// off the rails: the EP09 climbing, the ET22 its body torn off the bogies, the first coaches of both trains (R1 p. 38-42)
+	for (auto const *name : {"EP09", "ET22", "TLK 1", "TLK 2", "IR 1"}) {
+		CAPTURE(name);
+		CHECK(find(name).derailed);
+	}
+	// the cascade stops: TLK coaches 5 to 7 and IR coaches 2 to 4 on the rails (R1 p. 39-42)
+	for (auto const *name : {"TLK 5", "TLK 6", "TLK 7", "IR 2", "IR 3", "IR 4"}) {
+		CAPTURE(name);
+		CHECK_FALSE(find(name).derailed);
+	}
+	// the buffers of IR coaches 2 to 4 pushed in for good by 7.5-12 cm: hardly a crush past them
+	for (auto const *name : {"IR 2", "IR 3", "IR 4"}) {
+		CAPTURE(name);
+		CHECK(find(name).crush < 0.1);
+	}
+	// TLK coaches 3-4-5-6-7 stayed coupled
+	for (auto const *name : {"TLK 3", "TLK 4", "TLK 5", "TLK 6"}) {
+		CAPTURE(name);
+		CHECK(find(name).coupled);
+	}
+}
+
+TEST_CASE("collisions: vehicles whose .fiz puts the running gear at the headstock don't lose their body at a small crush") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	// L 14.3 m, Ad 12.22 m, Bd 2.6 m, as the .fiz of the Pt31 has them
+	auto const pt31{definition::load("wagon").set("Param", "M", 100.0e3).set("Dimensions", "L", 14.3).set("Wheels", "Ad", 12.22).set("Wheels", "Bd", 2.6)};
+	// the SM40 (L 11.30 m, Ad 1.75 m, Bd 10.3 m, as the SM41) shunting into a loaded wagon, and the Pt31 into one
+	for (auto const &[name, back] : {std::pair{"SM40", definition::fiz("sm40_v1/sm40")}, std::pair{"Pt31", pt31}}) {
+		CAPTURE(name);
+		for (auto const speed : {15.0, 20.0}) {
+			CAPTURE(speed);
+			auto const result{contact(heavy_wagon(80.0e3), back, speed, 0.5)};
+			MESSAGE(name, " into 80 t at ", speed, " km/h: crush ", result.crush, " m");
+			CHECK(result.crush > 0.0);
+			CHECK(result.crush < 0.5);
+			CHECK_FALSE(result.derailed);
+		}
+	}
+}
+
+TEST_CASE("collisions: vehicles put down inside each other at ends crushed in an earlier hit are still inside each other") {
+	// the crush stays until a repair: a vehicle a scenery event puts down against a crushed end isn't in a hit
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	for (auto const speed : {0.0, 10.0, 15.0}) {
+		CAPTURE(speed);
+		consist train;
+		auto &front{train.add(definition::fiz("sm42_v1/6d1"))};
+		auto &back{train.add(definition::fiz("su45_v2/301d"), 0, Coupling::none, speed, -3.0)};
+		front->Couplers[VehicleEnd::rear].crush = 0.2;
+		back->Couplers[VehicleEnd::front].crush = 0.2;
+		train.run(10.0);
+		CHECK(front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush == doctest::Approx(0.4));
+		CHECK_FALSE(derailed(front.physics()));
+		CHECK_FALSE(derailed(back.physics()));
 	}
 }

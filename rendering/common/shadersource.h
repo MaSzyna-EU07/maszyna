@@ -166,7 +166,7 @@ std::uint64_t shader_file_hash(std::string_view Text);
 // line (#version 460 core put first when the file has none) the defines of the variant, the preamble of the renderer and,
 // where the file doesn't set it, the define of its stage. Basedir: the directory of the sources, shader_source_dir() when empty.
 // a missing file is an error unless Allowmissing (the source then comes back with has_source false). throws shader_exception
-shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string const &Preamble, bool const Allowmissing = false,
+shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string_view Preamble, bool const Allowmissing = false,
                                 std::string const &Basedir = {});
 
 // the SPIR-V binary of a shader from the directory of the binaries of its api. empty when there's none, when the manifest of the
@@ -176,6 +176,10 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 
 // the ids of the specialization constants of a SPIR-V module (OpDecorate ... SpecId)
 std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> const &Words);
+// the locations of the input variables of a SPIR-V module (storage class Input with a Location decoration), sorted, each once; the
+// built-in inputs have none. a variable of several locations (a matrix, an array) gives its first. the vulkan renderer tells by them
+// a compact vertex variant made of a shader older than the compact layout, which reads the normal and the tangent of basic_vertex
+std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words);
 
 // the #define lines of a source, NAME -> value as written, for the checks of the constants the binaries were compiled with
 std::unordered_map<std::string, std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});
