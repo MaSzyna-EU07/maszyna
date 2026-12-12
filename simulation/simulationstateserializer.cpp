@@ -669,12 +669,14 @@ logicSource( std::string const &Cachefile ) {
     return cache.header().source_hash;
 }
 
-// the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build, and of whether the renderer loads the
-// textures, as the translucency of a shape and the clamping of its texture coordinates follow its texture (the null renderer loads none)
+// the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build. the translucency of a shape and the
+// clamping of its texture coordinates follow its texture, which the null renderer of the game describes as the others read it
+// (null_renderer::Init()), so the cache is the same whichever renderer made it. the word keeps it apart from the blocks of
+// gfx.geometry.compact.cache, which go into a file of the same name
 std::uint64_t
 shapeCacheEngine( std::uint64_t const Logicengine ) {
 
-    return world_logic_cache::fnv1a( Global.GfxRenderer == "null" ? "no textures" : "textures", scene::shape_blocks::EngineHash( Logicengine ) );
+    return world_logic_cache::fnv1a( "textures", scene::shape_blocks::EngineHash( Logicengine ) );
 }
 
 // opens the cache of the shapes of the scenario if it's current. returns: the empty string when it is, the reason why not otherwise
@@ -749,13 +751,22 @@ attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::ui
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
         auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
-        if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
-        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
-            ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+        // the logic cache recorded replays only with it: for --build-caches the caches weren't built without it
+        if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) {
+            State.cachefailures.emplace_back( std::format( "the cache of the shapes {} wasn't written", filename ) );
             return;
         }
+        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
+            ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+            State.cachefailures.emplace_back( std::format( "the cache of the shapes {} written can't be read: {}", filename, reason ) );
+            return;
+        }
+        State.cachefiles.emplace_back( filename );
         if( true == State.scratchpad.binary.terrain_heights ) {
-            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
+            auto const heights { scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
+            if( true == Region->StoreHeights( heights, Heightsengine, State.logicsource, heightLayerTerrain() ) ) {
+                State.cachefiles.emplace_back( heights );
+            }
         }
         Region->ReleaseStoredShapes();
     }
