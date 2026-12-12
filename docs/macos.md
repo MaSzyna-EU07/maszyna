@@ -50,7 +50,7 @@ The libraries are those of the build machine, so the package runs on its macOS a
 
 `MaSzyna.app` goes into the game folder, beside `scenery/`, `textures/` and the rest, and works there: started from the
 Finder (which gives it `/` as its working folder), the game moves to the folder the `.app` is in, and so it does when macOS
-runs a translocated copy of a downloaded `.app` (`EU07.cpp`, `enter_folder_of_bundle()`).
+runs a translocated copy of a downloaded `.app` (`EU07.cpp`, `enterFolderOfBundle()`).
 
 From the GOG offline installer (`setup_maszyna_*.exe` with its `.bin` parts; the full installer is the newest build, the
 patches aren't needed):

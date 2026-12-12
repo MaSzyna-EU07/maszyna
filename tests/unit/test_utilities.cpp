@@ -42,7 +42,7 @@ struct file_case_log {
 };
 
 // whether the file system finds a name in any case (that of Windows, and of macOS as it comes): Written is in the folder
-bool finds_any_case(test::scratch_folder const &Folder, std::string const &Written) {
+bool findsAnyCase(test::scratch_folder const &Folder, std::string const &Written) {
 	return std::filesystem::exists(Folder.path(ToLower(Written)));
 }
 
@@ -736,7 +736,7 @@ TEST_CASE("utilities: a file is written over in another case, or made in its fol
 	test::scratch_folder const folder{"utilities_cased_write"};
 	folder.write("Scenery/Braniewo/Base.scm", "x");
 	// where the file system finds the names in any case (Windows, macOS) they're given back as asked; elsewhere as they're on the disk
-	bool const cased{false == finds_any_case(folder, "Scenery/Braniewo/Base.scm")};
+	bool const cased{false == findsAnyCase(folder, "Scenery/Braniewo/Base.scm")};
 
 	// a file there in another case: written under its name on the disk, not joined by a second one next to it
 	auto const existing{FileOnDiskToWrite(folder.path("scenery/braniewo/base.scm"))};
@@ -777,7 +777,7 @@ TEST_CASE("utilities: a file found only in another case is logged once with logs
 	CHECK_FALSE(FileOnDiskToWrite(folder.path("scenery/braniewo/teren/nowa.scm")).empty());
 
 	auto const lines{log.lines()};
-	if (finds_any_case(folder, "Scenery/Braniewo/Base.scm"))
+	if (findsAnyCase(folder, "Scenery/Braniewo/Base.scm"))
 	{
 		// the file system finds the names in any case, the name asked for is the one given back: nothing to log
 		CHECK(lines.empty());
@@ -806,7 +806,7 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 
 	LogFilesInAnotherCase();
 	auto const lines{log.lines()};
-	if (finds_any_case(folder, "Scenery/Kozki/Base.scm"))
+	if (findsAnyCase(folder, "Scenery/Kozki/Base.scm"))
 	{
 		// nothing found in another case: nothing more counted, and only the count of the run so far logged, if there's one
 		CHECK(FilesInAnotherCase() == before);
@@ -824,7 +824,8 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 
 #ifdef __APPLE__
 TEST_CASE("utilities: on macOS a name in 1250 finds the file named in utf-8, and a new one is named in utf-8") {
-	test::scratch_folder const folder{"utilities_cased_1250"};
+	// the folder above it named in utf-8 (\u0141), as the game folder of a player can be: it stays as it is
+	test::scratch_folder const folder{"utilities_cased_1250_\xC5\x81"};
 	// "Łódź" as the data has it, in 1250, and as the file system of macOS names it, in utf-8
 	std::string const win1250{"\xA3\xF3" "d\x9F"};
 	std::string const utf8{"\xC5\x81\xC3\xB3" "d\xC5\xBA"};
@@ -832,6 +833,7 @@ TEST_CASE("utilities: on macOS a name in 1250 finds the file named in utf-8, and
 
 	CHECK(FileCased(folder.path("Scenery/" + win1250 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
 	CHECK(FileOnDiskToWrite(folder.path("Scenery/" + win1250 + "_nowa.scm")) == folder.path("Scenery/" + utf8 + "_nowa.scm"));
+	CHECK(FileExists(folder.path("Scenery/" + win1250 + ".scm")));
 	// a name in utf-8 is the same name
 	CHECK(FileCased(folder.path("Scenery/" + utf8 + ".scm")) == folder.path("Scenery/" + utf8 + ".scm"));
 }

@@ -869,7 +869,7 @@ gfx_backend_desc vulkan14_renderer::backend_desc()
 	desc.create = &vulkan14_renderer::create_func;
 	desc.probe = &probe;
 #ifdef __APPLE__
-	desc.before_glfw_init = &vk14::find_loader;
+	desc.beforeGlfwInit = &vk14::FindLoader;
 #endif
 	desc.window_hints = &window_hints;
 	desc.window_failed = &window_failed;

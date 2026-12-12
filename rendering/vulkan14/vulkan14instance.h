@@ -21,9 +21,9 @@ namespace vk14
 bool load_vulkan(std::string &Reason);
 
 #ifdef __APPLE__
-// before glfwInit(): finds the vulkan loader (of the system, beside the program, in the Frameworks of its .app, Homebrew's) and
+// before glfwInit(): finds the vulkan loader (in the Frameworks of its .app, beside the program, of the system, Homebrew's) and
 // gives it to glfw and volk, which by themselves look for it in the folders of the system only
-void find_loader();
+void FindLoader();
 #endif
 
 struct instance_config

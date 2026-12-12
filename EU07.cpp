@@ -139,7 +139,7 @@ void raise_open_files_limit()
 // the player put into the game folder is the original. the function is the system's own, without a header, so it is looked for
 std::filesystem::path untranslocated(std::filesystem::path const &Bundle)
 {
-	using original_path_for = CFURLRef (*)(CFURLRef, CFErrorRef *);
+	using originalPathFor = CFURLRef (*)(CFURLRef, CFErrorRef *);
 	auto const text{Bundle.string()};
 	if (text.find("/AppTranslocation/") == std::string::npos)
 	{
@@ -150,9 +150,9 @@ std::filesystem::path untranslocated(std::filesystem::path const &Bundle)
 	{
 		return Bundle;
 	}
-	auto const original_path{reinterpret_cast<original_path_for>(dlsym(security, "SecTranslocateCreateOriginalPathForURL"))};
+	auto const originalPath{reinterpret_cast<originalPathFor>(dlsym(security, "SecTranslocateCreateOriginalPathForURL"))};
 	auto const translocated{CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<UInt8 const *>(text.c_str()), static_cast<CFIndex>(text.size()), true)};
-	auto const original{((original_path != nullptr) && (translocated != nullptr)) ? original_path(translocated, nullptr) : nullptr};
+	auto const original{((originalPath != nullptr) && (translocated != nullptr)) ? originalPath(translocated, nullptr) : nullptr};
 	std::array<char, PATH_MAX> buffer{};
 	auto const found{(original != nullptr) && CFURLGetFileSystemRepresentation(original, true, reinterpret_cast<UInt8 *>(buffer.data()), buffer.size())};
 	if (original != nullptr)
@@ -168,7 +168,7 @@ std::filesystem::path untranslocated(std::filesystem::path const &Bundle)
 
 // the game reads its data from the folder it works in: started as MaSzyna.app (from the Finder, which gives it /),
 // that is the game folder the .app is in
-void enter_folder_of_bundle()
+void enterFolderOfBundle()
 {
 	std::uint32_t size{0};
 	_NSGetExecutablePath(nullptr, &size);
@@ -177,12 +177,9 @@ void enter_folder_of_bundle()
 	{
 		return;
 	}
+	// the path as started, not resolved: a MaSzyna.app linked into the game folder stays in it
+	auto const executable{std::filesystem::absolute(path.c_str()).lexically_normal()};
 	std::error_code error;
-	auto const executable{std::filesystem::canonical(path.c_str(), error)};
-	if (error)
-	{
-		return;
-	}
 	auto const contents{executable.parent_path().parent_path()};
 	auto const bundle{contents.parent_path()};
 	if ((executable.parent_path().filename() == "MacOS") && (contents.filename() == "Contents") && (bundle.extension() == ".app"))
@@ -197,7 +194,7 @@ void enter_folder_of_bundle()
 int main(int argc, char *argv[])
 {
 #ifdef __APPLE__
-	enter_folder_of_bundle();
+	enterFolderOfBundle();
 #endif
 	raise_open_files_limit();
 	crashdump_install();
