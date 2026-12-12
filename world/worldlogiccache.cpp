@@ -339,6 +339,24 @@ std::uint64_t region_of_statement(statement_table const &Table, std::size_t cons
 	return (Index < Table.statements.size() ? Table.statements[Index].region : 0);
 }
 
+bool StatementsTogether(statement_table const &table, std::size_t const first, std::size_t const last) {
+	if (last >= table.statements.size() || first > last)
+		return true;
+	auto const span{std::span{table.statements}.subspan(first, last - first + 1)};
+	auto const &head{span.front()};
+	return std::ranges::all_of(span, [&head](statement const &item) { return item.region == head.region && item.vehicles == head.vehicles; });
+}
+
+bool KeepTogether(statement_table &table, std::size_t const first, std::size_t const last) {
+	if (StatementsTogether(table, first, last))
+		return false;
+	for (auto &item : std::span{table.statements}.subspan(first, last - first + 1)) {
+		item.region = 0;
+		item.vehicles = false;
+	}
+	return true;
+}
+
 std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {
 	std::erase(Regions, std::uint64_t{0});
 	std::ranges::sort(Regions);
