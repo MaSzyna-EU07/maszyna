@@ -2,6 +2,8 @@
 #include "rendering/nullrenderer.h"
 
 #include "application/application.h"
+#include "rendering/common/shadersource.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
 namespace
@@ -48,6 +50,75 @@ bool null_renderer::Render()
     // the ui frame begun by the application has to be ended, or imgui won't start the next one
     Application.render_ui();
     return true;
+}
+
+bool null_renderer::Init( GLFWwindow *Window )
+{
+    // the textures are cut down to the size the renderers drawing them take before what's known of them is read (load_DDS())
+    Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
+    textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } );
+    materialBank.emplace();
+    return true;
+}
+
+material_handle null_renderer::Fetch_Material( std::string const &Filename, bool const Loadnow )
+{
+    if( materialBank.has_value() ) {
+        return materialBank->create( Filename, Loadnow );
+    }
+    m_materials.push_back( std::make_shared<opengl_material>() );
+    m_materials.back()->name = Filename;
+    return static_cast<material_handle>( m_materials.size() );
+}
+
+IMaterial const *null_renderer::Material( material_handle const Material ) const
+{
+    if( materialBank.has_value() ) {
+        return &materialBank->material( Material );
+    }
+    return ( Material > 0 && static_cast<std::size_t>( Material ) <= m_materials.size() ? m_materials[ Material - 1 ].get() : IMaterial::null_material() );
+}
+
+std::shared_ptr<gfx::shader_program> null_renderer::Fetch_Shader( std::string const &name )
+{
+    if( false == materialBank.has_value() ) {
+        throw std::runtime_error( "not impl" );
+    }
+    if( auto const lookup { shaders.find( name ) }; lookup != shaders.end() ) {
+        return lookup->second;
+    }
+    auto program { std::make_shared<gfx::shader_program>( gfx::MaterialShaderDirectives( gfx::shader_api::vulkan14, name ) ) };
+    shaders.emplace( name, program );
+    return program;
+}
+
+texture_handle null_renderer::Fetch_Texture( std::string const &Filename, bool const Loadnow, GLint const format_hint )
+{
+    if( nullptr == textureBank ) {
+        return null_handle;
+    }
+    auto const texture { textureBank->create( Filename, Loadnow, format_hint ) };
+    if( texture != null_handle ) {
+        // what was read of the texture is all there is to know of it here
+        textureBank->texture( texture ).release();
+    }
+    return texture;
+}
+
+ITexture &null_renderer::Texture( texture_handle const Texture )
+{
+    if( ( Texture == null_handle ) || ( nullptr == textureBank ) ) {
+        return *ITexture::null_texture();
+    }
+    return textureBank->texture( Texture );
+}
+
+ITexture const &null_renderer::Texture( texture_handle const Texture ) const
+{
+    if( ( Texture == null_handle ) || ( nullptr == textureBank ) ) {
+        return *ITexture::null_texture();
+    }
+    return textureBank->texture( Texture );
 }
 
 std::unique_ptr<gfx_renderer> null_renderer::create_func()
