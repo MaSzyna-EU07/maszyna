@@ -5,10 +5,14 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "consist.h"
 #include "doctest.h"
 #include "drive.h"
+#include "logcapture.h"
+#include "scratch.h"
 
 #include "physics/components/selectiveexcitation.h"
 #include "physics/components/shuntresistancerelay.h"
@@ -144,6 +148,7 @@ TEST_CASE("st44 circuit: a motor run away from the generator is left out of its 
 	for (int i = 0; i < 300; ++i) {
 		step();
 	}
+	REQUIRE(circuit.Currents().size() == omega.size());
 	REQUIRE(circuit.Currents()[0] > 500.0);
 	// the first wheelset spun up five times as fast: its motor's electromotive force over the voltage, its current none
 	omega[0] = 5.0 * base;
@@ -154,21 +159,21 @@ TEST_CASE("st44 circuit: a motor run away from the generator is left out of its 
 }
 
 TEST_CASE("st44 relays: U/I of the generator shunts the field up and back with the delay") {
-	physics::ShuntResistanceRelay relay;
-	relay.config.pickUp = {0.2116, 0.2509};
-	relay.config.dropOut = {0.098, 0.1067};
+	physics::ShuntResistanceRelay relays;
+	relays.config.pickUp = {0.2116, 0.2509};
+	relays.config.dropOut = {0.098, 0.1067};
 	auto stage{0};
 	// at 35 km/h: 2450 A at 520 V, over the pick-up of the first stage; the second waits for its own
 	for (int i = 0; i < 150; ++i) {
-		stage = relay.Update({.voltage = 520.0, .current = 2450.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+		stage = relays.Update({.voltage = 520.0, .current = 2450.0, .stage = stage, .lastStage = 2, .dt = 0.01});
 	}
 	CHECK(stage == 1);
 	for (int i = 0; i < 200; ++i) {
-		stage = relay.Update({.voltage = 566.0, .current = 2250.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+		stage = relays.Update({.voltage = 566.0, .current = 2250.0, .stage = stage, .lastStage = 2, .dt = 0.01});
 	}
 	CHECK(stage == 2);
 	for (int i = 0; i < 200; ++i) {
-		stage = relay.Update({.voltage = 350.0, .current = 3500.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+		stage = relays.Update({.voltage = 350.0, .current = 3500.0, .stage = stage, .lastStage = 2, .dt = 0.01});
 	}
 	CHECK(stage == 1);
 }
@@ -360,10 +365,12 @@ TEST_CASE("st44: with a train of 1500 t the relays shunt the field at the book's
 	auto &loco{driven.controlling};
 	auto first{0.0};
 	auto second{0.0};
-	for (int t = 0; t < 900 && second == 0.0; ++t) {
+	auto t{0};
+	while (t < 900 && second == 0.0) {
 		if (loco.MainCtrlPowerPos() < 15 && t % 3 == 0) {
 			loco.IncMainCtrl(1);
 		}
+		++t;
 		test::drive(driven, level, 1.0);
 		if (first == 0.0 && loco.ScndCtrlPos() >= 1) {
 			first = loco.V() * 3.6;
@@ -409,7 +416,8 @@ TEST_CASE("st44 cooling: at -10 degrees the engine is too cold to start until it
 		~air_temperature() { Global.AirTemperature = saved; }
 		air_temperature(air_temperature const &) = delete;
 		air_temperature &operator=(air_temperature const &) = delete;
-	} const winter{-10.f};
+	};
+	air_temperature const winter{-10.f};
 	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
 	auto const driven{test::driving(loco)};
 	loco->dizel_HeatSet(-10.f);
@@ -432,7 +440,7 @@ TEST_CASE("st44: the thermostatic relays take the load off at 93 degrees of the 
 	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
 	auto const driven{test::driving(loco)};
 	REQUIRE(test::start_up(driven, level));
-	auto const at{[&loco, &driven](double const Water) {
+	auto const at{[&loco](double const Water) {
 		loco->SetCoolingForTest(Water, 60.0, 50.0);
 		loco.run(0.1, level);
 		return loco->LoadShed();
@@ -631,4 +639,192 @@ TEST_CASE("st44 excitation: with steps of 0.05 and 0.1 s the loop settles after 
 		CHECK(run.greatest <= 1.02 * reference.greatest);
 		CHECK(run.range <= reference.range + 0.002 * reference.current);
 	}
+}
+
+namespace {
+
+// docs/st44_v2/st44.fiz.inc with each text of Changes found in it put the other way, written to the folder; the path of the
+// copy. the line ends of the checkout (CRLF on Windows) are taken out first, so a text with \n in it is found on every system
+std::string st44_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
+	auto text{definition::source(st44_file).text()};
+	std::erase(text, '\r');
+	for (auto const &[from, to] : Changes) {
+		auto const at{text.find(from)};
+		REQUIRE(at != std::string::npos);
+		text.replace(at, from.size(), to);
+	}
+	return Folder.write("st44.fiz", text);
+}
+
+// whether a line logged has the text
+bool logged(test::log_capture const &Log, std::string const &Text) {
+	auto const lines{Log.lines()};
+	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+}
+
+// the changes of the stage of field shunting while the speed goes from one to the other half a km/h a second, on the position
+struct stage_changes {
+	int up{0};
+	int down{0};
+};
+stage_changes shunting_through(test::driven const &Driven, double const From, double const To) {
+	auto const &loco{Driven.controlling};
+	stage_changes changes;
+	auto stage{loco.ScndCtrlPos()};
+	auto const count{[&loco, &stage, &changes] {
+		if (loco.ScndCtrlPos() > stage) {
+			++changes.up;
+		}
+		else if (loco.ScndCtrlPos() < stage) {
+			++changes.down;
+		}
+		stage = loco.ScndCtrlPos();
+	}};
+	auto const rate{To > From ? 0.5 : -0.5};
+	auto const seconds{static_cast<int>(std::lround((To - From) / rate))};
+	for (int t = 0; t <= seconds; ++t) {
+		hold_speed(Driven, From + rate * t, 1.0, count);
+	}
+	return changes;
+}
+
+} // namespace
+
+TEST_CASE("st44: the file read without one of what the amplistat needs runs without it, and the log says what is missing") {
+	test::scratch_folder const folder{"st44_incomplete"};
+	struct incomplete {
+		std::string from;
+		std::string to;
+		std::string missing;
+	};
+	auto const cases{std::to_array<incomplete>({
+	    {"DieselTorqueModel=Yes", "DieselTorqueModel=No", "DieselTorqueModel=Yes"},
+	    {"\nDEMotors:", "\n//DEMotors:", "DEMotors:"},
+	    {"SelectiveExcitation=Yes", "SelectiveExcitation=No", "DEExcitation: with SelectiveExcitation=Yes"},
+	})};
+	for (auto const &change : cases) {
+		CAPTURE(change.to);
+		test::log_capture const log;
+		vehicle loco{definition::source(st44_changed(folder, {{change.from, change.to}})), 0.0, "st44", 1};
+		CHECK(logged(log, "the excitation by the amplistat needs " + change.missing));
+		CHECK_FALSE(loco->Excitation().config.enabled);
+		CHECK_FALSE(loco->Circuit().config.enabled);
+		CHECK_FALSE(loco->HasEmergencyExcitation());
+	}
+	// the whole file: nothing missing, nothing logged
+	test::log_capture const log;
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	CHECK_FALSE(logged(log, "DEExcitation:"));
+	CHECK_FALSE(logged(log, "ShuntResistanceOn:"));
+	CHECK(loco->Excitation().config.enabled);
+}
+
+TEST_CASE("st44 relays: a stage of ShuntResistanceOn that doesn't drop out under its pick-up, or has none, shunts nothing") {
+	physics::ShuntResistanceRelay relays;
+	relays.config.pickUp = {0.2116, 0.0};
+	relays.config.dropOut = {0.098, 0.0};
+	relays.config.delay = 0.0;
+	CHECK(relays.Stages() == 1);
+	// only the first value given: the second stage has no relay, whatever the resistance
+	auto stage{relays.Update({.voltage = 560.0, .current = 1000.0, .stage = 0, .lastStage = 2, .dt = 0.01})};
+	CHECK(stage == 1);
+	stage = relays.Update({.voltage = 560.0, .current = 1000.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+	CHECK(stage == 1);
+	// a stage over those the relays have goes down
+	CHECK(relays.Update({.voltage = 560.0, .current = 1000.0, .stage = 2, .lastStage = 2, .dt = 0.01}) == 1);
+	// the drop-out over the pick-up: the stage would go up and down every delay
+	relays.config.pickUp = {0.2116, 0.2509};
+	relays.config.dropOut = {0.098, 0.3};
+	CHECK(relays.Stages() == 1);
+
+	test::scratch_folder const folder{"st44_relays"};
+	test::log_capture const log;
+	vehicle loco{definition::source(st44_changed(folder, {{"ShuntResistanceOff=0.098|0.1067", "ShuntResistanceOff=0.098|0.3"}})), 0.0, "st44", 1};
+	CHECK(logged(log, "ShuntResistanceOn: stage 2 picks up at 0.2509 and drops out at 0.3"));
+	CHECK(loco->ShuntResistance().Stages() == 1);
+}
+
+TEST_CASE("st44 relays: the field shunting goes up and down once a stage through the band, on every position, not back and forth") {
+	for (auto const position : {15, 12, 9}) {
+		CAPTURE(position);
+		vehicle loco{definition::source(st44_file), 20.0, "st44", 1};
+		auto const driven{test::driving(loco)};
+		get_going(driven);
+		notch_up_held(driven, 20.0, position);
+		hold_speed(driven, 20.0, 10.0);
+		REQUIRE(loco->ScndCtrlPos() == 0);
+		auto const up{shunting_through(driven, 20.0, 90.0)};
+		auto const top{loco->ScndCtrlPos()};
+		auto const down{shunting_through(driven, 90.0, 15.0)};
+		MESSAGE("position ", position, ": up ", up.up, " stages and down ", up.down, " accelerating to stage ", top, ", up ", down.up, " and down ", down.down, " slowing down");
+		CHECK(up.up == top);
+		CHECK(up.down == 0);
+		CHECK(down.up == 0);
+		CHECK(down.down == top);
+		CHECK(loco->ScndCtrlPos() == 0);
+	}
+}
+
+TEST_CASE("st44 relays: at the limit of adhesion the slip relays take the excitation off and give it back, no faster than the circuit settles") {
+	vehicle loco{definition::source(st44_file), 8.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	// as in the book's measurement (fig. 1-2): under about 12 km/h on position 15 the wheelsets slip at the limit of adhesion
+	book_conditions(loco);
+	notch_up_held(driven, 8.0, 15);
+	auto picks{0};
+	auto slipping{false};
+	auto time{0.0};
+	auto shortest{1e9};
+	auto since{0.0};
+	auto steps{0};
+	hold_speed(driven, 8.0, 30.0, [&loco, &picks, &slipping, &time, &shortest, &since, &steps] {
+		if (++steps % 100 == 0) {
+			book_conditions(loco);
+		}
+		since += step_time;
+		if (loco->Circuit().IsSlipping() != slipping) {
+			shortest = std::min(shortest, since);
+			since = 0.0;
+			picks += slipping ? 0 : 1;
+		}
+		slipping = loco->Circuit().IsSlipping();
+		time += slipping ? step_time : 0.0;
+	});
+	MESSAGE("the slip relays picked up ", picks, " times in 30 s, ", time, " s in all, the shortest state ", shortest, " s, the current ", loco->Im, " A");
+	// the model: 51 times, each state 0.22 s at the least; the book gives no rate. not from one step to the next
+	CHECK(picks > 0);
+	CHECK(picks <= 60);
+	CHECK(shortest >= 0.1);
+}
+
+TEST_CASE("st44 snapshot: restored while the starter turns the engine, it gives up at the same time") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(first)};
+	auto &cab{driven.cab};
+	cab.BatterySwitch(true);
+	cab.CabActivisation();
+	cab.FuelPumpSwitch(true);
+	cab.OilPumpSwitch(true);
+	first->WaterPumpBreakerSwitch(true);
+	first->WaterPumpSwitch(true);
+	test::drive(driven, level, 15.0);
+	// the engine seized, so the starter keeps turning it
+	first->EngineGuardForTest().crankingMoment = 20000.0;
+	cab.MainSwitch(true);
+	hold_speed(driven, 0.0, 5.0);
+	REQUIRE(first->lineBreaker.IsClosed());
+	snapshot::record entry{"vehicle", first->Name};
+	snapshot::capture_mover(entry, first.physics());
+	REQUIRE(entry.has("cranking"));
+	auto const cranking{snapshot::text_numbers(entry.text("cranking"))};
+	REQUIRE(cranking.size() == 1);
+	CHECK(cranking[0] > 0.0);
+	vehicle second{definition::source(st44_file), 0.0, "st44", 1};
+	second->EngineGuardForTest().crankingMoment = 20000.0;
+	snapshot::apply_mover(second.physics(), entry);
+	snapshot::record again{"vehicle", second->Name};
+	snapshot::capture_mover(again, second.physics());
+	CHECK(again.text("cranking") == entry.text("cranking"));
 }

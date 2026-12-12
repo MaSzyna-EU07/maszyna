@@ -33,7 +33,8 @@ std::string out(std::string const &Name) {
 	return std::string(dir ? dir : ".") + "/" + Name;
 }
 
-void hold(test::driven const &Driven, double const Speed, double const Seconds, void (*Each)(test::vehicle &), test::vehicle &Loco) {
+template <typename State>
+void hold(test::driven const &Driven, double const Speed, double const Seconds, State const &Each, test::vehicle &Loco) {
 	auto const steps{static_cast<int>(std::lround(Seconds / dt))};
 	for (int i = 0; i < steps; ++i) {
 		if (i % 100 == 0) {
@@ -74,7 +75,8 @@ void on_resistor(test::vehicle &Loco) {
 	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
 }
 
-void start(test::driven const &Driven, test::vehicle &Loco, double const Speed, int const Position, void (*Each)(test::vehicle &)) {
+template <typename State>
+void start(test::driven const &Driven, test::vehicle &Loco, double const Speed, int const Position, State const &Each) {
 	REQUIRE(test::start_up(Driven, flat));
 	test::release_brakes(Driven.cab);
 	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
@@ -88,7 +90,8 @@ void start(test::driven const &Driven, test::vehicle &Loco, double const Speed, 
 }
 
 // the speed at which the generator gives the current, found on a roller rig
-void at_current(test::driven const &Driven, test::vehicle &Loco, double const Current, void (*Each)(test::vehicle &), double &Speed) {
+template <typename State>
+void at_current(test::driven const &Driven, test::vehicle &Loco, double const Current, State const &Each, double &Speed) {
 	auto low{0.5};
 	auto high{80.0};
 	for (int i = 0; i < 16; ++i) {
