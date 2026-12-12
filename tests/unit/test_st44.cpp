@@ -15,6 +15,8 @@
 #include "logcapture.h"
 #include "scratch.h"
 
+#include "physics/components/dieselcooling.h"
+#include "physics/components/maincircuit.h"
 #include "physics/components/selectiveexcitation.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/tractioncircuit.h"
@@ -109,7 +111,7 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
 	auto const omega{std::to_array<double>({1.35 * base, base, base, base, base, base})};
 	for (int i = 0; i < 300; ++i) {
-		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+		circuit.Update({.emf = 340.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 	}
 	auto const currents{circuit.Currents()};
 	MESSAGE("currents ", currents[0], " and ", currents[1], " A, generator ", circuit.Voltage(), " V");
@@ -127,7 +129,7 @@ TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixt
 	std::array<double, 6> omega{};
 	omega.fill(base);
 	for (int i = 0; i < 300; ++i) {
-		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+		circuit.Update({.emf = 340.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 	}
 	auto const currents{circuit.Currents()};
 	MESSAGE("currents ", currents[4], " and ", currents[5], " A");
@@ -138,9 +140,9 @@ TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixt
 
 namespace {
 
-// a step of 0.01 s of the circuit at 340 V of the generator turning at 750 rpm
+// a step of 0.01 s of the circuit at 340 V of the generator
 void step_at_340(physics::TractionCircuit &Circuit, std::span<bool const> const Closed, std::span<double const> const Omega) {
-	Circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = Closed, .omega = Omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+	Circuit.Update({.emf = 340.0, .closed = Closed, .omega = Omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 }
 
 } // namespace
@@ -834,4 +836,65 @@ TEST_CASE("st44 snapshot: restored while the starter turns the engine, it gives 
 	snapshot::record again{"vehicle", second->Name};
 	snapshot::capture_mover(again, second.physics());
 	CHECK(again.text("cranking") == entry.text("cranking"));
+}
+
+TEST_CASE("st44 cooling: with no air through the radiators, or no radiator, they give no heat and the temperatures stay numbers") {
+	struct radiators {
+		double natural;
+		double engine;
+	};
+	for (auto const &[natural, engine] : std::to_array<radiators>({{0.0, 30000.0}, {1.5, 0.0}, {0.0, 0.0}})) {
+		CAPTURE(natural);
+		CAPTURE(engine);
+		physics::DieselCooling cooling;
+		cooling.config.enabled = true;
+		cooling.config.naturalFlow = natural;
+		cooling.config.engineRadiator = engine;
+		cooling.Set(80.0);
+		// the engine stopped, the fan standing, the vehicle standing: the air through the radiators only the natural one
+		for (int i = 0; i < 1000; ++i) {
+			cooling.Update({.ambient = 20.0, .dt = 0.01});
+		}
+		CHECK(std::isfinite(cooling.EngineWater()));
+		CHECK(std::isfinite(cooling.Oil()));
+		CHECK(std::isfinite(cooling.OilWater()));
+		CHECK(cooling.EngineWater() <= 80.0);
+		CHECK(cooling.EngineWater() > 20.0);
+	}
+}
+
+TEST_CASE("st44: AmplistatMin over AmplistatMax is logged and the defaults taken") {
+	test::scratch_folder const folder{"st44_amplistat"};
+	test::log_capture const log;
+	vehicle loco{definition::source(st44_changed(folder, {{"AmplistatMin=0.5 AmplistatMax=8.5", "AmplistatMin=9 AmplistatMax=8.5"}})), 0.0, "st44", 1};
+	CHECK(logged(log, "DEExcitation: AmplistatMin=9 is over AmplistatMax=8.5"));
+	CHECK(loco->Excitation().config.outputMin == 0.5);
+	CHECK(loco->Excitation().config.outputMax == 8.5);
+}
+
+TEST_CASE("st44 pressure switch: a trip by the brake cylinders isn't held by the hysteresis of the brake pipe") {
+	physics::ProtectionRelays relays;
+	relays.config.pipeOff = 3.0;
+	relays.config.pipeOn = 4.5;
+	relays.UpdatePressureSwitch(0.0, 5.0);
+	CHECK_FALSE(relays.PressureSwitchTripped());
+	// a service application: the pipe at 4.0 bar, the cylinders at 2.5 bar
+	relays.UpdatePressureSwitch(2.5, 4.0);
+	CHECK(relays.PressureSwitchTripped());
+	// on release the cylinders go under 2 bar with the pipe still under 4.5 bar: the pipe never went under 3.0
+	relays.UpdatePressureSwitch(1.5, 4.2);
+	CHECK_FALSE(relays.PressureSwitchTripped());
+	// the pipe under 3.0 bar trips it, and it is held until the pipe is over 4.5 bar
+	relays.UpdatePressureSwitch(0.0, 2.9);
+	CHECK(relays.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 4.0);
+	CHECK(relays.PressureSwitchTripped());
+	// a snapshot keeps the pipe's trip
+	physics::ProtectionRelays restored;
+	restored.config = relays.config;
+	restored.RestoreSnapshot(relays.TakeSnapshot());
+	restored.UpdatePressureSwitch(0.0, 4.0);
+	CHECK(restored.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 4.6);
+	CHECK_FALSE(relays.PressureSwitchTripped());
 }
