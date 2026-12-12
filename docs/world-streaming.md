@@ -45,6 +45,37 @@ The merging of the shapes in the cells moves from the reading of the scenery int
 section by section; the load took 506 s off and 316 s on, but other games ran beside it. The cache of the shapes, the logic cache, the
 tapes and the 36 physics logs are the same byte for byte off and on, and the physics logs the same as on `staging`.
 
+**The height layer with the spill (S2).** S1 left the spill off with `world.terrain.heights`, because the height layer was made of
+the shapes the sections held. Now `StoreShapes()` copies the terrain shapes of each section, as the section holds them for its block,
+to a scratch file of their own, and `StoreHeights()` makes the height layer of them (see "How it meets the rest"). The shapes coming
+back from the spill find the shape they merge into through an index of the shapes of the list by their key and their place
+(`shape_spill::MergeCandidates`), not by going through the list: the first shape of the list the loop would merge them into, so the
+blocks are the same. S1 went through the lists. The shapes of the terrain of line 107 hardly merge (5774378 shapes in the spill, 5774324
+in the blocks), so the list of the large shapes of a section itself grows to thousands, and each shape coming back went through all of
+it: up to 41 s for one section, and most of the 174 s of the write of the cache. Without the switch the shapes still go through the
+lists as the scenery is read, which is much of why that load is the longer one.
+
+Measured on line 107 with S2 (null renderer, 5 s of simulation, one game at a time):
+
+| First load | switch off, `world.terrain.heights` | switch on, `world.terrain.heights` | switch on, no height layer |
+| --- | --- | --- | --- |
+| peak of private memory | 8577 MB | 6385 MB | 6308 MB |
+| peak of the working set | 8259 MB | 8147 MB | 7437 MB |
+| the load | 476 s | 134 s | 123 s |
+| writing the cache of the shapes | 12.0 s | 15.4 s | 14.9 s |
+| writing the height layer | 6.7 s | 7.8 s | |
+| the terrain spill | | 5465757 shapes, 750.6 MB | |
+
+The height layer, the cache of the shapes, the logic cache and the 36 physics logs are the same byte for byte off and on. The working
+set stays near that of the switch off: the spills are mapped into memory while they're read back, and their pages count there though
+they are no private memory. The times are rough, as the reading of the scenery alone varied between 65 and 130 s from run to run with
+the switch on.
+
+The write of the cache of the shapes still takes 3 s longer with the spill than without it (15 s against 12 s): the shapes are read
+back and put into their sections first. The peak is about 0.5 GB above that of a first try of S2 without the index (5850 MB with the
+height layer, but 170 s for the write of the cache), most likely the index held for the sections of a batch at once; that wasn't
+looked into further.
+
 **The cached load (4).** The nodes of the shapes of a section are made of its block as now. Their meshes go into a streamed bank
 (`Stream_Bank()`, the geometry streamer of `modelstreaming`, `rendering/geometrystreamer.h`, which both renderers implement): the
 threads of the streamer read, unpack and decode the block, the main thread hands the meshes to the card within the budget of a frame,
@@ -94,8 +125,11 @@ step.
 - **The editor** doesn't use `world.terrain`, so it doesn't stream: it edits the shapes, which it holds in RAM.
 - **The null renderer** doesn't stream (`Streams_Geometry()` is false): its sections make their shapes of their blocks as now. The spill
   (3) works with any renderer.
-- **The height layer** (`world.terrain.heights`, `gfx.terrain.far`) is made of the terrain shapes at the end of the first load, while the
-  sections hold them. In the first step the spill is off then, and the shapes are held as without the switch.
+- **The height layer** (`world.terrain.heights`, `gfx.terrain.far`) is made of the terrain shapes at the end of the first load. Without
+  the spill the sections hold them then. With it, `StoreShapes()` copies the terrain shapes of each section, as the section holds them
+  for its block, to a scratch file of their own (`<scenario>.heights.eu07.<hex>.spill.tmp`, `shape_spill::TerrainSpill`), in the order
+  of the sections. `StoreHeights()` reads them back from that file mapped into memory, so they take no private memory, and the height
+  layer comes out the same byte for byte.
 
 ## Fallback
 
@@ -118,8 +152,8 @@ and the simulation is the same; what changes is when the shapes are held in RAM 
 
 | | PR | Check |
 | --- | --- | --- |
-| S1 | the spill of the first load (3) | unit tests: a shape through the spill bit for bit in every field; a failed write read back from the file and the buffer; the materials of a section in the order of the block. Line 107 and `zwierzyniec_sm42`, null renderer: the logic cache, the cache of the shapes and the physics logs the same bit for bit with the switch off and on and as on `staging`; the peak of the first load and of a cached load |
-| S2 | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
+| S1 (#763) | the spill of the first load (3) | unit tests: a shape through the spill bit for bit in every field; a failed write read back from the file and the buffer; the materials of a section in the order of the block. Line 107 and `zwierzyniec_sm42`, null renderer: the logic cache, the cache of the shapes and the physics logs the same bit for bit with the switch off and on and as on `staging`; the peak of the first load and of a cached load |
+| S2 (this PR) | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
 | S3 | the meshes of the sections from their blocks into streamed banks (4), read on the threads of the streamer, let go of by its sweep | unit test: the data a block gives the bank is the meshes `RestoreShapes()` makes. Vulkan and OpenGL: screenshots along line 107 the same off and on; the frame times of a drive (p50, p95, p99, frames over 33 and 50 ms) and the time of `create_geometry()` on the thread that draws (#735, point 1); the memory of the shapes on the card bounded over a drive |
 | S4 | the prefetch: the ring around the camera and the route ahead (`Touch_Bank()`); the start ring before the first frame | no frame with a section in view without its data on a drive at 160 km/h (a counter); the load time |
 | S5 | far sections let go of whole (nodes, cells, the cache of the ground), and the memory budget of the test mode (`world.memorybudget`, section 9) | the memory flat over the laps of the acceptance test (step 7); a self-test past the budget ends with an error |
