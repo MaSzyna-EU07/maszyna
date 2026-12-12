@@ -81,7 +81,6 @@ class TractionCircuit
 	struct Inputs
 	{
 		double emf{0.0}; // of the generator [V]
-		double generatorRpm{0.0};
 		std::span<bool const> closed; // the line contactor of each motor
 		std::span<double const> omega; // the angular speed of each motor in the direction it drives [rad/s]
 		int stage{0}; // of field shunting
@@ -102,8 +101,6 @@ class TractionCircuit
 	double GeneratorTemperature() const { return generatorTemperature; }
 	// the moment the generator takes from the shaft at the speed [N m]: its electromagnetic power and constant losses
 	double GeneratorMoment(double Omega) const;
-	// the electromagnetic power of the generator [W]
-	double ElectromagneticPower() const { return emf * current; }
 	// the slip relays picked up
 	bool IsSlipping() const { return slipping; }
 	// the magnetisation of a motor at the current and the stage [N m/A]
@@ -140,7 +137,6 @@ class TractionCircuit
 	double voltage{0.0};
 	double current{0.0};
 	double emf{0.0};
-	double generatorRpm{0.0};
 	bool slipping{false};
 };
 

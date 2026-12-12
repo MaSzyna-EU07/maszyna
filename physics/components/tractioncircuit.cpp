@@ -114,7 +114,6 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 		Reset(count, In.ambient);
 	}
 	emf = In.emf;
-	generatorRpm = In.generatorRpm;
 	if (In.dt <= 0.0)
 	{
 		return moments;
