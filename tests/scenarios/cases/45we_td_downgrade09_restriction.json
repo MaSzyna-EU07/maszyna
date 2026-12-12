@@ -1,0 +1,45 @@
+{
+  "description": "A 45WE (Impuls, five cars, electro-pneumatic brake blended with the electric one) on a gradient of 9 per mille, limited to 60 km/h for its first 600 m and to the 80 km/h of its timetable further down, to the signal at stop. On this gradient the train hardly gains speed by itself near the limit: it is to hold the speed with the power or the brake, not with the two in turn every half second, and to coast up to 80 km/h after the restriction.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade09_restriction.scn",
+  "timetable": "td_downgrade80.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp/impuls_v1 45WE-019A 45WE-A_KD 0 headdriver 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp/impuls_v1 45WE-019B 45WE-B_KD 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_c dynamic pkp/impuls_v1 45WE-019C 45WE-C_KD 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_d dynamic pkp/impuls_v1 45WE-019D 45WE-D_KD 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_e dynamic pkp/impuls_v1 45WE-019E 45WE-E_KD 0 nobody 255 0 enddynamic"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 600,
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "max_speed",
+      "limit": 80,
+      "tolerance": 3
+    },
+    {
+      "type": "power_brake_switches",
+      "from_distance": 50,
+      "to_distance": 2300,
+      "at_most": 8
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 20,
+      "min_distance": 2500,
+      "max_distance": 2700
+    }
+  ]
+}

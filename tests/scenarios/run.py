@@ -56,6 +56,7 @@ OUT_DIR = HERE / "out"
 COL_TIME = 0
 COL_VELOCITY = 1  # wheel speed: stays at 0 while the wheels are locked in a skid
 COL_TRACTION_FORCE = 5  # N, despite the header saying kN
+COL_BRAKE_FORCE = 7  # N, despite the header saying kN
 COL_BRAKE_PRESS = 8
 COL_MASTER_CONTROLLER = 11  # the position of the master controller
 COL_COMMAND = 16  # text, read as None
@@ -837,7 +838,56 @@ def check_traction_power(rows, max_kw, min_peak_kw=None):
     return True, detail
 
 
+SWITCH_FORCE = 2.0  # kN of traction or electric brake force taken for power or braking by power_brake_switches
+SWITCH_BRAKE_FORCE = 1.0  # kN of friction brake force taken for braking by power_brake_switches
+
+
+def _power_or_brake(row):
+    """'power', 'brake' or None (coasting) for a row of the physicslog, the traction force taken the way the vehicle
+    runs: the signed vehicle speed of the builds that log it tells a vehicle running backwards."""
+    way = 1.0
+    if len(row) > COL_VEHICLE_VELOCITY and row[COL_VEHICLE_VELOCITY] is not None and row[COL_VEHICLE_VELOCITY] < 0.0:
+        way = -1.0
+    force = row[COL_TRACTION_FORCE] * way / 1000
+    if force > SWITCH_FORCE:
+        return "power"
+    if force < -SWITCH_FORCE or row[COL_BRAKE_FORCE] / 1000 > SWITCH_BRAKE_FORCE:
+        return "brake"
+    return None
+
+
+def check_power_brake_switches(rows, from_distance, to_distance, at_most):
+    """How many times the vehicle goes from power to braking or back while it runs between two points of its way
+    (metres travelled, as in `distance`): power is a traction force of more than 2 kN the way it runs, braking an
+    electric brake force of more than 2 kN or a friction brake force of more than 1 kN (a cylinder left with a little air
+    after a brake test brakes nothing); coasting in between doesn't count. A
+    driver holding a speed below a limit downhill applies the one or the other, not both in turn (the sawtooth)."""
+    dist = _distances(rows)
+    window = [(d, r) for d, r in zip(dist, rows) if from_distance <= d <= to_distance]
+    if not window:
+        return False, f"never got between {from_distance} and {to_distance} m (travelled {dist[-1] if dist else 0:.0f} m)"
+    switches = []
+    last = None
+    for d, r in window:
+        state = _power_or_brake(r)
+        if state is None or state == last:
+            continue
+        if last is not None:
+            switches.append((d, r))
+        last = state
+    detail = (f"between {from_distance} and {to_distance} m (t={window[0][1][COL_TIME]:.1f}-{window[-1][1][COL_TIME]:.1f}s) "
+              f"{len(switches)} switch(es) between power and braking")
+    if switches:
+        detail += ", at " + ", ".join(f"{d:.0f} m ({r[COL_VELOCITY]:.1f} km/h)" for d, r in switches[:12])
+        if len(switches) > 12:
+            detail += ", ..."
+    if len(switches) > at_most:
+        return False, f"{detail}; wanted at most {at_most}"
+    return True, detail
+
+
 CHECKS = {
+    "power_brake_switches": check_power_brake_switches,
     "master_controller": check_master_controller,
     "traction": check_traction,
     "slips": check_slips,

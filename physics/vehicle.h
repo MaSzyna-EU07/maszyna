@@ -1055,6 +1055,8 @@ class Vehicle
 	void SetEimicReal(double const Value) { eimicReal = Value; }
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
 	int EIMCtrlType = 0; /*rodzaj wariantu zadajnika jazdy*/
+	// the pace [1/s] at which the positions of the stepped controller (EIMCtrlType 1, the TRAXX one) move eimic
+	static constexpr double eimicStepsRate{0.14};
 	bool const &SpeedCtrlTypeTime() const { return speedCtrlTypeTime; } /*czy tempomat sterowany czasowo*/
 	int SpeedCtrlAutoTurnOffFlag = 0; /*czy tempomat sam się wyłącza*/
 	bool const &EIMCtrlEmergency() const { return eimCtrlEmergency; } /*czy ma dodatkowe zero jazdy i zero hamowania */
