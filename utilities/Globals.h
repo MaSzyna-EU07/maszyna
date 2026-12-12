@@ -133,8 +133,6 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
-        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
-        bool keep_binary_terrain{ false };
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save

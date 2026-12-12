@@ -114,27 +114,15 @@ bool scenarioloader_mode::update() {
 		return true;
 	}
 	if (Global.test.build_caches) {
-		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
-		auto const keepterrain{Global.test.keep_binary_terrain && false == state->binaryTerrainWritten};
-		if (false == Global.test.keep_binary_terrain && false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
-			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
-			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
-			// its own on the first load, and the caches are current from the second on
-			std::error_code error;
-			auto const removed{std::filesystem::remove(state->binaryTerrain, error)};
-			if (error) {
-				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
-			}
-			else if (removed) {
-				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
-			}
-			else {
-				// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
-				// on the plane), which comes with the scenery and stays
-				state->binaryTerrain.clear();
-			}
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them. the binary terrain file the
+		// caches stand for stays, and the package carries it: the null renderer describes the textures as the drawing renderers read
+		// them, so the file is the one the game of a player writes
+		if (std::error_code error; false == state->binaryTerrain.empty() && false == std::filesystem::exists(state->binaryTerrain, error)) {
+			// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+			// on the plane), which comes with the scenery
+			state->binaryTerrain.clear();
 		}
-		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten, keepterrain)};
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
 		state.reset();
 		simulation::test().finish(verdict.result, verdict.reason);
 		return true;
