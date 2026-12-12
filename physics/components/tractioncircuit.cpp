@@ -142,12 +142,12 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 			moments[k] = 0.0;
 		}
 	}
-	updateSlipRelays(In.stage);
+	updateSlipRelays(In.stage, In.closed);
 	updateTemperatures(In.ambient, In.stage, In.dt);
 	return moments;
 }
 
-void TractionCircuit::updateSlipRelays(int const Stage)
+void TractionCircuit::updateSlipRelays(int const Stage, std::span<bool const> const Closed)
 {
 	if (config.slipRelayVoltage <= 0.0)
 	{
@@ -157,6 +157,11 @@ void TractionCircuit::updateSlipRelays(int const Stage)
 	auto bridge{0.0};
 	for (std::size_t k = 0; k + 1 < currents.size(); k += 2)
 	{
+		// a pair with a branch open, running on part of the motors, has no bridge
+		if (false == Closed[k] || false == Closed[k + 1])
+		{
+			continue;
+		}
 		auto const field{0.5 * (FieldResistance(Stage, temperatures[k]) + FieldResistance(Stage, temperatures[k + 1]))};
 		bridge = std::max(bridge, field * std::abs(currents[k] - currents[k + 1]));
 	}

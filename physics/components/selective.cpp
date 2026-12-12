@@ -16,8 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <memory>
 #include <numbers>
 #include <numeric>
 #include <span>
@@ -190,7 +190,7 @@ void physics::Vehicle::DieselElectricSelective(double const dt)
 	};
 	auto const emf{selectiveExcitation.Update(excitation)};
 	// the speed of each motor in the direction it drives: each on the wheelset it drives, which may slip
-	auto const count{static_cast<std::size_t>(std::max(nAxles, 0))};
+	auto const count{std::min(static_cast<std::size_t>(std::max(nAxles, 0)), TractionCircuit::maxMotors)};
 	std::vector<double> omega(count, 0.0);
 	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
 	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
@@ -205,7 +205,7 @@ void physics::Vehicle::DieselElectricSelective(double const dt)
 		omega[k] = revolutions * direction * radiansARevolution * Transmision.Ratio;
 	}
 	// the line contactors of the motors, those running on part of the motors left out
-	std::unique_ptr<bool[]> closed{new bool[std::max<std::size_t>(count, 1)]};
+	std::array<bool, TractionCircuit::maxMotors> closed{};
 	for (std::size_t k = 0; k < count; ++k)
 	{
 		closed[k] = circuitClosed && static_cast<int>(k) < nPoweredAxles;
@@ -213,7 +213,7 @@ void physics::Vehicle::DieselElectricSelective(double const dt)
 	TractionCircuit::Inputs const circuit{
 	    .emf = emf,
 	    .generatorRpm = engineRpm,
-	    .closed = std::span<bool const>(closed.get(), count),
+	    .closed = std::span<bool const>(closed.data(), count),
 	    .omega = omega,
 	    .stage = scndCtrlPos,
 	    .ambient = Global.AirTemperature + 5.0,

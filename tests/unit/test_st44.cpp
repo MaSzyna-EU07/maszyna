@@ -111,6 +111,25 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 	CHECK(circuit.IsSlipping());
 }
 
+TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixth left out doesn't pick up") {
+	physics::TractionCircuit circuit;
+	circuit.config.enabled = true;
+	circuit.config.slipRelayVoltage = 2.7;
+	auto const closed{std::to_array<bool>({true, true, true, true, true, false})};
+	// 20 km/h on wheels of 1.05 m through 68:15, no wheelset slipping
+	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
+	std::array<double, 6> omega{};
+	omega.fill(base);
+	for (int i = 0; i < 300; ++i) {
+		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
+	}
+	auto const currents{circuit.Currents()};
+	MESSAGE("currents ", currents[4], " and ", currents[5], " A");
+	REQUIRE(currents[4] > 500.0);
+	CHECK(currents[5] == 0.0);
+	CHECK_FALSE(circuit.IsSlipping());
+}
+
 TEST_CASE("st44 relays: U/I of the generator shunts the field up and back with the delay") {
 	physics::ShuntResistanceRelay relay;
 	relay.config.pickUp = {0.2116, 0.2509};

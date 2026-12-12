@@ -18,7 +18,8 @@ http://mozilla.org/MPL/2.0/.
 // the magnetisation of a motor kPhi(F) = A tanh(F/B) + C F [N m/A] is that of its full field (fig. 5-9); alpha the share of
 // the current in the field at a stage of shunting. the branches are integrated implicitly, the electromotive force
 // linearised in the current, so a step of the vehicle holds however stiff the motors are at speed.
-// the slip relays compare the voltages of the bridges of pairs of motors: the drop on their fields.
+// the slip relays compare the voltages of the bridges of pairs of motors: the drop on their fields; a pair with a branch
+// open, running on part of the motors, has none.
 // held by physics::Vehicle as tractionCircuit. the definition in `config`, the state behind queries and operations
 
 #pragma once
@@ -69,6 +70,8 @@ class TractionCircuit
 	};
 	Config config;
 
+	// the most motors a circuit has
+	static constexpr std::size_t maxMotors{12};
 	// the current of a branch under which it is taken as none [A]
 	static constexpr double smallestCurrent{0.5};
 	// how fast the current of an open branch dies away through its arc chute [s]
@@ -122,7 +125,7 @@ class TractionCircuit
 	void Restore(State const &Saved);
 
   private:
-	void updateSlipRelays(int Stage);
+	void updateSlipRelays(int Stage, std::span<bool const> Closed);
 	void updateTemperatures(double Ambient, int Stage, double Dt);
 	double share(int Stage, double Temperature) const;
 
