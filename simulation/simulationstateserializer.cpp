@@ -1120,12 +1120,20 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // world.terrain: the shapes are kept in the cache of the shapes beside the logic cache, so not where there's no logic cache (nor with
     // world.source, which reads none), nor on the planet, nor in a test run without the assets, which has no shapes. the binary terrain
     // files are neither read nor written then
-    auto const terrainblocks {
+    auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
-    auto const binaryterrain { false == terrainblocks && true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    auto binaryterrain { false == terrainblocks && classicterrain };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks ) };
+    if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
+        // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the binary
+        // terrain files are read and written as without world.terrain, rather than the scenery read from its text on every start
+        terrainblocks = false;
+        binaryterrain = classicterrain;
+        WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
+    }
 
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
