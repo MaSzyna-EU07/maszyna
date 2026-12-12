@@ -408,6 +408,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.range, "DoorMaxShiftL", line, "");
 	extract_value(Doors.range, "DoorMaxShiftR", line, "");
 	extract_value(Doors.range_out, "DoorMaxShiftPlug", line, "");
+	// folding doors: the hold at half way on closing [s], none without it
+	extract_value(Doors.foldHold, "DoorFoldHold", line, "");
 
 	std::map<std::string, int, std::less<>> doortypes{
 	    {"Shift", 1},
