@@ -50,6 +50,11 @@ double radiatorHeat(double const Conductance, double const Water, bool const Ope
 {
 	auto const airSide{AirCapacity * (Open ? 1.0 : 0.08)};
 	auto const least{std::min(airSide, WaterCapacity)};
+	if (least <= 0.0 || Conductance <= 0.0)
+	{
+		// no air through it (the fan stopped, NaturalFlow=0, the vehicle standing) or no radiator: it gives no heat
+		return 0.0;
+	}
 	auto const most{std::max(airSide, WaterCapacity)};
 	return crossFlow(Conductance * (Open ? 1.0 : 0.15) / least, least / most) * least * (Water - Ambient);
 }
