@@ -1025,6 +1025,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
             state->order.resize( table.statements.size() );
             std::iota( state->order.begin(), state->order.end(), std::size_t { 0 } );
         }
+        // each statement replays with its order (replay_statement()), so the first event of a repeated name is known before it loads
+        simulation::Events.FirstOfRepeatedNames( table.repeated_events );
         state->replaytable = std::move( table );
         return state;
     }
@@ -2222,6 +2224,10 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
         if( auto const [ entry, added ] { m_recording->eventstatements.try_emplace( event->name(), m_recording->statements.statements.size() ) }; false == added ) {
+            if( entry->second != std::string::npos ) {
+                // the first event of the name leads it
+                m_recording->statements.repeated_events.emplace_back( event->name(), entry->second );
+            }
             entry->second = std::string::npos;
         }
     }
