@@ -809,6 +809,9 @@ class Vehicle
 	// the main circuit of a diesel-electric by its own parts: MainGenerator:, TractionMotor:, MotorGroups:, FieldRegulator:,
 	// FieldWeakening: (physics/components/dieselcircuit.h)
 	DieselElectricCircuit const &Circuit() const { return dieselCircuit; }
+	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
+	// controller (EIMCtrlType) takes them
+	bool DieselCircuitInCharge() const;
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1592,6 +1595,8 @@ class Vehicle
 	bool DieselCircuitBoostLimited() const;
 	DieselElectricCircuit::Protections DieselCircuitIdleCauses() const;
 	void DieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &Omega) const;
+	void DieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &Out) const;
+	std::string DieselCircuitMissing() const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> WheelsetForceShares() const;
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
@@ -2250,6 +2255,8 @@ class Vehicle
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together
 	void CompleteDieselElectricDefinition();
+	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
+	void CompleteDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

@@ -40,7 +40,7 @@ struct GroupBalance
 	double slope(double const Current) const
 	{
 		auto const cosh{std::cosh(Current / physics::SeriesMotor::brushCurrent)};
-		return inductanceRate + std::copysign(motor->FluxSlope(Current, fieldShare), Current) * omega + resistance +
+		return inductanceRate + motor->FluxSlope(Current, fieldShare) * omega + resistance +
 		       motors * motor->config.brushDrop / physics::SeriesMotor::brushCurrent / (cosh * cosh);
 	}
 	// the current the group takes at the voltage [A], looked for from Start

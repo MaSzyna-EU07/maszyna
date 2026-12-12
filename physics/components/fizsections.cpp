@@ -1420,6 +1420,27 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.bogieBase, "BogieBase", line, "");
 }
 
+namespace
+{
+
+// a share of a whole: from 0 to 1, under 1 with Strict; else the value stays, the key told in the log
+void read_share(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
+{
+	auto read{0.0};
+	if (false == extract_value(read, Key, Line, ""))
+	{
+		return;
+	}
+	if (read >= 0.0 && (read < 1.0 || (false == Strict && read == 1.0)))
+	{
+		Value = read;
+		return;
+	}
+	WriteLog(std::format("{}={} ignored: it has to be from 0 to {} 1, {} kept", Key, read, Strict ? "under" : "at most", Value));
+}
+
+} // namespace
+
 // MainGenerator: the main generator of a diesel-electric by its windings (physics/components/compoundgenerator.h)
 void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
 {
@@ -1462,13 +1483,14 @@ void physics::Vehicle::LoadFIZ_TractionMotor(std::string const &line)
 	read_positive(config.fluxSaturation, "FluxSat", line);
 	read_positive(config.fluxKnee, "FluxKnee", line);
 	read_not_negative(config.fluxSlope, "FluxSlope", line);
-	read_not_negative(config.armatureReaction, "ArmatureReaction", line);
+	// 1 or more would take the whole field away, and the flux the losses go by with it
+	read_share(config.armatureReaction, "ArmatureReaction", line, true);
 	read_positive(config.resistance, "Resistance", line);
 	extract_value(config.resistanceTemperature, "ResistanceTemp", line, "");
-	read_not_negative(config.fieldShare, "FieldResShare", line);
+	read_share(config.fieldShare, "FieldResShare", line, false);
 	read_not_negative(config.brushDrop, "BrushDrop", line);
 	read_not_negative(config.idleLoss, "IdleLoss", line);
-	read_not_negative(config.ironLossShare, "IronLossShare", line);
+	read_share(config.ironLossShare, "IronLossShare", line, false);
 	read_not_negative(config.loadLoss, "LoadLoss", line);
 	read_positive(config.ratedSpeed, "RatedSpeed", line);
 	read_positive(config.ratedCurrent, "RatedCurrent", line);

@@ -62,6 +62,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	CompleteDieselElectricDefinition();
+	CompleteDieselCircuitDefinition();
 
 	if (contains(AxleArangement, "o") && EngineType == TEngineType::ElectricSeriesMotor)
 	{

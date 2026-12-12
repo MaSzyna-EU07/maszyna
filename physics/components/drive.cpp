@@ -447,6 +447,12 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		{
+			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
+			// its current and the load of the engine falling away
+			vehicle.DieselElectricCircuitStep(dt);
+		}
 	}
 	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
@@ -493,7 +499,7 @@ public:
 	{
 		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
 		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
-		if (false == vehicle.Generator().HasTables() && false == vehicle.Circuit().IsDefined())
+		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
 		{
 			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 		}
@@ -514,8 +520,9 @@ public:
 	}
 	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
-		if (auto const &circuit{vehicle.Circuit()}; circuit.IsDefined())
+		if (vehicle.DieselCircuitInCharge())
 		{
+			auto const &circuit{vehicle.Circuit()};
 			// the ammeter of each group of motors; the others, the current of the generator
 			auto const group{ammeter > 0 && ammeter <= circuit.groups.config.groups};
 			return std::fabs(group ? circuit.groups.Current(static_cast<std::size_t>(ammeter) - 1) : circuit.Current());

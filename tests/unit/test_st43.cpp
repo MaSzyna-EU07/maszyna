@@ -1,12 +1,18 @@
 #include "stdafx.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "doctest.h"
 #include "drive.h"
+#include "logcapture.h"
 #include "physics/components/dieselcircuit.h"
+#include "scratch.h"
 
 // the ST43 of dynamic/pkp/st43_v1 as this branch proposes it for the SVN: docs/st43_v1/st43.fiz itself, read by the parser
 // of the game, with the main circuit of its own parts (physics/components/dieselcircuit.h), against the book (J. Gronowicz,
@@ -73,6 +79,23 @@ struct effort {
 	double force; // [kG]
 };
 constexpr std::array book_effort{effort{15.0, 25200.0}, effort{20.0, 21058.0}, effort{30.0, 15104.0}, effort{40.0, 11143.0}, effort{60.0, 7520.0}, effort{80.0, 5692.0}, effort{100.0, 4615.0}};
+
+// docs/st43_v1/st43.fiz with each text of Changes found in it put the other way, written to the folder; the path of the copy
+std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
+	auto text{definition::source(st43_fiz).text()};
+	for (auto const &[from, to] : Changes) {
+		auto const at{text.find(from)};
+		REQUIRE(at != std::string::npos);
+		text.replace(at, from.size(), to);
+	}
+	return Folder.write("st43.fiz", text);
+}
+
+// whether a line logged has the text
+bool logged(test::log_capture const &Log, std::string const &Text) {
+	auto const lines{Log.lines()};
+	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+}
 
 // the ST43 of the definition of the game's parts alone, for the circuit by itself
 void define(physics::DieselElectricCircuit &Circuit, vehicle &Loco) {
@@ -432,3 +455,196 @@ TEST_CASE("st43: on R the second stage of the brake comes in over 60 km/h and st
 	CHECK(slow == doctest::Approx(4.0).epsilon(0.06));
 	CHECK(rising == doctest::Approx(4.0).epsilon(0.06));
 }
+
+TEST_CASE("st43: notched to 1 coasting fast, the groups take their current from the generator, not back") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	hold_speed(driven, 95.0, 5.0);
+	loco->IncMainCtrl(1);
+	REQUIRE(loco->MainCtrlPowerPos() == 1);
+	auto least{0.0};
+	auto most{0.0};
+	hold_speed(driven, 95.0, 10.0, [&loco, &least, &most](double) {
+		for (std::size_t g = 0; g < 3; ++g) {
+			least = std::min(least, loco->Circuit().groups.Current(g));
+			most = std::max(most, loco->Circuit().groups.Current(g));
+		}
+	});
+	MESSAGE("position 1 at 95 km/h: the groups between ", least, " and ", most, " A, ", loco->Circuit().Voltage(), " V");
+	CHECK(least > -1.0);
+	// the series motors take what the generator's low voltage of the first position drives through them at that speed
+	CHECK(most > 5.0);
+	CHECK(most < 300.0);
+}
+
+TEST_CASE("st43: the reverser put to 0 takes the load off the engine and the current off the ammeters") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	notch_up_held(driven, 24, 40.0);
+	hold_speed(driven, 40.0, 20.0);
+	REQUIRE(loco->Circuit().ShaftPower() > 1.0e6);
+	// the controller and the reverser thrown to 0 at once
+	while (loco->DecMainCtrl(1)) {
+		// to 0
+	}
+	while (loco->DirActive > 0 && loco->DirectionBackward()) {
+		// to neutral
+	}
+	REQUIRE(loco->DirActive == 0);
+	hold_speed(driven, 40.0, 20.0);
+	MESSAGE("reverser at 0: ", loco->Circuit().Current(), " A, ", 0.001 * loco->Circuit().ShaftPower(), " kW off the shaft, ", 60.0 * loco->enrot, " rpm");
+	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(loco->ShowCurrent(1) == doctest::Approx(0.0));
+	CHECK(loco->Im == doctest::Approx(0.0));
+	CHECK(loco->Circuit().ShaftPower() < 50.0e3);
+	CHECK(60.0 * loco->enrot == doctest::Approx(350.0).epsilon(0.03));
+	CHECK(loco->Ft() == doctest::Approx(0.0));
+}
+
+TEST_CASE("st43: a fuse blown by something else than the overcurrent relays stays blown") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	hold_speed(driven, 0.0, 1.0);
+	REQUIRE_FALSE(loco->FuseFlag);
+	loco->FuseOff();
+	hold_speed(driven, 0.0, 1.0);
+	CHECK(loco->FuseFlag);
+	CHECK_FALSE(loco->Circuit().groups.IsAnyTripped());
+}
+
+TEST_CASE("st43 circuit: the vehicle's own protection cutting the excitation takes it off") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	physics::DieselElectricCircuit circuit;
+	define(circuit, loco);
+	physics::DieselElectricCircuit::Inputs in{.position = 10, .contactors = true, .engineRevolutions = 452.0 / 60.0, .dt = step_time};
+	circuit.Update(in);
+	CHECK(circuit.IsExcited());
+	in.excitationCut = true;
+	circuit.Update(in);
+	CHECK_FALSE(circuit.IsExcited());
+	// the protection holds the cut itself: the emergency contactor doesn't pick up for it
+	CHECK_FALSE(circuit.IsIdleForced());
+	in.excitationCut = false;
+	circuit.Update(in);
+	CHECK(circuit.IsExcited());
+}
+
+TEST_CASE("st43 circuit: the windings of a motor take as long to warm with the blowers off, but cool slower") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const &motor{loco->Circuit().motor};
+	// from the air's temperature the heat alone warms them, the same with the blowers or without
+	auto const blown{motor.Heat(20.0, 820.0, 1.0, 20.0, true, 1.0) - 20.0};
+	auto const still{motor.Heat(20.0, 820.0, 1.0, 20.0, false, 1.0) - 20.0};
+	CHECK(blown > 0.0);
+	CHECK(still == doctest::Approx(blown));
+	// warm and carrying nothing, they give their heat away at a quarter of the rate
+	auto const cooled{120.0 - motor.Heat(120.0, 0.0, 1.0, 20.0, true, 1.0)};
+	auto const kept{120.0 - motor.Heat(120.0, 0.0, 1.0, 20.0, false, 1.0)};
+	CHECK(kept == doctest::Approx(physics::SeriesMotor::stillAirCooling * cooled));
+}
+
+TEST_CASE("st43 circuit: the relays take the stages of the field shunting out the first at once, the next ones after DropDelay") {
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	physics::FieldWeakeningRelays relays;
+	relays.config = loco->Circuit().weakening.config;
+	physics::FieldWeakeningRelays::Inputs in{.generatorCurrent = 1000.0, .stageContacts = {true, true, true, false}, .allowed = true, .stages = 3, .dt = step_time};
+	for (int i = 0; i < 3; ++i) {
+		relays.Update(in);
+	}
+	REQUIRE(relays.Stage() == 3);
+	// the current of the generator over DropCurrent, 2500 A
+	in.generatorCurrent = 2600.0;
+	std::array<double, 4> out{};
+	auto time{0.0};
+	while (relays.Stage() > 0 && time < 10.0) {
+		auto const before{relays.Stage()};
+		relays.Update(in);
+		time += step_time;
+		if (relays.Stage() < before) {
+			out[static_cast<std::size_t>(relays.Stage())] = time;
+		}
+	}
+	MESSAGE("the stages went out after ", out[2], ", ", out[1], " and ", out[0], " s");
+	CHECK(out[2] == doctest::Approx(physics::FieldWeakeningRelays::firstDropDelay).epsilon(0.25));
+	CHECK(out[1] - out[2] == doctest::Approx(2.5).epsilon(0.01));
+	CHECK(out[0] - out[1] == doctest::Approx(2.5).epsilon(0.01));
+	// the current back under it: they stay out until the regulator's microswitches let them in again
+	in.generatorCurrent = 2000.0;
+	in.stageContacts = {};
+	relays.Update(in);
+	CHECK(relays.Stage() == 0);
+	in.stageContacts = {true, false, false, false};
+	relays.Update(in);
+	relays.Update(in);
+	CHECK(relays.Stage() == 1);
+}
+
+TEST_CASE("st43: the main circuit without what it needs of the rest of the definition is told in the log and left out") {
+	test::scratch_folder const folder{"st43_missing"};
+	struct missing {
+		std::string from;
+		std::string to;
+		std::string told;
+	};
+	std::array const cases{
+	    missing{"DieselTorqueModel=Yes", "DieselTorqueModel=No", "MainGenerator: the main circuit needs DieselTorqueModel=Yes, the vehicle runs without it"},
+	    missing{"\nLoadSchedule:\n", "\n// LoadSchedule:\n", "MainGenerator: the main circuit needs LoadSchedule:, the vehicle runs without it"},
+	    missing{"Groups=3 InSeries=2", "Groups=2 InSeries=2", "MainGenerator: the main circuit needs as many motors in MotorGroups: as powered axles, 6, the vehicle runs without it"},
+	};
+	for (auto const &change : cases) {
+		CAPTURE(change.from);
+		test::log_capture const log;
+		vehicle loco{definition::source(st43_changed(folder, {{change.from, change.to}})), 0.0, "st43", 1};
+		CHECK_FALSE(loco->Circuit().IsDefined());
+		CHECK(logged(log, change.told));
+	}
+	// the file as it is reads without a word of it
+	test::log_capture const log;
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	CHECK(loco->Circuit().IsDefined());
+	CHECK_FALSE(logged(log, "MainGenerator:"));
+	CHECK_FALSE(logged(log, "ignored"));
+}
+
+TEST_CASE("st43: the shares of a motor out of their range are told in the log and left, a list given again replaces the one before") {
+	test::scratch_folder const folder{"st43_bounds"};
+	test::log_capture const log;
+	vehicle loco{definition::source(st43_changed(folder, {{"ArmatureReaction=0.053692", "ArmatureReaction=1.2"},
+	                                                      {"FieldResShare=0.45", "FieldResShare=1.5"},
+	                                                      {"IronLossShare=0.5", "IronLossShare=-0.5"},
+	                                                      {"END-FRH\n", "END-FRH\nFieldRheostat:\n0.0\n4.0\nEND-FRH\n"},
+	                                                      {"END-LSCH\n", "END-LSCH\nLoadSchedule:\n0\n100\n200\nEND-LSCH\n"}})),
+	             0.0, "st43", 1};
+	auto const &motor{loco->Circuit().motor.config};
+	CHECK(motor.armatureReaction == 0.0);
+	CHECK(motor.fieldShare == doctest::Approx(0.45));
+	CHECK(motor.ironLossShare == doctest::Approx(0.5));
+	CHECK(logged(log, "ArmatureReaction=1.2 ignored: it has to be from 0 to under 1, 0 kept"));
+	CHECK(logged(log, "FieldResShare=1.5 ignored: it has to be from 0 to at most 1, 0.45 kept"));
+	CHECK(logged(log, "IronLossShare=-0.5 ignored: it has to be from 0 to at most 1, 0.5 kept"));
+	CHECK(loco->Circuit().regulator.config.steps.size() == 2);
+	CHECK(loco->Circuit().config.schedule.size() == 3);
+	CHECK(loco->Circuit().IsDefined());
+}
+
+TEST_CASE("st43: running on part of the motors, the disconnector takes a group out") {
+	test::scratch_folder const folder{"st43_disconnector"};
+	vehicle loco{definition::source(st43_changed(folder, {{"EngineType=DieselElectric", "EngineType=DieselElectric PoweredAxlesEmergency=4"}})), 0.0, "st43", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	REQUIRE(loco->NPoweredAxles() == 4);
+	notch_up_held(driven, 8, 20.0);
+	hold_speed(driven, 20.0, 20.0);
+	auto const &groups{loco->Circuit().groups};
+	MESSAGE("on two groups: ", groups.Current(0), ", ", groups.Current(1), " and ", groups.Current(2), " A, ", loco->Ft(), " N");
+	CHECK(groups.Current(0) > 300.0);
+	CHECK(groups.Current(1) == doctest::Approx(groups.Current(0)).epsilon(0.05));
+	CHECK(groups.Current(2) == doctest::Approx(0.0));
+	CHECK_FALSE(groups.IsAnyTripped());
+	CHECK(loco->Ft() > 50000.0);
+}
+

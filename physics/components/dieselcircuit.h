@@ -98,6 +98,9 @@ class DieselElectricCircuit
 		std::array<double, MotorGroups::maxMotors> motorOmega{}; // [rad/s], in the direction the motors drive in
 		std::array<bool, MotorGroups::maxGroups> groupsOut{}; // the groups the disconnector takes out
 		Protections idleCauses{}; // the protections acting now, besides the overcurrent relays
+		// the excitation taken away by the vehicle's own protection (the overspeed relay, the security system braking
+		// with SecurityExcitationOff=Yes), which holds it until the controller is back at 0 itself
+		bool excitationCut{false};
 		bool blowers{true}; // the blowers of the motors running
 		int stages{0}; // the stages of field shunting the driver's switch leaves
 		double ambient{20.0}; // [deg C]

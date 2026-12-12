@@ -54,9 +54,9 @@ void physics::DieselElectricCircuit::Update(Inputs const &In)
 	auto const powered{In.contactors && In.position >= 1};
 	auto const allGroups{std::ranges::none_of(In.groupsOut, [](bool const Out) { return Out; })};
 	auto const holdsLoad{In.position >= regulator.config.firstPosition};
-	// the excitation contactor: not with the emergency contactor picked up; with the engine held at idling only on the
-	// positions the regulator doesn't hold the load at
-	excited = powered && false == IsIdleForced() && (false == blowersMissing || false == holdsLoad);
+	// the excitation contactor: not with the emergency contactor picked up, nor with the vehicle's protection cutting the
+	// excitation; with the engine held at idling only on the positions the regulator doesn't hold the load at
+	excited = powered && false == IsIdleForced() && false == In.excitationCut && (false == blowersMissing || false == holdsLoad);
 	auto const generatorRpm{60.0 * In.engineRevolutions * generator.config.gearRatio};
 
 	regulator.Update(FieldRegulator::Inputs{

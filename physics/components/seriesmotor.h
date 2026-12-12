@@ -46,7 +46,7 @@ class SeriesMotor
 		double ratedCurrent{1.0}; // RatedCurrent, of the continuous rating [A]
 		double inductance{0.006}; // Inductance, of the circuit of the motor [H]
 		double temperatureRise{115.0}; // TempRise, of the windings at RatedCurrent, the blowers running [K]
-		double thermalTime{3000.0}; // ThermalTime [s]
+		double thermalTime{3000.0}; // ThermalTime, of the windings with the blowers running [s]
 	};
 	Config config;
 
@@ -63,13 +63,14 @@ class SeriesMotor
 
 	bool IsDefined() const { return config.fluxSaturation > 0.0 && config.resistance > 0.0; }
 
-	// the flux linkage [V s / rad] at the current [A], the stage of shunting leaving FieldShare of it to the field
+	// the flux linkage [V s / rad] at the current [A], the stage of shunting leaving FieldShare of it to the field. the field
+	// turns round with the current, and the electromotive force with it
 	double Flux(double const Current, double const FieldShare) const
 	{
 		auto const field{std::max(FieldShare - config.armatureReaction, 0.0) * std::abs(Current)};
-		return config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field;
+		return std::copysign(config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field, Current);
 	}
-	// its slope by the current [V s / rad / A]
+	// its slope by the current [V s / rad / A], the same either way of the current
 	double FluxSlope(double const Current, double const FieldShare) const
 	{
 		auto const share{std::max(FieldShare - config.armatureReaction, 0.0)};
@@ -102,8 +103,10 @@ class SeriesMotor
 	double Heat(double const Temperature, double const Current, double const FieldShare, double const Ambient, bool const Blowers, double const dt) const
 	{
 		auto const heat{Current * Current * Resistance(FieldShare, Temperature) + loadLossHeat * loadLossAtRatedSpeed(Current)};
-		auto const cooling{config.ratedCurrent * config.ratedCurrent * config.resistance / config.temperatureRise * (Blowers ? 1.0 : stillAirCooling)};
-		return Temperature + (heat - cooling * (Temperature - Ambient)) / (cooling * config.thermalTime) * dt;
+		auto const ratedCooling{config.ratedCurrent * config.ratedCurrent * config.resistance / config.temperatureRise};
+		auto const cooling{ratedCooling * (Blowers ? 1.0 : stillAirCooling)};
+		// the heat capacity of the windings is that of ThermalTime with the blowers running: without them the time gets longer
+		return Temperature + (heat - cooling * (Temperature - Ambient)) / (ratedCooling * config.thermalTime) * dt;
 	}
 
   private:

@@ -1453,6 +1453,8 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		startBPT = false;
 		startFIELDRHEOSTAT = true;
 		LISTLINE = 0;
+		// a section given again replaces the one before
+		dieselCircuit.regulator.config.steps.clear();
 		return true;
 	}
 
@@ -1461,6 +1463,7 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		startBPT = false;
 		startLOADSCHEDULE = true;
 		LISTLINE = 0;
+		dieselCircuit.config.schedule.clear();
 		return true;
 	}
 
