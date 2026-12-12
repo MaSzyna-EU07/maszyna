@@ -155,8 +155,9 @@ struct global_settings {
     bool world_terrain{ false };
     // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
     // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
-    // is made, so the shapes aren't all held at once; the cache is the same. not with the height layer (world.terrain.heights,
-    // gfx.terrain.far), which is made of the shapes held. off by default: then nothing changes
+    // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. off by
+    // default: then nothing changes
     bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off

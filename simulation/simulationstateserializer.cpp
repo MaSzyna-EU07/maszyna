@@ -1136,10 +1136,14 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
-	if( terrainblocks && state->recording && Global.world_streaming && ( false == heightLayerWanted() ) ) {
+	if( terrainblocks && state->recording && Global.world_streaming ) {
 		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
-		// attachShapeCache() writes that cache. the height layer is made of the shapes held, so not with it
-		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ) );
+		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
+		std::string heightsfile;
+		if( true == state->scratchpad.binary.terrain_heights ) {
+			heightsfile = FileOnDiskToWrite( scene::height_layer::FileName( Global.asCurrentSceneryPath, Scenariofile ) );
+		}
+		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ), heightsfile );
 	}
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {

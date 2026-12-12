@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
@@ -215,10 +217,23 @@ Spill::~Spill() {
 Place
 Spill::Add( std::string_view const Name, shape_node::shapenode_data const &Data ) {
 
-    Place place;
-    place.offset = written + buffer.size();
+    auto const offset { Size() };
     Encode( Name, Data, buffer );
-    place.size = static_cast<std::uint32_t>( written + buffer.size() - place.offset );
+    return placed( offset );
+}
+
+Place
+Spill::Append( std::string_view const Bytes ) {
+
+    auto const offset { Size() };
+    buffer.append( Bytes );
+    return placed( offset );
+}
+
+Place
+Spill::placed( std::uint64_t const Offset ) {
+
+    Place const place { Offset, static_cast<std::uint32_t>( Size() - Offset ) };
     if( ( false == failed ) && ( buffer.size() >= bufferSize ) ) {
         flush();
     }
@@ -259,27 +274,267 @@ Spill::Finish() {
 bool
 Spill::Read( Place const &Where, std::string &Name, shape_node::shapenode_data &Data ) const {
 
+    if( auto const bytes { View( Where ) }; bytes.has_value() ) {
+        return Decode( *bytes, Name, Data );
+    }
+    std::string bytes;
+    return Read( Where, bytes ) && Decode( bytes, Name, Data );
+}
+
+bool
+Spill::Read( Place const &Where, std::string &Bytes ) const {
+
+    if( auto const bytes { View( Where ) }; bytes.has_value() ) {
+        Bytes.assign( *bytes );
+        return true;
+    }
+    // what isn't in the buffer nor mapped is read from the file
+    if( ( Where.offset >= written ) || ( Where.size > written - Where.offset ) || mapped.has_value() ) { return false; }
+    Bytes.assign( Where.size, '\0' );
+    std::scoped_lock lock { readLock };
+    input.clear();
+    input.seekg( static_cast<std::streamoff>( Where.offset ) );
+    input.read( Bytes.data(), static_cast<std::streamsize>( Bytes.size() ) );
+    return input.good();
+}
+
+std::optional<std::string_view>
+Spill::View( Place const &Where ) const {
+
     if( Where.offset >= written ) {
         // in the buffer not written
         auto const start { Where.offset - written };
-        if( ( start > buffer.size() ) || ( Where.size > buffer.size() - start ) ) { return false; }
-        return Decode( std::string_view { buffer }.substr( static_cast<std::size_t>( start ), Where.size ), Name, Data );
+        if( ( start > buffer.size() ) || ( Where.size > buffer.size() - start ) ) { return std::nullopt; }
+        return std::string_view { buffer }.substr( static_cast<std::size_t>( start ), Where.size );
     }
-    if( Where.size > written - Where.offset ) { return false; }
-    if( mapped.has_value() ) {
-        auto const bytes { mapped->Bytes() };
-        if( Where.offset + Where.size > bytes.size() ) { return false; }
-        return Decode( bytes.substr( static_cast<std::size_t>( Where.offset ), Where.size ), Name, Data );
+    if( ( Where.size > written - Where.offset ) || ( false == mapped.has_value() ) ) { return std::nullopt; }
+    auto const bytes { mapped->Bytes() };
+    if( Where.offset + Where.size > bytes.size() ) { return std::nullopt; }
+    return bytes.substr( static_cast<std::size_t>( Where.offset ), Where.size );
+}
+
+void
+TerrainSpill::Add( std::size_t const Section, TerrainShapes const &Shapes ) {
+
+    if( sections.size() <= Section ) {
+        sections.resize( Section + 1 );
     }
-    std::string bytes( Where.size, '\0' );
-    {
-        std::scoped_lock lock { readLock };
-        input.clear();
-        input.seekg( static_cast<std::streamoff>( Where.offset ) );
-        input.read( bytes.data(), static_cast<std::streamsize>( bytes.size() ) );
-        if( false == input.good() ) { return false; }
+    auto &section { sections[ Section ] };
+    // the vertices as they are in memory, to be given back in place
+    section.offset = file.Append( { reinterpret_cast<char const *>( Shapes.vertices.data() ), Shapes.vertices.size() * sizeof( world_vertex ) } ).offset;
+    section.shapes = Shapes.shapes;
+}
+
+bool
+TerrainSpill::Visit( std::function<void( material_handle, std::span<world_vertex const> )> const &Visitor ) {
+
+    static_assert( std::is_trivially_copyable_v<world_vertex> );
+    for( auto const &section : sections ) {
+        auto offset { section.offset };
+        for( auto const &shape : section.shapes ) {
+            Place const place { offset, static_cast<std::uint32_t>( shape.vertices * sizeof( world_vertex ) ) };
+            offset += place.size;
+            auto const bytes { file.View( place ) };
+            if( bytes.has_value() && ( reinterpret_cast<std::uintptr_t>( bytes->data() ) % alignof( world_vertex ) == 0 ) ) {
+                // the bytes Add() appended, where they lie: the vertices it was given
+                Visitor( shape.material, { reinterpret_cast<world_vertex const *>( bytes->data() ), shape.vertices } );
+                continue;
+            }
+            std::string read;
+            if( false == file.Read( place, read ) ) { return false; }
+            auto &copy { copies.emplace_back( shape.vertices ) };
+            std::memcpy( copy.data(), read.data(), read.size() );
+            Visitor( shape.material, copy );
+        }
     }
-    return Decode( bytes, Name, Data );
+    return true;
+}
+
+namespace {
+
+// mixes the value into the hash
+void hashInto( std::size_t &Hash, std::uint64_t const Value ) {
+    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ull + ( Hash << 6 ) + ( Hash >> 2 ) );
+}
+
+// the bits of a number, the same for the zeros which compare equal
+template <typename Type_>
+std::uint64_t valueBits( Type_ const Value ) {
+    static_assert( std::is_floating_point_v<Type_> );
+    auto const value { Value == Type_ { 0 } ? Type_ { 0 } : Value };
+    if constexpr( sizeof( Type_ ) == sizeof( std::uint64_t ) ) {
+        return std::bit_cast<std::uint64_t>( value );
+    }
+    else {
+        return std::bit_cast<std::uint32_t>( value );
+    }
+}
+
+void hashInto( std::size_t &Hash, glm::vec4 const &Value ) {
+    hashInto( Hash, valueBits( Value.x ) );
+    hashInto( Hash, valueBits( Value.y ) );
+    hashInto( Hash, valueBits( Value.z ) );
+    hashInto( Hash, valueBits( Value.w ) );
+}
+
+} // namespace
+
+MergeKey
+MergeKey::Of( shape_node::shapenode_data const &Shape ) {
+
+    MergeKey key;
+    key.rangeMin = Shape.rangesquared_min;
+    key.rangeMax = Shape.rangesquared_max;
+    key.material = Shape.material;
+    key.lighting = Shape.lighting;
+    key.terrainFile = Shape.terrainfile;
+    key.terrain = Shape.terrain;
+    return key;
+}
+
+MergeKey
+MergeKey::OfSection( shape_node::shapenode_data const &Shape ) {
+
+    auto key { Of( Shape ) };
+    key.rangeMin = 0.0;
+    key.rangeMax = 0.0;
+    return key;
+}
+
+std::size_t
+MergeCandidates::KeyHash::operator()( MergeKey const &Key ) const {
+
+    std::size_t hash { 0 };
+    hashInto( hash, valueBits( Key.rangeMin ) );
+    hashInto( hash, valueBits( Key.rangeMax ) );
+    hashInto( hash, static_cast<std::uint64_t>( Key.material ) );
+    hashInto( hash, Key.lighting.diffuse );
+    hashInto( hash, Key.lighting.ambient );
+    hashInto( hash, Key.lighting.specular );
+    hashInto( hash, ( std::uint64_t { Key.terrainFile } << 1 ) | ( Key.terrain ? 1u : 0u ) );
+    return hash;
+}
+
+std::size_t
+MergeCandidates::BucketHash::operator()( Bucket const &Bucket ) const {
+
+    std::size_t hash { 0 };
+    hashInto( hash, Bucket.group );
+    hashInto( hash, static_cast<std::uint64_t>( Bucket.x ) );
+    hashInto( hash, static_cast<std::uint64_t>( Bucket.y ) );
+    hashInto( hash, static_cast<std::uint64_t>( Bucket.z ) );
+    return hash;
+}
+
+std::optional<MergeCandidates::Bucket>
+MergeCandidates::bucketOf( std::size_t const Group, glm::dvec3 const &Center ) {
+
+    auto const within = []( double const Value ) { return std::abs( Value ) < bucketLimit; };
+    if( ( false == within( Center.x ) ) || ( false == within( Center.y ) ) || ( false == within( Center.z ) ) ) { return std::nullopt; }
+    auto const index = []( double const Value ) { return static_cast<std::int64_t>( std::floor( Value / bucketSide ) ); };
+    return Bucket { Group, index( Center.x ), index( Center.y ), index( Center.z ) };
+}
+
+void
+MergeCandidates::place( std::size_t const Index ) {
+
+    auto const &entry { entries[ Index ] };
+    if( auto const bucket { bucketOf( entry.group, entry.center ) }; bucket.has_value() ) {
+        buckets[ *bucket ].push_back( Index );
+    }
+    else {
+        loose[ entry.group ].push_back( Index );
+    }
+}
+
+void
+MergeCandidates::unplace( std::size_t const Index ) {
+
+    auto const &entry { entries[ Index ] };
+    auto const bucket { bucketOf( entry.group, entry.center ) };
+    auto &indices { bucket.has_value() ? buckets[ *bucket ] : loose[ entry.group ] };
+    std::erase( indices, Index );
+}
+
+void
+MergeCandidates::Add( MergeKey const &Key, glm::dvec3 const &Center ) {
+
+    auto const index { entries.size() };
+    auto &entry { entries.emplace_back() };
+    entry.center = Center;
+    if( false == ( Key == Key ) ) {
+        // a value that isn't a number: merges with none
+        return;
+    }
+    auto const [ group, added ] { groups.try_emplace( Key, loose.size() ) };
+    if( added ) {
+        loose.emplace_back();
+    }
+    entry.group = group->second;
+    if( false == reach ) {
+        // the first of the group is the one the others merge into
+        if( added ) {
+            loose[ entry.group ].push_back( index );
+        }
+        return;
+    }
+    place( index );
+}
+
+void
+MergeCandidates::Move( std::size_t const Index, glm::dvec3 const &Center ) {
+
+    if( ( entries[ Index ].group == noGroup ) || ( false == reach ) ) {
+        entries[ Index ].center = Center;
+        return;
+    }
+    unplace( Index );
+    entries[ Index ].center = Center;
+    place( Index );
+}
+
+void
+MergeCandidates::firstOf( std::vector<std::size_t> const &Indices, glm::dvec3 const &Center, std::size_t &Best ) const {
+
+    for( auto const index : Indices ) {
+        if( ( index < Best ) && MergeReach( Center, entries[ index ].center ) ) {
+            Best = index;
+        }
+    }
+}
+
+std::optional<std::size_t>
+MergeCandidates::First( MergeKey const &Key, glm::dvec3 const &Center ) const {
+
+    auto const group { groups.find( Key ) };
+    if( group == groups.end() ) { return std::nullopt; }
+    if( false == reach ) {
+        return loose[ group->second ].front();
+    }
+    auto best { noGroup };
+    firstOf( loose[ group->second ], Center, best );
+    // the buckets the centres within the reach of a merge are in, with a margin for the rounding. a centre that far beyond the limit
+    // of the buckets, or not a number, is within that reach only of loose ones
+    auto const inBuckets = []( double const Value ) { return std::abs( Value ) < 2.0 * bucketLimit; };
+    if( ( false == inBuckets( Center.x ) ) || ( false == inBuckets( Center.y ) ) || ( false == inBuckets( Center.z ) ) ) {
+        return ( best == noGroup ? std::nullopt : std::optional<std::size_t> { best } );
+    }
+    auto const span = []( double const Value ) {
+        return std::pair { static_cast<std::int64_t>( std::floor( ( Value - 26.0 ) / bucketSide ) ), static_cast<std::int64_t>( std::floor( ( Value + 26.0 ) / bucketSide ) ) }; };
+    auto const [ x0, x1 ] { span( Center.x ) };
+    auto const [ y0, y1 ] { span( Center.y ) };
+    auto const [ z0, z1 ] { span( Center.z ) };
+    auto const columns { x1 - x0 + 1 };
+    auto const rows { y1 - y0 + 1 };
+    auto const count { columns * rows * ( z1 - z0 + 1 ) };
+    for( std::int64_t index = 0; index < count; ++index ) {
+        Bucket const bucket { group->second, x0 + index % columns, y0 + ( index / columns ) % rows, z0 + index / ( columns * rows ) };
+        if( auto const found { buckets.find( bucket ) }; found != buckets.end() ) {
+            firstOf( found->second, Center, best );
+        }
+    }
+    if( best == noGroup ) { return std::nullopt; }
+    return best;
 }
 
 std::string
