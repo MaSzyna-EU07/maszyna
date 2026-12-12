@@ -895,18 +895,25 @@ struct global_settings {
     // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
     bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
-    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm of ten worked out by the renderers
+    // (their flight and the beats of their wings, the pictures of the atlas fx/butterflies) at a part of the lamps shining downwards,
+    // picked by their places, in the warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // butterflies and flies over the grass (rendering/common/fieldinsects.cpp, insects.vert): the grass of the terrain (heightmap and
+    // classic) and the models of grass and reed of the scenery, flies also over water; on warm days of the year without the winter,
+    // in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    bool insects { true };
+    float insectsDensity { 1.f }; // how many of them, 1: as many as usual, 0-3
+    float insectsRange { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
-    // or the train coming close. off unless turned on
-    bool deer { false };
-    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    // or the train coming close
+    bool deer { true };
+    float deer_interval { 5000.0f }; // metres the train covers between the deer, 0 none
     float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
-    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_chance { 0.3f }; // of a deer at each interval, 0-1
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres

@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "rendering/common/grassfield.h"
+#include "rendering/common/fieldinsects.h"
+#include "rendering/common/moths.h"
 #include "gl/shader.h"
 #include "gl/vao.h"
 
@@ -32,6 +34,15 @@ class opengl46_grass : public gfx::grass_field
 	// draws the grass seen by the camera. View: the modelview of the pass with the camera at its origin; Modelview: hands a
 	// modelview to the model block of the draws which follow. returns: triangles drawn
 	std::size_t render(opengl_camera const &Camera, glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview);
+	// draws the butterflies and the flies over the grass of the tiles the last render() drew (insects.vert), as many as Insects
+	// says. Atlas: the atlas of the butterflies is bound at unit 4 (without it only the flies). returns: triangles drawn
+	std::size_t RenderInsects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::FieldInsects const &Insects, bool Atlas);
+	// draws the butterflies and the flies at the places of the classic terrain near the camera (gfx::InsectPlaces), the atlas of the
+	// butterflies bound at unit 4 when the places have them. returns: triangles drawn
+	std::size_t RenderInsectPlaces(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::InsectPlace> const &Places, gfx::FieldInsects const &Insects);
+	// draws the swarms of moths at the lamps (gfx::moths, moths.vert): Camera the place of the camera in the world, the atlas of
+	// the butterflies bound at unit 4 (the pictures of the moths). returns: triangles drawn
+	std::size_t RenderMoths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::DrawnSwarm> const &Swarms);
 
   protected:
 	void gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &Source) override;
@@ -46,10 +57,16 @@ class opengl46_grass : public gfx::grass_field
 	};
 
 	bool init();
+	bool initInsects();
+	bool initMoths();
 
 	int m_state{0}; // 0: not set up yet, 1: ready, -1: can't be used
 	std::unique_ptr<gl::program> m_program;
 	std::unique_ptr<gl::vao> m_vao; // without attributes, the blades are made of the numbers of their vertices
+	int insectState{0}; // as m_state, for the program of the insects
+	std::unique_ptr<gl::program> insectProgram;
+	int mothState{0}; // as m_state, for the program of the moths
+	std::unique_ptr<gl::program> mothProgram;
 	std::unordered_map<std::uint64_t, chunk_textures> m_textures;
 	// locations of the uniforms of the program
 	struct locations
