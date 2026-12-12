@@ -1414,6 +1414,21 @@ void vulkan14_renderer::Touch_Bank(gfx::geometrybank_handle const &Bank, float c
 	m_geometry.touch(Bank, Priority);
 }
 
+bool vulkan14_renderer::Streams_Banks() const
+{
+	return m_context != nullptr;
+}
+
+bool vulkan14_renderer::Bank_Ready(gfx::geometrybank_handle const &Bank, float const Priority)
+{
+	return m_geometry.ready(Bank, Priority);
+}
+
+bool vulkan14_renderer::Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data)
+{
+	return m_geometry.supply(Bank, Data);
+}
+
 gfx::geometry_handle vulkan14_renderer::Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)

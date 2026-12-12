@@ -161,9 +161,9 @@ bool scenarioloader_mode::update() {
 }
 
 // the geometry of the streamed models around the start (modelstreaming) loaded with the loading screen kept, so the simulation starts with
-// them drawn; two minutes at most, the rest comes as it's drawn
+// them drawn; two minutes at most, the rest comes as it's drawn. the same for the shapes of the sections around it (world.streaming)
 bool scenarioloader_mode::geometry_ready() {
-	auto const geometry { GfxRenderer->Streams_Geometry() };
+	auto const geometry { GfxRenderer->Streams_Geometry() || scene::basic_section::StreamsShapes() };
 	if( ( false == geometry ) && ( false == GfxRenderer->Prefetches_Textures() ) ) {
 		return true;
 	}
@@ -175,8 +175,13 @@ bool scenarioloader_mode::geometry_ready() {
 		auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
 		auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
 		GfxRenderer->Collect_Start_Textures( true );
-		gfx::model_prefetch::instance().update( start, true );
+		if( GfxRenderer->Streams_Geometry() || GfxRenderer->Prefetches_Textures() ) {
+			gfx::model_prefetch::instance().update( start, true );
+		}
 		GfxRenderer->Collect_Start_Textures( false );
+		if( scene::basic_section::StreamsShapes() ) {
+			simulation::Region->PrefetchShapes( start );
+		}
 		m_geometrytotal = geometry ? streamer.pending() : 0;
 	}
 	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu

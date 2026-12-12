@@ -102,6 +102,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::geometry_handle Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type ) override;
 	void Pin_Bank( gfx::geometrybank_handle const &Bank ) override;
 	void Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority ) override;
+	bool Streams_Banks() const override;
+	bool Bank_Ready( gfx::geometrybank_handle const &Bank, float const Priority ) override;
+	bool Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data ) override;
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 	bool Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) override;
 	// replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts

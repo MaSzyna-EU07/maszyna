@@ -3297,6 +3297,21 @@ void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float 
 	m_geometry.touch( Bank, Priority );
 }
 
+bool opengl46_renderer::Streams_Banks() const
+{
+	return true;
+}
+
+bool opengl46_renderer::Bank_Ready( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	return m_geometry.ready( Bank, Priority );
+}
+
+bool opengl46_renderer::Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data )
+{
+	return m_geometry.supply( Bank, Data );
+}
+
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 bool opengl46_renderer::Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset)
 {

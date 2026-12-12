@@ -76,10 +76,61 @@ back and put into their sections first. The peak is about 0.5 GB above that of a
 height layer, but 170 s for the write of the cache), most likely the index held for the sections of a batch at once; that wasn't
 looked into further.
 
-**The cached load (4).** The nodes of the shapes of a section are made of its block as now. Their meshes go into a streamed bank
-(`Stream_Bank()`, the geometry streamer of `modelstreaming`, `rendering/geometrystreamer.h`, which both renderers implement): the
-threads of the streamer read, unpack and decode the block, the main thread hands the meshes to the card within the budget of a frame,
-and a bank no walk drew for `modelstreaming.evictafter` seconds is let go of, to be read again when a walk asks for it.
+**The cached load (4, S3).** The meshes of the shapes of a section go into a streamed bank of their own (`Stream_Bank()`, the
+geometry streamer of `modelstreaming`, `rendering/geometrystreamer.h`, which both renderers implement), and the threads of the streamer
+read, unpack and decode the block. The plan was to make the nodes of the shapes of the block on the thread that draws, as before, and
+to stream only the meshes, but the nodes are the last chunk of the block, compressed with the rest: they can't be had without reading
+and unpacking all of it, which is the work that was to leave that thread. So the first make of a section is a job of the streamer
+(`gfx::streamer_job`, `StreamedShapesJob` in `scene/scene.cpp`): its thread reads and decodes the block, and the main thread, as it
+hands the loads over between frames within their budget (`geometry_streamer::update()`), makes the nodes, places them in their cells,
+makes the bank and gives it the meshes decoded (`geometry_bank::supply()`), so the block isn't read twice. A bank no walk drew for
+`modelstreaming.evictafter` seconds is let go of, and read again from the block (`StreamedShapesSource`) when a walk asks for it; the
+nodes stay.
+
+A section is drawn whole or not at all: till its shapes are made and their bank holds its data, the walks leave out all of it (its
+shapes, tracks, models and vehicles; `basic_section::ShapesReady()`), and the far terrain stands in for it. So that this doesn't show,
+the main thread asks every frame for the shapes of the sections within the draw range of the main view and one section beyond it,
+the nearest first (`basic_region::PrefetchShapes()`), which also keeps their banks from being let go of; and the loading screen waits
+for those around the start, as it does for the models (`scenarioloader_mode::geometry_ready()`). This is the ring of S4, brought
+forward; the route ahead is left to S4.
+
+Measured with S3 on the Steam data (DDS), `world.binary`, `world.terrain`, `world.terrain.heights` and `gfx.terrain.far` on, the
+StarterNG Ultra settings, 1600x900 in a window, one game at a time. Screenshots from six fixed places of each scenario (the simulation
+paused, each taken once nothing was being loaded), the differing pixels of all of them; a second run with the switch off gives the
+difference between two runs with the same setting:
+
+| Scenario | Renderer | off against on: pixels / over 16 levels / most | off against off |
+| --- | --- | --- | --- |
+| l053_poludnie | Vulkan | 0.44% / 51 / 51 | 0.47% / 2 / 51 |
+| linia_107_poludnie | Vulkan | 0.66% / 63 / 52 | 0.80% / 218 / 52 |
+| calkowo_v2_osoba_jar_poranek | Vulkan | 0.03% / 0 / 1 | |
+| l053_poludnie | OpenGL 4.6 | 0.34% / 7 / 20 | |
+| linia_107_poludnie | OpenGL 4.6 | 2.26% / 103 / 35 | 2.23% / 97 / 35 |
+| calkowo_v2_osoba_jar_poranek | OpenGL 4.6 | 0.01% / 0 / 1 | |
+
+What differs, off against on as much as off against off, is what moves with the time of the run: the walking people, the trees in
+the wind, the glitter of the water, a level of dithering. No section is missing or different.
+
+The AI driving for 420 s on Vulkan, two runs off and two on, in the order off, on, on, off (the first 5 s after the start left
+out; the four frames over 33 ms in each run before them are the start, off and on alike). The loading of the sections on the thread
+that draws is the time of `create_geometry()` (with `RestoreShapes()` in it when the switch is off) and of the shapes made of the
+blocks the streamer decoded (on):
+
+| | l053 off | l053 on | calkowo off | calkowo on |
+| --- | --- | --- | --- | --- |
+| p50 / p95 / p99 (ms) | 12.8, 13.6 / 23.7, 25.7 / 24.7, 26.9 | 13.1, 13.4 / 24.8, 25.3 / 25.9, 26.3 | 8.9, 9.1 / 17.5, 17.5 / 18.6, 18.5 | 9.0, 9.0 / 17.4, 17.4 / 18.4, 18.4 |
+| the longest frame (ms) | 49.4, 31.3 | 28.8, 30.4 | 69.2, 33.6 | 23.0, 22.0 |
+| frames over 33 / 50 ms | 1 / 0, 0 / 0 | 0 / 0, 0 / 0 | 4 / 1, 1 / 0 | 0 / 0, 0 / 0 |
+| section loading on the thread that draws, all of it (ms) | 30.6, 30.8 | 25.3, 22.0 | 53.4, 48.3 | 13.0, 11.7 |
+| the most of it in one frame (ms) | 7.6, 7.4 | 5.7, 5.5 | 27.7, 23.3 | 3.7, 3.8 |
+| the shapes made of the blocks: sections, all of it, the longest (ms) | | 10, 2.0, 1.7; 10, 1.6, 1.2 | | 7, 1.4, 0.9; 7, 1.4, 0.9 |
+| private memory, mean after 60 s / peak (MB) | 4960 / 5281, 4933 / 4957 | 4994 / 5341, 5002 / 5342 | 5624 / 5792, 5666 / 5837 | 5704 / 5891, 5638 / 5806 |
+
+The reading and decoding of the blocks leaves the thread that draws: making the shapes of a section of their decoded block takes it
+at most 1.7 ms, and the worst section of calkowo costs that thread 3.7 ms instead of 23 to 28. What is left of `create_geometry()` there on line 53 (about 2 ms a section, 5.5 ms the most) is the geometry of the tracks and the
+traction, which S3 doesn't touch. The memory doesn't grow over the drive. With the null renderer (which doesn't stream) the 76
+physics logs of `l053_poludnie` are the same byte for byte with the switch off and on and as with the base of this step, and so are
+the cache of the shapes and the logic cache of a first load (with the base, all but the 8 bytes of the hash of the build).
 
 **The mechanism they share.** The shapes of a section are in one of three states: held (in RAM, as the scenery gave them), out (in
 a file, behind an index of the section) or made (on the card). Before the cache exists the file is the spill, afterwards the block of
@@ -101,29 +152,29 @@ source format replace the sections with the GPU blocks of E3 (`docs/world-format
 | reading the spill back, the block, its packing | the worker pool, one section each, as `StoreShapes()` does now |
 | reading and decoding a block of the cache (4) | the threads of the geometry streamer (a quarter of the cores, 1 to 3) |
 | the upload | the main thread, between frames (`geometry_streamer::update()`), within the budget |
-| the shape nodes of a section (names, ranges, lighting, cells) | the first walk that visits the section, as now; small, so they don't stream |
+| the shape nodes of a section (names, ranges, lighting, cells) | the main thread, as the streamer hands the block decoded over (above); at once for the sky occlusion |
 
 ## Eviction
 
-The sweep of the geometry streamer: a bank no walk drew for `modelstreaming.evictafter` seconds (30 by default) goes, sooner past
-`modelstreaming.budget`. A section whose bank is gone draws nothing till its data is back, and the walk asks for it again with the
-distance as the priority (`Touch_Bank()`). The shape nodes stay, a few hundred bytes each; letting go of far sections whole is a later
-step.
+The sweep of the geometry streamer: a bank neither drawn nor asked for by the ring around the camera for `modelstreaming.evictafter`
+seconds (30 by default) goes, sooner past `modelstreaming.budget`. A section whose bank is gone isn't drawn till its data is back, and
+the walk and the ring ask for it again with the distance as the priority. The shape nodes stay, a few hundred bytes each; letting go
+of far sections whole is a later step.
 
 ## How it meets the rest
 
 - **`world.regions`.** Independent: the logic loads by the vehicles, the image by the camera. The ground of the logic is read from the
   block whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
-- **The far terrain (`gfx.terrain.far`)** draws beyond the sections drawn. A section within the draw range whose bank is still loading
-  isn't covered by it, so there is a hole for a few frames. The start loads its ring before the first frame
-  (`geometry_streamer::finish()` on the loading screen) and the prefetch keeps the ring ahead; the far terrain under sections not loaded
-  yet is left for later.
+- **The far terrain (`gfx.terrain.far`)** draws beyond the sections drawn, and in place of a section within the draw range whose shapes
+  are still on their way (S3), so there is no hole. The start loads its ring before the first frame (`geometry_streamer::finish()` on
+  the loading screen) and the ring keeps ahead of the camera.
 - **Shadows and reflections** draw the same banks as the colour pass. Any walk that draws a bank keeps it, and their ranges are smaller
   than the draw range, so they hold no more than the colour pass does.
-- **The sky occlusion** (`rendering/common/skyocclusion.cpp`) reads the vertices of the shapes. A streamed bank read so loads its data
-  at once (`geometry_bank::load_now()`), as for the models.
+- **The sky occlusion** (`rendering/common/skyocclusion.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
+  once if they aren't yet (`basic_section::MakeShapesNow()`), and a streamed bank read so loads its data at once
+  (`geometry_bank::load_now()`), as for the models.
 - **The editor** doesn't use `world.terrain`, so it doesn't stream: it edits the shapes, which it holds in RAM.
-- **The null renderer** doesn't stream (`Streams_Geometry()` is false): its sections make their shapes of their blocks as now. The spill
+- **The null renderer** doesn't stream (`Streams_Banks()` is false): its sections make their shapes of their blocks as before. The spill
   (3) works with any renderer.
 - **The height layer** (`world.terrain.heights`, `gfx.terrain.far`) is made of the terrain shapes at the end of the first load. Without
   the spill the sections hold them then. With it, `StoreShapes()` copies the terrain shapes of each section, as the section holds them
@@ -153,7 +204,7 @@ and the simulation is the same; what changes is when the shapes are held in RAM 
 | | PR | Check |
 | --- | --- | --- |
 | S1 (#763) | the spill of the first load (3) | unit tests: a shape through the spill bit for bit in every field; a failed write read back from the file and the buffer; the materials of a section in the order of the block. Line 107 and `zwierzyniec_sm42`, null renderer: the logic cache, the cache of the shapes and the physics logs the same bit for bit with the switch off and on and as on `staging`; the peak of the first load and of a cached load |
-| S2 (this PR) | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
-| S3 | the meshes of the sections from their blocks into streamed banks (4), read on the threads of the streamer, let go of by its sweep | unit test: the data a block gives the bank is the meshes `RestoreShapes()` makes. Vulkan and OpenGL: screenshots along line 107 the same off and on; the frame times of a drive (p50, p95, p99, frames over 33 and 50 ms) and the time of `create_geometry()` on the thread that draws (#735, point 1); the memory of the shapes on the card bounded over a drive |
-| S4 | the prefetch: the ring around the camera and the route ahead (`Touch_Bank()`); the start ring before the first frame | no frame with a section in view without its data on a drive at 160 km/h (a counter); the load time |
+| S2 (#764) | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
+| S3 (this PR) | the shapes of the sections made of their blocks on the threads of the streamer, their meshes in streamed banks let go of by its sweep (4); the ring around the camera and the start ring | unit tests: the data a block gives the bank is the meshes `RestoreShapes()` makes; a job of the streamer runs once; a bank given its data goes when unused and is read again. Vulkan and OpenGL: screenshots of l053, line 107 and calkowo the same off and on; the frame times of a drive and the time of section loading on the thread that draws (#735, point 1); the memory over a drive (above) |
+| S4 | the prefetch of the route ahead (`Touch_Bank()`), and the geometry of the tracks and the traction of a section off the thread that draws | no frame with a section in view without its data on a drive at 160 km/h (a counter); the load time |
 | S5 | far sections let go of whole (nodes, cells, the cache of the ground), and the memory budget of the test mode (`world.memorybudget`, section 9) | the memory flat over the laps of the acceptance test (step 7); a self-test past the budget ends with an error |

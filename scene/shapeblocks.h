@@ -134,6 +134,10 @@ struct SectionBlock {
     gfx::CompactMesh Mesh( std::size_t Shape ) const;
 };
 
+// the data of the streamed bank of the shapes of a section (world.streaming, docs/world-streaming.md): a chunk for each shape of the
+// block with a mesh, in their order, with the compact streams of its mesh, as basic_section::RestoreShapes() gives them to the bank
+gfx::bank_data BankData( SectionBlock const &Block );
+
 // the hash of what the mesh of a shape is made of: its vertices, their user data and its origin (the rounds of MurmurHash3 over their
 // values). the file is current by the size and the time of the sources of the logic cache, which a copy keeping the times doesn't
 // change; the hash ties each block to the very vertices of its shapes
@@ -208,6 +212,10 @@ public:
     bool HasBlock( world_geometry::tile_id Tile ) const;
     // the block of the tile. returns: false with the reason when there's none or it can't be read whole
     bool Read( world_geometry::tile_id Tile, SectionBlock &Block, std::string &Reason );
+    // the block of the tile read as Read() reads it, through a stream of its own: it doesn't wait for the other reads of the file nor
+    // holds them up (the threads of the geometry streamer, world.streaming). any thread once the file was opened (Open()). returns:
+    // false with the reason when there's none or it can't be read whole
+    bool ReadApart( world_geometry::tile_id Tile, SectionBlock &Block, std::string &Reason ) const;
     // the ground of the logic of the block of the tile (BlockGround()). returns: false with the reason when there's no block or it
     // can't be read whole
     bool ReadGround( world_geometry::tile_id Tile, std::vector<GroundShape> &Ground, std::string &Reason );

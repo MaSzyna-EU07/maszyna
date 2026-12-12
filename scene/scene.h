@@ -578,6 +578,41 @@ public:
     // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
     void
         ReleaseShapes();
+    // world.streaming (docs/world-streaming.md, S3): the shapes of a section whose block of the cache holds them whole are made of it on
+    // a thread of the geometry streamer when the section is first wanted, rather than by the walk which draws it first, and their meshes
+    // go into a streamed bank of their own: let go of when the section wasn't wanted for modelstreaming.evictafter seconds, read from the
+    // block again when it is. on with world.streaming, world.binary and world.terrain, a renderer which streams banks, out of the editor
+    static
+    bool
+        StreamsShapes();
+    // whether the section is drawn: always, unless its shapes stream and aren't made yet or their bank has no data; they're asked for
+    // then, the sooner the lower Priority (the distance), and the section is drawn whole once they're there. any walk
+    bool
+        ShapesReady( float Priority );
+    // the streaming shapes asked for ahead of their drawing (the ring around the camera, basic_region::PrefetchShapes()), the sooner the
+    // lower Priority
+    void
+        PrefetchShapes( float Priority );
+    // the streaming shapes made at once by the thread which asks, unless they're made: for what reads them besides the walks (the sky
+    // occlusion). their bank loads its data when it's read (geometry_bank::load_now())
+    void
+        MakeShapesNow();
+    // the range of the sections drawn by the main view, noted by its walk: the ring of the streaming shapes reaches a section farther
+    static
+    void
+        NoteDrawRange( float Range );
+    struct StreamedShapes;
+    // the made shapes of a section whose shapes stream, the block of the cache they're made of and their bank
+    std::shared_ptr<StreamedShapes> streamedShapes;
+    // the streaming shapes made of the block read (Read; the Reason when it couldn't be) and their meshes given to their bank, unless
+    // they're made. the main thread. returns: the bytes of the meshes given
+    std::size_t
+        MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
+    // the shapes of the block placed ahead of those the section has, their geometry made of the meshes of the block, or empty chunks of
+    // the bank of Streamed. returns: false, the section left without them and the file of the block noted as damaged, when the block
+    // couldn't be read whole or places a shape outside the section
+    bool
+        PlaceShapes( ShapeBlockSource const &Source, shape_blocks::SectionBlock const &Block, bool Read, std::string const &Reason, StreamedShapes *Streamed );
     // world.terrain: the block of the cache of the shapes whose meshes are the ground of the logic of the shapes of the section
     std::optional<ShapeBlockSource> groundBlock;
     // world.terrain: the ground of the logic of the shapes of the section, read from its block the first time it's asked for, whatever
@@ -771,6 +806,11 @@ public:
     // of its own, so it's safe while other threads look for sections too
     void
         sections( glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) const;
+    // world.streaming: the shapes of the sections within the range of the main view of Point and a section beyond it asked for ahead of
+    // their drawing, the nearest first, so they're made and their banks have their data before the walks draw them, whichever way the
+    // camera looks (basic_section::StreamsShapes())
+    void
+        PrefetchShapes( glm::dvec3 const &Point );
 	void
 	    create_map_geometry();
 	void

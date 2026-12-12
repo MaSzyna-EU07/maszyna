@@ -747,6 +747,20 @@ geometry_bank::load_now( bool const Pin ) {
     geometry_streamer::instance().register_resident( *this );
 }
 
+// the data of a streamed bank given by the thread which read it
+bool
+geometry_bank::supply( bank_data &Data ) {
+
+    if( false == streamed() ) { return false; }
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( ( state() == residency::resident ) || ( Data.size() != m_chunks.size() ) ) { return false; }
+    take_( Data );
+    geometry_streamer::instance().register_resident( *this );
+    return true;
+}
+
 // geometry bank manager, holds collection of geometry banks
 
 // performs a resource sweep
@@ -968,6 +982,22 @@ geometrybank_manager::touch( gfx::geometrybank_handle const &Bank, float const P
 
     if( false == valid( Bank ) ) { return; }
     bank( Bank ).first->touch( Priority );
+}
+
+// whether the bank can be drawn
+bool
+geometrybank_manager::ready( gfx::geometrybank_handle const &Bank, float const Priority ) {
+
+    if( false == valid( Bank ) ) { return false; }
+    return bank( Bank ).first->ready( Priority );
+}
+
+// the data of a streamed bank given by the thread which read it
+bool
+geometrybank_manager::supply( gfx::geometrybank_handle const &Bank, bank_data &Data ) {
+
+    if( false == valid( Bank ) ) { return false; }
+    return bank( Bank ).first->supply( Data );
 }
 
 // whether the bank is streamed

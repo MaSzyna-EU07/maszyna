@@ -252,6 +252,9 @@ public:
     void touch( float const Priority );
     // the data of a streamed bank loaded now by the thread which asks, unless it's there; Pin keeps it for good
     void load_now( bool const Pin );
+    // the data of a streamed bank given by the thread which read it for the bank as it was made (the shapes of a section, world.streaming),
+    // unless the bank has its data. returns: whether it was taken
+    auto supply( bank_data &Data ) -> bool;
     // the streamer: a load begun for an absent bank. returns: false when the bank isn't absent
     auto begin_load( float const Priority ) -> bool;
     // the streamer: the data of a load begun at Epoch taken, unless the bank was let go of or loaded since. returns: whether it was taken
@@ -445,6 +448,10 @@ public:
     void pin( gfx::geometrybank_handle const &Bank );
     // a streamed bank noted as used and asked for ahead of its drawing (the prefetch); the lower the Priority, the sooner
     void touch( gfx::geometrybank_handle const &Bank, float const Priority );
+    // whether the bank can be drawn: a streamed one is noted as used, and asked for when its data isn't there (geometry_bank::ready())
+    auto ready( gfx::geometrybank_handle const &Bank, float const Priority ) -> bool;
+    // the data of a streamed bank given by the thread which read it (geometry_bank::supply()). returns: whether it was taken
+    auto supply( gfx::geometrybank_handle const &Bank, bank_data &Data ) -> bool;
     // whether the bank is streamed
     auto streamed( gfx::geometrybank_handle const &Bank ) const -> bool;
     template <typename Iterator_>

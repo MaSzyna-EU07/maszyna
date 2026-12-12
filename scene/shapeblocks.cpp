@@ -305,6 +305,21 @@ gfx::CompactMesh SectionBlock::Mesh( std::size_t const Shape ) const {
     return mesh;
 }
 
+gfx::bank_data BankData( SectionBlock const &Block ) {
+
+    gfx::bank_data data;
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        if( Block.shapes[ index ].vertexCount == 0 ) { continue; }
+        auto mesh { Block.Mesh( index ) };
+        auto &chunk { data.emplace_back() };
+        chunk.indices = std::move( mesh.indices );
+        chunk.positions = std::move( mesh.positions );
+        chunk.attributes = std::move( mesh.attributes );
+        chunk.userdata = std::move( mesh.userdata );
+    }
+    return data;
+}
+
 std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin ) {
 
     auto hash { hashPoint( world_logic_cache::fnv1a( {} ), Origin ) };
@@ -582,6 +597,30 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
     std::vector<world_cache::chunk> chunks;
     m_input.clear();
     if( auto const failure { m_reader.read_block( m_input, *entry, chunks ) }; false == failure.empty() ) {
+        Reason = failure;
+        return false;
+    }
+    if( false == Decode( chunks, Block ) ) {
+        Reason = "a block isn't whole";
+        return false;
+    }
+    return true;
+}
+
+bool Reader::ReadApart( world_geometry::tile_id const Tile, SectionBlock &Block, std::string &Reason ) const {
+
+    auto const entry { m_reader.find( Tile, 0 ) };
+    if( false == entry.has_value() ) {
+        Reason = "there's no block of the section";
+        return false;
+    }
+    std::ifstream input( m_filename, std::ios::binary );
+    if( false == input.is_open() ) {
+        Reason = "the file can't be opened";
+        return false;
+    }
+    std::vector<world_cache::chunk> chunks;
+    if( auto const failure { m_reader.read_block( input, *entry, chunks ) }; false == failure.empty() ) {
         Reason = failure;
         return false;
     }

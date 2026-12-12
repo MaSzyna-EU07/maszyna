@@ -95,6 +95,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometry_handle Insert_Streamed(gfx::geometrybank_handle const &Bank, int const Type) override;
 	void Pin_Bank(gfx::geometrybank_handle const &Bank) override;
 	void Touch_Bank(gfx::geometrybank_handle const &Bank, float const Priority) override;
+	bool Streams_Banks() const override;
+	bool Bank_Ready(gfx::geometrybank_handle const &Bank, float const Priority) override;
+	bool Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data) override;
 	// the streaming of the textures (gfx.textures.streaming): read ahead by the prefetch of the models
 	bool Prefetches_Textures() const override;
 	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
