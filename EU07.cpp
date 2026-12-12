@@ -38,6 +38,11 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #else
 #include <sys/resource.h>
 #endif
+#ifdef __APPLE__
+#include <cstdint>
+#include <filesystem>
+#include <mach-o/dyld.h>
+#endif
 
 #ifdef _MSC_VER
 #ifdef EU07_CPU_PREFLIGHT
@@ -125,10 +130,40 @@ void raise_open_files_limit()
 #endif
 }
 
+#ifdef __APPLE__
+// the game reads its data from the folder it works in: started as MaSzyna.app (from the Finder, which gives it /),
+// that is the game folder the .app is in. a downloaded .app the system moved aside (app translocation) doesn't find it
+void enter_folder_of_bundle()
+{
+	std::uint32_t size{0};
+	_NSGetExecutablePath(nullptr, &size);
+	std::string path(size, '\0');
+	if (_NSGetExecutablePath(path.data(), &size) != 0)
+	{
+		return;
+	}
+	std::error_code error;
+	auto const executable{std::filesystem::canonical(path.c_str(), error)};
+	if (error)
+	{
+		return;
+	}
+	auto const contents{executable.parent_path().parent_path()};
+	auto const bundle{contents.parent_path()};
+	if ((executable.parent_path().filename() == "MacOS") && (contents.filename() == "Contents") && (bundle.extension() == ".app"))
+	{
+		std::filesystem::current_path(bundle.parent_path(), error);
+	}
+}
+#endif
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
+#ifdef __APPLE__
+	enter_folder_of_bundle();
+#endif
 	raise_open_files_limit();
 	crashdump_install();
 	// on Linux, where no dump is written, the stack of a crash in the log and on the standard error

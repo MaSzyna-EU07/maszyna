@@ -1318,6 +1318,29 @@ if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
 		VERBATIM)
 endif()
 
+# macOS: cmake --build <build> --target macos_package makes <build>/package-macos, MaSzyna.app with the libraries it needs
+# and what goes with it into the game folder (CMake_modules/package_macos.cmake)
+if (APPLE)
+	find_library(EU07_MOLTENVK_LIBRARY MoltenVK)
+	find_library(EU07_VULKAN_LOADER_LIBRARY NAMES vulkan.1 vulkan)
+	set(EU07_PACKAGE_PYTHON "")
+	if (WITH_PYTHON)
+		set(EU07_PACKAGE_PYTHON "${Python3_EXECUTABLE}")
+	endif()
+	add_custom_target(macos_package
+		COMMAND ${CMAKE_COMMAND}
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-DPACKAGE=${CMAKE_BINARY_DIR}/package-macos
+			-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+			-DMOLTENVK=${EU07_MOLTENVK_LIBRARY}
+			-DVULKAN_LOADER=${EU07_VULKAN_LOADER_LIBRARY}
+			-DPYTHON_EXECUTABLE=${EU07_PACKAGE_PYTHON}
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/package_macos.cmake"
+		DEPENDS ${PROJECT_NAME}
+		COMMENT "Making the macOS package"
+		VERBATIM)
+endif()
+
 if(WIN32 AND WITH_PYTHON)
 	# the Python runtime next to the game, copied when it isn't there yet or the Python install changed, rather
 	# than after every link of the game: the library alone is thousands of files. the folder is the game's

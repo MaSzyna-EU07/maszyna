@@ -1700,6 +1700,10 @@ int eu07_application::init_glfw()
 		vulkan->before_glfw_init();
 	}
 
+#ifdef __APPLE__
+	// glfw would otherwise move to Contents/Resources of MaSzyna.app, away from the game folder
+	glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
+#endif
 	if (glfwInit() == GLFW_FALSE)
 	{
 		ErrorLog("Bad init: failed to initialize glfw");
