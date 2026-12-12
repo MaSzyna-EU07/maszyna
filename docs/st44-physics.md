@@ -88,7 +88,9 @@ the fans of the motors and of the generator and the water pumps, `AuxiliaryLinea
 
 The generator turns the engine as a series motor on the battery 32TN-450, against the compression and the friction of the
 engine, the more of them the colder the oil: 1830 A at once, about 790 A after 5–8 s at 80 rpm (the book: 1850 A, then
-400–800 A), the fuel after 6 s, idling at about 12 s (the book: 12–15 s).
+400–800 A), the fuel after 6 s, idling at about 12 s (the book: 12–15 s). An engine not fired after
+`StarterTimeLimit` (20 s when not given, assumed) has failed to start: the starter lets go and the line breaker opens.
+`CrankingTime`, the time the simpler starter of the governor takes to `CrankingRpm`, isn't used with this one.
 
 ### The protections
 
@@ -138,7 +140,7 @@ losses of the motors by fig. 5-9 at 700–800 A don't let the book's force out; 
 | shunting, accelerating on position 15 | 38 and 57 km/h | 35 and 50–55 km/h, 2450 and 2250 A |
 | shunting with 1500 t | 38.1 and 53.5 km/h | 35 and 50–55 km/h |
 | idling | 25 kg/h | 25 kg/h |
-| start | 790 A after 5–8 s, idling at 12.3 s | 400–800 A, 12–15 s |
+| start | 1505 A at once from the battery run down to 61.5 V with the engine stopped, 725 A at 80 rpm 5–6 s into the cranking, idling 12.3 s after the start is called for | 1850 A, then 400–800 A after 5–8 s; 12–15 s |
 
 ## What the SVN needs
 

@@ -144,16 +144,57 @@ TEST_CASE("st44: from a dark cab the starter turns the engine, it fires and idle
 	test::drive(driven, level, 15.0);
 	cab.MainSwitch(true);
 	auto peak{0.0};
+	// the current 5-8 s into the cranking, as long as it lasts: the book's 400-800 A
+	auto cranked{-1.0};
+	auto least{1.0e9};
+	auto most{0.0};
 	auto time{0.0};
 	while (time < 40.0 && false == (loco->Governor().IsEngaged() && std::abs(60.0 * loco->enrot - 400.0) < 15.0)) {
 		hold_speed(driven, 0.0, 0.1, [&loco, &peak] { peak = std::max(peak, loco->StarterCurrent()); });
 		time += 0.1;
+		auto const current{loco->StarterCurrent()};
+		if (cranked < 0.0 && current > 0.0) {
+			cranked = time;
+		}
+		if (current > 0.0 && time - cranked >= 5.0 && time - cranked <= 8.0) {
+			least = std::min(least, current);
+			most = std::max(most, current);
+		}
 	}
 	test::drive(driven, level, 15.0);
-	MESSAGE("starter peak ", peak, " A, idling after ", time, " s at ", 60.0 * loco->enrot, " rpm, battery ", loco->lowVoltage.BatteryVoltage(), " of ", loco->lowVoltage.config.nominalBatteryVoltage, " V");
+	MESSAGE("starter peak ", peak, " A, ", least, "-", most, " A 5-8 s into the cranking, idling after ", time, " s at ", 60.0 * loco->enrot, " rpm, battery ",
+	        loco->lowVoltage.BatteryVoltage(), " of ", loco->lowVoltage.config.nominalBatteryVoltage, " V");
 	CHECK(peak > 1500.0);
-	CHECK(time < 25.0);
+	REQUIRE(most > 0.0);
+	CHECK(least >= 400.0);
+	CHECK(most <= 800.0);
+	// docs/st44-physics.md: idling 12.3 s after the start is called for (the book: 12-15 s)
+	CHECK(time == doctest::Approx(12.3).epsilon(0.05));
 	CHECK(60.0 * loco->enrot == doctest::Approx(400.0).epsilon(0.02));
+}
+
+TEST_CASE("st44: a starter that can't turn the engine over gives up after StarterTimeLimit, the start failed") {
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	auto &cab{driven.cab};
+	cab.BatterySwitch(true);
+	cab.CabActivisation();
+	cab.FuelPumpSwitch(true);
+	cab.OilPumpSwitch(true);
+	loco->WaterPumpBreakerSwitch(true);
+	loco->WaterPumpSwitch(true);
+	test::drive(driven, level, 15.0);
+	// an engine seized against what the battery can give through the generator
+	loco->EngineGuardForTest().crankingMoment = 20000.0;
+	cab.MainSwitch(true);
+	hold_speed(driven, 0.0, 5.0);
+	REQUIRE(loco->lineBreaker.IsClosed());
+	CHECK(loco->StarterCurrent() > 1500.0);
+	CHECK(loco->enrot == 0.0);
+	hold_speed(driven, 0.0, loco->EngineGuard().starterTimeLimit);
+	CHECK_FALSE(loco->lineBreaker.IsClosed());
+	CHECK(loco->StarterCurrent() == 0.0);
+	CHECK_FALSE(loco->Governor().IsEngaged());
 }
 
 namespace {

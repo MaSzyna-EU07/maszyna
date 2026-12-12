@@ -117,8 +117,13 @@ double physics::Vehicle::SelectiveStarterMoment(double const Revolutions)
 		return 0.0;
 	}
 	// the battery's voltage against what it is made for: a run down battery turns the engine over slower
+	// (and a flat one not at all); a battery of no nominal voltage taken as charged
 	auto const nominal{lowVoltage.config.nominalBatteryVoltage};
-	auto const charge{nominal > 0.0f && lowVoltage.BatteryVoltage() > 0.0 ? std::clamp(lowVoltage.BatteryVoltage() / nominal, 0.0, 1.2) : 1.0};
+	auto charge{1.0};
+	if (nominal > 0.0f)
+	{
+		charge = std::clamp(lowVoltage.BatteryVoltage() / nominal, 0.0, 1.2);
+	}
 	auto const emf{guard.starterBatteryEmf * charge};
 	auto const omega{radiansARevolution * std::max(Revolutions, 0.0)};
 	// the current at which the battery, less the drop on the circuit and the brushes, meets the counter force of the

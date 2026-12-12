@@ -1624,6 +1624,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	read_not_negative(engineGuard.starterBatteryEmf, "StarterBatteryEmf", Input);
 	read_not_negative(engineGuard.crankingMoment, "CrankingMoment", Input);
 	read_not_negative(engineGuard.crankingOilFactor, "CrankingOilFactor", Input);
+	read_positive(engineGuard.starterTimeLimit, "StarterTimeLimit", Input);
 	dieselCooling.config.enabled = extract_value("CoolingModel", Input) == "HeatBalance";
 	if (dieselCooling.config.enabled)
 	{

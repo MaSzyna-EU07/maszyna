@@ -394,6 +394,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	auto const setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
 	if (Target <= 0.0)
 	{
+		crankingTime = 0.0;
 		dieselGovernor.Disengage();
 		enrot = RampEngineRevolutions(enrot, Target, dt);
 		return;
@@ -404,6 +405,13 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		dieselGovernor.Prime(setRevolutions, enrot, dt);
 		if (engineGuard.starterFluxA > 0.0 && engineGuard.crankingMoment > 0.0)
 		{
+			crankingTime += dt;
+			if (crankingTime > engineGuard.starterTimeLimit)
+			{
+				// not fired in time: the start has failed, the starter lets go of the engine
+				MainSwitch(false, range_t::local);
+				return;
+			}
 			// the generator turns the engine as a series motor on the battery against the compression and the friction of
 			// the engine, the more of it the colder the oil
 			auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
@@ -418,6 +426,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		}
 		return;
 	}
+	crankingTime = 0.0;
 	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
 	if (false == cranking && false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions)
 	{

@@ -855,6 +855,8 @@ class Vehicle
 		double starterBatteryEmf{64.0};
 		double crankingMoment{0.0};
 		double crankingOilFactor{0.008};
+		// StarterTimeLimit: the longest the starter turns the engine [s]; the engine not fired by then, the start has failed
+		double starterTimeLimit{20.0};
 	};
 	EngineGuardConfig const &EngineGuard() const { return engineGuard; }
 	// for the tests: the needs of the engine set otherwise, the auxiliaries of a test stand say
@@ -2195,6 +2197,7 @@ class Vehicle
 	bool emergencyExcitation{false};
 	CoolingSwitches coolingSwitches;
 	double starterCurrent{0.0};
+	double crankingTime{0.0}; // how long the starter has been turning the engine [s]
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
