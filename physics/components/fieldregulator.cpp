@@ -51,9 +51,3 @@ double physics::FieldRegulator::Resistance() const
 	}
 	return std::lerp(config.steps[lower], config.steps[lower + 1], position - static_cast<double>(lower));
 }
-
-double physics::FieldRegulator::Opening() const
-{
-	auto const last{static_cast<double>(config.steps.size())};
-	return last > 1.0 ? (last - Contact()) / (last - 1.0) : 0.0;
-}

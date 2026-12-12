@@ -632,28 +632,15 @@ bool physics::Vehicle::DieselCircuitBoostLimited() const
 }
 
 // the protections which make the emergency contactor of the main circuit act now
-unsigned physics::Vehicle::DieselCircuitIdleCauses() const
+physics::DieselElectricCircuit::Protections physics::Vehicle::DieselCircuitIdleCauses() const
 {
-	using enum DieselElectricCircuit::IdleCause;
 	auto const &config{dieselCircuit.config};
-	unsigned causes{0};
-	if (config.idleOnTemperature && diesel.heat.water.is_hot)
-	{
-		causes |= static_cast<unsigned>(waterTemperature);
-	}
-	if (config.idleOnTemperature && diesel.heat.oil.is_hot)
-	{
-		causes |= static_cast<unsigned>(oilTemperature);
-	}
-	if (config.idlePipePressure > 0.0 && brakePipe.Pressure() < config.idlePipePressure)
-	{
-		causes |= static_cast<unsigned>(pipePressure);
-	}
-	if (config.idleOnSecurity && SecuritySystem.is_braking())
-	{
-		causes |= static_cast<unsigned>(security);
-	}
-	return causes;
+	return {
+	    .waterTemperature = config.idleOnTemperature && diesel.heat.water.is_hot,
+	    .oilTemperature = config.idleOnTemperature && diesel.heat.oil.is_hot,
+	    .pipePressure = config.idlePipePressure > 0.0 && brakePipe.Pressure() < config.idlePipePressure,
+	    .security = config.idleOnSecurity && SecuritySystem.is_braking(),
+	};
 }
 
 // the angular speed of each traction motor [rad/s] in the direction it drives in: with AdhesionModel=Polach that of its own

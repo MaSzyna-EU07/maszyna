@@ -12,16 +12,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace
 {
 
 // the temperature the resistance of a winding is given at [deg C]
 constexpr double referenceTemperature{20.0};
-// the most the starter's current is looked for up to [A]
-constexpr double starterCurrentLimit{6000.0};
-constexpr int starterIterations{50};
 
 } // namespace
 
@@ -89,12 +85,12 @@ void physics::CompoundGenerator::UpdateField(FieldInputs const &In)
 	}
 }
 
-double physics::CompoundGenerator::RatedEmf(double const Excitation) const
+double physics::CompoundGenerator::RatedEmf(double const Ampereturns) const
 {
-	auto const magnitude{std::abs(Excitation)};
+	auto const magnitude{std::abs(Ampereturns)};
 	auto const rise{config.emfSaturation * std::tanh(magnitude / config.emfKnee) + config.emfSlope * magnitude};
 	// the series winding stronger than the others turns the field round against the residual one
-	return Excitation >= 0.0 ? config.emfResidual + rise : config.emfResidual - rise;
+	return Ampereturns >= 0.0 ? config.emfResidual + rise : config.emfResidual - rise;
 }
 
 double physics::CompoundGenerator::Emf(double const GeneratorRpm, double const ArmatureCurrent) const
@@ -126,31 +122,6 @@ double physics::CompoundGenerator::ConstantLoss(double const GeneratorRpm) const
 double physics::CompoundGenerator::ShaftPower(double const GeneratorRpm, double const ArmatureCurrent) const
 {
 	return (Emf(GeneratorRpm, ArmatureCurrent) * ArmatureCurrent + ConstantLoss(GeneratorRpm)) / config.gearEfficiency;
-}
-
-physics::CompoundGenerator::Starter physics::CompoundGenerator::Start(double const BatteryEmf, double const BatteryResistance, double const EngineRevolutions) const
-{
-	auto const resistance{BatteryResistance + config.armatureResistance + config.starterResistance};
-	auto const ratedOmega{config.ratedSpeed * std::numbers::pi / 30.0};
-	auto const omega{2.0 * std::numbers::pi * EngineRevolutions * config.gearRatio};
-	// the series winding alone excites it, with what the shunt one still carries
-	auto const flux{[this, ratedOmega](double const Current) { return RatedEmf(config.seriesTurns * std::abs(Current) + config.shuntTurns * shuntCurrent) / ratedOmega; }};
-	auto low{0.0};
-	auto high{starterCurrentLimit};
-	for (int i = 0; i < starterIterations; ++i)
-	{
-		auto const current{0.5 * (low + high)};
-		if (BatteryEmf - resistance * current - config.brushDrop - flux(current) * omega > 0.0)
-		{
-			low = current;
-		}
-		else
-		{
-			high = current;
-		}
-	}
-	auto const current{0.5 * (low + high)};
-	return {current, flux(current) * current * config.gearRatio};
 }
 
 void physics::CompoundGenerator::Heat(double const ArmatureCurrent, double const Ambient, double const dt)

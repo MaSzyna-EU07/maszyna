@@ -1590,7 +1590,7 @@ class Vehicle
 	// the parts of DieselElectricCircuitStep()
 	double DieselCircuitRackSchedule(int Position) const;
 	bool DieselCircuitBoostLimited() const;
-	unsigned DieselCircuitIdleCauses() const;
+	DieselElectricCircuit::Protections DieselCircuitIdleCauses() const;
 	void DieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &Omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> WheelsetForceShares() const;

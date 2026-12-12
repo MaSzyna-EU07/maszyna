@@ -75,7 +75,6 @@ class MotorGroups
 	{
 		double current{0.0}; // of the generator [A]
 		double voltage{0.0}; // of the generator [V]
-		double emf{0.0}; // of the generator [V]
 		std::array<double, maxMotors> moments{}; // of each motor [N m], in the direction it drives in
 	};
 	// a step of the circuit
@@ -85,8 +84,6 @@ class MotorGroups
 	double Current(std::size_t const Group) const { return currents[Group]; }
 	// the greatest current of a group [A]
 	double GreatestCurrent() const;
-	// the temperature of the windings of a motor [deg C]
-	double Temperature(std::size_t const Motor) const { return temperatures[Motor]; }
 	// the overcurrent relay of a group tripped, its contactor held open
 	bool IsTripped(std::size_t const Group) const { return tripped[Group]; }
 	bool IsAnyTripped() const;

@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // regulator (fieldregulator.h) and the resistors the first positions leave in, with a damping resistor across it; a shunt
 // winding on the generator's own voltage; and a series winding against them, which bends the voltage down with the
 // current up to the short circuit. the electromotive force goes by their ampere-turns together along the magnetisation
-// curve, and with the revolutions. started, the generator turns the engine as a series motor from the battery.
+// curve, and with the revolutions.
 // held by physics::DieselElectricCircuit as `generator`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
@@ -59,7 +59,6 @@ class CompoundGenerator
 		double temperatureRise{55.0}; // TempRise, of the armature at RatedCurrent [K]
 		double ratedCurrent{1.0}; // RatedCurrent, of the continuous rating [A]
 		double thermalTime{2400.0}; // ThermalTime [s]
-		double starterResistance{0.010}; // StarterRes, of the cables and the contacts of the starting circuit [ohm]
 	};
 	Config config;
 
@@ -89,7 +88,7 @@ class CompoundGenerator
 	// the excitation [A of the separate winding] with the current of the armature given
 	double Excitation(double const ArmatureCurrent) const { return fieldCurrent + config.shuntTurns * shuntCurrent - config.seriesTurns * ArmatureCurrent; }
 	// the electromotive force at RatedSpeed [V] by the excitation
-	double RatedEmf(double Excitation) const;
+	double RatedEmf(double Ampereturns) const;
 	// the electromotive force [V] at the revolutions of the generator and the current of the armature
 	double Emf(double GeneratorRpm, double ArmatureCurrent) const;
 	// its slope by the current of the armature [V / A], not over 0
@@ -102,15 +101,6 @@ class CompoundGenerator
 	double ConstantLoss(double GeneratorRpm) const;
 	// the power the generator takes from the crankshaft [W], giving the current at the revolutions of the generator
 	double ShaftPower(double GeneratorRpm, double ArmatureCurrent) const;
-
-	// the generator as the starter, a series motor on the battery
-	struct Starter
-	{
-		double current{0.0}; // [A]
-		double moment{0.0}; // on the crankshaft [N m]
-	};
-	// the battery's electromotive force [V] and inner resistance [ohm], the revolutions of the engine [1/s]
-	Starter Start(double BatteryEmf, double BatteryResistance, double EngineRevolutions) const;
 
 	// the temperature of the armature follows the heat of its current, in the air of Ambient [deg C]
 	void Heat(double ArmatureCurrent, double Ambient, double dt);

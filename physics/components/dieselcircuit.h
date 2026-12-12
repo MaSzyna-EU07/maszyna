@@ -56,15 +56,24 @@ class DieselElectricCircuit
 	Config config;
 
 	// what makes the emergency contactor act
-	enum class IdleCause : unsigned
+	struct Protections
 	{
-		none = 0,
-		overcurrent = 1 << 0, // an overcurrent relay of a group
-		waterTemperature = 1 << 1,
-		oilTemperature = 1 << 2,
-		pipePressure = 1 << 3, // the brake pipe emptied
-		security = 1 << 4, // the vigilance device or the cab signalling braking
-		groundFault = 1 << 5,
+		bool overcurrent{false}; // an overcurrent relay of a group
+		bool waterTemperature{false};
+		bool oilTemperature{false};
+		bool pipePressure{false}; // the brake pipe emptied
+		bool security{false}; // the vigilance device or the cab signalling braking
+
+		bool Any() const { return overcurrent || waterTemperature || oilTemperature || pipePressure || security; }
+		// these and those given
+		void Add(Protections const &Other)
+		{
+			overcurrent = overcurrent || Other.overcurrent;
+			waterTemperature = waterTemperature || Other.waterTemperature;
+			oilTemperature = oilTemperature || Other.oilTemperature;
+			pipePressure = pipePressure || Other.pipePressure;
+			security = security || Other.security;
+		}
 	};
 
 	// how far over what the air burns the rack has to ask, of the full fuel, for the boost protection to count as acting
@@ -88,7 +97,7 @@ class DieselElectricCircuit
 		bool boostLimited{false}; // the boost protection of the engine holds the fuel back
 		std::array<double, MotorGroups::maxMotors> motorOmega{}; // [rad/s], in the direction the motors drive in
 		std::array<bool, MotorGroups::maxGroups> groupsOut{}; // the groups the disconnector takes out
-		unsigned idleCauses{0}; // the protections acting now, of IdleCause, besides the overcurrent relays
+		Protections idleCauses{}; // the protections acting now, besides the overcurrent relays
 		bool blowers{true}; // the blowers of the motors running
 		int stages{0}; // the stages of field shunting the driver's switch leaves
 		double ambient{20.0}; // [deg C]
@@ -97,18 +106,17 @@ class DieselElectricCircuit
 	// a step of the whole circuit
 	void Update(Inputs const &In);
 
-	// the generator's current [A], voltage [V] and electromotive force [V] after the last step
+	// the generator's current [A] and voltage [V] after the last step
 	double Current() const { return last.current; }
 	double Voltage() const { return last.voltage; }
-	double Emf() const { return last.emf; }
 	// the moment of a motor [N m], in the direction it drives in
 	double MotorMoment(std::size_t const Motor) const { return last.moments[Motor]; }
 	// the power the generator takes from the crankshaft [W]
 	double ShaftPower() const { return shaftPower; }
 	// the emergency contactor picked up: no excitation, the engine idling, until the controller is back at 0
-	bool IsIdleForced() const { return idleCauses != 0; }
-	// what made it pick up, of IdleCause
-	unsigned IdleCauses() const { return idleCauses; }
+	bool IsIdleForced() const { return idleCauses.Any(); }
+	// what made it pick up
+	Protections const &IdleCauses() const { return idleCauses; }
 	// the engine held at idling: by the emergency contactor, or with the blowers of the motors standing
 	bool IsEngineHeldIdling() const { return IsIdleForced() || blowersMissing; }
 	// the excitation contactor closed in the last step
@@ -123,7 +131,7 @@ class DieselElectricCircuit
 		double regulator{0.0};
 		MotorGroups::State groups{};
 		FieldWeakeningRelays::State weakening{};
-		unsigned idleCauses{0};
+		Protections idleCauses{};
 	};
 	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses}; }
 	void Restore(State const &Saved);
@@ -134,7 +142,7 @@ class DieselElectricCircuit
 
 	MotorGroups::Result last{};
 	double shaftPower{0.0};
-	unsigned idleCauses{0}; // held until the controller is back at 0
+	Protections idleCauses{}; // held until the controller is back at 0
 	bool blowersMissing{false};
 	bool excited{false};
 };

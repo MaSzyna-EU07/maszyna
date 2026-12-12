@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -565,13 +566,37 @@ struct physics::Vehicle::snapshot_members
 		}
 	}
 
+	// the protections which made the emergency contactor of the main circuit act, as the bits of a number
+	static double protections_number(DieselElectricCircuit::Protections const &Protections)
+	{
+		auto bits{0u};
+		bits |= Protections.overcurrent ? 1u : 0u;
+		bits |= Protections.waterTemperature ? 2u : 0u;
+		bits |= Protections.oilTemperature ? 4u : 0u;
+		bits |= Protections.pipePressure ? 8u : 0u;
+		bits |= Protections.security ? 16u : 0u;
+		return static_cast<double>(bits);
+	}
+
+	static DieselElectricCircuit::Protections protections_of(double const Number)
+	{
+		auto const bits{static_cast<unsigned>(Number)};
+		return {
+		    .overcurrent = (bits & 1u) != 0,
+		    .waterTemperature = (bits & 2u) != 0,
+		    .oilTemperature = (bits & 4u) != 0,
+		    .pipePressure = (bits & 8u) != 0,
+		    .security = (bits & 16u) != 0,
+		};
+	}
+
 	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
 	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors
 	static std::vector<double> dieselcircuit_numbers(DieselElectricCircuit::State const &State)
 	{
 		std::vector<double> numbers{State.generator.fieldCurrent, State.generator.shuntCurrent, State.generator.temperature, State.regulator,
 		                            static_cast<double>(State.weakening.stage), State.weakening.timer, State.weakening.firstDrop ? 1.0 : 0.0,
-		                            static_cast<double>(State.idleCauses), State.groups.voltage};
+		                            protections_number(State.idleCauses), State.groups.voltage};
 		numbers.insert(numbers.end(), State.groups.currents.begin(), State.groups.currents.end());
 		std::ranges::transform(State.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
 		numbers.insert(numbers.end(), State.groups.temperatures.begin(), State.groups.temperatures.end());
@@ -584,12 +609,12 @@ struct physics::Vehicle::snapshot_members
 		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
 		state.regulator = Numbers[3];
 		state.weakening = {static_cast<int>(Numbers[4]), Numbers[5], Numbers[6] != 0.0};
-		state.idleCauses = static_cast<unsigned>(Numbers[7]);
+		state.idleCauses = protections_of(Numbers[7]);
 		state.groups.voltage = Numbers[8];
 		auto next{Numbers.begin() + dieselcircuit_scalars};
 		std::copy_n(next, MotorGroups::maxGroups, state.groups.currents.begin());
 		next += MotorGroups::maxGroups;
-		std::transform(next, next + MotorGroups::maxGroups, state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
+		std::ranges::transform(std::span<double const>{next, MotorGroups::maxGroups}, state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
 		next += MotorGroups::maxGroups;
 		std::copy_n(next, MotorGroups::maxMotors, state.groups.temperatures.begin());
 		return state;

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace physics
 {
@@ -106,8 +107,7 @@ class SeriesMotor
 	}
 
   private:
-	static constexpr double pi{3.14159265358979323846};
-	double ratedOmega() const { return config.ratedSpeed * pi / 30.0; }
+	double ratedOmega() const { return config.ratedSpeed * std::numbers::pi / 30.0; }
 	// the additional losses of the load at RatedSpeed [W]
 	double loadLossAtRatedSpeed(double const Current) const
 	{

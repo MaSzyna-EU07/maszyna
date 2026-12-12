@@ -1453,7 +1453,6 @@ void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
 	read_positive(config.temperatureRise, "TempRise", line);
 	read_positive(config.ratedCurrent, "RatedCurrent", line);
 	read_positive(config.thermalTime, "ThermalTime", line);
-	read_not_negative(config.starterResistance, "StarterRes", line);
 }
 
 // TractionMotor: a traction motor of a diesel-electric by its own curve (physics/components/seriesmotor.h)

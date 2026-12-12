@@ -62,8 +62,6 @@ class FieldRegulator
 	double Resistance() const;
 	// a microswitch closed: the brush at the contact given or nearer the most excitation
 	bool ContactClosed(int const Plate) const { return Contact() <= Plate + 0.5; }
-	// the excitation the rheostat leaves, 0 at its least to 1 at its most
-	double Opening() const;
 
 	// the state of the regulator, for a snapshot
 	double Save() const { return contact; }

@@ -35,15 +35,12 @@ void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &In)
 	if (In.position <= 0)
 	{
 		// the controller back at 0 drops the contactor and the overcurrent relays
-		idleCauses = 0;
+		idleCauses = {};
 		groups.ResetOvercurrent();
 		return;
 	}
-	idleCauses |= In.idleCauses;
-	if (groups.IsAnyTripped())
-	{
-		idleCauses |= static_cast<unsigned>(IdleCause::overcurrent);
-	}
+	idleCauses.Add(In.idleCauses);
+	idleCauses.overcurrent = idleCauses.overcurrent || groups.IsAnyTripped();
 }
 
 void physics::DieselElectricCircuit::Update(Inputs const &In)

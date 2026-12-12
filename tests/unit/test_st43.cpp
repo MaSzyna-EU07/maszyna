@@ -117,9 +117,14 @@ TEST_CASE("st43 circuit: the groups of motors on the generator, against the phys
 	// model (its main circuit, steady) gives: the current of the first group, the voltage and the
 	// moment of the first motor. the motors of the wheelsets turn 1 % faster each than the one before
 	struct point {
-		double field, shunt, speed;
+		double field;
+		double shunt;
+		double speed;
 		int stage;
-		double temperature, current, voltage, moment;
+		double temperature;
+		double current;
+		double voltage;
+		double moment;
 	};
 	// NOTE: the file rounds the constants of the curves, so the tolerance is that of the rounding
 	constexpr std::array points{
@@ -353,7 +358,7 @@ TEST_CASE("st43: with the brake pipe emptied the emergency contactor takes the p
 	MESSAGE("brake pipe at ", loco->brakePipe.Pressure(), " bar, ", 60.0 * loco->enrot, " rpm, ", loco->Ft(), " N");
 	REQUIRE(loco->brakePipe.Pressure() < 1.0);
 	CHECK(loco->Circuit().IsIdleForced());
-	CHECK((loco->Circuit().IdleCauses() & static_cast<unsigned>(physics::DieselElectricCircuit::IdleCause::pipePressure)) != 0);
+	CHECK(loco->Circuit().IdleCauses().pipePressure);
 	CHECK(60.0 * loco->enrot == doctest::Approx(350.0).epsilon(0.03));
 	CHECK(loco->Ft() < 2000.0);
 }

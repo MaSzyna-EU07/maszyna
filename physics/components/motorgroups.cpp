@@ -232,6 +232,5 @@ physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &In, Comp
 			tripped[g] = true;
 		}
 	}
-	result.emf = Generator.Emf(In.generatorRpm, result.current);
 	return result;
 }

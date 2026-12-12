@@ -152,7 +152,7 @@ LoadSchedule:
 END-LSCH
 // the power of the engine on each position, 0 to 24 [kW] (b fig. 2-34: 277 KM on position 4, 2100 KM on 24)
 
-MainGenerator: RatedSpeed=1080 GearRatio=1.44 GearEff=0.985 EmfResidual=40.44 EmfSat=641.84 EmfKnee=9.4276 EmfSlope=9.4314 ShuntTurns=2.7336 SeriesTurns=0.006082 ArmatureRes=0.0085 ArmatureTemp=75 BrushDrop=2.0 FieldRes=5.3 FieldTemp=70 FieldTime=1.6 DampingRes=52 FixedRes=0.94 StartRes1=21 StartRes2=6 GroupOutRes=3.55 FieldVoltage=175 FieldVoltageSpeed=504 ShuntRes=266.76 ShuntTime=0.6 ConstLoss=42000 TempRise=55 RatedCurrent=2460 ThermalTime=2400 StarterRes=0.010
+MainGenerator: RatedSpeed=1080 GearRatio=1.44 GearEff=0.985 EmfResidual=40.44 EmfSat=641.84 EmfKnee=9.4276 EmfSlope=9.4314 ShuntTurns=2.7336 SeriesTurns=0.006082 ArmatureRes=0.0085 ArmatureTemp=75 BrushDrop=2.0 FieldRes=5.3 FieldTemp=70 FieldTime=1.6 DampingRes=52 FixedRes=0.94 StartRes1=21 StartRes2=6 GroupOutRes=3.55 FieldVoltage=175 FieldVoltageSpeed=504 ShuntRes=266.76 ShuntTime=0.6 ConstLoss=42000 TempRise=55 RatedCurrent=2460 ThermalTime=2400
 // GCE 1100/10, driven 1.44 times faster than the engine: 1080 rpm (b p. 107). the magnetisation curve, the shunt and the
 // series winding (i fig. 3-7: 987 V with no load, the short circuit at 3880 A). ArmatureRes (a). the separate winding:
 // 5.3 ohm cold, 23.6 A the most when warm (b p. 109, table 13-8), its damping resistor 52 ohm; in its circuit 0.94 ohm for

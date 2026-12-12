@@ -577,7 +577,7 @@ bool physics::Vehicle::readFieldRheostat(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(1, false))
 	{
-		WriteLog("Read FieldRheostat: resistance missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read FieldRheostat: resistance missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -585,7 +585,7 @@ bool physics::Vehicle::readFieldRheostat(std::string const &line)
 	parser >> resistance;
 	if (resistance < 0.0)
 	{
-		WriteLog("Read FieldRheostat: the resistance can't be under 0, line " + std::to_string(LISTLINE) + " left out");
+		WriteLog(std::format("Read FieldRheostat: the resistance can't be under 0, line {} left out", LISTLINE));
 		return false;
 	}
 	dieselCircuit.regulator.config.steps.emplace_back(resistance);
@@ -598,7 +598,7 @@ bool physics::Vehicle::readLoadSchedule(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(1, false))
 	{
-		WriteLog("Read LoadSchedule: power missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read LoadSchedule: power missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
