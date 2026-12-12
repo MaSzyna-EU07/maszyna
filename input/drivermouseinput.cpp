@@ -624,6 +624,21 @@ drivermouse_input::default_bindings() {
         { "emergencymotors_sw:", {
             emergencymotorstoggle,
             none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
+            none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,
             none } },

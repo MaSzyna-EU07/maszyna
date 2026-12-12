@@ -522,6 +522,52 @@ void TTrain::OnCommand_emergencymotorstoggle(TTrain *Train, command_data const &
 	Train->ggEmergencyMotorsSwitch.UpdateValue(Train->controlled->EmergencyMotors() ? 1.0 : 0.0, Train->dsbSwitch);
 }
 
+// the emergency excitation of the generator: the amplistat left out, the exciter fed from the 75 V circuit through its resistor
+void TTrain::OnCommand_emergencyexcitationtoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyExcitation())
+	{
+		return;
+	}
+	Train->controlled->EmergencyExcitationSwitch(false == Train->controlled->EmergencyExcitation());
+	Train->ggEmergencyExcitationSwitch.UpdateValue(Train->controlled->EmergencyExcitation() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
+namespace
+{
+// a switch of the radiators on the desk: Which 0 automatic, 1 water shutters, 2 oil shutters, 3 fan
+void cooling_switch(TTrain *Train, command_data const &Command, int const Which, TGauge &Gauge, bool (*State)(physics::Vehicle::CoolingSwitches const &))
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->Cooling().config.enabled)
+	{
+		return;
+	}
+	auto const &switches{Train->controlled->CoolingControl()};
+	Train->controlled->CoolingSwitch(Which, false == State(switches));
+	Gauge.UpdateValue(State(Train->controlled->CoolingControl()) ? 1.0 : 0.0, Train->dsbSwitch);
+}
+} // namespace
+
+void TTrain::OnCommand_coolingautomatictoggle(TTrain *Train, command_data const &Command)
+{
+	cooling_switch(Train, Command, 0, Train->ggCoolingAutoSwitch, [](physics::Vehicle::CoolingSwitches const &S) { return S.automatic; });
+}
+
+void TTrain::OnCommand_watershutterstoggle(TTrain *Train, command_data const &Command)
+{
+	cooling_switch(Train, Command, 1, Train->ggWaterShuttersSwitch, [](physics::Vehicle::CoolingSwitches const &S) { return S.waterShutters; });
+}
+
+void TTrain::OnCommand_oilshutterstoggle(TTrain *Train, command_data const &Command)
+{
+	cooling_switch(Train, Command, 2, Train->ggOilShuttersSwitch, [](physics::Vehicle::CoolingSwitches const &S) { return S.oilShutters; });
+}
+
+void TTrain::OnCommand_radiatorfantoggle(TTrain *Train, command_data const &Command)
+{
+	cooling_switch(Train, Command, 3, Train->ggRadiatorFanSwitch, [](physics::Vehicle::CoolingSwitches const &S) { return S.fan; });
+}
+
 void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_data const &Command)
 {
 
