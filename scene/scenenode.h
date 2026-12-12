@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <limits>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "utilities/Classes.h"
@@ -199,6 +201,12 @@ public:
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &
         Restore( std::string Name, shapenode_data Data );
+    // the shape as it went into the spill of the first load (world.streaming, scene/shapespill.h): its name and its data, the vertices
+    // included, as they were
+    void
+        Unspill( std::string Name, shapenode_data Data ) {
+            m_name = std::move( Name );
+            m_data = std::move( Data ); }
     // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
     bool
         Restored() const {

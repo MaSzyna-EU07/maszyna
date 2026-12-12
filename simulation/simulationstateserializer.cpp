@@ -741,24 +741,33 @@ heightLayerTerrain() {
     return terrain;
 }
 
-// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes, and the sections of the cache get their
-// shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their sections, made
-// as always. with world.terrain.heights the height layer is made of them once that cache is there, before they're let go of
+// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes. with world.terrain.heights the height layer
+// is made of them once that cache is there, before they're let go of
+void
+storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
+
+    auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
+    if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+    if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+        return;
+    }
+    if( true == State.scratchpad.binary.terrain_heights ) {
+        Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
+    }
+    Region->ReleaseStoredShapes();
+}
+
+// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes (storeShapeCache()), and the sections of the
+// cache get their shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their
+// sections, made as always: those waiting in the spill of the first load (world.streaming) are put back there
 void
 attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
-        auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
-        if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
-        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
-            ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
-            return;
-        }
-        if( true == State.scratchpad.binary.terrain_heights ) {
-            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
-        }
-        Region->ReleaseStoredShapes();
+        storeShapeCache( State, Engine, Heightsengine );
     }
+    Region->RestoreSpilledShapes();
     if( nullptr != State.shapes ) {
         Region->AttachStoredShapes( State.shapes );
     }
@@ -1127,6 +1136,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
+	if( terrainblocks && state->recording && Global.world_streaming && ( false == heightLayerWanted() ) ) {
+		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
+		// attachShapeCache() writes that cache. the height layer is made of the shapes held, so not with it
+		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ) );
+	}
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;

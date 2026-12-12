@@ -1150,6 +1150,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_terrain, 1, false);
         return true;
     }
+    if (token == "world.streaming")
+    {
+        ParseOne(Parser, world_streaming, 1, false);
+        return true;
+    }
     if (token == "world.terrain.heights")
     {
         ParseOne(Parser, world_terrain_heights, 1, false);
@@ -3137,6 +3142,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.terrain", world_terrain );
+    export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
     export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
