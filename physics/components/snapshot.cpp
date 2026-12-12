@@ -559,7 +559,13 @@ struct physics::Vehicle::snapshot_members
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
 			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
 		}
-		// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance)
+		capture_selective(Entry, V);
+	}
+
+	// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance, the
+	// starter of StarterFluxA)
+	static void capture_selective(snap::record &Entry, Vehicle const &V)
+	{
 		if (V.selectiveExcitation.config.enabled)
 		{
 			auto const excitation{V.selectiveExcitation.Save()};
@@ -587,6 +593,11 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("cooling", snap::numbers_text(std::vector<double>{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
 			                                                             cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
 			                                                             switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0}));
+		}
+		if (V.engineGuard.starterFluxA > 0.0 && V.engineGuard.crankingMoment > 0.0)
+		{
+			// how long the starter has been turning the engine, which it gives up on after StarterTimeLimit
+			Entry.set("cranking", snap::numbers_text(std::vector<double>{V.crankingTime}));
 		}
 	}
 
@@ -627,6 +638,11 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
+		apply_selective(V, Entry);
+	}
+
+	static void apply_selective(Vehicle &V, snap::record const &Entry)
+	{
 		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 8 && V.selectiveExcitation.config.enabled)
 		{
 			V.selectiveExcitation.Restore({values[0], values[1], values[2], values[3], values[4]});
@@ -661,6 +677,10 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
 			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)
+		{
+			V.crankingTime = std::max(values[0], 0.0);
 		}
 	}
 

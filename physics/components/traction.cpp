@@ -811,7 +811,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 		if (shuntResistanceRelay.Enabled())
 		{
 			// with ShuntResistanceOn the relays of type 4: an older build, without it, shunts by the speed
-			ShuntFieldRelaysType4(dt);
+			shuntFieldRelaysType4(dt);
 			break;
 		}
 		if (shuntRelay.config.currentBlock > 0.0)
@@ -850,7 +850,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 		// without ShuntResistanceOn none, as before the relays of type 4
 		if (shuntResistanceRelay.Enabled())
 		{
-			ShuntFieldRelaysType4(dt);
+			shuntFieldRelaysType4(dt);
 		}
 		break;
 	}
@@ -1652,6 +1652,7 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 	{
 		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
 	}
+	completeSelectiveDefinition();
 }
 
 int physics::Vehicle::GeneratorPosition() const

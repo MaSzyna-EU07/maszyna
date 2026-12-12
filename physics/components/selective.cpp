@@ -14,13 +14,16 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <numeric>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace
@@ -54,6 +57,53 @@ bool overTemperature(double const Value, double const Limit, double const Margin
 
 } // namespace
 
+void physics::Vehicle::completeSelectiveDefinition()
+{
+	// the relays of ShuntResistanceOn: each stage picks up over 0 and drops out under its pick-up, or it and those after it
+	// have no relays
+	if (shuntResistanceRelay.Enabled())
+	{
+		auto const &relays{shuntResistanceRelay.config};
+		auto given{0};
+		while (given < ShuntResistanceRelay::stages && relays.pickUp[given] != 0.0)
+		{
+			++given;
+		}
+		if (auto const working{shuntResistanceRelay.Stages()}; working < given)
+		{
+			WriteLog(std::format("ShuntResistanceOn: stage {} picks up at {} and drops out at {}, not under it: it and the stages after it have no relays", working + 1,
+			                     relays.pickUp[working], relays.dropOut[working]));
+		}
+	}
+	if (tractionCircuit.config.slipRelayReturn <= 0.0 || tractionCircuit.config.slipRelayReturn > 1.0)
+	{
+		WriteLog(std::format("DEMotors: SlipRelayReturn={} is not over 0 and up to 1, 0.85 taken", tractionCircuit.config.slipRelayReturn));
+		tractionCircuit.config.slipRelayReturn = 0.85;
+	}
+	if (false == selectiveExcitation.config.enabled && false == tractionCircuit.config.enabled)
+	{
+		return;
+	}
+	// the amplistat and the circuit of each motor work only together, and the load regulator by the governor's rack
+	std::string missing;
+	auto const need{[&missing](bool const Has, std::string_view const What) {
+		if (false == Has)
+		{
+			missing += missing.empty() ? std::string{What} : std::format(", {}", What);
+		}
+	}};
+	need(selectiveExcitation.config.enabled, "DEExcitation: with SelectiveExcitation=Yes");
+	need(tractionCircuit.config.enabled, "DEMotors:");
+	need(dieselGovernor.config.enabled, "DieselTorqueModel=Yes");
+	need(MainCtrlPosNo > 0 && MainCtrlPosNo < static_cast<int>(selectiveSetPower.size()) && selectiveSetPower[MainCtrlPosNo] > 0.0, "DEExcitationSettings: up to the last position");
+	if (false == missing.empty())
+	{
+		WriteLog(std::format("DEExcitation: the excitation by the amplistat needs {}, the vehicle runs without it", missing));
+		selectiveExcitation.config.enabled = false;
+		tractionCircuit.config.enabled = false;
+	}
+}
+
 double physics::Vehicle::SelectiveSetPower(int const Position) const
 {
 	if (Position <= 0 || Position >= static_cast<int>(selectiveSetPower.size()))
@@ -67,7 +117,7 @@ double physics::Vehicle::SelectiveSetPower(int const Position) const
 	return selectiveSetPower[Position];
 }
 
-double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
+double physics::Vehicle::selectiveAuxiliaryPower(double const Rpm) const
 {
 	auto const &guard{engineGuard};
 	// the rated revolutions: those of the last position of WWList
@@ -93,7 +143,7 @@ double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
 	return power;
 }
 
-void physics::Vehicle::SelectiveEngineGuard()
+void physics::Vehicle::selectiveEngineGuard()
 {
 	auto const &guard{engineGuard};
 	// the thermostatic relays of the water and the oil take the load off: the engine idles until they cool down
@@ -142,7 +192,7 @@ bool physics::Vehicle::CoolingSwitch(CoolingSwitchKind const Which, bool const S
 	return true;
 }
 
-double physics::Vehicle::SelectiveStarterMoment(double const Revolutions)
+double physics::Vehicle::selectiveStarterMoment(double const Revolutions)
 {
 	auto const &guard{engineGuard};
 	if (guard.starterFluxA <= 0.0)
@@ -176,7 +226,7 @@ double physics::Vehicle::SelectiveStarterMoment(double const Revolutions)
 
 // the main circuit of DEMotors on the generator of DEExcitation: the field of the generator after the amplistat and its
 // exciter, the current of each motor on its own wheelset, the force at the rims of each
-void physics::Vehicle::DieselElectricSelective(double const dt)
+void physics::Vehicle::dieselElectricSelective(double const dt)
 {
 	auto const engineRpm{60.0 * enrot};
 	auto const position{mainCtrlPos};
@@ -209,7 +259,7 @@ void physics::Vehicle::DieselElectricSelective(double const dt)
 	auto const emf{selectiveExcitation.Update(excitation)};
 	// the speed of each motor in the direction it drives: each on the wheelset it drives, which may slip
 	auto const count{std::min(static_cast<std::size_t>(std::max(nAxles, 0)), TractionCircuit::maxMotors)};
-	std::vector<double> omega(count, 0.0);
+	std::vector omega(count, 0.0);
 	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
 	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
 	for (std::size_t k = 0; k < count; ++k)
@@ -258,7 +308,7 @@ void physics::Vehicle::DieselElectricSelective(double const dt)
 }
 
 // the relays of type 4: the stage by the resistance the generator works into, U/I
-void physics::Vehicle::ShuntFieldRelaysType4(double const dt)
+void physics::Vehicle::shuntFieldRelaysType4(double const dt)
 {
 	ShuntResistanceRelay::Inputs const inputs{
 	    .voltage = std::abs(EngineVoltage),
@@ -272,7 +322,7 @@ void physics::Vehicle::ShuntFieldRelaysType4(double const dt)
 
 // the cooling by the heat balance: the temperatures of the heat model taken from it, so the gauges, the thermostats and
 // the protections go by them
-void physics::Vehicle::HeatBalanceCooling(double const dt)
+void physics::Vehicle::heatBalanceCooling(double const dt)
 {
 	auto const running{lineBreaker.IsClosed() && dieselGovernor.IsEngaged()};
 	auto const shaft{running ? 1000.0 * dieselGovernor.ShaftPower() : 0.0};
@@ -295,7 +345,7 @@ void physics::Vehicle::HeatBalanceCooling(double const dt)
 	};
 	dieselCooling.Update(inputs);
 	auto &heat{diesel.heat};
-	heat.Te = static_cast<float>(Global.AirTemperature);
+	heat.Te = Global.AirTemperature;
 	heat.Ts = static_cast<float>(dieselCooling.EngineWater());
 	heat.Twy = static_cast<float>(dieselCooling.EngineWater());
 	heat.Tsr = static_cast<float>(dieselCooling.EngineWater());

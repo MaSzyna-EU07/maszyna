@@ -69,8 +69,7 @@ double solveVoltage(double const Emf, double const BrushDrop, double const Resis
 double TractionCircuit::share(int const Stage, double const Temperature) const
 {
 	auto const stage{std::clamp(Stage, 0, static_cast<int>(config.fieldShare.size()) - 1)};
-	auto const shunt{config.shuntResistance[stage]};
-	if (stage > 0 && shunt > 0.0)
+	if (auto const shunt{config.shuntResistance[stage]}; stage > 0 && shunt > 0.0)
 	{
 		// the shunt (fechral, its resistance all but steady with the heat) and the copper of the field in parallel
 		auto const field{copper(config.fieldResistance, 15.0, Temperature)};
@@ -122,8 +121,8 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 	}
 	auto const generatorResistance{copper(config.generatorResistance, 20.0, generatorTemperature)};
 	// each closed branch: I_new = A U + B, its electromotive force linearised in the current
-	std::vector<double> a(count, 0.0);
-	std::vector<double> b(count, 0.0);
+	std::vector a(count, 0.0);
+	std::vector b(count, 0.0);
 	for (std::size_t k = 0; k < count; ++k)
 	{
 		if (false == In.closed[k])

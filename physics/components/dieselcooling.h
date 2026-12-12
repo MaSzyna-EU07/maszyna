@@ -110,6 +110,9 @@ class DieselCooling
 	void Restore(State const &Saved);
 
   private:
+	// what the coupling of the fan takes from the shaft at the speed of the fan [W]
+	double couplingPower(double Rpm) const;
+
 	double engineWater{20.0};
 	double oil{20.0};
 	double oilWater{20.0};

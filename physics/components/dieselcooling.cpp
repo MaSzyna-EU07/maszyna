@@ -56,6 +56,12 @@ double radiatorHeat(double const Conductance, double const Water, bool const Ope
 
 } // namespace
 
+double DieselCooling::couplingPower(double const Rpm) const
+{
+	// the coupling slips 5 %
+	return config.fanRpm > 0.0 ? 1000.0 * config.fanPower * std::pow(Rpm / config.fanRpm, 3.0) / 0.95 : 0.0;
+}
+
 void DieselCooling::Set(double const Temperature)
 {
 	engineWater = Temperature;
@@ -101,8 +107,7 @@ void DieselCooling::Update(Inputs const &In)
 	auto const speedRatio{c.ratedRpm > 0.0 ? std::max(In.engineRpm, 0.0) / c.ratedRpm : 0.0};
 	auto const target{fill * c.fanRpm * speedRatio};
 	fanRpm += (target - fanRpm) * std::min(1.0, In.dt / std::max(c.fanTime, In.dt));
-	// the coupling slips 5 %
-	fanPower = c.fanRpm > 0.0 ? 1000.0 * c.fanPower * std::pow(fanRpm / c.fanRpm, 3.0) / 0.95 : 0.0;
+	fanPower = couplingPower(fanRpm);
 	// the air: half of it through each radiator; the water and the oil by the pumps driven from the engine
 	auto const air{(c.fanRpm > 0.0 ? c.fanFlow * fanRpm / c.fanRpm : 0.0) + c.naturalFlow + c.ramFlow * std::abs(In.speed)};
 	auto const airCapacity{0.5 * air * airHeat};
@@ -129,6 +134,8 @@ void DieselCooling::Restore(State const &Saved)
 	oil = Saved.oil;
 	oilWater = Saved.oilWater;
 	fanRpm = Saved.fanRpm;
+	// the fan's load on the engine, which the governor's next step goes by, as it was
+	fanPower = couplingPower(fanRpm);
 	engineShutters = Saved.engineShutters;
 	oilShutters = Saved.oilShutters;
 }

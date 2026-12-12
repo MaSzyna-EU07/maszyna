@@ -826,7 +826,7 @@ class Vehicle
 	void SetCircuitTemperatureForTest(double const Value)
 	{
 		auto state{tractionCircuit.Save()};
-		std::fill(state.temperatures.begin(), state.temperatures.end(), Value);
+		std::ranges::fill(state.temperatures, Value);
 		state.generatorTemperature = Value;
 		tractionCircuit.Restore(state);
 	}
@@ -890,8 +890,6 @@ class Vehicle
 	bool HasEmergencyExcitation() const { return selectiveExcitation.config.enabled; }
 	// the current of the starter [A], the generator turning the engine over
 	double StarterCurrent() const { return starterCurrent; }
-	// the shaft power of the engine's own needs at the revolutions [W]
-	double SelectiveAuxiliaryPower(double Rpm) const;
 	// the shaft power the load regulator holds at the position [kW], from DEExcitationSettings
 	double SelectiveSetPower(int Position) const;
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
@@ -1673,18 +1671,6 @@ class Vehicle
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
-	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
-	void DieselElectricSelective(double dt);
-	// whether the step goes by DieselElectricSelective(): DEExcitation and DEMotors, driven by the master controller
-	bool IsSelectiveDrive() const { return EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled; }
-	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
-	void ShuntFieldRelaysType4(double dt);
-	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]
-	double SelectiveStarterMoment(double Revolutions);
-	// the protections of the engine of DEExcitation in the step
-	void SelectiveEngineGuard();
-	// the cooling by the heat balance in the step
-	void HeatBalanceCooling(double dt);
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -2195,6 +2181,23 @@ class Vehicle
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
+	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
+	void dieselElectricSelective(double dt);
+	// whether the step goes by dieselElectricSelective(): DEExcitation and DEMotors, driven by the master controller
+	bool isSelectiveDrive() const { return EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled; }
+	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
+	void shuntFieldRelaysType4(double dt);
+	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]
+	double selectiveStarterMoment(double Revolutions);
+	// the protections of the engine of DEExcitation in the step
+	void selectiveEngineGuard();
+	// the cooling by the heat balance in the step
+	void heatBalanceCooling(double dt);
+	// the shaft power of the engine's own needs at the revolutions [W]
+	double selectiveAuxiliaryPower(double Rpm) const;
+	// what DEExcitation, DEMotors and the relays of ShuntResistanceOn need besides themselves, checked once the definition
+	// is read; told in the log, a part that can't work is left out
+	void completeSelectiveDefinition();
 	SelectiveExcitation selectiveExcitation; // the excitation of DEExcitation
 	TractionCircuit tractionCircuit; // the main circuit of DEMotors
 	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn

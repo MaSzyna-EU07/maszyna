@@ -38,6 +38,16 @@ class ShuntResistanceRelay
 	Config config;
 
 	bool Enabled() const { return config.pickUp[0] > 0.0; }
+	// the stages that have relays: from the first, as long as each picks up at a value over 0 and drops out under it
+	int Stages() const
+	{
+		auto count{0};
+		while (count < stages && config.pickUp[count] > 0.0 && config.dropOut[count] < config.pickUp[count])
+		{
+			++count;
+		}
+		return count;
+	}
 
 	struct Inputs
 	{
@@ -55,13 +65,14 @@ class ShuntResistanceRelay
 		if (In.current >= config.leastCurrent)
 		{
 			auto const resistance{In.voltage / In.current};
-			auto const top{std::min(In.lastStage, stages)};
+			auto const top{std::min(In.lastStage, Stages())};
 			if (In.stage < top && resistance >= config.pickUp[In.stage])
 			{
 				target = In.stage + 1;
 			}
-			else if (In.stage > 0 && resistance <= config.dropOut[In.stage - 1])
+			else if (In.stage > top || (In.stage > 0 && resistance <= config.dropOut[In.stage - 1]))
 			{
+				// a stage over those the relays have (set by hand before, say) goes down as well
 				target = In.stage - 1;
 			}
 		}
