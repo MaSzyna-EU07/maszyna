@@ -11,8 +11,11 @@
 #include "doctest.h"
 #include "drive.h"
 #include "logcapture.h"
+#include "physics/brakes.h"
 #include "physics/components/dieselcircuit.h"
 #include "scratch.h"
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
 
 // the ST43 of dynamic/pkp/st43_v1 as this branch proposes it for the SVN: docs/st43_v1/st43.fiz itself, read by the parser
 // of the game, with the main circuit of its own parts (physics/components/dieselcircuit.h), against the book (J. Gronowicz,
@@ -95,6 +98,19 @@ std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pa
 bool logged(test::log_capture const &Log, std::string const &Text) {
 	auto const lines{Log.lines()};
 	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+}
+
+// the entry of the vehicle in a snapshot, as a reader of the file gets it
+simulation::snapshot::record snapshot_of(physics::Vehicle const &Vehicle) {
+	simulation::snapshot::record entry{"vehicle", Vehicle.Name};
+	simulation::snapshot::capture_mover(entry, Vehicle);
+	simulation::snapshot::document document;
+	document.add("snapshot", "1");
+	document.records.emplace_back(entry);
+	auto const read{simulation::snapshot::parse(simulation::snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	REQUIRE(read.records.size() == 2);
+	return read.records[1];
 }
 
 // the ST43 of the definition of the game's parts alone, for the circuit by itself
@@ -648,3 +664,83 @@ TEST_CASE("st43: running on part of the motors, the disconnector takes a group o
 	CHECK(loco->Ft() > 50000.0);
 }
 
+TEST_CASE("st43: restored from a snapshot under full power, it runs on as the one it was saved from") {
+	test::reseed_random();
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driving_first{test::driving(first)};
+	make_ready(driving_first);
+	notch_up_held(driving_first, 24, 40.0);
+	hold_speed(driving_first, 40.0, 30.0);
+	auto const saved{snapshot_of(first.physics())};
+
+	test::reseed_random();
+	vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->Circuit().ShaftPower() == first->Circuit().ShaftPower());
+	CHECK(second->Circuit().Voltage() == first->Circuit().Voltage());
+	CHECK(second->Circuit().Current() == first->Circuit().Current());
+	CHECK(second->Circuit().Stage() == first->Circuit().Stage());
+	auto const driving_second{test::driving(second)};
+	for (int i = 0; i < 10; ++i) {
+		hold_speed(driving_first, 40.0, step_time);
+		hold_speed(driving_second, 40.0, step_time);
+		CAPTURE(i);
+		CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(1e-6));
+		CHECK(second->enrot == doctest::Approx(first->enrot).epsilon(1e-6));
+	}
+}
+
+TEST_CASE("st43: restored from a snapshot between 50 and 60 km/h on R, the second stage of the brake is still in") {
+	test::reseed_random();
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(first)};
+	make_ready(driven);
+	REQUIRE(first->BrakeDelaySwitch(bdelay_R));
+	hold_speed(driven, 80.0, 10.0);
+	for (int i = 0; i < 4; ++i) {
+		driven.cab.IncBrakeLevel();
+	}
+	hold_speed(driven, 80.0, 30.0);
+	hold_speed(driven, 55.0, 5.0);
+	auto const saved{snapshot_of(first.physics())};
+
+	test::reseed_random();
+	vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	REQUIRE(second->brakes.distributor->latches() == first->brakes.distributor->latches());
+	hold_speed(driven, 55.0, 20.0);
+	hold_speed(test::driving(second), 55.0, 20.0);
+	MESSAGE("the cylinders at 55 km/h: ", first->brakes.cylinderPressure, " bar, restored ", second->brakes.cylinderPressure, " bar");
+	CHECK(first->brakes.cylinderPressure == doctest::Approx(6.0).epsilon(0.06));
+	CHECK(second->brakes.cylinderPressure == doctest::Approx(first->brakes.cylinderPressure).epsilon(0.01));
+}
+
+TEST_CASE("st43: an LSt without RapidOnSpeed switches its second stage at 55 km/h either way, as before") {
+	// the EU07's LSt, on R with the full service braking: no hysteresis of the speed, and no latch for it
+	auto const at = [](double const Speed, double const Seconds, test::vehicle &Vehicle) {
+		for (auto steps{std::lround(Seconds / step_time)}; steps > 0; --steps) {
+			Vehicle->SetSpeedForTest(Speed);
+			Vehicle.step({}, step_time);
+		}
+		return Vehicle->brakes.cylinderPressure;
+	};
+	test::reseed_random();
+	test::vehicle eu07{definition::fiz("4e_v1/4e"), 80.0};
+	eu07->DecManualBrakeLevel(ManualBrakePosNo);
+	eu07->BrakeDelaySwitch(bdelay_R);
+	REQUIRE(eu07->brakes.delaySetting == bdelay_R);
+	eu07.hold_brake_pipe(5.0);
+	at(80.0, 60.0, eu07);
+	eu07.hold_brake_pipe(3.5);
+	auto const fast{at(80.0, 20.0, eu07)};
+	auto const above{at(57.0, 20.0, eu07)};
+	auto const below{at(53.0, 20.0, eu07)};
+	auto const again{at(57.0, 20.0, eu07)};
+	MESSAGE("the cylinders at 80 / 57 / 53 / 57 km/h: ", fast, " / ", above, " / ", below, " / ", again, " bar");
+	CHECK(above == doctest::Approx(fast).epsilon(0.01));
+	CHECK(below < above - 1.0);
+	CHECK(again == doctest::Approx(above).epsilon(0.01));
+	// the latches of its valve are those of an LSt as they were: one more only with RapidOnSpeed and RapidOffSpeed
+	test::vehicle two_stage{definition::fiz("4e_v1/4e").set("Brake", "RapidOnSpeed", 60).set("Brake", "RapidOffSpeed", 50)};
+	CHECK(two_stage->brakes.distributor->latches().size() == eu07->brakes.distributor->latches().size() + 1);
+}

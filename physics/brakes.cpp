@@ -536,6 +536,12 @@ std::vector<double> TLSt::latches() const
 	auto state{TESt4R::latches()};
 	state.emplace_back(LBP);
 	state.emplace_back(EDFlag);
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// the rapid step held between RapidOffSpeed and RapidOnSpeed; only with them, so that the latches of the valves
+		// without them stay as they were
+		state.emplace_back(rapidStage ? 1.0 : 0.0);
+	}
 	return state;
 }
 
@@ -547,6 +553,10 @@ void TLSt::latches(std::vector<double> const &State)
 	TESt4R::latches(State);
 	LBP = State[first + 0];
 	EDFlag = State[first + 1];
+	if (rapidOffSpeed < rapidOnSpeed && State.size() > first + 2)
+	{
+		rapidStage = State[first + 2] != 0.0;
+	}
 }
 
 std::vector<double> TEStED::latches() const

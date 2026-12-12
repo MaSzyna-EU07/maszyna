@@ -562,7 +562,7 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.dieselCircuit.IsDefined())
 		{
-			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V.dieselCircuit.Save())));
+			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V)));
 		}
 	}
 
@@ -591,19 +591,28 @@ struct physics::Vehicle::snapshot_members
 	}
 
 	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
-	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors
-	static std::vector<double> dieselcircuit_numbers(DieselElectricCircuit::State const &State)
+	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors;
+	// then what its last step gave: the current and the voltage of the generator, the power it took from the shaft, the
+	// moments of the motors and the shares of the tractive force of the wheelsets
+	static std::vector<double> dieselcircuit_numbers(Vehicle const &V)
 	{
-		std::vector<double> numbers{State.generator.fieldCurrent, State.generator.shuntCurrent, State.generator.temperature, State.regulator,
-		                            static_cast<double>(State.weakening.stage), State.weakening.timer, State.weakening.firstDrop ? 1.0 : 0.0,
-		                            protections_number(State.idleCauses), State.groups.voltage};
-		numbers.insert(numbers.end(), State.groups.currents.begin(), State.groups.currents.end());
-		std::ranges::transform(State.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
-		numbers.insert(numbers.end(), State.groups.temperatures.begin(), State.groups.temperatures.end());
+		auto const state{V.dieselCircuit.Save()};
+		std::vector<double> numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
+		                            static_cast<double>(state.weakening.stage), state.weakening.timer, state.weakening.firstDrop ? 1.0 : 0.0,
+		                            protections_number(state.idleCauses), state.groups.voltage};
+		numbers.insert(numbers.end(), state.groups.currents.begin(), state.groups.currents.end());
+		std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
+		numbers.insert(numbers.end(), state.groups.temperatures.begin(), state.groups.temperatures.end());
+		numbers.insert(numbers.end(), {state.last.current, state.last.voltage, state.shaftPower});
+		numbers.insert(numbers.end(), state.last.moments.begin(), state.last.moments.end());
+		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
+		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
 		return numbers;
 	}
 
-	static DieselElectricCircuit::State dieselcircuit_state(std::vector<double> const &Numbers)
+	// the main circuit back from its numbers; those of the outcome of the last step are left out by a snapshot of an
+	// earlier build of this branch
+	static void restore_dieselcircuit(Vehicle &V, std::span<double const> const Numbers)
 	{
 		DieselElectricCircuit::State state;
 		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
@@ -611,16 +620,29 @@ struct physics::Vehicle::snapshot_members
 		state.weakening = {static_cast<int>(Numbers[4]), Numbers[5], Numbers[6] != 0.0};
 		state.idleCauses = protections_of(Numbers[7]);
 		state.groups.voltage = Numbers[8];
-		auto next{Numbers.begin() + dieselcircuit_scalars};
-		std::copy_n(next, MotorGroups::maxGroups, state.groups.currents.begin());
-		next += MotorGroups::maxGroups;
-		std::ranges::transform(std::span<double const>{next, MotorGroups::maxGroups}, state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
-		next += MotorGroups::maxGroups;
-		std::copy_n(next, MotorGroups::maxMotors, state.groups.temperatures.begin());
-		return state;
+		auto rest{Numbers.subspan(dieselcircuit_scalars)};
+		std::ranges::copy(rest.first(MotorGroups::maxGroups), state.groups.currents.begin());
+		rest = rest.subspan(MotorGroups::maxGroups);
+		std::ranges::transform(rest.first(MotorGroups::maxGroups), state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
+		rest = rest.subspan(MotorGroups::maxGroups);
+		std::ranges::copy(rest.first(MotorGroups::maxMotors), state.groups.temperatures.begin());
+		rest = rest.subspan(MotorGroups::maxMotors);
+		if (rest.size() == dieselcircuit_outcome)
+		{
+			state.last.current = rest[0];
+			state.last.voltage = rest[1];
+			state.shaftPower = rest[2];
+			rest = rest.subspan(3);
+			std::ranges::copy(rest.first(MotorGroups::maxMotors), state.last.moments.begin());
+			rest = rest.subspan(MotorGroups::maxMotors);
+			V.wheelsetForceShared = rest[0] != 0.0;
+			std::ranges::copy(rest.subspan(1), V.wheelsetForceShares.begin());
+		}
+		V.dieselCircuit.Restore(state);
 	}
 	static constexpr std::size_t dieselcircuit_scalars{9};
 	static constexpr std::size_t dieselcircuit_size{dieselcircuit_scalars + 2 * MotorGroups::maxGroups + MotorGroups::maxMotors};
+	static constexpr std::size_t dieselcircuit_outcome{3 + 2 * MotorGroups::maxMotors + 1};
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
 	{
@@ -654,9 +676,10 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))}; values.size() == dieselcircuit_size && V.dieselCircuit.IsDefined())
+		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))};
+		    (values.size() == dieselcircuit_size || values.size() == dieselcircuit_size + dieselcircuit_outcome) && V.dieselCircuit.IsDefined())
 		{
-			V.dieselCircuit.Restore(dieselcircuit_state(values));
+			restore_dieselcircuit(V, values);
 		}
 	}
 

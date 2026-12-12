@@ -135,8 +135,10 @@ class DieselElectricCircuit
 		MotorGroups::State groups{};
 		FieldWeakeningRelays::State weakening{};
 		Protections idleCauses{};
+		MotorGroups::Result last{};
+		double shaftPower{0.0};
 	};
-	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses}; }
+	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses, last, shaftPower}; }
 	void Restore(State const &Saved);
 
   private:

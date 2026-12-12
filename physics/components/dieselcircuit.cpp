@@ -28,6 +28,8 @@ void physics::DieselElectricCircuit::Restore(State const &Saved)
 	groups.Restore(Saved.groups);
 	weakening.Restore(Saved.weakening);
 	idleCauses = Saved.idleCauses;
+	last = Saved.last;
+	shaftPower = Saved.shaftPower;
 }
 
 void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &In)
