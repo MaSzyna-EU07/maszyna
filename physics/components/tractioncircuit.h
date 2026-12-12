@@ -41,8 +41,10 @@ class TractionCircuit
 		double fluxA{4.4895};
 		double fluxB{250.2};
 		double fluxC{0.003474};
-		// the field at each stage of shunting, 0 full
+		// the field at each stage of shunting, 0 full: given outright (FieldShare), or, where the resistances of the shunts are
+		// given (ShuntRes), as they divide the current with the field at its temperature
 		std::array<double, 3> fieldShare{1.0, 0.486, 0.281};
+		std::array<double, 3> shuntResistance{0.0, 0.0, 0.0}; // [ohm], 0 none
 		// the resistances at 15 degrees [ohm]: armature with the interpoles, the field
 		double armatureResistance{0.02112};
 		double fieldResistance{0.0105};
@@ -102,7 +104,8 @@ class TractionCircuit
 	// the slip relays picked up
 	bool IsSlipping() const { return slipping; }
 	// the magnetisation of a motor at the current and the stage [N m/A]
-	double Flux(double Current, int Stage) const;
+	// the flux kPhi [Nm/A] of a motor at the current, the stage and the temperature of its field
+	double Flux(double Current, int Stage, double Temperature) const;
 	// the resistance of a branch at the stage and temperature [ohm]
 	double BranchResistance(int Stage, double Temperature) const;
 	// the resistance of the field at the stage and temperature, its shunt in parallel [ohm]
@@ -121,7 +124,7 @@ class TractionCircuit
   private:
 	void updateSlipRelays(int Stage);
 	void updateTemperatures(double Ambient, int Stage, double Dt);
-	double share(int Stage) const;
+	double share(int Stage, double Temperature) const;
 
 	std::vector<double> currents;
 	std::vector<double> moments;

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -111,16 +112,16 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 
 TEST_CASE("st44 relays: U/I of the generator shunts the field up and back with the delay") {
 	physics::ShuntResistanceRelay relay;
-	relay.config.pickUp = {0.1954, 0.1804};
-	relay.config.dropOut = {0.095, 0.1035};
+	relay.config.pickUp = {0.2116, 0.2509};
+	relay.config.dropOut = {0.098, 0.1067};
 	auto stage{0};
-	// at 35 km/h: 2450 A at 500 V, over the pick-up of the first stage; the second waits for its own
+	// at 35 km/h: 2450 A at 520 V, over the pick-up of the first stage; the second waits for its own
 	for (int i = 0; i < 150; ++i) {
-		stage = relay.Update({.voltage = 500.0, .current = 2450.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+		stage = relay.Update({.voltage = 520.0, .current = 2450.0, .stage = stage, .lastStage = 2, .dt = 0.01});
 	}
 	CHECK(stage == 1);
 	for (int i = 0; i < 200; ++i) {
-		stage = relay.Update({.voltage = 480.0, .current = 2600.0, .stage = stage, .lastStage = 2, .dt = 0.01});
+		stage = relay.Update({.voltage = 566.0, .current = 2250.0, .stage = stage, .lastStage = 2, .dt = 0.01});
 	}
 	CHECK(stage == 2);
 	for (int i = 0; i < 200; ++i) {
@@ -154,22 +155,64 @@ TEST_CASE("st44: from a dark cab the starter turns the engine, it fires and idle
 	CHECK(60.0 * loco->enrot == doctest::Approx(400.0).epsilon(0.02));
 }
 
-TEST_CASE("st44: at full power the force at speed is the book's") {
+namespace {
+
+// the state of the book's measurement: the engine hot with the fan of the radiators at its full (table 11-2), the compressor
+// cut out, the windings at 115 degrees, the reference of the characteristics of traction machines (GOST 2582-81, 2.9.9)
+void book_conditions(test::vehicle &Loco) {
+	Loco->SetCoolingForTest(86.0, 69.0, 60.0);
+	Loco->SetCircuitTemperatureForTest(115.0);
+	Loco->air.AddAir(std::max(0.0, 8.6 * Loco->air.config.mainReservoirVolume - Loco->air.CompressedVolume()));
+}
+
+} // namespace
+
+TEST_CASE("st44: accelerating on position 15 the force follows fig. 1-2 and the field is shunted at the book's speeds") {
 	struct point {
 		double speed;
-		double force;
+		double force; // fig. 1-2 [kN]
 	};
-	// fig. 1-2 of the book [kN]; within 8 %: the book takes the auxiliaries at their full, the model as they run
-	for (auto const &[speed, force] : {point{20.0, 191.5}, point{50.0, 82.9}, point{80.0, 51.2}}) {
-		vehicle loco{definition::source(st44_file), speed, "st44", 1};
-		auto const driven{test::driving(loco)};
-		get_going(driven);
-		notch_up_held(driven, speed, 15);
-		REQUIRE(loco->MainCtrlPowerPos() == 15);
-		hold_speed(driven, speed, 40.0);
-		INFO(speed, " km/h: ", loco->Ft(), " N, ", loco->Im, " A, ", loco->EngineVoltage, " V, stage ", loco->ScndCtrlPos(), ", ", 60.0 * loco->enrot, " rpm");
-		CHECK(loco->Ft() / 1000.0 == doctest::Approx(force).epsilon(0.08));
+	// the generator gives table 11-2's 1232 kW here; fig. 1-2 is drawn for 1270 kW (its ratings, p. 179: 303 V x 4200 A,
+	// 356 V x 3570 A, 570 V x 2230 A), so on the hyperbola the force lies up to 3 % under it
+	auto const points{std::to_array<point>({{20.0, 191.5}, {25.0, 164.0}, {30.0, 137.5}, {35.0, 118.2}, {40.0, 103.9}, {45.0, 92.1},
+	                                        {50.0, 82.9}, {60.0, 68.9}, {70.0, 58.7}, {80.0, 51.2}, {90.0, 44.4}, {100.0, 38.1}})};
+	vehicle loco{definition::source(st44_file), 16.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	book_conditions(loco);
+	notch_up_held(driven, 16.0, 15);
+	auto speed{16.0};
+	auto first{0.0};
+	auto second{0.0};
+	for (auto const &[target, force] : points) {
+		while (speed < target) {
+			speed = std::min(target, speed + 0.05);
+			book_conditions(loco);
+			hold_speed(driven, speed, 0.1);
+			if (first == 0.0 && loco->ScndCtrlPos() >= 1) {
+				first = speed;
+			}
+			if (second == 0.0 && loco->ScndCtrlPos() >= 2) {
+				second = speed;
+			}
+		}
+		for (int i = 0; i < 20; ++i) {
+			book_conditions(loco);
+			hold_speed(driven, speed, 1.0);
+		}
+		auto const generator{loco->EngineVoltage * loco->Im / 1000.0};
+		INFO(speed, " km/h: ", loco->Ft() / 1000.0, " kN, ", generator, " kW, ", loco->Im, " A, ", loco->EngineVoltage, " V, stage ", loco->ScndCtrlPos());
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(force).epsilon(0.04));
+		if (speed <= 90.0) {
+			CHECK(generator == doctest::Approx(1232.0).epsilon(0.025));
+		}
 	}
+	// the book: the first stage at 35 km/h, the second at 50-55 km/h; 3 % less power moves them a little later
+	INFO("shunting at ", first, " and ", second, " km/h");
+	CHECK(first >= 34.0);
+	CHECK(first <= 38.0);
+	CHECK(second >= 50.0);
+	CHECK(second <= 57.0);
 }
 
 TEST_CASE("st44: the power of the generator on the positions holds the book's hyperbola") {
@@ -222,7 +265,7 @@ TEST_CASE("st44: an hour idling burns the book's 25 kg") {
 	CHECK(loco->diesel.fuelConsumptionActual * 0.85 == doctest::Approx(25.0).epsilon(0.15));
 }
 
-TEST_CASE("st44: with a train of 1500 t the relays shunt the field at the book's 35 and 50 km/h") {
+TEST_CASE("st44: with a train of 1500 t the relays shunt the field at the book's 35 and 50-55 km/h") {
 	test::consist train;
 	train.add(definition::source(st44_file), 1);
 	for (int i = 0; i < 25; ++i) {
@@ -247,7 +290,8 @@ TEST_CASE("st44: with a train of 1500 t the relays shunt the field at the book's
 	}
 	MESSAGE("shunting at ", first, " and ", second, " km/h");
 	CHECK(first == doctest::Approx(35.0).epsilon(0.10));
-	CHECK(second == doctest::Approx(50.0).epsilon(0.10));
+	CHECK(second >= 50.0);
+	CHECK(second <= 57.0);
 }
 
 
@@ -271,3 +315,4 @@ TEST_CASE("st44 cooling: by hand the switches of the desk work the shutters and 
 	// the fan 1395 rpm at 750 of the engine, idling at 400
 	CHECK(loco->Cooling().FanRpm() == doctest::Approx(1395.0 * 400.0 / 750.0).epsilon(0.05));
 }
+

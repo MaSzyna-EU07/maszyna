@@ -52,11 +52,16 @@ with its own wheelset: a wheelset that slips takes less current. The branches ar
 electromotive force linearised in the current, so a step holds however stiff the series motors are at speed.
 
 - The magnetisation at full field `kΦ = 4.4895 tanh(F/250.2) + 0.003474 F` [N m/A] is that of the speed curve of fig. 5-9
-  at 570 V (rms 0.4 %). The shunted fields carry 0.486 and 0.281 of the current: the curves of fig. 5-9 give these, and
-  only with them does the force at 60–100 km/h meet fig. 1-2. The shunts of 0.023 and 0.011 Ω the book lists would give
-  0.61 and 0.34: the book contradicts itself there, and the model goes by its characteristics.
+  at 570 V (rms 0.4 %). The field is shunted by the book's resistors (`ShuntRes=0.023|0.00744`, 0.023 Ω, then with
+  0.011 Ω in parallel): the share of the field follows from them and the copper of the field at its temperature, 0.61 and
+  0.34 hot. With these the force at 90–100 km/h falls where fig. 1-2 does (the generator reaches 565 V) and the stages
+  come at the book's speeds. The shunted curves of fig. 5-9 would give 0.486 and 0.281; they are not consistent with the
+  rest of that figure (their moments give more power on the shaft than goes in), so they are left out. A file without
+  `ShuntRes` keeps `FieldShare`.
 - The resistances at 15 °C (armature 0.013 + interpoles 0.00812, field 0.0105 Ω) are those of the ED-118B; copper goes
-  with its temperature. 7 kW of constant losses a motor (the balance of fig. 1-2 at the 1232 kW of the generator).
+  with its temperature. 5.1 kW of iron and mechanical losses a motor: what is left of the losses of the efficiency curve
+  of fig. 5-9 at full field (461–904 A at 570 V) after the copper at 115 °C and the brushes. 115 °C is the reference of
+  the characteristics of traction machines (GOST 2582-81, 2.9.9).
 - The slip relays BB303 watch the bridges of the motors 1-2, 3-4 and 5-6: at 2.7 V across the fields of a pair they take
   the excitation off, back at 0.85 of it; the lamp of the load taken off blinks meanwhile.
 - The forces of the motors each go to their wheelsets in the law of Polach (a new optional span of `WheelsetAdhesion`).
@@ -64,8 +69,9 @@ electromotive force linearised in the current, so a step holds however stiff the
 ### The shunt field relays (`ShuntResistanceOn`, `ShuntResistanceOff`, `shuntresistancerelay.h`)
 
 RP1 and RP2 have a current and a voltage coil: they go by the resistance the generator works into, U/I, which grows with
-the speed. They pick up at 0.1954 and 0.1804 Ω (35 and 50 km/h of the book; at 35 km/h that is 2494 A, the book's RP1
-setting 2450 A) and drop out at 0.095 and 0.1035 Ω (3600 and 3450 A on the hyperbola of 1232 kW), after 1 s. The file
+the speed. They pick up at 0.2116 and 0.2509 Ω and drop out at 0.098 and 0.1067 Ω, after 1 s: the book's currents (on at 2450 and
+2250 A, off at 3600 and 3450 A) on the hyperbola of 1270 kW, the power of the generator the book's characteristic is
+drawn for. The file
 keeps `RelayType=1` with the speeds of `MotorParamTable`: a build without these keys shunts by the speed.
 
 ### The engine (`DieselTorqueModel=Yes`, `DieselFullLoad:`)
@@ -75,7 +81,7 @@ MR4 −25 rpm) from `WWList`, the moments at full fuel and without the turbochar
 of the engine, which gives 25 kg/h idling and 215 g/kWh at 1470 kW, the boost in 2.5 s. The generator loads the engine by
 its electromagnetic power and its losses, the engine's own needs by the machines it drives (`AuxiliaryCubicPower` for
 the fans of the motors and of the generator and the water pumps, `AuxiliaryLinearPower` for the A-706A and the WS-652,
-`CompressorShaftPower` for the KT-7 loaded or running light, the exciter and the fan of the radiators as they run), with
+`CompressorShaftPower` for the KT-7, loaded while it pumps and running light once its governor has cut it out, the exciter and the fan of the radiators as they run), with
 `GeneratorEff=1` and `AuxiliaryPower=0`.
 
 ### The starter (`StarterFluxA`, `CrankingMoment`)
@@ -106,9 +112,25 @@ of the cab follow them. Working on position 15 at +40 °C the oil stays at 71 °
 
 | | the file | the book |
 |---|---|---|
-| force at 20 / 50 / 80 km/h, position 15 | 195 / 90 / 57 kN (the fan running as cool as it is) | 191.5 / 82.9 / 51.2 kN |
-| generator on position 15 at 20 km/h | 1283 kW | 1232 kW with the fan of the radiators at full |
-| shunting with 1500 t | 35.8 and 50.3 km/h | 35 and 50 km/h |
+The force is compared in the state of the book's measurement: accelerating on position 15, the engine hot with the fan of
+the radiators at its full, the compressor cut out, the windings at 115 °C.
+
+| v [km/h] | 20 | 25 | 30 | 35 | 40 | 45 | 50 | 60 | 70 | 80 | 90 | 100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| the file [kN] | 193.9 | 157.7 | 133.1 | 116.3 | 100.8 | 89.5 | 81.2 | 68.3 | 57.7 | 50.9 | 45.6 | 38.0 |
+| fig. 1-2 [kN] | 191.5 | 164.0 | 137.5 | 118.2 | 103.9 | 92.1 | 82.9 | 68.9 | 58.7 | 51.2 | 44.4 | 38.1 |
+| difference | +1.3 % | −3.8 % | −3.2 % | −1.6 % | −3.0 % | −2.8 % | −2.0 % | −0.9 % | −1.7 % | −0.6 % | +2.6 % | −0.2 % |
+
+The generator gives 1222–1247 kW, table 11-2's 1232 kW with the fan at full. Fig. 1-2 is drawn for 1270 kW, the ratings
+of the generator (p. 179: 303 V × 4200 A, 356 V × 3570 A, 570 V × 2230 A), so on the hyperbola the file stays up to 3 %
+under it; with the fan idle the generator gets the 64 kW it takes. At 12–16 km/h, where the book limits the force by the
+adhesion and the hourly current, the file gives 291 and 232 kN against 316 and 250 kN: there the moment of the motors
+counts, and the moment curve of fig. 5-9 gives about 5 % more than its speed curve, from which kΦ comes.
+
+| | the file | the book |
+|---|---|---|
+| shunting, accelerating on position 15 | 37.4 and 56.7 km/h, 2386 and 2188 A | 35 and 50–55 km/h, 2450 and 2250 A |
+| shunting with 1500 t | 37.9 and 53.4 km/h | 35 and 50–55 km/h |
 | idling | 25 kg/h | 25 kg/h |
 | start | 790 A after 5–8 s, idling at 12.3 s | 400–800 A, 12–15 s |
 

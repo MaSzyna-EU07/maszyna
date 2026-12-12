@@ -28,22 +28,29 @@ double copper(double const Resistance, double const From, double const Temperatu
 
 } // namespace
 
-double TractionCircuit::share(int const Stage) const
+double TractionCircuit::share(int const Stage, double const Temperature) const
 {
 	auto const stage{std::clamp(Stage, 0, static_cast<int>(config.fieldShare.size()) - 1)};
+	auto const shunt{config.shuntResistance[stage]};
+	if (stage > 0 && shunt > 0.0)
+	{
+		// the shunt (fechral, its resistance all but steady with the heat) and the copper of the field in parallel
+		auto const field{copper(config.fieldResistance, 15.0, Temperature)};
+		return shunt / (shunt + field);
+	}
 	return config.fieldShare[stage];
 }
 
-double TractionCircuit::Flux(double const Current, int const Stage) const
+double TractionCircuit::Flux(double const Current, int const Stage, double const Temperature) const
 {
-	auto const field{share(Stage) * std::abs(Current)};
+	auto const field{share(Stage, Temperature) * std::abs(Current)};
 	return config.fluxA * std::tanh(field / config.fluxB) + config.fluxC * field;
 }
 
 double TractionCircuit::FieldResistance(int const Stage, double const Temperature) const
 {
 	// the field with its shunt in parallel takes the share alpha of the current: its resistance is alpha Rf
-	return share(Stage) * copper(config.fieldResistance, 15.0, Temperature);
+	return share(Stage, Temperature) * copper(config.fieldResistance, 15.0, Temperature);
 }
 
 double TractionCircuit::BranchResistance(int const Stage, double const Temperature) const
@@ -95,9 +102,9 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 		auto const resistance{BranchResistance(In.stage, temperatures[k])};
 		auto const before{std::max(currents[k], 0.0)};
 		auto const omega{In.omega[k]};
-		auto const counter{Flux(before, In.stage) * omega};
+		auto const counter{Flux(before, In.stage, temperatures[k]) * omega};
 		// the rise of the electromotive force with the current [ohm]: the series motor stiffens at speed
-		auto const stiffness{std::max((Flux(before + 1.0, In.stage) - Flux(before, In.stage)) * omega, 0.0)};
+		auto const stiffness{std::max((Flux(before + 1.0, In.stage, temperatures[k]) - Flux(before, In.stage, temperatures[k])) * omega, 0.0)};
 		auto const denominator{1.0 + In.dt * (resistance + stiffness) / config.inductance};
 		a[k] = In.dt / config.inductance / denominator;
 		b[k] = (currents[k] - In.dt / config.inductance * (counter - stiffness * before + config.brushDrop)) / denominator;
@@ -129,7 +136,7 @@ std::span<double const> TractionCircuit::Update(Inputs const &In)
 		auto const omega{In.omega[k]};
 		auto const rpm{std::abs(omega) * 60.0 / (2.0 * std::numbers::pi)};
 		auto const loss{rpm >= 1.0 ? config.constantLoss * std::min(1.0, rpm / config.minLossRpm) / std::abs(omega) : 0.0};
-		moments[k] = Flux(currents[k], In.stage) * currents[k] - (omega >= 0.0 ? loss : -loss);
+		moments[k] = Flux(currents[k], In.stage, temperatures[k]) * currents[k] - (omega >= 0.0 ? loss : -loss);
 		if (currents[k] <= 0.0 && std::abs(omega) < 1.0)
 		{
 			moments[k] = 0.0;

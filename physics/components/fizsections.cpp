@@ -1469,7 +1469,7 @@ void physics::Vehicle::LoadFIZ_DEExcitation(std::string const &line)
 }
 
 // DEMotors: the main circuit with a branch for each motor (physics/components/tractioncircuit.h); FieldShare holds the
-// field at the stages of shunting from the first, separated by |
+// field at the stages of shunting from the first, separated by |, or ShuntRes the resistances of their shunts
 void physics::Vehicle::LoadFIZ_DEMotors(std::string const &line)
 {
 	auto &config{tractionCircuit.config};
@@ -1483,6 +1483,15 @@ void physics::Vehicle::LoadFIZ_DEMotors(std::string const &line)
 		for (std::size_t i = 0; i < fields.size() && i + 1 < config.fieldShare.size(); ++i)
 		{
 			config.fieldShare[i + 1] = std::clamp(std::atof(fields[i].c_str()), 0.01, 1.0);
+		}
+	}
+	// ShuntRes: the resistances of the shunts of the stages [ohm], the share then from them and the heat of the field
+	if (auto const shunts{extract_value("ShuntRes", line)}; false == shunts.empty())
+	{
+		auto const fields{Split(shunts, '|')};
+		for (std::size_t i = 0; i < fields.size() && i + 1 < config.shuntResistance.size(); ++i)
+		{
+			config.shuntResistance[i + 1] = std::max(std::atof(fields[i].c_str()), 0.0);
 		}
 	}
 	read_positive(config.armatureResistance, "ArmatureRes", line);

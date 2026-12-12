@@ -817,6 +817,16 @@ class Vehicle
 	ShuntResistanceRelay const &ShuntResistance() const { return shuntResistanceRelay; }
 	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
 	DieselCooling const &Cooling() const { return dieselCooling; }
+	// the windings of the generator and the motors at the temperature, for a test at the reference of their characteristics [degrees C]
+	void SetCircuitTemperatureForTest(double const Value)
+	{
+		auto state{tractionCircuit.Save()};
+		std::fill(state.temperatures.begin(), state.temperatures.end(), Value);
+		state.generatorTemperature = Value;
+		tractionCircuit.Restore(state);
+	}
+	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
+	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.oilWater = OilWater; dieselCooling.Restore(state); }
 	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
 	// the speed of the engine stopping it
 	struct EngineGuardConfig

@@ -54,10 +54,11 @@ double physics::Vehicle::SelectiveAuxiliaryPower(double const Rpm) const
 	}
 	auto const ratio{Rpm / rated};
 	auto power{1000.0 * (guard.auxiliaryCubic * ratio * ratio * ratio + guard.auxiliaryLinear * ratio)};
-	// the compressor turns with the engine: loaded while it pumps, running light with its suction valves lifted
-	if (guard.compressorPower > 0.0)
+	// the compressor turns with the engine whenever it runs: loaded while it pumps, running light with its suction valves
+	// lifted once its governor has cut it out at the top pressure (an engine driven one keeps turning then)
+	if (guard.compressorPower > 0.0 && air.compressor.IsRunning())
 	{
-		power += 1000.0 * guard.compressorPower * ratio * (air.compressor.IsRunning() ? 1.0 : guard.compressorLightShare);
+		power += 1000.0 * guard.compressorPower * ratio * (air.compressor.IsGovernorLocked() ? guard.compressorLightShare : 1.0);
 	}
 	// the exciter and the fan of the radiators, whatever they take now
 	power += selectiveExcitation.ExciterPower() * ratio;
