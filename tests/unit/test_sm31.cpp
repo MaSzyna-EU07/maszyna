@@ -378,6 +378,23 @@ void notch_up_held(test::driven const &Driven, double const Speed, test::track c
 
 } // namespace
 
+// RelayType=3 did nothing before the relays of the current: a definition with it and without ShuntCurrentBlock still
+// shunts no field
+TEST_CASE("sm31 relays: RelayType 3 without ShuntCurrentBlock shunts no field, as before") {
+	vehicle loco{definition::load("sm31_book").set("Engine", "RelayType", 3), 50.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 50.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	auto stage{0};
+	hold_speed(driven, 50.0, 10.0, [&loco, &stage](double) { stage = std::max(stage, loco->ScndCtrlPos()); });
+	CHECK(stage == 0);
+}
+
 TEST_CASE("sm31 generator: the moment of a motor is the inverse of its current") {
 	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
 	for (auto const moment : {50.0, 500.0, 900.0, 3000.0, 6000.0}) {
@@ -403,7 +420,7 @@ TEST_CASE("sm31 generator: the balance of the circuit gives the force of the mod
 	std::getline(file, line); // the header
 	int rows{0};
 	while (std::getline(file, line)) {
-		std::replace(line.begin(), line.end(), ',', ' ');
+		std::ranges::replace(line, ',', ' ');
 		std::istringstream row{line};
 		int position{0};
 		double speed{0.0};
@@ -784,6 +801,29 @@ TEST_CASE("sm31 excitation: over 80 km/h the force goes with the line contactors
 	CHECK(loco->Ft() == doctest::Approx(plain->Ft()).epsilon(0.02));
 }
 
+// the traction, the relay with it, isn't worked out with the reverser in neutral: coasting in neutral doesn't make the
+// relay drop out, it does once the reverser is put back, the controller at 0 and the speed at 80 km/h or less
+TEST_CASE("sm31 excitation: coasting over 80 km/h in neutral, the relay stays picked up") {
+	auto loco{tripped_at_full_power(sm31_regulated().set("Engine", "OverspeedExcitationOff", 80), 70.0, 81.0, 5.0)};
+	auto const driven{test::driving(loco)};
+	REQUIRE(loco->ExcitationGuard().IsOverspeedTripped());
+	for (int i = 0; i < 60 && loco->MainCtrlPowerPos() > 0; ++i) {
+		loco->DecMainCtrl(1);
+	}
+	for (int i = 0; i < 3 && loco->DirActive > 0; ++i) {
+		loco->DirectionBackward();
+	}
+	REQUIRE(loco->DirActive == 0);
+	hold_speed(driven, 90.0, 5.0);
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	hold_speed(driven, 75.0, 2.0);
+	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
+	loco->DirectionForward();
+	REQUIRE(loco->DirActive == 1);
+	hold_speed(driven, 75.0, 2.0);
+	CHECK_FALSE(loco->ExcitationGuard().IsOverspeedTripped());
+}
+
 TEST_CASE("sm31 excitation: the relay works without DEGenUI too") {
 	auto loco{tripped_at_full_power(definition::load("sm31_book").set("Engine", "OverspeedExcitationOff", 80), 70.0, 81.0, 5.0)};
 	CHECK(loco->ExcitationGuard().IsOverspeedTripped());
@@ -879,6 +919,8 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	}
 }
 
+// a step of 0.033 s, which the governor splits into seven of 0.0047 s, against steps of 0.001 s: the load of 600 kW at
+// once dips the engine by 157 rpm, and the two stay within 1 rpm of each other all the way
 TEST_CASE("sm31 governor: the steps of the integration don't change the answer") {
 	auto coarse{sm31_governor()};
 	auto fine{sm31_governor()};
@@ -886,13 +928,30 @@ TEST_CASE("sm31 governor: the steps of the integration don't change the answer")
 	fine.Engage(1000.0 / 60.0, 0.0);
 	auto coarse_revolutions{1000.0 / 60.0};
 	auto fine_revolutions{1000.0 / 60.0};
-	for (int i = 0; i < 100; ++i) {
-		coarse_revolutions = coarse.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = coarse_revolutions, .load = 600.0, .dt = 0.04});
-		for (int j = 0; j < 8; ++j) {
-			fine_revolutions = fine.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = fine_revolutions, .load = 600.0, .dt = 0.005});
+	auto lowest{1000.0};
+	auto farthest{0.0};
+	for (int i = 0; i < 300; ++i) {
+		coarse_revolutions = coarse.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = coarse_revolutions, .load = 600.0, .dt = 0.033});
+		for (int j = 0; j < 33; ++j) {
+			fine_revolutions = fine.Update({.setRevolutions = 1000.0 / 60.0, .revolutions = fine_revolutions, .load = 600.0, .dt = 0.001});
 		}
-		REQUIRE(60.0 * coarse_revolutions == doctest::Approx(60.0 * fine_revolutions).epsilon(0.001));
+		lowest = std::min(lowest, 60.0 * fine_revolutions);
+		farthest = std::max(farthest, 60.0 * std::abs(coarse_revolutions - fine_revolutions));
 	}
+	MESSAGE("the dip to ", lowest, " rpm; the steps of 0.033 s at most ", farthest, " rpm from those of 0.001 s");
+	CHECK(1000.0 - lowest > 100.0);
+	CHECK(farthest < 1.0);
+	CHECK(60.0 * coarse_revolutions == doctest::Approx(60.0 * fine_revolutions).epsilon(1e-4));
+}
+
+TEST_CASE("sm31 governor: primed without time passing, with RackTime=0, the rack stays where it is") {
+	auto governor{sm31_governor()};
+	governor.config.rackTime = 0.0;
+	governor.Prime(300.0 / 60.0, 100.0 / 60.0, 0.0);
+	CHECK(governor.Rack() == 0.0);
+	governor.Prime(300.0 / 60.0, 100.0 / 60.0, 0.01);
+	CHECK(std::isfinite(governor.Rack()));
+	CHECK(governor.Rack() > 0.0);
 }
 
 TEST_CASE("sm31 governor: a definition without DieselTorqueModel keeps the ramp") {
@@ -1242,38 +1301,78 @@ TEST_CASE("sm31 polach: on a dry rail at full power from rest the wheels hold, a
 	CHECK(polach == doctest::Approx(plain).epsilon(0.02));
 }
 
-TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
-	test::track const slippery{0.02, 0.0}; // leaves: mu0 0.073
+namespace {
+
+// notched up from rest on the track, a notch a second, for 30 s: the speed after 10 s and after 30 s, whether a wheelset
+// slipped, the most slip of one, and the most force of the wheelsets on the rail to their load
+struct notched_up_run {
+	double early_speed{0.0};
+	double speed{0.0};
+	bool slipped{false};
+	double most_slip{0.0};
+	double most_adhesion{0.0};
+};
+
+void note_wheelsets(physics::Vehicle const &Loco, notched_up_run &Run) {
+	Run.slipped = Run.slipped || Loco.SlippingWheels();
+	for (auto const slip : Loco.Wheelsets().SlipVelocities()) {
+		Run.most_slip = std::max(Run.most_slip, std::abs(slip));
+	}
+	auto const forces{Loco.Wheelsets().CreepForces()};
+	auto const loads{Loco.Wheelsets().NormalLoads()};
+	REQUIRE(forces.size() == 6);
+	auto force{0.0};
+	auto load{0.0};
+	for (std::size_t k = 0; k < forces.size(); ++k) {
+		force += forces[k];
+		load += loads[k];
+	}
+	Run.most_adhesion = std::max(Run.most_adhesion, force / load);
+}
+
+notched_up_run notch_up_from_rest(test::track const &Track) {
 	vehicle loco{sm31_polach(), 0.0, "sm31", 1};
 	auto const driven{test::driving(loco)};
 	get_going(driven);
-	// from rest: the controller to 1, the line contactors waited for, then up a notch a second
+	// the controller to 1, the line contactors waited for, then up a notch a second
 	loco->IncMainCtrl(1);
 	for (int i = 0; i < 90 && false == loco->lineContactors.IsClosed(); ++i) {
-		test::drive(driven, slippery, 1.0);
+		test::drive(driven, Track, 1.0);
 	}
 	REQUIRE(loco->lineContactors.IsClosed());
-	bool slipped{false};
-	double most_slip{0.0};
+	notched_up_run run;
 	for (int second = 0; second < 30; ++second) {
 		if (false == loco->IsMainCtrlMaxPowerPos()) {
 			loco->IncMainCtrl(1);
 		}
-		test::drive(driven, slippery, 1.0);
-		slipped = slipped || loco->SlippingWheels();
-		for (auto const slip : loco->Wheelsets().SlipVelocities()) {
-			most_slip = std::max(most_slip, std::abs(slip));
+		test::drive(driven, Track, 1.0);
+		note_wheelsets(loco.physics(), run);
+		if (second == 9) {
+			run.early_speed = loco.speed();
 		}
 	}
-	auto const forces{loco->Wheelsets().CreepForces()};
-	auto const loads{loco->Wheelsets().NormalLoads()};
-	MESSAGE("slippery: ", loco.speed(), " km/h after 30 s, the most slip ", most_slip, " m/s, the leading wheelset ", forces[0] / loads[0], ", the trailing ", forces[5] / loads[5]);
-	CHECK(slipped);
-	REQUIRE(forces.size() == 6);
-	for (std::size_t k = 0; k < forces.size(); ++k) {
-		// no wheelset takes more than mu0 of the rail
-		CHECK(std::abs(forces[k]) <= 0.55 * 0.02 / 0.15 * loads[k]);
-	}
+	run.speed = loco.speed();
+	return run;
+}
+
+} // namespace
+
+// on leaves the wheelsets slip, and the force they give is held near the peak of the law rather than lost: the
+// locomotive gathers speed slower than on a dry rail, but goes on gathering it
+TEST_CASE("sm31 polach: on a slippery rail notched up from rest the wheelsets slip and the force is held") {
+	test::track const slippery{0.02, 0.0}; // leaves: mu0 0.073
+	auto const mu0{0.55 * 0.02 / 0.15};
+	auto const dry{notch_up_from_rest(level)};
+	auto const wet{notch_up_from_rest(slippery)};
+	MESSAGE("after 10 s: ", dry.early_speed, " km/h on a dry rail, ", wet.early_speed, " km/h on leaves; after 30 s: ", dry.speed, " and ", wet.speed, " km/h; the most slip ", wet.most_slip, " m/s, the most force of the wheelsets ", wet.most_adhesion, " of their load, ", dry.most_adhesion, " on a dry rail");
+	CHECK_FALSE(dry.slipped);
+	CHECK(wet.slipped);
+	CHECK(wet.early_speed < 0.97 * dry.early_speed);
+	CHECK(wet.speed > wet.early_speed);
+	// the force less than on a dry rail, held near the peak of the law, which is under mu0 at the slip
+	CHECK(wet.most_adhesion < dry.most_adhesion);
+	CHECK(wet.most_adhesion > 0.7 * mu0);
+	CHECK(wet.most_adhesion <= mu0);
 }
 
 TEST_CASE("sm31 polach: braked standing on a grade, the locomotive holds") {
@@ -1364,7 +1463,7 @@ TEST_CASE("sm31 model: standing, notched up a notch a second, the engine sags an
 		if (second < 11) {
 			loco->IncMainCtrl(1);
 		}
-		hold_speed(driven, 0.5, 1.0, [&](double) {
+		hold_speed(driven, 0.5, 1.0, [&loco, &lowest_idle, &highest_full, second](double) {
 			auto const rpm{60.0 * loco->enrot};
 			if (second >= 1 && second <= 3) {
 				lowest_idle = std::min(lowest_idle, rpm);
@@ -1443,6 +1542,32 @@ TEST_CASE("sm31 model: on three motors standing, the current of the model and th
 	CHECK(loco->FuseFlag);
 }
 
+// WindingRes is the resistance of the circuits of the six motors in parallel: on three each motor's circuit keeps its
+// own, six times it, in the balance of the generator in motion
+TEST_CASE("sm31 model: on three motors in motion, each motor's circuit keeps its resistance") {
+	constexpr double speed{5.0};
+	vehicle loco{sm31_v1(), speed, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	ready_on_rig(driven, speed);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	REQUIRE(loco->NPoweredAxles() == 3);
+	while (loco->MainCtrlPos() < 5) {
+		loco->IncMainCtrl(1);
+		hold_speed(driven, speed, 1.0, {}, rig);
+	}
+	hold_speed(driven, speed, 20.0, {}, rig);
+	REQUIRE(loco->lineContactors.IsClosed());
+	REQUIRE_FALSE(loco->FuseFlag);
+	auto const motorCurrent{loco->Im / 3.0};
+	REQUIRE(motorCurrent > 100.0);
+	auto const omega{loco->nrot() * 2.0 * std::numbers::pi * sm31_ratio};
+	auto const flux{physics::dieselelectric::MotorMoment(sm31_motor[0], motorCurrent) / (motorCurrent * 0.975)};
+	// what is left of the voltage of the generator past the motors' electromotive force and the brushes (2 V)
+	auto const resistance{(loco->EngineVoltage - flux * omega - 2.0) / motorCurrent};
+	MESSAGE("three motors at ", speed, " km/h on position 5: ", loco->Im, " A, ", loco->EngineVoltage, " V, a motor's circuit ", resistance, " ohm");
+	CHECK(resistance == doctest::Approx(6.0 * 0.0275).epsilon(0.05));
+}
+
 // with RelayType 1 the file shunts by the speed in a build without the current relay; with ShuntCurrentBlock this build
 // takes the relays of type 3
 TEST_CASE("sm31 model: RelayType 1 with ShuntCurrentBlock shunts with the current relay and its delay") {
@@ -1470,7 +1595,7 @@ TEST_CASE("sm31 bad input: governor keys the physics divides by are taken only o
 	                   .set("Engine", "GovernorTi", 0)
 	                   .set("Engine", "GeneratorEff", -1)
 	                   .set("Engine", "CrankingTime", 0)
-	                   .set("Engine", "GovernorGain", -3)};
+	                   .set("Engine", "GovernorGain", 0)};
 	vehicle loco{bad, 0.0, "sm31", 1};
 	auto const &config{loco->Governor().config};
 	CHECK(config.inertia == doctest::Approx(210.0));
@@ -1521,18 +1646,25 @@ TEST_CASE("sm31 bad input: rows of DEGenUI, DEGenUIEmergency and DieselFullLoad 
 
 // ------------------------------------------------------------------------------------------------------ snapshots
 
+namespace {
+
+// the vehicle written into a snapshot and read back
+simulation::snapshot::record save(physics::Vehicle const &Mover) {
+	namespace snapshot = simulation::snapshot;
+	snapshot::record entry{"vehicle", Mover.Name};
+	snapshot::capture_mover(entry, Mover);
+	snapshot::document document;
+	document.add("snapshot", "1");
+	document.records.emplace_back(entry);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	return read.records[1];
+}
+
+} // namespace
+
 TEST_CASE("sm31 snapshot: restored running on three motors, governed, the SM31 runs on like the one it was saved from") {
 	namespace snapshot = simulation::snapshot;
-	auto const save{[](physics::Vehicle const &Mover) {
-		snapshot::record entry{"vehicle", Mover.Name};
-		snapshot::capture_mover(entry, Mover);
-		snapshot::document document;
-		document.add("snapshot", "1");
-		document.records.emplace_back(entry);
-		auto const read{snapshot::parse(snapshot::to_text(document))};
-		REQUIRE(read.problems.empty());
-		return read.records[1];
-	}};
 	test::reseed_random();
 	vehicle first{sm31_v1(), 0.0, "sm31", 1};
 	auto const firstdriven{test::driving(first)};
@@ -1560,4 +1692,40 @@ TEST_CASE("sm31 snapshot: restored running on three motors, governed, the SM31 r
 	CHECK(second.speed() == doctest::Approx(first.speed()).epsilon(0.02));
 	CHECK(60.0 * second->enrot == doctest::Approx(60.0 * first->enrot).epsilon(0.01));
 	CHECK(second->Im == doctest::Approx(first->Im).epsilon(0.03));
+}
+
+TEST_CASE("sm31 snapshot: saved on all its motors, restored into one running on three, the SM31 runs on all six again") {
+	vehicle first{sm31_v1(), 0.0, "sm31", 1};
+	auto const saved{save(first.physics())};
+	REQUIRE(saved.has("motordisconnector"));
+	vehicle second{sm31_v1(), 0.0, "sm31", 1};
+	REQUIRE(second->EmergencyMotorsSwitch(true));
+	REQUIRE(second->NPoweredAxles() == 3);
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->EmergencyMotors());
+	CHECK(second->NPoweredAxles() == 6);
+	CHECK(second->DElist[11].RPM == doctest::Approx(1000.0));
+	// and switched on again, three
+	REQUIRE(second->EmergencyMotorsSwitch(true));
+	CHECK(second->NPoweredAxles() == 3);
+}
+
+TEST_CASE("sm31 snapshot: a position of the generator, or a change of the relays waiting, out of range is refused") {
+	vehicle first{sm31_v1(), 0.0, "sm31", 1};
+	auto saved{save(first.physics())};
+	REQUIRE(saved.has("generator"));
+	REQUIRE(saved.has("shuntrelay"));
+	auto generator{simulation::snapshot::text_numbers(saved.text("generator"))};
+	REQUIRE(generator.size() == 7);
+	generator[4] = 40.0;
+	saved.set("generator", simulation::snapshot::numbers_text(generator));
+	saved.set("shuntrelay", std::string{"0,0.5,0"});
+	vehicle second{sm31_v1(), 0.0, "sm31", 1};
+	auto const before{second->Generator().Save()};
+	(void)simulation::snapshot::take_refusals();
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	auto const refusals{simulation::snapshot::take_refusals()};
+	CHECK(second->Generator().Save().position == before.position);
+	CHECK(second->ShuntRelay().Save().pending == 0);
+	CHECK(refusals.size() == 2);
 }

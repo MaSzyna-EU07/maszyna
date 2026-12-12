@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -457,10 +459,10 @@ namespace
 
 // the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
 // the value stays, the key told in the log
-void read_limited(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
+void read_limited(double &Value, std::string_view const Key, std::string const &Line, bool const Strict)
 {
 	auto read{0.0};
-	if (false == extract_value(read, Key, Line, ""))
+	if (false == extract_value(read, std::string{Key}, Line, ""))
 	{
 		return;
 	}
@@ -473,13 +475,13 @@ void read_limited(double &Value, std::string const &Key, std::string const &Line
 }
 
 // a key whose value the physics divides by: over 0
-void read_positive(double &Value, std::string const &Key, std::string const &Line)
+void read_positive(double &Value, std::string_view const Key, std::string const &Line)
 {
 	read_limited(Value, Key, Line, true);
 }
 
 // a time, a gain or a power: not under 0
-void read_not_negative(double &Value, std::string const &Key, std::string const &Line)
+void read_not_negative(double &Value, std::string_view const Key, std::string const &Line)
 {
 	read_limited(Value, Key, Line, false);
 }
@@ -1591,11 +1593,11 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// running on part of the motors (physics/components/motordisconnector.h); without it, none
 	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
 	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
-	// a value the governor divides by is taken only over 0, a time or a gain at least 0: others leave the default, told in
-	// the log
+	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
+	// default, told in the log
 	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
 	read_positive(dieselGovernor.config.inertia, "EngineInertia", Input);
-	read_not_negative(dieselGovernor.config.gain, "GovernorGain", Input);
+	read_positive(dieselGovernor.config.gain, "GovernorGain", Input);
 	read_positive(dieselGovernor.config.integralTime, "GovernorTi", Input);
 	read_not_negative(dieselGovernor.config.rackTime, "RackTime", Input);
 	read_positive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);

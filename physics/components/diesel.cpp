@@ -534,7 +534,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	}
 
 	// running on part of the motors, the overcurrent relays of those left: their share of the current
-	if (auto const limit{motorDisconnector.IsOn() && motorDisconnector.NormalAxles() > 0 ? Imax * nPoweredAxles / motorDisconnector.NormalAxles() : Imax};
+	if (auto const limit{motorDisconnector.IsOn() && motorDisconnector.NormalAxles() > 0 ? static_cast<double>(Imax) * nPoweredAxles / motorDisconnector.NormalAxles() : Imax};
 	    Imax > 1 && Im > limit)
 		FuseOff();
 	if (FuseFlag)
@@ -585,7 +585,8 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    .setPower = DElist[mainCtrlPos].GenPower,
 	    .motor = {motor.mfi, motor.mIsat, motor.fi, motor.Isat},
 	    .motors = nPoweredAxles,
-	    .motorResistance = dieselGenerator.MotorResistance(nPoweredAxles),
+	    // WindingRes is that of the circuits of all the motors in parallel: each one keeps its own on part of them
+	    .motorResistance = dieselGenerator.MotorResistance(motorDisconnector.IsOn() ? motorDisconnector.NormalAxles() : nPoweredAxles),
 	    .efficiency = Transmision.Efficiency,
 	    .motorOmega = motorRevolutions * Pirazy2 * Transmision.Ratio,
 	    .dt = dt,
@@ -1575,7 +1576,7 @@ void primaryWaterCircuit(EngineHeat &heat, CoolingStep const &step, double const
 }
 
 // CoolingFanStages=4: one fan blowing through the radiators of both circuits, its blades set by the two thermostats to
-// four angles: none warm, the least; the primary circuit warm (TCH1), angle I, 44 700 m3/h; the auxiliary one (TCH2),
+// four angles: none warm, no flow; the primary circuit warm (TCH1), angle I, 44 700 m3/h; the auxiliary one (TCH2),
 // angle II, 55 000 m3/h; both, angle III, 99 700 m3/h (S. Węclewski, "Lokomotywy spalinowe serii SM31", p. 38)
 constexpr double fanSharePrimary{44700.0 / 99700.0};
 constexpr double fanShareAuxiliary{55000.0 / 99700.0};

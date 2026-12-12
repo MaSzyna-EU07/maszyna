@@ -46,6 +46,7 @@ TEST_CASE("sm31_v1: the file reads, with every part of the new physics") {
 	CHECK(loco->DElist[11].RPM == doctest::Approx(1000.0));
 	CHECK(loco->HasEmergencyMotors());
 	CHECK(loco->Wheelsets().config.enabled);
+	CHECK(loco->Wheelsets().config.pivotHeight == doctest::Approx(0.69));
 	CHECK(loco->ExcitationGuard().config.overspeed == doctest::Approx(80.0));
 	CHECK(loco->ExcitationGuard().config.securityBraking);
 	CHECK(loco->diesel.heat.fan_stages == 4);
