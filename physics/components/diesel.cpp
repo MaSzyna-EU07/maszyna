@@ -523,7 +523,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	}
 
 	// running on part of the motors, the overcurrent relays of those left: their share of the current
-	if (auto const limit{motorDisconnector.IsOn() && motorDisconnector.NormalAxles() > 0 ? Imax * nPoweredAxles / motorDisconnector.NormalAxles() : Imax};
+	if (auto const limit{motorDisconnector.IsOn() && motorDisconnector.NormalAxles() > 0 ? static_cast<double>(Imax) * nPoweredAxles / motorDisconnector.NormalAxles() : Imax};
 	    Imax > 1 && Im > limit)
 		FuseOff();
 	if (FuseFlag)
@@ -574,7 +574,8 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	    .setPower = DElist[mainCtrlPos].GenPower,
 	    .motor = {motor.mfi, motor.mIsat, motor.fi, motor.Isat},
 	    .motors = nPoweredAxles,
-	    .motorResistance = dieselGenerator.MotorResistance(nPoweredAxles),
+	    // WindingRes is that of the circuits of all the motors in parallel: each one keeps its own on part of them
+	    .motorResistance = dieselGenerator.MotorResistance(motorDisconnector.IsOn() ? motorDisconnector.NormalAxles() : nPoweredAxles),
 	    .efficiency = Transmision.Efficiency,
 	    .motorOmega = motorRevolutions * Pirazy2 * Transmision.Ratio,
 	    .dt = dt,

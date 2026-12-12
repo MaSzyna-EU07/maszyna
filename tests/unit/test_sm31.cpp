@@ -1443,6 +1443,32 @@ TEST_CASE("sm31 model: on three motors standing, the current of the model and th
 	CHECK(loco->FuseFlag);
 }
 
+// WindingRes is the resistance of the circuits of the six motors in parallel: on three each motor's circuit keeps its
+// own, six times it, in the balance of the generator in motion
+TEST_CASE("sm31 model: on three motors in motion, each motor's circuit keeps its resistance") {
+	constexpr double speed{5.0};
+	vehicle loco{sm31_v1(), speed, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	ready_on_rig(driven, speed);
+	REQUIRE(loco->EmergencyMotorsSwitch(true));
+	REQUIRE(loco->NPoweredAxles() == 3);
+	while (loco->MainCtrlPos() < 5) {
+		loco->IncMainCtrl(1);
+		hold_speed(driven, speed, 1.0, {}, rig);
+	}
+	hold_speed(driven, speed, 20.0, {}, rig);
+	REQUIRE(loco->lineContactors.IsClosed());
+	REQUIRE_FALSE(loco->FuseFlag);
+	auto const motorCurrent{loco->Im / 3.0};
+	REQUIRE(motorCurrent > 100.0);
+	auto const omega{loco->nrot() * 2.0 * std::numbers::pi * sm31_ratio};
+	auto const flux{physics::dieselelectric::MotorMoment(sm31_motor[0], motorCurrent) / (motorCurrent * 0.975)};
+	// what is left of the voltage of the generator past the motors' electromotive force and the brushes (2 V)
+	auto const resistance{(loco->EngineVoltage - flux * omega - 2.0) / motorCurrent};
+	MESSAGE("three motors at ", speed, " km/h on position 5: ", loco->Im, " A, ", loco->EngineVoltage, " V, a motor's circuit ", resistance, " ohm");
+	CHECK(resistance == doctest::Approx(6.0 * 0.0275).epsilon(0.05));
+}
+
 // with RelayType 1 the file shunts by the speed in a build without the current relay; with ShuntCurrentBlock this build
 // takes the relays of type 3
 TEST_CASE("sm31 model: RelayType 1 with ShuntCurrentBlock shunts with the current relay and its delay") {
