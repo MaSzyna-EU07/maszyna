@@ -571,6 +571,14 @@ glm::mat4 view_in_local_axes(glm::mat4 const &Modelview, glm::dvec3 const &Camer
 	return Modelview * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
 }
 
+// the white balance the lit script screens divide out; none when the pipeline is skipped
+glm::vec4 screen_white_balance()
+{
+	if (Global.gfx_skippipeline)
+		return glm::vec4{0.f};
+	return glm::vec4{gfx::exposure_settings::white_balance(), 0.f};
+}
+
 } // namespace
 
 // the frame
@@ -1699,7 +1707,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, (m_rtfoliage ? 0.f : 1.f), Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
 	// what the tonemapping makes of the image, which the script screens drawn as displays undo
 	scene_ubs.screen_display = gfx::exposure_settings::screen_display();
-	scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
+	scene_ubs.screen_white_balance = screen_white_balance();
 	gfx::screen_reflections::clear(scene_ubs);
 
 	if (vp.main)
