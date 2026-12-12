@@ -579,3 +579,56 @@ TEST_CASE("st44: the pressure switch with its hysteresis trips under PressureSwi
 	relays.UpdatePressureSwitch(0.0, 3.59);
 	CHECK(relays.PressureSwitchTripped());
 }
+
+namespace {
+
+// from position 8 straight to 15 at 20 km/h, the steps of the physics of the length given: the current at the end, its
+// greatest and the range it moves in over the last 10 s
+struct excitation_run {
+	double current;
+	double greatest;
+	double range;
+};
+
+excitation_run position_change(double const Step) {
+	vehicle loco{definition::source(st44_file), 20.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	get_going(driven);
+	notch_up_held(driven, 20.0, 8);
+	hold_speed(driven, 20.0, 30.0);
+	loco->IncMainCtrl(7);
+	REQUIRE(loco->MainCtrlPowerPos() == 15);
+	auto greatest{0.0};
+	auto least{1.0e9};
+	auto most{0.0};
+	auto const steps{static_cast<int>(std::lround(40.0 / Step))};
+	auto const steps_a_second{static_cast<int>(std::lround(1.0 / Step))};
+	for (int i = 0; i < steps; ++i) {
+		if (i % steps_a_second == 0 && driven.cab.SecuritySystem.is_blinking()) {
+			driven.cab.SecuritySystemReset();
+		}
+		loco->SetSpeedForTest(20.0);
+		loco.run(Step, level, Step);
+		greatest = std::max(greatest, loco->Im);
+		if (i >= steps - 10 * steps_a_second) {
+			least = std::min(least, loco->Im);
+			most = std::max(most, loco->Im);
+		}
+	}
+	return {loco->Im, greatest, most - least};
+}
+
+} // namespace
+
+TEST_CASE("st44 excitation: with steps of 0.05 and 0.1 s the loop settles after a change of the position as with 0.01 s") {
+	auto const reference{position_change(step_time)};
+	for (auto const step : {0.05, 0.1}) {
+		CAPTURE(step);
+		auto const run{position_change(step)};
+		MESSAGE("step ", step, ": ", run.current, " A at the end (", reference.current, " with 0.01 s), at most ", run.greatest, " A, moving ", run.range,
+		        " A over the last 10 s");
+		CHECK(run.current == doctest::Approx(reference.current).epsilon(0.01));
+		CHECK(run.greatest <= 1.02 * reference.greatest);
+		CHECK(run.range <= reference.range + 0.002 * reference.current);
+	}
+}
