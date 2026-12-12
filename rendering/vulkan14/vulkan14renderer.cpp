@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashreporter.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
+#include "utilities/crashdump.h"
 
 #include <format>
 #include <ranges>
@@ -1125,6 +1126,8 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	}
 	vk14::log_error(report);
 	crashreport_add_info("vulkan_device_lost", report);
+	// a report of its own, with the dump of the process at the loss: the stacks of the threads that drew
+	crashdump::ReportFatal("vulkan_device_lost", report);
 }
 
 void vulkan14_renderer::SwapBuffers()

@@ -80,6 +80,7 @@ extern char **environ;
 #include "imgui/ImGuizmo.h"
 #include "utilities/Logs.h"
 #include "application/uidescription.h"
+#include "utilities/crashdump.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -8157,6 +8158,7 @@ void editor_mode::ride_enter()
 
 void editor_mode::enter()
 {
+	crashdump::SetPhase(crashdump::Phase::editor);
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
     Global.editor_open = true;
     m_cabview = false; // the view from outside to start with, the cab is drawn again once it's edited

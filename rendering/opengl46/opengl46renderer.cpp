@@ -41,6 +41,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "rendering/common/snowwakeview.h"
+#include "utilities/crashdump.h"
+#include "utilities/hardwareinfo.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -7597,6 +7599,8 @@ bool opengl46_renderer::Init_caps()
 	crashreport_add_info("gl_vendor", gl_vendor);
 	crashreport_add_info("gl_version", gl_version);
 	crashreport_add_info("gl_use_vao", gl::vao::use_vao ? "yes" : "no");
+	// the card and the driver the crash reports name: the driver's version as Windows lists it, by the vendor of the context
+	crashdump::SetGpu({hardware::vendor_from_gl(gl_vendor, gl_renderer), 0, gl_renderer, "opengl", gl_version, {}});
 	crashreport_add_info("gfx.skippipeline", Global.gfx_skippipeline ? "yes" : "no");
 
 	WriteLog("MaSzyna OpenGL Renderer");

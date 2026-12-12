@@ -272,6 +272,8 @@ class cParser //: public std::stringstream
         commentmap::value_type( "//", "\n" ) };
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
     std::vector<std::string> parameters; // parameter list for included file.
+    std::string mPreviousFileActivity; // the file being parsed before this one, for the crash report (crashdump::Activity::file)
+    bool mFileActivitySet { false };
     token_queue tokens;
 	// the recording this outermost parser makes, and how deep in its own reads it is: only the reads made by its reader count
 	std::shared_ptr<parser_tape_recorder> m_recorder;

@@ -214,6 +214,9 @@ jobs:
 
       - name: Configure
         shell: pwsh
+        env:
+          # the channel the build goes out on, which its crash reports carry (version_info.h, crash.json)
+          EU07_BUILD_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
           $pythonRoot = Split-Path $pythonExe
@@ -449,6 +452,175 @@ jobs:
           # the files no pin names any more aren't kept for the next run
           Get-ChildItem -Path $downloads -File | Where-Object { $pinned -notcontains $_.Name } | Remove-Item -Force
 
+      # a crash made on purpose by the executable just built, in a folder of its own with no game data: the crash
+      # report has to come out whole, its dump to be walked with the symbols of this very build (job symbols)
+      # the simulator imports libpng16.dll and libserialport-0.dll, which come with the game's own folder: ref/ has their
+      # import libraries only. for the self-tests libpng16.dll is taken from vcpkg (bootstrapped by setup.bat), and
+      # libserialport-0.dll is a stand-in built here: the self-tests never open a serial port. both go on the PATH, as
+      # lua51.dll does; like it, they don't go into the uploaded build
+      - name: Add libpng16.dll and libserialport-0.dll for the self-tests
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'selftest-dlls'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
+          Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
+          # libserialport-0.dll: every function the import library of ref/ names, each failing (SP_ERR_FAIL). never to be
+          # called into: all are int f(void), so one that returns a pointer (sp_last_error_message, sp_get_port_name)
+          # would give a bad one. a test that opens a serial port needs the real library
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $names = & $dumpbin /nologo /exports ref/libserialport/lib/x64/libserialport-0.lib | ForEach-Object { if ($_ -match '^\s+(sp_\w+)\s*$') { $Matches[1] } }
+          if (-not $names) { throw 'the import library of libserialport names no sp_ function' }
+          Write-Host "libserialport-0.dll stand-in: $(@($names).Count) functions"
+          $stub = Join-Path $env:RUNNER_TEMP 'serialport-stub'
+          New-Item -ItemType Directory -Force -Path $stub | Out-Null
+          Set-Content (Join-Path $stub 'stub.def') (@('LIBRARY libserialport-0', 'EXPORTS') + $names)
+          Set-Content (Join-Path $stub 'stub.c') ($names | ForEach-Object { "int $_(void) { return -2; }" })
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cd /d `"$stub`" && cl /nologo /LD stub.c /link /DEF:stub.def /OUT:libserialport-0.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'the libserialport-0.dll stand-in was not built' }
+          Copy-Item (Join-Path $stub 'libserialport-0.dll') $folder
+          Get-ChildItem $folder | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+          $folder | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Crash report self-test
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          if (-not $exe) { throw "the simulator's executable isn't in $bin" }
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          # the starter's variable: no message box waits for a click
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          # a DLL the loader can't find ends the process with its status instead of a box nobody closes: the error mode is
+          # inherited by a process started by CreateProcess, not by ShellExecute, which Start-Process uses
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          function Start-Simulator([string] $Exe, [string] $Work, [string[]] $Arguments) {
+            $info = [System.Diagnostics.ProcessStartInfo]::new($Exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $Work
+            foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+            [System.Diagnostics.Process]::Start($info)
+          }
+          # the DLLs the simulator loads at its start, and whether each is found beside it, on the PATH or in the system
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if ($dumpbin) {
+            $dependents = & $dumpbin /nologo /dependents $exe.FullName | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+            foreach ($dll in $dependents) {
+              $found = (Test-Path (Join-Path $bin $dll)) -or (Test-Path (Join-Path "$env:SystemRoot\System32" $dll)) -or ($null -ne (Get-Command $dll -ErrorAction SilentlyContinue))
+              Write-Host ("{0,-40} {1}" -f $dll, $(if ($found) { 'found' } else { 'MISSING' }))
+            }
+          }
+          $process = Start-Simulator $exe.FullName $work @('-crashtest', 'av', 'startup')
+          if (-not $process.WaitForExit(180000)) {
+            # what the run got to before it hung: the folder, its log, the processes beside it
+            Get-ChildItem $work -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+            Get-ChildItem $work -Recurse -Filter 'log*.txt' | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+            # a message box up says what it waits for in its title (the loader's, the processor check's, the simulator's)
+            Get-Process | Where-Object { $_.ProcessName -match 'eu07|WerFault|csrss' } | Format-Table Id, ProcessName, StartTime, MainWindowTitle, @{ n = 'Threads'; e = { $_.Threads.Count } } -AutoSize | Out-String -Width 300 | Write-Host
+            $process.Kill()
+            throw 'the crash test hung'
+          }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $report = Get-ChildItem (Join-Path $work 'crashdumps') -Directory -Filter 'crash_*' | Select-Object -First 1
+          if (-not $report) { throw 'no crash report was written' }
+          foreach ($name in 'crash.dmp', 'crash.upload.dmp', 'crash.json', 'info.txt') {
+            if (-not (Test-Path (Join-Path $report.FullName $name))) { throw "the report has no $name" }
+          }
+          $json = Get-Content (Join-Path $report.FullName 'crash.json') -Raw | ConvertFrom-Json
+          if ($json.schema -ne 'eu07.crash/1') { throw "crash.json: schema $($json.schema)" }
+          if ($json.build.git_sha -ne '${{ github.sha }}' -and $json.build.git_sha -ne '${{ github.event.pull_request.head.sha }}') { Write-Host "crash.json names commit $($json.build.git_sha)" }
+          Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
+          # kept as the artifact whatever the checks below say, to look into when they fail
+          Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
+          # the dump people send names no folder of this run: not the build's (the executable's folder, the PDB path of
+          # its debug record), the working one or the user's profile. the full dump does name the executable's folder,
+          # which shows the check finds what it looks for. (the DLLs built here for the self-tests may carry their own
+          # PDB paths; the game's folder brings its own copies)
+          $dumpPaths = Join-Path $env:GITHUB_WORKSPACE 'tools/crash/dump_paths.py'
+          Push-Location $report.FullName
+          python $dumpPaths crash.upload.dmp --forbid (Join-Path $env:GITHUB_WORKSPACE 'build') --forbid $work --forbid $env:USERPROFILE
+          $upload = $LASTEXITCODE
+          python $dumpPaths crash.dmp --forbid "$bin" 2>&1 | Out-Null
+          $full = $LASTEXITCODE
+          Pop-Location
+          if ($upload -ne 0) { throw 'crash.upload.dmp names a folder of the run' }
+          if ($full -ne 1) { throw "dump_paths.py doesn't find the executable's folder in crash.dmp" }
+          Write-Host "crash.dmp names the executable's folder, as the full dump should; crash.upload.dmp names no folder of the run"
+          # the step ends with the last exit code, which the check of crash.dmp leaves at 1 on purpose
+          $global:LASTEXITCODE = 0
+
+      # an error reported, as a lost device is, then the crash it leads to: two reports of one run, each its own
+      - name: Crash report self-test of a crash after a reported error
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fatal', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $reports = @(Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+          foreach ($report in $reports) { Write-Host "$($report.kind) $($report.short_id) $($report.crash_id)" }
+          if ($reports.Count -ne 2) { throw "two reports expected, the error's and the crash's: $($reports.Count) written" }
+          if (@($reports | ForEach-Object { $_.kind } | Sort-Object -Unique).Count -ne 2) { throw 'an error report and a crash report expected' }
+          if ($reports[0].crash_id -eq $reports[1].crash_id) { throw "the crash got the id of the error's report" }
+
+      # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
+      # its report. the runners may have WER turned down, so this one only tells what happened
+      - name: Crash report self-test of a fail fast
+        if: ${{ matrix.variant.tests }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fastfail', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          # WER writes the report from a process of its own, a moment after
+          Start-Sleep -Seconds 20
+          $json = Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $json) { throw 'no report of the fail fast (WER may be off on the runner)' }
+          $report = Get-Content $json.FullName -Raw | ConvertFrom-Json
+          Write-Host "report $($report.short_id) written by $($report.dump.written_by), exception $($report.exception.code)"
+
+      - name: Upload the crash report of the self-test
+        if: ${{ !cancelled() && matrix.variant.tests }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crashtest-report-${{ matrix.variant.suffix }}
+          path: ${{ runner.temp }}/crashtest-report
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -472,6 +644,138 @@ jobs:
   # ============================================================
   # Linux / GCC
   # ============================================================
+
+  # the symbol store of the build: its executables and PDBs filed by their ids, with the Breakpad symbols, so that a dump
+  # of any build people got can be walked to our functions (tools/crash/symstore.py). the crash report of the self-test
+  # is walked with it, which is the proof. kept as an artifact, and sent to the symbol server when one is set up
+  symbols:
+    name: Symbol store
+    needs: [changes, windows]
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      DUMP_SYMS_VERSION: "2.3.9"
+      STACKWALK_VERSION: "0.27.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # the tests of gpupolicy.py compare its tables of the cards with the simulator's
+          sparse-checkout: |
+            tools/crash
+            utilities/crashdump_format.cpp
+          sparse-checkout-cone-mode: false
+
+      - name: Restore the crash tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crash-tools
+          key: crash-tools-dump_syms-${{ env.DUMP_SYMS_VERSION }}-stackwalk-${{ env.STACKWALK_VERSION }}
+
+      - name: Build the crash tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/crash-tools dump_syms@${DUMP_SYMS_VERSION} minidump-stackwalk@${STACKWALK_VERSION}
+
+      - name: Unit tests of the crash tools
+        run: python3 -m unittest discover -s tools/crash/tests -v
+
+      - name: Tests of the report server (Python and the Cloudflare Worker)
+        run: |
+          python3 -m unittest discover -s tools/crash/server -p "test_*.py" -v
+          node --version
+          node --test tools/crash/worker/test/*.test.js
+
+      - name: Download the Windows build (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/bin
+
+      - name: Download the Windows symbols (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/pdb
+
+      - name: Download the Windows build (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/bin
+
+      - name: Download the Windows symbols (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/pdb
+
+      - name: Download the crash report of the self-test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: crashtest-report-avx2
+          path: crashtest-report
+
+      - name: Lay out the symbol store
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
+        run: |
+          for variant in avx2 noavx2; do
+            [ -d "build/$variant/bin" ] || continue
+            python3 tools/crash/symstore.py --images "build/$variant/bin" --pdbs "build/$variant/pdb" --out store \
+              --sha "$SHA" --branch "$BRANCH" --run "$GITHUB_RUN_ID" --channel "$CHANNEL" --variant "$variant" \
+              --require eu07-
+          done
+          du -sh store
+
+      - name: Walk the dump of the self-test with the symbol store
+        shell: bash
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Walk the dump people send (crash.upload.dmp, paths and stack memory filtered) down to the crash test
+        shell: bash
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --dump upload --symbols store/symbols --no-microsoft \
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
+        shell: bash
+        run: |
+          python3 tools/crash/aggregate.py crashtest-report --symbols store/symbols --no-microsoft \
+            --cache .crash-cache --title "Crash self-test, aggregated" --json aggregate.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" aggregate.json
+
+      - name: Upload the symbol store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: symbol-store-${{ github.event.pull_request.head.sha || github.sha }}
+          path: store
+          if-no-files-found: error
+          # the builds people get (staging, master, the tags of releases) keep their symbols for 90 days; a pull request
+          # or another branch for 14, as long as the PDBs it is made of
+          retention-days: ${{ (github.event_name != 'pull_request' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))) && 90 || 14 }}
+
+      # to the symbol server (eu07.ingest/1) when the repository has one set up; without it the artifact above is the store
+      - name: Send the symbols to the symbol server
+        if: github.event_name != 'pull_request'
+        env:
+          EU07_SYMBOL_SERVER: ${{ vars.EU07_SYMBOL_SERVER }}
+          EU07_SYMBOL_TOKEN: ${{ secrets.EU07_SYMBOL_TOKEN }}
+        run: |
+          if [ -z "$EU07_SYMBOL_SERVER" ] || [ -z "$EU07_SYMBOL_TOKEN" ]; then
+            echo "no symbol server set up (vars.EU07_SYMBOL_SERVER, secrets.EU07_SYMBOL_TOKEN): the store stays an artifact"
+            exit 0
+          fi
+          python3 tools/crash/upload_symbols.py store
 
   linux:
     name: Linux x64 / GCC / ${{ matrix.variant.name }}
