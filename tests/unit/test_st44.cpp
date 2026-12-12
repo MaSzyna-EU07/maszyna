@@ -142,7 +142,7 @@ TEST_CASE("st44 circuit: a motor run away from the generator is left out of its 
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
 	std::array<double, 6> omega{};
 	omega.fill(base);
-	auto const step{[&circuit, &closed, &omega] {
+	auto const step{[&circuit, closed, &omega] {
 		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 	}};
 	for (int i = 0; i < 300; ++i) {
