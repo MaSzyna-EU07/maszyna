@@ -206,7 +206,7 @@ class ProtectionRelays
 	// the pressure switch in the step, from the pressures [bar]
 	void UpdatePressureSwitch(double const cylinderPressure, double const pipePressure)
 	{
-		auto const pipe{config.pipeOn > config.pipeOff ? pipePressure <= config.pipeOff || (pressureSwitch && pipePressure < config.pipeOn) : pipePressure < config.pipeOff};
+		auto const pipe{config.pipeOn > config.pipeOff ? pipePressure < config.pipeOff || (pressureSwitch && pipePressure < config.pipeOn) : pipePressure < config.pipeOff};
 		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipe);
 	}
 

@@ -1421,9 +1421,9 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
 	extract_value(config.bogieBase, "BogieBase", line, "");
-	extract_value(config.speedA, "SpeedMuA", line, "");
-	extract_value(config.speedB, "SpeedMuB", line, "");
-	extract_value(config.speedC, "SpeedMuC", line, "");
+	read_not_negative(config.speedA, "SpeedMuA", line);
+	read_not_negative(config.speedB, "SpeedMuB", line);
+	read_positive(config.speedC, "SpeedMuC", line);
 }
 
 // DEExcitation: the excitation of the generator by an amplistat and its selective node, the load regulator by the core
@@ -1626,7 +1626,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	read_not_negative(engineGuard.crankingMoment, "CrankingMoment", Input);
 	read_not_negative(engineGuard.crankingOilFactor, "CrankingOilFactor", Input);
 	read_positive(engineGuard.starterTimeLimit, "StarterTimeLimit", Input);
-	dieselCooling.config.enabled = extract_value("CoolingModel", Input) == "HeatBalance";
+	dieselCooling.config.enabled = ToLower(extract_value("CoolingModel", Input)) == "heatbalance";
 	if (dieselCooling.config.enabled)
 	{
 		// warm and ready to start, as the heat model has it

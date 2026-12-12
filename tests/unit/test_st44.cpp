@@ -541,3 +541,41 @@ TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circui
 		CHECK(loco->Circuit().GeneratorTemperature() != doctest::Approx(80.0));
 	}
 }
+
+TEST_CASE("st44: the adhesion falling with the speed refuses values that would make it negative, CoolingModel takes any case") {
+	vehicle loco{definition::fiz("st44_v2/m62-1151")
+	                 .set("Polach", "SpeedMuA", "-0.3")
+	                 .set("Polach", "SpeedMuB", "-0.2")
+	                 .set("Polach", "SpeedMuC", "0")
+	                 .set("Engine", "CoolingModel", "heatbalance"),
+	             0.0, "m62", 1};
+	auto const &adhesion{loco->Wheelsets().config};
+	CHECK(adhesion.speedA == 0.0);
+	CHECK(adhesion.speedB == 0.0);
+	CHECK(adhesion.speedC == 1.0);
+	CHECK(loco->Wheelsets().SpeedFactor(30.0) == 1.0);
+	CHECK(loco->Cooling().config.enabled);
+}
+
+TEST_CASE("st44: the pressure switch with its hysteresis trips under PressureSwitchOff and picks up at PressureSwitchOn, as the one without") {
+	physics::ProtectionRelays relays;
+	relays.config.hasPressureSwitch = true;
+	relays.config.pressureSwitchWatchesCylinders = false;
+	relays.config.pipeOff = 3.0;
+	relays.config.pipeOn = 4.5;
+	relays.UpdatePressureSwitch(0.0, 3.0);
+	CHECK_FALSE(relays.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 2.99);
+	CHECK(relays.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 4.49);
+	CHECK(relays.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 4.5);
+	CHECK_FALSE(relays.PressureSwitchTripped());
+	// without PressureSwitchOn: under 3.6 bar, as ever
+	relays.config.pipeOff = 3.6;
+	relays.config.pipeOn = 3.6;
+	relays.UpdatePressureSwitch(0.0, 3.6);
+	CHECK_FALSE(relays.PressureSwitchTripped());
+	relays.UpdatePressureSwitch(0.0, 3.59);
+	CHECK(relays.PressureSwitchTripped());
+}
