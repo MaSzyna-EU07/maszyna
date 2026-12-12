@@ -12,6 +12,12 @@ fuel and the adhesion of each wheelset by the law of Polach are used as they are
 Every part is switched on by optional keys and sections of the `.fiz`. Without them a vehicle runs exactly as before:
 the whole unit test suite, the golden traces of every vehicle among them, passes number for number.
 
+The excitation by the amplistat works only with all it needs: `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`,
+`DieselTorqueModel=Yes` (the load regulator follows the governor's rack) and `DEExcitationSettings:` up to the last
+position. A file with only some of them logs once, after it is read, what is missing
+(`DEExcitation: the excitation by the amplistat needs ..., the vehicle runs without it`), and the vehicle runs as it did
+without them.
+
 The data for the game's own ST44 (`dynamic/pkp/st44_v2` in the SVN) is in [`docs/st44_v2/`](st44_v2/):
 
 - `st44.fiz.inc` is the new physics file, included by `st44-1030.fiz`, `st44-282.fiz` and the other ST44 and M62 of the
@@ -65,7 +71,11 @@ electromotive force linearised in the current, so a step holds however stiff the
   of fig. 5-9 at full field (461–904 A at 570 V) after the copper at 110 °C, the temperature of the book's
   characteristics (fig. 5-5), and the brushes.
 - The slip relays BB303 watch the bridges of the motors 1-2, 3-4 and 5-6: at 2.7 V across the fields of a pair they take
-  the excitation off, back at 0.85 of it; the lamp of the load taken off blinks meanwhile.
+  the excitation off, back at 0.85 of it (`SlipRelayReturn`, over 0 and up to 1; another value is logged and 0.85
+  taken); the lamp of the load taken off blinks meanwhile. With the excitation off the currents die away with the field of
+  the generator, so the relays drop out again only once the currents have fallen, not from one step to the next: at
+  8 km/h on position 15, in the conditions of the book's fig. 1-2, they pick up about 1.7 times a second and each state
+  lasts 0.22 s at the least (the book gives no rate).
 - The forces of the motors each go to their wheelsets in the law of Polach (a new optional span of `WheelsetAdhesion`).
 
 ### The shunt field relays (`ShuntResistanceOn`, `ShuntResistanceOff`, `shuntresistancerelay.h`)
@@ -75,6 +85,12 @@ the speed. They pick up at 0.2116 and 0.2509 Ω and drop out at 0.098 and 0.1067
 2250 A, off at 3600 and 3450 A) on the hyperbola of 1270 kW, the power of the generator the book's characteristic is
 drawn for. The file
 keeps `RelayType=1` with the speeds of `MotorParamTable`: a build without these keys shunts by the speed.
+
+A stage has relays only when it picks up at a value over 0 and drops out under it, and only after a stage that has them:
+with `ShuntResistanceOn` of one value the second stage isn't shunted, and a drop-out not under its pick-up, which would
+take the stage in and out every `ShuntResistanceDelay`, leaves that stage and those after it without relays and is
+told in the log. The relays take a stage over those they have down again. Through the band of each stage the field goes
+up once accelerating and down once slowing down, on every position (a test counts it on positions 9, 12 and 15).
 
 ### The engine (`DieselTorqueModel=Yes`, `DieselFullLoad:`)
 
@@ -104,6 +120,19 @@ engine, the more of them the colder the oil: 1830 A at once, about 790 A after 5
   temperatures (5 K when not given, assumed as the thermostats of the shutters; the book gives no differential).
 - `EngineOverspeedRpm=872`: the safety governor stops the engine, which doesn't start again until it has stopped.
 
+None of these latches until the controller is back at 0: each gives the excitation or the load back by itself once its
+cause is gone (the pressure, the temperature, the slip), so the AI, which keeps its controller where it wants the force,
+isn't left without power. The safety governor opens the line breaker, which the AI closes again as for any other cause
+once the engine has stopped. The ST44 has no overcurrent relay of the motors in this model: `ImaxLo` isn't in the file,
+and with `DEMotors:` the current `Im` it would be compared with is that of the generator.
+
+### The snapshot
+
+A snapshot keeps, for a vehicle that has them, the amplistat, the exciter and the core of ID, the current and the
+temperature of each motor and of the generator with its voltage, current and electromotive force, the timer of the shunt
+field relays, the cooling with its switches, the emergency excitation, the load taken off, the safety governor and the
+time the starter has been turning the engine. The load of the fan of the radiators on the engine is put back from the
+speed of the fan, so the governor's next step goes on from what it had.
 ### The cooling (`CoolingModel=HeatBalance`, `Cooling:`, `dieselcooling.h`)
 
 The circuit of the engine with its radiator, the oil with its exchanger, the water of the oil with the other radiator, one
