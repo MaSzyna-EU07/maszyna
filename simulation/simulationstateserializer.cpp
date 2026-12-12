@@ -984,7 +984,16 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     }
     else {
         reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
-        if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
+        if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
+            // recorded where an included SBT file gave the geometry of the scenery (include_binary_terrain()): no cache of the shapes goes with it
+            auto sbtsettings { settings };
+            sbtsettings.includedSbt = true;
+            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table ).empty() ) {
+                settings = std::move( sbtsettings );
+                reason.clear();
+            }
+        }
+        else if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
             // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
             if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
                 reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
@@ -1133,6 +1142,12 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         terrainblocks = false;
         binaryterrain = classicterrain;
         WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
+    }
+    if( ( true == terrainblocks ) && ( true == state->cachesettings.includedSbt ) ) {
+        // the logic cache was recorded with an included SBT file giving the geometry of the scenery: the shapes are read as without
+        // world.terrain from the start, as they were from that file on, before which none was read
+        terrainblocks = false;
+        WriteLog( "Shape cache not used: an included SBT file gives the geometry of the scenery, as without world.terrain" );
     }
 
 	state->scratchpad.name = Scenariofile;
@@ -1920,6 +1935,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
+        if( ( true == state->cachesettings.terrain ) && ( false == state->scratchpad.binary.terrainBlocks ) ) {
+            // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes with it
+            state->cachesettings.includedSbt = true;
+        }
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
@@ -3272,7 +3291,7 @@ namespace {
 // the text yet and every one of them is usable, each is loaded once, and if that can't be done the scenery
 // falls back on the default binary file of the scenario, or on the text.
 void
-include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
+include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool const Replaying ) {
 
     auto &binary { Scratchpad.binary };
 
@@ -3283,9 +3302,19 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
         return;
     }
     if( true == binary.terrainBlocks ) {
-        // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
-        WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
-        return;
+        // a replay meets the file only where the recording went on with world.terrain, and its count of the shapes misses those of the cache
+        if( ( true == Replaying ) || ( binary.geometry_imported > 0 ) || ( true == Scratchpad.initialized ) || ( false == binary.terrain_textfiles.empty() )
+         || ( false == simulation::Region->is_scene( File ) ) ) {
+            // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
+            WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
+            return;
+        }
+        // the file gives the geometry of the scenery without world.terrain, and no shape was read yet: it gives it with the key too, so
+        // that the scenery looks as without it. the shapes are read as without the key, and no cache of the shapes goes with the logic
+        // cache (load_settings::includedSbt)
+        binary.terrainBlocks = false;
+        binary.terrain_heights = false;
+        WriteLog( std::format( "Included SBT file: {} gives the geometry of the scenery, the shapes are read as without world.terrain", File ) );
     }
     if( false == binary.terrain_textfiles.empty() ) {
         // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
@@ -3498,7 +3527,7 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 			{
 				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
 			}
-			include_binary_terrain(file, Scratchpad);
+			include_binary_terrain(file, Scratchpad, Input.replaying());
 		}
 	}
 	if (false == includes.empty())
