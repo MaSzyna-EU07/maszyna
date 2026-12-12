@@ -899,6 +899,24 @@ sound_source::has_bookends() const {
     return sound(sound_id::begin).buffer != null_handle && sound(sound_id::end).buffer != null_handle;
 }
 
+void
+sound_source::RolloffInside( float const rolloff, float const trim ) {
+
+    rolloffInside = rolloff;
+    rolloffTrimInside = trim;
+    if( m_properties.rolloff == rolloff ) {
+        // already heard inside: the trim reaches the sounds playing on their next sync
+        m_properties.rolloffTrim = trim;
+    }
+}
+
+float
+sound_source::ReferenceDistance() {
+
+    update_soundproofing();
+    return std::max( m_range, 0.f ) * ( 1.f / 16.f ) * m_properties.soundproofing;
+}
+
 // returns location of the sound source in simulation region space
 glm::dvec3
 sound_source::location() const {
@@ -1020,6 +1038,10 @@ sound_source::update_soundproofing() {
     }
     // the walls muffle the sound, the trim below only lowers its volume
     m_properties.soundproofing_hf = m_properties.soundproofing;
+    // inside the vehicle carrying it the sound comes through its body and off the walls, and fades less with the distance
+    auto const inside { rolloffInside >= 0.f && m_owner != nullptr && m_owner == listenervehicle && false == FreeFlyModeFlag };
+    m_properties.rolloff = ( inside ? rolloffInside : EU07_SOUND_ROLLOFF );
+    m_properties.rolloffTrim = ( inside ? rolloffTrimInside : 1.f );
     // for ambient sounds reduce their volume to account for their placement right on top of the listener
     if( m_range < -1 ) {
         m_properties.soundproofing *= 0.4f;

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
+#include "world/RailClatter.h"
 
 using namespace track_rails;
 
@@ -1277,4 +1278,203 @@ track_rails::switch_blade const &TTrack::blade( int const Path ) const {
     blade_bends( result );
     result.valid = true;
     return result;
+}
+
+// the clatter of the wheels on the joints and gaps of switches and double slips, found from the paths of the tracks alone
+namespace {
+
+// the most tracks a double slip is looked for in: its four parts, the plain tracks between them and those leading to them
+constexpr std::size_t slipGroupSize { 16 };
+// a plain track this short leading to a part of a double slip is a part of it too: it carries the acute frog, and the joint is at its far
+// end. A double slip 1:9 is laid as parts of 8.8 m, plain tracks of 3.4 m between them and of 6.1 m leading to them, 33.2 m in all
+constexpr double slipLeadLength { 15.0 };
+// a double slip has four parts; a switch of a name like theirs on its own is a plain switch
+constexpr std::size_t slipParts { 4 };
+
+// a rail of a path in plan, its gauge line every quarter of a metre along the path
+rail_clatter::Rail clatterRail( TTrack const &track, int const path, double const side ) {
+
+    rail_clatter::Rail rail;
+    auto const &segment { path_segment( track, path ) };
+    auto const length { segment.GetLength() };
+    auto const halfWidth { 0.5 * std::abs( track.fTrackWidth ) };
+    auto const count { std::max( 1, static_cast<int>( std::ceil( length / 0.25 ) ) ) };
+    for( int i = 0; i <= count; ++i ) {
+        auto const distance { length * i / count };
+        glm::dvec3 point;
+        glm::dvec3 across;
+        segment.plan_frame( distance, point, across );
+        auto const gauge { point + across * ( side * halfWidth ) };
+        rail.points.emplace_back( gauge.x, gauge.z );
+        rail.distances.push_back( distance );
+    }
+    return rail;
+}
+
+// the base of the name of a part of a double slip, without the letter of the part
+std::string slipBase( TTrack const &track ) {
+
+    auto const &name { track.name() };
+    return name.substr( 0, name.size() - 1 );
+}
+
+bool slipPart( TTrack const *track, std::string_view const base ) {
+
+    return track != nullptr && track->DoubleSlip() && slipBase( *track ) == base;
+}
+
+// the parts of double slips the plain track is joined to, at its Point1 and its Point2
+std::array<TTrack const *, 2> slipEnds( TTrack const &track ) {
+
+    return {
+        ( track.trPrev != nullptr && track.trPrev->DoubleSlip() ? track.trPrev : nullptr ),
+        ( track.trNext != nullptr && track.trNext->DoubleSlip() ? track.trNext : nullptr ) };
+}
+
+// a short plain track joined to the parts of one double slip, at one end or both: it carries an acute frog of the slip, or lies between
+// its parts. One joining the parts of two slips belongs to neither
+bool slipLead( TTrack const *track ) {
+
+    if( track == nullptr || track->eType != tt_Normal || track->Segment == nullptr || track->Length() > slipLeadLength ) {
+        return false;
+    }
+    auto const [ atStart, atEnd ] { slipEnds( *track ) };
+    if( atStart == nullptr || atEnd == nullptr ) {
+        return atStart != nullptr || atEnd != nullptr;
+    }
+    return slipBase( *atStart ) == slipBase( *atEnd );
+}
+
+// the tracks joined to the Track at the ends of its paths, which make the group of a double slip with it
+std::vector<TTrack const *> slipNeighbours( TTrack const &track, std::string_view const base ) {
+
+    std::vector<TTrack const *> neighbours;
+    for( int path = 0; path < path_count( track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            if( auto const *other { path_neighbour( track, path, end ) }; slipPart( other, base ) || slipLead( other ) ) {
+                neighbours.push_back( other );
+            }
+        }
+    }
+    return neighbours;
+}
+
+// the tracks of the double slip the Part belongs to: the parts of the same name and the short plain tracks between them and leading to
+// them. Just the Part, where there aren't four parts of the name joined together
+std::vector<TTrack const *> slipGroup( TTrack const &part ) {
+
+    auto const base { slipBase( part ) };
+    auto group { rail_clatter::SlipWalk( &part, slipGroupSize,
+        [ &base ]( TTrack const *track ) { return slipNeighbours( *track, base ); },
+        [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
+    if( auto const parts { std::ranges::count_if( group, [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
+        static_cast<std::size_t>( parts ) < slipParts ) {
+        return { &part };
+    }
+    return group;
+}
+
+// the gaps along the Path of the Track, where the rails of the other paths of the Tracks cross its own
+std::vector<double> crossedGaps( TTrack const &track, int const path, std::vector<TTrack const *> const &tracks ) {
+
+    std::array const ours { clatterRail( track, path, -1.0 ), clatterRail( track, path, 1.0 ) };
+    std::vector<rail_clatter::Rail> others;
+    for( auto const *other : tracks ) {
+        for( int otherPath = 0; otherPath < path_count( *other ); ++otherPath ) {
+            if( other == &track && otherPath == path ) {
+                continue;
+            }
+            others.push_back( clatterRail( *other, otherPath, -1.0 ) );
+            others.push_back( clatterRail( *other, otherPath, 1.0 ) );
+        }
+    }
+    return rail_clatter::PathGaps( ours, others );
+}
+
+// the tracks whose rails make the gaps of a track, and whether they're the group the track is part of
+struct ClatterSet {
+    std::vector<TTrack const *> tracks;
+    bool grouped { false };
+};
+
+ClatterSet plainClatterSet( TTrack const &track ) {
+
+    auto const [ atStart, atEnd ] { slipEnds( track ) };
+    auto const *part { atStart != nullptr ? atStart : atEnd };
+    if( part == nullptr ) {
+        return {};
+    }
+    if( slipLead( &track ) ) {
+        auto group { slipGroup( *part ) };
+        if( std::ranges::find( group, &track ) == group.end() ) {
+            return {};
+        }
+        return { std::move( group ), true };
+    }
+    if( atStart == nullptr || atEnd == nullptr ) {
+        return {};
+    }
+    // a track between two double slips belongs to neither, but carries the acute frogs of both
+    auto tracks { slipGroup( *atStart ) };
+    std::ranges::copy( slipGroup( *atEnd ), std::back_inserter( tracks ) );
+    return { std::move( tracks ), false };
+}
+
+ClatterSet clatterSet( TTrack const &track ) {
+
+    if( track.eType == tt_Switch ) {
+        if( track.SwitchExtension == nullptr || track.SwitchExtension->Segments[ 0 ] == nullptr || track.SwitchExtension->Segments[ 1 ] == nullptr ) {
+            return {};
+        }
+        if( track.DoubleSlip() ) {
+            return { slipGroup( track ), true };
+        }
+        return { { &track }, true };
+    }
+    if( track.eType != tt_Normal || track.Segment == nullptr ) {
+        return {};
+    }
+    return plainClatterSet( track );
+}
+
+} // namespace
+
+void TTrack::settleClatter() {
+
+    clatter = {};
+    clatter.stamp = s_layoutstamp;
+    auto const set { clatterSet( *this ) };
+    if( set.tracks.empty() ) {
+        return;
+    }
+    if( set.grouped ) {
+        // the parts of a double slip differ by their letters, while its plain tracks are often unnamed
+        clatter.group = rail_clatter::Representative(
+            std::span<TTrack const *const>( set.tracks ),
+            []( TTrack const *track ) { return track->eType == tt_Switch; },
+            []( TTrack const *track ) { return track->name(); } );
+        // a movable nose closes the flangeway of the frog of a plain switch
+        if( set.tracks.size() == 1 && SwitchExtension != nullptr && SwitchExtension->m_movablenose ) {
+            return;
+        }
+    }
+    for( int path = 0; path < track_rails::path_count( *this ); ++path ) {
+        clatter.gaps[ static_cast<std::size_t>( path ) ] = crossedGaps( *this, path, set.tracks );
+    }
+}
+
+TTrack const *TTrack::ClatterGroup() {
+
+    if( clatter.stamp != s_layoutstamp ) {
+        settleClatter();
+    }
+    return clatter.group;
+}
+
+std::vector<double> const &TTrack::ClatterGaps( int const path ) {
+
+    if( clatter.stamp != s_layoutstamp ) {
+        settleClatter();
+    }
+    return clatter.gaps[ static_cast<std::size_t>( std::clamp( path, 0, 1 ) ) ];
 }

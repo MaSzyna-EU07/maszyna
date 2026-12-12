@@ -60,6 +60,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/RailClatter.h"
 
 
 bool TDynamicObject::Update(double dt, double dt1)
@@ -561,67 +562,129 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
 }
 
 // the clatter of the wheels over the rail joints, and the jolts they give
+void TDynamicObject::trimClatterInside()
+{
+    if( false == Global.clatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
+        return;
+    }
+    // the loudness the vehicle's data were made for is that of all its axles together, faded as outside sounds are; it's kept, laid out
+    // more evenly over the axles
+    auto const reference { static_cast<double>( m_axlesounds.front().clatter.ReferenceDistance() ) };
+    std::vector<double> distances;
+    distances.reserve( m_axlesounds.size() );
+    for( auto const &axle : m_axlesounds ) {
+        distances.push_back( glm::distance( axle.clatter.location(), Global.pCamera.Pos ) );
+    }
+    auto const trim { static_cast<float>( rail_clatter::PowerTrim( distances, reference, EU07_SOUND_ROLLOFF, clatterRolloffInside ) ) };
+    // passed on only when it changes enough to be heard, as each change sets the gain of the sounds playing anew
+    if( std::abs( trim - clatterTrim ) <= rail_clatter::trimStep * clatterTrim ) {
+        return;
+    }
+    clatterTrim = trim;
+    for( auto &axle : m_axlesounds ) {
+        axle.clatter.RolloffInside( clatterRolloffInside, trim );
+    }
+}
+
+void TDynamicObject::forgetAxlePlaces()
+{
+    for( auto &axle : m_axlesounds ) {
+        axle.under = nullptr;
+    }
+}
+
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
-    if( MyTrack->fSoundDistance != -1 ) {
-
-        if( MyTrack->fSoundDistance != dRailLength ) {
-            if( dRailLength > 0.0 ) {
-                for( auto &axle : m_axlesounds ) {
-                    axle.distance = axle.offset;
-                    axle.atjoints = false;
-                }
-            }
-            dRailLength = MyTrack->fSoundDistance;
-        }
-        if( dRailLength > 0.0 ) {
-            if( physics->Vel > 0 ) {
-                // TODO: track quality and/or environment factors as separate subroutine
-                auto volume =
-                    std::lerp(
-                        0.8, 1.2,
-                        std::clamp(
-                            MyTrack->iQualityFlag / 10.0,
-                            0.0, 1.5 ) );
-                switch( MyTrack->eEnvironment ) {
-                    case e_tunnel: {
-                        volume *= 1.3;
-                        break;
-                    }
-                    case  e_bridge: {
-                        volume *= 1.5;
-                        break;
-                    }
-                    default: {
-                        break;
-                    }
-                }
-                if( dRailLength > 0.0 ) {
-                    auto axleindex { 0 };
-                    auto const directioninconsist { (
-                        ctOwner == nullptr ?
-                            1 :
-                            ctOwner->Vehicle()->DirectionGet() == DirectionGet() ? 1 : -1 ) };
-                    for( auto &axle : m_axlesounds ) {
-                        if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
-                         && physics->Vel > 0.1 ) {
-                            // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-                            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
-                            axle.clatter
-                                .pitch( frequency )
-                                .gain( volume )
-                                .play();
-                            applyJointJolt( axleindex );
-                        }
-                        ++axleindex;
-                    }
-                }
-            }
-        }
+    trimClatterInside();
+    // with sound.switchclatter the axles follow the tracks under them; when they aren't followed on a step, the next one starts afresh
+    if( false == followAxleClatter( dDOMoveLen ) ) {
+        forgetAxlePlaces();
     }
     // McZapkie-260202 end
+}
+
+bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
+{
+    if( MyTrack->fSoundDistance == -1 ) {
+        return false;
+    }
+    if( MyTrack->fSoundDistance != dRailLength ) {
+        if( dRailLength > 0.0 ) {
+            resetAxleCounts();
+        }
+        dRailLength = MyTrack->fSoundDistance;
+    }
+    // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
+    if( ( dRailLength <= 0.0 && false == Global.switchClatter ) || physics->Vel <= 0 ) {
+        return false;
+    }
+    auto const volume { clatterVolume() };
+    auto axleindex { 0 };
+    auto directioninconsist { 1 };
+    if( ctOwner != nullptr && ctOwner->Vehicle()->DirectionGet() != DirectionGet() ) {
+        directioninconsist = -1;
+    }
+    for( auto &axle : m_axlesounds ) {
+        if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
+         && physics->Vel > 0.1 ) {
+            // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
+            auto const clatterPitch { static_cast<float>( true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0 ) };
+            axle.clatter
+                .pitch( clatterPitch )
+                .gain( static_cast<float>( volume ) )
+                .play();
+            applyJointJolt( axleindex );
+        }
+        ++axleindex;
+    }
+    return true;
+}
+
+void TDynamicObject::resetAxleCounts()
+{
+    for( auto &axle : m_axlesounds ) {
+        // with sound.switchclatter each axle counts the rails under itself, and their length changes where it gets to them
+        if( false == Global.switchClatter ) {
+            axle.distance = axle.offset;
+        }
+        axle.atjoints = false;
+    }
+}
+
+double TDynamicObject::clatterVolume() const
+{
+    // TODO: track quality and/or environment factors as separate subroutine
+    auto volume =
+        std::lerp(
+            0.8, 1.2,
+            std::clamp(
+                MyTrack->iQualityFlag / 10.0,
+                0.0, 1.5 ) );
+    switch( MyTrack->eEnvironment ) {
+        case e_tunnel: {
+            volume *= 1.3;
+            break;
+        }
+        case  e_bridge: {
+            volume *= 1.5;
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+    return volume;
+}
+
+void TDynamicObject::placeAxleRails( TTrack const &track )
+{
+    for( auto &axle : m_axlesounds ) {
+        // the rails the axles count from the start, so that each vehicle keeps the joints where its place on the track puts them
+        axle.railLength = ( track.eType != tt_Switch && track.fSoundDistance > 0.f ? track.fSoundDistance : 0.0 );
+        axle.under = nullptr;
+    }
 }
 
 // the jolt of an axle over a rail joint: vertical on a plain track, vertical and sideways on a switch
