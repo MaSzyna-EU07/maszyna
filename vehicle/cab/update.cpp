@@ -1489,6 +1489,8 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	updateWiperGauges();
 	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
+	ggEmergencyMotorsSwitch.UpdateValue(controlled->EmergencyMotors() ? 1.f : 0.f);
+	ggEmergencyMotorsSwitch.Update();
 	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	ggAutoRelayButton.Update();
 	// NBMX wrzesien 2003 - drzwi

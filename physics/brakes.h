@@ -36,6 +36,7 @@ Knorr/West EP - żeby był
 #include "physics/friction.h" // Pascal unit
 #include "physics/weatherphysics.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -514,6 +515,8 @@ class TBrake
 	{
 		RV = RVR;
 	}; // ustalenie przelozenia rapida
+	/// <summary>Sets the speeds the rapid step comes in over and goes out under [km/h]. Default no-op; overridden where supported.</summary>
+	virtual void SetRapidSpeeds(double const /*On*/, double const /*Off*/) { /* no effect for this device type */ }
 	/// <summary>
 	/// Sets the load-weighing parameters (empty/loaded mass, empty-mass cylinder pressure).
 	/// Default no-op; overridden where load-weighing is supported.
@@ -803,6 +806,13 @@ class TLSt : public TESt4R
 
 	// double CylFlowSpeed[2][2]; // zmienna nie używana
 
+	/// <summary>Speed the rapid step comes in over [km/h].</summary>
+	double rapidOnSpeed = 55.0;
+	/// <summary>Speed the rapid step goes out under [km/h]; the same as rapidOnSpeed, no hysteresis.</summary>
+	double rapidOffSpeed = 55.0;
+	/// <summary>The rapid step in, held between the two speeds.</summary>
+	bool rapidStage = false;
+
   protected:
 	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
@@ -822,6 +832,12 @@ class TLSt : public TESt4R
 	/// <summary>Sets the rapid step ratio (RM = 1 - RMR).</summary>
 	/// <param name="RMR">Reduction ratio (0 disables rapid, &gt; 0 enables).</param>
 	void SetRM(double const RMR) override; // ustalenie przelozenia rapida
+	/// <summary>The rapid step with a hysteresis of the speed, as the two-stage LSt1 of the ST43: in over On, out under Off [km/h].</summary>
+	void SetRapidSpeeds(double const On, double const Off) override
+	{
+		rapidOnSpeed = On;
+		rapidOffSpeed = std::min(Off, On);
+	}
 	/// <summary>One-step distributor advance for LSt (DCV + rapid + ED release).</summary>
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Computes the high-pressure inflow (replenishes the auxiliary reservoir from the main line).</summary>
@@ -870,6 +886,8 @@ class TEStED : public TLSt
 
   public:
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
+	/// <summary>The EStED switches its rapid step at RV (CylinderFlow()), so the speeds of the LSt's two stages don't apply to it.</summary>
+	void SetRapidSpeeds(double const /*On*/, double const /*Off*/) override { /* no effect for this device type */ }
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
 	/// <summary>Initialises the EStED — sets up Miedzypoj, ImplsRes and the nozzle characteristics.</summary>

@@ -958,54 +958,13 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	UpdateBrakeWeather(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
-	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
-	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
-	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
+	if (wheelsetAdhesion.config.enabled && nAxles > 0)
 	{
-		slippingWheels = true;
+		UpdateWheelsetAdhesion(dt);
 	}
-	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
-	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	else
 	{
-		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
-		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
-		slippingWheels = false;
-		nrotValue = travelSpeed / M_PI / wheelDiameter;
-	}
-	double temp_nrot = nrotValue;
-	if (true == slippingWheels)
-	{
-
-		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
-		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
-		{
-			slippingWheels = false;
-			temp_nrot = travelSpeed / M_PI / wheelDiameter;
-		}
-	}
-	if (true == slippingWheels)
-	{
-		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
-		if (Fwheels * Sign(travelSpeed) > 0)
-		{
-			FTrain = Fwheels + brakingForce * Sign(travelSpeed);
-		}
-		else if (FTrain * Sign(travelSpeed) > 0)
-		{
-			brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
-		}
-		else
-		{
-			double factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
-			brakingForce *= factor;
-			FTrain *= factor;
-		}
-		if (std::abs(nrotValue) < 0.1)
-		{
-			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
-		}
-
-		nrotValue = temp_nrot;
+		UpdateVehicleSlip(dt);
 	}
 	nrot_eps = (abs(nrotValue) - old_nrot) / dt;
 	// doliczenie sił z innych pojazdów
@@ -1220,6 +1179,102 @@ double physics::Vehicle::FrictionForce() const
 	else
 		FF = FrictConst1 * travelSpeed * travelSpeed + FrictConst2s;
 	return FF;
+}
+
+// the wheels of the vehicle as a whole slipping, by Adhesive(): FTrain and brakingForce held to what the rail takes
+void physics::Vehicle::UpdateVehicleSlip(double const dt)
+{
+	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
+	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
+	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
+	{
+		slippingWheels = true;
+	}
+	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
+	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	{
+		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
+		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
+		slippingWheels = false;
+		nrotValue = travelSpeed / M_PI / wheelDiameter;
+	}
+	double temp_nrot = nrotValue;
+	if (true == slippingWheels)
+	{
+
+		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
+		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
+		{
+			slippingWheels = false;
+			temp_nrot = travelSpeed / M_PI / wheelDiameter;
+		}
+	}
+	if (true == slippingWheels)
+	{
+		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
+		LimitForcesToWheels(Fwheels);
+		if (std::abs(nrotValue) < 0.1)
+		{
+			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
+		}
+
+		nrotValue = temp_nrot;
+	}
+}
+
+// the wheels slipping: the tractive and the braking force held to Fwheels, what the rails take, the share of each as it
+// was
+void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
+{
+	if (Fwheels * Sign(travelSpeed) > 0)
+	{
+		FTrain = Fwheels + brakingForce * Sign(travelSpeed);
+	}
+	else if (FTrain * Sign(travelSpeed) > 0)
+	{
+		brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
+	}
+	else
+	{
+		double const factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
+		brakingForce *= factor;
+		FTrain *= factor;
+	}
+}
+
+// AdhesionModel=Polach: the wheelsets each by the law of Polach (physics/components/wheelsetadhesion.h). while none slips
+// FTrain and brakingForce stay as asked, the vehicle's reduced mass carrying the wheelsets along; one slipping, they're
+// held to what the rails take, shared as the slip of the vehicle as a whole does
+void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
+{
+	WheelsetAdhesion::Inputs const inputs{
+	    .speed = travelSpeed,
+	    .radius = 0.5 * wheelDiameter,
+	    .inertia = AxleInertialMoment / nAxles,
+	    .weight = TotalMassxg,
+	    .wheelsets = nAxles,
+	    .powered = nPoweredAxles,
+	    .tractiveForce = FTrain,
+	    .brakeForce = brakingForce,
+	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
+	    .dt = dt,
+	    .pivotBase = bDist,
+	    .bogieBase = aDist,
+	    .forceShares = circuitForceShares(),
+	};
+	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
+	slippingWheels = wheelsetAdhesion.IsSlipping();
+	if (false == slippingWheels)
+	{
+		return;
+	}
+	LimitForcesToWheels(Fwheels);
+	auto const rimSpeed{wheelsetAdhesion.RimSpeed(travelSpeed)};
+	if (std::abs(rimSpeed) < 0.1 * M_PI * wheelDiameter)
+	{
+		wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
+	}
+	nrotValue = rimSpeed / (M_PI * wheelDiameter);
 }
 
 // *************************************************************************************************

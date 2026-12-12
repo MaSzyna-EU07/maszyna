@@ -479,6 +479,7 @@ commanddescription_sequence Commands_descriptions = {
     {"flashlighttoggle", command_target::entity, command_mode::oneoff},
     {"snapshotsave", command_target::simulation, command_mode::oneoff},
     {"etcsdmi", command_target::vehicle, command_mode::oneoff},
+    {"emergencymotorstoggle", command_target::vehicle, command_mode::oneoff},
 };
 
 // Maps of command and coresponding strings
@@ -936,6 +937,7 @@ std::unordered_map<std::string, user_command> const commandMap = {
     {"flashlighttoggle", user_command::flashlighttoggle},
     {"snapshotsave", user_command::snapshotsave},
     {"etcsdmi", user_command::etcsdmi},
+    {"emergencymotorstoggle", user_command::emergencymotorstoggle},
 	{"none", user_command::none}};
 
 } // namespace simulation

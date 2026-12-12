@@ -447,10 +447,16 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		{
+			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
+			// its current and the load of the engine falling away
+			vehicle.DieselElectricCircuitStep(dt);
+		}
 	}
 	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
-		vehicle.DieselElectricTractionForce(step.revolutions);
+		vehicle.DieselElectricTractionForce(step.revolutions, step.dt);
 		if (vehicle.DEDynamicBrake.level > 0.0)
 		{
 			// braking: no power asked for, so the drive above gave no force
@@ -470,14 +476,14 @@ public:
 			vehicle.diesel.fill = 0.0;
 		}
 
-		if (vehicle.enrot != target)
+		if (vehicle.Governor().config.enabled)
 		{
-			vehicle.enrot = safe_clamp(vehicle.enrot + dt / vehicle.diesel.shaftInertia * (vehicle.enrot < target ? 1.0 : -1.0 * vehicle.diesel.revolutionsDecreaseRate), // NOTE: revolutions typically drop faster than they rise
-			                           0.0, std::max(target, vehicle.enrot));
-			if (std::abs(target - vehicle.enrot) < 0.001)
-			{
-				vehicle.enrot = target;
-			}
+			// DieselTorqueModel=Yes: the revolutions from the balance of the moments (physics/components/dieselgovernor.h)
+			vehicle.DieselElectricGovernedRevolutions(target, dt);
+		}
+		else
+		{
+			vehicle.enrot = vehicle.RampEngineRevolutions(vehicle.enrot, target, dt);
 		}
 		return target;
 	}
@@ -491,8 +497,12 @@ public:
 	}
 	void AfterTractionForce(physics::Vehicle &vehicle) const override
 	{
-		// rough approximation of extra effort to overcome friction etc
-		vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
+		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
+		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
+		{
+			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		}
 	}
 	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
@@ -508,8 +518,15 @@ public:
 		}
 		updateRadiatorFans(vehicle, dt);
 	}
-	double ShowCurrent(physics::Vehicle const &vehicle, int const /*ammeter*/) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
+		if (vehicle.DieselCircuitInCharge())
+		{
+			auto const &circuit{vehicle.Circuit()};
+			// the ammeter of each group of motors; the others, the current of the generator
+			auto const group{ammeter > 0 && ammeter <= circuit.groups.config.groups};
+			return std::fabs(group ? circuit.groups.Current(static_cast<std::size_t>(ammeter) - 1) : circuit.Current());
+		}
 		return std::fabs(vehicle.Im);
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
@@ -531,7 +548,9 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
-		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1)
+		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
+		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1 &&
+		    false == vehicle.ExcitationGuard().IsOverspeedTripped())
 		{
 			vehicle.lineContactors.Close();
 		}
@@ -546,7 +565,9 @@ public:
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
-		return vehicle.dizel_Update(dt);
+		auto const relay{vehicle.dizel_Update(dt)};
+		vehicle.DieselElectricFuel(dt);
+		return relay;
 	}
 };
 

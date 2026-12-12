@@ -335,6 +335,8 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -371,6 +373,8 @@ void physics::Vehicle::derail_at_switch(int const Side, derailment::reason const
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -971,6 +975,8 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
 	// ground as the vehicles the criteria derail do, and its brake hoses tear
@@ -1033,6 +1039,8 @@ void physics::Vehicle::DerailFlank(int const Side, double const Acceleration, st
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
