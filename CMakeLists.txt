@@ -95,7 +95,12 @@ if (APPLE)
 	set (CMAKE_FIND_FRAMEWORK LAST)
 endif()
 
-option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+# macOS has no OpenGL 4.6: the game draws there with the Vulkan renderer, through MoltenVK
+if (APPLE)
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" OFF)
+else()
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+endif()
 option(WITH_VULKAN "Compile with the Vulkan 1.4 renderer (gfxrenderer vulkan); needs the submodules ref/volk and ref/Vulkan-Headers" ON)
 option(WITH_DLSS "Compile the Vulkan renderer with NVIDIA DLSS (gfx.antialiasing dlss); needs the DLSS SDK in DLSS_SDK_ROOT, cmake -P tools/fetch_dlss_sdk.cmake" OFF)
 # the development libraries of dlss (the indicator and the debug keys, gfx.dlss.developer) next to the program, in ngx_dev/. the license

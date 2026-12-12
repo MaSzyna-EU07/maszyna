@@ -1695,6 +1695,11 @@ int eu07_application::init_glfw()
 	// set before glfwInit(), so a failure of the start itself is told too
 	glfwSetErrorCallback(glfw_error_callback);
 
+	if (auto const *vulkan{gfx_renderer_factory::get_instance()->backend("vulkan")}; (vulkan != nullptr) && (vulkan->before_glfw_init != nullptr))
+	{
+		vulkan->before_glfw_init();
+	}
+
 	if (glfwInit() == GLFW_FALSE)
 	{
 		ErrorLog("Bad init: failed to initialize glfw");
@@ -1721,6 +1726,12 @@ void eu07_application::select_gfx_backend()
 {
 	auto *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
+
+	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
+	if ((Global.GfxRenderer == "default") && (factory->backend("modern") == nullptr))
+	{
+		Global.GfxRenderer = "vulkan";
+	}
 
 	if (Global.GfxRenderer == "vulkan")
 	{
