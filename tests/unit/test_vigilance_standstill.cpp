@@ -89,3 +89,8 @@ TEST_CASE("vigilance standing: the state of a snapshot of the builds before read
 	CHECK(read.back() == 1.0);
 	CHECK(read[10] == 0.0); // no time standing
 }
+
+TEST_CASE("vigilance standing: without the keys, the state of a snapshot is that of the builds before") {
+	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
+	CHECK(loco->SecuritySystem.state().size() == 11);
+}

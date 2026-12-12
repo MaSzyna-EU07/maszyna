@@ -31,19 +31,25 @@ http://mozilla.org/MPL/2.0/.
 
 std::vector<double> TSecuritySystem::state() const
 {
-	return {vigilance_timer,
-	        alert_timer,
-	        press_timer,
-	        velocity,
-	        cabsignal_active ? 1.0 : 0.0,
-	        pressed ? 1.0 : 0.0,
-	        enabled ? 1.0 : 0.0,
-	        cabsignal_lock ? 1.0 : 0.0,
-	        vigilance_suspended ? 1.0 : 0.0,
-	        power ? 1.0 : 0.0,
-	        stand_timer,
-	        neutral ? 1.0 : 0.0,
-	        static_cast<double>(cabactive)}; // the last, as a snapshot checks it
+	std::vector<double> values{vigilance_timer,
+	                           alert_timer,
+	                           press_timer,
+	                           velocity,
+	                           cabsignal_active ? 1.0 : 0.0,
+	                           pressed ? 1.0 : 0.0,
+	                           enabled ? 1.0 : 0.0,
+	                           cabsignal_lock ? 1.0 : 0.0,
+	                           vigilance_suspended ? 1.0 : 0.0,
+	                           power ? 1.0 : 0.0};
+	// the time standing only for a device with StandAwareDelay: the snapshots of the others stay those a build before
+	// it reads
+	if (StandAwareDelay > 0.0)
+	{
+		values.emplace_back(stand_timer);
+		values.emplace_back(neutral ? 1.0 : 0.0);
+	}
+	values.emplace_back(static_cast<double>(cabactive)); // the last, as a snapshot checks it
+	return values;
 }
 
 void TSecuritySystem::state(std::vector<double> const &State)
