@@ -274,10 +274,16 @@ existing data.
   its `WWList`; pulls 175 kN at 4 km/h, 60 kN at 20 and 16 kN at 80 km/h on 7i, by its circuit and not by
   `Ftmax`, `Vhyp` and `Vadd`; shunts its field at 31 km/h on any position which reaches the top of the voltage, not
   only on 7i, the engine falling to its first step for the second and a half it takes; its ammeter shows the current of
-  the generator (2100 A standing on 7i warm); its brake blocks press with a third of
+  the generator (standing on 7i 2110 A with the windings at 60 °C, 1910 A at 90 °C); its brake blocks press with a third of
   the force (cylinders of 10" as the book has them, not of 0.236 m radius); its group relays trip at 1350 A; its
   wheelsets slip each on its own (`AdhesionModel=Polach`) and a bogie spinning hands its current to the other through
-  the bridge. Cold, on 7g to 7i the engine is pulled down to 1030-1070 rpm between 12 and 40 km/h. Needs: the `.fiz` and
+  the bridge. Cold, on 7g to 7i the engine is pulled down to 1030-1070 rpm between 12 and 40 km/h. The file changes besides,
+  each by the books (`docs/sm41_v1/sm41.fiz` says where from): 62.5 t (`M`, was 62 t) and `Mred` 8155 kg (was 10 000);
+  the bogies `Ad` 2.2 m, `Bd` 5.5 m, `Rmin` 50 m (were 1.75, 10.3 and 100 m); the hand brake `MBF` 51.2 (was 85);
+  `BCS`, `BRE`, `BVV`, `BDelay1`/`3`/`4` 18/52/24 s (were 15/35/25) and `MinCP` 7.5 bar; the compressor is driven by the
+  engine (`CompressorPower=Engine`, was `Main`), so it stands with the engine; the local brake `MaxLBP` 4 bar; the sand
+  `SandCap` 300 (was 400); the controller's step `SCDelay` 1.25 s (was 0.4); the water and the oil of the engine have their limits, so it can overheat.
+  Needs: the `.fiz` and
   the `hvcurrent:` line of the `.mmd` of `docs/sm41_v1`, after a build with it is out.
 - **The AI notches a diesel-electric past the positions under the one which closes its line contactors** (#773). It used to wait for the contactors from the first position on; with `ExcitationSteps:` closing them
   later (the X of the SM41 after its S) it goes on up to that position and waits there. Notices: nobody without

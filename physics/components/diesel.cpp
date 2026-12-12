@@ -88,6 +88,29 @@ bool pumpDemanded(start_t const startType, bool const manualDemand, bool const a
 	}
 }
 
+// what the main circuit excited by an exciter misses besides its own tables; empty, nothing
+std::string exciterCircuitMissing(physics::DieselElectricCircuit const &circuit, physics::DieselGovernor const &governor, int const positions)
+{
+	auto const rows{static_cast<std::size_t>(positions) + 1};
+	if (circuit.excitation.config.tachoResistance <= 0.0)
+	{
+		return "TachoRes in PileRegulator:";
+	}
+	if (circuit.generator.config.magnetisation.size() < 2 && circuit.generator.config.emfSaturation <= 0.0)
+	{
+		return "GeneratorMagnetisation: or EmfSat in MainGenerator:";
+	}
+	if (circuit.excitation.config.steps.size() != rows || governor.config.fillSteps.size() != rows)
+	{
+		return std::format("a row of ExcitationSteps: and of DieselFillSteps: for each position from 0 to {}", positions);
+	}
+	if (circuit.excitation.config.steps.front().contactors)
+	{
+		return "the line contactors of ExcitationSteps: open on position 0";
+	}
+	return {};
+}
+
 } // namespace
 
 // fuel pump status update
@@ -723,6 +746,10 @@ std::string physics::Vehicle::dieselCircuitMissing() const
 		if (dieselCircuit.groups.HasFieldsAhead() && (dieselCircuit.groups.config.groups != 2 || false == dieselCircuit.groups.config.byBogie))
 		{
 			return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
+		}
+		if (auto missing{exciterCircuitMissing(dieselCircuit, dieselGovernor, MainCtrlPosNo)}; false == missing.empty())
+		{
+			return missing;
 		}
 	}
 	else if (dieselCircuit.config.schedule.empty())

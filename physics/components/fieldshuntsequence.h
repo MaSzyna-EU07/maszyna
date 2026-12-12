@@ -169,8 +169,10 @@ class FieldShuntSequence
 		}
 		if (tripped || false == in.excited)
 		{
+			// the time relay drops out with them: let in again, the shunting waits its whole delay
 			closed.fill(false);
 			running = false;
+			timer = 0.0;
 		}
 		if (closed[1])
 		{

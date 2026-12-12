@@ -229,6 +229,8 @@ TEST_CASE("sm41: the file reads, with every part of its main circuit and of its 
 	CHECK(governor.config.partLoad.size() == governor.config.fullLoad.size());
 	CHECK(governor.HasFuelMap());
 	CHECK(loco->Wheelsets().config.enabled);
+	CHECK(loco->Wheelsets().config.pivotHeight == doctest::Approx(0.75));
+	CHECK(loco->Wheelsets().config.couplerHeight == doctest::Approx(1.055));
 }
 
 TEST_CASE("sm41 engine: the map of B p. 31 and 33, 600 KM at 1100 rpm with 175 g/KMh") {
@@ -394,6 +396,40 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 		}
 	}
 	CHECK(tripped == doctest::Approx(10.0).epsilon(0.02));
+}
+
+TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the time relay starts anew") {
+	physics::FieldShuntSequence shunting;
+	shunting.config.pickupCurrent = 16.0;
+	shunting.config.tripCurrent = 1550.0;
+	physics::FieldShuntSequence::Inputs in;
+	in.excited = true;
+	in.dt = step_time;
+	// Sr picks up and stays up with the shunting in, the current trips the thermal relay
+	in.fieldCurrent = 17.0;
+	in.generatorCurrent = 1600.0;
+	auto tripped{false};
+	for (int i = 0; i < 4000 && false == tripped; ++i) {
+		shunting.Update(in);
+		tripped = shunting.IsTripped();
+	}
+	REQUIRE(tripped);
+	CHECK_FALSE(shunting.IsAnyClosed());
+	// it cools down with Sr still up: the first contactor 1.25 s after it lets the shunting in, not at once
+	in.generatorCurrent = 700.0;
+	auto reset{0.0};
+	auto first{0.0};
+	for (int i = 1; i <= 6000 && first == 0.0; ++i) {
+		shunting.Update(in);
+		if (reset == 0.0 && false == shunting.IsTripped()) {
+			reset = i * step_time;
+		}
+		if (shunting.IsClosed(0)) {
+			first = i * step_time;
+		}
+	}
+	REQUIRE(reset > 0.0);
+	CHECK(first - reset == doctest::Approx(1.25).epsilon(0.02));
 }
 
 TEST_CASE("sm41: started, the engine idles at about 470 rpm; on S it runs up without the contactors, on X they close without excitation") {
@@ -660,4 +696,20 @@ TEST_CASE("sm41: the file without the steps of the governor's fill runs without 
 	vehicle loco{definition::source(sm41_changed(folder, {{"GovernorDroop=0.06", "GovernorDroop=0"}})), 0.0, "sm41", 1};
 	CHECK_FALSE(loco->DieselCircuitInCharge());
 	CHECK(logged(log, "the main circuit needs GovernorDroop and DieselFillSteps:"));
+}
+
+TEST_CASE("sm41: the file without the resistance of the tachogenerator or with a step missing runs without the main circuit, and says so") {
+	test::scratch_folder folder{"sm41_partial"};
+	SUBCASE("TachoRes") {
+		test::log_capture log;
+		vehicle loco{definition::source(sm41_changed(folder, {{" TachoRes=11.5466", ""}})), 0.0, "sm41", 1};
+		CHECK_FALSE(loco->DieselCircuitInCharge());
+		CHECK(logged(log, "the main circuit needs TachoRes in PileRegulator:"));
+	}
+	SUBCASE("a row of ExcitationSteps:") {
+		test::log_capture log;
+		vehicle loco{definition::source(sm41_changed(folder, {{"1 1 8.36 0\n", ""}})), 0.0, "sm41", 1};
+		CHECK_FALSE(loco->DieselCircuitInCharge());
+		CHECK(logged(log, "the main circuit needs a row of ExcitationSteps: and of DieselFillSteps: for each position from 0 to 20"));
+	}
 }
