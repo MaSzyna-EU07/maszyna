@@ -245,6 +245,10 @@ struct load_settings {
 	// world.terrain.heights: with world.terrain the height layer is made only while the tape is recorded, and its sources (the
 	// heightmap packs) are among the files of the tape, so turning it on records the tape anew
 	bool terrain_heights{false};
+	// with world.terrain: an included .sbt file gave the geometry of the scenery as it does without the key, so the shapes were read
+	// as without it and no cache of the shapes goes with the tape. known only once the load meets the file, so it's set for the cache
+	// written at the end, and the next load tries it where the cache doesn't read with the settings of world.terrain alone
+	bool includedSbt{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };

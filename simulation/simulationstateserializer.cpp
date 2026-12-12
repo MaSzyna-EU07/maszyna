@@ -938,6 +938,43 @@ start_order( world_logic_cache::statement_table const &Table ) {
     return world_logic_cache::start_statements( Table );
 }
 
+// the order the statements of the tape are replayed in: that of EU07_WORLD_REPLAY_ORDER, of the start regions (world.regions), or
+// of the tape
+void
+order_replay( deserializer_state &State, world_logic_cache::statement_table const &Table ) {
+
+    State.order = replay_order( Table );
+    if( false == State.order.empty() ) {
+        WriteLog( std::format( "Logic cache: {} statements replayed in the order of EU07_WORLD_REPLAY_ORDER={}", State.order.size(), std::getenv( "EU07_WORLD_REPLAY_ORDER" ) ) );
+    }
+    else if( State.order = start_order( Table ); false == State.order.empty() ) {
+        State.partial = true;
+        std::set<std::uint64_t> regions;
+        std::set<std::uint64_t> loaded;
+        for( auto const &item : Table.statements ) {
+            if( item.region == 0 ) { continue; }
+            regions.insert( item.region );
+            if( std::ranges::binary_search( Table.start_regions, item.region ) ) { loaded.insert( item.region ); }
+        }
+        WriteLog( std::format(
+            "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
+            State.order.size(), Table.statements.size(), loaded.size(), regions.size() ) );
+        // the events of the regions left out which events of the whole package set off wait for their regions
+        std::unordered_map<std::string, std::uint64_t> deferred;
+        for( auto const &[ name, region ] : Table.deferred_events ) {
+            if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
+                deferred.emplace( name, region );
+            }
+        }
+        simulation::Events.defer( std::move( deferred ) );
+    }
+    if( true == State.order.empty() ) {
+        // the statements in the order of the tape
+        State.order.resize( Table.statements.size() );
+        std::iota( State.order.begin(), State.order.end(), std::size_t { 0 } );
+    }
+}
+
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version. not a version number of
@@ -984,7 +1021,16 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     }
     else {
         reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
-        if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
+        if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
+            // recorded where an included SBT file gave the geometry of the scenery (include_binary_terrain()): no cache of the shapes goes with it
+            auto sbtsettings { settings };
+            sbtsettings.includedSbt = true;
+            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table ).empty() ) {
+                settings = std::move( sbtsettings );
+                reason.clear();
+            }
+        }
+        else if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
             // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
             if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
                 reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
@@ -998,36 +1044,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->logicsource = logicSource( cachefile );
         state->shapes = std::move( shapes );
         state->cachesettings = std::move( settings );
-        state->order = replay_order( table );
-        if( false == state->order.empty() ) {
-            WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
-        }
-        else if( state->order = start_order( table ); false == state->order.empty() ) {
-            state->partial = true;
-            std::set<std::uint64_t> regions;
-            std::set<std::uint64_t> loaded;
-            for( auto const &item : table.statements ) {
-                if( item.region == 0 ) { continue; }
-                regions.insert( item.region );
-                if( std::ranges::binary_search( table.start_regions, item.region ) ) { loaded.insert( item.region ); }
-            }
-            WriteLog( std::format(
-                "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
-                state->order.size(), table.statements.size(), loaded.size(), regions.size() ) );
-            // the events of the regions left out which events of the whole package set off wait for their regions
-            std::unordered_map<std::string, std::uint64_t> deferred;
-            for( auto const &[ name, region ] : table.deferred_events ) {
-                if( false == std::ranges::binary_search( table.start_regions, region ) ) {
-                    deferred.emplace( name, region );
-                }
-            }
-            simulation::Events.defer( std::move( deferred ) );
-        }
-        if( true == state->order.empty() ) {
-            // the statements in the order of the tape
-            state->order.resize( table.statements.size() );
-            std::iota( state->order.begin(), state->order.end(), std::size_t { 0 } );
-        }
+        order_replay( *state, table );
         // each statement replays with its order (replay_statement()), so the first event of a repeated name is known before it loads
         simulation::Events.FirstOfRepeatedNames( table.repeated_events );
         state->replaytable = std::move( table );
@@ -1133,6 +1150,12 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         terrainblocks = false;
         binaryterrain = classicterrain;
         WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
+    }
+    if( ( true == terrainblocks ) && ( true == state->cachesettings.includedSbt ) ) {
+        // the logic cache was recorded with an included SBT file giving the geometry of the scenery: the shapes are read as without
+        // world.terrain from the start, as they were from that file on, before which none was read
+        terrainblocks = false;
+        WriteLog( "Shape cache not used: an included SBT file gives the geometry of the scenery, as without world.terrain" );
     }
 
 	state->scratchpad.name = Scenariofile;
@@ -1920,6 +1943,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
+        if( ( true == state->cachesettings.terrain ) && ( false == state->scratchpad.binary.terrainBlocks ) ) {
+            // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes with it
+            state->cachesettings.includedSbt = true;
+        }
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
@@ -3272,7 +3299,7 @@ namespace {
 // the text yet and every one of them is usable, each is loaded once, and if that can't be done the scenery
 // falls back on the default binary file of the scenario, or on the text.
 void
-include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
+include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool const Replaying ) {
 
     auto &binary { Scratchpad.binary };
 
@@ -3283,9 +3310,19 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
         return;
     }
     if( true == binary.terrainBlocks ) {
-        // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
-        WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
-        return;
+        // a replay meets the file only where the recording went on with world.terrain, and its count of the shapes misses those of the cache
+        if( ( true == Replaying ) || ( binary.geometry_imported > 0 ) || ( true == Scratchpad.initialized ) || ( false == binary.terrain_textfiles.empty() )
+         || ( false == simulation::Region->is_scene( File ) ) ) {
+            // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
+            WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
+            return;
+        }
+        // the file gives the geometry of the scenery without world.terrain, and no shape was read yet: it gives it with the key too, so
+        // that the scenery looks as without it. the shapes are read as without the key, and no cache of the shapes goes with the logic
+        // cache (load_settings::includedSbt)
+        binary.terrainBlocks = false;
+        binary.terrain_heights = false;
+        WriteLog( std::format( "Included SBT file: {} gives the geometry of the scenery, the shapes are read as without world.terrain", File ) );
     }
     if( false == binary.terrain_textfiles.empty() ) {
         // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
@@ -3498,7 +3535,7 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 			{
 				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
 			}
-			include_binary_terrain(file, Scratchpad);
+			include_binary_terrain(file, Scratchpad, Input.replaying());
 		}
 	}
 	if (false == includes.empty())

@@ -693,6 +693,8 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 		hash = mix(hash, 2);
 	if (Settings.terrain && Settings.terrain_heights)
 		hash = mix(hash, 3);
+	if (Settings.terrain && Settings.includedSbt)
+		hash = mix(hash, 4);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
