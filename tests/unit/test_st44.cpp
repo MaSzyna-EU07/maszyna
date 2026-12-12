@@ -13,6 +13,7 @@
 #include "physics/components/selectiveexcitation.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/tractioncircuit.h"
+#include "utilities/Globals.h"
 
 // the ST44 (M62) with the 14D40 engine as its book gives it (E. Domański, Z. Ożóg, "Lokomotywy spalinowe serii ST44", WKiŁ
 // 1984): docs/st44_v2/st44.fiz.inc, the file proposed for dynamic/pkp/st44_v2, read by the parser of the game. the reference
@@ -316,3 +317,30 @@ TEST_CASE("st44 cooling: by hand the switches of the desk work the shutters and 
 	CHECK(loco->Cooling().FanRpm() == doctest::Approx(1395.0 * 400.0 / 750.0).epsilon(0.05));
 }
 
+
+TEST_CASE("st44 cooling: at -10 degrees the engine is too cold to start until its water heater has warmed it") {
+	// the air of a winter scenery, put back afterwards
+	struct air_temperature {
+		float const saved{Global.AirTemperature};
+		explicit air_temperature(float const Value) { Global.AirTemperature = Value; }
+		~air_temperature() { Global.AirTemperature = saved; }
+		air_temperature(air_temperature const &) = delete;
+		air_temperature &operator=(air_temperature const &) = delete;
+	} const winter{-10.f};
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	auto const driven{test::driving(loco)};
+	loco->dizel_HeatSet(-10.f);
+	// the water under WaterMinTemperature and the oil under OilMinTemperature: no start; the heater runs meanwhile
+	CHECK_FALSE(test::start_up(driven, level, 30.0));
+	CHECK(loco->diesel.heat.PA);
+	REQUIRE(loco->WaterHeater.is_active);
+	auto time{0.0};
+	while (time < 4.0 * 3600.0 && loco->diesel.heat.PA) {
+		loco.run(60.0, level, 0.1);
+		time += 60.0;
+	}
+	MESSAGE("warm enough after ", time / 60.0, " min: water ", loco->Cooling().EngineWater(), ", oil ", loco->Cooling().Oil(), " degrees");
+	CHECK_FALSE(loco->diesel.heat.PA);
+	CHECK(test::start_up(driven, level));
+	CHECK(loco->Governor().IsEngaged());
+}

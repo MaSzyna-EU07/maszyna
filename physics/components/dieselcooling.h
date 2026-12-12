@@ -62,6 +62,9 @@ class DieselCooling
 		// the losses of the engine and of the oil to the air of the engine room [W/K]
 		double engineLoss{150.0};
 		double oilLoss{50.0};
+		// HeaterPower: the water heater [kW], run with the water pump; it warms the block of the engine standing, with the water
+		// and the oil in it alike
+		double heaterPower{30.0};
 	};
 	Config config;
 
@@ -79,6 +82,7 @@ class DieselCooling
 		bool oilShutters{false};
 		bool fan{false};
 		bool air{true};
+		bool heater{false}; // the water heater working, the water pump with it
 		double dt{0.0};
 	};
 	void Update(Inputs const &In);

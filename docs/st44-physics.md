@@ -107,6 +107,9 @@ fan driven through a hydraulic coupling: the shutters open at 75 °C of the wate
 `watershutters_sw:`, `oilshutters_sw:` and `radiatorfan_sw:` work them by hand (ch. 7.9.3); without air the cylinders
 let the shutters fall shut and the coupling empty. The temperatures go into the heat model, so the gauges and the flags
 of the cab follow them. Working on position 15 at +40 °C the oil stays at 71 °C, under the 73 °C of the TRM.
+The water heater, switched on with the water pump, warms the block of the engine standing, its water and its oil alike
+(`HeaterPower`, 30 kW assumed): at −10 °C the engine is too cold to start (`WaterMinTemperature=8`,
+`OilMinTemperature=15`) until the heater has warmed it, which takes it about three hours.
 
 ## The numbers (tests/unit/test_st44.cpp)
 

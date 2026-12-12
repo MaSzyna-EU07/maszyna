@@ -112,8 +112,10 @@ void DieselCooling::Update(Inputs const &In)
 	auto const toExchanger{counterFlow(c.exchanger / least, least / most) * least * (oil - oilWater)};
 	// the heat of the fuel the engine doesn't turn into work
 	auto const lost{std::max(In.fuel * c.fuelHeat - std::max(In.shaftPower, 0.0), 0.0)};
-	engineWater += (c.waterShare * lost - toEngineRadiator) / c.engineCapacity * In.dt;
-	oil += (c.oilShare * lost - toExchanger - c.oilLoss * (oil - In.ambient)) / c.oilCapacity * In.dt;
+	// the heater warms the water and, through the block, the oil alike: each by its share of the heat capacity
+	auto const heater{In.heater ? 1000.0 * c.heaterPower / (c.engineCapacity + c.oilCapacity) : 0.0};
+	engineWater += ((c.waterShare * lost - toEngineRadiator) / c.engineCapacity + heater) * In.dt;
+	oil += ((c.oilShare * lost - toExchanger - c.oilLoss * (oil - In.ambient)) / c.oilCapacity + heater) * In.dt;
 	oilWater += (toExchanger - toOilRadiator) / c.oilWaterCapacity * In.dt;
 }
 

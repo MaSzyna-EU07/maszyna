@@ -251,6 +251,7 @@ void physics::Vehicle::HeatBalanceCooling(double const dt)
 	    // the cylinders of the shutters and of the coupling work on the air of the main reservoir through a reducing valve
 	    // to 0.575 MPa (A); under 3 bar they don't (Z)
 	    .air = air.MainReservoirPressure() >= 3.0,
+	    .heater = WaterHeater.is_active && WaterPump.is_active,
 	    .dt = dt,
 	};
 	dieselCooling.Update(inputs);

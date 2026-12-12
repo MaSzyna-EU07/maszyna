@@ -1542,6 +1542,7 @@ void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
 	read_not_negative(config.shutterHysteresis, "ShutterHysteresis", line);
 	read_not_negative(config.engineLoss, "EngineLoss", line);
 	read_not_negative(config.oilLoss, "OilLoss", line);
+	read_not_negative(config.heaterPower, "HeaterPower", line);
 }
 
 // Engine: of a diesel-electric
