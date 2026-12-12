@@ -349,6 +349,7 @@ set(SOURCES
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
+"editor/editorPlaces.cpp"
 "editor/editorRoadGrade.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"

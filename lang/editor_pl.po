@@ -21375,6 +21375,38 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
 
+# the new scenery wizard: a town or a village found by name
+
+msgid "or find a town or village by name"
+msgstr "albo znajdź miasto lub wieś po nazwie"
+
+msgid "Search##town"
+msgstr "Szukaj##town"
+
+msgid "Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"
+msgstr "Szukane w OpenStreetMap po Enterze albo przyciskiem, jak chcą jego zasady: nie w trakcie pisania"
+
+msgid "Searching..."
+msgstr "Szukam..."
+
+msgid "The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada. Współrzędne można wpisać jak dotąd"
+
+msgid "No town or village of that name"
+msgstr "Nie ma miasta ani wsi o takiej nazwie"
+
+msgid " (town)"
+msgstr " (miasto)"
+
+msgid "%.4f N, %.4f E"
+msgstr "%.4f N, %.4f E"
+
+msgid "The position of this place can't be used"
+msgstr "Położenia tej miejscowości nie da się użyć"
+
+msgid "Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"
+msgstr "Miasta i wsie: (c) współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
+
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
 
