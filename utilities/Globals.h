@@ -153,6 +153,11 @@ struct global_settings {
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
+    // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
+    // is made, so the shapes aren't all held at once; the cache is the same. not with the height layer (world.terrain.heights,
+    // gfx.terrain.far), which is made of the shapes held. off by default: then nothing changes
+    bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
     // by default: then it isn't made, and the caches stay as they are
