@@ -1,0 +1,81 @@
+# macOS (Apple silicon)
+
+The game runs on Macs with Apple silicon (M1 and newer). macOS has no OpenGL 4.6, so it draws with the Vulkan 1.4 renderer
+(`rendering/vulkan14/`) through MoltenVK, which turns it into Metal. The OpenGL renderer isn't built there (`WITH_OPENGL_MODERN`
+is off on `APPLE`), and `gfxrenderer default` (or any other value) draws with Vulkan.
+
+## Building
+
+The libraries come from Homebrew:
+
+```sh
+brew install cmake ninja libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
+```
+
+Configure with the OpenAL Soft of Homebrew in front of the system's OpenAL, which lacks the SOFT extensions the game uses
+(without it the build fails on `LPALDEFERUPDATESSOFT`), and with the Python 3.14 of Homebrew named in full (CMake would
+otherwise take the newest Python it finds):
+
+```sh
+PYTHON="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
+  -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DWITH_CRASHPAD=OFF -DUSE_LTO=OFF \
+  -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
+  -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
+  -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
+python3 tools/agent/build.py --build-dir build
+```
+
+The submodules have to be filled (`git submodule update --init --recursive`). The `macos` job of
+`.github/workflows/build_bin.yml` builds the same way.
+
+## The package
+
+```sh
+cmake --build build --target macos_package
+```
+
+makes `build/package-macos` (`CMake_modules/package_macos.cmake`):
+
+- `MaSzyna.app`: the game, with the Vulkan loader, MoltenVK and every library they load in `Contents/Frameworks`, signed
+  ad hoc. The loader finds MoltenVK through `Contents/Resources/vulkan/icd.d/MoltenVK_icd.json`. Nothing is loaded from
+  Homebrew.
+- next to it, what goes into the game folder with it, as in the Linux build: `macpython64` (the Python standard library with
+  Pillow; making it needs the network, for Pillow), `shaders`, `lang`, `data` and `python/local`.
+
+The libraries are those of the build machine, so the package runs on its macOS and newer.
+
+## Installing
+
+`MaSzyna.app` goes into the game folder, beside `scenery/`, `textures/` and the rest, and works there: started from the
+Finder (which gives it `/` as its working folder), the game moves to the folder the `.app` is in, and so it does when macOS
+runs a translocated copy of a downloaded `.app` (`EU07.cpp`, `enter_folder_of_bundle()`).
+
+From the GOG offline installer (`setup_maszyna_*.exe` with its `.bin` parts; the full installer is the newest build, the
+patches aren't needed):
+
+```sh
+brew install innoextract
+python3 tools/macos/install_gog.py --installer ~/Downloads/setup_maszyna_<version>.exe --target ~/Games/MaSzyna
+```
+
+It unpacks the data into a new folder, leaves out what only Windows runs (the simulator and its DLLs, `python64`, the
+redistributables, the Windows tools; about 700 MB) and copies `build/package-macos` in. It never touches a folder that isn't
+empty.
+
+The starter (StarterNG) is a separate repository; its `Starter.app` goes into the game folder beside `MaSzyna.app`.
+
+The settings are read from `~/Library/Application Support/MaSzyna/eu07.ini`, and from the game folder only when that one
+isn't there.
+
+## Known limits
+
+- A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:
+  `xattr -dr com.apple.quarantine MaSzyna.app`. Signing with a Developer ID and notarizing needs an Apple Developer account.
+- What the Vulkan renderer doesn't have yet isn't there on macOS either, and there is no OpenGL to fall back to: the map panel,
+  Python screens and panels in their own windows, VR (the log lists them at start).
+- MoltenVK has no ray queries, so the ray traced reflections are off.
+- The first start of a new `MaSzyna.app` takes about 13 s longer: Metal compiles its shaders for the new application once.
+- F1–F12: on a keyboard in Mac mode they are the media keys; the game gets them with Fn, or with "Use F1, F2, etc. keys as
+  standard function keys" in System Settings → Keyboard.
