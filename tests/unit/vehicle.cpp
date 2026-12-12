@@ -6,6 +6,7 @@
 #include "vehicle/DynObj.h"
 
 #include <filesystem>
+#include <iterator>
 #include <fstream>
 #include <stdexcept>
 
@@ -86,18 +87,41 @@ definition definition::fiz(std::string const &Path) {
 	return result;
 }
 
+definition definition::source(std::string const &Path) {
+	auto const file{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / Path};
+	std::ifstream input{file, std::ios::binary};
+	if (false == input.is_open()) {
+		throw definition_error("missing definition file " + file.generic_string());
+	}
+	definition result;
+	result.m_source.assign(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
+	if (result.m_source.empty()) {
+		throw definition_error("empty definition file " + file.generic_string());
+	}
+	return result;
+}
+
 definition &definition::set(std::string const &Section, std::string const &Key, nlohmann::ordered_json const &Value) {
+	if (false == m_source.empty()) {
+		throw definition_error("a definition read from a .fiz file can't be changed");
+	}
 	format_of(Section);
 	m_sections[Section][Key] = Value;
 	return *this;
 }
 
 definition &definition::remove(std::string const &Section) {
+	if (false == m_source.empty()) {
+		throw definition_error("a definition read from a .fiz file can't be changed");
+	}
 	m_sections.erase(Section);
 	return *this;
 }
 
 definition &definition::remove(std::string const &Section, std::string const &Key) {
+	if (false == m_source.empty()) {
+		throw definition_error("a definition read from a .fiz file can't be changed");
+	}
 	if (m_sections.contains(Section)) {
 		m_sections[Section].erase(Key);
 	}
@@ -105,6 +129,9 @@ definition &definition::remove(std::string const &Section, std::string const &Ke
 }
 
 std::string definition::text() const {
+	if (false == m_source.empty()) {
+		return m_source;
+	}
 	std::string text;
 	for (auto const &[section, keys] : m_sections.items()) {
 		auto const &format{format_of(section)};

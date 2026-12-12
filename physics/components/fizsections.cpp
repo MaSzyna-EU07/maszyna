@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -190,6 +192,8 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	BearingType = extract_value("BearingType", line) == "Roll" ? 1 : 0;
 
+	// the adhesion of each wheelset by the law of Polach (physics/components/wheelsetadhesion.h); without it, of the whole
+	wheelsetAdhesion.config.enabled = extract_value("AdhesionModel", line) == "Polach";
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
 	extract_value(rMin, "Rmin", line, "");
@@ -450,6 +454,35 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 namespace
 {
 
+
+// the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
+// the value stays, the key told in the log
+void read_limited(double &Value, std::string_view const Key, std::string const &Line, bool const Strict)
+{
+	auto read{0.0};
+	if (false == extract_value(read, std::string{Key}, Line, ""))
+	{
+		return;
+	}
+	if (read > 0.0 || (false == Strict && read == 0.0))
+	{
+		Value = read;
+		return;
+	}
+	WriteLog(std::format("{}={} ignored: it has to be {} 0, {} kept", Key, read, Strict ? "over" : "at least", Value));
+}
+
+// a key whose value the physics divides by: over 0
+void read_positive(double &Value, std::string_view const Key, std::string const &Line)
+{
+	read_limited(Value, Key, Line, true);
+}
+
+// a time, a gain or a power: not under 0
+void read_not_negative(double &Value, std::string_view const Key, std::string const &Line)
+{
+	read_limited(Value, Key, Line, false);
+}
 
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
@@ -1366,6 +1399,27 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	}
 }
 
+// Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
+void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
+{
+	auto &config{wheelsetAdhesion.config};
+	extract_value(config.dry.mu0, "DryMu0", line, "");
+	extract_value(config.dry.kA, "DryKA", line, "");
+	extract_value(config.dry.kS, "DryKS", line, "");
+	extract_value(config.dry.A, "DryA", line, "");
+	extract_value(config.dry.B, "DryB", line, "");
+	extract_value(config.wet.mu0, "WetMu0", line, "");
+	extract_value(config.wet.kA, "WetKA", line, "");
+	extract_value(config.wet.kS, "WetKS", line, "");
+	extract_value(config.wet.A, "WetA", line, "");
+	extract_value(config.wet.B, "WetB", line, "");
+	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
+	extract_value(config.couplerHeight, "CouplerHeight", line, "");
+	extract_value(config.pivotHeight, "PivotHeight", line, "");
+	extract_value(config.pivotBase, "PivotBase", line, "");
+	extract_value(config.bogieBase, "BogieBase", line, "");
+}
+
 // Engine: of a diesel-electric
 void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 {
@@ -1378,6 +1432,37 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	Vadd /= 3.6;
 	extract_value(PowerCorRatio, "Cr", Input, "");
 	extract_value(RelayType, "RelayType", Input, "");
+	// the relays of RelayType=3 (physics/components/shuntcurrentrelay.h); without them, no current relay and no delay
+	extract_value(shuntRelay.config.currentBlock, "ShuntCurrentBlock", Input, "");
+	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
+	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
+	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
+	// the excitation at once and no load regulator
+	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
+	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
+	read_not_negative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
+	read_not_negative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
+	read_not_negative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
+	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
+	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	// running on part of the motors (physics/components/motordisconnector.h); without it, none
+	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
+	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
+	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
+	// default, told in the log
+	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
+	read_positive(dieselGovernor.config.inertia, "EngineInertia", Input);
+	read_positive(dieselGovernor.config.gain, "GovernorGain", Input);
+	read_positive(dieselGovernor.config.integralTime, "GovernorTi", Input);
+	read_not_negative(dieselGovernor.config.rackTime, "RackTime", Input);
+	read_positive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
+	read_not_negative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
+	read_not_negative(dieselGovernor.config.turboTime, "TurboTime", Input);
+	read_not_negative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
+	read_not_negative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
+	read_positive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 
@@ -1453,6 +1538,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(OilPump.pressure_maximum, "OilMaxPressure", Input, "");
 	// the time the starter turns the engine before it fires and smokes (eu07/maszyna#523)
 	extract_value(diesel.smokeDelay, "SmokeDelay", Input, "0");
+	// the fuel of the heat model and of a diesel-electric; without them, 210 g/kWh and 12 kg/h
+	extract_value(diesel.specificFuelConsumption, "FuelSFC", Input, "");
+	extract_value(diesel.idleFuelConsumption, "FuelIdle", Input, "");
 	diesel.smokeDelay = std::max(0.0, diesel.smokeDelay);
 	// engine cooling factore
 	extract_value(diesel.heat.kw, "HeatKW", Input, "");
@@ -1466,16 +1554,19 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water.config.temp_cooling_off, "WaterCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water.config.shutters, "WaterShutters", Input, "");
 	extract_value(diesel.heat.auxiliary_water_circuit, "WaterAuxCircuit", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_min, "WaterAuxMinTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_max, "WaterAuxMaxTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_cooling, "WaterAuxCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water_aux.config.temp_cooling_off, "WaterAuxCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.shutters, "WaterAuxShutters", Input, "");
 	extract_value(diesel.heat.oil.config.temp_min, "OilMinTemperature", Input, "");
 	extract_value(diesel.heat.oil.config.temp_max, "OilMaxTemperature", Input, "");
 	extract_value(diesel.heat.engine_max_temp, "EngineMaxTemperature", Input, "");
 	extract_value(diesel.heat.fan_speed, "WaterCoolingFanSpeed", Input, "");
+	extract_value(diesel.heat.fan_stages, "CoolingFanStages", Input, "");
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");

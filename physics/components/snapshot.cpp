@@ -524,6 +524,82 @@ struct physics::Vehicle::snapshot_members
 
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
 	// from what the one before left there
+	// the parts of a diesel-electric's physics of the SM31 (DieselTorqueModel, DEGenUI, the relays of RelayType 3, the motor
+	// disconnector, AdhesionModel=Polach): kept only for a vehicle which has them, so others' snapshots stay as they were
+	static void capture_dieselelectric(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.dieselGovernor.config.enabled)
+		{
+			auto const governor{V.dieselGovernor.Save()};
+			Entry.set("governor", snap::numbers_text(std::vector<double>{governor.engaged ? 1.0 : 0.0, governor.integral, governor.rack, governor.setRevolutions, governor.boost}));
+		}
+		if (V.dieselGenerator.HasTables())
+		{
+			auto const generator{V.dieselGenerator.Save()};
+			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
+			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
+		}
+		if (V.shuntRelay.config.currentBlock > 0.0)
+		{
+			auto const relay{V.shuntRelay.Save()};
+			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
+		}
+		if (V.motorDisconnector.IsAvailable())
+		{
+			auto const disconnector{V.motorDisconnector.Save()};
+			Entry.set("motordisconnector", snap::numbers_text(std::vector<double>{disconnector.on ? 1.0 : 0.0, static_cast<double>(disconnector.normalAxles)}));
+		}
+		if (V.excitationProtection.config.overspeed > 0.0)
+		{
+			// the cut of the overspeed relay, held until the master controller is back at 0
+			Entry.set("overspeedtripped", snap::numbers_text(std::vector<double>{V.excitationProtection.SaveOverspeedTripped() ? 1.0 : 0.0}));
+		}
+		if (V.wheelsetAdhesion.config.enabled)
+		{
+			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
+			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+		}
+	}
+
+	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const values{snap::text_numbers(Entry.text("governor"))}; values.size() == 5 && V.dieselGovernor.config.enabled)
+		{
+			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
+		}
+		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
+		{
+			// -1, no position yet
+			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+			else
+				Entry.refuse("generator", "its position isn't one of the controller");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntrelay"))}; values.size() == 3)
+		{
+			if (auto const pending{snap::whole_number(values[1], -1, 1)}; pending.has_value())
+				V.shuntRelay.Restore({values[0] != 0.0, *pending, values[2]});
+			else
+				Entry.refuse("shuntrelay", "its change waiting isn't -1, 0 or 1");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("motordisconnector"))}; values.size() == 2 && V.motorDisconnector.IsAvailable())
+		{
+			// the disconnector as it was, with the powered axles and the rows of the positions it gives; the powered axles
+			// with all the motors are the vehicle's own
+			V.motorDisconnector.Restore({values[0] != 0.0});
+			V.nPoweredAxles = V.motorDisconnector.PoweredAxles();
+			V.PutDEListRows();
+		}
+		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
+		{
+			V.excitationProtection.RestoreOverspeedTripped(values[0] != 0.0);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
+		{
+			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+	}
+
 	static void capture_power(snap::record &Entry, Vehicle const &V)
 	{
 		std::vector<double> circuits;
@@ -1150,6 +1226,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::air(*this, parts, save);
 	members::capture_brake(Entry, *this);
 	members::capture_power(Entry, *this);
+	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
 	members::capture_couplers(Entry, *this);
 	members::capture_derailment(Entry, *this);
@@ -1179,6 +1256,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::put(*this, parts);
 	members::apply_brake(*this, Entry);
 	members::apply_power(*this, Entry);
+	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
 	members::apply_couplers(*this, Entry);
 	members::apply_derailment(*this, Entry);

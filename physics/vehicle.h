@@ -33,6 +33,12 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/dieselgovernor.h"
+#include "physics/components/excitationprotection.h"
+#include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/motordisconnector.h"
+#include "physics/components/wheelsetadhesion.h"
+#include "physics/components/dieselgenerator.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -414,10 +420,12 @@ class TSecuritySystem
 	bool separate_acknowledge = false; // cabsignal reset button is separate from vigilance
 	bool cabsignal_lock = false;
 	bool vigilance_suspended = false; // the vigilance device switched off by the shunt mode of the vehicle, see AwareOffInShuntMode
+	bool neutral = false; // the direction controller in neutral, for StandAwareDelay
 
 	double vigilance_timer = 0.0;
 	double alert_timer = 0.0;
 	double press_timer = 0.0;
+	double stand_timer = 0.0; // since the vigilance device last reset itself, standing in neutral
 
 	double velocity = 0.0;
 	bool power = false;
@@ -430,6 +438,12 @@ class TSecuritySystem
 	double MaxHoldTime = 1.5;
 	bool CabDependent = false;
 	bool AwareOffInShuntMode = false; // the shunt mode of the vehicle switches the vigilance device off, as on the SM42
+	// under StandMaxSpeed [km/h] with the direction controller in neutral the device resets itself every StandAwareDelay [s],
+	// as on the SM31 (S. Weclewski, "Lokomotywy spalinowe serii SM31", p. 102-105); 0, it doesn't
+	double StandAwareDelay = 0.0;
+	double StandMaxSpeed = 0.0;
+
+	void reset_standing(double dt);
 
   public:
 	void set_enabled(bool e);
@@ -440,6 +454,8 @@ class TSecuritySystem
 	void set_cabsignal();
 	void set_cabsignal_lock(bool);
 	void set_shunt_mode(bool State);
+	// the direction controller of the vehicle in neutral
+	void set_neutral(bool State);
 	bool is_blinking() const;
 	bool is_vigilance_blinking() const;
 	bool is_cabsignal_blinking() const;
@@ -779,6 +795,16 @@ class Vehicle
 	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
 	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
 	int BackwardsBranchesAllowed = 1;
+	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
+	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
+	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
+	DieselGenerator const &Generator() const { return dieselGenerator; }
+	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
+	// (physics/components/excitationprotection.h)
+	ExcitationProtection const &ExcitationGuard() const { return excitationProtection; }
+	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
+	// (physics/components/dieselgovernor.h)
+	DieselGovernor const &Governor() const { return dieselGovernor; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -822,7 +848,7 @@ class Vehicle
 	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
 
-	TDESchemeTable DElist;
+	TDESchemeTable DElist; // the rows the positions take now: those of WWListEmergency running on part of the motors
 
 	double Vadd = 1.0;
 	int RelayType = 0;
@@ -1116,6 +1142,13 @@ class Vehicle
 	// the coefficient of V^2 of the drag in calm air, which the definition of the vehicle gives: set outright for a test of the
 	// drag in the weather
 	void SetDragConstForTest(double const Value) { dragConst = Value; }
+	// the speed set outright [km/h], for a test that holds it, as on a roller rig: the next step starts from it
+	void SetSpeedForTest(double const Value)
+	{
+		travelSpeed = Value / 3.6;
+		Vel = std::abs(Value);
+		nrotValue = v2n();
+	}
 	double TotalMassxg = 0.0; /*totalMass*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
@@ -1296,6 +1329,17 @@ class Vehicle
 	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
+	bool EmergencyMotorsSwitch(bool State);
+	// running on part of the motors
+	bool EmergencyMotors() const { return motorDisconnector.IsOn(); }
+	// whether the vehicle can run on part of its motors
+	bool HasEmergencyMotors() const { return motorDisconnector.IsAvailable(); }
+	// the motor disconnector: PoweredAxlesEmergency, WWListEmergency (physics/components/motordisconnector.h)
+	MotorDisconnector const &Disconnector() const { return motorDisconnector; }
+	// the position of the controller whose rows of DEGenUI the generator takes: running on part of the motors without
+	// DEGenUIEmergency, the position of WWList with the same row as that of WWListEmergency the controller is on
+	int GeneratorPosition() const;
 	bool IsMotorOverloadRelayHighThresholdOn() const;
 	void UpdateBatteryVoltage(double dt);
 	double BatteryDrain(double dt, bool converteractive) const;
@@ -1508,10 +1552,20 @@ class Vehicle
 	void ComputeMass(void);
 	void ComputeTotalForce(double dt);
 	double Adhesive(double staticfriction) const;
+	// AdhesionModel=Polach: the wheelsets each by the law of Polach, in place of the slip of the vehicle as a whole
+	void UpdateWheelsetAdhesion(double dt);
+	// the wheels slipping: the tractive and the braking force held to what the rails take
+	void LimitForcesToWheels(double Fwheels);
+	// the wheels of the vehicle as a whole slipping, by Adhesive()
+	void UpdateVehicleSlip(double dt);
+	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
+	WheelsetAdhesion const &Wheelsets() const { return wheelsetAdhesion; }
 	double TractionForce(double dt);
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);
 	double DieselElectricTargetRevolutions();
+	double RampEngineRevolutions(double Current, double Target, double dt) const;
+	void DieselElectricGovernedRevolutions(double Target, double dt);
 	void UpdateVentilators(double dt);
 	void UpdateResistorBlowers(double dt);
 	double UpdateEnginePower();
@@ -1521,13 +1575,15 @@ class Vehicle
 	void SeriesMotorTractionForce(double dt);
 	void SeriesMotorDynamicBrake(double dt);
 	void DieselEngineTractionForce(double dt, double dmoment, double dtrans);
-	void DieselElectricTractionForce(double tmp);
+	void DieselElectricTractionForce(double tmp, double dt);
 	void DieselElectricShuntForce(double tmpV, double &tmp);
 	double DieselElectricDigitalForce(double tmpV, double &tempUmax, double &tempImax);
 	double DieselElectricForce(double tmpV, double LinePower, double Ratio, double HyperbolaPower) const;
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
-	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp);
+	void DieselElectricBalance(double dt);
+	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
+	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
 	void ShuntFieldRelaysType41(double tmpV);
 	void ShuntFieldRelaysType45();
@@ -1846,6 +1902,8 @@ class Vehicle
 	double dizel_MomentumRetarder(double n, double dt); // moment hamowania retardera
 	void dizel_HeatSet(float const Value);
 	void dizel_Heat(double const dt);
+	double DieselFuelRate(double Powerfactor) const;
+	void DieselElectricFuel(double dt);
 	bool dizel_StartupCheck();
 	bool dizel_Update(double dt);
 
@@ -2028,6 +2086,12 @@ class Vehicle
 	double uniCtrlValStep{0.0};
 	int imaxLo = 0;
 	int autoRelayType = 0;
+	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
+	DieselGenerator dieselGenerator; // the generator of DEGenUI:
+	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
+	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
+	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
+	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2096,6 +2160,7 @@ class Vehicle
 	void LoadFIZ_Load(std::string const &line);
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
+	void LoadFIZ_Polach(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2154,6 +2219,14 @@ class Vehicle
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
+	bool readWWListEmergency(std::string const &line);
+	bool readDEGenUI(std::string const &line);
+	bool readDEGenUIEmergency(std::string const &line);
+	bool readDieselFullLoad(std::string const &line);
+	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
+	void PutDEListRows();
+	// after the definition is read: what a diesel-electric's keys give only together
+	void CompleteDieselElectricDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);
