@@ -832,7 +832,11 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 3:
 	{
-		ShuntFieldRelaysType3(tmpV, dt);
+		// without the current relay of ShuntCurrentBlock, nothing, as before the relays of type 3
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			ShuntFieldRelaysType3(tmpV, dt);
+		}
 		break;
 	}
 	case 41:

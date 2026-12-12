@@ -378,6 +378,23 @@ void notch_up_held(test::driven const &Driven, double const Speed, test::track c
 
 } // namespace
 
+// RelayType=3 did nothing before the relays of the current: a definition with it and without ShuntCurrentBlock still
+// shunts no field
+TEST_CASE("sm31 relays: RelayType 3 without ShuntCurrentBlock shunts no field, as before") {
+	vehicle loco{definition::load("sm31_book").set("Engine", "RelayType", 3), 50.0, "sm31", 1};
+	auto const driven{test::driving(loco)};
+	REQUIRE(test::start_up(driven, level));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && loco->DirActive <= 0; ++i) {
+		loco->DirectionForward();
+	}
+	notch_up_held(driven, 50.0);
+	REQUIRE(loco->IsMainCtrlMaxPowerPos());
+	auto stage{0};
+	hold_speed(driven, 50.0, 10.0, [&loco, &stage](double) { stage = std::max(stage, loco->ScndCtrlPos()); });
+	CHECK(stage == 0);
+}
+
 TEST_CASE("sm31 generator: the moment of a motor is the inverse of its current") {
 	vehicle loco{definition::load("sm31_book"), 0.0, "sm31", 1};
 	for (auto const moment : {50.0, 500.0, 900.0, 3000.0, 6000.0}) {

@@ -539,7 +539,7 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
 			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
 		}
-		if (V.shuntRelay.config.currentBlock > 0.0 || V.RelayType == 3)
+		if (V.shuntRelay.config.currentBlock > 0.0)
 		{
 			auto const relay{V.shuntRelay.Save()};
 			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
