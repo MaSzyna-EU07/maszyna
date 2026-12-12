@@ -571,6 +571,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	{
 		scndCtrlPos = 0;
 		shuntRelay.Reset();
+		shuntResistanceRelay.Reset();
 	}
 	else if (autoRelayFlag)
 	{
@@ -581,6 +582,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	{
 		// the driver sets it: nothing left waiting from the relays
 		shuntRelay.Reset();
+		shuntResistanceRelay.Reset();
 	}
 }
 

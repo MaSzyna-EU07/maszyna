@@ -120,8 +120,12 @@ class TractionCircuit
 		std::vector<double> temperatures;
 		double generatorTemperature{20.0};
 		bool slipping{false};
+		// of the generator, which the excitation goes by in the next step
+		double voltage{0.0};
+		double current{0.0};
+		double emf{0.0};
 	};
-	State Save() const { return {currents, temperatures, generatorTemperature, slipping}; }
+	State Save() const { return {currents, temperatures, generatorTemperature, slipping, voltage, current, emf}; }
 	void Restore(State const &Saved);
 
   private:

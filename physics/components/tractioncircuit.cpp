@@ -212,6 +212,9 @@ void TractionCircuit::Restore(State const &Saved)
 	moments.assign(currents.size(), 0.0);
 	generatorTemperature = Saved.generatorTemperature;
 	slipping = Saved.slipping;
+	voltage = Saved.voltage;
+	current = Saved.current;
+	emf = Saved.emf;
 }
 
 } // namespace physics

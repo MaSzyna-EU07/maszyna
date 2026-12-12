@@ -13,6 +13,7 @@
 #include "physics/components/selectiveexcitation.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/tractioncircuit.h"
+#include "simulation/simulationsnapshotmover.h"
 #include "utilities/Globals.h"
 
 // the ST44 (M62) with the 14D40 engine as its book gives it (E. Domański, Z. Ożóg, "Lokomotywy spalinowe serii ST44", WKiŁ
@@ -457,4 +458,64 @@ TEST_CASE("st44 relays: RelayType=4 without ShuntResistanceOn leaves the field f
 	hold_speed(driven, 60.0, 10.0);
 	REQUIRE(loco->Im > 500.0);
 	CHECK(loco->ScndCtrlPos() == 0);
+}
+
+TEST_CASE("st44 snapshot: restored on position 15 with the field shunted, the ST44 runs on like the one it was saved from") {
+	namespace snapshot = simulation::snapshot;
+	auto const save{[](physics::Vehicle const &Mover) {
+		snapshot::record entry{"vehicle", Mover.Name};
+		snapshot::capture_mover(entry, Mover);
+		snapshot::document document;
+		document.add("snapshot", "1");
+		document.records.emplace_back(entry);
+		auto const read{snapshot::parse(snapshot::to_text(document))};
+		REQUIRE(read.problems.empty());
+		return read.records[1];
+	}};
+	test::reseed_random();
+	vehicle first{definition::source(st44_file), 45.0, "st44", 1};
+	auto const firstdriven{test::driving(first)};
+	get_going(firstdriven);
+	notch_up_held(firstdriven, 45.0, 15);
+	hold_speed(firstdriven, 45.0, 20.0);
+	REQUIRE(first->ScndCtrlPos() >= 1);
+	auto const saved{save(first.physics())};
+	CHECK(saved.has("excitation"));
+	CHECK(saved.has("motorcircuit"));
+	CHECK(saved.has("shuntresistance"));
+	CHECK(saved.has("cooling"));
+
+	test::reseed_random();
+	vehicle second{definition::source(st44_file), 45.0, "st44", 1};
+	snapshot::apply_mover(second.physics(), saved);
+	auto const seconddriven{test::driving(second)};
+	CHECK(second->ScndCtrlPos() == first->ScndCtrlPos());
+	CHECK(second->Excitation().FieldCurrent() == doctest::Approx(first->Excitation().FieldCurrent()));
+	CHECK(second->Excitation().Core() == doctest::Approx(first->Excitation().Core()));
+	CHECK(second->Circuit().Voltage() == doctest::Approx(first->Circuit().Voltage()));
+	CHECK(second->Circuit().Current() == doctest::Approx(first->Circuit().Current()));
+	CHECK(second->Circuit().Temperatures()[0] == doctest::Approx(first->Circuit().Temperatures()[0]));
+	CHECK(second->Cooling().Oil() == doctest::Approx(first->Cooling().Oil()));
+	CHECK(second->Cooling().EngineWater() == doctest::Approx(first->Cooling().EngineWater()));
+	// a step on, the amplistat goes on from the voltage and the current the generator had
+	hold_speed(firstdriven, 45.0, step_time);
+	hold_speed(seconddriven, 45.0, step_time);
+	CHECK(second->Excitation().Output() == doctest::Approx(first->Excitation().Output()).epsilon(0.01));
+	hold_speed(firstdriven, 45.0, 10.0);
+	hold_speed(seconddriven, 45.0, 10.0);
+	CHECK(second->Im == doctest::Approx(first->Im).epsilon(0.02));
+	CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(0.02));
+}
+
+TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circuit as it is") {
+	namespace snapshot = simulation::snapshot;
+	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
+	for (auto const *count : {"-1", "nan", "2.5", "1000"}) {
+		CAPTURE(count);
+		snapshot::record entry{"vehicle", loco->Name};
+		snapshot::capture_mover(entry, loco.physics());
+		entry.set("motorcircuit", std::string{"80 0 "} + count + " 100 100 60 60 500 200 510");
+		snapshot::apply_mover(loco.physics(), entry);
+		CHECK(loco->Circuit().GeneratorTemperature() != doctest::Approx(80.0));
+	}
 }

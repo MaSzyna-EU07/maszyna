@@ -573,6 +573,7 @@ struct physics::Vehicle::snapshot_members
 			std::vector<double> values{circuit.generatorTemperature, circuit.slipping ? 1.0 : 0.0, static_cast<double>(circuit.currents.size())};
 			values.insert(values.end(), circuit.currents.begin(), circuit.currents.end());
 			values.insert(values.end(), circuit.temperatures.begin(), circuit.temperatures.end());
+			values.insert(values.end(), {circuit.voltage, circuit.current, circuit.emf});
 			Entry.set("motorcircuit", snap::numbers_text(values));
 		}
 		if (V.shuntResistanceRelay.Enabled())
@@ -630,14 +631,20 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (auto const values{snap::text_numbers(Entry.text("motorcircuit"))}; values.size() >= 3 && V.tractionCircuit.config.enabled)
 		{
-			auto const count{static_cast<std::size_t>(values[2])};
-			if (values.size() == 3 + 2 * count)
+			// the generator, the count of the motors, their currents and temperatures, the voltage, current and
+			// electromotive force of the generator
+			auto const motors{snap::whole_number(values[2], 0, static_cast<int>(TractionCircuit::maxMotors))};
+			if (auto const count{static_cast<std::size_t>(motors.value_or(0))}; motors.has_value() && values.size() == 6 + 2 * count)
 			{
+				auto const temperatures{values.begin() + 3 + static_cast<std::ptrdiff_t>(count)};
 				TractionCircuit::State state;
 				state.generatorTemperature = values[0];
 				state.slipping = values[1] != 0.0;
-				state.currents.assign(values.begin() + 3, values.begin() + 3 + static_cast<std::ptrdiff_t>(count));
-				state.temperatures.assign(values.begin() + 3 + static_cast<std::ptrdiff_t>(count), values.end());
+				state.currents.assign(values.begin() + 3, temperatures);
+				state.temperatures.assign(temperatures, temperatures + static_cast<std::ptrdiff_t>(count));
+				state.voltage = values[3 + 2 * count];
+				state.current = values[4 + 2 * count];
+				state.emf = values[5 + 2 * count];
 				V.tractionCircuit.Restore(state);
 			}
 		}
