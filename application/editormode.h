@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -570,8 +571,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_map m_goto_map;
 	std::array<char, 64> m_goto_query{};
 	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
-	std::string m_goto_searched; // the name the places below were found for
-	std::vector<std::size_t> m_goto_results; // the places found, indices of editor_places::game().all()
+	editor_places::search m_goto_towns; // the places found for the name, asked of OpenStreetMap
 	std::vector<camera_place> m_camera_places;
 	std::string m_camera_places_of; // the scenery they were read for
 	std::array<char, 64> m_camera_place_name{};

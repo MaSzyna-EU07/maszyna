@@ -7,8 +7,8 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Map, Go to: the map with the camera on it, a search of the towns and villages of Poland (editor_places, the file of the game
-// data), and the places of the camera kept next to the scenery (<scenery>.kamery)
+// Map, Go to: the map with the camera on it, a search of the towns and villages of Poland (editor_places, asked of OpenStreetMap),
+// and the places of the camera kept next to the scenery (<scenery>.kamery)
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -33,8 +33,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-
-std::size_t constexpr kMostFound{40};
 
 // a place of the search as east and north of PUWG 1992; none where its position can't be used, so it never moves the camera
 std::optional<glm::dvec2> eastNorth(editor_places::place const &Place)
@@ -180,46 +178,52 @@ void editor_mode::render_go_to_map(std::optional<glm::dvec2> const &Origin)
 
 void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 {
-	auto const &places{editor_places::game()};
-	if (places.empty())
-	{
-		ImGui::TextWrapped("%s", STR_C("No towns and villages to find: editor/places.txt of the game data isn't there"));
+	// a build which can't ask a server has the map and the places of the camera alone
+	if (false == editor_places::search::available())
 		return;
-	}
-	ImGui::SetNextItemWidth(-FLT_MIN);
+	m_goto_towns.update();
+	auto const button{STR("Search##goto")};
+	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x));
 	auto const entered{ImGui::InputTextWithHint("##gotosearch", STR_C("Find a town or village..."), m_goto_query.data(), m_goto_query.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-	// searched again only when the name changes, not each frame
-	if (std::string_view const query{m_goto_query.data()}; query != m_goto_searched)
+	item_tooltip(STR_C("Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"));
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_goto_towns.busy());
+	if (ImGui::Button(button.c_str()) || entered)
 	{
-		m_goto_searched = query;
-		m_goto_results = places.find(query, kMostFound);
-		m_goto_found = m_goto_results.empty() ? places.all().size() : m_goto_results.front();
+		m_goto_towns.ask(m_goto_query.data());
+		m_goto_found = std::numeric_limits<std::size_t>::max();
 	}
-	auto const rows{std::min(6.0f, static_cast<float>(m_goto_results.size()) + 0.4f)};
-	if (false == m_goto_results.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
+	ImGui::EndDisabled();
+	auto const &found{m_goto_towns.found()};
+	if (m_goto_towns.busy())
+		ImGui::TextDisabled("%s", STR_C("Searching..."));
+	else if (m_goto_towns.failed())
+		ImGui::TextWrapped("%s", STR_C("The search isn't available now: OpenStreetMap didn't answer"));
+	else if (found.empty() && false == m_goto_towns.query().empty())
+		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+	auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)};
+	if (false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
 	{
 		render_go_to_found(Origin);
 		ImGui::EndListBox();
 	}
-	else if (editor_places::folded(m_goto_searched).size() >= 2)
-		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
 	std::optional<glm::dvec2> point;
-	if (m_goto_found < places.all().size())
-		point = eastNorth(places.all()[m_goto_found]);
+	if (m_goto_found < found.size())
+		point = eastNorth(found[m_goto_found]);
 	auto const chosen{point.has_value() && Origin.has_value()};
 	ImGui::BeginDisabled(false == chosen);
-	if ((main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) || entered) && chosen)
+	if (main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) && chosen)
 		go_to_plan(planOf(*Origin, *point));
 	ImGui::EndDisabled();
-	credit_line(STR("Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"));
+	credit_line(STR("Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"));
 }
 
 void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
 {
-	auto const places{editor_places::game().all()};
-	for (auto const i : m_goto_results)
+	auto const &found{m_goto_towns.found()};
+	for (std::size_t i = 0; i < found.size(); ++i)
 	{
-		auto const &entry{places[i]};
+		auto const &entry{found[i]};
 		auto const label{std::format("{}{}, {}##{}", entry.name, entry.town ? STR(" (town)") : std::string{}, entry.where, i)};
 		auto const point{eastNorth(entry)};
 		if (ImGui::Selectable(label.c_str(), i == m_goto_found))

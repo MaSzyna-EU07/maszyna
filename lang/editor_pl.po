@@ -21362,8 +21362,11 @@ msgstr "Szukaj miasta lub wsi..."
 msgid "Go to the place found"
 msgstr "Idź do wyszukanego"
 
-msgid "No towns and villages to find: editor/places.txt of the game data isn't there"
-msgstr "Nie ma miejscowości do wyszukania: brak pliku editor/places.txt w danych gry"
+msgid "Search##goto"
+msgstr "Szukaj##goto"
+
+msgid "The search isn't available now: OpenStreetMap didn't answer"
+msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada"
 
 msgid "Add the camera"
 msgstr "Dodaj kamerę"
@@ -21432,9 +21435,6 @@ msgstr "%.4f N, %.4f E"
 
 msgid "The position of this place can't be used"
 msgstr "Położenia tej miejscowości nie da się użyć"
-
-msgid "Towns and villages: State Register of Geographical Names (PRNG), through polskie-miejscowosci by jjbartek, CC BY 3.0, modified"
-msgstr "Miasta i wsie: Państwowy Rejestr Nazw Geograficznych (PRNG), przez polskie-miejscowosci autorstwa jjbartek, CC BY 3.0, zmienione"
 
 msgid "Towns and villages: (c) OpenStreetMap contributors, ODbL, searched with Nominatim"
 msgstr "Miasta i wsie: (c) współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
