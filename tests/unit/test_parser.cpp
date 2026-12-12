@@ -7,6 +7,8 @@
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 
+#include <format>
+
 // the parser of the game's text files (utilities/parser.cpp), as it behaves now: what a token is, what the comments,
 // the quotes and the include directives do to the tokens, how the texts turn into numbers, and what the parser tells
 // of its place in the file. these record the behaviour for later changes of the parser, its oddities included; the
@@ -671,6 +673,24 @@ TEST_CASE("parser: an include of a file which isn't there, or is empty, is passe
 	CHECK(rest(missing) == "a|b");
 	cParser empty("a include empty.inc 1 2 end b", cParser::buffer_TEXT, folder.path());
 	CHECK(rest(empty) == "a|b");
+}
+
+TEST_CASE("parser: a long run of includes which give no token is passed over, whatever its length") {
+	// each of them used to read the token after it by a call of its own, so a run of thousands ran out of stack
+	test::scratch_folder const folder{"parser_bad_include_run"};
+	constexpr int count{10000};
+	std::string words{"a "};
+	std::string lines{"a\n"};
+	for (int i = 0; i < count; ++i) {
+		words += std::format("include missing{}.inc {} end ", i, i);
+		lines += std::format("include missing{}.inc {} end\n", i, i);
+	}
+	words += "b";
+	lines += "b\n";
+	cParser parser(words, cParser::buffer_TEXT, folder.path());
+	CHECK(rest(parser) == "a|b");
+	cParser byline(lines, cParser::buffer_TEXT, folder.path());
+	CHECK(rest(byline, false, "\n\r") == "a|b");
 }
 
 TEST_CASE("parser: include is a directive only in lower case and when the parser expands them") {
