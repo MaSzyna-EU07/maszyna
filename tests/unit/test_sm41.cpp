@@ -706,10 +706,39 @@ TEST_CASE("sm41: the file without the resistance of the tachogenerator or with a
 		CHECK_FALSE(loco->DieselCircuitInCharge());
 		CHECK(logged(log, "the main circuit needs TachoRes in PileRegulator:"));
 	}
+	SUBCASE("FieldRes") {
+		test::log_capture log;
+		vehicle loco{definition::source(sm41_changed(folder, {{" FieldRes=5.4", ""}})), 0.0, "sm41", 1};
+		CHECK_FALSE(loco->DieselCircuitInCharge());
+		CHECK(logged(log, "the main circuit needs FieldRes in MainGenerator:"));
+	}
+	SUBCASE("EnginePosition") {
+		test::log_capture log;
+		vehicle loco{definition::source(sm41_changed(folder, {{" EnginePosition=6", ""}})), 0.0, "sm41", 1};
+		CHECK_FALSE(loco->DieselCircuitInCharge());
+		CHECK(logged(log, "the main circuit needs EnginePosition in FieldShunting:"));
+	}
 	SUBCASE("a row of ExcitationSteps:") {
 		test::log_capture log;
 		vehicle loco{definition::source(sm41_changed(folder, {{"1 1 8.36 0\n", ""}})), 0.0, "sm41", 1};
 		CHECK_FALSE(loco->DieselCircuitInCharge());
 		CHECK(logged(log, "the main circuit needs a row of ExcitationSteps: and of DieselFillSteps: for each position from 0 to 20"));
 	}
+}
+
+TEST_CASE("sm41: the line contactors close on X only; opened over it, they wait for the controller back on X") {
+	vehicle loco{definition::source(sm41_fiz), 0.0, "sm41", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	notch_up_held(driven, position_1a, 0.0);
+	hold_speed(driven, 0.0, 2.0);
+	REQUIRE(loco->lineContactors.IsClosed());
+	loco->lineContactors.Open();
+	hold_speed(driven, 0.0, 2.0);
+	CHECK_FALSE(loco->lineContactors.IsClosed());
+	CHECK(loco->Circuit().Current() < 50.0);
+	loco->DecMainCtrl(1);
+	REQUIRE(loco->MainCtrlPowerPos() == position_x);
+	hold_speed(driven, 0.0, 1.0);
+	CHECK(loco->lineContactors.IsClosed());
 }

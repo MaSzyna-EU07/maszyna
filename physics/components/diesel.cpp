@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -91,15 +92,22 @@ bool pumpDemanded(start_t const startType, bool const manualDemand, bool const a
 // what the main circuit excited by an exciter misses besides its own tables; empty, nothing
 std::string exciterCircuitMissing(physics::DieselElectricCircuit const &circuit, physics::DieselGovernor const &governor, int const positions)
 {
+	auto const &exciter{circuit.excitation.config};
+	auto const &generator{circuit.generator.config};
+	// the values its circuits divide by, and what the rest of the circuit needs of them
+	std::array const required{
+	    std::pair{exciter.tachoResistance <= 0.0, "TachoRes in PileRegulator:"},
+	    std::pair{exciter.pileMinResistance <= 0.0 || exciter.pileMaxResistance < exciter.pileMinResistance, "PileMinRes over 0 and PileMaxRes not under it in PileRegulator:"},
+	    std::pair{exciter.separateSeriesResistor <= 0.0, "SeparateSeriesRes in Exciter:"},
+	    std::pair{exciter.shuntSeriesResistor + exciter.feedbackResistor <= 0.0, "ShuntSeriesRes or FeedbackRes in Exciter:"},
+	    std::pair{generator.fieldResistance <= 0.0, "FieldRes in MainGenerator:"},
+	    std::pair{generator.magnetisation.size() < 2 && generator.emfSaturation <= 0.0, "GeneratorMagnetisation: or EmfSat in MainGenerator:"},
+	    std::pair{circuit.shunting.IsDefined() && circuit.shunting.config.enginePosition <= 0, "EnginePosition in FieldShunting:"}};
+	if (auto const missing{std::ranges::find_if(required, [](auto const &Each) { return Each.first; })}; missing != required.end())
+	{
+		return missing->second;
+	}
 	auto const rows{static_cast<std::size_t>(positions) + 1};
-	if (circuit.excitation.config.tachoResistance <= 0.0)
-	{
-		return "TachoRes in PileRegulator:";
-	}
-	if (circuit.generator.config.magnetisation.size() < 2 && circuit.generator.config.emfSaturation <= 0.0)
-	{
-		return "GeneratorMagnetisation: or EmfSat in MainGenerator:";
-	}
 	if (circuit.excitation.config.steps.size() != rows || governor.config.fillSteps.size() != rows)
 	{
 		return std::format("a row of ExcitationSteps: and of DieselFillSteps: for each position from 0 to {}", positions);
@@ -736,16 +744,17 @@ std::string physics::Vehicle::dieselCircuitMissing() const
 	{
 		return "DieselTorqueModel=Yes";
 	}
+	// the fields ahead of the armatures are worked out for two groups, a group to a bogie
+	if (dieselCircuit.groups.HasFieldsAhead() && (dieselCircuit.groups.config.groups != 2 || false == dieselCircuit.groups.config.byBogie))
+	{
+		return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
+	}
 	if (dieselCircuit.HasExciter())
 	{
 		// the regulator of the exciter holds the revolutions of the position against the stop of the governor's rack
 		if (false == dieselGovernor.HasFillSteps())
 		{
 			return "GovernorDroop and DieselFillSteps:";
-		}
-		if (dieselCircuit.groups.HasFieldsAhead() && (dieselCircuit.groups.config.groups != 2 || false == dieselCircuit.groups.config.byBogie))
-		{
-			return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
 		}
 		if (auto missing{exciterCircuitMissing(dieselCircuit, dieselGovernor, MainCtrlPosNo)}; false == missing.empty())
 		{

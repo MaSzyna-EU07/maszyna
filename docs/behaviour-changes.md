@@ -269,7 +269,7 @@ existing data.
   fans on its shaft, each from optional keys, sections and tables of the `.fiz` (see the table below and
   `docs/sm41-physics.md`). Without them a vehicle runs as before; with some of them but not all it runs as before and
   the log says what is missing. Notices: nobody until `dynamic/pkp/sm41_v1` takes `docs/sm41_v1/sm41.fiz`. The SM41 then:
-  runs its engine up to 900 rpm on S with nothing closed, closes its line contactors on X and excites from 1a; holds the
+  runs its engine up to 900 rpm on S with nothing closed, closes its line contactors on X (only there: opened over it, they wait for the controller back on X) and excites from 1a; holds the
   revolutions of each position (845 to 1100 rpm) with the generator at 150 to 355 kW in place of the 180 to 412 kW of
   its `WWList`; pulls 175 kN at 4 km/h, 60 kN at 20 and 16 kN at 80 km/h on 7i, by its circuit and not by
   `Ftmax`, `Vhyp` and `Vadd`; shunts its field at 31 km/h on any position which reaches the top of the voltage, not
