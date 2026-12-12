@@ -80,6 +80,15 @@ void physics::Vehicle::completeSelectiveDefinition()
 		WriteLog(std::format("DEMotors: SlipRelayReturn={} is not over 0 and up to 1, 0.85 taken", tractionCircuit.config.slipRelayReturn));
 		tractionCircuit.config.slipRelayReturn = 0.85;
 	}
+	if (auto &excitation{selectiveExcitation.config}; excitation.outputMin > excitation.outputMax)
+	{
+		// the amplistat's output is held between them, which needs the least not over the most
+		SelectiveExcitation::Config const defaults;
+		WriteLog(std::format("DEExcitation: AmplistatMin={} is over AmplistatMax={}, the defaults {} and {} taken", excitation.outputMin, excitation.outputMax, defaults.outputMin,
+		                     defaults.outputMax));
+		excitation.outputMin = defaults.outputMin;
+		excitation.outputMax = defaults.outputMax;
+	}
 	if (false == selectiveExcitation.config.enabled && false == tractionCircuit.config.enabled)
 	{
 		return;
@@ -280,7 +289,6 @@ void physics::Vehicle::dieselElectricSelective(double const dt)
 	}
 	TractionCircuit::Inputs const circuit{
 	    .emf = emf,
-	    .generatorRpm = engineRpm,
 	    .closed = std::span<bool const>(closed.data(), count),
 	    .omega = omega,
 	    .stage = scndCtrlPos,
