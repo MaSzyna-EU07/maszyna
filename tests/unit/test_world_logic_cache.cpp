@@ -1220,6 +1220,24 @@ void write_reused_map(test::scratch_folder const &Folder) {
 	Folder.write("tpl.inc", templated);
 }
 
+// a.scn recorded whole and written to a.logic.eu07 by its segments, the cache then read back for its includes to be taken over
+struct reusable_scenario {
+	reusing_recording first;
+	std::vector<world_logic_cache::segment> segments;
+	world_logic_cache::reusable_cache cache;
+};
+
+reusable_scenario cache_for_reuse(test::scratch_folder const &Folder, std::uint64_t const Engine, world_logic_cache::load_settings const &Settings) {
+	auto const cachefile{Folder.path("a.logic.eu07")};
+	reusable_scenario result{record_reusing(Folder, "a.scn", nullptr), {}, {}};
+	auto &recorded{result.first.recorded};
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, recorded.table, result.segments).empty());
+	world_logic_cache::name_includes(result.segments, result.first.keys);
+	REQUIRE(world_logic_cache::write_split(cachefile, Folder.path(), result.segments, recorded.files, Engine, Settings, recorded.table).empty());
+	REQUIRE(world_logic_cache::read_reusable(cachefile, Folder.path(), Engine, Settings, result.cache).empty());
+	return result;
+}
+
 } // namespace
 
 TEST_CASE("a scenario file changed with its includes as they were takes over their shared segments, and replays as recorded whole") {
@@ -1315,13 +1333,8 @@ TEST_CASE("an include changed, or a setting which decides the tokens of the incl
 	constexpr std::uint64_t engine{0x5678};
 	auto const scenery{folder.path()};
 	auto const cachefile{folder.path("a.logic.eu07")};
-	auto first{record_reusing(folder, "a.scn", nullptr)};
-	std::vector<world_logic_cache::segment> segments;
-	REQUIRE(world_logic_cache::split_tape(first.recorded.tape, first.recorded.files, first.recorded.includes, first.recorded.table, segments).empty());
-	world_logic_cache::name_includes(segments, first.keys);
-	REQUIRE(world_logic_cache::write_split(cachefile, scenery, segments, first.recorded.files, engine, settings, first.recorded.table).empty());
-	world_logic_cache::reusable_cache cache;
-	REQUIRE(world_logic_cache::read_reusable(cachefile, scenery, engine, settings, cache).empty());
+	auto reused{cache_for_reuse(folder, engine, settings)};
+	auto &cache{reused.cache};
 	// another build, another setting of the includes
 	CHECK_FALSE(world_logic_cache::read_reusable(cachefile, scenery, engine + 1, settings, cache).empty());
 	auto other{settings};
@@ -1342,15 +1355,8 @@ TEST_CASE("a run taken over which isn't the whole of its segment can't be split"
 	write_reused_map(folder);
 	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.scm end\n");
 	world_logic_cache::load_settings const settings;
-	auto const scenery{folder.path()};
-	auto const cachefile{folder.path("a.logic.eu07")};
-	auto first{record_reusing(folder, "a.scn", nullptr)};
-	std::vector<world_logic_cache::segment> segments;
-	REQUIRE(world_logic_cache::split_tape(first.recorded.tape, first.recorded.files, first.recorded.includes, first.recorded.table, segments).empty());
-	world_logic_cache::name_includes(segments, first.keys);
-	REQUIRE(world_logic_cache::write_split(cachefile, scenery, segments, first.recorded.files, 1, settings, first.recorded.table).empty());
-	world_logic_cache::reusable_cache cache;
-	REQUIRE(world_logic_cache::read_reusable(cachefile, scenery, 1, settings, cache).empty());
+	auto reused{cache_for_reuse(folder, 1, settings)};
+	auto &cache{reused.cache};
 	folder.write("a.scn", "include part.scm end\nnode 2 0 b model 0 0 0 none 2 endmodel\n");
 	auto reusing{record_reusing(folder, "a.scn", &cache)};
 	REQUIRE(reusing.runs.size() == 1);
@@ -1363,7 +1369,7 @@ TEST_CASE("a run taken over which isn't the whole of its segment can't be split"
 	CHECK_FALSE(world_logic_cache::split_reused(reusing.recorded.tape, reusing.recorded.files, reusing.recorded.includes, runs, cache.segments, cache.statements, reusing.recorded.table, split).empty());
 	CHECK(world_logic_cache::split_reused(reusing.recorded.tape, reusing.recorded.files, reusing.recorded.includes, reusing.runs, cache.segments, cache.statements, reusing.recorded.table, split).empty());
 	REQUIRE(split.size() == 2);
-	CHECK(split[0].shared == segments[1].shared);
+	CHECK(split[0].shared == reused.segments[1].shared);
 }
 
 TEST_CASE("the repeated events of a recording which takes over includes keep their statements, and no shape of the cache is left out of it") {
@@ -1373,13 +1379,8 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 	world_logic_cache::load_settings const settings;
 	auto const scenery{folder.path()};
 	auto const cachefile{folder.path("a.logic.eu07")};
-	auto first{record_reusing(folder, "a.scn", nullptr)};
-	std::vector<world_logic_cache::segment> segments;
-	REQUIRE(world_logic_cache::split_tape(first.recorded.tape, first.recorded.files, first.recorded.includes, first.recorded.table, segments).empty());
-	world_logic_cache::name_includes(segments, first.keys);
-	REQUIRE(world_logic_cache::write_split(cachefile, scenery, segments, first.recorded.files, 1, settings, first.recorded.table).empty());
-	world_logic_cache::reusable_cache cache;
-	REQUIRE(world_logic_cache::read_reusable(cachefile, scenery, 1, settings, cache).empty());
+	auto reused{cache_for_reuse(folder, 1, settings)};
+	auto &cache{reused.cache};
 	folder.write("a.scn", "node 2 0 b model 0 0 0 none 2 endmodel\nnode 4 0 d model 0 0 0 none 4 endmodel\ninclude part.scm end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
 	auto whole{record_reusing(folder, "a.scn", nullptr)};
 	auto reusing{record_reusing(folder, "a.scn", &cache)};
@@ -1401,7 +1402,7 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 	INFO(error);
 	REQUIRE(error.empty());
 	CHECK(reusing.recorded.table.repeated_events == events);
-	REQUIRE(world_logic_cache::write_split(cachefile, scenery, split, first.recorded.files, 1, settings, reusing.recorded.table).empty());
+	REQUIRE(world_logic_cache::write_split(cachefile, scenery, split, reused.first.recorded.files, 1, settings, reusing.recorded.table).empty());
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table backtable;
 	REQUIRE(world_logic_cache::read_split(cachefile, scenery, 1, settings, back, backtable).empty());
