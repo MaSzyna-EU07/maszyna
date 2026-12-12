@@ -44,6 +44,16 @@ double counterFlow(double const Ntu, double const Ratio)
 	return (1.0 - e) / (1.0 - Ratio * e);
 }
 
+// the heat a radiator gives the air [W]: its conductance and the air through it as the shutters are, the water by its
+// pump, from the water at the temperature
+double radiatorHeat(double const Conductance, double const Water, bool const Open, double const AirCapacity, double const WaterCapacity, double const Ambient)
+{
+	auto const airSide{AirCapacity * (Open ? 1.0 : 0.08)};
+	auto const least{std::min(airSide, WaterCapacity)};
+	auto const most{std::max(airSide, WaterCapacity)};
+	return crossFlow(Conductance * (Open ? 1.0 : 0.15) / least, least / most) * least * (Water - Ambient);
+}
+
 } // namespace
 
 void DieselCooling::Set(double const Temperature)
@@ -98,14 +108,8 @@ void DieselCooling::Update(Inputs const &In)
 	auto const airCapacity{0.5 * air * airHeat};
 	auto const pumps{std::max(speedRatio, 0.05)};
 	auto const waterCapacity{c.waterFlow * pumps * waterHeat};
-	auto const radiator{[&](double const Conductance, double const Water, bool const Open) {
-		auto const airSide{airCapacity * (Open ? 1.0 : 0.08)};
-		auto const least{std::min(airSide, waterCapacity)};
-		auto const most{std::max(airSide, waterCapacity)};
-		return crossFlow(Conductance * (Open ? 1.0 : 0.15) / least, least / most) * least * (Water - In.ambient);
-	}};
-	auto const toEngineRadiator{radiator(c.engineRadiator, engineWater, engineShutters) + c.engineLoss * (engineWater - In.ambient)};
-	auto const toOilRadiator{radiator(c.oilRadiator, oilWater, oilShutters)};
+	auto const toEngineRadiator{radiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity, In.ambient) + c.engineLoss * (engineWater - In.ambient)};
+	auto const toOilRadiator{radiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, In.ambient)};
 	auto const oilCapacityFlow{c.oilFlow * pumps * oilHeat};
 	auto const least{std::min(waterCapacity, oilCapacityFlow)};
 	auto const most{std::max(waterCapacity, oilCapacityFlow)};

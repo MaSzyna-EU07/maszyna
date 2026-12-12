@@ -99,10 +99,10 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 	physics::TractionCircuit circuit;
 	circuit.config.enabled = true;
 	circuit.config.slipRelayVoltage = 2.7;
-	bool const closed[6]{true, true, true, true, true, true};
+	auto const closed{std::to_array<bool>({true, true, true, true, true, true})};
 	// 20 km/h on wheels of 1.05 m through 68:15; the first wheelset slipping 35 % faster
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
-	double const omega[6]{1.35 * base, base, base, base, base, base};
+	auto const omega{std::to_array<double>({1.35 * base, base, base, base, base, base})};
 	for (int i = 0; i < 300; ++i) {
 		circuit.Update({.emf = 340.0, .generatorRpm = 750.0, .closed = closed, .omega = omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 	}
@@ -389,9 +389,9 @@ TEST_CASE("st44 cooling: by hand the switches of the desk work the shutters and 
 	// automatic and cold: shut and still
 	CHECK_FALSE(loco->Cooling().EngineShutters());
 	CHECK(loco->Cooling().FanRpm() < 1.0);
-	loco->CoolingSwitch(0, false);
-	loco->CoolingSwitch(1, true);
-	loco->CoolingSwitch(3, true);
+	loco->CoolingSwitch(physics::Vehicle::CoolingSwitchKind::automatic, false);
+	loco->CoolingSwitch(physics::Vehicle::CoolingSwitchKind::waterShutters, true);
+	loco->CoolingSwitch(physics::Vehicle::CoolingSwitchKind::fan, true);
 	test::drive(driven, level, 30.0);
 	MESSAGE("by hand: fan ", loco->Cooling().FanRpm(), " rpm at ", 60.0 * loco->enrot, " rpm of the engine");
 	CHECK(loco->Cooling().EngineShutters());

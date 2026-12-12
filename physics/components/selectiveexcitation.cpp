@@ -58,6 +58,15 @@ double SelectiveExcitation::ExciterPower() const
 	return std::max(exciterVoltage * fieldCurrent, 0.0) / 0.85 + 400.0;
 }
 
+double SelectiveExcitation::emergencyOutput(int const Position) const
+{
+	if (Position <= 0)
+	{
+		return 0.0;
+	}
+	return Position <= config.emergencyLowPositions ? config.emergencyLow : config.emergencyHigh;
+}
+
 void SelectiveExcitation::updateRegulator(Inputs const &In)
 {
 	if (In.setRack < 0.0 || In.position < config.regulatorFromPosition || In.emergency || config.regulatorTime <= 0.0)
@@ -95,7 +104,7 @@ double SelectiveExcitation::Update(Inputs const &In)
 		auto target{0.0};
 		if (In.excited && In.emergency)
 		{
-			target = In.position <= 0 ? 0.0 : (In.position <= config.emergencyLowPositions ? config.emergencyLow : config.emergencyHigh);
+			target = emergencyOutput(In.position);
 		}
 		else if (In.excited && setting > 0.0)
 		{

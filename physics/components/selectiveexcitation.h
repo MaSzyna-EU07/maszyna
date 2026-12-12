@@ -139,6 +139,8 @@ class SelectiveExcitation
 
   private:
 	void updateRegulator(Inputs const &In);
+	// the magnetising current of the emergency excitation at the position [A]
+	double emergencyOutput(int Position) const;
 
 	double output{0.0};
 	double fieldCurrent{0.0};

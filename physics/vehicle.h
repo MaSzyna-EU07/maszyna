@@ -879,7 +879,14 @@ class Vehicle
 		bool fan{false};
 	};
 	CoolingSwitches const &CoolingControl() const { return coolingSwitches; }
-	bool CoolingSwitch(int Which, bool State); // 0 automatic, 1 water shutters, 2 oil shutters, 3 fan
+	enum class CoolingSwitchKind
+	{
+		automatic,
+		waterShutters,
+		oilShutters,
+		fan
+	};
+	bool CoolingSwitch(CoolingSwitchKind Which, bool State);
 	bool HasEmergencyExcitation() const { return selectiveExcitation.config.enabled; }
 	// the current of the starter [A], the generator turning the engine over
 	double StarterCurrent() const { return starterCurrent; }

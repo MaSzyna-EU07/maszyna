@@ -28,6 +28,24 @@ namespace
 
 constexpr double radiansARevolution{2.0 * std::numbers::pi};
 
+// the switch of the cooling on the desk
+bool &coolingSwitchOf(physics::Vehicle::CoolingSwitches &Switches, physics::Vehicle::CoolingSwitchKind const Which)
+{
+	using enum physics::Vehicle::CoolingSwitchKind;
+	switch (Which)
+	{
+	case automatic:
+		return Switches.automatic;
+	case waterShutters:
+		return Switches.waterShutters;
+	case oilShutters:
+		return Switches.oilShutters;
+	case fan:
+		break;
+	}
+	return Switches.fan;
+}
+
 // a thermostatic relay at its temperature less the margin: 0, none
 bool overTemperature(double const Value, double const Limit, double const Margin)
 {
@@ -109,13 +127,13 @@ bool physics::Vehicle::EmergencyExcitationSwitch(bool const State)
 	return true;
 }
 
-bool physics::Vehicle::CoolingSwitch(int const Which, bool const State)
+bool physics::Vehicle::CoolingSwitch(CoolingSwitchKind const Which, bool const State)
 {
 	if (false == dieselCooling.config.enabled)
 	{
 		return false;
 	}
-	auto &target{Which == 0 ? coolingSwitches.automatic : (Which == 1 ? coolingSwitches.waterShutters : (Which == 2 ? coolingSwitches.oilShutters : coolingSwitches.fan))};
+	auto &target{coolingSwitchOf(coolingSwitches, Which)};
 	if (target == State)
 	{
 		return false;
