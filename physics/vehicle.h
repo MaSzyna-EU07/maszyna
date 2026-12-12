@@ -813,8 +813,12 @@ class Vehicle
 	SelectiveExcitation const &Excitation() const { return selectiveExcitation; }
 	// the main circuit with a branch and a current for each motor, DEMotors (physics/components/tractioncircuit.h)
 	TractionCircuit const &Circuit() const { return tractionCircuit; }
+	// for the tests: the circuit set otherwise, without its slip relays for a test of the generator on a resistor say
+	TractionCircuit &CircuitForTest() { return tractionCircuit; }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
 	ShuntResistanceRelay const &ShuntResistance() const { return shuntResistanceRelay; }
+	// for the tests: the relays set otherwise, held at full field for a test of the generator on a resistor say
+	ShuntResistanceRelay &ShuntResistanceForTest() { return shuntResistanceRelay; }
 	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
 	DieselCooling const &Cooling() const { return dieselCooling; }
 	// the windings of the generator and the motors at the temperature, for a test at the reference of their characteristics [degrees C]
@@ -853,6 +857,8 @@ class Vehicle
 		double crankingOilFactor{0.008};
 	};
 	EngineGuardConfig const &EngineGuard() const { return engineGuard; }
+	// for the tests: the needs of the engine set otherwise, the auxiliaries of a test stand say
+	EngineGuardConfig &EngineGuardForTest() { return engineGuard; }
 	// the engine unloaded by its temperatures
 	bool LoadShed() const { return loadShed; }
 	// the emergency excitation switched on
@@ -1631,6 +1637,8 @@ class Vehicle
 	void UpdateVehicleSlip(double dt);
 	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
 	WheelsetAdhesion const &Wheelsets() const { return wheelsetAdhesion; }
+	// for the tests: the adhesion set otherwise, the wheels held from slipping for a test of the generator on a resistor say
+	WheelsetAdhesion &WheelsetsForTest() { return wheelsetAdhesion; }
 	double TractionForce(double dt);
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);

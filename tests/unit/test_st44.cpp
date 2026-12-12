@@ -77,7 +77,7 @@ TEST_CASE("st44: the file reads, with every part of the new physics") {
 	CHECK(loco->Governor().config.enabled);
 	CHECK(loco->Wheelsets().config.enabled);
 	CHECK(loco->Excitation().config.lowSettings[2] == doctest::Approx(224.0));
-	CHECK(loco->SelectiveSetPower(15) == doctest::Approx(1440.3));
+	CHECK(loco->SelectiveSetPower(15) == doctest::Approx(1455.2));
 	CHECK(loco->HasEmergencyExcitation());
 }
 
@@ -158,10 +158,10 @@ TEST_CASE("st44: from a dark cab the starter turns the engine, it fires and idle
 namespace {
 
 // the state of the book's measurement: the engine hot with the fan of the radiators at its full (table 11-2), the compressor
-// cut out, the windings at 115 degrees, the reference of the characteristics of traction machines (GOST 2582-81, 2.9.9)
+// cut out, the windings at the 110 degrees of the book's characteristics (fig. 5-5)
 void book_conditions(test::vehicle &Loco) {
 	Loco->SetCoolingForTest(86.0, 69.0, 60.0);
-	Loco->SetCircuitTemperatureForTest(115.0);
+	Loco->SetCircuitTemperatureForTest(110.0);
 	Loco->air.AddAir(std::max(0.0, 8.6 * Loco->air.config.mainReservoirVolume - Loco->air.CompressedVolume()));
 }
 
@@ -172,8 +172,8 @@ TEST_CASE("st44: accelerating on position 15 the force follows fig. 1-2 and the 
 		double speed;
 		double force; // fig. 1-2 [kN]
 	};
-	// the generator gives table 11-2's 1232 kW here; fig. 1-2 is drawn for 1270 kW (its ratings, p. 179: 303 V x 4200 A,
-	// 356 V x 3570 A, 570 V x 2230 A), so on the hyperbola the force lies up to 3 % under it
+	// the engine at its rated 1470 kW less the 14.8 kW of the silencer; the generator then gives table 11-2's 1232 kW
+	// within its 2.5 %, and the force is fig. 1-2's within 4 % at an instant (3 % in the mean)
 	auto const points{std::to_array<point>({{20.0, 191.5}, {25.0, 164.0}, {30.0, 137.5}, {35.0, 118.2}, {40.0, 103.9}, {45.0, 92.1},
 	                                        {50.0, 82.9}, {60.0, 68.9}, {70.0, 58.7}, {80.0, 51.2}, {90.0, 44.4}, {100.0, 38.1}})};
 	vehicle loco{definition::source(st44_file), 16.0, "st44", 1};

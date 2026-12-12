@@ -52,7 +52,7 @@ DEExcitation: SelectiveExcitation=Yes CurrentRatio=0.0926 Slope=0.717 SettingA=-
 // shunted to 0.486 and 0.281 of the current, as the curves of fig. 5-9 give them and fig. 1-2 confirms (I; the shunts 0.023/0.011 ohm
 // would give 0.61/0.34, R-05); resistances at 15 C (L); 4.5 mH (Z); 7 kW constant losses a motor (I, fig. 1-2); the generator 1.9 mohm (Z);
 // the slip relays BB303 between the motors 1-2, 3-4, 5-6: 2.7 V of the bridge, back at 0.85 of it (A)
-DEMotors: FluxA=4.4895 FluxB=250.2 FluxC=0.003474 ShuntRes=0.023|0.00744 ArmatureRes=0.02112 FieldRes=0.0105 Inductance=0.0045 BrushDrop=2.0 ConstantLoss=5100 MinLossRpm=300 GenArmatureRes=0.0019 GenBrushDrop=2.0 GenConstantLoss=30000 GenRatedRpm=750 MotorHeatCapacity=499100 MotorHeatTime=3600 GenHeatCapacity=1021200 GenHeatConductance=1600 SlipRelayVoltage=2.7 SlipRelayReturn=0.85
+DEMotors: FluxA=4.4895 FluxB=250.2 FluxC=0.003474 ShuntRes=0.023|0.00744 ArmatureRes=0.02112 FieldRes=0.0105 Inductance=0.0045 BrushDrop=2.0 ConstantLoss=5400 MinLossRpm=300 GenArmatureRes=0.0019 GenBrushDrop=2.0 GenConstantLoss=30000 GenRatedRpm=750 MotorHeatCapacity=499100 MotorHeatTime=3600 GenHeatCapacity=1021200 GenHeatConductance=1600 SlipRelayVoltage=2.7 SlipRelayReturn=0.85
 // the two water circuits (ch. 3): 950 l of water, 800 kg of oil, pumps 75 m3/h, oil 930 l/min (A); the fan 1600 mm, 1395 rpm at 750,
 // 64.4 kW (A), the shutters and its full speed: water 75/85, oil 65/70 C (A); the radiators, the exchanger, the air 40 m3/s and the shares
 // of the heat (Z, I: working on position 15 at +40 C the oil stays at 71 C, under the 73 of TRM)
@@ -60,6 +60,7 @@ Cooling: WaterShare=0.25 OilShare=0.14 FuelHeat=42.7e6 EngineCapacity=4.49e6 Oil
 
 // the position, the setting of the amplistat under position 4 [V] (I, by table 11-2), the shaft power the load regulator holds [kW]
 // (table 11-2 on the locomotive / the efficiency of the generator + the needs then, I), and on five motors (1075 kW of the generator, A)
+// position 15: the rated 1470 kW of the 14D40 less the 14.8 kW the exhaust silencer of the locomotive costs (A, p. 91, 150, 401)
 DEExcitationSettings:
 1 147.5 153.5 138.2
 2 224.0 313.6 278.4
@@ -75,7 +76,7 @@ DEExcitationSettings:
 12 0 1096.4 970.4
 13 0 1160.0 1027.2
 14 0 1285.7 1138.3
-15 0 1440.3 1274.7
+15 0 1455.2 1274.7
 END-DXS
 
 // the engine at full fuel: rpm, the net moment with the boost settled, that without the turbochargers (Roots only), the friction with the

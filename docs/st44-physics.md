@@ -59,9 +59,9 @@ electromotive force linearised in the current, so a step holds however stiff the
   rest of that figure (their moments give more power on the shaft than goes in), so they are left out. A file without
   `ShuntRes` keeps `FieldShare`.
 - The resistances at 15 °C (armature 0.013 + interpoles 0.00812, field 0.0105 Ω) are those of the ED-118B; copper goes
-  with its temperature. 5.1 kW of iron and mechanical losses a motor: what is left of the losses of the efficiency curve
-  of fig. 5-9 at full field (461–904 A at 570 V) after the copper at 115 °C and the brushes. 115 °C is the reference of
-  the characteristics of traction machines (GOST 2582-81, 2.9.9).
+  with its temperature. 5.4 kW of iron and mechanical losses a motor: what is left of the losses of the efficiency curve
+  of fig. 5-9 at full field (461–904 A at 570 V) after the copper at 110 °C, the temperature of the book's
+  characteristics (fig. 5-5), and the brushes.
 - The slip relays BB303 watch the bridges of the motors 1-2, 3-4 and 5-6: at 2.7 V across the fields of a pair they take
   the excitation off, back at 0.85 of it; the lamp of the load taken off blinks meanwhile.
 - The forces of the motors each go to their wheelsets in the law of Polach (a new optional span of `WheelsetAdhesion`).
@@ -112,25 +112,28 @@ of the cab follow them. Working on position 15 at +40 °C the oil stays at 71 °
 
 | | the file | the book |
 |---|---|---|
-The force is compared in the state of the book's measurement: accelerating on position 15, the engine hot with the fan of
-the radiators at its full, the compressor cut out, the windings at 115 °C.
+On position 15 the load regulator holds the rated 1470 kW of the 14D40 less the 14.8 kW its exhaust silencer costs on
+the locomotive (p. 91, 150, 401): 1455.2 kW. The other positions hold what table 11-2 gives on the locomotive. The force
+is compared in the state of the book's measurement: accelerating on position 15, the engine hot with the fan of the
+radiators at its full, the compressor cut out, the windings at 110 °C.
 
 | v [km/h] | 20 | 25 | 30 | 35 | 40 | 45 | 50 | 60 | 70 | 80 | 90 | 100 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| the file [kN] | 193.9 | 157.7 | 133.1 | 116.3 | 100.8 | 89.5 | 81.2 | 68.3 | 57.7 | 50.9 | 45.6 | 38.0 |
+| the file [kN] | 193.4 | 161.4 | 134.9 | 117.7 | 102.1 | 90.6 | 82.0 | 67.8 | 58.5 | 51.3 | 45.6 | 37.7 |
 | fig. 1-2 [kN] | 191.5 | 164.0 | 137.5 | 118.2 | 103.9 | 92.1 | 82.9 | 68.9 | 58.7 | 51.2 | 44.4 | 38.1 |
-| difference | +1.3 % | −3.8 % | −3.2 % | −1.6 % | −3.0 % | −2.8 % | −2.0 % | −0.9 % | −1.7 % | −0.6 % | +2.6 % | −0.2 % |
+| difference | +1.0 % | −1.6 % | −1.9 % | −0.4 % | −1.7 % | −1.6 % | −1.1 % | −1.6 % | −0.4 % | +0.2 % | +2.7 % | −1.0 % |
 
-The generator gives 1222–1247 kW, table 11-2's 1232 kW with the fan at full. Fig. 1-2 is drawn for 1270 kW, the ratings
-of the generator (p. 179: 303 V × 4200 A, 356 V × 3570 A, 570 V × 2230 A), so on the hyperbola the file stays up to 3 %
-under it; with the fan idle the generator gets the 64 kW it takes. At 12–16 km/h, where the book limits the force by the
-adhesion and the hourly current, the file gives 291 and 232 kN against 316 and 250 kN: there the moment of the motors
-counts, and the moment curve of fig. 5-9 gives about 5 % more than its speed curve, from which kΦ comes.
+The generator gives 1241 kW on position 15 at 3600 A (table 11-2: 1232 kW ± 2.5 %) and 1338 kW at 2740 A with the
+auxiliaries of the stand (1360 kW; the stand's engine has no silencer, 14.8 kW more). Positions 1–14 fall within the
+ranges of table 11-2 on the locomotive; with the auxiliaries of the stand they come out 2–12 % under its column, which
+the auxiliaries the book lists don't explain. The external characteristics of fig. 5-5 are met within 2 % on positions
+XII and XV up to their current limits; on I–IX the file holds the powers of table 11-2, where fig. 5-5 shows other
+ones. Under 12 km/h the slip relays work at the limit of adhesion, as the book's stretch A–B. At 12–16 km/h the file
+gives 284 and 233 kN against 316 and 250 kN (points B and C): the generator there gives what fig. 5-5 shows, but the
+losses of the motors by fig. 5-9 at 700–800 A don't let the book's force out; the book's figures don't agree there.
 
-| | the file | the book |
-|---|---|---|
-| shunting, accelerating on position 15 | 37.4 and 56.7 km/h, 2386 and 2188 A | 35 and 50–55 km/h, 2450 and 2250 A |
-| shunting with 1500 t | 37.9 and 53.4 km/h | 35 and 50–55 km/h |
+| shunting, accelerating on position 15 | 38 and 57 km/h | 35 and 50–55 km/h, 2450 and 2250 A |
+| shunting with 1500 t | 38.1 and 53.5 km/h | 35 and 50–55 km/h |
 | idling | 25 kg/h | 25 kg/h |
 | start | 790 A after 5–8 s, idling at 12.3 s | 400–800 A, 12–15 s |
 
