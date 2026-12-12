@@ -199,10 +199,15 @@ Spill::Spill( std::filesystem::path Path, std::size_t const Buffer ) :
 
 Spill::~Spill() {
 
-    // the file is let go of before it's removed
-    mapped.reset();
-    input.close();
-    output.close();
+    // the file is let go of before it's removed; nothing may leave a destructor
+    try {
+        mapped.reset();
+        input.close();
+        output.close();
+    }
+    catch( ... ) {
+        // the scratch file is removed below all the same
+    }
     std::error_code ignored;
     std::filesystem::remove( path, ignored );
 }
