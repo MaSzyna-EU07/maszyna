@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
+#include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -154,7 +155,8 @@ void TCab::Load(cParser &Parser)
 		Parser.getTokens();
 		Parser >> token;
 	}
-	CabPos1.x = static_cast<float>(std::stod(token));
+	// a word instead of the number (a typo in the .mmd) is logged and taken as 0, instead of the exception ending the game
+	CabPos1.x = static_cast<float>(data_number::read_from(token, 0.0, "cab position", Parser, logtype::model));
 	Parser.getTokens(5, false);
 	Parser >> CabPos1.y >> CabPos1.z >> CabPos2.x >> CabPos2.y >> CabPos2.z;
 
