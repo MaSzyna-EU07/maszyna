@@ -276,7 +276,7 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 ## Building the caches of the world format
 
 ```
-eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+eu07 --build-caches <scenario.scn> [--keep-binary-terrain] [-ini <settings file>] [--test-wall-timeout <seconds>]
 ```
 
 builds the caches of the world format of a scenario for the release packages, which carry them while the
@@ -296,10 +296,13 @@ assets are loaded (the terrain is a part of the caches), so it can't go with `--
 The caches stand for the settings they were recorded with (`loadtraction`, `file.binary.terrain` and whether
 the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), so it is run with the `eu07.ini`
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
-too, as the caches stand for a load with it. When there is no
-usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
-scenery with the `.sbt`, writes the caches, keeps the `.sbt` and ends with `pass`, its `test: ...` line
-naming the `.sbt` kept. So the release tool runs it until it ends with anything but 16, twice at most.
+too, as the caches stand for a load with it. The run writes that `.sbt` itself: one it finds is removed before
+the load (it may be older than the scenery, or written by an older exe), unless `--keep-binary-terrain` says
+it is to be trusted. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
+next run, with `--keep-binary-terrain`, loads the scenery with that `.sbt`, writes the caches, keeps the `.sbt`
+and ends with `pass`, its `test: ...` line naming the `.sbt` kept. So the release tool runs it once, and when
+that ends with 16, once more with `--keep-binary-terrain` added. The editor's compile after a save always
+passes `--keep-binary-terrain`: the `.sbt` there is the player's own, written by their game.
 
 The `.sbt` is a part of the package, so the caches are current from a player's first start. The run draws
 nothing, but its null renderer reads the materials and what the files of their textures say of them, as the

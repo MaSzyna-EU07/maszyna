@@ -148,7 +148,7 @@ bool EditorSourceCompile::launch(std::string const &Scenario) {
     process = child;
 #endif
     scenario = Scenario;
-    WriteLog(std::format("Editor: the source and the caches of \"{}\" are made anew in the background (--build-caches)", Scenario));
+    WriteLog(std::format("Editor: the source and the caches of \"{}\" are made anew in the background (--build-caches --keep-binary-terrain)", Scenario));
     return true;
 }
 
@@ -185,7 +185,7 @@ std::optional<EditorSourceCompile::Outcome> EditorSourceCompile::Poll() {
     auto const result{static_cast<simulation::test_result>(*code)};
     WriteLog(std::format("Editor: the compiler of \"{}\" ended with {} ({})", scenario, *code, simulation::to_string(result)));
     // it wrote the binary terrain file: the next run builds the caches with it, once
-    if (result == simulation::test_result::run_again && false == again && launch(scenario)) {
+    if (simulation::NextCacheBuild(result, again, pending.has_value()) == simulation::CacheBuildNext::runAgain && launch(scenario)) {
         again = true;
         return std::nullopt;
     }

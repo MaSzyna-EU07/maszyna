@@ -836,7 +836,7 @@ files of an older major version of the format, so `.scn` still ships in the pack
   after each save, and says in its status bar when the packages and the caches are made anew, or that the compiler failed and its
   log is in `logs/`. The run reads the player's `eu07.ini` in place of that of the game folder (`--player-settings`), as the game
   does, and the files given to the editor with `-ini` on top, as the settings of the load are in the hash of the caches, and writes its
-  own log files. It keeps the player's binary terrain file; when it had
+  own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
   to write one, the next run builds the caches with it and keeps it, as for the release packages. A save
   made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone, and
   loaded a second time next to the editor: the memory of a load with the null renderer comes on top of the editor's while it runs (on
@@ -1059,7 +1059,9 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    with no texture made, so the cache is the one a player's start writes. A scenery the game would give an `.sbt` gets it first:
    that run ends with 16, "run again", and the next records the
    caches for a load with it and keeps it: the null renderer's `.sbt` is the one a player's start writes (td: the same bytes), so the
-   package carries it, and the caches are current from a player's first start. A package of the source holds the rotation ahead of its includes. The caches check
+   package carries it, and the caches are current from a player's first start. An `.sbt` the run finds is removed before the load,
+   so that the package carries one the run wrote, unless `--keep-binary-terrain` trusts it (the run after 16, and the editor's
+   compile, which keeps the player's own). A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,
    `file_stamps.txt` in the folder of the per-user caches, so only the first load after an install or an update reads the files;

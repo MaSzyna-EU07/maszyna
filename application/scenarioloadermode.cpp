@@ -26,10 +26,35 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
+#include "scene/scene.h"
+#include "simulation/simulationtestrules.h"
+#include "utilities/utilities.h"
 
 #include <filesystem>
 #include <format>
 #include <system_error>
+
+namespace {
+
+// --build-caches without --keep-binary-terrain: the binary terrain file of the scenery is removed before the load, which writes its own,
+// so that the caches stand for a file the run wrote (one found may be older than the scenery, or written by an older exe). false, with
+// the run ended, when it couldn't be removed
+bool removeFoundBinaryTerrain()
+{
+	auto const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
+	std::error_code error;
+	auto const removed{std::filesystem::remove(file, error)};
+	if (error)
+	{
+		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file, error.message()));
+		return false;
+	}
+	if (removed)
+		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file));
+	return true;
+}
+
+} // namespace
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
@@ -75,6 +100,8 @@ bool scenarioloader_mode::update() {
         Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
         WriteLog( "\nLoading scenario \"" + Global.SceneryFile + "\"..." );
 
+		if (simulation::RemovesFoundBinaryTerrain(Global.test.build_caches, Global.test.keep_binary_terrain) && false == removeFoundBinaryTerrain())
+			return true;
 		timestart = std::chrono::system_clock::now();
 		try {
 			state = simulation::State.deserialize_begin(Global.SceneryFile);

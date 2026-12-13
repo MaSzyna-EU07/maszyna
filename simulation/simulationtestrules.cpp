@@ -92,6 +92,9 @@ std::string combinationError(test_command_line const &Options)
 	// a game started without the test mode loads the assets, it can't do without them
 	if (Options.no_assets && false == Options.enabled)
 		return "--test-no-assets needs --test";
+	// a binary terrain file found is removed before the load, or trusted, by a run of --build-caches only
+	if (Options.keep_binary_terrain && Options.build_caches.empty())
+		return "--keep-binary-terrain needs --build-caches";
 	if (Options.player_settings && Options.build_caches.empty())
 		return "--player-settings needs --build-caches";
 	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
@@ -130,6 +133,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 				result.timeout = seconds;
 			else
 				result.wall_timeout = seconds;
+		}
+		else if (option == "--keep-binary-terrain")
+		{
+			result.keep_binary_terrain = true;
 		}
 		else if (option == "--player-settings")
 		{
@@ -241,12 +248,26 @@ test_verdict cache_build_verdict(std::span<std::string const> const Written, std
 	if (false == Failures.empty())
 		return test_verdict{test_result::error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
 	if (Terrainwritten)
-		return test_verdict{test_result::run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again to build them", Binaryterrain)};
+		return test_verdict{test_result::run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again with --keep-binary-terrain to build them", Binaryterrain)};
 	if (Written.empty())
 		return test_verdict{test_result::error, "no cache was written"};
 	if (Binaryterrain.empty())
 		return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
 	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, kept", joined(Written, ", "), Binaryterrain)};
+}
+
+bool RemovesFoundBinaryTerrain(bool const buildCaches, bool const keepBinaryTerrain)
+{
+	return buildCaches && false == keepBinaryTerrain;
+}
+
+CacheBuildNext NextCacheBuild(test_result const result, bool const again, bool const pending)
+{
+	if (result == test_result::run_again && false == again)
+		return CacheBuildNext::runAgain;
+	if (pending)
+		return CacheBuildNext::runPending;
+	return CacheBuildNext::done;
 }
 
 std::vector<std::string> cache_build_arguments(std::string_view const Scenario, std::span<std::string const> const Settingsfiles)
@@ -259,6 +280,7 @@ std::vector<std::string> cache_build_arguments(std::string_view const Scenario, 
 	}
 	arguments.emplace_back("--build-caches");
 	arguments.emplace_back(Scenario);
+	arguments.emplace_back("--keep-binary-terrain");
 	return arguments;
 }
 

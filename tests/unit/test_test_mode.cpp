@@ -199,6 +199,14 @@ TEST_CASE("test mode: --build-caches")
 		CHECK(scenario.error.empty());
 		CHECK(parse({"-s", "--build-caches", "--test"}).build_caches.empty());
 	}
+	SUBCASE("the binary terrain file found trusted, with --build-caches only")
+	{
+		auto const kept{parse({"--build-caches", "td.scn", "--keep-binary-terrain"})};
+		CHECK(kept.keep_binary_terrain);
+		CHECK(kept.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).keep_binary_terrain);
+		CHECK(parse({"--test", "--keep-binary-terrain"}).error == "--keep-binary-terrain needs --build-caches");
+	}
 	SUBCASE("the player's settings in place of those of the game folder, with --build-caches only")
 	{
 		auto const player{parse({"--build-caches", "td.scn", "--player-settings"})};
@@ -237,14 +245,14 @@ TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the s
 TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")
 {
 	std::vector<std::string> const settings{"C:/Games/MaSzyna/extra.ini", "C:/Users/a/AppData/Local/MaSzyna/cache/eu07_source_compile.ini"};
-	SUBCASE("the player's settings, the settings files in their order, and the scenario")
+	SUBCASE("the player's settings, the settings files in their order, the scenario, and the player's binary terrain file trusted")
 	{
-		std::vector<std::string> const expected{"--player-settings", "-ini", settings[0], "-ini", settings[1], "--build-caches", "td.scn"};
+		std::vector<std::string> const expected{"--player-settings", "-ini", settings[0], "-ini", settings[1], "--build-caches", "td.scn", "--keep-binary-terrain"};
 		CHECK(simulation::cache_build_arguments("td.scn", settings) == expected);
 	}
 	SUBCASE("with no settings files")
 	{
-		std::vector<std::string> const expected{"--player-settings", "--build-caches", "td.scn"};
+		std::vector<std::string> const expected{"--player-settings", "--build-caches", "td.scn", "--keep-binary-terrain"};
 		CHECK(simulation::cache_build_arguments("td.scn", {}) == expected);
 	}
 	SUBCASE("what the parser of the game makes of it")
@@ -255,8 +263,49 @@ TEST_CASE("test mode: the command line of --build-caches the editor starts after
 			argv.push_back(argument.c_str());
 		auto const commandline{simulation::parse_test_command_line(argv)};
 		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.keep_binary_terrain);
 		CHECK(commandline.player_settings);
 		CHECK(commandline.error.empty());
+		// the binary terrain file there is the player's own: it isn't removed before the load
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false == commandline.build_caches.empty(), commandline.keep_binary_terrain));
+	}
+}
+
+TEST_CASE("test mode: --build-caches removes the binary terrain file it finds, unless it is trusted")
+{
+	CHECK(simulation::RemovesFoundBinaryTerrain(true, false));
+	CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(true, true));
+	// a game start or a --test run never removes it
+	CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false, false));
+	SUBCASE("the release tool's two runs: the first one removes the file, the one after 16 keeps the file the first one wrote")
+	{
+		auto const first{parse({"--build-caches", "td.scn"})};
+		CHECK(simulation::RemovesFoundBinaryTerrain(false == first.build_caches.empty(), first.keep_binary_terrain));
+		auto const second{parse({"--build-caches", "td.scn", "--keep-binary-terrain"})};
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false == second.build_caches.empty(), second.keep_binary_terrain));
+	}
+}
+
+TEST_CASE("test mode: what the editor does once a run of --build-caches it started ended")
+{
+	using enum simulation::CacheBuildNext;
+	SUBCASE("the run wrote the binary terrain file: the same scenario once more, then no more")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::run_again, false, false) == runAgain);
+		// two runs in a row which wrote the file don't go on in a loop
+		CHECK(simulation::NextCacheBuild(test_result::run_again, true, false) == done);
+		CHECK(simulation::NextCacheBuild(test_result::run_again, true, true) == runPending);
+	}
+	SUBCASE("a save made while it ran waits for the run again of the scenario before it")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::run_again, false, true) == runAgain);
+		CHECK(simulation::NextCacheBuild(test_result::pass, false, true) == runPending);
+		CHECK(simulation::NextCacheBuild(test_result::error, true, true) == runPending);
+	}
+	SUBCASE("a pass or an error with nothing waiting ends it")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::pass, false, false) == done);
+		CHECK(simulation::NextCacheBuild(test_result::error, false, false) == done);
 	}
 }
 
@@ -295,7 +344,7 @@ TEST_CASE("test mode: the verdict of --build-caches")
 		CHECK(verdict.result == test_result::run_again);
 		CHECK(static_cast<int>(verdict.result) == 16);
 		CHECK(simulation::to_string(verdict.result) == "run again");
-		CHECK(verdict.reason == "binary terrain file written: scenery/td.unbounded.sbt; the caches stand for a load with it, run --build-caches again to build them");
+		CHECK(verdict.reason == "binary terrain file written: scenery/td.unbounded.sbt; the caches stand for a load with it, run --build-caches again with --keep-binary-terrain to build them");
 		std::vector<std::string> const failures{"a couldn't be written: disk full"};
 		CHECK(simulation::cache_build_verdict(none, failures, "scenery/td.unbounded.sbt", true).result == test_result::error);
 	}

@@ -58,6 +58,15 @@ existing data.
   as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move
   the random numbers of the run, so the physics logs stay as they were. `--test-no-assets` reads no material nor texture
   file, as before. Needs: nothing.
+- **`--build-caches` writes the `.sbt` of the package itself and keeps it** (#775): a run without
+  `--keep-binary-terrain` removes the `<scenario>.unbounded.sbt` it finds before the load, writes its own and ends
+  with 16 ("run again"); the run after it, with `--keep-binary-terrain`, records the caches for a load with that
+  `.sbt` and keeps it, so the package carries it and the caches are current from a player's first start (before, the
+  run removed the `.sbt` at its end and every player's first start wrote one). `--keep-binary-terrain` now means
+  that the `.sbt` found is trusted rather than that it isn't removed at the end, and the editor's compile after a
+  save always passes it, so the player's own `.sbt` stays. Notices: a release tool that runs `--build-caches` again
+  after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
+  with 16 once more). Needs: nothing.
 
 ## AI
 
