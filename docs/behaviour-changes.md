@@ -245,6 +245,17 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
+  `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
+  threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
+  `modelstreaming.evictafter` seconds (30 by default) away from it, whatever `modelstreaming` says (#774). A section is
+  drawn whole once its shapes are there. If they aren't yet, the far terrain stands in for it in the main view
+  (`gfx.terrain.far` on, on the plane); elsewhere (shadows, reflections, without the far terrain, on a curved world)
+  the section is missing till they come. The ring around the camera and the loading screen make this rare. A block that
+  can't be read again leaves the section drawn without those shapes. The meshes of the sections don't count against
+  `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
+  streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
+  jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
 
 ## Data keys that need new data
 

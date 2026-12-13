@@ -600,6 +600,16 @@ geometry_bank::ready( float const Priority ) {
     return ( state() == residency::resident );
 }
 
+// a bank what is drawn with needn't wait for
+bool
+geometry_bank::settled( float const Priority ) {
+
+    if( false == streamed() ) { return true; }
+    touch( Priority );
+    // a failed bank tried again stays settled while it loads: the failures are reset only when it gets its data
+    return ( state() == residency::resident ) || ( failures() > 0 );
+}
+
 // a streamed bank noted as used, and asked of the streamer when its data isn't there
 void
 geometry_bank::touch( float const Priority ) {
@@ -984,12 +994,12 @@ geometrybank_manager::touch( gfx::geometrybank_handle const &Bank, float const P
     bank( Bank ).first->touch( Priority );
 }
 
-// whether the bank can be drawn
+// whether what is drawn with the bank needn't wait for it
 bool
-geometrybank_manager::ready( gfx::geometrybank_handle const &Bank, float const Priority ) {
+geometrybank_manager::settled( gfx::geometrybank_handle const &Bank, float const Priority ) {
 
-    if( false == valid( Bank ) ) { return false; }
-    return bank( Bank ).first->ready( Priority );
+    if( false == valid( Bank ) ) { return true; }
+    return bank( Bank ).first->settled( Priority );
 }
 
 // the data of a streamed bank given by the thread which read it

@@ -1634,6 +1634,9 @@ public:
     }
     auto name() const -> std::string const & override {
         return label; }
+    // the ring around the camera holds them, whatever the models take
+    auto Budgeted() const -> bool override {
+        return false; }
 
 private:
     basic_section::ShapeBlockSource source;
@@ -1720,7 +1723,8 @@ basic_section::ShapesReady( float const Priority ) {
         gfx::geometry_streamer::instance().request( shapes.job, Priority );
         return false;
     }
-    if( ( shapes.bank != null_handle ) && ( false == GfxRenderer->Bank_Ready( shapes.bank, Priority ) ) ) {
+    // a bank whose block couldn't be read again leaves the section drawn without its shapes, as the first make does (PlaceShapes())
+    if( ( shapes.bank != null_handle ) && ( false == GfxRenderer->Bank_Settled( shapes.bank, Priority ) ) ) {
         return false;
     }
     // the tracks, the traction and the lines are made ahead between frames (basic_region::PrefetchShapes()), not by the walks

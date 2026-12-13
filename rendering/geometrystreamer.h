@@ -72,6 +72,8 @@ public:
     // the main thread, once a frame, while no walk draws: the loads done handed to their banks as far as the budget of the frame goes,
     // and the banks unused for a while let go of
     void update();
+    // the clock of now() moved on by Milliseconds besides the time passing, from the next update() on: a test of the sweep doesn't wait
+    void advance_clock_for_test( std::uint32_t Milliseconds );
     // the loads done handed over at once, the ones under way waited for, till none is left or Timeout passes (the loading screen).
     // returns: the loads left
     auto finish( std::chrono::milliseconds const Timeout ) -> std::size_t;
@@ -130,8 +132,8 @@ private:
     auto hand_over( std::size_t const Bytes, std::chrono::steady_clock::duration const Time ) -> std::size_t;
     // returns: the bytes handed over
     auto hand_over_one( result &Result ) -> std::size_t;
-    // a part of the banks with their data gone through, the ones unused for a while let go of
-    void sweep();
+    // a part of the banks with their data gone through, the ones unused for a while before Clock let go of
+    void sweep( std::uint32_t Clock );
     void report_failures();
 
 // members
@@ -151,6 +153,7 @@ private:
     std::atomic<std::uint64_t> m_adoptions { 0 };
     std::chrono::steady_clock::time_point const m_start { std::chrono::steady_clock::now() };
     std::atomic<std::uint32_t> m_now { 0 }; // now(), since m_start
+    std::uint32_t m_testoffset { 0 }; // advance_clock_for_test()
     std::atomic<std::uint64_t> m_loaded { 0 };
     std::atomic<std::uint64_t> m_evicted { 0 };
     std::atomic<std::uint64_t> m_failed { 0 };

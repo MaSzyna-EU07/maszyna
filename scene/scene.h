@@ -592,9 +592,10 @@ public:
     static
     bool
         StreamsShapes();
-    // whether the section is drawn: always, unless its shapes stream and aren't made yet, their bank has no data or its geometry isn't
-    // made (MakeGeometry()); the shapes are asked for then, the sooner the lower Priority (the distance), and the section is drawn whole
-    // once it's all there. any walk
+    // whether the section is drawn: always, unless its shapes stream and aren't made yet, their bank has no data and is being loaded, or
+    // it's a section of the ring whose geometry isn't made yet (MakeGeometry()); the shapes are asked for then, the sooner the lower
+    // Priority (the distance), and the section is drawn whole once it's all there. a bank whose load failed leaves the section drawn
+    // without its shapes till a load gives them; a section outside the ring has its geometry made by the walk which draws it. any walk
     bool
         ShapesReady( float Priority );
     // the main view left out Count sections in view as they weren't there yet (ShapesReady()): counted for the log at the end

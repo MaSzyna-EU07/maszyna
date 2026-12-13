@@ -168,28 +168,32 @@ bool scenarioloader_mode::geometry_ready() {
 		return true;
 	}
 	auto &streamer { gfx::geometry_streamer::instance() };
-	if( false == m_geometryasked ) {
+	// where the simulation starts: the vehicle of the player, or the free camera
+	auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
+	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
+	auto const first { false == m_geometryasked };
+	if( first ) {
 		m_geometryasked = true;
 		m_geometrystart = std::chrono::steady_clock::now();
-		// where the simulation starts: the vehicle of the player, or the free camera
-		auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
-		auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
-		m_geometrypoint = start;
 		GfxRenderer->Collect_Start_Textures( true );
 		if( GfxRenderer->Streams_Geometry() || GfxRenderer->Prefetches_Textures() ) {
 			gfx::model_prefetch::instance().update( start, true );
 		}
 		GfxRenderer->Collect_Start_Textures( false );
-		if( scene::basic_section::StreamsShapes() ) {
-			simulation::Region->PrefetchShapes( start, {}, {} );
-		}
+	}
+	if( scene::basic_section::StreamsShapes() ) {
+		// asked for at every frame of the loading screen, as the main loop asks for the ring: the sweep of the streamer, which goes on
+		// meanwhile, doesn't let go of what was made while the textures are made
+		simulation::Region->PrefetchShapes( start, {}, {} );
+	}
+	if( first ) {
 		m_geometrytotal = geometry ? streamer.pending() : 0;
 	}
 	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu
 	auto left { ( geometry ? streamer.finish( std::chrono::milliseconds { 50 } ) : 0 ) + GfxRenderer->Textures_Being_Read() };
 	if( ( left == 0 ) && scene::basic_section::StreamsShapes() ) {
 		// the tracks and the traction of the sections around the start made with their shapes, all of them (world.streaming)
-		simulation::Region->PrefetchShapes( m_geometrypoint, {}, std::chrono::minutes { 1 } );
+		simulation::Region->PrefetchShapes( start, {}, std::chrono::minutes { 1 } );
 	}
 	if( left == 0 ) {
 		left = GfxRenderer->Make_Start_Textures();
