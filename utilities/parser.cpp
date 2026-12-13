@@ -113,6 +113,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	{
 		mFile = Stream;
 	}
+	mName = mPath + mFile;
 	// reset pointers and attach proper type of buffer
 	switch (Type)
 	{
@@ -705,6 +706,7 @@ bool cParser::substituteInclude(std::string includefile)
 	mTokenEnd = mPosition;
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
+	mIncludeParser->mName = mPath + mIncludeParser->mFile;
 	mIncludeParser->autoclear(m_autoclear);
 	return true;
 }
@@ -841,7 +843,7 @@ void cParser::recordToken(std::string const &Token)
 		// the end of the data: the replay ends where the tape does
 		return;
 	}
-	m_recorder->tape->token(Token, Name(), parser_state(*this));
+	m_recorder->tape->token(Token, fullName(), parser_state(*this));
 }
 
 void cParser::replaySideEffects()
@@ -1117,18 +1119,20 @@ void cParser::addCommentStyle(std::string const &Commentstart, std::string const
 // returns name of currently open file, or empty string for text type stream
 std::string cParser::Name() const
 {
+	return fullName();
+}
+
+std::string const &cParser::fullName() const
+{
 	if (m_replay != nullptr)
 	{
 		return m_replay->file_name(replayState().file);
 	}
 	if (mIncludeParser)
 	{
-		return mIncludeParser->Name();
+		return mIncludeParser->fullName();
 	}
-	else
-	{
-		return mPath + mFile;
-	}
+	return mName;
 }
 
 // returns number of currently processed line

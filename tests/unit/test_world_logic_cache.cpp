@@ -608,6 +608,127 @@ TEST_CASE("a split whose files can't be written, or are gone before the cache is
 
 namespace {
 
+std::string file_bytes(std::string const &Name) {
+	std::ifstream file{std::filesystem::path{Name}, std::ios::binary};
+	return std::string{std::istreambuf_iterator<char>{file}, {}};
+}
+
+// the map, large enough for a file of its own, and a scenario around it with a comment ahead (the mark of the camera the editor writes)
+void write_edited_scenario(test::scratch_folder const &Folder, std::string_view const Comment, std::string_view const Last) {
+	Folder.write("a.scn", std::format("// {}\nnode 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n{}\ninclude small.inc end\n", Comment, Last));
+}
+
+} // namespace
+
+TEST_CASE("after an edit of the scenario the split takes the shared segments over from the cache written before, and writes what a split with no cache before it writes") {
+	test::scratch_folder const folder{"logic_split_earlier"};
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map);
+	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
+	write_edited_scenario(folder, "camera 1", "node 3 0 c model 0 0 0 none 3 endmodel");
+	world_logic_cache::load_settings settings;
+	constexpr std::uint64_t engine{0x5678};
+	auto const first{record_scenario(folder, "a.scn")};
+	auto firsttable{first.table};
+	std::vector<world_logic_cache::segment> firstsegments;
+	REQUIRE(world_logic_cache::split_tape(first.tape, first.files, first.includes, firsttable, firstsegments).empty());
+	REQUIRE(firstsegments.size() == 4);
+	REQUIRE(firstsegments[1].shared != 0);
+	CHECK(firstsegments[1].key != 0);
+	CHECK(firstsegments[1].taken == 0);
+	// a segment of the scenario has no key
+	CHECK(firstsegments[0].key == 0);
+	CHECK(firstsegments[2].key == 0);
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), firstsegments, first.files, engine, settings, firsttable).empty());
+	world_logic_cache::earlier_cache earlier;
+	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine, earlier).empty());
+	REQUIRE(earlier.segments.size() == 1);
+	CHECK(earlier.segments.begin()->first == firstsegments[1].key);
+	CHECK(earlier.segments.begin()->second.size == firstsegments[1].tape.size());
+	CHECK(earlier.segments.begin()->second.statements.size() == 2000);
+	// made by another build, nothing is taken over
+	world_logic_cache::earlier_cache other;
+	CHECK_FALSE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine + 1, other).empty());
+	CHECK(other.segments.empty());
+
+	// the scenario edited around the map: its comment and the statement after the map longer, so every place in the file moves
+	write_edited_scenario(folder, "camera 1234.5 6789.25", "node 3 0 c model 10.5 0 0 none 3 endmodel");
+	auto const edited{record_scenario(folder, "a.scn")};
+	auto fulltable{edited.table};
+	auto takentable{edited.table};
+	std::vector<world_logic_cache::segment> full;
+	std::vector<world_logic_cache::segment> taken;
+	REQUIRE(world_logic_cache::split_tape(edited.tape, edited.files, edited.includes, fulltable, full).empty());
+	REQUIRE(world_logic_cache::split_tape(edited.tape, edited.files, edited.includes, takentable, taken, folder.path("a.segment"), &earlier).empty());
+	CHECK(takentable == fulltable);
+	REQUIRE(taken.size() == full.size());
+	for (std::size_t index = 0; index < taken.size(); ++index) {
+		CHECK(taken[index].shared == full[index].shared);
+		CHECK(taken[index].key == full[index].key);
+	}
+	// the map isn't copied nor written out again
+	CHECK(taken[1].taken == full[1].tape.size());
+	CHECK(taken[1].tape.empty());
+	CHECK(taken[1].file.empty());
+	CHECK_FALSE(std::filesystem::exists(folder.path("a.segment1")));
+	CHECK(taken[2].tape == full[2].tape);
+	// written, the cache is the one a split with no cache before it writes, into a folder with no file of a segment
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), taken, edited.files, engine, settings, takentable).empty());
+	std::filesystem::create_directories(folder.path("full"));
+	REQUIRE(world_logic_cache::write_split(folder.path("full/a.logic.eu07"), folder.path("full/"), full, edited.files, engine, settings, fulltable).empty());
+	CHECK(file_bytes(folder.path("a.logic.eu07")) == file_bytes(folder.path("full/a.logic.eu07")));
+	auto const sharedname{std::filesystem::path{world_logic_cache::segment_file_name("", full[1].shared)}.filename().string()};
+	CHECK(file_bytes(folder.path("logic/" + sharedname)) == file_bytes(folder.path("full/logic/" + sharedname)));
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
+	CHECK(table == fulltable);
+	for (std::size_t index = 0; index < edited.table.statements.size(); ++index) {
+		int mainline{0};
+		CHECK(replayed_tokens(back, table, index, mainline) == edited.tokens[index]);
+	}
+
+	// a node of the map edited: its segment is made anew
+	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine, earlier).empty());
+	REQUIRE(earlier.segments.size() == 1);
+	folder.write("part.inc", map + "node 1 0 x model 1 0 0 none 1 endmodel\n");
+	auto const mapedited{record_scenario(folder, "a.scn")};
+	auto mapeditedtable{mapedited.table};
+	std::vector<world_logic_cache::segment> remade;
+	REQUIRE(world_logic_cache::split_tape(mapedited.tape, mapedited.files, mapedited.includes, mapeditedtable, remade, {}, &earlier).empty());
+	REQUIRE(remade.size() == 4);
+	CHECK(remade[1].taken == 0);
+	CHECK(remade[1].shared != full[1].shared);
+	CHECK(remade[1].key != full[1].key);
+
+	// the file of the segment gone: nothing to take over
+	std::filesystem::remove(folder.path("logic/" + sharedname));
+	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine, earlier).empty());
+	CHECK(earlier.segments.empty());
+}
+
+TEST_CASE("a segment taken over whose file is gone before the cache is written fails the write") {
+	test::scratch_folder const folder{"logic_split_earlier_gone"};
+	auto const recorded{record_map_scenario(folder)};
+	auto table{recorded.table};
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, table, segments).empty());
+	world_logic_cache::load_settings settings;
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table).empty());
+	world_logic_cache::earlier_cache earlier;
+	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), 0x5678, earlier).empty());
+	table = recorded.table;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, table, segments, {}, &earlier).empty());
+	REQUIRE(segments[1].taken != 0);
+	auto const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
+	std::filesystem::remove(std::filesystem::path{name});
+	CHECK(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table) == std::format("the shared segment \"{}\" taken over is gone", name));
+}
+
+namespace {
+
 // a node of a shape of the terrain, as a scenery has it
 std::string triangles_node() {
 	return "node -1 0 none triangles grass 0 0 0 0 1 0 0 0 1 0 0 0 1 0 1 0 0 1 0 1 0 1 0 0 endtri\n";

@@ -849,6 +849,29 @@ files of an older major version of the format, so `.scn` still ships in the pack
   short, are removed. The package file is still removed first and written last. An edit of one node therefore writes one region file
   and the package file. The log line `World source written` counts the files written, kept and removed. The logic cache already
   works this way: its shared segments are named by the hash of their bytes, so an unchanged one isn't written again.
+- **Only the changed segments of the logic cache (13.12.2026).** A shared segment that wasn't written again was still made again:
+  the split encoded its whole run of statements anew and hashed the result. Now the cache of a scenario stores a key for each shared
+  segment in a new block `SKEY`. The key is a hash of the run's bytes on the whole tape, from its first token to the end of the
+  entries that go with it, together with the names of the tape's files, how the run begins and ends, and the places and start states
+  of its statements. The next compile reads the earlier cache, even one that is no longer current, as long as this build made it.
+  A run whose key matches a segment whose file is still there and current takes that segment over: its statements get their places on
+  it from the earlier table, and nothing is encoded, spilled or hashed again. The same key stands for the same tape, so the caches
+  come out byte for byte as a compile with no earlier cache writes them. The log says `Logic cache: <n> shared segments taken over
+  from the cache written before, as they were`. The recording of the tape also no longer allocates for every token: the parser keeps
+  its full file name, and the writer compares it with the file of the token before instead of looking it up. Measured with the Steam
+  data on `calkowo_v2_osoba_jar_poranek.scn` (264 million entries, 40 shared segments) and `wrzosy_eie2620.scn`:
+
+  | | calkowo_v2 | wrzosy |
+  | --- | --- | --- |
+  | `split_tape`, before | 31.4 s | 1.3–2.0 s |
+  | `split_tape`, no earlier cache | 17–27 s | 1.2 s |
+  | `split_tape`, after a save (39–40 / 27–28 segments taken over) | 2.0 s | 0.4 s |
+  | `--build-caches` whole | 111–117 s → 68 s | 12.3 s → 11.1 s |
+  | the editor, from the save to "made anew" | 216.9 s → 100.6 s | 21.4 s → 17.6 s |
+
+  The cases were no edit, the scenario file, a track, a model added and a model deleted, on both sceneries. In every case the
+  incremental compile wrote the same 1134 files, byte for byte, as a full one. What is left of the compile after a save is the load
+  with the tape recorded, which is now most of it, and the split of the source, which still reads the whole tape.
 
 **E3: the source format as the source.**
 
@@ -1070,7 +1093,10 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    the cache holding those streams, then the import of the terrain files into the terrain layers: surveyed on pctga and designed in
    section 8, "The terrain import", as five PRs T1–T5, each with its check.
 3. **E2, the double save** of the editor (section 10). The first slice: the editor starts the compiler after a save, with
-   `world.source` on (section 10). Writing only the changed regions and tiles is left for later.
+   `world.source` on (section 10). The second: only the changed files of a package are written, and only the changed shared
+   segments of the logic cache are made again (section 10), which halves the compile after a save on calkowo_v2. Left for later: a
+   load that doesn't record the whole scenery, a source split that reads only the changed runs, the cache of the shapes in the
+   compile (#770), and writing only the changed regions and tiles from the editor instead of compiling the saved files.
 4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
 
