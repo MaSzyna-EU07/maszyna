@@ -733,11 +733,12 @@ jobs:
   # macOS on Apple silicon draws with the Vulkan renderer through MoltenVK (no OpenGL 4.6 there), so it builds without the
   # OpenGL one (WITH_OPENGL_MODERN is off on APPLE). The libraries are Homebrew's; the package (CMake_modules/package_macos.cmake)
   # puts them into MaSzyna.app, so it runs on the macOS of the runner and newer. One variant: arm64 has no AVX2.
+  # macOS 26 at least: older libc++ (Xcode 16) has no std::from_chars for float.
   macos:
     name: macOS arm64 / Clang
     needs: changes
     if: needs.changes.outputs.build == 'true' && needs.changes.outputs.macos == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
     concurrency:
       group: ${{ github.workflow }}-macos-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
