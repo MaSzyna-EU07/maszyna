@@ -428,6 +428,10 @@ void scene_walk::Render(scene::basic_region *Region)
 	case rendermode::color:
 	{
 		Render(std::begin(m_sectionqueue), std::end(m_sectionqueue));
+		if (walkMainView())
+		{
+			scene::basic_section::NoteWaiting(m_sectionswaiting.size());
+		}
 		// draw queue is filled while rendering sections
 		if (EditorModeFlag)
 		{
@@ -504,17 +508,18 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 
 		auto *section = *First;
 		gfx::walk_sync::yield();
-		{
-			// made by the first walk which needs it, one at a time (walk_sync)
-			gfx::walk_sync::change change{section->geometry_pending()};
-			section->create_geometry();
-		}
-		// world.streaming: a section whose shapes aren't there yet is drawn whole once they are, the far terrain stands in for it meanwhile
+		// world.streaming: a section whose shapes or geometry aren't there yet is drawn whole once they are, the far terrain stands in for
+		// it meanwhile
 		if (false == section->ShapesReady(static_cast<float>(std::max(0.0, glm::length(section->area().center - camera) - static_cast<double>(section->area().radius)))))
 		{
 			m_sectionswaiting.emplace_back(section);
 			++First;
 			continue;
+		}
+		{
+			// made by the first walk which needs it, one at a time (walk_sync)
+			gfx::walk_sync::change change{section->geometry_pending()};
+			section->create_geometry();
 		}
 
 		// render shapes held by the section

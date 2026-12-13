@@ -21,6 +21,7 @@ class scenarioloader_mode : public application_mode {
 	bool m_geometryasked{false};
 	std::chrono::steady_clock::time_point m_geometrystart;
 	std::size_t m_geometrytotal{0};
+	glm::dvec3 m_geometrypoint; // where the simulation starts
 
 	// the geometry of the streamed models around the start loaded before the simulation starts. returns: whether it's done
 	bool geometry_ready();

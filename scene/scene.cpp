@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <ranges>
 #include <stdexcept>
 #include <set>
 
@@ -1296,6 +1297,12 @@ basic_section::center( glm::dvec3 Center ) {
 void
 basic_section::create_geometry() {
 
+    MakeGeometry( std::chrono::steady_clock::time_point::max() );
+}
+
+bool
+basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadline ) {
+
     // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
     // the region file and in binary terrain files to arrive
     load_region_blocks();
@@ -1303,28 +1310,34 @@ basic_section::create_geometry() {
         load_terrain();
     }
 
-    if( true == m_geometrycreated ) { return; }
-    else {
+    if( false == m_geometrycreated ) {
         // mark it done for future checks
         m_geometrycreated = true;
-    }
 
-    // since sections can be empty, we're doing lazy initialization of the geometry bank, when something may actually use it
-    if( m_geometrybank == null_handle ) {
-        m_geometrybank = GfxRenderer->Create_Bank();
-    }
-    // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
-    if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
-        shapeBank = GfxRenderer->Create_Bank();
-    }
+        // since sections can be empty, we're doing lazy initialization of the geometry bank, when something may actually use it
+        if( m_geometrybank == null_handle ) {
+            m_geometrybank = GfxRenderer->Create_Bank();
+        }
+        // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
+        if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
+            shapeBank = GfxRenderer->Create_Bank();
+        }
 
-    CreateShapesFromBlock();
-    for( auto &shape : m_shapes ) {
-        shape.create_geometry( ShapeBank() );
+        CreateShapesFromBlock();
+        for( auto &shape : m_shapes ) {
+            shape.create_geometry( ShapeBank() );
+        }
     }
-    for( auto &cell : m_cells ) {
+    // the cells in their order, each once; the next call goes on where this one stopped
+    while( cellsMade < m_cells.size() ) {
+        auto &cell { m_cells[ cellsMade ] };
+        ++cellsMade;
         cell.create_geometry( m_geometrybank, ShapeBank() );
+        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            break;
+        }
     }
+    return cellsMade == m_cells.size();
 }
 
 std::vector<shape_node *>
@@ -1635,6 +1648,55 @@ mainDrawRange() {
     return range;
 }
 
+// the frames of the main view which left out a section in view and the sections left out (basic_section::NoteWaiting())
+std::atomic<std::uint64_t> &
+waitingFrames() {
+
+    static std::atomic<std::uint64_t> frames { 0 };
+    return frames;
+}
+
+std::atomic<std::uint64_t> &
+waitingSections() {
+
+    static std::atomic<std::uint64_t> sections { 0 };
+    return sections;
+}
+
+// the sections of the square of the grid the walks of the main view go through within Range of Point (queue_grid_sections() of the
+// renderer), and a section further on every side: its corners reach further than a circle of the range
+void
+ringSquare( basic_region const &Region, glm::dvec3 const &Point, float const Range, std::vector<basic_section *> &Found ) {
+
+    Found.clear();
+    auto const reach { static_cast<int>( std::ceil( Range / EU07_SECTIONSIZE ) ) + 1 };
+    auto const column { static_cast<int>( std::floor( Point.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
+    auto const row { static_cast<int>( std::floor( Point.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
+    for( auto z = row - reach; z <= row + reach; ++z ) {
+        for( auto x = column - reach; x <= column + reach; ++x ) {
+            if( false == section_in_region( z, x ) ) { continue; }
+            if( auto *section { Region.find_section( z, x ) }; section != nullptr ) {
+                Found.emplace_back( section );
+            }
+        }
+    }
+}
+
+// the geometry of the sections of the ring whose shapes are made, the nearest first, within the Deadline
+void
+makeGeometryAhead( std::vector<std::pair<double, basic_section *>> &Sections, std::chrono::steady_clock::time_point const Deadline ) {
+
+    if( Sections.empty() ) { return; }
+    std::ranges::sort( Sections, {}, &std::pair<double, basic_section *>::first );
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    for( auto *section : Sections | std::views::values ) {
+        if( ( false == section->MakeGeometry( Deadline ) ) || ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            return;
+        }
+    }
+}
+
 } // namespace
 
 bool
@@ -1658,7 +1720,25 @@ basic_section::ShapesReady( float const Priority ) {
         gfx::geometry_streamer::instance().request( shapes.job, Priority );
         return false;
     }
-    return ( shapes.bank == null_handle ) || GfxRenderer->Bank_Ready( shapes.bank, Priority );
+    if( ( shapes.bank != null_handle ) && ( false == GfxRenderer->Bank_Ready( shapes.bank, Priority ) ) ) {
+        return false;
+    }
+    // the tracks, the traction and the lines are made ahead between frames (basic_region::PrefetchShapes()), not by the walks
+    return false == geometry_pending();
+}
+
+void
+basic_section::NoteWaiting( std::size_t const Count ) {
+
+    if( Count == 0 ) { return; }
+    waitingFrames().fetch_add( 1, std::memory_order_relaxed );
+    waitingSections().fetch_add( Count, std::memory_order_relaxed );
+}
+
+std::pair<std::uint64_t, std::uint64_t>
+basic_section::Waiting() {
+
+    return { waitingFrames().load( std::memory_order_relaxed ), waitingSections().load( std::memory_order_relaxed ) };
 }
 
 void
@@ -3228,20 +3308,107 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius ) {
 }
 
 void
-basic_region::PrefetchShapes( glm::dvec3 const &Point ) {
+basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) {
 
+    auto const deadline { std::chrono::steady_clock::now() + Budget };
     auto range { mainDrawRange().load( std::memory_order_relaxed ) };
     if( range <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
         range = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
     }
-    std::vector<basic_section *> found;
-    sections( Point, range + static_cast<float>( EU07_SECTIONSIZE ), found );
-    for( auto *section : found ) {
-        if( section->streamedShapes == nullptr ) { continue; }
-        auto const distance { std::max( 0.0, glm::length( section->area().center - Point ) - static_cast<double>( section->area().radius ) ) };
-        section->PrefetchShapes( static_cast<float>( distance ) );
+    auto const ring { static_cast<double>( range ) + EU07_SECTIONSIZE };
+    auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
+        return std::max( 0.0, glm::length( Section.area().center - Point ) - static_cast<double>( Section.area().radius ) ); };
+    std::vector<basic_section *> inRing;
+    if( sections_on_tiles() ) {
+        sections( Point, static_cast<float>( ring ), inRing );
     }
+    else {
+        ringSquare( *this, Point, range, inRing );
+    }
+    std::vector<std::pair<double, basic_section *>> geometry;
+    for( auto *section : inRing ) {
+        if( section->streamedShapes == nullptr ) { continue; }
+        auto const distance { edgeDistance( *section ) };
+        section->PrefetchShapes( static_cast<float>( distance ) );
+        if( section->streamedShapes->made.load() && section->geometry_pending() ) {
+            geometry.emplace_back( distance, section );
+        }
+    }
+    // the route ahead of the ring: the sections it meets, each looked for at the points of the route
+    std::vector<route_prefetch::Hit<basic_section>> hits;
+    std::vector<basic_section *> found;
+    for( auto const &point : Route ) {
+        sections( point.position, 0.f, found );
+        for( auto *section : found ) {
+            if( section->streamedShapes == nullptr ) { continue; }
+            hits.emplace_back( section, point.distance, std::ranges::find( inRing, section ) != inRing.end(), section->streamedShapes->made.load() );
+        }
+    }
+    for( auto const &hit : route_prefetch::Requests( std::move( hits ), route_prefetch::inFlight ) ) {
+        hit.section->PrefetchShapes( static_cast<float>( hit.distance ) );
+    }
+    makeGeometryAhead( geometry, deadline );
+}
+
+std::vector<route_prefetch::RoutePoint>
+basic_region::RouteAhead( TDynamicObject *Vehicle ) {
+
+    std::vector<route_prefetch::RoutePoint> route;
+    if( Vehicle == nullptr ) {
+        routeVehicle = nullptr;
+        return route;
+    }
+    auto const position { Vehicle->GetPosition() };
+    if( routeVehicle != Vehicle ) {
+        routeVehicle = Vehicle;
+        routeFrom = position;
+        routeHeading = {};
+    }
+    else if( auto const moved { position - routeFrom }; glm::length( moved ) >= 1.0 ) {
+        // the way it moves, told by where it went since: the cab it's driven from doesn't say
+        routeHeading = glm::normalize( moved );
+        routeFrom = position;
+    }
+    auto const reach { route_prefetch::Reach( Vehicle->GetVelocity() / 3.6 ) };
+    auto *track { Vehicle->GetTrack() };
+    if( ( reach <= 0.0 ) || ( glm::length( routeHeading ) < 0.5 ) || ( track == nullptr ) ) {
+        return route;
+    }
+    route.emplace_back( position, 0.0 );
+    // the end of the track ahead: the one its path runs to (Point2, trNext) or from (Point1, trPrev)
+    auto const segment { track->CurrentSegment() };
+    auto const forward { glm::dot( segment->FastGetPoint( 1.0 ) - segment->FastGetPoint( 0.0 ), routeHeading ) >= 0.0 };
+    auto here { forward ? segment->FastGetPoint( 1.0 ) : segment->FastGetPoint( 0.0 ) };
+    auto distance { glm::length( here - position ) };
+    auto *previous { track };
+    auto *next { forward ? track->CurrentNext() : track->CurrentPrev() };
+    auto sinceLast { distance };
+    // a few thousand tracks at most, in case the route runs in a loop shorter than the reach
+    for( int count = 0; ( next != nullptr ) && ( distance < reach ) && ( count < 10000 ); ++count ) {
+        auto const path { next->CurrentSegment() };
+        auto const start { path->FastGetPoint( 0.0 ) };
+        auto const end { path->FastGetPoint( 1.0 ) };
+        auto const along { glm::length( start - here ) <= glm::length( end - here ) };
+        auto const length { next->ActiveLength() };
+        // the track gone along in pieces of step metres at most, a point of the route kept every step metres
+        auto const steps { std::max( 1, static_cast<int>( std::ceil( length / route_prefetch::step ) ) ) };
+        for( int index = 1; index <= steps; ++index ) {
+            auto const fraction { static_cast<double>( index ) / steps };
+            auto const point { path->FastGetPoint( along ? fraction : 1.0 - fraction ) };
+            distance += glm::length( point - here );
+            sinceLast += glm::length( point - here );
+            here = point;
+            if( sinceLast >= route_prefetch::step ) {
+                route.emplace_back( point, distance );
+                sinceLast = 0.0;
+            }
+        }
+        auto *after { next->Next( previous ) };
+        previous = next;
+        next = after;
+    }
+    return route;
 }
 
 // finds sections inside specified sphere, put in the list given in place of what it held
