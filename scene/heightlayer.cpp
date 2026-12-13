@@ -734,9 +734,9 @@ std::uint64_t EngineHash( std::uint64_t const Build ) {
     return world_logic_cache::fnv1a( "height layer 1", Build );
 }
 
-std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile ) {
+std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets ) {
 
-    auto name { shape_blocks::FileName( Sceneryfolder, Scenariofile ) };
+    auto name { shape_blocks::FileName( Sceneryfolder, Scenariofile, Chosentrainsets ) };
     name.resize( name.size() - std::string_view { ".shapes.eu07" }.size() );
     return name + ".heights.eu07";
 }
