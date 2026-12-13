@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "world/worldcache.h"
+#include "zstd.h"
 
+#include <algorithm>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -116,6 +118,35 @@ TEST_CASE("a large block is packed in frames of 64 KB and shrinks; the same cont
 	std::vector<chunk> chunks;
 	REQUIRE(cache.read_block(input, *entry, chunks).empty());
 	CHECK(chunks == contents.tiles[1].chunks);
+}
+
+TEST_CASE("a block of many frames, packed in slices on threads, is the frames packed one after another") {
+	auto contents{sample()};
+	// 70 frames and a part of one: slices of 16 frames at least, the last frame short
+	auto block{noise(70 * frame_size + 1234, 11)};
+	for (std::size_t index = 0; index < block.size(); index += 3)
+		block[index] = std::byte{0x20};
+	contents.package.push_back({four_cc('T', 'A', 'P', 'E'), block, {}});
+	auto const file{written(contents)};
+	std::istringstream input{file};
+	reader cache;
+	REQUIRE(cache.open(input).empty());
+	REQUIRE(cache.package().size() == 1);
+	auto const &entry{cache.package().front()};
+	std::vector<std::byte> expected;
+	std::vector<std::byte> frame;
+	for (std::size_t start = 0; start < block.size(); start += frame_size) {
+		auto const length{std::min(frame_size, block.size() - start)};
+		frame.resize(ZSTD_compressBound(length));
+		auto const size{ZSTD_compress(frame.data(), frame.size(), block.data() + start, length, compression_level)};
+		REQUIRE_FALSE(ZSTD_isError(size));
+		expected.insert(expected.end(), frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(size));
+	}
+	REQUIRE(entry.stored_size == expected.size());
+	CHECK(std::memcmp(file.data() + entry.offset, expected.data(), expected.size()) == 0);
+	std::vector<std::byte> read;
+	REQUIRE(cache.read_package_block(input, entry, read).empty());
+	CHECK(read == block);
 }
 
 TEST_CASE("the tiles packed ahead give the same file as the tiles of the contents, and are refused as they are") {
