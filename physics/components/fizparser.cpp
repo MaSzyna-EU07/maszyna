@@ -1151,7 +1151,7 @@ void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::
 	auto const section{dieselMainCircuit->FindSection(inputline)};
 	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
 	{
-		WriteLog(std::format("{}: a section of the main circuit of another model than that of its generator, left out", inputline.substr(0, inputline.find(':'))));
+		WriteLog(std::format("{}: a section of the main circuit of another model than the vehicle's, left out", inputline.substr(0, inputline.find(':'))));
 		if (DieselElectricCircuitSection(inputline).kind == DieselElectricMainCircuit::SectionKind::list)
 		{
 			startCIRCUITLIST = true;
