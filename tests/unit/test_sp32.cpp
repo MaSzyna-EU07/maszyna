@@ -630,3 +630,106 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		CHECK(logged(log, "Efficiency"));
 	}
 }
+
+TEST_CASE("sp32: half an hour on the last position keeps the water and the oil where the manual has them") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driven{test::driving(loco)};
+	auto const &heat{loco->diesel.heat};
+	make_ready(driven);
+	notch_up_held(driven, 16, 60.0);
+	hold_speed(driven, 60.0, 20.0 * 60.0);
+	std::array<std::pair<float, float>, 3> ranges{{{1000.f, 0.f}, {1000.f, 0.f}, {1000.f, 0.f}}};
+	hold_speed(driven, 60.0, 10.0 * 60.0, [&heat, &ranges](double) {
+		std::array const now{heat.temperatura1, heat.temperatura2, heat.To};
+		for (std::size_t i = 0; i < now.size(); ++i) {
+			ranges[i] = {std::min(ranges[i].first, now[i]), std::max(ranges[i].second, now[i])};
+		}
+	});
+	MESSAGE("water ", ranges[0].first, "-", ranges[0].second, ", circuit B ", ranges[1].first, "-", ranges[1].second, ", oil ", ranges[2].first, "-", ranges[2].second, " degrees");
+	// the water at 75-83 degrees and the oil at 80-90 (vol. 2 p. 17), circuit B at 61-68 (p. 79)
+	CHECK(ranges[0].first >= 73.f);
+	CHECK(ranges[0].second <= 83.f);
+	CHECK(ranges[1].first >= 59.f);
+	CHECK(ranges[1].second <= 70.f);
+	CHECK(ranges[2].first >= 80.f);
+	CHECK(ranges[2].second <= 91.f);
+	CHECK_FALSE(heat.PA);
+	CHECK_FALSE(loco->Circuit().IsIdleForced());
+	CHECK(loco->Ft() > 40000.0);
+	// the oil of the running engine between 0.3 and 0.6 MPa
+	CHECK(loco->OilPump.pressure == doctest::Approx(0.6).epsilon(0.02));
+}
+
+TEST_CASE("sp32: the water too hot picks the fault relay up: no drive, the engine idling") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driven{test::driving(loco)};
+	auto &heat{loco->diesel.heat};
+	make_ready(driven);
+	notch_up_held(driven, 16, 40.0);
+	hold_speed(driven, 40.0, 20.0);
+	REQUIRE(loco->Ft() > 40000.0);
+	CHECK_FALSE(loco->Circuit().IsIdleForced());
+	// over WaterMaxTemperature=90
+	heat.Twy = 93.f;
+	heat.Tsr = 93.f;
+	heat.temperatura1 = 93.f;
+	hold_speed(driven, 40.0, 20.0);
+	CHECK(loco->Circuit().IsIdleForced());
+	CHECK(loco->Circuit().IdleCauses().waterTemperature);
+	// the motors turn without current, their losses alone hold the wheels back
+	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(std::abs(loco->Ft()) < 1500.0);
+	CHECK(60.0 * loco->enrot == doctest::Approx(750.0).epsilon(0.03));
+	CHECK(loco->lineBreaker.IsClosed());
+}
+
+TEST_CASE("sp32: the blowers of the traction motors run with the drive and stop after it") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	hold_speed(driven, 0.0, 30.0);
+	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(0.0));
+	notch_up_held(driven, 4, 20.0);
+	hold_speed(driven, 20.0, 30.0);
+	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(2850.0).epsilon(0.01));
+	CHECK(loco->MotorBlowers[1].revolutions == doctest::Approx(2850.0).epsilon(0.01));
+	while (loco->MainCtrlPowerPos() > 0) {
+		loco->DecMainCtrl(1);
+	}
+	hold_speed(driven, 0.0, 60.0);
+	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(0.0));
+}
+
+TEST_CASE("sp32: started cold, the engine waits for the heater to bring the water to 40 degrees") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	loco->dizel_HeatSet(5.f);
+	auto const driven{test::driving(loco)};
+	auto time{0.0};
+	while (false == loco->lineBreaker.IsClosed() && time < 3600.0) {
+		static_cast<void>(test::start_up(driven, level, 30.0));
+		if (time == 0.0) {
+			CHECK_FALSE(loco->lineBreaker.IsClosed());
+			CHECK(loco->WaterHeater.is_active);
+		}
+		time += 30.0;
+	}
+	MESSAGE("from 5 degrees the engine starts after ", time / 60.0, " min of the heater, water ", loco->diesel.heat.temperatura1);
+	CHECK(loco->lineBreaker.IsClosed());
+	CHECK(loco->diesel.heat.temperatura1 >= 35.f);
+	CHECK(time < 30.0 * 60.0);
+}
+
+TEST_CASE("sp32: the rest of the equipment reads from the file") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	CHECK(loco->wipers.config.positions == 3);
+	CHECK(loco->wipers.config.drive == physics::WiperDrive::pneumatic);
+	CHECK(loco->wipers.config.schemes[2].mask == 15);
+	CHECK(loco->OilPump.start_type == start_t::automatic);
+	CHECK(loco->FuelPump.start_type == start_t::automatic);
+	CHECK(loco->WaterPump.start_type == start_t::battery);
+	CHECK(loco->MotorBlowers[0].start_type == start_t::automatic);
+	CHECK(loco->diesel.heat.auxiliary_water_circuit);
+	CHECK(loco->diesel.heat.water.config.temp_max == doctest::Approx(90.0));
+	CHECK(loco->diesel.heat.oil.config.temp_max == doctest::Approx(95.0));
+	CHECK(loco->Circuit().config.idleOnTemperature);
+}
