@@ -47,6 +47,28 @@ def size_of(path):
     return sum(p.lstat().st_size for p in path.rglob("*") if p.is_file())
 
 
+
+def leave_out_windows_only(target):
+    removed = 0
+    for entry in sorted(target.iterdir()):
+        if not windows_only(entry.relative_to(target)):
+            continue
+        removed += size_of(entry)
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    return removed
+
+
+def copy_package(package, target):
+    for entry in package.iterdir():
+        if entry.is_dir():
+            shutil.copytree(entry, target / entry.name, symlinks=True, dirs_exist_ok=True)
+        else:
+            shutil.copy2(entry, target / entry.name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--installer", required=True, type=Path, help="setup_maszyna_*.exe of GOG")
@@ -78,21 +100,10 @@ def main():
         merge(target / "app", target)
         shutil.rmtree(target / "app")
 
-    removed = 0
-    for entry in sorted(target.iterdir()):
-        if windows_only(entry.relative_to(target)):
-            removed += size_of(entry)
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
+    removed = leave_out_windows_only(target)
     print(f"Left out what only Windows runs: {removed / 2**20:.0f} MiB")
 
-    for entry in args.package.iterdir():
-        if entry.is_dir():
-            shutil.copytree(entry, target / entry.name, symlinks=True, dirs_exist_ok=True)
-        else:
-            shutil.copy2(entry, target / entry.name)
+    copy_package(args.package, target)
     print(f"MaSzyna is installed: open {target / 'MaSzyna.app'}")
 
 

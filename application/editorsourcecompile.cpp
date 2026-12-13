@@ -30,7 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sys/wait.h>
 #include <unistd.h>
 // POSIX leaves the declaration of environ to the program: the <unistd.h> of macOS has none
-extern char **environ;
+extern char **environ; // NOSONAR: declared as POSIX has it, the system writes it
 #endif
 
 namespace {
