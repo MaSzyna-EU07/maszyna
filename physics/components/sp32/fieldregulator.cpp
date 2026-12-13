@@ -8,18 +8,18 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/fieldregulator.h"
+#include "physics/components/sp32/fieldregulator.h"
 
 #include <algorithm>
 #include <cmath>
 
-double physics::FieldRegulator::Update(Inputs const &in)
+double physics::sp32::FieldRegulator::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
 		return Contact();
 	}
-	auto const last{static_cast<double>(config.steps.size())};
+	auto const last{static_cast<double>(config.plates)};
 	auto const fullSpeed{(last - 1.0) / std::max(config.travelTime, 1e-3)};
 	auto speed{0.0};
 	if (false == in.regulating || in.towardsMinimum || in.slipping)
@@ -51,27 +51,12 @@ double physics::FieldRegulator::Update(Inputs const &in)
 	return contact;
 }
 
-double physics::FieldRegulator::Excitation() const
+double physics::sp32::FieldRegulator::Excitation() const
 {
 	if (false == IsDefined())
 	{
 		return 0.0;
 	}
-	auto const last{static_cast<double>(config.steps.size())};
+	auto const last{static_cast<double>(config.plates)};
 	return std::clamp((last - Contact()) / (last - 1.0), 0.0, 1.0);
-}
-
-double physics::FieldRegulator::Resistance() const
-{
-	if (config.steps.empty())
-	{
-		return 0.0;
-	}
-	auto const position{std::clamp(Contact(), 1.0, static_cast<double>(config.steps.size())) - 1.0};
-	auto const lower{static_cast<std::size_t>(position)};
-	if (lower + 1 >= config.steps.size())
-	{
-		return config.steps.back();
-	}
-	return std::lerp(config.steps[lower], config.steps[lower + 1], position - static_cast<double>(lower));
 }

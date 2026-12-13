@@ -15,12 +15,12 @@ http://mozilla.org/MPL/2.0/.
 // again, so each fall of the voltage takes out one stage. the manual gives no time for e20: OffDelay is how long the
 // voltage has to stay under OffVoltage, without which the fall of the voltage right after a stage has come in, the
 // excitation of the generator not yet moved, would take the stage out again.
-// held by physics::DieselElectricCircuit as `voltageRelays`. as the parts of the main circuit (maincircuit.h): the
+// held by physics::sp32::DieselElectricCircuit as `voltageRelays`. as the parts of the main circuit (maincircuit.h): the
 // definition in `config`, the state behind queries and operations
 
 #pragma once
 
-namespace physics
+namespace physics::sp32
 {
 
 class FieldVoltageRelays
@@ -102,4 +102,4 @@ class FieldVoltageRelays
 	double lowTime{0.0}; // the voltage has been under OffVoltage for [s]
 };
 
-} // namespace physics
+} // namespace physics::sp32

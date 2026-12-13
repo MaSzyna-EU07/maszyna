@@ -52,9 +52,11 @@ bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
-bool startFIELDRHEOSTAT;
-bool startLOADSCHEDULE;
-bool startALTERNATORLIMIT;
+bool startCIRCUITLIST; // a list of the main circuit of a diesel-electric (dieselelectricmaincircuit.h)
+bool skipCIRCUITLIST; // the list is one of a main circuit of another model than the vehicle's, left out
+// the lines of the sections of a main circuit before the section of its generator, which says its model, with the rows
+// and the ends of their lists: the circuit of that model reads them then
+std::vector<std::string> circuitLinesBefore;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -573,67 +575,6 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	return true;
 }
 
-// a row of FieldRheostat: the resistance of the rheostat of the field regulator at the next contact [ohm], from that of the
-// most excitation on
-bool physics::Vehicle::readFieldRheostat(std::string const &line)
-{
-	cParser parser(line);
-	if (false == parser.getTokens(1, false))
-	{
-		WriteLog(std::format("Read FieldRheostat: resistance missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	auto resistance{0.0};
-	parser >> resistance;
-	if (resistance < 0.0)
-	{
-		WriteLog(std::format("Read FieldRheostat: the resistance can't be under 0, line {} left out", LISTLINE));
-		return false;
-	}
-	dieselCircuit.regulator.config.steps.emplace_back(resistance);
-	return true;
-}
-
-// a row of LoadSchedule: the power the engine gives its shaft on the next position of the controller [kW], from position 0 on
-bool physics::Vehicle::readLoadSchedule(std::string const &line)
-{
-	cParser parser(line);
-	if (false == parser.getTokens(1, false))
-	{
-		WriteLog(std::format("Read LoadSchedule: power missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	auto power{0.0};
-	parser >> power;
-	dieselCircuit.config.schedule.emplace_back(std::max(power, 0.0));
-	return true;
-}
-
-// a row of AlternatorLimit: the rectified current [A] and the voltage the alternator gives at it at its full excitation and
-// RatedSpeed [V], from the current of no load on. a row whose current isn't over that of the row before is left out
-bool physics::Vehicle::readAlternatorLimit(std::string const &line)
-{
-	cParser parser(line);
-	if (false == parser.getTokens(2, false))
-	{
-		WriteLog(std::format("Read AlternatorLimit: current and voltage missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	RectifiedAlternator::LimitPoint point;
-	parser >> point.current >> point.voltage;
-	auto &limit{dieselCircuit.alternator.config.limit};
-	if (point.current < 0.0 || point.voltage < 0.0 || (false == limit.empty() && point.current <= limit.back().current))
-	{
-		WriteLog(std::format("Read AlternatorLimit: the currents have to rise from 0 on and the voltages can't be under 0, line {} left out", LISTLINE));
-		return false;
-	}
-	limit.emplace_back(point);
-	return true;
-}
-
 // a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
 // the air burns without boost and, optionally, the moment of its friction [N m]
 bool physics::Vehicle::readDieselFullLoad(std::string const &line)
@@ -853,9 +794,9 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDEGENUI = false;
 	startDEGENUIEMERGENCY = false;
 	startDIESELFULLLOAD = false;
-	startFIELDRHEOSTAT = false;
-	startLOADSCHEDULE = false;
-	startALTERNATORLIMIT = false;
+	startCIRCUITLIST = false;
+	skipCIRCUITLIST = false;
+	circuitLinesBefore.clear();
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -900,6 +841,8 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	// the sections of a main circuit without that of its generator: no circuit, as no generator
+	circuitLinesBefore.clear();
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
 
@@ -1028,22 +971,15 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDIESELFULLLOAD = false;
 		return true;
 	}
-	if (issection("END-FRH", inputline))
+	if ((dieselMainCircuit || startCIRCUITLIST) && IsDieselElectricCircuitListEnd(inputline))
 	{
+		if (false == static_cast<bool>(dieselMainCircuit))
+		{
+			circuitLinesBefore.push_back(inputline);
+		}
 		startBPT = false;
-		startFIELDRHEOSTAT = false;
-		return true;
-	}
-	if (issection("END-LSCH", inputline))
-	{
-		startBPT = false;
-		startLOADSCHEDULE = false;
-		return true;
-	}
-	if (issection("END-ALT", inputline))
-	{
-		startBPT = false;
-		startALTERNATORLIMIT = false;
+		startCIRCUITLIST = false;
+		skipCIRCUITLIST = false;
 		return true;
 	}
 	if (issection("endL", inputline))
@@ -1061,34 +997,88 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	return false;
 }
 
-// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselcircuit.h), kept in fizlines
-// by its name; returns whether the line is one
+// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h):
+// the section of its generator makes the vehicle's circuit that of its model, which reads the sections before it then.
+// returns whether the line is one
 bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
-	struct section
-	{
-		std::string_view title;
-		std::string_view name;
-		void (Vehicle::*load)(std::string const &);
-	};
-	static constexpr std::array sections{
-	    section{"MainGenerator:", "MainGenerator", &Vehicle::LoadFIZ_MainGenerator},
-	    section{"Alternator:", "Alternator", &Vehicle::LoadFIZ_Alternator},
-	    section{"TractionMotor:", "TractionMotor", &Vehicle::LoadFIZ_TractionMotor},
-	    section{"MotorGroups:", "MotorGroups", &Vehicle::LoadFIZ_MotorGroups},
-	    section{"FieldRegulator:", "FieldRegulator", &Vehicle::LoadFIZ_FieldRegulator},
-	    section{"FieldWeakening:", "FieldWeakening", &Vehicle::LoadFIZ_FieldWeakening},
-	    section{"EmergencyContactor:", "EmergencyContactor", &Vehicle::LoadFIZ_EmergencyContactor},
-	};
-	auto const found{std::ranges::find_if(sections, [&inputline](section const &Section) { return issection(Section.title, inputline); })};
-	if (found == sections.end())
+	using enum DieselElectricMainCircuit::SectionKind;
+	auto const kind{DieselElectricCircuitSection(inputline).kind};
+	if (kind == none)
 	{
 		return false;
 	}
 	startBPT = false;
-	fizlines.try_emplace(std::string{found->name}, inputline);
-	(this->*found->load)(inputline);
+	if (false == static_cast<bool>(dieselMainCircuit))
+	{
+		dieselMainCircuit.Set(MakeDieselElectricCircuit(inputline));
+		if (false == static_cast<bool>(dieselMainCircuit))
+		{
+			// the model isn't known yet
+			circuitLinesBefore.push_back(inputline);
+			startCIRCUITLIST = startCIRCUITLIST || kind == list;
+			return true;
+		}
+		startCIRCUITLIST = false;
+		for (auto const &line : std::exchange(circuitLinesBefore, {}))
+		{
+			if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(line))
+			{
+				startCIRCUITLIST = false;
+				skipCIRCUITLIST = false;
+			}
+			else if (DieselElectricCircuitSection(line).kind != none)
+			{
+				readFizCircuitSection(line, fizlines);
+			}
+			else
+			{
+				readFizCircuitRow(line);
+			}
+		}
+	}
+	readFizCircuitSection(inputline, fizlines);
 	return true;
+}
+
+// a section of the vehicle's main circuit; one of values is kept in fizlines by its name
+void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto const section{dieselMainCircuit->FindSection(inputline)};
+	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
+	{
+		WriteLog(std::format("{}: a section of the main circuit of another model than that of its generator, left out", inputline.substr(0, inputline.find(':'))));
+		if (DieselElectricCircuitSection(inputline).kind == DieselElectricMainCircuit::SectionKind::list)
+		{
+			startCIRCUITLIST = true;
+			skipCIRCUITLIST = true;
+		}
+		return;
+	}
+	if (section.kind == DieselElectricMainCircuit::SectionKind::values)
+	{
+		fizlines.try_emplace(std::string{section.name}, inputline);
+	}
+	else
+	{
+		startCIRCUITLIST = true;
+		skipCIRCUITLIST = false;
+		LISTLINE = 0;
+	}
+	dieselMainCircuit->ReadSection(inputline);
+}
+
+// a row of a list of the main circuit, kept until the model of the circuit is known
+void physics::Vehicle::readFizCircuitRow(std::string const &inputline)
+{
+	if (false == static_cast<bool>(dieselMainCircuit))
+	{
+		circuitLinesBefore.push_back(inputline);
+	}
+	else if (false == skipCIRCUITLIST)
+	{
+		dieselMainCircuit->ReadListRow(inputline);
+	}
 }
 
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
@@ -1472,34 +1462,6 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
-	if (issection("FieldRheostat:", inputline))
-	{
-		startBPT = false;
-		startFIELDRHEOSTAT = true;
-		LISTLINE = 0;
-		// a section given again replaces the one before
-		dieselCircuit.regulator.config.steps.clear();
-		return true;
-	}
-
-	if (issection("LoadSchedule:", inputline))
-	{
-		startBPT = false;
-		startLOADSCHEDULE = true;
-		LISTLINE = 0;
-		dieselCircuit.config.schedule.clear();
-		return true;
-	}
-
-	if (issection("AlternatorLimit:", inputline))
-	{
-		startBPT = false;
-		startALTERNATORLIMIT = true;
-		LISTLINE = 0;
-		dieselCircuit.alternator.config.limit.clear();
-		return true;
-	}
-
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1633,19 +1595,9 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 		readDieselFullLoad(inputline);
 		return;
 	}
-	if (true == startFIELDRHEOSTAT)
+	if (true == startCIRCUITLIST)
 	{
-		readFieldRheostat(inputline);
-		return;
-	}
-	if (true == startLOADSCHEDULE)
-	{
-		readLoadSchedule(inputline);
-		return;
-	}
-	if (true == startALTERNATORLIMIT)
-	{
-		readAlternatorLimit(inputline);
+		readFizCircuitRow(inputline);
 		return;
 	}
 	if (true == startWiperList)

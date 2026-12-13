@@ -3,8 +3,10 @@
 The ST43's branch (`feat/st43-de-physics`, PR #768) gave a diesel-electric a main circuit put together of its own parts
 (`docs/st43-physics.md`). The SP32 has the same traction motor and the same kind of engine governor turning a field
 regulator, but a synchronous alternator with a rectifier in place of the generator, two groups of two motors, stages of
-field shunting switched by the voltage, and a train heating alternator on the same engine. This branch adds what that needs
-to the parts of the ST43; every addition is optional, and a vehicle without the new sections and keys runs as before.
+field shunting switched by the voltage, and a train heating alternator on the same engine. Its circuit is a model of its own
+in `physics/components/sp32/` (`sp32::MainCircuit` behind `DieselElectricMainCircuit`, `dieselelectricmaincircuit.h`):
+`Alternator:` makes a vehicle's circuit the SP32's, as `MainGenerator:` makes it the ST43's. It takes the parts of the ST43
+it needs as copies of its own and shares only the traction motor (`seriesmotor.h`) with it, so neither changes the other.
 
 The source of the numbers is the maker's manual *Obsługa i utrzymanie lokomotywy spalinowej serii SP32* (vol. 1A, 1B, 2) and
 the physics model built from it in Python (`D:\dev\sp32\fizyka`, with its register of the manual's errors R-01 to R-20, its
@@ -13,15 +15,16 @@ assumptions Z-01 to Z-22 and gaps B-01 to B-10). `docs/sp32_v1/sp32.fiz` is writ
 
 ## The parts
 
-| section | part | file |
+| section | part | file in `physics/components/sp32/` |
 |---|---|---|
 | `Alternator:`, `AlternatorLimit:` | the alternator with its rectifier by its limiting characteristic: the rectified voltage at the full excitation and the rated revolutions for each current, scaled by the revolutions and by the share of the excitation, never over `MaxVoltage`; no current back through the rectifier | `rectifiedalternator.h` |
 | `FieldRegulator:` with `Plates` | the regulator of plates without resistances: its position is the share of the excitation. It holds the fuel rack at the fill of the position as the ST43's does, and also sees the revolutions of the engine fall under those set (`SpeedBand`) and the current of the alternator near its limit (`CurrentLimit`) | `fieldregulator.h/.cpp` |
 | `FieldWeakening:` with `OnVoltage` | the stages of field shunting by the voltage of the alternator: one in at `OnVoltage`, the next no sooner than `StageDelay` later, one out after `OffDelay` under `OffVoltage` | `fieldvoltagerelays.h` |
-| `MotorGroups:` | as the ST43's; the groups now take their current from a source of voltage (`MotorGroups::Source`), which the generator of the ST43 and the alternator both are | `motorgroups.h/.cpp` |
+| `MotorGroups:` | as the ST43's, the groups on the rectifier of the alternator | `motorgroups.h/.cpp` |
+| all of them | the circuit, and its sections, step and record of a snapshot as the vehicle takes them | `dieselcircuit.h/.cpp`, `maincircuit.h/.cpp` |
 
-`DieselElectricCircuit` steps the alternator when `Alternator:` is given (`updateOnAlternator()`), the generator
-otherwise. With both in a file the generator stays and the log says so.
+A section of the ST43's circuit in a file with `Alternator:` (`MainGenerator:`, `FieldRheostat:`) is left out with a line
+in the log, and so is the other way round.
 
 ## The new sections and keys
 
@@ -29,23 +32,23 @@ otherwise. With both in a file the generator stays and the log says so.
   the shaft carries is the rectified power divided by it).
 - `AlternatorLimit:` ... `END-ALT`: rows of the rectified current [A] and voltage [V], the currents rising from 0. Two rows
   at least. Between the rows the voltage is linear; past the last one it stays.
-- `FieldRegulator:` `Plates` (used on an alternator when `FieldRheostat:` isn't given), `SpeedBand` (the shortfall of the revolutions, of
+- `FieldRegulator:` `Plates` (its contacts), `SpeedBand` (the shortfall of the revolutions, of
   the greatest ones, at which the servomotor runs at its full speed towards the least excitation; 0: it doesn't see the
   revolutions), `CurrentLimit` [A] (0: none), `BoostProtection` (Yes/No; No: the boost protection of the engine only
   holds its fuel back and doesn't run the regulator down, as it does on the ST43).
 - `FieldWeakening:` `OnVoltage`, `OffVoltage` [V], `StageDelay`, `OffDelay` [s]. They are the relays of a circuit on an
-  alternator: with `MainGenerator:` `OnVoltage` is left out with a line in the log and the stages go by the current, and
-  an alternator with stages in `MotorGroups:` and no `OnVoltage` gets a line in the log and no shunting. An `OffVoltage`
+  alternator: the ST43's circuit doesn't read them, and an alternator with stages in `MotorGroups:` and no `OnVoltage` gets a
+  line in the log and no shunting. An `OffVoltage`
   over `OnVoltage` is left out too; a stage then goes out only with the excitation.
 
 The circuit on an alternator needs what the ST43's needs (`DieselTorqueModel=Yes`, `LoadSchedule:`, `TractionMotor:`,
 `MotorGroups:` with as many motors as powered axles); what is missing is told in the log and the vehicle runs without it.
-A snapshot keeps the stage and the two timers of the relays (`fieldvoltagerelays`).
+A snapshot keeps the circuit in its record `dieselcircuit`, the stage and the two timers of the relays with it.
 
 ## Two changes to what was there
 
-- With the train heating raising the revolutions of the engine (`HeatingRPM`), the regulator holds the load of the first
-  position which has those revolutions, not of the lower position the controller is on.
+- With the train heating raising the revolutions of the engine (`HeatingRPM`), the SP32's regulator holds the load of the
+  first position which has those revolutions, not of the lower position the controller is on. The ST43's doesn't.
 - The train heating fed by a generator of the engine (`Heating=Generator`, `HGeneratorMaxVoltage`) loads the engine with
   `HeatingP` times the square of the generator's voltage to its greatest: under `HGeneratorMinRPM` the heaters take less.
   At the whole 250 kW from the first moment, the SP32's engine, idling without boost, stalled.

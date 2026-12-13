@@ -7,47 +7,40 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the main circuit of a diesel-electric put together of its own parts rather than of the tables of the positions: the
-// generator by its windings (MainGenerator:, compoundgenerator.h), the field regulator the engine's governor turns
-// (FieldRegulator:, FieldRheostat:, LoadSchedule:, fieldregulator.h), the traction motors by their own curve
-// (TractionMotor:, seriesmotor.h) in groups on the generator (MotorGroups:, motorgroups.h) and the relays of their field
-// shunting (FieldWeakening:, fieldweakeningrelays.h), as on the ST43 (J. Gronowicz, H. Obremski, "Lokomotywy spalinowe
-// serii ST43", ch. 9). with these sections a diesel-electric takes its current, voltage and force from this circuit:
-// WWList only gives the revolutions of the positions then, Ftmax, Vhyp, Vadd, Cr and MotorParamTable aren't read for it.
-// the emergency contactor of the circuit takes the excitation off and the engine to idling when a protection acts, until
-// the controller is back at 0.
-// the generator may be an alternator with a rectifier instead (Alternator:, AlternatorLimit:, rectifiedalternator.h), as on
-// the SP32: the field regulator then leaves it a share of its full excitation, and the stages of the field shunting may
-// go by the voltage of the generator (FieldWeakening: OnVoltage, fieldvoltagerelays.h).
-// held by physics::Vehicle as dieselCircuit. as the parts of the main circuit (maincircuit.h): the definition in `config`,
-// the state behind queries and operations
+// the main circuit of the SP32 put together of its own parts rather than of the tables of the positions: the alternator
+// with its rectifier (Alternator:, AlternatorLimit:, rectifiedalternator.h), the field regulator the engine's governor
+// turns, which leaves the alternator a share of its full excitation (FieldRegulator:, LoadSchedule:, fieldregulator.h),
+// the traction motors by their own curve (TractionMotor:, physics/components/seriesmotor.h) in groups on the rectifier
+// (MotorGroups:, motorgroups.h) and the relays of their field shunting on the voltage of the alternator (FieldWeakening:,
+// fieldvoltagerelays.h) ("Obsluga i utrzymanie lokomotywy spalinowej serii SP32", vol. 1A). with these sections a
+// diesel-electric takes its current, voltage and force from this circuit: WWList only gives the revolutions of the
+// positions then. the emergency contactor of the circuit takes the excitation off and the engine to idling when a
+// protection acts, until the controller is back at 0.
+// held by sp32::MainCircuit (maincircuit.h), the circuit as physics::Vehicle takes it. the definition in `config`, the
+// state behind queries and operations
 
 #pragma once
 
 #include <array>
 #include <vector>
 
-#include "physics/components/compoundgenerator.h"
-#include "physics/components/fieldregulator.h"
-#include "physics/components/fieldvoltagerelays.h"
-#include "physics/components/fieldweakeningrelays.h"
-#include "physics/components/motorgroups.h"
-#include "physics/components/rectifiedalternator.h"
 #include "physics/components/seriesmotor.h"
+#include "physics/components/sp32/fieldregulator.h"
+#include "physics/components/sp32/fieldvoltagerelays.h"
+#include "physics/components/sp32/motorgroups.h"
+#include "physics/components/sp32/rectifiedalternator.h"
 
-namespace physics
+namespace physics::sp32
 {
 
 class DieselElectricCircuit
 {
   public:
 	SeriesMotor motor;
-	CompoundGenerator generator;
-	RectifiedAlternator alternator; // in place of `generator`
+	RectifiedAlternator alternator;
 	FieldRegulator regulator;
 	MotorGroups groups;
-	FieldWeakeningRelays weakening;
-	FieldVoltageRelays voltageRelays; // in place of `weakening`
+	FieldVoltageRelays voltageRelays;
 
 	struct Config
 	{
@@ -85,11 +78,9 @@ class DieselElectricCircuit
 
 	// how far over what the air burns the rack has to ask, of the full fuel, for the boost protection to count as acting
 	static constexpr double boostMargin{0.005};
-	// the tractive force under which the wheelsets carry it alike [N]
-	static constexpr double leastSharedForce{100.0};
 
 	// the circuit is defined: all its parts are there
-	bool IsDefined() const { return (generator.config.enabled || alternator.IsDefined()) && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
+	bool IsDefined() const { return alternator.IsDefined() && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
 	// the power of the engine's shaft the regulator holds on the position [kW]
 	double Schedule(int position) const;
 
@@ -118,12 +109,12 @@ class DieselElectricCircuit
 	// a step of the whole circuit
 	void Update(Inputs const &in);
 
-	// the generator's current [A] and voltage [V] after the last step
+	// the alternator's current [A] and voltage [V] after the last step
 	double Current() const { return last.current; }
 	double Voltage() const { return last.voltage; }
 	// the moment of a motor [N m], in the direction it drives in
 	double MotorMoment(std::size_t const index) const { return last.moments[index]; }
-	// the power the generator takes from the crankshaft [W]
+	// the power the alternator takes from the crankshaft [W]
 	double ShaftPower() const { return shaftPower; }
 	// the emergency contactor picked up: no excitation, the engine idling, until the controller is back at 0
 	bool IsIdleForced() const { return idleCauses.Any(); }
@@ -134,30 +125,24 @@ class DieselElectricCircuit
 	// the excitation contactor closed in the last step
 	bool IsExcited() const { return excited; }
 	// the stage of field shunting
-	int Stage() const { return voltageRelays.IsDefined() ? voltageRelays.Stage() : weakening.Stage(); }
+	int Stage() const { return voltageRelays.Stage(); }
 
 	// the state of the circuit, for a snapshot
 	struct State
 	{
-		CompoundGenerator::State generator{};
 		double regulator{0.0};
 		MotorGroups::State groups{};
-		FieldWeakeningRelays::State weakening{};
 		FieldVoltageRelays::State voltageRelays{};
 		Protections idleCauses{};
 		MotorGroups::Result last{};
 		double shaftPower{0.0};
 	};
-	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), voltageRelays.Save(), idleCauses, last, shaftPower}; }
+	State Save() const { return {regulator.Save(), groups.Save(), voltageRelays.Save(), idleCauses, last, shaftPower}; }
 	void Restore(State const &saved);
 
   private:
 	// the emergency contactor by the protections acting now
 	void updateIdleContactor(Inputs const &in);
-	// what a step of the groups goes by
-	MotorGroups::Inputs groupInputs(Inputs const &in, bool powered, double generatorRpm) const;
-	// the rest of a step with the alternator: the groups on it, the load of the engine, the relays of the field shunting
-	void updateOnAlternator(Inputs const &in, bool powered);
 
 	MotorGroups::Result last{};
 	double shaftPower{0.0};
@@ -166,4 +151,4 @@ class DieselElectricCircuit
 	bool excited{false};
 };
 
-} // namespace physics
+} // namespace physics::sp32

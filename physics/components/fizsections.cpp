@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
+#include "physics/components/fizvalues.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -461,34 +462,9 @@ namespace
 {
 
 
-// the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
-// the value stays, the key told in the log
-void read_limited(double &Value, std::string_view const Key, std::string const &Line, bool const Strict)
-{
-	auto read{0.0};
-	if (false == extract_value(read, std::string{Key}, Line, ""))
-	{
-		return;
-	}
-	if (read > 0.0 || (false == Strict && read == 0.0))
-	{
-		Value = read;
-		return;
-	}
-	WriteLog(std::format("{}={} ignored: it has to be {} 0, {} kept", Key, read, Strict ? "over" : "at least", Value));
-}
-
-// a key whose value the physics divides by: over 0
-void read_positive(double &Value, std::string_view const Key, std::string const &Line)
-{
-	read_limited(Value, Key, Line, true);
-}
-
-// a time, a gain or a power: not under 0
-void read_not_negative(double &Value, std::string_view const Key, std::string const &Line)
-{
-	read_limited(Value, Key, Line, false);
-}
+using physics::fiz::read_limited;
+using physics::fiz::read_not_negative;
+using physics::fiz::read_positive;
 
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
@@ -1424,181 +1400,6 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
 	extract_value(config.bogieBase, "BogieBase", line, "");
-}
-
-namespace
-{
-
-// a share of a whole: from 0 to 1, under 1 with Strict; else the value stays, the key told in the log
-void read_share(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
-{
-	auto read{0.0};
-	if (false == extract_value(read, Key, Line, ""))
-	{
-		return;
-	}
-	if (read >= 0.0 && (read < 1.0 || (false == Strict && read == 1.0)))
-	{
-		Value = read;
-		return;
-	}
-	WriteLog(std::format("{}={} ignored: it has to be from 0 to {} 1, {} kept", Key, read, Strict ? "under" : "at most", Value));
-}
-
-} // namespace
-
-// MainGenerator: the main generator of a diesel-electric by its windings (physics/components/compoundgenerator.h)
-void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
-{
-	auto &config{dieselCircuit.generator.config};
-	config.enabled = true;
-	read_positive(config.ratedSpeed, "RatedSpeed", line);
-	read_positive(config.gearRatio, "GearRatio", line);
-	read_positive(config.gearEfficiency, "GearEff", line);
-	extract_value(config.emfResidual, "EmfResidual", line, "");
-	read_positive(config.emfSaturation, "EmfSat", line);
-	read_positive(config.emfKnee, "EmfKnee", line);
-	read_not_negative(config.emfSlope, "EmfSlope", line);
-	read_not_negative(config.shuntTurns, "ShuntTurns", line);
-	read_not_negative(config.seriesTurns, "SeriesTurns", line);
-	read_not_negative(config.armatureResistance, "ArmatureRes", line);
-	extract_value(config.armatureTemperature, "ArmatureTemp", line, "");
-	read_not_negative(config.brushDrop, "BrushDrop", line);
-	read_positive(config.fieldResistance, "FieldRes", line);
-	extract_value(config.fieldTemperature, "FieldTemp", line, "");
-	read_not_negative(config.fieldTime, "FieldTime", line);
-	read_not_negative(config.dampingResistance, "DampingRes", line);
-	read_not_negative(config.fixedResistance, "FixedRes", line);
-	read_not_negative(config.startResistance1, "StartRes1", line);
-	read_not_negative(config.startResistance2, "StartRes2", line);
-	read_not_negative(config.groupOutResistance, "GroupOutRes", line);
-	read_positive(config.fieldVoltage, "FieldVoltage", line);
-	read_not_negative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
-	read_not_negative(config.shuntResistance, "ShuntRes", line);
-	read_not_negative(config.shuntTime, "ShuntTime", line);
-	read_not_negative(config.constantLoss, "ConstLoss", line);
-	read_positive(config.temperatureRise, "TempRise", line);
-	read_positive(config.ratedCurrent, "RatedCurrent", line);
-	read_positive(config.thermalTime, "ThermalTime", line);
-}
-
-// Alternator: the main generator of a diesel-electric as an alternator with a rectifier
-// (physics/components/rectifiedalternator.h)
-void physics::Vehicle::LoadFIZ_Alternator(std::string const &line)
-{
-	auto &config{dieselCircuit.alternator.config};
-	config.enabled = true;
-	read_positive(config.ratedSpeed, "RatedSpeed", line);
-	read_positive(config.gearRatio, "GearRatio", line);
-	read_not_negative(config.maxVoltage, "MaxVoltage", line);
-	// 0 would take the whole power of the engine for no current
-	read_share(config.efficiency, "Efficiency", line, false);
-	if (config.efficiency <= 0.0)
-	{
-		WriteLog("Alternator: Efficiency has to be over 0, 1 taken");
-		config.efficiency = 1.0;
-	}
-}
-
-// TractionMotor: a traction motor of a diesel-electric by its own curve (physics/components/seriesmotor.h)
-void physics::Vehicle::LoadFIZ_TractionMotor(std::string const &line)
-{
-	auto &config{dieselCircuit.motor.config};
-	read_positive(config.fluxSaturation, "FluxSat", line);
-	read_positive(config.fluxKnee, "FluxKnee", line);
-	read_not_negative(config.fluxSlope, "FluxSlope", line);
-	// 1 or more would take the whole field away, and the flux the losses go by with it
-	read_share(config.armatureReaction, "ArmatureReaction", line, true);
-	read_positive(config.resistance, "Resistance", line);
-	extract_value(config.resistanceTemperature, "ResistanceTemp", line, "");
-	read_share(config.fieldShare, "FieldResShare", line, false);
-	read_not_negative(config.brushDrop, "BrushDrop", line);
-	read_not_negative(config.idleLoss, "IdleLoss", line);
-	read_share(config.ironLossShare, "IronLossShare", line, false);
-	read_not_negative(config.loadLoss, "LoadLoss", line);
-	read_positive(config.ratedSpeed, "RatedSpeed", line);
-	read_positive(config.ratedCurrent, "RatedCurrent", line);
-	read_positive(config.inductance, "Inductance", line);
-	read_positive(config.temperatureRise, "TempRise", line);
-	read_positive(config.thermalTime, "ThermalTime", line);
-}
-
-// MotorGroups: the traction motors in groups on the generator (physics/components/motorgroups.h)
-void physics::Vehicle::LoadFIZ_MotorGroups(std::string const &line)
-{
-	auto &config{dieselCircuit.groups.config};
-	extract_value(config.groups, "Groups", line, "");
-	extract_value(config.inSeries, "InSeries", line, "");
-	read_not_negative(config.overcurrent, "Overcurrent", line);
-	read_not_negative(config.slipVoltage, "SlipVoltage", line);
-	// the share of the current the field keeps at each stage of shunting, the full field first
-	config.fieldShares.assign(1, 1.0);
-	for (int stage = 1; stage <= static_cast<int>(FieldWeakeningRelays::maxStages); ++stage)
-	{
-		auto share{0.0};
-		extract_value(share, std::format("FieldShare{}", stage), line, "");
-		if (share <= 0.0 || share > 1.0)
-		{
-			break;
-		}
-		config.fieldShares.emplace_back(share);
-	}
-	if (false == dieselCircuit.groups.IsDefined())
-	{
-		WriteLog(std::format("MotorGroups: {} groups of {} motors can't be made, the motors stay ungrouped", config.groups, config.inSeries));
-		config.groups = 0;
-	}
-}
-
-// FieldRegulator: the field regulator of the generator (physics/components/fieldregulator.h)
-void physics::Vehicle::LoadFIZ_FieldRegulator(std::string const &line)
-{
-	auto &config{dieselCircuit.regulator.config};
-	read_positive(config.travelTime, "TravelTime", line);
-	read_positive(config.rackBand, "RackBand", line);
-	read_not_negative(config.rackDeadBand, "RackDeadBand", line);
-	read_positive(config.slipSpeed, "SlipSpeed", line);
-	extract_value(config.firstPosition, "FirstPosition", line, "");
-	extract_value(config.plates, "Plates", line, "");
-	read_not_negative(config.currentLimit, "CurrentLimit", line);
-	read_not_negative(config.speedBand, "SpeedBand", line);
-	extract_value(config.boostProtection, "BoostProtection", line, "");
-}
-
-// FieldWeakening: the relays of the motors' field shunting (physics/components/fieldweakeningrelays.h)
-void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
-{
-	auto &config{dieselCircuit.weakening.config};
-	for (std::size_t stage = 0; stage < FieldWeakeningRelays::maxStages; ++stage)
-	{
-		extract_value(config.stagePlates[stage], std::format("StagePlate{}", stage + 1), line, "");
-	}
-	extract_value(config.blockPlate, "BlockPlate", line, "");
-	read_not_negative(config.dropCurrent, "DropCurrent", line);
-	read_not_negative(config.dropDelay, "DropDelay", line);
-	read_not_negative(config.returnCurrent, "ReturnCurrent", line);
-	// the relays on the voltage of the generator instead (physics/components/fieldvoltagerelays.h)
-	auto &voltage{dieselCircuit.voltageRelays.config};
-	read_not_negative(voltage.onVoltage, "OnVoltage", line);
-	read_not_negative(voltage.offVoltage, "OffVoltage", line);
-	read_not_negative(voltage.stageDelay, "StageDelay", line);
-	read_not_negative(voltage.offDelay, "OffDelay", line);
-	if (voltage.offVoltage > voltage.onVoltage)
-	{
-		WriteLog(std::format("FieldWeakening: OffVoltage={} over OnVoltage={} would take a stage out as it comes in, OffVoltage left out: a stage goes out with the excitation only", voltage.offVoltage, voltage.onVoltage));
-		voltage.offVoltage = 0.0;
-	}
-}
-
-// EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0
-// (physics/components/dieselcircuit.h)
-void physics::Vehicle::LoadFIZ_EmergencyContactor(std::string const &line)
-{
-	auto &config{dieselCircuit.config};
-	extract_value(config.idleWithoutBlowers, "Blowers", line, "");
-	extract_value(config.idleOnTemperature, "Temperatures", line, "");
-	extract_value(config.idleOnSecurity, "Security", line, "");
-	read_not_negative(config.idlePipePressure, "PipePressure", line);
 }
 
 // Engine: of a diesel-electric

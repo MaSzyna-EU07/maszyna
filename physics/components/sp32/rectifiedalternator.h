@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // which is given at RatedSpeed and goes with the revolutions; the field regulator (fieldregulator.h) leaves it a share of
 // that excitation, and the voltage with it; the rectifier lets no current back. the manual gives neither the
 // magnetisation curve of the machine nor its excitation circuit, so the excitation is this one share and not a current.
-// held by physics::DieselElectricCircuit as `alternator`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::sp32::DieselElectricCircuit as `alternator`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, no state of its own
 
 #pragma once
@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <vector>
 
-namespace physics
+namespace physics::sp32
 {
 
 class RectifiedAlternator
@@ -113,4 +113,4 @@ class RectifiedAlternator
 	bool isCapped(double const voltage) const { return config.maxVoltage > 0.0 && voltage > config.maxVoltage; }
 };
 
-} // namespace physics
+} // namespace physics::sp32

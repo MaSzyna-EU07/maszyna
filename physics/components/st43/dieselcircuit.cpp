@@ -8,34 +8,11 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/dieselcircuit.h"
+#include "physics/components/st43/dieselcircuit.h"
 
 #include <algorithm>
 
-namespace
-{
-
-// the alternator with its rectifier at the revolutions and the excitation of a step, as what feeds the groups
-class AlternatorSource final : public physics::MotorGroups::Source
-{
-  public:
-	AlternatorSource(physics::RectifiedAlternator const &alternator, double const alternatorRpm, double const excitation)
-	    : alternator{alternator}, alternatorRpm{alternatorRpm}, excitation{excitation}
-	{
-	}
-	double Voltage(double const current) const override { return alternator.Voltage(alternatorRpm, excitation, current); }
-	double Slope(double const current) const override { return alternator.Slope(alternatorRpm, excitation, current); }
-	double OpenVoltage() const override { return alternator.Voltage(alternatorRpm, excitation, 0.0); }
-
-  private:
-	physics::RectifiedAlternator const &alternator;
-	double alternatorRpm;
-	double excitation;
-};
-
-} // namespace
-
-double physics::DieselElectricCircuit::Schedule(int const position) const
+double physics::st43::DieselElectricCircuit::Schedule(int const position) const
 {
 	if (config.schedule.empty())
 	{
@@ -44,19 +21,18 @@ double physics::DieselElectricCircuit::Schedule(int const position) const
 	return config.schedule[static_cast<std::size_t>(std::clamp(position, 0, static_cast<int>(config.schedule.size()) - 1))];
 }
 
-void physics::DieselElectricCircuit::Restore(State const &saved)
+void physics::st43::DieselElectricCircuit::Restore(State const &saved)
 {
 	generator.Restore(saved.generator);
 	regulator.Restore(saved.regulator);
 	groups.Restore(saved.groups);
 	weakening.Restore(saved.weakening);
-	voltageRelays.Restore(saved.voltageRelays);
 	idleCauses = saved.idleCauses;
 	last = saved.last;
 	shaftPower = saved.shaftPower;
 }
 
-void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
+void physics::st43::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
 {
 	if (in.position <= 0)
 	{
@@ -69,41 +45,7 @@ void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
 	idleCauses.overcurrent = idleCauses.overcurrent || groups.IsAnyTripped();
 }
 
-physics::MotorGroups::Inputs physics::DieselElectricCircuit::groupInputs(Inputs const &in, bool const powered, double const generatorRpm) const
-{
-	MotorGroups::Inputs circuit{
-	    .omega = in.motorOmega,
-	    .stage = Stage(),
-	    .generatorRpm = generatorRpm,
-	    .ambient = in.ambient,
-	    .blowers = in.blowers,
-	    .dt = in.dt,
-	};
-	for (std::size_t g = 0; g < MotorGroups::maxGroups; ++g)
-	{
-		circuit.closed[g] = powered && false == groups.IsTripped(g) && false == in.groupsOut[g];
-	}
-	return circuit;
-}
-
-void physics::DieselElectricCircuit::updateOnAlternator(Inputs const &in, bool const powered)
-{
-	auto const alternatorRpm{60.0 * in.engineRevolutions * alternator.config.gearRatio};
-	AlternatorSource const source{alternator, alternatorRpm, excited ? regulator.Excitation() : 0.0};
-	last = groups.Update(groupInputs(in, powered, alternatorRpm), source, motor);
-	shaftPower = alternator.ShaftPower(last.voltage, last.current);
-	if (voltageRelays.IsDefined())
-	{
-		voltageRelays.Update(FieldVoltageRelays::Inputs{
-		    .voltage = last.voltage,
-		    .allowed = excited,
-		    .stages = std::min(in.stages, groups.Stages()),
-		    .dt = in.dt,
-		});
-	}
-}
-
-void physics::DieselElectricCircuit::Update(Inputs const &in)
+void physics::st43::DieselElectricCircuit::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
@@ -117,22 +59,16 @@ void physics::DieselElectricCircuit::Update(Inputs const &in)
 	// the excitation contactor: not with the emergency contactor picked up, nor with the vehicle's protection cutting the
 	// excitation; with the engine held at idling only on the positions the regulator doesn't hold the load at
 	excited = powered && false == IsIdleForced() && false == in.excitationCut && (false == blowersMissing || false == holdsLoad);
+	auto const generatorRpm{60.0 * in.engineRevolutions * generator.config.gearRatio};
+
 	regulator.Update(FieldRegulator::Inputs{
 	    .rack = in.rack,
 	    .schedule = in.rackSchedule,
 	    .regulating = holdsLoad && excited && false == IsEngineHeldIdling(),
-	    .towardsMinimum = in.boostLimited && regulator.config.boostProtection,
+	    .towardsMinimum = in.boostLimited,
 	    .slipping = groups.IsSlipping(),
-	    .current = last.current,
-	    .revolutionsShortfall = in.revolutionsShortfall,
 	    .dt = in.dt,
 	});
-	if (alternator.IsDefined())
-	{
-		updateOnAlternator(in, powered);
-		return;
-	}
-	auto const generatorRpm{60.0 * in.engineRevolutions * generator.config.gearRatio};
 	generator.UpdateField(CompoundGenerator::FieldInputs{
 	    .supplyVoltage = generator.SupplyVoltage(generatorRpm),
 	    .excited = excited,
@@ -143,7 +79,19 @@ void physics::DieselElectricCircuit::Update(Inputs const &in)
 	    .dt = in.dt,
 	});
 
-	last = groups.Update(groupInputs(in, powered, generatorRpm), generator, motor);
+	MotorGroups::Inputs circuit{
+	    .omega = in.motorOmega,
+	    .stage = weakening.Stage(),
+	    .generatorRpm = generatorRpm,
+	    .ambient = in.ambient,
+	    .blowers = in.blowers,
+	    .dt = in.dt,
+	};
+	for (std::size_t g = 0; g < MotorGroups::maxGroups; ++g)
+	{
+		circuit.closed[g] = powered && false == groups.IsTripped(g) && false == in.groupsOut[g];
+	}
+	last = groups.Update(circuit, generator, motor);
 	generator.Heat(last.current, in.ambient, in.dt);
 	shaftPower = generator.ShaftPower(generatorRpm, last.current);
 

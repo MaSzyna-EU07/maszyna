@@ -281,14 +281,15 @@ existing data.
   on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
   `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
 - **The main circuit of a diesel-electric can stand on an alternator with a rectifier** (branch `feat/sp32-de-physics`,
-  on top of #768, #780): `Alternator:` with `AlternatorLimit:` in place of `MainGenerator:`, a field
+  #780, a model of its own in `physics/components/sp32/` on top of #787): `Alternator:` with `AlternatorLimit:` in place of
+  `MainGenerator:`, a field
   regulator of plates without resistances which also watches the revolutions of the engine and the current
   (`Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`), and stages of field shunting by the voltage of the
   alternator (`OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` of `FieldWeakening:`), see `docs/sp32-physics.md`.
   Without the new sections and keys a vehicle runs as before, the ST43 included. Notices: nobody until
   `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`.
 - **With the train heating raising the revolutions, the field regulator holds the load of the raised revolutions**
-  (#780). On a vehicle with a main circuit of its own parts, `HeatingRPM` and `HeatingP`, a position whose
+  (#780). On a vehicle with the SP32's main circuit (`Alternator:`), `HeatingRPM` and `HeatingP`, a position whose
   revolutions are under `HeatingRPM` now takes the power `LoadSchedule:` gives the first position that has them;
   before, the engine turned at `HeatingRPM` with the power of the lower position. Notices: no vehicle of the SVN (the
   ST43 has no `HeatingRPM`). Needs: nothing.

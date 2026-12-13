@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/motorgroups.h"
+#include "physics/components/sp32/motorgroups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +18,7 @@ namespace
 
 constexpr int iterations{40};
 constexpr double currentTolerance{1e-6}; // of the balance of a group [V]
-constexpr double voltageTolerance{1e-6}; // of the balance of the generator [V]
+constexpr double voltageTolerance{1e-6}; // of the balance of the alternator [V]
 
 // the balance of the voltages of a group of motors in series at a step: the same current through them all
 struct GroupBalance
@@ -46,12 +46,12 @@ struct GroupBalance
 	// the current the group takes at the voltage [A], looked for from Start
 	double current(double const target, double const start) const
 	{
-		if (voltage(physics::MotorGroups::leastCurrent) >= target)
+		if (voltage(physics::sp32::MotorGroups::leastCurrent) >= target)
 		{
-			return physics::MotorGroups::leastCurrent;
+			return physics::sp32::MotorGroups::leastCurrent;
 		}
-		auto low{physics::MotorGroups::leastCurrent};
-		auto high{physics::MotorGroups::mostCurrent};
+		auto low{physics::sp32::MotorGroups::leastCurrent};
+		auto high{physics::sp32::MotorGroups::mostCurrent};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -73,14 +73,16 @@ struct GroupBalance
 	}
 };
 
-// the groups on the generator at a step
+// the groups on the alternator at a step
 struct CircuitBalance
 {
-	std::array<GroupBalance, physics::MotorGroups::maxGroups> groups{};
-	std::array<bool, physics::MotorGroups::maxGroups> closed{};
-	std::array<double, physics::MotorGroups::maxGroups> currents{};
+	std::array<GroupBalance, physics::sp32::MotorGroups::maxGroups> groups{};
+	std::array<bool, physics::sp32::MotorGroups::maxGroups> closed{};
+	std::array<double, physics::sp32::MotorGroups::maxGroups> currents{};
 	std::size_t count{0};
-	physics::MotorGroups::Source const *source{nullptr};
+	physics::sp32::RectifiedAlternator const *alternator{nullptr};
+	double alternatorRpm{0.0};
+	double excitation{0.0};
 
 	int closedCount() const { return static_cast<int>(std::ranges::count(closed.begin(), closed.begin() + count, true)); }
 	// the currents of the groups at the voltage; their sum [A] and the slope of the sum by the voltage [1/ohm]
@@ -97,32 +99,32 @@ struct CircuitBalance
 			}
 			currents[g] = groups[g].current(voltage, currents[g]);
 			sum += currents[g];
-			if (currents[g] > physics::MotorGroups::leastCurrent)
+			if (currents[g] > physics::sp32::MotorGroups::leastCurrent)
 			{
 				conductance += 1.0 / std::max(groups[g].slope(currents[g]), 1e-9);
 			}
 		}
 		return sum;
 	}
-	// the voltage at which the generator gives what the groups take [V], looked for from Start
+	// the voltage at which the alternator gives what the groups take [V], looked for from Start
 	double solve(double const start)
 	{
 		auto const carried{closedCount()};
-		auto low{source->Voltage(physics::MotorGroups::mostCurrent * carried)};
-		auto high{source->Voltage(physics::MotorGroups::leastCurrent * carried)};
+		auto low{alternator->Voltage(alternatorRpm, excitation, physics::sp32::MotorGroups::mostCurrent * carried)};
+		auto high{alternator->Voltage(alternatorRpm, excitation, physics::sp32::MotorGroups::leastCurrent * carried)};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
 			auto conductance{0.0};
 			auto const sum{take(x, conductance)};
-			auto const error{x - source->Voltage(sum)};
+			auto const error{x - alternator->Voltage(alternatorRpm, excitation, sum)};
 			if (std::abs(error) < voltageTolerance)
 			{
 				return x;
 			}
 			(error > 0.0 ? high : low) = x;
-			// the generator's voltage falls with the current, the groups' currents rise with the voltage
-			auto const gradient{1.0 - source->Slope(sum) * conductance};
+			// the alternator's voltage falls with the current, the groups' currents rise with the voltage
+			auto const gradient{1.0 - alternator->Slope(alternatorRpm, excitation, sum) * conductance};
 			auto next{x - error / gradient};
 			if (next <= low || next >= high)
 			{
@@ -136,26 +138,9 @@ struct CircuitBalance
 	}
 };
 
-
-// the main generator by its windings at the revolutions of a step, as what feeds the groups
-class GeneratorSource final : public physics::MotorGroups::Source
-{
-  public:
-	GeneratorSource(physics::CompoundGenerator const &generator, double const generatorRpm) : generator{generator}, generatorRpm{generatorRpm} {}
-	double Voltage(double const current) const override { return generator.TerminalVoltage(generatorRpm, current); }
-	// the generator's voltage falls with the current: its electromotive force and the drop on its armature
-	double Slope(double const current) const override { return generator.EmfSlope(generatorRpm, current) - generator.ArmatureResistance(); }
-	// nothing on the generator: its voltage is its electromotive force
-	double OpenVoltage() const override { return generator.Emf(generatorRpm, 0.0); }
-
-  private:
-	physics::CompoundGenerator const &generator;
-	double generatorRpm;
-};
-
 } // namespace
 
-double physics::MotorGroups::FieldShare(int const stage) const
+double physics::sp32::MotorGroups::FieldShare(int const stage) const
 {
 	if (config.fieldShares.empty())
 	{
@@ -164,17 +149,17 @@ double physics::MotorGroups::FieldShare(int const stage) const
 	return config.fieldShares[static_cast<std::size_t>(std::clamp(stage, 0, Stages()))];
 }
 
-double physics::MotorGroups::GreatestCurrent() const
+double physics::sp32::MotorGroups::GreatestCurrent() const
 {
 	return *std::ranges::max_element(currents);
 }
 
-bool physics::MotorGroups::IsAnyTripped() const
+bool physics::sp32::MotorGroups::IsAnyTripped() const
 {
 	return std::ranges::any_of(tripped, [](bool const Tripped) { return Tripped; });
 }
 
-void physics::MotorGroups::Restore(State const &saved)
+void physics::sp32::MotorGroups::Restore(State const &saved)
 {
 	currents = saved.currents;
 	temperatures = saved.temperatures;
@@ -182,12 +167,7 @@ void physics::MotorGroups::Restore(State const &saved)
 	lastVoltage = saved.voltage;
 }
 
-physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
-{
-	return Update(in, GeneratorSource{mainGenerator, in.generatorRpm}, tractionMotor);
-}
-
-physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, Source const &source, SeriesMotor const &tractionMotor)
+physics::sp32::MotorGroups::Result physics::sp32::MotorGroups::Update(Inputs const &in, RectifiedAlternator const &alternator, SeriesMotor const &tractionMotor)
 {
 	Result result;
 	if (false == IsDefined() || in.dt <= 0.0)
@@ -199,7 +179,9 @@ physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, Sour
 	auto const fieldShare{FieldShare(in.stage)};
 	CircuitBalance balance;
 	balance.count = groupCount;
-	balance.source = &source;
+	balance.alternator = &alternator;
+	balance.alternatorRpm = in.alternatorRpm;
+	balance.excitation = in.excitation;
 	for (std::size_t g = 0; g < groupCount; ++g)
 	{
 		auto &group{balance.groups[g]};
@@ -223,8 +205,9 @@ physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, Sour
 	}
 	else
 	{
+		// nothing on the alternator: the voltage it gives with no current
 		balance.currents.fill(0.0);
-		result.voltage = source.OpenVoltage();
+		result.voltage = alternator.Voltage(in.alternatorRpm, in.excitation, 0.0);
 	}
 	lastVoltage = result.voltage;
 	slipping = false;

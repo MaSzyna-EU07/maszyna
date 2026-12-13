@@ -12,13 +12,13 @@
 #include "doctest.h"
 #include "drive.h"
 #include "logcapture.h"
-#include "physics/components/dieselcircuit.h"
+#include "physics/components/sp32/maincircuit.h"
 #include "scratch.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
 
 // the SP32 as this branch proposes it: docs/sp32_v1/sp32.fiz itself, read by the parser of the game, with the main circuit
-// of its own parts (physics/components/dieselcircuit.h) on an alternator with a rectifier, against the maker's manual
+// of its own parts (physics/components/sp32/dieselcircuit.h) on an alternator with a rectifier, against the maker's manual
 // ("Obsluga i utrzymanie lokomotywy spalinowej serii SP32") and the physics model built from it (Python), as
 // docs/sp32-physics.md describes
 
@@ -119,19 +119,12 @@ bool logged(test::log_capture const &Log, std::string_view const Text) {
 	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
 }
 
-// the alternator at its revolutions and a share of its excitation, as what feeds the groups
-class alternator_source final : public physics::MotorGroups::Source {
-  public:
-	alternator_source(physics::RectifiedAlternator const &Alternator, double const Rpm, double const Excitation) : alternator{Alternator}, rpm{Rpm}, excitation{Excitation} {}
-	double Voltage(double const Current) const override { return alternator.Voltage(rpm, excitation, Current); }
-	double Slope(double const Current) const override { return alternator.Slope(rpm, excitation, Current); }
-	double OpenVoltage() const override { return alternator.Voltage(rpm, excitation, 0.0); }
-
-  private:
-	physics::RectifiedAlternator const &alternator;
-	double rpm;
-	double excitation;
-};
+// the SP32's circuit of the vehicle; one with nothing defined, without it
+physics::sp32::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
+	static physics::sp32::DieselElectricCircuit const none;
+	auto const *main{dynamic_cast<physics::sp32::MainCircuit const *>(Loco->DieselCircuit())};
+	return main != nullptr ? main->Circuit() : none;
+}
 
 // a point of the tractive effort on the last position: the speed [km/h], what the physics model gives and what fig. 2 of
 // the manual has (curve 1, new tyres) [kN]
@@ -154,9 +147,10 @@ TEST_CASE("sp32: the file reads, with every part of its main circuit") {
 	CHECK(loco->DElist[16].RPM == doctest::Approx(1500.0));
 	CHECK(loco->DElist[1].RPM == doctest::Approx(750.0));
 	CHECK(loco->NPoweredAxles() == 4);
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	REQUIRE(circuit.IsDefined());
-	CHECK_FALSE(circuit.generator.config.enabled);
+	// Alternator: makes it the SP32's circuit, with no generator of the ST43
+	CHECK(dynamic_cast<physics::sp32::MainCircuit const *>(loco->DieselCircuit()) != nullptr);
 	REQUIRE(circuit.alternator.IsDefined());
 	CHECK(circuit.alternator.config.limit.size() == 39);
 	CHECK(circuit.alternator.config.limit.front().voltage == doctest::Approx(950.0));
@@ -169,7 +163,7 @@ TEST_CASE("sp32: the file reads, with every part of its main circuit") {
 	CHECK(circuit.groups.FieldShare(1) == doctest::Approx(0.606));
 	CHECK(circuit.groups.FieldShare(2) == doctest::Approx(0.371));
 	// the regulator has its 41 plates and no resistances
-	CHECK(circuit.regulator.config.steps.size() == 41);
+	CHECK(circuit.regulator.config.plates == 41);
 	CHECK(circuit.regulator.config.currentLimit == doctest::Approx(2351.0));
 	CHECK(circuit.regulator.config.speedBand == doctest::Approx(0.0833));
 	CHECK(circuit.config.schedule.size() == 17);
@@ -186,7 +180,7 @@ TEST_CASE("sp32: the file reads, with every part of its main circuit") {
 
 TEST_CASE("sp32 alternator: the voltage goes by the limiting characteristic, the revolutions and the excitation") {
 	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
-	auto const &alternator{loco->Circuit().alternator};
+	auto const &alternator{circuit_of(loco).alternator};
 	// a row of the file, and between two of them
 	CHECK(alternator.Voltage(1500.0, 1.0, 1262.7) == doctest::Approx(635.2));
 	CHECK(alternator.Voltage(1500.0, 1.0, 0.5 * (1262.7 + 1285.1)) == doctest::Approx(0.5 * (635.2 + 620.3)));
@@ -208,7 +202,7 @@ TEST_CASE("sp32 alternator: the voltage goes by the limiting characteristic, the
 		CHECK(alternator.Voltage(1500.0, 1.0, current + 25.0) <= alternator.Voltage(1500.0, 1.0, current));
 	}
 	// the rectifier lets next to no current back
-	CHECK(alternator.Voltage(1500.0, 1.0, -1.0) == doctest::Approx(950.0 + physics::RectifiedAlternator::blockingResistance));
+	CHECK(alternator.Voltage(1500.0, 1.0, -1.0) == doctest::Approx(950.0 + physics::sp32::RectifiedAlternator::blockingResistance));
 	// the shaft carries the power of the terminals and the losses
 	CHECK(alternator.ShaftPower(500.0, 1700.0) == doctest::Approx(500.0 * 1700.0 / 0.955));
 	CHECK(alternator.ShaftPower(500.0, -1.0) == doctest::Approx(0.0));
@@ -216,7 +210,7 @@ TEST_CASE("sp32 alternator: the voltage goes by the limiting characteristic, the
 
 TEST_CASE("sp32 circuit: the groups of motors on the alternator, against the physics model") {
 	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	// the share of the excitation, the speed [km/h], the stage, the revolutions of the engine; then what the model gives,
 	// steady: the current of a motor [A], the voltage of the alternator [V] and the moment of a motor [N m]
 	struct point {
@@ -237,20 +231,21 @@ TEST_CASE("sp32 circuit: the groups of motors on the alternator, against the phy
 		CAPTURE(at.speed);
 		CAPTURE(at.stage);
 		CAPTURE(at.excitation);
-		physics::MotorGroups groups;
+		physics::sp32::MotorGroups groups;
 		groups.config = circuit.groups.config;
 		// the windings at the temperature the file gives their resistance at, as the model has them
-		physics::MotorGroups::State state;
+		physics::sp32::MotorGroups::State state;
 		state.temperatures.fill(135.0);
 		groups.Restore(state);
-		physics::MotorGroups::Inputs in;
+		physics::sp32::MotorGroups::Inputs in;
 		in.stage = at.stage;
 		in.dt = 1e9; // steady: no inductance
 		in.closed = {true, true, false, false};
 		in.ambient = 135.0;
 		in.omega.fill(at.speed / 3.6 / (1.1 / 2.0) * 4.6);
-		alternator_source const source{circuit.alternator, at.rpm, at.excitation};
-		auto const result{groups.Update(in, source, circuit.motor)};
+		in.alternatorRpm = at.rpm;
+		in.excitation = at.excitation;
+		auto const result{groups.Update(in, circuit.alternator, circuit.motor)};
 		MESSAGE(at.speed, " km/h, stage ", at.stage, ": ", groups.Current(0), " A (model ", at.current, "), ", result.voltage, " V (", at.voltage, "), ", result.moments[0], " N m (", at.moment, ")");
 		CHECK(groups.Current(0) == doctest::Approx(at.current).epsilon(0.005));
 		CHECK(groups.Current(1) == doctest::Approx(groups.Current(0)));
@@ -264,7 +259,7 @@ TEST_CASE("sp32 circuit: the groups of motors on the alternator, against the phy
 }
 
 TEST_CASE("sp32 relays: the stages of field shunting by the voltage of the alternator") {
-	physics::FieldVoltageRelays relays;
+	physics::sp32::FieldVoltageRelays relays;
 	relays.config = {.onVoltage = 870.0, .offVoltage = 600.0, .stageDelay = 10.0, .offDelay = 3.0};
 	auto const run = [&relays](double const Voltage, double const Seconds, int const Stages = 2) {
 		for (int i = 0; i < static_cast<int>(std::lround(Seconds / 0.01)); ++i) {
@@ -296,8 +291,8 @@ TEST_CASE("sp32 relays: the stages of field shunting by the voltage of the alter
 }
 
 TEST_CASE("sp32 regulator: it holds the current of the alternator at its limit") {
-	physics::FieldRegulator regulator;
-	regulator.config.steps.assign(41, 0.0);
+	physics::sp32::FieldRegulator regulator;
+	regulator.config.plates = 41;
 	regulator.config.currentLimit = 2351.0;
 	// the rack far under its schedule: towards the most excitation, the whole way in TravelTime
 	for (int i = 0; i < 300; ++i) {
@@ -331,9 +326,9 @@ TEST_CASE("sp32: started, the engine idles at 750 rpm and the alternator gives n
 	test::drive(driven, level, 20.0);
 	MESSAGE("idling at ", 60.0 * loco->enrot, " rpm, rack ", loco->Governor().Rack(), ", fuel ", loco->diesel.fuelConsumptionActual, " l/h");
 	CHECK(60.0 * loco->enrot == doctest::Approx(750.0).epsilon(0.01));
-	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(circuit_of(loco).Current() == doctest::Approx(0.0));
 	CHECK(loco->Ft() == doctest::Approx(0.0));
-	CHECK(loco->Circuit().regulator.Excitation() == doctest::Approx(0.0));
+	CHECK(circuit_of(loco).regulator.Excitation() == doctest::Approx(0.0));
 }
 
 TEST_CASE("sp32: on the last position the tractive effort is the model's and the manual's, fig. 2") {
@@ -354,7 +349,7 @@ TEST_CASE("sp32: on the last position the tractive effort is the model's and the
 		}
 		hold_speed(driven, point.speed, 25.0);
 		auto const force{0.001 * mean_held(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
-		auto const &circuit{loco->Circuit()};
+		auto const &circuit{circuit_of(loco)};
 		auto const power{0.001 * circuit.Voltage() * circuit.Current()};
 		MESSAGE(point.speed, " km/h: ", force, " kN (model ", point.model, ", manual ", point.manual, "), ", circuit.Voltage(), " V, ", circuit.Current(), " A, ", power, " kW, stage ", circuit.Stage(),
 		        ", excitation ", circuit.regulator.Excitation(), ", ", 60.0 * loco->enrot, " rpm, rack ", loco->Governor().Rack(), ", shaft ", loco->Governor().ShaftPower(), " kW");
@@ -402,7 +397,7 @@ TEST_CASE("sp32: with the train heating the tractive effort is the manual's, fig
 		}
 		hold_speed(driven, point.speed, 25.0);
 		auto const force{0.001 * mean_held(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
-		auto const &circuit{loco->Circuit()};
+		auto const &circuit{circuit_of(loco)};
 		MESSAGE(point.speed, " km/h with heating: ", force, " kN (model ", point.model, ", manual ", point.manual, "), ", circuit.Voltage(), " V, ", circuit.Current(), " A, stage ", circuit.Stage(), ", excitation ",
 		        circuit.regulator.Excitation(), ", ", 60.0 * loco->enrot, " rpm (the least after switching on ", lowest, "), rack ", loco->Governor().Rack());
 		CHECK(force == doctest::Approx(point.manual).epsilon(0.06));
@@ -420,7 +415,7 @@ TEST_CASE("sp32: each position has its revolutions and no more than its power") 
 		notch_up_held(driven, position, 30.0);
 		hold_speed(driven, 30.0, 40.0);
 		auto const shaft{mean_held(driven, 30.0, 5.0, [&loco] { return loco->Governor().ShaftPower(); })};
-		auto const &circuit{loco->Circuit()};
+		auto const &circuit{circuit_of(loco)};
 		MESSAGE("position ", position, ": ", 60.0 * loco->enrot, " rpm (set ", loco->DElist[position].RPM, "), engine ", shaft, " kW (schedule ", circuit.Schedule(position), "), ", circuit.Voltage(), " V, ",
 		        circuit.Current(), " A, excitation ", circuit.regulator.Excitation(), ", rack ", loco->Governor().Rack(), ", ", 0.001 * loco->Ft(), " kN");
 		// steady: the governor and the regulator don't hunt
@@ -455,8 +450,8 @@ TEST_CASE("sp32: the stages of field shunting come in near 49 and 71 km/h, as in
 	for (auto step{0}; step <= 1300; ++step) {
 		auto const speed{30.0 + 0.05 * step};
 		hold_speed(driven, speed, 0.1);
-		if (loco->Circuit().Stage() != stage) {
-			stage = loco->Circuit().Stage();
+		if (circuit_of(loco).Stage() != stage) {
+			stage = circuit_of(loco).Stage();
 			++changes;
 			if (stage >= 1 && stage <= 2 && in[stage] == 0.0) {
 				in[stage] = speed;
@@ -479,9 +474,9 @@ TEST_CASE("sp32: standing on the last position the current stays at the limit of
 		if (i % 2 == 0 && loco->MainCtrlPowerPos() < 16) {
 			loco->IncMainCtrl(1);
 		}
-		hold_speed(driven, 0.5, 0.25, [&greatest, &loco](double) { greatest = std::max(greatest, loco->Circuit().Current()); });
+		hold_speed(driven, 0.5, 0.25, [&greatest, &loco](double) { greatest = std::max(greatest, circuit_of(loco).Current()); });
 	}
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	MESSAGE("standing: ", circuit.Current(), " A (the most ", greatest, "), ", circuit.Voltage(), " V, ", 0.001 * loco->Ft(), " kN, excitation ", circuit.regulator.Excitation(), ", fuse ", loco->FuseFlag);
 	CHECK(circuit.Current() == doctest::Approx(2351.0).epsilon(0.03));
 	CHECK(greatest < 2351.0 * 1.08);
@@ -503,18 +498,18 @@ TEST_CASE("sp32: started from rest alone, it gets away and reaches its top speed
 		}
 		test::drive(driven, level, 1.0);
 		time += 1.0;
-		if (loco->Circuit().Stage() != stage) {
-			stage = loco->Circuit().Stage();
+		if (circuit_of(loco).Stage() != stage) {
+			stage = circuit_of(loco).Stage();
 			++changes;
 		}
 		if (at60 == 0.0 && loco->V() * 3.6 >= 60.0) {
 			at60 = time;
 		}
 	}
-	MESSAGE("60 km/h after ", at60, " s, ", loco->V() * 3.6, " km/h after ", time, " s, stage ", loco->Circuit().Stage(), ", ", changes, " changes of stage");
+	MESSAGE("60 km/h after ", at60, " s, ", loco->V() * 3.6, " km/h after ", time, " s, stage ", circuit_of(loco).Stage(), ", ", changes, " changes of stage");
 	CHECK(at60 > 0.0);
 	CHECK(loco->V() * 3.6 >= 98.0);
-	CHECK(loco->Circuit().Stage() == 2);
+	CHECK(circuit_of(loco).Stage() == 2);
 	CHECK(changes == 2);
 	CHECK_FALSE(loco->FuseFlag);
 }
@@ -571,18 +566,18 @@ TEST_CASE("sp32: restored from a snapshot with a stage of field shunting in, it 
 		hold_speed(driving_first, 40.0 + 0.1 * step, 0.1);
 	}
 	hold_speed(driving_first, 60.0, 4.0);
-	REQUIRE(first->Circuit().Stage() == 1);
+	REQUIRE(circuit_of(first).Stage() == 1);
 	auto const saved{snapshot_of(first.physics())};
 
 	test::reseed_random();
 	vehicle second{definition::source(sp32_fiz), 0.0, "sp32", 1};
 	simulation::snapshot::apply_mover(second.physics(), saved);
-	CHECK(second->Circuit().Stage() == 1);
-	CHECK(second->Circuit().Voltage() == first->Circuit().Voltage());
-	CHECK(second->Circuit().Current() == first->Circuit().Current());
-	CHECK(second->Circuit().regulator.Excitation() == first->Circuit().regulator.Excitation());
-	auto const state_first{first->Circuit().voltageRelays.Save()};
-	auto const state_second{second->Circuit().voltageRelays.Save()};
+	CHECK(circuit_of(second).Stage() == 1);
+	CHECK(circuit_of(second).Voltage() == circuit_of(first).Voltage());
+	CHECK(circuit_of(second).Current() == circuit_of(first).Current());
+	CHECK(circuit_of(second).regulator.Excitation() == circuit_of(first).regulator.Excitation());
+	auto const state_first{circuit_of(first).voltageRelays.Save()};
+	auto const state_second{circuit_of(second).voltageRelays.Save()};
 	CHECK(state_second.sinceChange == doctest::Approx(state_first.sinceChange));
 	auto const driving_second{test::driving(second)};
 	for (int i = 0; i < 10; ++i) {
@@ -607,7 +602,7 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		text.replace(from, to - from, "AlternatorLimit:\n0 950\n");
 		test::log_capture log;
 		vehicle loco{definition::source(folder.write("one_row.fiz", text)), 0.0, "sp32", 1};
-		CHECK_FALSE(loco->Circuit().IsDefined());
+		CHECK_FALSE(circuit_of(loco).IsDefined());
 		CHECK(logged(log, "AlternatorLimit:"));
 	}
 	{
@@ -620,21 +615,21 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		// the relays let go over the voltage they pick up at: no OffVoltage, a stage goes out with the excitation only
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"OffVoltage=600", "OffVoltage=900"}})), 0.0, "sp32", 1};
-		CHECK(loco->Circuit().voltageRelays.config.offVoltage == 0.0);
+		CHECK(circuit_of(loco).voltageRelays.config.offVoltage == 0.0);
 		CHECK(logged(log, "OffVoltage"));
 	}
 	{
 		// an efficiency of nothing
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"Efficiency=0.955", "Efficiency=0"}})), 0.0, "sp32", 1};
-		CHECK(loco->Circuit().alternator.config.efficiency == doctest::Approx(1.0));
+		CHECK(circuit_of(loco).alternator.config.efficiency == doctest::Approx(1.0));
 		CHECK(logged(log, "Efficiency"));
 	}
 	{
 		// stages of field shunting and no voltage for their relays
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"OnVoltage=870 ", ""}})), 0.0, "sp32", 1};
-		CHECK(loco->Circuit().IsDefined());
+		CHECK(circuit_of(loco).IsDefined());
 		CHECK(logged(log, "need OnVoltage of FieldWeakening:"));
 	}
 	{
@@ -668,7 +663,7 @@ TEST_CASE("sp32: half an hour on the last position keeps the water and the oil w
 	CHECK(ranges[2].first >= 80.f);
 	CHECK(ranges[2].second <= 91.f);
 	CHECK_FALSE(heat.PA);
-	CHECK_FALSE(loco->Circuit().IsIdleForced());
+	CHECK_FALSE(circuit_of(loco).IsIdleForced());
 	CHECK(loco->Ft() > 40000.0);
 	// the oil of the running engine between 0.3 and 0.6 MPa
 	CHECK(loco->OilPump.pressure == doctest::Approx(0.6).epsilon(0.02));
@@ -682,16 +677,16 @@ TEST_CASE("sp32: the water too hot picks the fault relay up: no drive, the engin
 	notch_up_held(driven, 16, 40.0);
 	hold_speed(driven, 40.0, 20.0);
 	REQUIRE(loco->Ft() > 40000.0);
-	CHECK_FALSE(loco->Circuit().IsIdleForced());
+	CHECK_FALSE(circuit_of(loco).IsIdleForced());
 	// over WaterMaxTemperature=90
 	heat.Twy = 93.f;
 	heat.Tsr = 93.f;
 	heat.temperatura1 = 93.f;
 	hold_speed(driven, 40.0, 20.0);
-	CHECK(loco->Circuit().IsIdleForced());
-	CHECK(loco->Circuit().IdleCauses().waterTemperature);
+	CHECK(circuit_of(loco).IsIdleForced());
+	CHECK(circuit_of(loco).IdleCauses().waterTemperature);
 	// the motors turn without current, their losses alone hold the wheels back
-	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(circuit_of(loco).Current() == doctest::Approx(0.0));
 	CHECK(std::abs(loco->Ft()) < 1500.0);
 	CHECK(60.0 * loco->enrot == doctest::Approx(750.0).epsilon(0.03));
 	CHECK(loco->lineBreaker.IsClosed());
@@ -745,5 +740,5 @@ TEST_CASE("sp32: the rest of the equipment reads from the file") {
 	CHECK(loco->diesel.heat.auxiliary_water_circuit);
 	CHECK(loco->diesel.heat.water.config.temp_max == doctest::Approx(90.0));
 	CHECK(loco->diesel.heat.oil.config.temp_max == doctest::Approx(95.0));
-	CHECK(loco->Circuit().config.idleOnTemperature);
+	CHECK(circuit_of(loco).config.idleOnTemperature);
 }
