@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <sstream>
 #include <string>
@@ -191,6 +192,46 @@ std::string editor_mode::template_name(editor_track::switch_template const &Temp
 		return Template.title();
 	auto const speed{Template.double_slip && Template.type == "Skrz" ? 0.0 : speed_of(Template)};
 	return switch_name_translated(Template.title()) + (speed > 0.0 ? format(", %.0f km/h", speed) : std::string{});
+}
+
+editor_mode::switch_reading editor_mode::read_switch(TTrack &Switch)
+{
+	auto &tool{m_switch};
+	if (false == tool.collected)
+	{
+		tool.templates = editor_track::standard_switch_templates();
+		tool.collected = true;
+	}
+	switch_reading reading;
+	if (auto const index{switch_template_index(Switch)}; index >= 0 && index < static_cast<int>(tool.templates.size()))
+	{
+		auto const &known{tool.templates[index]};
+		reading.name = template_name(known);
+		reading.radius = known.radius;
+		reading.ratio = known.ratio;
+		return reading;
+	}
+	auto const measured{editor_track::template_of_switch(&Switch)};
+	if (false == measured.has_value() || measured->radius <= 0.0 || measured->ratio <= 0.0)
+		return reading;
+	reading.measured = true;
+	reading.radius = measured->radius;
+	reading.ratio = measured->ratio;
+	// the nearest plain switch of the catalogue, its radius and its angle off by some 5 % together at most
+	auto nearest{0.05};
+	for (auto const &candidate : tool.templates)
+	{
+		if (candidate.source != nullptr || candidate.double_slip || candidate.twofold() || candidate.radius <= 0.0 || candidate.ratio <= 0.0)
+			continue;
+		auto const off{std::abs(std::log(candidate.radius / measured->radius)) + std::abs(std::log(candidate.ratio / measured->ratio))};
+		if (off >= nearest)
+			continue;
+		nearest = off;
+		reading.name = template_name(candidate);
+		reading.radius = candidate.radius;
+		reading.ratio = candidate.ratio;
+	}
+	return reading;
 }
 
 int editor_mode::matching_template(switch_store::record const &Record, bool const Lengths, std::optional<bool> const Movable) const
