@@ -139,8 +139,11 @@ switch the desktops, Ctrl+↑/↓ (the fast free camera) show Mission Control an
 and Ctrl+F7 in the debug mode) move the keyboard focus. They can be turned off in System Settings → Keyboard → Keyboard
 Shortcuts (Mission Control, Keyboard).
 
-On a trackpad the right button is the click with two fingers (Control+click is a left click with Ctrl held). Cmd+Q closes
-the game as closing its window does.
+On a trackpad the right button is the click with two fingers (Control+click is a left click with Ctrl held). Scrolling with
+two fingers moves the master controller as the wheel of a mouse does, one position per notch's worth of scrolling, so a swipe
+moves it a few positions rather than dozens. On macOS a mouse wheel is counted the same way, and scrolling only sideways
+doesn't move the controller. On Windows and Linux every scroll event still moves it a position. Cmd+Q closes the game as
+closing its window does.
 
 ## Known limits
 
