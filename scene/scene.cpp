@@ -1562,6 +1562,8 @@ struct basic_section::StreamedShapes {
     gfx::geometrybank_handle bank;
     std::atomic<bool> made { false };
     std::shared_ptr<gfx::streamer_job> job; // the first make
+    // the round of the prefetch which last found the section in the ring: its geometry is made ahead then (basic_region::PrefetchShapes())
+    std::atomic<std::uint64_t> ringRound { 0 };
 };
 
 namespace {
@@ -1651,6 +1653,14 @@ mainDrawRange() {
     return range;
 }
 
+// the rounds of the prefetch of the ring, one a frame (basic_region::PrefetchShapes())
+std::atomic<std::uint64_t> &
+prefetchRound() {
+
+    static std::atomic<std::uint64_t> round { 0 };
+    return round;
+}
+
 // the frames of the main view which left out a section in view and the sections left out (basic_section::NoteWaiting())
 std::atomic<std::uint64_t> &
 waitingFrames() {
@@ -1672,11 +1682,9 @@ void
 ringSquare( basic_region const &Region, glm::dvec3 const &Point, float const Range, std::vector<basic_section *> &Found ) {
 
     Found.clear();
-    auto const reach { static_cast<int>( std::ceil( Range / EU07_SECTIONSIZE ) ) + 1 };
-    auto const column { static_cast<int>( std::floor( Point.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
-    auto const row { static_cast<int>( std::floor( Point.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
-    for( auto z = row - reach; z <= row + reach; ++z ) {
-        for( auto x = column - reach; x <= column + reach; ++x ) {
+    auto const square { RingSquare( Point, Range, EU07_SECTIONSIZE, EU07_REGIONSIDESECTIONCOUNT ) };
+    for( auto z = square.rowFirst; z <= square.rowLast; ++z ) {
+        for( auto x = square.columnFirst; x <= square.columnLast; ++x ) {
             if( false == section_in_region( z, x ) ) { continue; }
             if( auto *section { Region.find_section( z, x ) }; section != nullptr ) {
                 Found.emplace_back( section );
@@ -1727,8 +1735,18 @@ basic_section::ShapesReady( float const Priority ) {
     if( ( shapes.bank != null_handle ) && ( false == GfxRenderer->Bank_Settled( shapes.bank, Priority ) ) ) {
         return false;
     }
-    // the tracks, the traction and the lines are made ahead between frames (basic_region::PrefetchShapes()), not by the walks
-    return false == geometry_pending();
+    // the tracks, the traction and the lines of a section of the ring are made ahead between frames (basic_region::PrefetchShapes()),
+    // not by the walks; a section a walk reaches outside the ring (the debug camera, a view reaching farther than the main one) has
+    // them made by that walk, as before
+    return ( false == geometry_pending() ) || ( shapes.ringRound.load() != prefetchRound().load() );
+}
+
+bool
+basic_section::GeometryMadeAt( glm::dvec3 const &Location ) {
+
+    if( false == m_geometrycreated ) { return false; }
+    auto const index { static_cast<std::size_t>( &cell( Location ) - m_cells.data() ) };
+    return index < cellsMade;
 }
 
 void
@@ -3331,8 +3349,10 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
         ringSquare( *this, Point, range, inRing );
     }
     std::vector<std::pair<double, basic_section *>> geometry;
+    auto const round { prefetchRound().fetch_add( 1 ) + 1 };
     for( auto *section : inRing ) {
         if( section->streamedShapes == nullptr ) { continue; }
+        section->streamedShapes->ringRound.store( round );
         auto const distance { edgeDistance( *section ) };
         section->PrefetchShapes( static_cast<float>( distance ) );
         if( section->streamedShapes->made.load() && section->geometry_pending() ) {
@@ -3358,61 +3378,18 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
 std::vector<route_prefetch::RoutePoint>
 basic_region::RouteAhead( TDynamicObject *Vehicle ) {
 
-    std::vector<route_prefetch::RoutePoint> route;
     if( Vehicle == nullptr ) {
-        routeVehicle = nullptr;
-        return route;
+        routeHeading.Reset();
+        return {};
     }
     auto const position { Vehicle->GetPosition() };
-    if( routeVehicle != Vehicle ) {
-        routeVehicle = Vehicle;
-        routeFrom = position;
-        routeHeading = {};
-    }
-    else if( auto const moved { position - routeFrom }; glm::length( moved ) >= 1.0 ) {
-        // the way it moves, told by where it went since: the cab it's driven from doesn't say
-        routeHeading = glm::normalize( moved );
-        routeFrom = position;
-    }
+    auto const heading { routeHeading.Update( Vehicle, position ) };
     auto const reach { route_prefetch::Reach( Vehicle->GetVelocity() / 3.6 ) };
     auto *track { Vehicle->GetTrack() };
-    if( ( reach <= 0.0 ) || ( glm::length( routeHeading ) < 0.5 ) || ( track == nullptr ) ) {
-        return route;
+    if( ( reach <= 0.0 ) || ( glm::length( heading ) < 0.5 ) || ( track == nullptr ) ) {
+        return {};
     }
-    route.emplace_back( position, 0.0 );
-    // the end of the track ahead: the one its path runs to (Point2, trNext) or from (Point1, trPrev)
-    auto const segment { track->CurrentSegment() };
-    auto const forward { glm::dot( segment->FastGetPoint( 1.0 ) - segment->FastGetPoint( 0.0 ), routeHeading ) >= 0.0 };
-    auto here { forward ? segment->FastGetPoint( 1.0 ) : segment->FastGetPoint( 0.0 ) };
-    auto distance { glm::length( here - position ) };
-    auto *previous { track };
-    auto *next { forward ? track->CurrentNext() : track->CurrentPrev() };
-    auto sinceLast { distance };
-    // a few thousand tracks at most, in case the route runs in a loop shorter than the reach
-    for( int count = 0; ( next != nullptr ) && ( distance < reach ) && ( count < 10000 ); ++count ) {
-        auto const path { next->CurrentSegment() };
-        auto const start { path->FastGetPoint( 0.0 ) };
-        auto const end { path->FastGetPoint( 1.0 ) };
-        auto const along { glm::length( start - here ) <= glm::length( end - here ) };
-        auto const length { next->ActiveLength() };
-        // the track gone along in pieces of step metres at most, a point of the route kept every step metres
-        auto const steps { std::max( 1, static_cast<int>( std::ceil( length / route_prefetch::step ) ) ) };
-        for( int index = 1; index <= steps; ++index ) {
-            auto const fraction { static_cast<double>( index ) / steps };
-            auto const point { path->FastGetPoint( along ? fraction : 1.0 - fraction ) };
-            distance += glm::length( point - here );
-            sinceLast += glm::length( point - here );
-            here = point;
-            if( sinceLast >= route_prefetch::step ) {
-                route.emplace_back( point, distance );
-                sinceLast = 0.0;
-            }
-        }
-        auto *after { next->Next( previous ) };
-        previous = next;
-        next = after;
-    }
-    return route;
+    return route_prefetch::Follow( track, position, heading, reach );
 }
 
 // finds sections inside specified sphere, put in the list given in place of what it held

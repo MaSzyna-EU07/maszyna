@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/shapespill.h"
 #include "scene/routeprefetch.h"
+#include "scene/sectiongrid.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -557,6 +558,10 @@ public:
     // frame, so the walks don't
     bool
         MakeGeometry( std::chrono::steady_clock::time_point Deadline );
+    // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
+    // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
+    bool
+        GeometryMadeAt( glm::dvec3 const &Location );
     // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
     // shapes loaded; the shapes it doesn't make are made as always
     void
@@ -947,10 +952,8 @@ public:
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
-    // the vehicle RouteAhead() was asked for last, where it was then and the way it moved
-    TDynamicObject const *routeVehicle { nullptr };
-    glm::dvec3 routeFrom;
-    glm::dvec3 routeHeading;
+    // the way the vehicle RouteAhead() was asked for last moves
+    route_prefetch::Heading<TDynamicObject> routeHeading;
 
 };
 

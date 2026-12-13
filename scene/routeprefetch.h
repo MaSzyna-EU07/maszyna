@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <unordered_set>
 #include <vector>
@@ -37,6 +38,78 @@ struct RoutePoint {
     glm::dvec3 position;
     double distance { 0.0 };
 };
+
+// the way a vehicle moves, told by where it went since it was asked last: the cab it's driven from doesn't say which way it goes
+template <typename Vehicle_>
+class Heading {
+
+public:
+    // the Vehicle at Position; another vehicle than the last one starts anew. returns: the way it moves, a unit vector, or zero till it
+    // went a metre
+    glm::dvec3 Update( Vehicle_ const *Vehicle, glm::dvec3 const &Position ) {
+        if( Vehicle != vehicle ) {
+            vehicle = Vehicle;
+            from = Position;
+            heading = {};
+        }
+        else if( auto const moved { Position - from }; glm::length( moved ) >= 1.0 ) {
+            heading = glm::normalize( moved );
+            from = Position;
+        }
+        return heading; }
+    // no vehicle: the next one starts anew
+    void Reset() {
+        vehicle = nullptr; }
+
+private:
+    Vehicle_ const *vehicle { nullptr };
+    glm::dvec3 from {};
+    glm::dvec3 heading {};
+};
+
+// the route from Position on Track the way Heading points, along the tracks as their switches lie, till a track ends or Reach metres
+// are gone, a point every step metres; the first point is Position. Track_ is TTrack, or a stand-in of the tests with what it takes:
+// CurrentSegment() with FastGetPoint(), CurrentNext(), CurrentPrev(), ActiveLength() and Next() of the track it's entered from
+template <typename Track_>
+std::vector<RoutePoint>
+    Follow( Track_ *Track, glm::dvec3 const &Position, glm::dvec3 const &Heading, double const Reach ) {
+
+    std::vector<RoutePoint> route;
+    route.emplace_back( Position, 0.0 );
+    // the end of the track ahead: the one its path runs to (Point2, trNext) or from (Point1, trPrev)
+    auto const segment { Track->CurrentSegment() };
+    auto const forward { glm::dot( segment->FastGetPoint( 1.0 ) - segment->FastGetPoint( 0.0 ), Heading ) >= 0.0 };
+    auto here { forward ? segment->FastGetPoint( 1.0 ) : segment->FastGetPoint( 0.0 ) };
+    auto distance { glm::length( here - Position ) };
+    auto *previous { Track };
+    auto *next { forward ? Track->CurrentNext() : Track->CurrentPrev() };
+    auto sinceLast { distance };
+    // a few thousand tracks at most, in case the route runs in a loop shorter than the reach
+    for( int count = 0; ( next != nullptr ) && ( distance < Reach ) && ( count < 10000 ); ++count ) {
+        auto const path { next->CurrentSegment() };
+        auto const start { path->FastGetPoint( 0.0 ) };
+        auto const end { path->FastGetPoint( 1.0 ) };
+        auto const along { glm::length( start - here ) <= glm::length( end - here ) };
+        auto const length { next->ActiveLength() };
+        // the track gone along in pieces of step metres at most, a point of the route kept every step metres
+        auto const steps { std::max( 1, static_cast<int>( std::ceil( length / step ) ) ) };
+        for( int index = 1; index <= steps; ++index ) {
+            auto const fraction { static_cast<double>( index ) / steps };
+            auto const point { path->FastGetPoint( along ? fraction : 1.0 - fraction ) };
+            distance += glm::length( point - here );
+            sinceLast += glm::length( point - here );
+            here = point;
+            if( sinceLast >= step ) {
+                route.emplace_back( point, distance );
+                sinceLast = 0.0;
+            }
+        }
+        auto *after { next->Next( previous ) };
+        previous = next;
+        next = after;
+    }
+    return route;
+}
 
 // a section the route meets: how far along it, whether the ring around the camera holds it already, whether its shapes are made
 template <typename Section>

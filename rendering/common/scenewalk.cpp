@@ -99,16 +99,10 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 // adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
 void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
 {
-	glm::vec3 const cameraposition{Camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	auto const square{scene::WalkSquare(glm::vec3{Camera.position()}, Range, scene::EU07_SECTIONSIZE, scene::EU07_REGIONSIDESECTIONCOUNT)};
+	for (int row = square.rowFirst; row <= square.rowLast; ++row)
 	{
-		for (int column = originx; column <= originx + segmentcount; ++column)
+		for (int column = square.columnFirst; column <= square.columnLast; ++column)
 		{
 			if (false == scene::section_in_region(row, column))
 			{

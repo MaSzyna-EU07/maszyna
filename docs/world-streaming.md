@@ -159,9 +159,16 @@ The geometry of the tracks, the traction and the lines of a section (`create_geo
 textures, blends the ends of the tracks with their neighbours and lays out the instances of the sleepers, all of it state of the
 renderer that the thread that draws owns. Instead the main thread makes it between frames, ahead of the drawing: for the sections of
 the ring whose shapes are made, the nearest first, a cell at a time, while a millisecond of the frame lasts
-(`basic_section::MakeGeometry()`), and with the walks held off meanwhile (`gfx::walk_sync`). A section is drawn once its cells are all
-made too (`basic_section::ShapesReady()`); the loading screen makes those of the start ring all at once. A cell can't be split, so a
-large one still takes more than the millisecond (4.6 ms the most below).
+(`basic_section::MakeGeometry()`), and with the walks held off meanwhile (`gfx::walk_sync`). A section of the ring is drawn once its
+cells are all made too (`basic_section::ShapesReady()`); the loading screen makes those of the start ring all at once. A section a walk
+reaches outside the ring (the debug camera away from the main one, a view whose range is above the main view's) isn't made ahead, so
+its walk makes its geometry as before rather than leave it out. A cell can't be split, so a large one still takes more than the
+millisecond (4.6 ms the most below). As a section can be made in part across frames, what adds a track or a span to it (the regions
+of the logic loaded, the sleepers laid anew, a buckle, the catenary) makes its geometry on the spot only where its cell is made
+(`basic_section::GeometryMadeAt()`); in a cell not made yet it's made with the cell, once. After a jump of the camera the whole ring
+is new: its shapes come from the threads of the streamer, and its geometry at a millisecond a frame, the nearest first. At about 2 ms
+a section with tracks (line 53), a ring of 20 such sections takes some 40 frames; meanwhile the far terrain stands in for them where
+it's drawn. That wasn't measured.
 
 The log ends with the count of the frames in which the main view left out a section in view whose shapes or geometry weren't made
 yet (`Shape cache: sections in view not made yet in N frames, M sections in all (world.streaming)`).
