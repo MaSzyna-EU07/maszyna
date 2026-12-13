@@ -34,7 +34,7 @@ uniform sampler2D specgloss;
 
 void main()
 {
-	vec4 tex_color = texture(diffuse, f_coord);
+	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	float alphacoverage = alpha_coverage(tex_color.a);
 	bool alphatestfail = alpha_test_fail(tex_color.a, alphacoverage);

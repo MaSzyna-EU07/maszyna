@@ -79,12 +79,16 @@ void gl::glsl_common_setup()
 
             mat4 future;
             float opacity;
-            float emission;
+            float draw_emission;
             float fog_density;
             float alpha_mult;
             float shadow_tone;
             float alpha_to_coverage;
     };
+    // the light of a lit submodel. the surface of a script screen drawn as a display gives it negative (see gl::model_ubs::emission):
+    // display_surface tells it, emission is the light either way
+    #define emission abs(draw_emission)
+    #define display_surface (draw_emission < 0.0)
 
     layout (std140) uniform scene_ubo
     {

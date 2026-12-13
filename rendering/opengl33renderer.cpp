@@ -1,4 +1,4 @@
-﻿/*
+/*
 This Source Code Form is subject to the
 terms of the Mozilla Public License, v.
 2.0. If a copy of the MPL was not
@@ -91,6 +91,16 @@ submodel_material( TSubModel const *Submodel ) {
         TSubModel::ReplacableSkinId != nullptr ?
             TSubModel::ReplacableSkinId[ -Submodel->m_material ] :
             null_handle );
+}
+
+// the emission of a lit submodel in its model block: negative for the surface of a script screen drawn as a display
+// (screens.display), which the shaders take as the same light (gl::model_ubs::emission)
+float lit_emission(TSubModel const &Submodel)
+{
+    auto const level{Submodel.f4Emision.a};
+    if (Global.screensDisplay && (Submodel.screen_touch_list != nullptr))
+        return -level;
+    return level;
 }
 
 } // namespace
@@ -4533,7 +4543,7 @@ void opengl33_renderer::Render(TSubModel *Submodel)
 					// ...luminance
 					auto const isemissive { ( Submodel->f4Emision.a > 0.f ) && ( Global.fLuminance < Submodel->fLight ) };
 					if (isemissive)
-						model_ubs.emission = Submodel->f4Emision.a;
+						model_ubs.emission = lit_emission(*Submodel);
 
 					// main draw call
 					draw(Submodel->m_geometry.handle);
@@ -5636,7 +5646,7 @@ void opengl33_renderer::Render_Alpha(TSubModel *Submodel)
 
 					auto const isemissive { ( Submodel->f4Emision.a > 0.f ) && ( Global.fLuminance < Submodel->fLight ) };
 					if (isemissive)
-						model_ubs.emission = Submodel->f4Emision.a;
+						model_ubs.emission = lit_emission(*Submodel);
 
 					// main draw call
 					draw(Submodel->m_geometry.handle);

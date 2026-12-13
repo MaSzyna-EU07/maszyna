@@ -6,6 +6,7 @@ uniform sampler2D headlightmap;
 
 #include <envmapping.glsl>
 #include <conversion.glsl>
+#include <screen_display.glsl>
 
 float glossiness = 1.0;
 float metalic = 0.0;
@@ -300,6 +301,9 @@ vec3 apply_lights(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float refl
     vec3 highlight_tint = texturecolor;
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
     texturecolor *= material_diffuse();
+    // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
+    if (display_surface)
+        return screen_display_color(texturecolor * emission);
     float weathered = (param[3].w > 0.0 ? clamp(param[3].w * UserData.x, 0.0, 1.0) : 0.0);
     float tinted = (param[3].w < 0.0 ? clamp(-param[3].w * UserData.x, 0.0, 1.0) : 0.0);
     // a tint only scales the colour of the texture, the steel keeps its own polish
