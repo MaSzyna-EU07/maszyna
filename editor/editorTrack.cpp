@@ -288,6 +288,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.paths = Track.m_paths;
 	result.velocity = Track.fVelocity;
 	result.switchvelocity = Track.SwitchExtension ? Track.SwitchExtension->fVelocity : -1.f;
+	result.switchstraight = Track.SwitchExtension ? Track.SwitchExtension->straightVelocity : -1.f;
 	result.width = Track.fTrackWidth;
 	result.friction = Track.fFriction;
 	result.sounddistance = Track.fSoundDistance;
@@ -395,6 +396,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	if (Track.SwitchExtension)
 	{
 		Track.SwitchExtension->fVelocity = State.switchvelocity;
+		Track.SwitchExtension->straightVelocity = State.switchstraight;
 		Track.SwitchExtension->m_material3 = State.material3;
 		Track.SwitchExtension->m_frogs = State.frogs;
 		Track.SwitchExtension->m_movablenose = State.movablenose;
@@ -1237,7 +1239,9 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 {
 	if (Track.SwitchExtension && Track.eType == tt_Switch)
 	{
+		// one limit of the whole switch: of both paths, or of the diverging one when negative
 		Track.SwitchExtension->fVelocity = static_cast<float>(Velocity);
+		Track.SwitchExtension->straightVelocity = -1.f;
 		if (Velocity <= -2.0)
 			Track.fVelocity = Track.SwitchExtension->CurrentIndex ? -Velocity : -1.0;
 		else
@@ -1245,6 +1249,24 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 		return;
 	}
 	Track.fVelocity = Velocity;
+}
+
+double editor_track::path_velocity(TTrack const &Track, int const Path)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return Track.fVelocity;
+	return switch_speed::PathLimit(Track.SwitchExtension->Speeds(), Path);
+}
+
+void editor_track::path_velocities(TTrack &Track, double const Main, double const Diverging)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return;
+	auto const limit = [](double const Velocity) { return Velocity < 0.0 ? -1.f : std::max(2.f, static_cast<float>(Velocity)); };
+	auto const entries{switch_speed::EntriesFor(limit(Main), limit(Diverging))};
+	Track.SwitchExtension->fVelocity = entries.velocity;
+	Track.SwitchExtension->straightVelocity = entries.straight;
+	Track.fVelocity = switch_speed::PathLimit(entries, Track.SwitchExtension->CurrentIndex);
 }
 
 void editor_track::damage(TTrack &Track, int const Damage)
