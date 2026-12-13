@@ -312,6 +312,8 @@ struct gfx_backend_desc
     create_method create { nullptr };
     // whether the backend can run on this machine. false: Reason tells why. null: it always can
     bool (*probe)( std::string &Reason ) { nullptr };
+    // before glfwInit(), whichever backend is used: what glfw has to be told before it starts
+    void (*beforeGlfwInit)() { nullptr };
     // glfw hints of the windows of the backend, set over the defaults before the main window is made. they stay in effect for
     // the windows made after it
     void (*window_hints)() { nullptr };

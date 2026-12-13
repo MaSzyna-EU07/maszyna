@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/physicslog.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cctype>
@@ -145,6 +146,9 @@ std::filesystem::path physicslog_writer::file(std::string const &Name) const {
 	std::wstring wide(static_cast<std::size_t>(::MultiByteToWideChar(CP_ACP, 0, name.data(), size, nullptr, 0)), L'\0');
 	::MultiByteToWideChar(CP_ACP, 0, name.data(), size, wide.data(), static_cast<int>(wide.size()));
 	return m_folder / wide;
+#elif defined(__APPLE__)
+	// the file systems of macOS take only names in utf-8: a name of a scenery in 1250 is turned into it
+	return m_folder / data_text_to_utf8(name);
 #else
 	// the bytes are the name of the file as they are
 	return m_folder / name;

@@ -868,6 +868,9 @@ gfx_backend_desc vulkan14_renderer::backend_desc()
 	desc.name = "vulkan 1.4";
 	desc.create = &vulkan14_renderer::create_func;
 	desc.probe = &probe;
+#ifdef __APPLE__
+	desc.beforeGlfwInit = &vk14::FindLoader;
+#endif
 	desc.window_hints = &window_hints;
 	desc.window_failed = &window_failed;
 	desc.gl_context = false;

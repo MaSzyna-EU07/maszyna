@@ -143,8 +143,9 @@ of the whole scene drawn before its colour (it turns that depth pass on, like th
 reflections) and the shading takes it into the ambient light only: the diffuse ambient light, with the light coming back
 from more bounces off surfaces of their own albedo, and the reflection of the surroundings (specular occlusion,
 Lagarde 2014). The sun, the headlights, the lamps and the reflection of the scene the screen space reflections find
-aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, the grass, the cab drawn after rain or snow,
-the edges of objects) get no occlusion. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
+aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, parallax materials such as the skins of many
+vehicles, the grass, the cab drawn after rain or snow, the edges of objects) get no occlusion, not even from what lies
+right behind them. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
 into the image before the motion blur and the tonemapping, darkening all light alike, as before.
 
 Cost: with `lighting` the occlusion itself costs the same; the depth pass of the scene costs CPU in OpenGL when nothing

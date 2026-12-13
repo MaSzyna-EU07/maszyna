@@ -1515,6 +1515,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
+	Global.test.reuse_segments = testcommandline.reuse_segments;
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1608,7 +1609,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--player-settings")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1651,7 +1652,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-ini settingsfile]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
-			          << " [--build-caches scenariofile [--keep-binary-terrain] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
@@ -1709,6 +1710,15 @@ int eu07_application::init_glfw()
 	// set before glfwInit(), so a failure of the start itself is told too
 	glfwSetErrorCallback(glfw_error_callback);
 
+	if (auto const *vulkan{gfx_renderer_factory::get_instance()->backend("vulkan")}; (vulkan != nullptr) && (vulkan->beforeGlfwInit != nullptr))
+	{
+		vulkan->beforeGlfwInit();
+	}
+
+#ifdef __APPLE__
+	// glfw would otherwise move to Contents/Resources of MaSzyna.app, away from the game folder
+	glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
+#endif
 	if (glfwInit() == GLFW_FALSE)
 	{
 		ErrorLog("Bad init: failed to initialize glfw");
@@ -1736,6 +1746,12 @@ void eu07_application::select_gfx_backend()
 	auto *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
+	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
+	if ((Global.GfxRenderer == "default") && (factory->backend("modern") == nullptr))
+	{
+		Global.GfxRenderer = "vulkan";
+	}
+
 	if (Global.GfxRenderer == "vulkan")
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
@@ -1751,7 +1767,14 @@ void eu07_application::select_gfx_backend()
 		}
 		if (m_gfxbackend == nullptr)
 		{
-			WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			if (factory->backend("modern") == nullptr)
+			{
+				ErrorLog("gfxrenderer vulkan: not available (" + reason + "), and this build has no other renderer");
+			}
+			else
+			{
+				WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			}
 			crashreport_add_info("gfxrenderer_fallback", reason);
 			Global.GfxRenderer = "default";
 		}
