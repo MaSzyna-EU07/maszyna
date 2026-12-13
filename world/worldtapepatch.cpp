@@ -223,6 +223,9 @@ struct Run {
 	std::size_t edit{0};
 	// the tokens of the statement patched so far
 	std::size_t token{0};
+	// the first and the last of the statements of the segment its tokens are in so far
+	std::size_t firstStatement{0};
+	std::size_t lastStatement{0};
 
 	bool active() const { return file != nullptr; }
 	PreparedEdit const &prepared() const { return file->edits[edit]; }
@@ -237,6 +240,7 @@ public:
 	    : input{Tape, true, true}, statements{Statements}, edits{Edits}, scenarioFile{Scenario}, result{Result} {
 		result.statements.assign(Statements.begin(), Statements.end());
 		result.patched.clear();
+		result.ranges.clear();
 		done.resize(Edits.size());
 		for (std::size_t index = 0; index < Edits.size(); ++index)
 			done[index].assign(Edits[index].edits.size(), false);
@@ -371,12 +375,18 @@ std::string SegmentPatch::openRun(std::uint32_t const File, std::size_t const Ed
 	run.tapeFile = File;
 	run.edit = Edit;
 	run.token = 0;
+	// the statement the entry being read is in: the last one placed at or before it
+	if (statement == 0)
+		return std::format(R"(the span edited at "{}":{} begins ahead of the first statement of the segment)", edits[index].file, edits[index].edits[Edit].line);
+	run.firstStatement = statement - 1;
+	run.lastStatement = run.firstStatement;
 	return {};
 }
 
 void SegmentPatch::closeRun() {
 	done[run.fileIndex][run.edit] = true;
 	result.patched.emplace_back(run.fileIndex, run.edit);
+	result.ranges.emplace_back(run.firstStatement, run.lastStatement);
 	run = {};
 }
 
@@ -431,6 +441,7 @@ std::string SegmentPatch::runToken(std::string_view const Text, parser_tape::sta
 		patched = (Text == old.text) ? next.text : lowered(next.text);
 	}
 	++run.token;
+	run.lastStatement = statement - 1;
 	lastToken.reset();
 	output.token(patched, input.file_name(State.file), State);
 	return {};
