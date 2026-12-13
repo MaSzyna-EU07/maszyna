@@ -357,6 +357,41 @@ bool KeepTogether(statement_table &table, std::size_t const first, std::size_t c
 	return true;
 }
 
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset) {
+	if (trainset.last >= table.statements.size() || trainset.first > trainset.last)
+		return {};
+	auto const range{std::span{table.statements}.subspan(trainset.first, trainset.last - trainset.first + 1)};
+	// trainset, a statement for each of its vehicles and endtrainset: a region among them is that of a vehicle
+	auto const own{range.size() == trainset.vehicles.size() + 2};
+	auto const others{!own && std::ranges::any_of(range, [](statement const &item) { return item.region != 0; })};
+	if (trainset.keeps || trainset.regions.empty() || others) {
+		KeepTogether(table, trainset.first, trainset.last);
+		return {};
+	}
+	auto regions{trainset.regions};
+	for (auto const &item : range) {
+		if (item.region != 0)
+			regions.push_back(item.region);
+	}
+	std::ranges::sort(regions);
+	auto const [last, end]{std::ranges::unique(regions)};
+	regions.erase(last, end);
+	for (auto &item : range) {
+		item.region = regions.front();
+		item.vehicles = true;
+	}
+	return regions;
+}
+
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets) {
+	std::vector<std::string> split;
+	for (auto const &trainset : trainsets) {
+		if (KeepTogether(table, trainset.first, trainset.last) && !trainset.vehicles.empty())
+			split.push_back(trainset.vehicles.front());
+	}
+	return split;
+}
+
 std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {
 	std::erase(Regions, std::uint64_t{0});
 	std::ranges::sort(Regions);

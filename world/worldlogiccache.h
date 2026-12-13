@@ -141,6 +141,27 @@ bool StatementsTogether(statement_table const &table, std::size_t first, std::si
 // of a vehicle gets a region of its own when the vehicle made a track on the run at the free end of its track (TTrack::NullCreate()).
 // returns: whether it moved them
 bool KeepTogether(statement_table &table, std::size_t first, std::size_t last);
+// a trainset as the recording of the scenery saw it: its first statement (trainset) and last (endtrainset), the regions of its
+// vehicles and of the tracks under them, the names of the vehicles, and whether any of those keeps regions loaded
+// (simulation::keeps_regions)
+struct RecordedTrainset {
+	std::size_t first{0};
+	std::size_t last{0};
+	std::vector<std::uint64_t> regions;
+	std::vector<std::string> vehicles;
+	bool keeps{false};
+};
+// places the statements of the trainset, all of them together. those of a consist standing with no driver go into the first of its
+// regions, so that a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded:
+// the regions of its vehicles, of the tracks under them and of the statements of its vehicles (a vehicle which made a track at the
+// free end of its own, TTrack::NullCreate()). those of a consist with a driver, or with no regions, or holding a statement of a
+// region other than those of its own vehicles go with the whole package. returns: the regions of a consist placed, in their order,
+// the first the one it went into, to be bound to it; nothing for one of the whole package
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset);
+// puts with the whole package the trainsets whose statements are split across regions, or across the vehicles flag, once they were
+// placed (PlaceTrainset()): defensive, as a range of statements recorded for each trainset alone is together then. returns: the first
+// vehicle of each
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets);
 
 // an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
 // gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
