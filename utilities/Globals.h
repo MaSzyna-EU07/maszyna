@@ -135,6 +135,9 @@ struct global_settings {
         bool build_caches{ false };
         // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
         bool keep_binary_terrain{ false };
+        // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
+        // editor's compile after a save); without it the caches are made whole
+        bool reuse_segments{ false };
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
