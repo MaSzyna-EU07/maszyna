@@ -1,6 +1,6 @@
 # makes the macOS package, what the build folder is on Linux: MaSzyna.app, with the libraries it needs in Contents/Frameworks,
 # and next to it what goes into the game folder with it (macpython64, shaders, lang, data, python/local). MaSzyna.app is put
-# into the game folder and works there (EU07.cpp, enter_folder_of_bundle()):
+# into the game folder and works there (EU07.cpp, enterFolderOfBundle()):
 # cmake -DGAME=<game binary> -DPACKAGE=<folder> -DSOURCE_DIR=<repository> -DMOLTENVK=<libMoltenVK.dylib>
 #       -DVULKAN_LOADER=<libvulkan.1.dylib> [-DPYTHON_EXECUTABLE=<python 3.14>] -P package_macos.cmake
 #
@@ -39,7 +39,7 @@ file(WRITE "${app}/Contents/Info.plist" [=[<?xml version="1.0" encoding="UTF-8"?
 execute_process(COMMAND sips -s format icns "${SOURCE_DIR}/eu07.ico" --out "${app}/Contents/Resources/eu07.icns"
 	OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
 
-# the game loads these two itself (rendering/vulkan14/vulkan14instance.cpp, find_loader()), so no scan of it finds them; the
+# the game loads these two itself (rendering/vulkan14/vulkan14instance.cpp, vk14::FindLoader()), so no scan of it finds them; the
 # loader finds MoltenVK through the json in Contents/Resources/vulkan/icd.d, where it looks first in an .app
 file(REAL_PATH "${VULKAN_LOADER}" source)
 file(COPY_FILE "${source}" "${frameworks}/libvulkan.1.dylib")

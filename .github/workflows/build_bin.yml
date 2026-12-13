@@ -54,6 +54,7 @@ jobs:
       build: ${{ steps.decide.outputs.build }}
       variants: ${{ steps.decide.outputs.variants }}
       noavx2: ${{ steps.decide.outputs.noavx2 }}
+      macos: ${{ steps.decide.outputs.macos }}
     steps:
       - name: Decide from the event and the changed files
         id: decide
@@ -78,6 +79,15 @@ jobs:
           else
             echo "variants=[$avx2]" >> "$GITHUB_OUTPUT"
             echo "noavx2=false" >> "$GITHUB_OUTPUT"
+          fi
+          # macOS runners are few per organisation: the macos job builds staging, master, pull requests into master and
+          # from forks (whose pushes don't run here), and manual runs
+          if [ "$EVENT_NAME" = workflow_dispatch ] \
+            || { [ "$EVENT_NAME" = push ] && { [ "$REF" = refs/heads/staging ] || [ "$REF" = refs/heads/master ]; }; } \
+            || { [ "$EVENT_NAME" = pull_request ] && { [ "$BASE_REF" = master ] || [ "$PR_HEAD_REPO" != "$REPO" ]; }; }; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
           build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
           case "$EVENT_NAME" in
@@ -726,7 +736,7 @@ jobs:
   macos:
     name: macOS arm64 / Clang
     needs: changes
-    if: needs.changes.outputs.build == 'true'
+    if: needs.changes.outputs.build == 'true' && needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 120
     concurrency:
@@ -761,6 +771,9 @@ jobs:
             -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
             -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
             -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
+
+      - name: Test the GOG install script
+        run: python3 -m unittest discover -s tools/macos
 
       # the unit tests run at the end of the build
       - name: Build
@@ -825,7 +838,8 @@ jobs:
   publish:
     name: Publish public download
     needs: [changes, windows, linux, macos]
-    if: github.event_name != 'pull_request'
+    # a failed or skipped macos job leaves out only the macOS download
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -862,6 +876,7 @@ jobs:
           path: dist/maszyna-linux-x64-noavx2
 
       - name: Download macOS build
+        if: needs.macos.result == 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: maszyna-macos-arm64-${{ env.CONFIG_MACOS }}
@@ -901,9 +916,12 @@ jobs:
           tag="build-$slug"
           base="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
 
-          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz dist/maszyna-macos-arm64.zip)
-          links=("- Windows: $base/maszyna-windows-x64.zip" "- Linux: $base/maszyna-linux-x64.tar.gz"
-                 "- macOS (Apple silicon): $base/maszyna-macos-arm64.zip")
+          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz)
+          links=("- Windows: $base/maszyna-windows-x64.zip" "- Linux: $base/maszyna-linux-x64.tar.gz")
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            assets+=(dist/maszyna-macos-arm64.zip)
+            links+=("- macOS (Apple silicon): $base/maszyna-macos-arm64.zip")
+          fi
           if [ -f dist/maszyna-windows-x64-noavx2.zip ]; then
             assets+=(dist/maszyna-windows-x64-noavx2.zip dist/maszyna-linux-x64-noavx2.tar.gz)
             links+=("- Windows, CPUs without AVX2 (older than Haswell, 2013): $base/maszyna-windows-x64-noavx2.zip"
@@ -917,7 +935,9 @@ jobs:
             "Download without a GitHub account:" \
             "${links[@]}" \
             "" \
-            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL")"
+            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
+            "" \
+            "On macOS the game is installed from the GOG installer: ${{ github.server_url }}/${{ github.repository }}/blob/$SHA/docs/macos.md")"
 
           gh release delete "$tag" --yes --cleanup-tag || true
           gh release create "$tag" \
@@ -933,4 +953,6 @@ jobs:
           echo "- Windows, no AVX2: $base/maszyna-windows-x64-noavx2.zip" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux: $base/maszyna-linux-x64.tar.gz" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux, no AVX2: $base/maszyna-linux-x64-noavx2.tar.gz" >> "$GITHUB_STEP_SUMMARY"
-          echo "- macOS (Apple silicon): $base/maszyna-macos-arm64.zip" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            echo "- macOS (Apple silicon): $base/maszyna-macos-arm64.zip" >> "$GITHUB_STEP_SUMMARY"
+          fi

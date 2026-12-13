@@ -59,8 +59,8 @@ def main():
         sys.exit(f"no installer {args.installer}")
     if not (args.package / "MaSzyna.app").is_dir():
         sys.exit(f"no MaSzyna.app in {args.package}: cmake --build build --target macos_package makes it")
-    if target.exists() and any(target.iterdir()):
-        sys.exit(f"{target} isn't empty: give a new folder")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        sys.exit(f"{target} isn't an empty folder: give a new one")
     innoextract = shutil.which("innoextract")
     if innoextract is None:
         sys.exit("no innoextract: brew install innoextract")

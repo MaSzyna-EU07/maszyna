@@ -1196,9 +1196,11 @@ if (WITH_DISCORD_RPC)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
 	# discord-rpc adds /include to the folder of rapidjson it finds, right for its submodule thirdparty/rapidjson, but one of the
 	# system is found first, and is <prefix>/include/rapidjson. Homebrew's prefix isn't where the compiler looks by itself
-	find_path(EU07_RAPIDJSON_INCLUDE_DIR rapidjson/document.h HINTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/discord-rpc/thirdparty/rapidjson/include")
-	if (EU07_RAPIDJSON_INCLUDE_DIR)
-		target_include_directories(discord-rpc PRIVATE "${EU07_RAPIDJSON_INCLUDE_DIR}")
+	if (APPLE)
+		find_path(EU07_RAPIDJSON_INCLUDE_DIR rapidjson/document.h HINTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/discord-rpc/thirdparty/rapidjson/include")
+		if (EU07_RAPIDJSON_INCLUDE_DIR)
+			target_include_directories(discord-rpc PRIVATE "${EU07_RAPIDJSON_INCLUDE_DIR}")
+		endif()
 	endif()
 	target_link_libraries(eu07_settings INTERFACE discord-rpc)
 
