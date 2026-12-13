@@ -667,6 +667,30 @@ TEST_CASE("st43: the main circuit without what it needs of the rest of the defin
 	CHECK_FALSE(logged(log, "ignored"));
 }
 
+TEST_CASE("st43: the circuit is the ST43's by its MainGenerator:, the sections before it read by it as well") {
+	test::scratch_folder const folder{"st43_order"};
+	auto text{definition::source(st43_fiz).text()};
+	std::erase(text, '\r');
+	auto const from{text.find("\nMainGenerator:") + 1};
+	REQUIRE(from != 0);
+	auto const to{text.find('\n', from) + 1};
+	auto const generator{text.substr(from, to - from)};
+	text.erase(from, to - from);
+	text += "\n" + generator;
+	test::log_capture const log;
+	vehicle moved{definition::source(folder.write("generator_last.fiz", text)), 0.0, "st43", 1};
+	vehicle loco{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const &circuit{circuit_of(moved)};
+	REQUIRE(circuit.IsDefined());
+	CHECK(circuit.config.schedule == circuit_of(loco).config.schedule);
+	CHECK(circuit.regulator.config.steps == circuit_of(loco).regulator.config.steps);
+	CHECK(circuit.generator.config.ratedSpeed == circuit_of(loco).generator.config.ratedSpeed);
+	CHECK(circuit.motor.config.fluxSaturation == circuit_of(loco).motor.config.fluxSaturation);
+	CHECK(circuit.groups.config.groups == circuit_of(loco).groups.config.groups);
+	CHECK(circuit.weakening.config.stagePlates == circuit_of(loco).weakening.config.stagePlates);
+	CHECK_FALSE(logged(log, "another model"));
+}
+
 TEST_CASE("st43: the shares of a motor out of their range are told in the log and left, a list given again replaces the one before") {
 	test::scratch_folder const folder{"st43_bounds"};
 	test::log_capture const log;

@@ -161,8 +161,9 @@ struct ValueSection
 	std::string_view name;
 	void (*read)(DieselElectricCircuit &, std::string const &);
 };
+constexpr std::string_view mainGeneratorTitle{"MainGenerator:"};
 constexpr std::array valueSections{
-    ValueSection{"MainGenerator:", "MainGenerator", &read_main_generator},
+    ValueSection{mainGeneratorTitle, "MainGenerator", &read_main_generator},
     ValueSection{"TractionMotor:", "TractionMotor", &read_traction_motor},
     ValueSection{"MotorGroups:", "MotorGroups", &read_motor_groups},
     ValueSection{"FieldRegulator:", "FieldRegulator", &read_field_regulator},
@@ -220,12 +221,12 @@ FieldWeakeningRelays::State weakening_of(double const Stage, double const Timer,
 
 } // namespace
 
-bool physics::st43::MainCircuit::IsSection(std::string const &line)
+bool physics::st43::MainCircuit::Decides(std::string const &line)
 {
-	return value_section(line) != nullptr || line.starts_with(fieldRheostatTitle) || line.starts_with(loadScheduleTitle);
+	return line.starts_with(mainGeneratorTitle);
 }
 
-physics::DieselElectricMainCircuit::Section physics::st43::MainCircuit::FindSection(std::string const &line) const
+physics::DieselElectricMainCircuit::Section physics::st43::MainCircuit::SectionOf(std::string const &line)
 {
 	if (auto const *section{value_section(line)}; section != nullptr)
 	{
@@ -259,7 +260,7 @@ void physics::st43::MainCircuit::ReadSection(std::string const &line)
 	}
 }
 
-bool physics::st43::MainCircuit::IsListEnd(std::string const &line) const
+bool physics::st43::MainCircuit::EndsList(std::string const &line)
 {
 	return line.starts_with(fieldRheostatEnd) || line.starts_with(loadScheduleEnd);
 }

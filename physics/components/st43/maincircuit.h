@@ -32,14 +32,18 @@ class MainCircuit final : public DieselElectricMainCircuit
   public:
 	static_assert(MotorGroups::maxMotors == DieselElectricMainCircuit::maxMotors);
 
-	// the line of the .fiz begins a section of this circuit
-	static bool IsSection(std::string const &line);
+	// the line of the .fiz begins the section of its generator, which makes a vehicle's circuit this one
+	static bool Decides(std::string const &line);
+	// the section of this circuit the line begins
+	static Section SectionOf(std::string const &line);
+	// the end of a list of this circuit
+	static bool EndsList(std::string const &line);
 
 	std::unique_ptr<DieselElectricMainCircuit> Clone() const override { return std::make_unique<MainCircuit>(*this); }
 
-	Section FindSection(std::string const &line) const override;
+	Section FindSection(std::string const &line) const override { return SectionOf(line); }
 	void ReadSection(std::string const &line) override;
-	bool IsListEnd(std::string const &line) const override;
+	bool IsListEnd(std::string const &line) const override { return EndsList(line); }
 	void ReadListRow(std::string const &line) override;
 	void Complete(Definition const &vehicle) override;
 	bool IsDefined() const override { return circuit.IsDefined(); }

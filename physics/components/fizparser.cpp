@@ -53,6 +53,10 @@ bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
 bool startCIRCUITLIST; // a list of the main circuit of a diesel-electric (dieselelectricmaincircuit.h)
+bool skipCIRCUITLIST; // the list is one of a main circuit of another model than the vehicle's, left out
+// the lines of the sections of a main circuit before the section of its generator, which says its model, with the rows
+// and the ends of their lists: the circuit of that model reads them then
+std::vector<std::string> circuitLinesBefore;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -791,6 +795,8 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDEGENUIEMERGENCY = false;
 	startDIESELFULLLOAD = false;
 	startCIRCUITLIST = false;
+	skipCIRCUITLIST = false;
+	circuitLinesBefore.clear();
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -835,6 +841,8 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	// the sections of a main circuit without that of its generator: no circuit, as no generator
+	circuitLinesBefore.clear();
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
 
@@ -963,10 +971,15 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDIESELFULLLOAD = false;
 		return true;
 	}
-	if (dieselMainCircuit && dieselMainCircuit->IsListEnd(inputline))
+	if ((dieselMainCircuit || startCIRCUITLIST) && IsDieselElectricCircuitListEnd(inputline))
 	{
+		if (false == static_cast<bool>(dieselMainCircuit))
+		{
+			circuitLinesBefore.push_back(inputline);
+		}
 		startBPT = false;
 		startCIRCUITLIST = false;
+		skipCIRCUITLIST = false;
 		return true;
 	}
 	if (issection("endL", inputline))
@@ -984,27 +997,64 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	return false;
 }
 
-// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h): the
-// first one makes the vehicle's circuit that of its model; one of values is kept in fizlines by its name. returns whether
-// the line is one
+// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h):
+// the section of its generator makes the vehicle's circuit that of its model, which reads the sections before it then.
+// returns whether the line is one
 bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
 {
-	if (false == static_cast<bool>(dieselMainCircuit))
+	using enum DieselElectricMainCircuit::SectionKind;
+	auto const kind{DieselElectricCircuitSection(inputline).kind};
+	if (kind == none)
 	{
-		dieselMainCircuit.Set(MakeDieselElectricCircuit(inputline));
-	}
-	auto const section{dieselMainCircuit ? dieselMainCircuit->FindSection(inputline) : DieselElectricMainCircuit::Section{}};
-	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
-	{
-		if (MakeDieselElectricCircuit(inputline))
-		{
-			WriteLog(std::format("{}: a section of the main circuit of another model than that of the sections before, left out", inputline.substr(0, inputline.find(':'))));
-			startBPT = false;
-			return true;
-		}
 		return false;
 	}
 	startBPT = false;
+	if (false == static_cast<bool>(dieselMainCircuit))
+	{
+		dieselMainCircuit.Set(MakeDieselElectricCircuit(inputline));
+		if (false == static_cast<bool>(dieselMainCircuit))
+		{
+			// the model isn't known yet
+			circuitLinesBefore.push_back(inputline);
+			startCIRCUITLIST = startCIRCUITLIST || kind == list;
+			return true;
+		}
+		startCIRCUITLIST = false;
+		for (auto const &line : std::exchange(circuitLinesBefore, {}))
+		{
+			if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(line))
+			{
+				startCIRCUITLIST = false;
+				skipCIRCUITLIST = false;
+			}
+			else if (DieselElectricCircuitSection(line).kind != none)
+			{
+				readFizCircuitSection(line, fizlines);
+			}
+			else
+			{
+				readFizCircuitRow(line);
+			}
+		}
+	}
+	readFizCircuitSection(inputline, fizlines);
+	return true;
+}
+
+// a section of the vehicle's main circuit; one of values is kept in fizlines by its name
+void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto const section{dieselMainCircuit->FindSection(inputline)};
+	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
+	{
+		WriteLog(std::format("{}: a section of the main circuit of another model than that of its generator, left out", inputline.substr(0, inputline.find(':'))));
+		if (DieselElectricCircuitSection(inputline).kind == DieselElectricMainCircuit::SectionKind::list)
+		{
+			startCIRCUITLIST = true;
+			skipCIRCUITLIST = true;
+		}
+		return;
+	}
 	if (section.kind == DieselElectricMainCircuit::SectionKind::values)
 	{
 		fizlines.try_emplace(std::string{section.name}, inputline);
@@ -1012,10 +1062,23 @@ bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::
 	else
 	{
 		startCIRCUITLIST = true;
+		skipCIRCUITLIST = false;
 		LISTLINE = 0;
 	}
 	dieselMainCircuit->ReadSection(inputline);
-	return true;
+}
+
+// a row of a list of the main circuit, kept until the model of the circuit is known
+void physics::Vehicle::readFizCircuitRow(std::string const &inputline)
+{
+	if (false == static_cast<bool>(dieselMainCircuit))
+	{
+		circuitLinesBefore.push_back(inputline);
+	}
+	else if (false == skipCIRCUITLIST)
+	{
+		dieselMainCircuit->ReadListRow(inputline);
+	}
 }
 
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
@@ -1534,7 +1597,7 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	}
 	if (true == startCIRCUITLIST)
 	{
-		dieselMainCircuit->ReadListRow(inputline);
+		readFizCircuitRow(inputline);
 		return;
 	}
 	if (true == startWiperList)
