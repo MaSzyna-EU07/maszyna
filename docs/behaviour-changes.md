@@ -110,10 +110,29 @@ existing data.
 - **`physics.collisions` defaults to `new`** (#379, with #377 and #378): rail vehicle collisions past the buffers
   crush the ends, a vehicle may ride up or be pushed off the track; road traffic keeps the old rule. `old` or
   `monitor` in eu07.ini bring back the earlier behaviour. Notices: harder collisions, derailments of struck vehicles,
-  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaults to `monitor` (the
-  legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
-  `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
-  off by default.
+  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaulted to `monitor` then
+  (the legacy draw decides, the log tells what the criteria would do), `new` opt-in; it defaults to `new` since the
+  entry below. `physics.trackcheck` and `couplerphysics` (slack, hysteresis and breaking of the coupler; commits
+  c85aab4f to 226155d4, no PR number) are off by default.
+- **`physics.derailment` defaults to `new`** (#631, after #546): the physical criteria
+  decide (overturning, the flange climbing the rail, a train running forked on a switch thrown under it, a coupling
+  pulling a vehicle off, the end of the track), and a derailed vehicle leaves the track and moves on the ground. The
+  legacy draw of the lateral acceleration is no longer the default. With `physics.derailment.trustlimits` (the default
+  `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
+  5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
+  or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
+  data: ...`). On a curve without a speed limit the AI keeps to the highest limit the guard would take for right
+  there, for the vehicles of its consist: the speed the curve overturns them or lets their flange climb at, less
+  5 km/h, divided by 1.1 (#631; moczniki_eu06_eu07 overturned su46-041 at 94 km/h on such a 220 m curve, it now
+  takes it at 75 km/h). A human driver is left to the criteria there, as before. An unknown name now means `new` as
+  well. The damage of a switch run through from its frog end (#587:
+  its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
+  default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
+  over 60 km/h derails.
+  Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
+  run off the end of a track goes on onto the ground, an AI train slows down for a curve without a limit that it would
+  take too fast. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
+  back the previous default, `old` the legacy draw alone.
 - **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
   new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and
   1.5 m (wagon, coach), the force packing down to at most twice the plateau (6 MN and 4 MN); crash zones (EN 15227)
@@ -272,6 +291,34 @@ existing data.
   - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
     with the log line `Logic cache not recorded`.
   - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
+  speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
+  swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
+  are. Without the new optional `DoorFoldHold=<s>` in the `Doors:` line of the `.fiz` the times are the same as
+  before (range / `OpenSpeed`, range / `CloseSpeed`), only the shape of the motion changes. With it, a closing door
+  holds at half way for that many seconds, the wings rocking a little, and is closed only after the hold, so the AI
+  departs later. With the data proposed for the SVN (the 45 coach `.fiz` files with folding doors in `dynamic/pkp`:
+  `11xa_v2`, `14xa_v1`, `110a_v2`, `111arow_v1`, `11xa-techniczne_v1`, `bdhinu_v1`, going from `OpenSpeed=70
+  CloseSpeed=400` to `OpenSpeed=32 CloseSpeed=53` with `DoorFoldHold=3.3`) every stop of a train with these coaches
+  gets about 1.4 s longer opening, 1.3 s longer closing and the 3.3 s hold, about 6 s in all; worth checking the
+  slack of AI timetables with many stops of them. The rocking draws random numbers only for a hold, so vehicles
+  without the key keep their sequence; with it, the values drawn after the first hold differ, and so do runs compared
+  byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
+  to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
+  folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+
+## Rendering
+
+- **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
+  `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
+  in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
+  `detail_parallax`, `pbr_parallax`, `trackblend_parallax`) and glass. Before, such a surface took the occlusion of
+  whatever the depth held within 5% of its distance behind it. The parallax skins of the Impuls (EN90, 31WE, 36WEa)
+  showed the seats of their interior through the body (issue 569 on git.eu07.pl). A parallax surface lying just above
+  a surface the depth holds, such as a parallax road over terrain with a non-parallax material, also loses the
+  occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
+  `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
+  parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
 
 ## Data keys that need new data
 
@@ -286,6 +333,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` AI `ShuntPantstate=1/2/3` | Pantographs the AI keeps up while shunting. | ET41 files (`203e-a.fiz`, `203e-b.fiz`, `_dsa150`). | #281 |
 | `.fiz` Engine `EDBrake`, `EDBrakeFmax/Pmax/V0/V1/Rate/Blending` | Dynamic brake of diesel-electric vehicles. | BR285 and the like. | #394 |
 | `.fiz` Doors `DoorClosureSignal=Yes` | SOD lamp of the whole consist, see above. | Vehicles with `DoorNeedPermit`. | #291 |
+| `.fiz` Doors `DoorFoldHold=<s>` (default 0) | A closing folding door holds at half way for that long, see Physics and scenery. | The coach files with folding doors in `dynamic/pkp`: `OpenSpeed=32 CloseSpeed=53 DoorFoldHold=3.3`. | #597 |
 | `.fiz` Engine `JointEngineStart=No`, `.mmd` `mainb_*`, `mainc_*` | Separate engine start per vehicle (ST43, SP32, SN61), see above. | Cabs and `.fiz` of those vehicles. | #294 |
 | `.fiz` security system `AwareOffInShuntMode=Yes` | The SM42's vigilance device (CA) is off in the shunt mode. | SM42/SP42 files. | #275 |
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
