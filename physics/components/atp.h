@@ -65,8 +65,10 @@ class Atp
 	void Configure();
 	// the vehicle carries a system of the train protection: it reads the points along the track
 	bool Equipped() const { return config.shp || EtcsEquipped(); }
-	// the text of the cell of a point switches it off, whatever its system: "off", in any case
+	// the text of the cell of a point switches it off, whatever its system: "off" or "hide", in any case
 	static bool SwitchedOff(std::string_view const CellText);
+	// the text of the cell of a point switches it off and takes its model out of view: "hide", in any case
+	static bool Hidden(std::string_view const CellText);
 	bool EtcsEquipped() const { return config.etcsLevel1 || config.etcsLevel2; }
 	bool Has(AtpSystem const System) const;
 	// a point run over, handed to the unit of its system. returns: true if a unit acts on it
