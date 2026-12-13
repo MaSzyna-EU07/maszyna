@@ -6496,6 +6496,7 @@ disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame
             // do słupa i po nim w dół do uszynienia (ZAŁOŻENIE: do 0,3 m nad główką szyny, jak kabel zasilacza)
             Frame.terminals[ 0 ] = wires[ 0 ];
             Frame.terminals[ 1 ] = wires[ 1 ];
+            if( false == unit->ground ) { return; }  // bez styku uszyniającego (7420): bez przewodu uszyniającego
             auto const face { Frame.pole + Frame.toward * 0.12 };
             glm::dvec3 const down { face.x, wires[ 2 ].y - 0.4, face.z };
             add_tube( Cables, connector_arc( wires[ 2 ], down, 0.15 ), kConnectorRadius );
