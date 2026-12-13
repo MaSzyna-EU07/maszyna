@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
 #include <optional>
 
 #include "utilities/parser.h"
@@ -61,8 +62,7 @@ bool isNumber(std::string_view const Text) {
 	auto const mantissa{magnitude.substr(0, exponent)};
 	auto const point{mantissa.find('.')};
 	auto const whole{mantissa.substr(0, point)};
-	auto const fraction{point == std::string_view::npos ? std::string_view{} : mantissa.substr(point + 1)};
-	if ((whole.empty() && fraction.empty()) || (!whole.empty() && !allDigits(whole)) || (!fraction.empty() && !allDigits(fraction)))
+	if (auto const fraction{point == std::string_view::npos ? std::string_view{} : mantissa.substr(point + 1)}; (whole.empty() && fraction.empty()) || (!whole.empty() && !allDigits(whole)) || (!fraction.empty() && !allDigits(fraction)))
 		return false;
 	return exponent == std::string_view::npos || allDigits(withoutSign(magnitude.substr(exponent + 1)));
 }
@@ -327,7 +327,7 @@ std::string SegmentPatch::begin() {
 
 void SegmentPatch::noteFile(std::string_view const Name) {
 	auto const found{std::ranges::find_if(edits, [Name](PreparedFile const &File) { return File.file == Name; })};
-	fileEdits.push_back(found != edits.end() ? &*found : nullptr);
+	fileEdits.push_back(found != edits.end() ? std::to_address(found) : nullptr);
 	fileIndices.push_back(static_cast<std::size_t>(found - edits.begin()));
 	scenario.push_back(Name == scenarioFile);
 }
@@ -466,8 +466,7 @@ std::string SegmentPatch::text(std::string_view const Text) {
 	auto const words{wordCount(Text)};
 	auto const &next{edit.newTokens[run.token - 1]};
 	for (std::size_t const skip : {std::size_t{1}, std::size_t{0}}) {
-		auto const from{static_cast<std::size_t>(old.end) + skip};
-		if (from >= edit.before.size() || headerOf(std::string_view{edit.before}.substr(from), words) != Text || from + Text.size() >= edit.before.size())
+		if (auto const from{static_cast<std::size_t>(old.end) + skip}; from >= edit.before.size() || headerOf(std::string_view{edit.before}.substr(from), words) != Text || from + Text.size() >= edit.before.size())
 			continue;
 		auto const to{static_cast<std::size_t>(next.end) + skip};
 		auto const header{to < edit.after.size() ? headerOf(std::string_view{edit.after}.substr(to), words) : std::string_view{}};
@@ -532,7 +531,8 @@ std::vector<StatementToken> Tokens(std::string const &Text, std::string const &S
 	std::vector<StatementToken> result;
 	cParser input{Text, cParser::buffer_TEXT, Sceneryfolder, Loadtraction};
 	input.expandIncludes = Includes;
-	for (auto token{input.getToken<std::string>(false)}; !token.empty(); token = input.getToken<std::string>(false)) {
+	auto token{input.getToken<std::string>(false)};
+	while (!token.empty()) {
 		auto &item{result.emplace_back()};
 		item.included = input.LineMain() < 0;
 		if (item.included)
@@ -541,6 +541,7 @@ std::vector<StatementToken> Tokens(std::string const &Text, std::string const &S
 		item.line = input.Line();
 		item.begin = static_cast<std::int64_t>(input.TokenBegin());
 		item.end = static_cast<std::int64_t>(input.TokenEnd());
+		token = input.getToken<std::string>(false);
 	}
 	return result;
 }
@@ -555,8 +556,7 @@ std::string PrepareEdits(std::vector<FileEdits> const &Edits, std::string const 
 		std::size_t line{1};
 		std::size_t counted{0};
 		for (auto const &edit : file.edits) {
-			auto const size{static_cast<std::int64_t>(file.before.size())};
-			if (edit.begin < 0 || edit.end < edit.begin || edit.end > size || (!prepared.edits.empty() && edit.begin < prepared.edits.back().end))
+			if (auto const size{static_cast<std::int64_t>(file.before.size())}; edit.begin < 0 || edit.end < edit.begin || edit.end > size || (!prepared.edits.empty() && edit.begin < prepared.edits.back().end))
 				return std::format(R"(an edit of "{}" outside the file or out of order)", file.file);
 			auto const begin{static_cast<std::size_t>(edit.begin)};
 			line += static_cast<std::size_t>(lineCount(std::string_view{file.before}.substr(counted, begin - counted)));

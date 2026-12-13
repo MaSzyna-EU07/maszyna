@@ -27,7 +27,7 @@ struct Recorded {
 };
 
 // reads the tokens up to the end mark, as the loader passes over the rest of an entry
-void readUntil(cParser &Input, std::string const &Endmark) {
+void readUntil(cParser &Input, std::string_view const Endmark) {
 	auto token{Input.getToken<std::string>()};
 	while (!token.empty() && token != Endmark)
 		token = Input.getToken<std::string>();
@@ -81,10 +81,10 @@ Recorded record(test::scratch_folder const &Folder, std::string const &File) {
 }
 
 // the span of the one place the text has the old text at, replaced by the new one
-world_tape_patch::SpanEdit change(std::string const &Text, std::string const &Old, std::string const &New) {
+world_tape_patch::SpanEdit change(std::string_view const Text, std::string_view const Old, std::string const &New) {
 	auto const begin{Text.find(Old)};
-	REQUIRE(begin != std::string::npos);
-	REQUIRE(Text.find(Old, begin + 1) == std::string::npos);
+	REQUIRE(begin != std::string_view::npos);
+	REQUIRE(Text.find(Old, begin + 1) == std::string_view::npos);
 	return {static_cast<std::int64_t>(begin), static_cast<std::int64_t>(begin + Old.size()), New};
 }
 
