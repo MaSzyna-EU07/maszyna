@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <optional>
@@ -85,12 +86,17 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 
 bool read_file(std::string const &Path, std::string &Content)
 {
-	std::ifstream input{Path, std::ios_base::binary};
+	std::ifstream input{Path, std::ios_base::binary | std::ios_base::ate};
 	if (false == input.is_open())
 	{
 		return false;
 	}
-	Content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const size{std::max(std::streamoff{0}, static_cast<std::streamoff>(input.tellg()))};
+	input.seekg(0);
+	Content.resize(static_cast<std::size_t>(size));
+	input.read(Content.data(), size);
+	Content.resize(static_cast<std::size_t>(input.gcount()));
 	return true;
 }
 
@@ -406,8 +412,6 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		return result;
 	}
 	auto const root{layer_handle{1}};
-	// what is read of the files is read again once they're written, also those left half way by a failed save
-	m_directives->clear();
 	save_state state;
 	auto const fail = [&](std::string const &Message) {
 		result.message = format(STR_C("Scenery not saved: %s"), Message.c_str());
@@ -1545,6 +1549,9 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		}
 	}
 
+	// the directives of the includes are read again from the files this may write, also those left half way by a failed save.
+	// those of the other files are kept: they stay where they are, and in a big scenery reading them all again takes seconds
+	forgetDirectives(composed);
 	// with everything worked out it's safe to touch the files. new content goes to temporary files first,
 	// so a failure half way through doesn't leave the scenery with only a part of the changes
 	std::error_code error;
@@ -1648,7 +1655,6 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it
 	Groups.saved();
-	m_directives->clear();
 	auto removedterrain{false};
 	for (auto const output : outputs)
 	{
@@ -1724,7 +1730,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto const output : written)
 	{
 		stat(output);
-		scan(output);
+		// from the text written, not read back from the disk
+		scan(output, texts[output].text);
 	}
 	// the lines of the merged layers are now in the files of their targets, read again with them: all of them, the ones the
 	// editor didn't change too, or the next save would write the lines moved off the letters of the starters twice

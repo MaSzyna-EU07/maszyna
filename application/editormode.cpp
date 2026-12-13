@@ -3483,6 +3483,7 @@ bool editor_mode::save()
         return false;
     }
     first_step_done(first_step::save);
+    auto const started{std::chrono::steady_clock::now()};
 
     // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
     // a save refused there leaves the files on the disk as they were
@@ -3640,6 +3641,7 @@ bool editor_mode::save()
     }
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
+    WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
     if (result.success && Global.world_source && false == Global.SceneryFile.empty())
         sourceCompile.Start(Global.SceneryFile);
     return result.success;
