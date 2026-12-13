@@ -23,8 +23,9 @@ With `--test` the simulator:
   order), not the player's own `eu07.ini` in `%APPDATA%\MaSzyna` (`~/.config/MaSzyna` on Linux),
   so a test runs the same for whoever runs it,
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
-  data) but no textures, and the window stays hidden; with `--test-no-assets` it loads even
-  less, see [Without the assets](#without-the-assets),
+  data) and reads the materials and what the files of their textures say of them, with no
+  texture made, and the window stays hidden; with `--test-no-assets` it loads even less, see
+  [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
   no crash dialog,
 - takes no input from outside: keys and mouse sent to its window, gamepad, UART (a cab
@@ -94,8 +95,8 @@ only: without it the option is an error and the key changes nothing, so a game s
 loads everything as always. A scenery's `config` block can't change it, as the scenery is loading
 with it already (it's kept as the settings files say, and the log says so). With it:
 
-- no texture nor material file is read (no texture is read in the test mode anyway, the null
-  renderer hands out an empty one), and the files of the replaceable skins aren't looked for,
+- no texture nor material file is read (the null renderer keeps the names of the materials and
+  hands out an empty texture), and the files of the replaceable skins aren't looked for,
 - no sound file is decoded: a sound whose file is there is made silent, without its data, so what
   the AI goes by stays the same (it waits for the guard's whistle only of a vehicle that has one),
 - no model of the scenery is read. An instance with a name stays in the scenery, without its
@@ -300,9 +301,7 @@ usable `.sbt` yet, the run writes it and nothing else, and ends with `run again`
 scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
 naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
 
-The `.sbt` isn't a part of the package. The run draws nothing (the null renderer loads no textures), so the
-`.sbt` it makes would show the translucent textures (`@` in the name) opaque and repeat the clamped ones
-(`:s`, `:t`). A player's game writes its own on the first start, which reads the scenery from its files
+The `.sbt` isn't a part of the package. A player's game writes its own on the first start, which reads the scenery from its files
 and leaves the caches of the package as they are; from the second start on they're current. A load that
 writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
 One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.

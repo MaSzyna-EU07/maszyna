@@ -764,8 +764,13 @@ attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::ui
         State.cachefiles.emplace_back( filename );
         if( true == State.scratchpad.binary.terrain_heights ) {
             auto const heights { scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
-            if( true == Region->StoreHeights( heights, Heightsengine, State.logicsource, heightLayerTerrain() ) ) {
+            using enum scene::basic_region::HeightsStored;
+            if( auto const stored { Region->StoreHeights( heights, Heightsengine, State.logicsource, heightLayerTerrain() ) }; stored == written ) {
                 State.cachefiles.emplace_back( heights );
+            }
+            else if( stored == failed ) {
+                // the replay goes on without it, but the package would be missing it
+                State.cachefailures.emplace_back( std::format( "the height layer {} wasn't written", heights ) );
             }
         }
         Region->ReleaseStoredShapes();

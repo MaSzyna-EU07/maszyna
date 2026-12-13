@@ -5,6 +5,9 @@
 
 #include "scratch.h"
 
+#include <filesystem>
+#include <string>
+
 // what gfx::MaterialShaderDirectives() reads of the program of a material: the null renderer of the game puts the textures of a
 // material into the units its shader names, as the vulkan renderer does, so that the shapes follow the same texture (the cache of
 // the shapes, world.terrain)
@@ -39,4 +42,23 @@ TEST_CASE("material shader directives: a material shader which isn't there is an
 	test::scratch_folder const folder{"material_directives_missing"};
 	folder.write("vertex.vert", "#version 460 core\nvoid main() {}\n");
 	CHECK_THROWS_AS(gfx::MaterialShaderDirectives(gfx::shader_api::vulkan14, "nosuchmaterial", folder.path()), gfx::shader_exception);
+}
+
+TEST_CASE("material shader directives: every material shader of the vulkan renderer reads") {
+	// the null renderer reads them for every material of a scenery, a shader it can't read leaves the material without a program
+	auto const folder{std::filesystem::path{EU07_GAME_DATA}.parent_path() / "shaders" / "vk14"};
+	auto const basedir{folder.generic_string() + "/"};
+	int count{0};
+	for (auto const &entry : std::filesystem::directory_iterator{folder}) {
+		auto const file{entry.path().filename().string()};
+		if (false == file.starts_with("mat_") || entry.path().extension() != ".frag")
+			continue;
+		auto const name{file.substr(4, file.size() - 4 - 5)};
+		CAPTURE(name);
+		CHECK_NOTHROW(gfx::MaterialShaderDirectives(gfx::shader_api::vulkan14, name, basedir));
+		++count;
+	}
+	// the default ones among them, which the materials without a shader of their own take
+	CHECK(count > 3);
+	CHECK(gfx::MaterialShaderDirectives(gfx::shader_api::vulkan14, "default_1", basedir).texture_conf.size() >= 1);
 }

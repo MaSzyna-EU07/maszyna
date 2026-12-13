@@ -1058,7 +1058,7 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    the run reads the materials and what the files of their textures say of them (alpha, clamping) as the renderers drawing them do,
    with no texture made, so the cache is the one a player's start writes. A scenery the game would give an `.sbt` gets it first:
    that run ends with 16, "run again", and the next records the
-   caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
+   caches for a load with it, then removes it; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,

@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+struct global_settings;
+
 #include <exception>
 #include <optional>
 #include <span>
@@ -139,5 +141,8 @@ test_verdict cache_build_verdict(std::span<std::string const> Written, std::span
 // eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), and
 // --keep-binary-terrain when asked for
 std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles, bool Keepbinaryterrain);
+// the settings of a run of --build-caches (test.build_caches), over those of the test mode (apply_test_mode_settings()): the caches of
+// world.binary, recorded from the files with the assets
+void apply_cache_build_settings(global_settings &Settings);
 
 } // namespace simulation

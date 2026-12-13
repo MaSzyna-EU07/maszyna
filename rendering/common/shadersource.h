@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -169,9 +170,14 @@ std::uint64_t shader_file_hash(std::string_view Text);
 shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string_view Preamble, bool const Allowmissing = false,
                                 std::string const &Basedir = {});
 
+// the files of the program of the material shader Name: its vertex shader, mat_<Name>.vert when the material has one of its own and
+// vertex.vert otherwise, then its fragment shader, mat_<Name>.frag. the vulkan renderer compiles them (vulkan14_renderer::Fetch_Shader()),
+// the null renderer reads them (MaterialShaderDirectives()). basedir: the directory of the sources, shader_source_dir() when empty
+std::array<std::string, 2> MaterialShaderFiles(shader_api api, std::string const &name, std::string const &basedir = {});
+
 // the textures and the parameters the program of the material shader Name takes, read as the vulkan renderer reads them
-// (vulkan14_renderer::Fetch_Shader()) and with nothing compiled: from mat_<Name>.vert when the material has a vertex shader of its
-// own, vertex.vert otherwise, then from mat_<Name>.frag, the directive of the vertex shader first. a file which isn't there gives
+// (vulkan14_renderer::Fetch_Shader()) and with nothing compiled: from the files of MaterialShaderFiles() in their order, the
+// directive of the vertex shader first. a file which isn't there gives
 // none when it was compiled ahead of time (load_shader_binary()). basedir: the directory of the sources, shader_source_dir() when
 // empty. throws shader_exception for a file which is neither there nor compiled
 shader_program MaterialShaderDirectives(shader_api api, std::string const &name, std::string const &basedir = {});

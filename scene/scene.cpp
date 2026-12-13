@@ -2385,7 +2385,7 @@ basic_region::ReleaseStoredShapes() {
     }
 }
 
-bool
+basic_region::HeightsStored
 basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source, height_layer::Heightmap const &Terrain ) {
 
     auto const start { std::chrono::steady_clock::now() };
@@ -2407,7 +2407,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     }
     if( surfaces.empty() && Terrain.chunks.empty() ) {
         WriteLog( "Height layer not written: the scenery has neither terrain files nor heightmap terrain" );
-        return false;
+        return HeightsStored::none;
     }
     height_layer::Summary summary;
     auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {
@@ -2416,7 +2416,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
-        return false;
+        return HeightsStored::failed;
     }
     std::string levels;
     for( std::size_t lod = 0; lod < summary.tiles.size(); ++lod ) {
@@ -2425,7 +2425,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
         Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
         summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
-    return true;
+    return HeightsStored::written;
 }
 
 void

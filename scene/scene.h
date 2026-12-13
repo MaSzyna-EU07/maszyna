@@ -771,10 +771,11 @@ public:
     // made already keeps them, as it won't make it again
     void
         ReleaseStoredShapes();
+    // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
+    enum class HeightsStored { written, none, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
-    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
-    // written
-    bool
+    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither
+    HeightsStored
         StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
     // and get their shapes from their blocks when their geometry is made
