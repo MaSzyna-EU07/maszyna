@@ -106,6 +106,10 @@ struct scratch_data {
         bool terrainBlocks{ false };
         // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
+        // the scenario has a usable binary terrain file of its own, which the load without world.terrain would read
+        bool terrainClassic{ false };
+        // world.terrain gave way to an included SBT file, and the load went on as without the key (include_binary_terrain())
+        bool terrainGaveWay{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
