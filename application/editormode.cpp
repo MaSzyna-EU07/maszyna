@@ -6572,7 +6572,7 @@ void editor_mode::render_workspaces()
 	auto *list{ImGui::GetWindowDrawList()};
 	// bigger and bold, with the font made for it if there's one, or drawn twice a pixel apart
 	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize : ImGui::GetFontSize() * 1.25f};
+	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize * ui_layer::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
 	auto const height{ImGui::GetWindowHeight()};
 	auto const padding{style.FramePadding.x * 3.0f};
 	// the icon of the field of work before its name
