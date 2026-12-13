@@ -16746,11 +16746,11 @@ msgstr "W scenerii nie ma zasilaczy (node ... tractionpowersource)"
 msgid "The power sources (substations, section cabins) of the scenery"
 msgstr "Zasilacze scenerii (podstacje, kabiny sekcyjne)"
 
-msgid "Tension overlap with %s: %zu shared spans, connected (the same power source)"
-msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, zwarte (ten sam zasilacz)"
+msgid "Tension overlap with %s: %zu shared spans, connected (connectors 0640)"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, zwarte (łączniki 0640)"
 
-msgid "Tension overlap with %s: %zu shared spans, insulated (other power sources)"
-msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, izolowane (różne zasilacze)"
+msgid "Tension overlap with %s: %zu shared spans, insulated"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, izolowane"
 
 msgid "crossing poles: %s"
 msgstr "słupy krzyżowe: %s"

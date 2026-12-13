@@ -238,7 +238,8 @@ struct mapping {
 // buduje obwód. Zasady (tests/catenary/ZASILANIE.md, etap B):
 // - końce połączonych przęseł to jeden węzeł, gdy przęsła mają ten sam zasilacz albo jedno z nich ma nazwę kabiny sekcyjnej
 //   (jak w starej sieci); różne zasilacze - przerwa (izolator sekcyjny, izolowane przęsło naprężenia);
-// - przęsła bieżni wspólnej z tym samym zasilaczem - połączone końcami leżącymi bliżej niż 3 m (łączniki 0640 przy słupach krzyżowych);
+// - przęsła bieżni wspólnej z tym samym zasilaczem - połączone końcami leżącymi bliżej niż 3 m (łączniki 0640 przy słupach krzyżowych),
+//   a gdy żadne nie leżą tak blisko (słupy łańcuchów przesunięte względem siebie) - najbliższą parą końców;
 // - zasilacz przyłączony kablem do najbliższego końca przęsła ze swoją nazwą, w każdej części sieci, w której takie są;
 //   kabina sekcyjna tak samo, ale jej szyna nie ma źródła - łączy części (sieci obu torów);
 // - opór przęsła: przewody + tor (szyny) na długości przęsła.

@@ -285,8 +285,12 @@ existing data.
   on the other side. Before, both stood in front of the pole, towards the track, which there practically never is. The
   leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to 2 m, negative
   - in the span on the other side of the pole); without them 1.5 m as before. A disconnector the editor puts between two
-  chains starts open. Notices: scenery authors of the new catenary (#703). Older builds report the new entries of a
-  disconnector as unexpected tokens. Needs: nothing.
+  chains starts open. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
+  at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
+  the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
+  ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the
+  overlaps of chains with other power sources that aren't insulated. Notices: scenery authors of the new catenary (#703).
+  Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
 ## Rendering
 
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and

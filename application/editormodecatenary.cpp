@@ -8369,7 +8369,7 @@ void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
 			if (auto const *data{catenary_scene_get(index)}; data != nullptr)
 				crossing += (crossing.empty() ? "" : ", ") + data->name;
 		ImGui::TextColored(overlap.connected ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
-		                   format(overlap.connected ? STR_C("Tension overlap with %s: %zu shared spans, connected (the same power source)") : STR_C("Tension overlap with %s: %zu shared spans, insulated (other power sources)"),
+		                   format(overlap.connected ? STR_C("Tension overlap with %s: %zu shared spans, connected (connectors 0640)") : STR_C("Tension overlap with %s: %zu shared spans, insulated"),
 		                          other->name.c_str(), overlap.spans.size()).c_str());
 		if (false == crossing.empty())
 			ImGui::TextUnformatted(format(STR_C("crossing poles: %s"), crossing.c_str()).c_str());

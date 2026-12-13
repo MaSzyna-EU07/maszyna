@@ -5920,14 +5920,13 @@ overlap_end( scene_chain const &Chain, std::size_t const Span ) {
     return ( 2 * Span + 1 < Chain.spans.size() ? 0 : 1 );
 }
 
-// przęsło naprężenia łańcuchów A i B (ich przęsła SpanA, SpanB) zwarte łącznikiem 0640: ten sam zasilacz obu (jak w panelu przęseł
-// naprężenia) i żaden z końców tego przęsła naprężenia nie izolowany - izolacja drugiego końca łańcucha (inne przęsło naprężenia) nie
-// liczy się tutaj (użytkownik 2026-12-13: łańcuch izolowany z jednej strony nie miał łącznika z drugiej); izolowane - bez łączników.
-// Rysowanie łącznika, panel i obwód prądu biorą to samo
+// przęsło naprężenia łańcuchów A i B (ich przęsła SpanA, SpanB) zwarte łącznikiem 0640: żaden z końców tego przęsła naprężenia nie
+// izolowany. O zwarciu decyduje tylko budowa przęsła, nie nazwy zasilaczy łańcuchów (użytkownik 2026-12-13: prąd liczy się od kabla
+// podstacji po kolei; wcześniej przęsło łańcuchów z różnymi zasilaczami było rozdzielone i bez izolatorów). Izolacja drugiego końca
+// łańcucha (inne przęsło naprężenia) nie liczy się tutaj. Rysowanie łącznika, panel i obwód prądu biorą to samo
 bool
 chains_shorted( scene_chain const &A, std::size_t const SpanA, scene_chain const &B, std::size_t const SpanB ) {
-    return false == A.data.power.empty() && A.data.power != "none" && A.data.power == B.data.power
-        && false == A.data.isolated[ overlap_end( A, SpanA ) ] && false == B.data.isolated[ overlap_end( B, SpanB ) ];
+    return false == A.data.isolated[ overlap_end( A, SpanA ) ] && false == B.data.isolated[ overlap_end( B, SpanB ) ];
 }
 
 // miejsce łącznika na przęśle A-B (ułamek T) przesunięte wzdłuż przęsła tak, żeby linka z zaciskami nie wpadła na wieszak żadnego
@@ -9693,6 +9692,16 @@ catenary_scene_loaded() {
         add_content( file.second, file.first );
     }
     link_overlaps();
+    // przęsła naprężenia łańcuchów o różnych zasilaczach bez izolacji: dawniej rozdzielone przez same nazwy, teraz zwarte
+    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
+        if( Chains[ chain ].removed ) { continue; }
+        for( auto const &overlap : catenary_chain_overlaps( chain ) ) {
+            auto const &other { Chains[ overlap.other ] };
+            if( overlap.other < chain || false == overlap.connected || other.data.power == Chains[ chain ].data.power ) { continue; }
+            WriteLog( std::format( "Catenary: the tension overlap of chains \"{}\" ({}) and \"{}\" ({}) isn't insulated, so it shorts them; "
+                "mark it insulated if they are to be apart", Chains[ chain ].data.name, Chains[ chain ].data.power, other.data.name, other.data.power ) );
+        }
+    }
 }
 
 // przęsła naprężenia po wczytaniu scenerii: przęsła części wspólnej dwóch łańcuchów dostają bieżnię wspólną. Końce przęseł
