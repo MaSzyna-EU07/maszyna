@@ -13,6 +13,8 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <ranges>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -128,7 +130,7 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 	}
 	auto const files{recorder.files()};
 	auto const tape{recorder.finish()};
-	world_logic_cache::load_settings const settings;
+	world_logic_cache::load_settings const settings{};
 	auto const cachefile{folder.path("main.logic.eu07")};
 	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
 	std::string back;
@@ -176,7 +178,7 @@ namespace {
 
 // whether the files are as their stamps say, by the check of a cache made from them with the default settings
 bool stamps_current(std::vector<std::string> const &Files, std::vector<world_logic_cache::file_stamp> const &Stamps) {
-	world_logic_cache::load_settings const settings;
+	world_logic_cache::load_settings const settings{};
 	return world_logic_cache::sources_current(Files, Stamps, settings, world_logic_cache::source_hash(Files, Stamps, settings)).empty();
 }
 
@@ -725,6 +727,313 @@ TEST_CASE("a segment taken over whose file is gone before the cache is written f
 	auto const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
 	std::filesystem::remove(std::filesystem::path{name});
 	CHECK(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table) == std::format("the shared segment \"{}\" taken over is gone", name));
+	// the cache before stays as it was, and the next compile makes the segment again, as its file is gone
+	REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), 0x5678, earlier).empty());
+	CHECK(earlier.segments.empty());
+	table = recorded.table;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, table, segments, {}, &earlier).empty());
+	CHECK(segments[1].taken == 0);
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, recorded.files, 0x5678, settings, table).empty());
+	CHECK(std::filesystem::exists(std::filesystem::path{name}));
+}
+
+namespace {
+
+constexpr std::uint64_t incremental_engine{0x5678};
+
+// the map, large enough for a file of its own, with the name of the node after each line
+std::string map_text(std::string_view const Name, int const Count = 2000) {
+	std::string map;
+	for (int index = 0; index < Count; ++index)
+		map += std::format("node {} 0 {}{} model {} 0 0 none {} endmodel\n", index, Name, index, index * 10, index);
+	return map;
+}
+
+// the cache of the scenario written by a split with the cache written before, against the one a split with none writes into a
+// folder of its own: the same table, segments and keys, the same bytes of the cache and of its shared segments, and every statement
+// replays as it was read. the first is left as the cache before the next compile. returns how many shared segments were taken over
+std::size_t check_incremental(test::scratch_folder const &Folder, std::string const &Scenario, world_logic_cache::earlier_cache const &Earlier) {
+	auto const recorded{record_scenario(Folder, Scenario)};
+	world_logic_cache::load_settings const settings{};
+	auto fulltable{recorded.table};
+	auto takentable{recorded.table};
+	std::vector<world_logic_cache::segment> full;
+	std::vector<world_logic_cache::segment> taken;
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, fulltable, full).empty());
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, takentable, taken, {}, &Earlier).empty());
+	CHECK(takentable == fulltable);
+	REQUIRE(taken.size() == full.size());
+	for (std::size_t index = 0; index < taken.size(); ++index) {
+		CHECK(taken[index].shared == full[index].shared);
+		CHECK(taken[index].key == full[index].key);
+	}
+	auto const cache{world_logic_cache::file_name(Folder.path(), Scenario)};
+	REQUIRE(world_logic_cache::write_split(cache, Folder.path(), taken, recorded.files, incremental_engine, settings, takentable).empty());
+	std::filesystem::remove_all(Folder.path("full"));
+	std::filesystem::create_directories(Folder.path("full"));
+	auto const fullcache{world_logic_cache::file_name(Folder.path("full/"), Scenario)};
+	REQUIRE(world_logic_cache::write_split(fullcache, Folder.path("full/"), full, recorded.files, incremental_engine, settings, fulltable).empty());
+	CHECK(file_bytes(cache) == file_bytes(fullcache));
+	for (auto const &part : full) {
+		if (part.shared != 0)
+			CHECK(file_bytes(world_logic_cache::segment_file_name(Folder.path(), part.shared)) == file_bytes(world_logic_cache::segment_file_name(Folder.path("full/"), part.shared)));
+	}
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(cache, Folder.path(), incremental_engine, settings, back, table).empty());
+	for (std::size_t index = 0; index < recorded.table.statements.size(); ++index) {
+		int mainline{0};
+		CHECK(replayed_tokens(back, table, index, mainline) == recorded.tokens[index]);
+	}
+	return static_cast<std::size_t>(std::ranges::count_if(taken, [](world_logic_cache::segment const &Part) { return Part.taken != 0; }));
+}
+
+// the shared segments of the cache of the scenario written before which can be taken over
+world_logic_cache::earlier_cache earlier_of(test::scratch_folder const &Folder, std::string const &Scenario) {
+	world_logic_cache::earlier_cache earlier;
+	world_logic_cache::read_earlier(world_logic_cache::file_name(Folder.path(), Scenario), Folder.path(), incremental_engine, earlier);
+	return earlier;
+}
+
+std::size_t check_incremental(test::scratch_folder const &Folder, std::string const &Scenario) {
+	return check_incremental(Folder, Scenario, earlier_of(Folder, Scenario));
+}
+
+// the hashes of the shared segments of the cache of the scenario, in their order
+std::vector<std::uint64_t> shared_of(test::scratch_folder const &Folder, std::string const &Scenario) {
+	world_logic_cache::load_settings const settings{};
+	std::vector<world_logic_cache::segment> segments;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(world_logic_cache::file_name(Folder.path(), Scenario), Folder.path(), incremental_engine, settings, segments, table).empty());
+	std::vector<std::uint64_t> result;
+	for (auto const &part : segments) {
+		if (part.shared != 0)
+			result.push_back(part.shared);
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("a split takes a shared segment over only when nothing it is made of changed") {
+	test::scratch_folder const folder{"logic_split_earlier_key"};
+	auto const map{map_text("m")};
+	folder.write("part.inc", map);
+	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+	// no cache before: nothing to take over
+	REQUIRE(check_incremental(folder, "a.scn") == 0);
+	auto const first{shared_of(folder, "a.scn")};
+	REQUIRE(first.size() == 1);
+	// nothing changed: taken over
+	CHECK(check_incremental(folder, "a.scn") == 1);
+
+	SUBCASE("the include renamed, its content the same: the segment names its file, so it's made again") {
+		folder.write("renamed.inc", map);
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude renamed.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(shared_of(folder, "a.scn") != first);
+	}
+	SUBCASE("an include added ahead of the map: the files of the tape move, so the segment is made again, the same as before") {
+		folder.write("ahead.inc", "node 8 0 h model 0 0 0 none 8 endmodel\n");
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude ahead.inc end\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(shared_of(folder, "a.scn") == first);
+	}
+	SUBCASE("the first token of the run on another line: made again") {
+		folder.write("part.inc", "\n" + map);
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(shared_of(folder, "a.scn") != first);
+	}
+	SUBCASE("the run followed by a statement of the scenario rather than by another include: its end is told otherwise, made again") {
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\ninclude small.inc end\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+	}
+	SUBCASE("the run ending in a nested include, whose group closes after it: a change of the nested one makes it again") {
+		folder.write("part.inc", map + "include tail.inc end\n");
+		folder.write("tail.inc", "node 7 0 t model 0 0 0 none 7 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(check_incremental(folder, "a.scn") == 1);
+		auto const nested{shared_of(folder, "a.scn")};
+		folder.write("tail.inc", "node 7 0 t model 0 0 0 none 77 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(shared_of(folder, "a.scn") != nested);
+		// the scenario edited after it: taken over
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\nnode 3 0 c model 10.5 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\nnode 3 0 c model 20.25 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 1);
+	}
+	SUBCASE("two large includes side by side: the one edited is made again, the other taken over") {
+		folder.write("other.inc", map_text("o"));
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude other.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+		CHECK(check_incremental(folder, "a.scn") == 2);
+		auto const both{shared_of(folder, "a.scn")};
+		REQUIRE(both.size() == 2);
+		folder.write("other.inc", map_text("o") + "node 5 0 x model 5 0 0 none 5 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 1);
+		auto const edited{shared_of(folder, "a.scn")};
+		REQUIRE(edited.size() == 2);
+		CHECK(edited[0] == both[0]);
+		CHECK(edited[1] != both[1]);
+		// swapped: the end of each run is another opening
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude other.inc end\ninclude part.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 0);
+	}
+	SUBCASE("three compiles in a row, the scenario edited each time: the cache written by a takeover is the one taken from next") {
+		folder.write("a.scn", "// camera 1\nnode 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 1);
+		folder.write("a.scn", "// camera 1234.5\nnode 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 10.5 0 0 none 3 endmodel\n");
+		CHECK(check_incremental(folder, "a.scn") == 1);
+		folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\nnode 2 0 b model 0 0 0 none 2 endmodel\ninclude part.inc end\ninclude small.inc end\n");
+		CHECK(check_incremental(folder, "a.scn") == 1);
+		CHECK(shared_of(folder, "a.scn") == first);
+	}
+	SUBCASE("a segment of the cache before with another count of statements than the run: made again") {
+		auto earlier{earlier_of(folder, "a.scn")};
+		REQUIRE(earlier.segments.size() == 1);
+		earlier.segments.begin()->second.statements.pop_back();
+		CHECK(check_incremental(folder, "a.scn", earlier) == 0);
+	}
+}
+
+namespace {
+
+void put_number(std::string &Output, std::uint64_t Value) {
+	while (Value >= 0x80) {
+		Output.push_back(static_cast<char>((Value & 0x7F) | 0x80));
+		Value >>= 7;
+	}
+	Output.push_back(static_cast<char>(Value));
+}
+
+std::uint64_t get_number(std::string_view const Bytes, std::size_t &Position) {
+	std::uint64_t value{0};
+	for (int shift = 0; Position < Bytes.size(); shift += 7) {
+		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
+		value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
+		if ((byte & 0x80) == 0)
+			break;
+	}
+	return value;
+}
+
+// the package blocks of the tag in the cache file, joined
+std::string cache_block(std::string const &Name, std::uint32_t const Tag) {
+	std::ifstream input{std::filesystem::path{Name}, std::ios::binary};
+	world_cache::reader cache;
+	REQUIRE(cache.open(input).empty());
+	std::string result;
+	for (auto const &entry : cache.package()) {
+		if (entry.tag != Tag)
+			continue;
+		std::vector<std::byte> data;
+		REQUIRE(cache.read_package_block(input, entry, data).empty());
+		result.append(reinterpret_cast<char const *>(data.data()), data.size());
+	}
+	return result;
+}
+
+// the cache file with the blocks of the tag replaced by one of these bytes
+void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::string_view const Bytes) {
+	world_cache::file_contents contents;
+	{
+		std::ifstream input{std::filesystem::path{Name}, std::ios::binary};
+		world_cache::reader cache;
+		REQUIRE(cache.open(input).empty());
+		contents.header = cache.header();
+		contents.names = cache.names();
+		auto replaced{false};
+		for (auto const &entry : cache.package()) {
+			std::vector<std::byte> data;
+			REQUIRE(cache.read_package_block(input, entry, data).empty());
+			if (entry.tag != Tag) {
+				contents.package.push_back({entry.tag, std::move(data)});
+				continue;
+			}
+			if (replaced)
+				continue;
+			replaced = true;
+			auto const bytes{std::as_bytes(std::span{Bytes.data(), Bytes.size()})};
+			contents.package.push_back({Tag, std::vector<std::byte>{bytes.begin(), bytes.end()}});
+		}
+	}
+	std::ofstream output{std::filesystem::path{Name}, std::ios::binary | std::ios::trunc};
+	REQUIRE(world_cache::write(output, contents).empty());
+}
+
+// the list of the segments of a cache: the hash and the size of each
+std::vector<std::pair<std::uint64_t, std::uint64_t>> segment_list(std::string_view const Bytes) {
+	std::size_t position{0};
+	std::vector<std::pair<std::uint64_t, std::uint64_t>> result(static_cast<std::size_t>(get_number(Bytes, position)));
+	for (auto &[shared, size] : result) {
+		shared = get_number(Bytes, position);
+		size = get_number(Bytes, position);
+	}
+	return result;
+}
+
+std::string segment_list_bytes(std::vector<std::pair<std::uint64_t, std::uint64_t>> const &List) {
+	std::string result;
+	put_number(result, List.size());
+	for (auto const &[shared, size] : List) {
+		put_number(result, shared);
+		put_number(result, size);
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("a cache before whose list of segments or table doesn't hold together offers nothing to take over") {
+	test::scratch_folder const folder{"logic_split_earlier_damaged"};
+	REQUIRE(record_map_scenario(folder).table.statements.size() == 2003);
+	REQUIRE(check_incremental(folder, "a.scn") == 0);
+	auto const cache{world_logic_cache::file_name(folder.path(), "a.scn")};
+	auto const list{cache_block(cache, world_logic_cache::segments_tag)};
+	auto const keys{cache_block(cache, world_logic_cache::keys_tag)};
+	REQUIRE(earlier_of(folder, "a.scn").segments.size() == 1);
+	world_logic_cache::earlier_cache earlier;
+
+	SUBCASE("the list cut short") {
+		replace_cache_block(cache, world_logic_cache::segments_tag, std::string_view{list}.substr(0, list.size() - 1));
+		CHECK_FALSE(world_logic_cache::read_earlier(cache, folder.path(), incremental_engine, earlier).empty());
+		CHECK(earlier.segments.empty());
+	}
+	SUBCASE("more keys than segments") {
+		std::size_t position{0};
+		auto const count{get_number(keys, position)};
+		std::string more;
+		put_number(more, count + 1);
+		more += keys.substr(position);
+		put_number(more, 12345);
+		replace_cache_block(cache, world_logic_cache::keys_tag, more);
+		CHECK_FALSE(world_logic_cache::read_earlier(cache, folder.path(), incremental_engine, earlier).empty());
+		CHECK(earlier.segments.empty());
+	}
+	SUBCASE("the shared segment of size 0") {
+		auto entries{segment_list(list)};
+		REQUIRE(entries.size() == 4);
+		REQUIRE(entries[1].first != 0);
+		entries[1].second = 0;
+		replace_cache_block(cache, world_logic_cache::segments_tag, segment_list_bytes(entries));
+		CHECK(world_logic_cache::read_earlier(cache, folder.path(), incremental_engine, earlier).empty());
+		CHECK(earlier.segments.empty());
+		CHECK(check_incremental(folder, "a.scn", earlier) == 0);
+	}
+	SUBCASE("a statement of the shared segment past its end") {
+		auto const entries{segment_list(list)};
+		world_logic_cache::statement_table table;
+		REQUIRE(world_logic_cache::decode_statements(cache_block(cache, world_logic_cache::statements_tag), table));
+		auto const last{std::ranges::find_if(table.statements | std::views::reverse, [](world_logic_cache::statement const &Item) { return Item.segment == 1; })};
+		REQUIRE(last != (table.statements | std::views::reverse).end());
+		last->offset = entries[1].second + 10;
+		replace_cache_block(cache, world_logic_cache::statements_tag, world_logic_cache::encode_statements(table));
+		CHECK(world_logic_cache::read_earlier(cache, folder.path(), incremental_engine, earlier).empty());
+		CHECK(earlier.segments.empty());
+		CHECK(check_incremental(folder, "a.scn", earlier) == 0);
+	}
 }
 
 namespace {
@@ -1131,7 +1440,7 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	CHECK(listed("empty.scm"));
 	CHECK(listed("absent.scm"));
 	auto const tape{recorder.finish()};
-	world_logic_cache::load_settings const settings;
+	world_logic_cache::load_settings const settings{};
 	auto const cachefile{folder.path("main.logic.eu07")};
 	REQUIRE(world_logic_cache::write(cachefile, tape, files, 1, settings).empty());
 	std::string back;

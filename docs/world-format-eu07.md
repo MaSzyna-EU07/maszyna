@@ -853,18 +853,24 @@ files of an older major version of the format, so `.scn` still ships in the pack
   the split encoded its whole run of statements anew and hashed the result. Now the cache of a scenario stores a key for each shared
   segment in a new block `SKEY`. The key is a hash of the run's bytes on the whole tape, from its first token to the end of the
   entries that go with it, together with the names of the tape's files, how the run begins and ends, and the places and start states
-  of its statements. The next compile reads the earlier cache, even one that is no longer current, as long as this build made it.
-  A run whose key matches a segment whose file is still there and current takes that segment over: its statements get their places on
-  it from the earlier table, and nothing is encoded, spilled or hashed again. The same key stands for the same tape, so the caches
+  of its statements. The editor's compile after a save (`--build-caches <scenario> --reuse-segments`; the editor passes the option)
+  reads the earlier cache, even one that is no longer current, as long as this build made it. A run whose key matches a segment
+  whose file is still there and current, with as many statements as the run, takes that segment over: its statements get their places
+  on it from the earlier table, and nothing is encoded, spilled or hashed again. The same key stands for the same tape, so the caches
   come out byte for byte as a compile with no earlier cache writes them. The log says `Logic cache: <n> shared segments taken over
-  from the cache written before, as they were`. The recording of the tape also no longer allocates for every token: the parser keeps
+  from the cache written before, as they were`. A game load that records a stale cache, and `--build-caches` without
+  `--reuse-segments` (the compile for the release packages), take nothing over and make every segment, so one such run makes the
+  caches whole again. An earlier cache whose list of segments or table doesn't hold together (a segment of no bytes, a statement past
+  the end of its segment, more keys than segments) offers nothing to take over. A segment taken over whose file is removed before
+  the cache is written fails the write, and the cache before stays; the next compile makes the segment again. A compile removes only
+  the files no cache of the folder lists, so the file goes only by hand, or by another compile of the same scenario at the same time. The recording of the tape also no longer allocates for every token: the parser keeps
   its full file name, and the writer compares it with the file of the token before instead of looking it up. Measured with the Steam
   data on `calkowo_v2_osoba_jar_poranek.scn` (264 million entries, 40 shared segments) and `wrzosy_eie2620.scn`:
 
   | | calkowo_v2 | wrzosy |
   | --- | --- | --- |
   | `split_tape`, before | 31.4 s | 1.3–2.0 s |
-  | `split_tape`, no earlier cache | 17–27 s | 1.2 s |
+  | `split_tape`, no earlier cache | 27.3 s | 1.2 s |
   | `split_tape`, after a save (39–40 / 27–28 segments taken over) | 2.0 s | 0.4 s |
   | `--build-caches` whole | 111–117 s → 68 s | 12.3 s → 11.1 s |
   | the editor, from the save to "made anew" | 216.9 s → 100.6 s | 21.4 s → 17.6 s |

@@ -224,7 +224,7 @@ struct earlier_cache {
 	std::unordered_map<std::uint64_t, earlier_segment> segments;
 };
 // reads the shared segments of the cache which a split can take over: those with a key, whose file is there and was made by this
-// build. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
+// build, of some bytes and with every statement within them. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
 std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, earlier_cache &Earlier);
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
