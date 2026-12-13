@@ -215,7 +215,7 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // the patch of a segment after an edit (world/worldtapepatch.h) reads and writes some tens of megabytes rather than the half a
 // gigabyte of the templates of a large scenery. a count of statements rather than of bytes, as an edit of numbers changes the bytes
 // but not the statements: the text edited is cut where the text before it was
-inline constexpr std::size_t shared_run_statements{16384};
+inline constexpr std::size_t shared_run_statements{8192};
 // a shared segment of the cache of the scenario written before, which a split can take over: the size of its tape, and where each of
 // its statements begins on it, with the state there, in their order
 struct earlier_segment {
