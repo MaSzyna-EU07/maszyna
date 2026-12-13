@@ -135,6 +135,9 @@ struct global_settings {
         bool build_caches{ false };
         // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
         bool keep_binary_terrain{ false };
+        // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
+        // editor's compile after a save); without it the caches are made whole
+        bool reuse_segments{ false };
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -153,6 +156,12 @@ struct global_settings {
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
+    // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
+    // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. off by
+    // default: then nothing changes
+    bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
     // by default: then it isn't made, and the caches stay as they are
