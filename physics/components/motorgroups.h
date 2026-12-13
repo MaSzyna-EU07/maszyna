@@ -71,14 +71,29 @@ class MotorGroups
 		bool blowers{true}; // the blowers of the motors running
 		double dt{0.0}; // [s]
 	};
+	// what feeds the groups: the voltage at its terminals by the current it gives them together. a main generator by its
+	// windings (compoundgenerator.h) or an alternator with its rectifier (rectifiedalternator.h)
+	class Source
+	{
+	  public:
+		virtual ~Source() = default;
+		// the voltage at the terminals [V] at the current [A]
+		virtual double Voltage(double current) const = 0;
+		// its slope by the current [V / A], not over 0
+		virtual double Slope(double current) const = 0;
+		// the voltage with nothing connected [V]
+		virtual double OpenVoltage() const = 0;
+	};
 	struct Result
 	{
 		double current{0.0}; // of the generator [A]
 		double voltage{0.0}; // of the generator [V]
 		std::array<double, maxMotors> moments{}; // of each motor [N m], in the direction it drives in
 	};
-	// a step of the circuit
+	// a step of the circuit, on the main generator at the revolutions of Inputs
 	Result Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor);
+	// a step of the circuit on the source given
+	Result Update(Inputs const &in, Source const &source, SeriesMotor const &tractionMotor);
 
 	// the current of a group [A]
 	double Current(std::size_t const group) const { return currents[group]; }

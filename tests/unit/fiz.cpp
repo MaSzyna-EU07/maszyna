@@ -35,6 +35,7 @@ constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
 constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
 constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
 constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
+constexpr unsigned alternator_limit{1 << 23}; // startALTERNATORLIMIT
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -44,6 +45,7 @@ std::array const sections{
     section{"Wheels", ':'},
     section{"Polach", ':'},
     section{"MainGenerator", ':'},
+    section{"Alternator", ':'},
     section{"TractionMotor", ':'},
     section{"MotorGroups", ':'},
     section{"FieldRegulator", ':'},
@@ -87,6 +89,7 @@ std::array const sections{
     section{"DieselFullLoad", ':', diesel_full_load, "END-DFL"},
     section{"FieldRheostat", ':', field_rheostat, "END-FRH"},
     section{"LoadSchedule", ':', load_schedule, "END-LSCH"},
+    section{"AlternatorLimit", ':', alternator_limit, "END-ALT"},
     section{"WiperList", ':', wipers, "endwl"},
     section{"DimmerList", ':', dimmer, "endDimmerList"},
     section{"LightsList", ':', lights, "endL"},
@@ -117,6 +120,7 @@ std::array const closings{
     closing{"END-DFL", diesel_full_load},
     closing{"END-FRH", field_rheostat},
     closing{"END-LSCH", load_schedule},
+    closing{"END-ALT", alternator_limit},
     closing{"endL", lights},
     closing{"endCL", compressors},
 };

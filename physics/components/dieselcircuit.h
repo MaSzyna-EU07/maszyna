@@ -16,6 +16,9 @@ http://mozilla.org/MPL/2.0/.
 // WWList only gives the revolutions of the positions then, Ftmax, Vhyp, Vadd, Cr and MotorParamTable aren't read for it.
 // the emergency contactor of the circuit takes the excitation off and the engine to idling when a protection acts, until
 // the controller is back at 0.
+// the generator may be an alternator with a rectifier instead (Alternator:, AlternatorLimit:, rectifiedalternator.h), as on
+// the SP32: the field regulator then leaves it a share of its full excitation, and the stages of the field shunting may
+// go by the voltage of the generator (FieldWeakening: OnVoltage, fieldvoltagerelays.h).
 // held by physics::Vehicle as dieselCircuit. as the parts of the main circuit (maincircuit.h): the definition in `config`,
 // the state behind queries and operations
 
@@ -26,8 +29,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/components/compoundgenerator.h"
 #include "physics/components/fieldregulator.h"
+#include "physics/components/fieldvoltagerelays.h"
 #include "physics/components/fieldweakeningrelays.h"
 #include "physics/components/motorgroups.h"
+#include "physics/components/rectifiedalternator.h"
 #include "physics/components/seriesmotor.h"
 
 namespace physics
@@ -38,9 +43,11 @@ class DieselElectricCircuit
   public:
 	SeriesMotor motor;
 	CompoundGenerator generator;
+	RectifiedAlternator alternator; // in place of `generator`
 	FieldRegulator regulator;
 	MotorGroups groups;
 	FieldWeakeningRelays weakening;
+	FieldVoltageRelays voltageRelays; // in place of `weakening`
 
 	struct Config
 	{
@@ -82,7 +89,7 @@ class DieselElectricCircuit
 	static constexpr double leastSharedForce{100.0};
 
 	// the circuit is defined: all its parts are there
-	bool IsDefined() const { return generator.config.enabled && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
+	bool IsDefined() const { return (generator.config.enabled || alternator.IsDefined()) && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
 	// the power of the engine's shaft the regulator holds on the position [kW]
 	double Schedule(int position) const;
 
@@ -95,6 +102,8 @@ class DieselElectricCircuit
 		double rack{0.0}; // the fill of the engine's fuel rack, 0 to 1
 		double rackSchedule{0.0}; // the fill the engine is meant to run at on the position
 		bool boostLimited{false}; // the boost protection of the engine holds the fuel back
+		// the revolutions of the engine under those set, of its greatest ones (SpeedBand of the regulator)
+		double revolutionsShortfall{0.0};
 		std::array<double, MotorGroups::maxMotors> motorOmega{}; // [rad/s], in the direction the motors drive in
 		std::array<bool, MotorGroups::maxGroups> groupsOut{}; // the groups the disconnector takes out
 		Protections idleCauses{}; // the protections acting now, besides the overcurrent relays
@@ -125,7 +134,7 @@ class DieselElectricCircuit
 	// the excitation contactor closed in the last step
 	bool IsExcited() const { return excited; }
 	// the stage of field shunting
-	int Stage() const { return weakening.Stage(); }
+	int Stage() const { return voltageRelays.IsDefined() ? voltageRelays.Stage() : weakening.Stage(); }
 
 	// the state of the circuit, for a snapshot
 	struct State
@@ -134,16 +143,21 @@ class DieselElectricCircuit
 		double regulator{0.0};
 		MotorGroups::State groups{};
 		FieldWeakeningRelays::State weakening{};
+		FieldVoltageRelays::State voltageRelays{};
 		Protections idleCauses{};
 		MotorGroups::Result last{};
 		double shaftPower{0.0};
 	};
-	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), idleCauses, last, shaftPower}; }
+	State Save() const { return {generator.Save(), regulator.Save(), groups.Save(), weakening.Save(), voltageRelays.Save(), idleCauses, last, shaftPower}; }
 	void Restore(State const &saved);
 
   private:
 	// the emergency contactor by the protections acting now
 	void updateIdleContactor(Inputs const &in);
+	// what a step of the groups goes by
+	MotorGroups::Inputs groupInputs(Inputs const &in, bool powered, double generatorRpm) const;
+	// the rest of a step with the alternator: the groups on it, the load of the engine, the relays of the field shunting
+	void updateOnAlternator(Inputs const &in, bool powered);
 
 	MotorGroups::Result last{};
 	double shaftPower{0.0};

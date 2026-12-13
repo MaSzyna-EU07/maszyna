@@ -425,7 +425,10 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
 	{
-		load += trainHeating.config.power;
+		// the heaters are resistors: under the revolutions its generator holds its voltage from, they take less
+		auto const &generator{HeatingPowerSource.EngineGenerator};
+		auto const voltage{HeatingPowerSource.SourceType == TPowerSource::Generator && generator.voltage_max > 0.0 ? std::clamp(std::abs(generator.voltage) / generator.voltage_max, 0.0, 1.0) : 1.0};
+		load += trainHeating.config.power * voltage * voltage;
 	}
 	if (false == dieselGovernor.IsEngaged())
 	{
@@ -614,8 +617,18 @@ double physics::Vehicle::dieselCircuitRackSchedule(int const position) const
 	{
 		return 0.0;
 	}
-	// under the first position the regulator holds the load at, it is that of this position
-	auto const power{dieselCircuit.Schedule(std::max(position, dieselCircuit.regulator.config.firstPosition))};
+	// under the first position the regulator holds the load at, it is that of this position; with the train heating
+	// raising the revolutions (HeatingRPM), that of the first position which has them
+	auto scheduled{std::max(position, dieselCircuit.regulator.config.firstPosition)};
+	if (trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
+	{
+		auto const raised{std::min(EngineMaxRPM(), trainHeating.config.engineRpm)};
+		while (scheduled < MainCtrlPosNo && DElist[scheduled].RPM < raised)
+		{
+			++scheduled;
+		}
+	}
+	auto const power{dieselCircuit.Schedule(scheduled)};
 	return std::clamp((1000.0 * power / omega + friction) / full, 0.0, 1.0);
 }
 
@@ -630,6 +643,13 @@ bool physics::Vehicle::dieselCircuitBoostLimited() const
 	auto const friction{dieselGovernor.FrictionMoment(rpm)};
 	auto const full{dieselGovernor.FuelMoment(rpm) + friction};
 	return dieselGovernor.Rack() * full > dieselGovernor.AirMoment(rpm, dieselGovernor.Boost()) + friction + DieselElectricCircuit::boostMargin * full;
+}
+
+// the revolutions of the engine under those its governor is set to, of its greatest ones
+double physics::Vehicle::dieselCircuitRevolutionsShortfall() const
+{
+	auto const greatest{DElist[MainCtrlPosNo].RPM / 60.0};
+	return dieselGovernor.IsEngaged() && greatest > 0.0 ? (dieselGovernor.SetRevolutions() - enrot) / greatest : 0.0;
 }
 
 // the protections which make the emergency contactor of the main circuit act now
@@ -667,9 +687,13 @@ std::string physics::Vehicle::dieselCircuitMissing() const
 	{
 		return "EngineType=DieselElectric";
 	}
+	if (dieselCircuit.alternator.config.enabled && false == dieselCircuit.alternator.IsDefined())
+	{
+		return "AlternatorLimit: of two rows or more";
+	}
 	if (false == dieselCircuit.IsDefined())
 	{
-		return "TractionMotor:, MotorGroups:, FieldRheostat:";
+		return dieselCircuit.alternator.config.enabled ? "TractionMotor:, MotorGroups:, Plates of FieldRegulator:" : "TractionMotor:, MotorGroups:, FieldRheostat:";
 	}
 	// the field regulator holds the rack of the governor at the fill of the position
 	if (false == dieselGovernor.config.enabled)
@@ -689,14 +713,27 @@ std::string physics::Vehicle::dieselCircuitMissing() const
 
 void physics::Vehicle::completeDieselCircuitDefinition()
 {
-	if (false == dieselCircuit.generator.config.enabled)
+	auto &generator{dieselCircuit.generator.config};
+	auto &alternator{dieselCircuit.alternator.config};
+	if (false == generator.enabled && false == alternator.enabled)
 	{
 		return;
 	}
+	if (generator.enabled && alternator.enabled)
+	{
+		WriteLog("Alternator: the main circuit has its MainGenerator: already, the alternator is left out");
+		alternator.enabled = false;
+	}
+	// a regulator which sets a share of the excitation has contacts and no resistances
+	if (auto &regulator{dieselCircuit.regulator.config}; regulator.steps.empty() && regulator.plates > 1)
+	{
+		regulator.steps.assign(static_cast<std::size_t>(regulator.plates), 0.0);
+	}
 	if (auto const missing{dieselCircuitMissing()}; false == missing.empty())
 	{
-		WriteLog(std::format("MainGenerator: the main circuit needs {}, the vehicle runs without it", missing));
-		dieselCircuit.generator.config.enabled = false;
+		WriteLog(std::format("{} the main circuit needs {}, the vehicle runs without it", alternator.enabled ? "Alternator:" : "MainGenerator:", missing));
+		generator.enabled = false;
+		alternator.enabled = false;
 	}
 }
 
@@ -742,6 +779,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .rack = dieselGovernor.Rack(),
 	    .rackSchedule = dieselCircuitRackSchedule(position),
 	    .boostLimited = dieselCircuitBoostLimited(),
+	    .revolutionsShortfall = dieselCircuitRevolutionsShortfall(),
 	    .idleCauses = dieselCircuitIdleCauses(),
 	    .excitationCut = excitationProtection.IsCut(),
 	    // without blowers of its own in the definition the motors count as cooled

@@ -1482,6 +1482,24 @@ void physics::Vehicle::LoadFIZ_MainGenerator(std::string const &line)
 	read_positive(config.thermalTime, "ThermalTime", line);
 }
 
+// Alternator: the main generator of a diesel-electric as an alternator with a rectifier
+// (physics/components/rectifiedalternator.h)
+void physics::Vehicle::LoadFIZ_Alternator(std::string const &line)
+{
+	auto &config{dieselCircuit.alternator.config};
+	config.enabled = true;
+	read_positive(config.ratedSpeed, "RatedSpeed", line);
+	read_positive(config.gearRatio, "GearRatio", line);
+	read_not_negative(config.maxVoltage, "MaxVoltage", line);
+	// 0 would take the whole power of the engine for no current
+	read_share(config.efficiency, "Efficiency", line, false);
+	if (config.efficiency <= 0.0)
+	{
+		WriteLog("Alternator: Efficiency has to be over 0, 1 taken");
+		config.efficiency = 1.0;
+	}
+}
+
 // TractionMotor: a traction motor of a diesel-electric by its own curve (physics/components/seriesmotor.h)
 void physics::Vehicle::LoadFIZ_TractionMotor(std::string const &line)
 {
@@ -1541,6 +1559,10 @@ void physics::Vehicle::LoadFIZ_FieldRegulator(std::string const &line)
 	read_not_negative(config.rackDeadBand, "RackDeadBand", line);
 	read_positive(config.slipSpeed, "SlipSpeed", line);
 	extract_value(config.firstPosition, "FirstPosition", line, "");
+	extract_value(config.plates, "Plates", line, "");
+	read_not_negative(config.currentLimit, "CurrentLimit", line);
+	read_not_negative(config.speedBand, "SpeedBand", line);
+	extract_value(config.boostProtection, "BoostProtection", line, "");
 }
 
 // FieldWeakening: the relays of the motors' field shunting (physics/components/fieldweakeningrelays.h)
@@ -1555,6 +1577,17 @@ void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
 	read_not_negative(config.dropCurrent, "DropCurrent", line);
 	read_not_negative(config.dropDelay, "DropDelay", line);
 	read_not_negative(config.returnCurrent, "ReturnCurrent", line);
+	// the relays on the voltage of the generator instead (physics/components/fieldvoltagerelays.h)
+	auto &voltage{dieselCircuit.voltageRelays.config};
+	read_not_negative(voltage.onVoltage, "OnVoltage", line);
+	read_not_negative(voltage.offVoltage, "OffVoltage", line);
+	read_not_negative(voltage.stageDelay, "StageDelay", line);
+	read_not_negative(voltage.offDelay, "OffDelay", line);
+	if (voltage.offVoltage > voltage.onVoltage)
+	{
+		WriteLog(std::format("FieldWeakening: OffVoltage={} over OnVoltage={} would take a stage out as it comes in, OnVoltage taken for both", voltage.offVoltage, voltage.onVoltage));
+		voltage.offVoltage = voltage.onVoltage;
+	}
 }
 
 // EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0
