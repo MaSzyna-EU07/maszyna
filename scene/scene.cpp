@@ -1776,6 +1776,12 @@ basic_section::PrefetchShapes( float const Priority ) {
     }
 }
 
+bool
+basic_section::ShapesMade() const {
+
+    return ( streamedShapes == nullptr ) || streamedShapes->made.load();
+}
+
 void
 basic_section::MakeShapesNow() {
 
@@ -3351,11 +3357,13 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     std::vector<std::pair<double, basic_section *>> geometry;
     auto const round { prefetchRound().fetch_add( 1 ) + 1 };
     for( auto *section : inRing ) {
-        if( section->streamedShapes == nullptr ) { continue; }
-        section->streamedShapes->ringRound.store( round );
+        if( section->streamedShapes != nullptr ) {
+            section->streamedShapes->ringRound.store( round );
+        }
         auto const distance { edgeDistance( *section ) };
         section->PrefetchShapes( static_cast<float>( distance ) );
-        if( section->streamedShapes->made.load() && section->geometry_pending() ) {
+        // a section without streaming shapes has none to wait for, so its tracks and traction are made ahead at once
+        if( section->ShapesMade() && section->geometry_pending() ) {
             geometry.emplace_back( distance, section );
         }
     }
@@ -3365,8 +3373,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
     for( auto const &point : Route ) {
         sections( point.position, 0.f, found );
         for( auto *section : found ) {
-            if( section->streamedShapes == nullptr ) { continue; }
-            hits.emplace_back( section, point.distance, std::ranges::find( inRing, section ) != inRing.end(), section->streamedShapes->made.load() );
+            hits.emplace_back( section, point.distance, std::ranges::find( inRing, section ) != inRing.end(), section->ShapesMade() );
         }
     }
     for( auto const &hit : route_prefetch::Requests( std::move( hits ), route_prefetch::inFlight ) ) {
