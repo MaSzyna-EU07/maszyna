@@ -32,6 +32,7 @@ struct traction_tail {
     // "gap contact|messenger <od> <do>": izolator sekcyjny, odcinek przewodów jezdnych [0] / liny nośnej [1] w planie od pierwszego końca
     std::array<std::array<double, 2>, 2> gap {};
     std::array<bool, 2> gapped { false, false };
+    std::array<bool, 2> no_y { false, false }; // "noy start|end": słup bez Y na końcu przęsła
 };
 
 // czyta dopiski do "endtraction" włącznie; Origin: przesunięcie punktów (origin scenerii)
@@ -67,6 +68,9 @@ read_traction_tail( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Ta
             Parser >> Tail.pull[ 0 ] >> Tail.pull[ 1 ];
             Tail.pulled = true;
         }
+        else if( token == "noy" ) {
+            Tail.no_y[ Parser.getToken<std::string>() == "end" ? 1 : 0 ] = true;
+        }
         else if( token == "gap" ) {
             auto const which { Parser.getToken<std::string>() == "messenger" ? 1 : 0 };
             Parser.getTokens( 2 );
@@ -99,6 +103,9 @@ write_traction_tail( std::ostream &Output, traction_tail const &Tail ) {
     }
     if( Tail.pulled ) {
         Output << "pull " << Tail.pull[ 0 ] << ' ' << Tail.pull[ 1 ] << ' ';
+    }
+    for( int end = 0; end < 2; ++end ) {
+        if( Tail.no_y[ end ] ) { Output << "noy " << ( end == 0 ? "start" : "end" ) << ' '; }
     }
     for( int which = 0; which < 2; ++which ) {
         if( Tail.gapped[ which ] ) { Output << "gap " << ( which == 0 ? "contact" : "messenger" ) << ' ' << Tail.gap[ which ][ 0 ] << ' ' << Tail.gap[ which ][ 1 ] << ' '; }

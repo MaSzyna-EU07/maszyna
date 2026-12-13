@@ -21494,3 +21494,8 @@ msgstr "Nazwa izolatora sekcyjnego nie może mieć spacji, ';' ani cudzysłowów
 
 msgid "The name of the section insulator, only to tell it apart on the lists; Enter takes it"
 msgstr "Nazwa izolatora sekcyjnego, tylko do odróżniania go na listach; Enter zatwierdza"
+msgid "No Y suspension here"
+msgstr "Bez podwieszenia Y przy tym słupie"
+
+msgid "The spans on both sides of this suspension get no Y wire, though their type of net has one. Below 1 m of system height the shortest Y of the type is used anyway"
+msgstr "Przęsła po obu stronach tego podwieszenia nie dostają linki Y, choć ich typ sieci ją ma. Przy wysokości konstrukcyjnej poniżej 1 m i tak jest najkrótszy Y typu"

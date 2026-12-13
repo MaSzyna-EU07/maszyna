@@ -755,6 +755,7 @@ void keep_lifted(catenary::suspension const &Current, catenary::suspension &Data
 	Data.cord_band = Current.cord_band;
 	Data.stay_hole = Current.stay_hole;
 	Data.cord_band_at = Current.cord_band_at;
+	Data.no_y = Current.no_y;             // and the Y taken off at this suspension
 	if (false == Current.above_pole)
 		return;
 	Data.above_pole = true;
@@ -10985,10 +10986,26 @@ void catenary_editor::render_catenary_cantilever_ui()
 		return;
 	// the adjustments of the cantilever and the pole: folded, the title says when one of them is set
 	{
-		auto const set{data->stay_shift != 0.0 || data->strut_shift != 0.0 || data->turn_by_hand != 0.0 || data->lean != 0.0 || has_brace(*data) || data->stay_gap != 0.0 || data->arms_spread != 0.0 || data->rope_shift != 0.0 || data->cord_shift != 0.0 || false == data->cord_band.empty() || data->stay_hole != 0
+		auto const set{data->no_y || data->stay_shift != 0.0 || data->strut_shift != 0.0 || data->turn_by_hand != 0.0 || data->lean != 0.0 || has_brace(*data) || data->stay_gap != 0.0 || data->arms_spread != 0.0 || data->rope_shift != 0.0 || data->cord_shift != 0.0 || false == data->cord_band.empty() || data->stay_hole != 0
 		               || std::any_of(data->overrides.begin(), data->overrides.end(), [](auto const &O) { return O.first == "strut" || O.first == "stay" || O.first == "steady"; })};
 		if (ImGui::CollapsingHeader(set ? STR_C("Adjustments (set)###adjustments") : STR_C("Adjustments###adjustments")))
 		{
+			// no Y at this suspension though the type of the net has it (the user 2026-12-13): below 1 m of system height the
+			// shortest Y of the type is drawn by itself, this takes it off altogether, for both spans of the suspension
+			{
+				auto const index{static_cast<std::size_t>(tool.selected)};
+				auto off{data->no_y};
+				if (ImGui::Checkbox(STR_C("No Y suspension here"), &off))
+				{
+					auto changed{*data};
+					changed.no_y = off;
+					tool.undo.push_back({++tool.group, false, index, *data, std::nullopt, false});
+					catenary_scene_update(index, changed);
+					tool.probed = false;
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", STR_C("The spans on both sides of this suspension get no Y wire, though their type of net has one. Below 1 m of system height the shortest Y of the type is used anyway"));
+			}
 			// the top mount of a tubular cantilever moved up or down: the solver takes a shorter or a longer stay tube or rod
 			if (auto const *data{catenary_scene_get(static_cast<std::size_t>(tool.selected))}; data != nullptr && (tool.expert || data->stay_shift != 0.0) && data->has_pole && (data->card / 100 == 7 || data->card / 100 == 10 || data->card / 100 == 11 || data->card / 100 == 12))
 			{

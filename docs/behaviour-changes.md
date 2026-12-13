@@ -297,6 +297,15 @@ existing data.
   short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
+  the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
+  shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
+  execution 7) rather than the one by the span; the catalogue has its tables for 1.70 m only. A suspension can also have
+  no Y at all: `no_y` in its `node … suspension` entry, set in the editor ("No Y suspension here", under Adjustments),
+  writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
+  hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
+  Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+
 ## Rendering
 
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
