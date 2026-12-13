@@ -741,6 +741,8 @@ struct global_settings {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
+    // the textures leave out their largest levels when the device memory runs short (gfx.vulkan.texturebudget)
+    bool gfx_vulkan_texturebudget { true };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };
