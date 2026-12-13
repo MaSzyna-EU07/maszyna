@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 // glfw declares its vulkan functions only when the vulkan headers come before its own, and stdafx.h brings glfw in first
 extern "C" GLFWAPI VkResult glfwCreateWindowSurface(VkInstance instance, GLFWwindow *window, VkAllocationCallbacks const *allocator, VkSurfaceKHR *surface);
+extern "C" GLFWAPI void glfwInitVulkanLoader(PFN_vkGetInstanceProcAddr loader);
 extern "C" GLFWAPI int glfwGetPhysicalDevicePresentationSupport(VkInstance instance, VkPhysicalDevice device, std::uint32_t queuefamily);
 
 namespace vk14

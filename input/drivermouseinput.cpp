@@ -621,6 +621,9 @@ drivermouse_input::default_bindings() {
         { "maxcurrent_sw:", {
             motoroverloadrelaythresholdtoggle,
             none } },
+        { "emergencymotors_sw:", {
+            emergencymotorstoggle,
+            none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,
             none } },
