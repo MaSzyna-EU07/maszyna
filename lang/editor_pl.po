@@ -20562,8 +20562,8 @@ msgstr "Pochyl z przechyłką"
 msgid "The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved"
 msgstr "Obrót wokół osi z ustawiony według przechyłki toru w miejscu punktu, żeby model pochylał się jak tor na łuku. Balisa ETCS dostaje go sama przy wstawianiu i przesuwaniu"
 
-msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
-msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
+msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off, \"hide\" switches it off and hides its model; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
+msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt, \"hide\" wyłącza go i ukrywa jego model; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
 
 msgid "Pick one of the scenery, by a part of its name"
 msgstr "Wybierz z obecnych w scenerii, po części nazwy"
@@ -21243,6 +21243,9 @@ msgstr "Ograniczenie %.0f km/h zaczyna się %.0f m dalej, w drodze hamowania %.0
 msgid "An infill group %.0f m before its signal: it tells of it from 600 m at least, Ie-4 § 59"
 msgstr "Grupa infill %.0f m przed swoim semaforem: ma o nim informować z co najmniej 600 m, Ie-4 § 59"
 
+msgid "The group %.0f m before its signal: a train reads it with its head past the signal, and at stop it trips there. 10 m at least"
+msgstr "Grupa %.0f m przed swoim semaforem: pociąg odczytuje ją z czołem już za semaforem, a przy sygnale „Stój” hamuje tam nagle. Co najmniej 10 m"
+
 msgid "No infill group before the signal %s: a train learns it cleared only at this group, braking to it (Ie-4 § 59)"
 msgstr "Brak grupy infill przed semaforem %s: pociąg dowiaduje się o zmianie sygnału dopiero przy tej grupie, hamując do niej (Ie-4 § 59)"
 
@@ -21374,6 +21377,101 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
+
+# scenery editor: switch speeds, the selection filter, the track geometry, the level priority of ETCS
+
+msgid "Else level"
+msgstr "Inaczej poziom"
+
+msgid "A train not fitted for the levels above takes this one"
+msgstr "Pociąg niewyposażony na poziomy powyżej przyjmuje ten"
+
+msgid "+ Level of lower priority"
+msgstr "+ Poziom o niższym priorytecie"
+
+msgid "The order lists the levels in their priority (packet 41): a train takes the first one it is fitted for, as level 2, else level 1, else SHP. A train fitted for none of them leaves the order"
+msgstr "Rozkaz podaje poziomy w kolejności ich priorytetu (pakiet 41): pociąg przyjmuje pierwszy, na który jest wyposażony, np. poziom 2, inaczej poziom 1, inaczej SHP. Pociąg niewyposażony na żaden z nich pomija rozkaz"
+
+msgid "Speed to P2 (km/h)"
+msgstr "Prędkość do P2 (km/h)"
+
+msgid "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own"
+msgstr "Ograniczenie prędkości na torze zasadniczym rozjazdu, od punktu 1 do punktu 2.\nPuste: bez własnego ograniczenia"
+
+msgid "Speed to P4 (km/h)"
+msgstr "Prędkość do P4 (km/h)"
+
+msgid "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own"
+msgstr "Ograniczenie prędkości na torze zwrotnym rozjazdu, od punktu 3 do punktu 4.\nPuste: bez własnego ograniczenia"
+
+msgid "Selection filter"
+msgstr "Filtr zaznaczenia"
+
+msgid "Selection filter (on)"
+msgstr "Filtr zaznaczenia (włączony)"
+
+msgid "Which tracks a box, the spread along the joins and + Joined select"
+msgstr "Które tory zaznaczają ramka, rozszerzanie wzdłuż połączeń i + Połączone"
+
+msgid "Plain tracks with no curve"
+msgstr "Zwykłe tory bez łuku"
+
+msgid "Plain tracks with a curve"
+msgstr "Zwykłe tory z łukiem"
+
+msgid "curves"
+msgstr "łuki"
+
+msgid "Keep only these in the selection"
+msgstr "Zostaw w zaznaczeniu tylko te"
+
+msgid "%s left in the selection"
+msgstr "W zaznaczeniu zostaje: %s"
+
+msgid "Takes out of the selection the tracks the filter doesn't take"
+msgstr "Usuwa z zaznaczenia tory, których filtr nie przyjmuje"
+
+msgid "Select a track which isn't a switch first"
+msgstr "Najpierw zaznacz tor, który nie jest rozjazdem"
+
+msgid "From switch to switch: %s selected"
+msgstr "Od rozjazdu do rozjazdu: zaznaczono %s"
+
+msgid "A straight, %.0f m"
+msgstr "Prosta, %.0f m"
+
+msgid "Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"
+msgstr "Łuk R %.0f m w najostrzejszym miejscu, zwrot o %.1f° na %.0f m"
+
+msgid "Read roughly from the shape of the plain tracks selected: the smallest radius along them, how far they turn and their length"
+msgstr "Odczytane w przybliżeniu z kształtu zaznaczonych zwykłych torów: najmniejszy promień wzdłuż nich, kąt zwrotu i długość"
+
+msgid "Switch like %s"
+msgstr "Rozjazd jak %s"
+
+msgid "Switch %s"
+msgstr "Rozjazd %s"
+
+msgid "Switch R %.0f m, 1:%.1f, of no template known"
+msgstr "Rozjazd R %.0f m, 1:%.1f, bez znanego wzorca"
+
+msgid "Switch of a shape not read"
+msgstr "Rozjazd o nieodczytanym kształcie"
+
+msgid "The template the switch was laid by, or the one of the catalogue nearest to its shape: the radius and the angle of its diverging path"
+msgstr "Wzorzec, według którego rozjazd ułożono, albo wzorzec z katalogu najbliższy jego kształtowi: promień i skos toru zwrotnego"
+
+msgid "Speed to P4 from the radius"
+msgstr "Prędkość do P4 z promienia"
+
+msgid "Sets the speed of the diverging path of each selected switch as its radius allows it; the main path keeps its speed"
+msgstr "Ustawia prędkość toru zwrotnego każdego zaznaczonego rozjazdu na taką, na jaką pozwala jego promień; tor zasadniczy zachowuje swoją prędkość"
+
+msgid "Switch to switch"
+msgstr "Od rozjazdu do rozjazdu"
+
+msgid "Selects the plain tracks joined to the selected ones, up to the switches on both sides"
+msgstr "Zaznacza zwykłe tory połączone z zaznaczonymi, aż do rozjazdów po obu stronach"
 
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"

@@ -357,6 +357,7 @@ set(SOURCES
 "editor/editorSwitchStore.cpp"
 "editor/editorFillStore.cpp"
 "editor/editorSwitchCurve.cpp"
+"editor/editorArcReading.cpp"
 "editor/editorKilometrage.cpp"
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"
@@ -512,6 +513,7 @@ set(SOURCES
 "rendering/common/windscreenwater.cpp"
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
+"rendering/common/fieldinsects.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -917,6 +919,8 @@ set(CORE_SOURCES
 "physics/steam/boiler.cpp"
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
+# the lines logged by every thread, queued for the log service
+"utilities/logqueue.cpp"
 "utilities/parser.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"

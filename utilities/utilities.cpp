@@ -403,12 +403,14 @@ std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8(
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
-
-	float minutesintegral;
-	auto const minutesfractional{std::modf(Minutes, &minutesintegral)};
+	// counted in whole tenths, a hundredth of a minute given for the error of the float: 3.99 is 4 minutes, not 3 and ten
+	// tenths. a negative time (CompareTime() of a timetable whose times go back), or not a number, is written as 0
+	auto const time{Minutes > 0.f ? std::min(static_cast<double>(Minutes), 1e9) : 0.0};
+	auto const tenths{static_cast<long long>(std::floor(time * 10.0 + 0.1))};
+	auto const wholeminutes{tenths / 10};
 	auto const width{Width - 1};
-	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + minutesintegral).substr(1, 2) : to_string(minutesintegral, 0));
-	return minutes.substr(minutes.size() - width, width) + fractionlabels[static_cast<int>(std::floor(minutesfractional * 10 + 0.1))];
+	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + wholeminutes).substr(1, 2) : std::to_string(wholeminutes));
+	return minutes.substr(minutes.size() - width, width) + fractionlabels[tenths % 10];
 }
 
 int stol_def(const std::string &str, const int &DefaultValue)
@@ -1168,19 +1170,18 @@ bool erase_extension(std::string &Filename)
 {
 
 	auto const extensionpos{Filename.rfind('.')};
+	auto const folderend{Filename.find_last_of("/\\")};
+	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
-	if (extensionpos == std::string::npos)
+	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
+	// folder above (..) aren't an extension
+	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}
-
-	if (extensionpos != Filename.rfind("..") + 1)
-	{
-		// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
-		Filename.erase(extensionpos);
-		return true;
-	}
-	return false;
+	// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
+	Filename.erase(extensionpos);
+	return true;
 }
 
 void erase_leading_slashes(std::string &Filename)
