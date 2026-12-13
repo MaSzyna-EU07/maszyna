@@ -259,9 +259,15 @@ namespace gl
         // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
         // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
         glm::vec4 tree_wind;
+        // the script screens drawn as displays (gfx::exposure_settings::screen_display()): x 1 when they are (screens.display), y the
+        // fixed exposure multiplier the tonemapping applies, z 1 when it applies the automatic exposure too, w the share of the bloom
+        // in the image
+        glm::vec4 screen_display;
+        // xyz: the gains of the white balance of the tonemapping, 0 when there is none (gfx::exposure_settings::white_balance())
+        glm::vec4 screen_white_balance;
     };
 
-    static_assert(sizeof(scene_ubs) == 1328 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1360 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -364,6 +370,8 @@ namespace gl
 
         glm::mat4 future;
         float opacity;
+        // the light of a lit submodel, 0 for the rest. negative for the surface of a script screen drawn as a display (screens.display):
+        // the shaders take the same light from it (abs), and show the image of the script as it is on the monitor
         float emission;
         float fog_density;
         float alpha_mult;

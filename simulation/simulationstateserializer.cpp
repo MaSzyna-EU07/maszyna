@@ -637,6 +637,36 @@ cache_folder( std::string const &Cachefile ) {
     return ( split == std::string::npos ? std::string {} : Cachefile.substr( 0, split + 1 ) );
 }
 
+// whether what was written before (the shared segments of the logic cache, the packages of the maps) may be taken over as it was:
+// only in the editor's compile after a save (--build-caches --reuse-segments). a game load and the compile for the release packages
+// make it all
+bool
+reuse_asked() {
+
+    return true == Global.test.build_caches && true == Global.test.reuse_segments;
+}
+
+// the shared segments of the logic cache written before which the split may take over, as they were: only for the editor's compile
+// after a save (reuse_asked())
+world_logic_cache::earlier_cache
+earlier_segments( std::string const &Cachefile, std::uint64_t const Engine ) {
+
+    world_logic_cache::earlier_cache earlier;
+    if( true == reuse_asked() ) {
+        world_logic_cache::read_earlier( Cachefile, cache_folder( Cachefile ), Engine, earlier );
+    }
+    return earlier;
+}
+
+// how many shared segments the split took over from the cache written before, for the log
+void
+log_taken_segments( std::vector<world_logic_cache::segment> const &Segments ) {
+
+    if( auto const taken { std::ranges::count_if( Segments, []( world_logic_cache::segment const &Part ) { return Part.taken != 0; } ) }; taken > 0 ) {
+        WriteLog( std::format( "Logic cache: {} shared segments taken over from the cache written before, as they were", taken ) );
+    }
+}
+
 // the segments of a cache for the log: how many are shared and how many bytes they hold, and the same of those of the scenario
 std::string
 segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
@@ -647,7 +677,11 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     for( auto const &part : Segments ) {
         // the tape of a segment written out to a file is there
         std::error_code ignored;
-        auto const size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
+        auto size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
+        if( part.taken != 0 ) {
+            // taken over from the cache written before, in its file
+            size = part.taken;
+        }
         if( part.shared != 0 ) {
             ++shared;
             sharedbytes += size;
@@ -679,10 +713,10 @@ shapeCacheEngine( std::uint64_t const Logicengine ) {
 
 // opens the cache of the shapes of the scenario if it's current. returns: the empty string when it is, the reason why not otherwise
 std::string
-openShapeCache( std::string const &Scenariofile, std::uint64_t const Engine, std::uint64_t const Source, std::shared_ptr<scene::shape_blocks::Reader> &Reader ) {
+openShapeCache( std::string const &Scenariofile, bool const Chosentrainsets, std::uint64_t const Engine, std::uint64_t const Source, std::shared_ptr<scene::shape_blocks::Reader> &Reader ) {
 
     auto reader { std::make_shared<scene::shape_blocks::Reader>() };
-    if( auto const reason { reader->Open( FileOnDisk( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile ) ), Engine, Source ) }; false == reason.empty() ) {
+    if( auto const reason { reader->Open( FileOnDisk( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile, Chosentrainsets ) ), Engine, Source ) }; false == reason.empty() ) {
         return reason;
     }
     Reader = std::move( reader );
@@ -741,24 +775,34 @@ heightLayerTerrain() {
     return terrain;
 }
 
-// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes, and the sections of the cache get their
-// shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their sections, made
-// as always. with world.terrain.heights the height layer is made of them once that cache is there, before they're let go of
+// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes. with world.terrain.heights the height layer
+// is made of them once that cache is there, before they're let go of
+void
+storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
+
+    auto const chosentrainsets { false == State.cachesettings.trainset_overrides.empty() };
+    auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
+    if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+    if( auto const reason { openShapeCache( State.scenariofile, chosentrainsets, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+        return;
+    }
+    if( true == State.scratchpad.binary.terrain_heights ) {
+        Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ), Heightsengine, State.logicsource, heightLayerTerrain() );
+    }
+    Region->ReleaseStoredShapes();
+}
+
+// world.terrain: the shapes read while the tape was recorded go to the cache of the shapes (storeShapeCache()), and the sections of the
+// cache get their shapes from it. without a tape recorded, or a cache of the shapes written and read back, the shapes stay with their
+// sections, made as always: those waiting in the spill of the first load (world.streaming) are put back there
 void
 attachShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uint64_t const Heightsengine ) {
 
     if( ( nullptr == State.shapes ) && ( State.logicsource != 0 ) ) {
-        auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile ) };
-        if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
-        if( auto const reason { openShapeCache( State.scenariofile, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
-            ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
-            return;
-        }
-        if( true == State.scratchpad.binary.terrain_heights ) {
-            Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile ), Heightsengine, State.logicsource, heightLayerTerrain() );
-        }
-        Region->ReleaseStoredShapes();
+        storeShapeCache( State, Engine, Heightsengine );
     }
+    Region->RestoreSpilledShapes();
     if( nullptr != State.shapes ) {
         Region->AttachStoredShapes( State.shapes );
     }
@@ -813,12 +857,27 @@ map_settings( world_logic_cache::load_settings Settings ) {
     return Settings;
 }
 
-// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state
+// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
+// where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
+// be made by to be taken over
 void
-write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
+write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
+    auto const settings { map_settings( State.cachesettings ) };
+    // every package gets the key of its run; in the editor's compile (reuse_asked()) the packages written before whose runs are as
+    // they were are taken over, rather than made again
+    world_source::earlier_packages earlier;
+    earlier.engine = Engine;
+    earlier.includes = Includes;
+    if( true == reuse_asked() ) {
+        earlier.read = [ &settings ]( std::string const &File ) -> std::optional<world_source::package> {
+            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
+            if( true == folder.empty() ) { return std::nullopt; }
+            return world_source::earlier_package( FileOnDiskToWrite( folder ), settings );
+        };
+    }
     world_source::split_result result;
-    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings, &earlier ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
         State.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
         return;
@@ -830,8 +889,13 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     for( auto const &[ reason, count ] : reasons ) {
         WriteLog( std::format( "World source: {} runs of includes of the scenario got no package: {}", count, reason ) );
     }
-    auto const settings { map_settings( State.cachesettings ) };
     for( auto &package : result.packages ) {
+        if( true == package.taken ) {
+            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+            WriteLog( std::format( R"(World source: "{}" taken over from the package written before, as it was, {} files)", folder, package.files.size() ) );
+            State.cachefiles.emplace_back( folder );
+            continue;
+        }
         package.stamps = world_logic_cache::stamp_files( package.files );
         package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
         auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
@@ -939,7 +1003,9 @@ start_order( world_logic_cache::statement_table const &Table ) {
 
 } // namespace
 
-// the hash of this build for the logic cache: the tokens the loader asks for may change with any version
+// the hash of this build for the logic cache: the tokens the loader asks for may change with any version. not a version number of
+// the format bumped by hand: the tape holds the tokens as the loader asked for them (lowercased or not, up to which marks, skipped),
+// and the code which asks is that of every node, event and vehicle the scenery has, so no change of it could be told from the others
 std::uint64_t
 state_serializer::logic_cache_engine() {
     return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
@@ -968,7 +1034,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.terrain = Terrainblocks;
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     settings.terrain_heights = heightLayerWanted();
-    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
     std::shared_ptr<scene::shape_blocks::Reader> shapes;
@@ -983,7 +1049,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
         if( ( true == reason.empty() ) && ( true == Terrainblocks ) ) {
             // the tape holds no shapes: it's replayed only with the cache of the shapes made with it
-            if( auto const shapesreason { openShapeCache( Scenariofile, shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
+            if( auto const shapesreason { openShapeCache( Scenariofile, false == settings.trainset_overrides.empty(), shapeCacheEngine( logic_cache_engine() ), logicSource( cachefile ), shapes ) }; false == shapesreason.empty() ) {
                 reason = std::format( "the cache of the shapes isn't current, {}", shapesreason );
             }
         }
@@ -1035,23 +1101,23 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     }
     auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
     state->cachesettings = std::move( settings );
-    if( true == state->input.ok() ) {
-        state->input.startRecording( state->recorder );
-        state->recording = true;
-        // the tape goes out to a file as it's recorded, without the file it stays in memory. the files a load the game ended during
-        // left behind go first
-        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
-        world_logic_cache::RemoveStaleTapeFiles( writtenfile );
-        state->tapefile = std::filesystem::path { world_logic_cache::TapeFileName( writtenfile ) };
-        state->tapestream.emplace( state->tapefile, std::ios::binary | std::ios::trunc );
-        if( true == state->tapestream->is_open() ) {
-            state->recorder.spill( *state->tapestream );
-        }
-        else {
-            state->tapestream.reset();
-            state->tapefile.clear();
-        }
+    if( false == state->input.ok() ) {
+        return state;
     }
+    // the tape goes out to a file next to the cache as it's recorded. a folder where it can't, can't take the cache either: the
+    // scenery is read from its files then, as with world.binary no, rather than recorded for nothing on every start
+    std::ofstream tape;
+    auto tapefile { world_logic_cache::OpenTapeFile( FileOnDiskToWrite( cachefile ), tape ) };
+    if( true == tapefile.empty() ) {
+        WriteLog( std::format( "Logic cache not recorded: \"{}\" can't be written there, the scenery is read from its files", cachefile ) );
+        state->cachefailures.emplace_back( std::format( "{} can't be written", cachefile ) );
+        return state;
+    }
+    state->input.startRecording( state->recorder );
+    state->recording = true;
+    state->tapefile = std::move( tapefile );
+    state->tapestream.emplace( std::move( tape ) );
+    state->recorder.spill( *state->tapestream );
     return state;
 }
 
@@ -1117,16 +1183,38 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // world.terrain: the shapes are kept in the cache of the shapes beside the logic cache, so not where there's no logic cache (nor with
     // world.source, which reads none), nor on the planet, nor in a test run without the assets, which has no shapes. the binary terrain
     // files are neither read nor written then
-    auto const terrainblocks {
+    auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
-    auto const binaryterrain { false == terrainblocks && true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    auto binaryterrain { false == terrainblocks && classicterrain };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks ) };
+    if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
+        // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
+        // without world.terrain, rather than the scenery read from its text on every start: with the binary terrain files, and with the
+        // logic cache recorded without the key (of a release package built without it, or of the player's starts before the key) when
+        // that one is current
+        terrainblocks = false;
+        binaryterrain = classicterrain;
+        WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
+        state.reset();
+        state = make_deserializer_state( Scenariofile, binaryterrain, terrainblocks );
+    }
 
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
+	if( terrainblocks && state->recording && Global.world_streaming ) {
+		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
+		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
+		auto const chosentrainsets { false == state->cachesettings.trainset_overrides.empty() };
+		std::string heightsfile;
+		if( true == state->scratchpad.binary.terrain_heights ) {
+			heightsfile = FileOnDiskToWrite( scene::height_layer::FileName( Global.asCurrentSceneryPath, Scenariofile, chosentrainsets ) );
+		}
+		Region->SpillShapes( FileOnDiskToWrite( scene::shape_blocks::FileName( Global.asCurrentSceneryPath, Scenariofile, chosentrainsets ) ), heightsfile );
+	}
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
 		state->scratchpad.binary.terrain = binaryterrain;
@@ -1909,7 +1997,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };
@@ -1938,12 +2026,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         std::vector<world_logic_cache::segment> segments;
         if( true == error.empty() && true == world_source_write_asked() ) {
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
-            write_world_source( *state, tape, files );
+            write_world_source( *state, tape, files, includes, logic_cache_engine() );
         }
         // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
         auto const recordedstatements { state->statements.statements.size() };
         if( true == error.empty() ) {
-            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} );
+            // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
+            // are taken over rather than made again, in the editor's compile
+            auto const earlier { earlier_segments( writtenfile, logic_cache_engine() ) };
+            error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {}, &earlier );
         }
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
@@ -1984,6 +2075,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
             WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
+            log_taken_segments( segments );
             if( auto const leftout { recordedstatements - state->statements.statements.size() }; leftout > 0 ) {
                 WriteLog( std::format( "Logic cache: {} statements of the shapes of the cache of the shapes left off its tapes (world.terrain)", leftout ) );
             }
@@ -2000,7 +2092,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
 			scene::FarTerrain.Open(
-				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
+				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
 
@@ -2021,7 +2113,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	// logic cache, once all the shapes are in place
 	if( Global.gfx_geometry_compact_cache && ( state->logicsource != 0 ) && scene::shape_node::CompactGeometry() && ( false == state->scratchpad.binary.terrainBlocks ) ) {
 		Region->AttachShapeBlocks(
-			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
+			scene::shape_blocks::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::shape_blocks::EngineHash( logic_cache_engine() ), state->logicsource );
 	}
 
 	keep_regions( state );
