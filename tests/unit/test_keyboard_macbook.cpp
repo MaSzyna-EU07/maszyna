@@ -3,11 +3,13 @@
 #include "input/driverkeyboardinput.h"
 #include "logcapture.h"
 
+#include <filesystem>
 #include <format>
 #include <map>
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 // the preset of the keyboard for a MacBook (data/eu07_input-keyboard-macbook.ini, docs/macos.md), read the way the game
@@ -92,6 +94,26 @@ std::string named(user_command const command)
 	return simulation::Commands_descriptions[static_cast<std::size_t>(command)].name;
 }
 
+// a folder in the build folder, removed when the test is through with it, also when it stops early
+struct ScratchFolder
+{
+	explicit ScratchFolder(std::string_view const name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name)
+	{
+		std::error_code ignored;
+		std::filesystem::remove_all(path, ignored);
+		std::filesystem::create_directories(path);
+	}
+	ScratchFolder(ScratchFolder const &) = delete;
+	ScratchFolder &operator=(ScratchFolder const &) = delete;
+	~ScratchFolder()
+	{
+		std::error_code ignored;
+		std::filesystem::remove_all(path, ignored);
+	}
+
+	std::filesystem::path const path;
+};
+
 } // namespace
 
 TEST_CASE("macbook keyboard preset: every command has a key of its own that a MacBook has")
@@ -174,4 +196,31 @@ TEST_CASE("macbook keyboard preset: the keys of the driving commands give them")
 	CHECK(keyboard.pressed({}, GLFW_KEY_A) == hornlowactivate);
 	// Shift+digit is left to the events of the scenery
 	CHECK(keyboard.pressed({shiftKey}, GLFW_KEY_1) == none);
+}
+
+TEST_CASE("keyboard bindings: saved and read back, they are the same, entries without a description too")
+{
+	ScratchFolder const folder{"keyboard_bindings_save"};
+	auto const file{(folder.path / "eu07_input-keyboard.ini").generic_string()};
+	std::filesystem::copy_file(EU07_GAME_DATA "/eu07_input-keyboard-macbook.ini", file);
+
+	PresetKeyboard saved{file};
+	REQUIRE(saved.loaded);
+	// every other entry without a description, the first one among them
+	bool clear{true};
+	for (auto &binding : saved.bindings())
+	{
+		if (clear)
+		{
+			std::get<std::string>(binding.second).clear();
+		}
+		clear = !clear;
+	}
+	saved.dump_bindings();
+
+	PresetKeyboard readBack{file};
+	CHECK(readBack.loaded);
+	CHECK(std::filesystem::exists(file));
+	CHECK_FALSE(std::filesystem::exists(file + ".tmp"));
+	CHECK(readBack.bindings() == saved.bindings());
 }

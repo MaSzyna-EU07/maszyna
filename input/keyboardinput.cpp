@@ -9,6 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include "input/keyboardinput.h"
 #include "input/movementaxis.h"
 #include "utilities/Globals.h"
@@ -144,7 +147,8 @@ keyboard_input::recall_bindings() {
 bool
 keyboard_input::recall_bindings( std::string_view const path ) {
 
-	cParser bindingparser(std::string(path), cParser::buffer_FILE);
+	bindingsFile = path; // the bindings are saved where they were read from, so that the changes are read back
+	cParser bindingparser(bindingsFile, cParser::buffer_FILE);
 
 	bindingparser.skipComments = false;
     if( false == bindingparser.ok() ) {
@@ -258,8 +262,9 @@ void keyboard_input::yield_default( user_command const Command ) {
 
 void keyboard_input::dump_bindings() const
 {
-	std::fstream stream("eu07_input-keyboard.ini",
-	             std::ios_base::binary | std::ios_base::trunc | std::ios_base::out);
+	// written beside the file and moved over it, so that a failed write leaves the old bindings in place
+	auto const temporaryFile { bindingsFile + ".tmp" };
+	std::ofstream stream(temporaryFile, std::ios_base::binary | std::ios_base::trunc);
 
 	if (!stream.is_open()) {
 		ErrorLog("failed to save keyboard config");
@@ -283,7 +288,18 @@ void keyboard_input::dump_bindings() const
 
         std::string description = std::get<std::string>(binding.second);
         if (description.size() > 0)
-            stream << " // " << description << "\r\n";
+            stream << " // " << description;
+        stream << "\r\n";
+	}
+
+	stream.close();
+	std::error_code error;
+	if (!stream.fail()) {
+		fs::rename(temporaryFile, bindingsFile, error);
+	}
+	if (stream.fail() || error) {
+		ErrorLog("failed to save keyboard config");
+		fs::remove(temporaryFile, error);
 	}
 }
 

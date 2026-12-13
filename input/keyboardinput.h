@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <unordered_map>
 #include <array>
+#include <string>
 #include <string_view>
 #include "input/command.h"
 
@@ -95,6 +96,7 @@ protected:
 // members
 	bindingsetup_sequence m_bindingsetups;
     std::set<user_command> m_recalled; // the commands the file of the bindings lists
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
 
 private:
 // types

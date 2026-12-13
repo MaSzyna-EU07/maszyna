@@ -130,7 +130,9 @@ scenery and Ctrl+digit for the cameras of the free fly mode):
 | Next room forward / backward | Home / End | Shift+U / Shift+J |
 | Big time jump (debug) | Ctrl+F1 | Ctrl+Shift+F1 |
 
-Everything else stays where it was. The F-keys (the panels, the views, F4 out of the cab) take Fn.
+Everything else stays where it was. The F-keys (the panels, the views, F4 out of the cab) take Fn. The keymapper of the
+launcher saves its changes into the file the bindings were read from, so into the profile once the preset is there. It
+writes every binding anew, without the comments and the lines it doesn't know.
 
 macOS keeps some keys for itself in its default settings, and the game doesn't get them: Ctrl+←/→ (the mirrors in the cab)
 switch the desktops, Ctrl+↑/↓ (the fast free camera) show Mission Control and the windows of the app, Ctrl+F1–F8 (Ctrl+F6
