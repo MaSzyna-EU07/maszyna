@@ -813,7 +813,7 @@ class Vehicle
 	// the excitation of the generator by an amplistat and its selective node, DEExcitation (physics/components/selectiveexcitation.h)
 	SelectiveExcitation const &Excitation() const { return selectiveExcitation; }
 	// the main circuit with a branch and a current for each motor, DEMotors (physics/components/tractioncircuit.h)
-	TractionCircuit const &Circuit() const { return tractionCircuit; }
+	TractionCircuit const &MotorCircuit() const { return tractionCircuit; }
 	// for the tests: the circuit set otherwise, without its slip relays for a test of the generator on a resistor say
 	TractionCircuit &CircuitForTest() { return tractionCircuit; }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)

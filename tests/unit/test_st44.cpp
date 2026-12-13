@@ -80,7 +80,7 @@ TEST_CASE("st44: the file reads, with every part of the new physics") {
 	CHECK(loco->DElist[15].RPM == doctest::Approx(750.0));
 	CHECK(loco->DElist[1].RPM == doctest::Approx(400.0));
 	CHECK(loco->Excitation().config.enabled);
-	CHECK(loco->Circuit().config.enabled);
+	CHECK(loco->MotorCircuit().config.enabled);
 	CHECK(loco->ShuntResistance().Enabled());
 	CHECK(loco->Cooling().config.enabled);
 	CHECK(loco->Governor().config.enabled);
@@ -531,9 +531,9 @@ TEST_CASE("st44 snapshot: restored on position 15 with the field shunted, the ST
 	CHECK(second->ScndCtrlPos() == first->ScndCtrlPos());
 	CHECK(second->Excitation().FieldCurrent() == doctest::Approx(first->Excitation().FieldCurrent()));
 	CHECK(second->Excitation().Core() == doctest::Approx(first->Excitation().Core()));
-	CHECK(second->Circuit().Voltage() == doctest::Approx(first->Circuit().Voltage()));
-	CHECK(second->Circuit().Current() == doctest::Approx(first->Circuit().Current()));
-	CHECK(second->Circuit().Temperatures()[0] == doctest::Approx(first->Circuit().Temperatures()[0]));
+	CHECK(second->MotorCircuit().Voltage() == doctest::Approx(first->MotorCircuit().Voltage()));
+	CHECK(second->MotorCircuit().Current() == doctest::Approx(first->MotorCircuit().Current()));
+	CHECK(second->MotorCircuit().Temperatures()[0] == doctest::Approx(first->MotorCircuit().Temperatures()[0]));
 	CHECK(second->Cooling().Oil() == doctest::Approx(first->Cooling().Oil()));
 	CHECK(second->Cooling().EngineWater() == doctest::Approx(first->Cooling().EngineWater()));
 	// a step on, the amplistat goes on from the voltage and the current the generator had
@@ -555,7 +555,7 @@ TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circui
 		snapshot::capture_mover(entry, loco.physics());
 		entry.set("motorcircuit", std::string{"80 0 "} + count + " 100 100 60 60 500 200 510");
 		snapshot::apply_mover(loco.physics(), entry);
-		CHECK(loco->Circuit().GeneratorTemperature() != doctest::Approx(80.0));
+		CHECK(loco->MotorCircuit().GeneratorTemperature() != doctest::Approx(80.0));
 	}
 }
 
@@ -717,7 +717,7 @@ TEST_CASE("st44: the file read without one of what the amplistat needs runs with
 		vehicle loco{definition::source(st44_changed(folder, {{change.from, change.to}})), 0.0, "st44", 1};
 		CHECK(logged(log, "the excitation by the amplistat needs " + change.missing));
 		CHECK_FALSE(loco->Excitation().config.enabled);
-		CHECK_FALSE(loco->Circuit().config.enabled);
+		CHECK_FALSE(loco->MotorCircuit().config.enabled);
 		CHECK_FALSE(loco->HasEmergencyExcitation());
 	}
 	// the whole file: nothing missing, nothing logged
@@ -792,12 +792,12 @@ TEST_CASE("st44 relays: at the limit of adhesion the slip relays take the excita
 			book_conditions(loco);
 		}
 		since += step_time;
-		if (loco->Circuit().IsSlipping() != slipping) {
+		if (loco->MotorCircuit().IsSlipping() != slipping) {
 			shortest = std::min(shortest, since);
 			since = 0.0;
 			picks += slipping ? 0 : 1;
 		}
-		slipping = loco->Circuit().IsSlipping();
+		slipping = loco->MotorCircuit().IsSlipping();
 		time += slipping ? step_time : 0.0;
 	});
 	MESSAGE("the slip relays picked up ", picks, " times in 30 s, ", time, " s in all, the shortest state ", shortest, " s, the current ", loco->Im, " A");

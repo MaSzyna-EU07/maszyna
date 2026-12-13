@@ -1618,10 +1618,10 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	read_not_negative(engineGuard.oilLoadOff, "LoadSheddingOilTemperature", Input);
 	read_not_negative(engineGuard.loadOffHysteresis, "LoadSheddingHysteresis", Input);
 	read_not_negative(engineGuard.overspeedRpm, "EngineOverspeedRpm", Input);
-	read_not_negative(engineGuard.auxiliaryCubic, "AuxiliaryCubicPower", Input);
-	read_not_negative(engineGuard.auxiliaryLinear, "AuxiliaryLinearPower", Input);
-	read_not_negative(engineGuard.compressorPower, "CompressorShaftPower", Input);
-	read_not_negative(engineGuard.compressorLightShare, "CompressorLightShare", Input);
+	read_not_negative(engineGuard.auxiliaryCubic, "OwnNeedsCubicPower", Input);
+	read_not_negative(engineGuard.auxiliaryLinear, "OwnNeedsLinearPower", Input);
+	read_not_negative(engineGuard.compressorPower, "OwnNeedsCompressorPower", Input);
+	read_not_negative(engineGuard.compressorLightShare, "OwnNeedsCompressorLightShare", Input);
 	read_not_negative(engineGuard.starterFluxA, "StarterFluxA", Input);
 	read_positive(engineGuard.starterFluxB, "StarterFluxB", Input);
 	read_positive(engineGuard.starterResistance, "StarterRes", Input);

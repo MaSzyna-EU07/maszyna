@@ -130,7 +130,7 @@ TEST_CASE("st44 charts: force" * doctest::skip()) {
 				f += loco->Ft() / 400.0;
 				u += loco->EngineVoltage / 400.0;
 				i += loco->Im / 400.0;
-				slip += (loco->Circuit().IsSlipping() ? 1.0 : 0.0) / 400.0;
+				slip += (loco->MotorCircuit().IsSlipping() ? 1.0 : 0.0) / 400.0;
 			}
 			csv << speed << ';' << f / 1000.0 << ';' << u << ';' << i << ';' << u * i / 1000.0 << ';' << loco->ScndCtrlPos() << ';' << slip << '\n';
 		}

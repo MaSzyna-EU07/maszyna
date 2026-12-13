@@ -1194,7 +1194,7 @@ void TTrain::updateTrainLamps()
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
 	// the ST44's lamp of the load taken off (lamp 15): steady with the load off by the temperatures, blinking with the slip
 	// relays picked up
-	btLampkaLoadOff.Turn(controlled->LoadShed() || (controlled->Circuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
+	btLampkaLoadOff.Turn(controlled->LoadShed() || (controlled->MotorCircuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
 	btLampkaWaterAuxOverheat.Turn(controlled->diesel.heat.water_aux.is_hot);
 	btLampkaEngineOverheat.Turn(controlled->diesel.heat.engine_is_hot);

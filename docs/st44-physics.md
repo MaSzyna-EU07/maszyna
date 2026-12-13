@@ -97,9 +97,9 @@ up once accelerating and down once slowing down, on every position (a test count
 The governor of the SM31 branch, with the 14D40: 520 kg·m², the set speed `400 + MR` (MR1 +50, MR2 +100, MR3 +200,
 MR4 −25 rpm) from `WWList`, the moments at full fuel and without the turbochargers (the Roots blower only) from the model
 of the engine, which gives 25 kg/h idling and 215 g/kWh at 1470 kW, the boost in 2.5 s. The generator loads the engine by
-its electromagnetic power and its losses, the engine's own needs by the machines it drives (`AuxiliaryCubicPower` for
-the fans of the motors and of the generator and the water pumps, `AuxiliaryLinearPower` for the A-706A and the WS-652,
-`CompressorShaftPower` for the KT-7, loaded while it pumps and running light once its governor has cut it out, the exciter and the fan of the radiators as they run), with
+its electromagnetic power and its losses, the engine's own needs by the machines it drives (`OwnNeedsCubicPower` for
+the fans of the motors and of the generator and the water pumps, `OwnNeedsLinearPower` for the A-706A and the WS-652,
+`OwnNeedsCompressorPower` for the KT-7, loaded while it pumps and running light once its governor has cut it out, the exciter and the fan of the radiators as they run), with
 `GeneratorEff=1` and `AuxiliaryPower=0`.
 
 ### The starter (`StarterFluxA`, `CrankingMoment`)
