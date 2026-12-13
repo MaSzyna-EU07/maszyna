@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace vk14
@@ -46,7 +48,7 @@ struct metalfx::state
 	std::mutex error_lock;
 	std::string error;
 
-	void fail(std::string const &Message)
+	void fail(std::string_view const Message)
 	{
 		std::scoped_lock lock{error_lock};
 		if (error.empty() && (false == failed.load()))
@@ -62,15 +64,17 @@ struct metalfx::state
 		{
 			return nil;
 		}
-		VkExportMetalTextureInfoEXT texture{};
-		texture.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT;
-		texture.image = Image;
-		texture.plane = VK_IMAGE_ASPECT_PLANE_0_BIT;
+		// moltenvk hands the texture out without a retain (MVKDevice::getMetalObjects()), and vulkan_metal.h declares the field
+		// __unsafe_unretained: the strong reference the caller keeps is the only one taken
+		VkExportMetalTextureInfoEXT exported{};
+		exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT;
+		exported.image = Image;
+		exported.plane = VK_IMAGE_ASPECT_PLANE_0_BIT;
 		VkExportMetalObjectsInfoEXT objects{};
 		objects.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT;
-		objects.pNext = &texture;
+		objects.pNext = &exported;
 		export_objects(device, &objects);
-		return texture.mtlTexture;
+		return exported.mtlTexture;
 	}
 
 	// the scaler for the textures of the frame, made anew when their sizes or formats change
@@ -153,7 +157,8 @@ bool metalfx::init(VkDevice const Device, std::string &Reason)
 	VkExportMetalSharedEventInfoEXT event{};
 	event.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_SHARED_EVENT_INFO_EXT;
 	event.semaphore = s.semaphore;
-	// the instance is made with VkExportMetalObjectCreateInfoEXT for it (instance_config::metal_device)
+	// the instance is made with VkExportMetalObjectCreateInfoEXT for it (instance_config::metal_device); the objects come back
+	// without a retain, as in texture()
 	VkExportMetalDeviceInfoEXT metal{};
 	metal.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_DEVICE_INFO_EXT;
 	metal.pNext = &event;
@@ -170,7 +175,7 @@ bool metalfx::init(VkDevice const Device, std::string &Reason)
 	}
 	if (false == [MTLFXTemporalScalerDescriptor supportsDevice:s.metal])
 	{
-		Reason = std::string("the temporal scaler isn't available on ") + s.metal.name.UTF8String;
+		Reason = std::format("the temporal scaler isn't available on {}", s.metal.name.UTF8String);
 		return false;
 	}
 	s.queue = [s.metal newCommandQueue];
@@ -258,7 +263,8 @@ void metalfx::encode(frame_inputs const &Inputs, std::uint64_t const Wait, std::
 	auto const buffer{[s.queue commandBuffer]};
 	if (buffer == nil)
 	{
-		// the second submit is let go by the cpu once the first one is done
+		// the second submit is let go by the cpu once the first one is done; it shows the last frame's output, or an unwritten
+		// image on the first, once, before metalfx is off
 		s.fail("metalfx: no metal command buffer");
 		auto *const event{s.event};
 		[event notifyListener:s.listener atValue:Wait block:^(id<MTLSharedEvent> Event, std::uint64_t) { Event.signaledValue = Signal; }];

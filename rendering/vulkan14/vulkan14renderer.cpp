@@ -977,7 +977,7 @@ void vulkan14_renderer::start_metalfx()
 		return;
 	}
 	ctx.metalfx.shutdown();
-	vk14::log_info("gfx.antialiasing metalfx: " + reason + ", using taa");
+	vk14::log_info(std::format("gfx.antialiasing metalfx: {}, using taa", reason));
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 #endif
@@ -1414,7 +1414,7 @@ void vulkan14_renderer::update_info()
 #ifdef __APPLE__
 		if (metalfx_active())
 		{
-			m_infostats += ctx.metalfx.info() + "\n";
+			m_infostats += std::format("{}\n", ctx.metalfx.info());
 		}
 #endif
 	}

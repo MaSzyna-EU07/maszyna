@@ -81,7 +81,8 @@ gfx.buffer.percent 50
 the scene is drawn at a part of the window (here half its width and half its height) and Apple's MetalFX temporal scaler
 anti-aliases it and upscales it to the window, from the inputs DLSS takes on Windows and Linux (the colour, the depth, the
 velocities, the exposure and the jitter of the frame; `rendering/vulkan14/vulkan14metalfx.*`). It's off by default. The scale is
-kept within what the GPU takes (the log says it at start). Where MetalFX can't be had (MoltenVK without `VK_EXT_metal_objects`,
+kept within what the GPU takes (the log says it at start). The sizes are planned when the game starts, as with DLSS: a window
+resized later keeps them, so a resize can't take the scaler out of its range. Where MetalFX can't be had (MoltenVK without `VK_EXT_metal_objects`,
 a GPU without the temporal scaler) the game takes `taa`, with a line in the log. On other systems `metalfx` is ignored, with a
 line in the log.
 

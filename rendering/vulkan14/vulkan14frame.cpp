@@ -375,7 +375,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	Targets.srgb = Srgb;
 	Targets.reflections = Reflections;
 
-	// metalfx takes the metal textures of the images of the scene
+	// metalfx takes the metal textures of the images it reads and writes, which are made for it
 	auto const metal{Dlss && Global.gfx_metalfx()};
 	auto make = [&](std::shared_ptr<vk14::image> &Image, VkFormat Format, VkImageUsageFlags Usage, VkSampleCountFlagBits Samples, char const *Name, VkExtent2D const Size = VkExtent2D{0, 0}) {
 		vk14::image_desc desc;
@@ -383,7 +383,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 		desc.extent = {Size.width > 0 ? Size.width : extent.width, Size.height > 0 ? Size.height : extent.height, 1};
 		desc.samples = Samples;
 		desc.usage = Usage;
-		desc.metal = metal;
+		desc.metal = metal && ((&Image == &Targets.colour) || (&Image == &Targets.depth) || (&Image == &Targets.dlss_motion) || (&Image == &Targets.dlss_exposure) || (&Image == &Targets.dlss_output));
 		Image = std::make_shared<vk14::image>();
 		if (false == Image->create(Memory, desc, Name))
 		{
@@ -632,7 +632,7 @@ bool vulkan14_renderer::Render()
 #ifdef __APPLE__
 	if (auto const error{ctx.metalfx.sync()}; false == error.empty())
 	{
-		vk14::log_error(error + "; metalfx is off, the scene is stretched to the window without anti-aliasing");
+		vk14::log_error(std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error));
 	}
 #endif
 
