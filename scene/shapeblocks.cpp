@@ -428,15 +428,12 @@ std::uint64_t EngineHash( std::uint64_t const Build ) {
     return world_logic_cache::fnv1a( "shape blocks 3", Build );
 }
 
-std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile ) {
+std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets ) {
 
-    auto name { Scenariofile };
-    auto const marks { name.find_first_not_of( '$' ) };
-    name.erase( 0, std::min( marks, name.size() ) );
-    if( auto const dot { name.rfind( '.' ) }; dot != std::string::npos && name.find_first_of( "/\\", dot ) == std::string::npos ) {
-        name.erase( dot );
-    }
-    return Sceneryfolder + name + ".shapes.eu07";
+    // named as the cache of the logic whose source hash it holds, so that each of those caches has one of its own
+    auto name { world_logic_cache::file_name( Sceneryfolder, Scenariofile, Chosentrainsets ) };
+    name.resize( name.size() - std::string_view { ".logic.eu07" }.size() );
+    return name + ".shapes.eu07";
 }
 
 std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, SectionBlock>> const &Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {

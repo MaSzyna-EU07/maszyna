@@ -137,6 +137,14 @@ void queue_tile_sections(scene::basic_region const &Region, opengl_camera const 
 	}
 }
 
+// the emission of a lit submodel in its model block: negative for the surface of a script screen drawn as a display
+// (screens.display), which the shaders take as the same light (gl::model_ubs::emission)
+float lit_emission(TSubModel const &Submodel)
+{
+	auto const level{Submodel.f4Emision.a};
+	return ((Global.screensDisplay && (Submodel.screen_touch_list != nullptr)) ? -level : level);
+}
+
 // the sections of the square around the camera's section Centre (column, row of the scenery) that the far terrain leaves out: those
 // queued to be drawn, and those the side planes of the view leave out (Visible), whose ground isn't seen anyway. it draws in the rest
 template <typename Visible_>
@@ -2470,7 +2478,7 @@ void scene_walk::Render(TSubModel *Submodel)
 						m_indirectchanging = true;
 					}
 					if (isemissive)
-						model_ubs.emission = Submodel->f4Emision.a;
+						model_ubs.emission = lit_emission(*Submodel);
 
 					// main draw call
 					walk_draw(submodel_geometry(Submodel));
@@ -3627,7 +3635,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					// ...luminance
 
 					if (auto const isemissive { ( Submodel->f4Emision.a > 0.f ) && ( Global.fLuminance < Submodel->fLight ) }; isemissive)
-						model_ubs.emission = Submodel->f4Emision.a;
+						model_ubs.emission = lit_emission(*Submodel);
 
 					// main draw call
 					walk_draw(submodel_geometry(Submodel));

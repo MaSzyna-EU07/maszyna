@@ -92,7 +92,6 @@ std::string makeRequest(scene::save_result const &Saved, world_logic_patch::Requ
     if (Saved.edits.empty() || Saved.before.size() != Saved.files.size()) {
         return "the save gave no edits";
     }
-    Request.cacheFile = FileOnDiskToWrite(world_logic_cache::file_name(Global.asCurrentSceneryPath, Global.SceneryFile));
     Request.sceneryFolder = Global.asCurrentSceneryPath;
     Request.engine = simulation::state_serializer::logic_cache_engine();
     Request.loadTraction = Global.bLoadTraction;
@@ -103,6 +102,8 @@ std::string makeRequest(scene::save_result const &Saved, world_logic_patch::Requ
             Request.settings.push_back(simulation::state_serializer::logic_cache_settings(binaryterrain, terrainblocks));
         }
     }
+    auto const chosentrainsets{false == Request.settings.front().trainset_overrides.empty()};
+    Request.cacheFile = FileOnDiskToWrite(world_logic_cache::file_name(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets));
     std::string refusal;
     std::span<scene::SaveEdit const> remaining{Saved.edits};
     for (std::size_t index = 0; index < Saved.files.size(); ++index) {
