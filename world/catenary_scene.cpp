@@ -5914,10 +5914,17 @@ connector_kind( int const Code, bool const Singlewire, bool const Tworopes ) {
     return Tworopes ? 32 : 3;
 }
 
-// koniec łańcucha (0 - początek, 1 - koniec), przy którym leży jego przęsło Span: część wspólna przęsła naprężenia jest przy końcu łańcucha
+// koniec łańcucha (0 - początek, 1 - koniec), przy którym leży jego przęsło Span: część wspólna przęsła naprężenia jest przy końcu łańcucha.
+// Przęsło w samym środku krótkiego łańcucha (użytkownik 2026-12-13: l17 - kotwienie i trzy słupy, przęsło naprężenia na środkowym
+// przęśle) - koniec z kotwieniem, gdy jest tylko z jednej strony, inaczej ten izolowany
 int
 overlap_end( scene_chain const &Chain, std::size_t const Span ) {
-    return ( 2 * Span + 1 < Chain.spans.size() ? 0 : 1 );
+    auto const last { Chain.spans.empty() ? std::size_t { 0 } : Chain.spans.size() - 1 };
+    if( Span < last - std::min( Span, last ) ) { return 0; }
+    if( last - std::min( Span, last ) < Span ) { return 1; }
+    auto const &data { Chain.data };
+    if( data.anchor_start.empty() != data.anchor_end.empty() ) { return data.anchor_start.empty() ? 1 : 0; }
+    return ( data.isolated[ 1 ] && false == data.isolated[ 0 ] ) ? 1 : 0;
 }
 
 // przęsło naprężenia łańcuchów A i B (ich przęsła SpanA, SpanB) zwarte łącznikiem 0640: żaden z końców tego przęsła naprężenia nie
