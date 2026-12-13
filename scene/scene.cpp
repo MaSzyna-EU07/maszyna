@@ -2305,7 +2305,7 @@ public:
 private:
     // makes and packs the next batch of the blocks of the file
     void packBatch() {
-        auto const threads { worker_pool::capacity() };
+        auto const threads { std::min( worker_pool::capacity(), packingThreads ) };
         auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
         std::vector<PackedSection> batch( count );
         Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
@@ -2318,6 +2318,10 @@ private:
 
     // the blocks a thread makes in a batch: enough for the threads to share out blocks of different sizes evenly
     static constexpr std::size_t batchPerThread { 4 };
+    // the threads which make blocks at once at most: each holds the copies of the shapes of its section it packs, tens of MB for the
+    // large sections of the terrain, over all the shapes still held. on line 107 the peak of the first load is in this write with 16
+    // threads, ~360 MB above that with 8, which take about a second more
+    static constexpr std::size_t packingThreads { 8 };
     std::vector<StoredSection> const &sections;
     MaterialNumbers const &materials;
     std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())

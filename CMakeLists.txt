@@ -95,7 +95,12 @@ if (APPLE)
 	set (CMAKE_FIND_FRAMEWORK LAST)
 endif()
 
-option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+# macOS has no OpenGL 4.6: the game draws there with the Vulkan renderer, through MoltenVK
+if (APPLE)
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" OFF)
+else()
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+endif()
 option(WITH_VULKAN "Compile with the Vulkan 1.4 renderer (gfxrenderer vulkan); needs the submodules ref/volk and ref/Vulkan-Headers" ON)
 option(WITH_DLSS "Compile the Vulkan renderer with NVIDIA DLSS (gfx.antialiasing dlss); needs the DLSS SDK in DLSS_SDK_ROOT, cmake -P tools/fetch_dlss_sdk.cmake" OFF)
 # the development libraries of dlss (the indicator and the debug keys, gfx.dlss.developer) next to the program, in ngx_dev/. the license
@@ -357,6 +362,7 @@ set(SOURCES
 "editor/editorSwitchStore.cpp"
 "editor/editorFillStore.cpp"
 "editor/editorSwitchCurve.cpp"
+"editor/editorArcReading.cpp"
 "editor/editorKilometrage.cpp"
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"
@@ -512,6 +518,7 @@ set(SOURCES
 "rendering/common/windscreenwater.cpp"
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
+"rendering/common/fieldinsects.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -925,6 +932,8 @@ set(CORE_SOURCES
 "physics/steam/boiler.cpp"
 "physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
+# the lines logged by every thread, queued for the log service
+"utilities/logqueue.cpp"
 "utilities/parser.cpp"
 # the tape a scenery parser records and replays, for the cache of the world format
 "utilities/parsertape.cpp"
@@ -1197,6 +1206,14 @@ target_link_libraries(eu07_settings INTERFACE nlohmann_json::nlohmann_json)
 if (WITH_DISCORD_RPC)
 	add_subdirectory(ref/discord-rpc)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
+	# discord-rpc adds /include to the folder of rapidjson it finds, right for its submodule thirdparty/rapidjson, but one of the
+	# system is found first, and is <prefix>/include/rapidjson. Homebrew's prefix isn't where the compiler looks by itself
+	if (APPLE)
+		find_path(EU07_RAPIDJSON_INCLUDE_DIR rapidjson/document.h HINTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/discord-rpc/thirdparty/rapidjson/include")
+		if (EU07_RAPIDJSON_INCLUDE_DIR)
+			target_include_directories(discord-rpc PRIVATE "${EU07_RAPIDJSON_INCLUDE_DIR}")
+		endif()
+	endif()
 	target_link_libraries(eu07_settings INTERFACE discord-rpc)
 
 	# Add the include directory so the compiler can find discord_rpc.h
@@ -1312,6 +1329,35 @@ if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
 			-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/bundle_runtime_libs.cmake"
 		COMMENT "Copying the shared libraries next to the game"
+		VERBATIM)
+endif()
+
+# macOS: cmake --build <build> --target macos_package makes <build>/package-macos, MaSzyna.app with the libraries it needs
+# and what goes with it into the game folder (CMake_modules/package_macos.cmake)
+if (APPLE)
+	find_library(EU07_MOLTENVK_LIBRARY MoltenVK)
+	find_library(EU07_VULKAN_LOADER_LIBRARY NAMES vulkan.1 vulkan)
+	if (NOT EU07_MOLTENVK_LIBRARY OR NOT EU07_VULKAN_LOADER_LIBRARY)
+		message(WARNING "macos_package: MoltenVK or the Vulkan loader not found (brew install molten-vk vulkan-loader)")
+	endif()
+	set(EU07_PACKAGE_PYTHON "")
+	if (WITH_PYTHON)
+		if (NOT Python3_EXECUTABLE)
+			message(WARNING "macos_package: no Python3_EXECUTABLE, so the package would have no macpython64")
+		endif()
+		set(EU07_PACKAGE_PYTHON "${Python3_EXECUTABLE}")
+	endif()
+	add_custom_target(macos_package
+		COMMAND ${CMAKE_COMMAND}
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-DPACKAGE=${CMAKE_BINARY_DIR}/package-macos
+			-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+			-DMOLTENVK=${EU07_MOLTENVK_LIBRARY}
+			-DVULKAN_LOADER=${EU07_VULKAN_LOADER_LIBRARY}
+			-DPYTHON_EXECUTABLE=${EU07_PACKAGE_PYTHON}
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/package_macos.cmake"
+		DEPENDS ${PROJECT_NAME}
+		COMMENT "Making the macOS package"
 		VERBATIM)
 endif()
 
