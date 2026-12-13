@@ -1542,9 +1542,9 @@ state_serializer::release_restored( std::map<std::uint64_t, region_release::regi
 
     // a region is let go of only while the regions may be let go of, and the state of the load is there to load it anew; otherwise it
     // stays loaded and gets the state the snapshot kept for it, below
-    if( m_regions.state != nullptr && regionsLetGo() ) {
+    if( auto const *loadState { m_regions.state.get() }; loadState != nullptr && regionsLetGo() ) {
         auto const now { Timer::GetTime() };
-        auto const &table { m_regions.state->replaytable };
+        auto const &table { loadState->replaytable };
         for( auto const &[ region, state ] : States ) {
             // let go of with its group already, or not loaded
             if( m_made.contains( region ) ) {
