@@ -49,6 +49,15 @@ existing data.
   checks that count lines with "derailed"; readers of the black box that took every 0x38 record for one off the track.
   The settings dump at the start of log.txt has `test.fail_on_derailment` (default `no`); with `yes` a derailment of
   a tested train ends a test run with the new exit code 15. Needs: nothing.
+- **The null renderer of `--test` and `--build-caches` reads the materials** (#770): the `.mat` files and what the files
+  of their textures say of them (alpha, the traits after the name), with no texture made, so that the cache of the shapes
+  (`world.terrain`) and the `.sbt` come out as a drawing renderer makes them. Notices: whoever runs the test mode with the
+  assets. Its log gets the lines of missing or broken textures and materials that a drawing renderer logs (not the checks
+  of the bindings against the shader, which only the drawing renderers make). It reads the programs of the materials from
+  `shaders/vk14` (or their compiled binaries in `shaders/vk14bin`), and without them the run fails to start (exit code 14),
+  as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move
+  the random numbers of the run, so the physics logs stay as they were. `--test-no-assets` reads no material nor texture
+  file, as before. Needs: nothing.
 
 ## AI
 

@@ -6,6 +6,7 @@
 
 #include <array>
 #include <exception>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -206,6 +207,31 @@ TEST_CASE("test mode: --build-caches")
 		CHECK_FALSE(parse({"--build-caches", "td.scn"}).player_settings);
 		CHECK(parse({"--test", "--player-settings"}).error == "--player-settings needs --build-caches");
 	}
+}
+
+TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the settings files give it")
+{
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	for (bool const terrain : {false, true})
+	{
+		CAPTURE(terrain);
+		settings->world_terrain = terrain;
+		settings->world_binary = false;
+		settings->world_source = true;
+		settings->test.no_assets = true;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK(settings->world_terrain == terrain);
+		// the caches are those of world.binary, recorded from the files with the assets
+		CHECK(settings->world_binary);
+		CHECK_FALSE(settings->world_source);
+		CHECK_FALSE(settings->test.no_assets);
+	}
+	// a run which doesn't build the caches keeps all of them
+	settings->test.build_caches = false;
+	settings->world_binary = false;
+	simulation::apply_cache_build_settings(*settings);
+	CHECK_FALSE(settings->world_binary);
 }
 
 TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")

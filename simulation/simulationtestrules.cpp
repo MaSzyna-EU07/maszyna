@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtestrules.h"
 
 #include "simulation/simulationsnapshot.h"
+#include "utilities/Globals.h"
 
 #include <charconv>
 #include <cmath>
@@ -259,6 +260,19 @@ std::vector<std::string> cache_build_arguments(std::string_view const Scenario, 
 	arguments.emplace_back("--build-caches");
 	arguments.emplace_back(Scenario);
 	return arguments;
+}
+
+void apply_cache_build_settings(global_settings &Settings)
+{
+	if (false == Settings.test.build_caches)
+		return;
+	// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
+	// (world.source), and the terrain isn't left out (test.noassets)
+	Settings.world_binary = true;
+	Settings.world_source = false;
+	Settings.test.no_assets = false;
+	// world.terrain stays as the settings give it: with it the cache of the shapes is written beside the logic cache, the same as a
+	// player's game writes, as the null renderer describes the textures the shapes follow as the others read them
 }
 
 } // namespace simulation

@@ -6,6 +6,8 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace
 {
 
@@ -54,6 +56,19 @@ bool null_renderer::Render()
 
 bool null_renderer::Init( GLFWwindow *Window )
 {
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) reads no material nor texture file: the names are kept as they're given
+        return true;
+    }
+    try {
+        // the programs of the materials say which of their textures the shapes follow. without them every material would come out
+        // as none, and so would the cache of the shapes, which a drawing renderer takes for its own
+        gfx::MaterialShaderDirectives( gfx::shader_api::vulkan14, "default_1" );
+    }
+    catch( gfx::shader_exception const &error ) {
+        ErrorLog( std::format( "Bad init: the null renderer reads the materials with the shaders of the vulkan renderer, and can't: {}", error.what() ) );
+        return false;
+    }
     // the textures are cut down to the size the renderers drawing them take before what's known of them is read (load_DDS())
     Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
     textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } );
@@ -64,7 +79,12 @@ bool null_renderer::Init( GLFWwindow *Window )
 material_handle null_renderer::Fetch_Material( std::string const &Filename, bool const Loadnow )
 {
     if( materialBank.has_value() ) {
-        return materialBank->create( Filename, Loadnow );
+        // a set of values in a material file ([a b c]) picks one with the engine of the simulation (deserialize_random_set()). the
+        // null renderer read no material file before, so it puts the engine back: a test run draws what it drew, whatever its materials
+        auto const engine { Global.random_engine }; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
+        auto const material { materialBank->create( Filename, Loadnow ) };
+        Global.random_engine = engine;
+        return material;
     }
     m_materials.push_back( std::make_shared<opengl_material>() );
     m_materials.back()->name = Filename;
