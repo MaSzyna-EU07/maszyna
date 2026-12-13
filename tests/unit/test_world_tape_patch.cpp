@@ -142,6 +142,9 @@ void writeScenario(test::scratch_folder const &Folder) {
 std::vector<world_tape_patch::FileEdits> editScenario(test::scratch_folder const &Folder) {
 	std::vector<world_tape_patch::FileEdits> result;
 	auto const map{mapFile()};
+	// a node of the map after the cut of its run
+	auto const late{world_logic_cache::shared_run_statements + 1000};
+	auto const lateNode{std::format("node {} 0 m{} model {}0 0 0 0", late, late, late)};
 	result.push_back(edited(Folder, "a.scn", scenarioFile,
 	                        {change(scenarioFile, "//$c 1.000 2.000 3.000 0.10000 0.20000", "//$c 11.500 2.000 -3.250 0.10000 0.20000"),
 	                         insertion(scenarioFile, "include map.scm end", "//$o 5.000 6.000\n"),
@@ -152,7 +155,7 @@ std::vector<world_tape_patch::FileEdits> editScenario(test::scratch_folder const
 	                        {change(map, "node -1 0 map_t track normal 50 1.435", "node -1 0 map_t track normal 55 1.435"),
 	                         change(map, "include tree.inc 10.0 0.0 20.0 45 end", "include tree.inc 10.25 0.0 21.0 135 end"),
 	                         change(map, "node 1000 0 m1000 model 10000 0 0 0 Dom.t3d none endmodel", "node 1000 0 m1000 model 10000.125 0 -7 0 Dom.t3d none endmodel"),
-                         change(map, "node 34000 0 m34000 model 340000 0 0 0", "node 34000 0 m34000 model 340000 0.5 0 0")}));
+	                         change(map, lateNode, std::format("node {} 0 m{} model {}0 0.5 0 0", late, late, late))}));
 	result.push_back(edited(Folder, "inner.scm", innerFile, {change(innerFile, "node 500 0 inner_m model 5.0 0.0 6.0 30", "node 500 0 inner_m model 5.5 0.0 -6.0 30")}));
 	return result;
 }
