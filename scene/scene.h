@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"
+#include "scene/shapespill.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -219,9 +220,13 @@ public:
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
-    // adds provided shape to the cell
+    // adds provided shape to the cell. Candidates: the shapes of the list of the cell the shape goes to (opaque or translucent), to
+    // find the one it merges into among them rather than by going through the list; they're kept up to date
     void
-        insert( shape_node Shape );
+        insert( shape_node Shape, shape_spill::MergeCandidates *Candidates = nullptr );
+    // what insert() does to the cell for the shape besides holding it: active, its area stretched over the shape
+    void
+        Stretch( shape_node &Shape );
     // adds provided lines to the cell
     void
         insert( lines_node Lines );
@@ -481,6 +486,22 @@ public:
     // adds provided shape to the section
     void
         insert( shape_node Shape );
+    // adds provided shape to the section, the shape of a cell it merges into found among Candidates: two for each cell, of its opaque
+    // and of its translucent shapes (basic_cell::insert())
+    void
+        insert( shape_node Shape, std::vector<shape_spill::MergeCandidates> &Candidates );
+    // what insert() does to the section for the shape besides holding it: its area stretched over the shape
+    void
+        Stretch( shape_node &Shape );
+    // world.streaming: puts the shape into the spill of the first load rather than into the section (scene/shapespill.h). the section,
+    // and the cell the shape goes to, are stretched as insert() stretches them, and the section keeps a record of it
+    void
+        Spill( shape_node &Shape, shape_spill::Spill &File );
+    // world.streaming: puts the shapes of the spill into the section, in the order they came, as insert() would have put them then.
+    // the records stay, for the shapes to be put back again (basic_region::RestoreSpilledShapes()). returns: false when one can't be
+    // read back
+    bool
+        Unspill( shape_spill::Spill const &File );
     // adds provided lines to the section
     void
         insert( lines_node Lines );
@@ -623,6 +644,7 @@ public:
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
     std::vector<terrain_block> m_terrain; // geometry in binary terrain files, loaded when the section comes into use
     std::vector<region_block> m_regionblocks; // geometry in the region file, loaded when the section comes into use (world.binary)
+    std::vector<shape_spill::Record> spilledShapes; // see Spill()
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
@@ -768,12 +790,23 @@ public:
     bool
         StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
     // world.terrain: lets go of the shapes StoreShapes() wrote, which the sections make of the cache then. a section whose geometry is
-    // made already keeps them, as it won't make it again
+    // made already keeps them, as it won't make it again. the spill goes with them (SpillShapes())
     void
         ReleaseStoredShapes();
+    // world.streaming: the shapes put into the region from now on go into the spill of the first load, a scratch file next to the cache
+    // of the shapes Cachefile (scene/shapespill.h), rather than into their sections, until StoreShapes() reads them back into the
+    // blocks of that cache. with the height layer Heightsfile (none: no height layer), StoreShapes() also writes the terrain shapes of
+    // the sections to a scratch file next to it, which StoreHeights() makes the height layer of. for an empty region. returns: whether
+    // the files were opened; when not, the shapes go into their sections as always
+    bool
+        SpillShapes( std::string const &Cachefile, std::string const &Heightsfile );
+    // world.streaming: the shapes still in the spill put back into their sections, as they'd be without it, and the spill closed:
+    // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
+    void
+        RestoreSpilledShapes();
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
-    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
-    // written
+    // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
+    // nothing is written when there's neither. returns: whether it was written
     bool
         StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
@@ -829,6 +862,9 @@ public:
 	// provides access to section enclosing specified point
 	basic_section &
 	    section( glm::dvec3 const &Location );
+    // puts the shape into the spill through its section (SpillShapes()); a write that failed puts the shapes back
+    void
+        SpillShape( shape_node &Shape );
     // takes a section made on the tiles of a curved body into the cubes of space sections() looks in
     void
         index_section( section_key const &Key, basic_section *Section );
@@ -844,6 +880,8 @@ public:
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
     bool storesGround { false }; // see StoresGround()
+    std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
+    std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
 
 };
 
