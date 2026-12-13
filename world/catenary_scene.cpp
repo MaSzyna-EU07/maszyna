@@ -4786,7 +4786,12 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
 
 std::string
 span_name( scene_chain const &Chain, std::size_t const Span ) {
-    return ( Chain.data.name.empty() ? std::string( "none" ) : std::format( "{}_{}", Chain.data.name, Span + 1 ) );
+    if( Chain.data.name.empty() ) { return std::string( "none" ); }
+    // małymi literami (użytkownik 2026-12-13: łańcuch nazwany "Turow-Kucelinka_T1_L2" - przęsło naprężenia go nie znajdowało): wskazanie
+    // "parallel" innego przęsła parser czyta małymi literami, a przęsło nazwane z wielkimi nie było pod tą nazwą
+    auto name { std::format( "{}_{}", Chain.data.name, Span + 1 ) };
+    std::ranges::transform( name, name.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+    return name;
 }
 
 // przęsła naprężenia: przęsło innego łańcucha biegnące przy tym to część wspólna - bieżnia wspólna ("parallel"). Szukane wśród gotowych
@@ -11588,8 +11593,12 @@ catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
         if( data.to_chain == old ) { data.to_chain = Name; }
         if( touched ) { catenary_disconnector_update( item, data ); }
     }
-    // inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>")
-    auto const prefix { old + "_" };
+    // inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>", przęsła małymi literami)
+    auto const lower = []( std::string Text ) {
+        std::ranges::transform( Text, Text.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+        return Text;
+    };
+    auto const prefix { lower( old ) + "_" };
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
         if( chain == Index || Chains[ chain ].removed || Chains[ chain ].file != file ) { continue; }
         auto data { Chains[ chain ].data };
@@ -11597,7 +11606,7 @@ catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
         for( auto &connection : data.connections ) {
             if( connection.other == old ) { connection.other = Name; touched = true; }
         }
-        if( data.parallel.starts_with( prefix ) ) { data.parallel = Name + "_" + data.parallel.substr( prefix.size() ); touched = true; }
+        if( lower( data.parallel ).starts_with( prefix ) ) { data.parallel = lower( Name ) + "_" + data.parallel.substr( prefix.size() ); touched = true; }
         if( touched ) { catenary_chain_update( chain, data ); }
     }
     auto data { Chains[ Index ].data };
