@@ -283,9 +283,9 @@ existing data.
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
   on the other side. Before, both stood in front of the pole, towards the track, which there practically never is. The
-  leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to 2 m, negative
+  leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to the length of the span or short of a section insulator in it, negative
   - in the span on the other side of the pole); without them 1.5 m as before. A disconnector the editor puts between two
-  chains starts open. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
+  chains starts open. One with "from" and "to" at the same point bridges the section insulator at it (its leads before and after it, closed); without an insulator there the editor won't add it and the log says it does nothing. On a gantry its lead runs along the beam on the supports on its top chord. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
   at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
   the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
   ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the

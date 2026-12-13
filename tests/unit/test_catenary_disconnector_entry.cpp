@@ -9,7 +9,7 @@
 #include "world/catenary_suspension.h"
 
 // the entry of a disconnector of the catenary file: where its leads clamp onto the wires ("from_at" / "to_at", metres from the
-// pole along the span, negative - in the span on the other side of the pole, up to 2 m) and an assembly along the track on the
+// pole along the span, negative - in the span on the other side of the pole, up to a span long) and an assembly along the track on the
 // other side of its pole ("other_side"); without them it is written as before
 
 namespace {
@@ -61,9 +61,17 @@ TEST_CASE("catenary disconnector: without the new entries, 1.5 m on the usual si
 	CHECK(catenary::write_disconnector(file.disconnectors.front()) == text);
 }
 
-TEST_CASE("catenary disconnector: a lead further than 2 m from the pole is refused") {
+TEST_CASE("catenary disconnector: a lead along the span further than 2 m is read") {
 	std::vector<std::string> errors;
-	auto const file{parse("node -1 0 d1 disconnector from a s1 to b s2 from_at 2.5 enddisconnector", errors)};
+	auto const file{parse("node -1 0 d1 disconnector from a s1 to b s2 from_at 23.5 enddisconnector", errors)};
+	CHECK(errors.empty());
+	REQUIRE(file.disconnectors.size() == 1);
+	CHECK(file.disconnectors.front().from_at == doctest::Approx(23.5));
+}
+
+TEST_CASE("catenary disconnector: a lead further than any span is refused") {
+	std::vector<std::string> errors;
+	auto const file{parse("node -1 0 d1 disconnector from a s1 to b s2 from_at 250 enddisconnector", errors)};
 	CHECK_FALSE(errors.empty());
 	CHECK(file.disconnectors.empty());
 }

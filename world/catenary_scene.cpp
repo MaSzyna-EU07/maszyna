@@ -6331,7 +6331,18 @@ struct disconnector_frame {
     double top { 0.0 };             // zaciski nad główką szyny
     double route { -1.0 };          // wysokość linki po dźwigarze (scenerii); ujemna - słup, nie bramka
     scene_gantry const *gantry { nullptr };
+    // spód dźwigara bramki od końca do końca (gantry_beam_ends): linka idzie wzdłuż niego, wsporniki na jego pasie górnym
+    glm::dvec3 beam[ 2 ] { glm::dvec3 { 0.0 }, glm::dvec3 { 0.0 } };
 };
+
+// punkt na pasie górnym dźwigara pod miejscem Point (w planie, rzut na oś dźwigara, w jego granicach)
+glm::dvec3
+disconnector_beam_top( disconnector_frame const &Frame, glm::dvec3 const &Point ) {
+    auto const run { Frame.beam[ 1 ] - Frame.beam[ 0 ] };
+    auto const plan2 { run.x * run.x + run.z * run.z };
+    auto const along { plan2 > 1e-6 ? std::clamp( ( ( Point.x - Frame.beam[ 0 ].x ) * run.x + ( Point.z - Frame.beam[ 0 ].z ) * run.z ) / plan2, 0.0, 1.0 ) : 0.0 };
+    return Frame.beam[ 0 ] + run * along + glm::dvec3 { 0.0, kBeamDepth, 0.0 };
+}
 
 bool
 disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame ) {
@@ -6354,7 +6365,16 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
                 glm::dvec3 const mast { gantry->data.points[ k ][ 0 ], gantry->data.points[ k ][ 1 ], gantry->data.points[ k ][ 2 ] };
                 if( best < 0 || glm::length( mast - wire ) < glm::length( glm::dvec3 { gantry->data.points[ best ][ 0 ], gantry->data.points[ best ][ 1 ], gantry->data.points[ best ][ 2 ] } - wire ) ) { best = k; }
             }
+            auto const *first { catalog->mast( gantry->data.masts[ 0 ] ) };
+            auto const *second { gantry->data.masts[ 1 ].empty() ? nullptr : catalog->mast( gantry->data.masts[ 1 ] ) };
+            auto const *beam { catalog->beam( gantry->data.beam ) };
+            if( first == nullptr || beam == nullptr || ( second == nullptr && false == gantry->data.masts[ 1 ].empty() ) ) { best = -1; }
             if( best >= 0 ) {
+                double from[ 3 ];
+                double to[ 3 ];
+                gantry_beam_ends( gantry->data, *first, second, beam->span, from, to );
+                Frame.beam[ 0 ] = { from[ 0 ], from[ 1 ], from[ 2 ] };
+                Frame.beam[ 1 ] = { to[ 0 ], to[ 1 ], to[ 2 ] };
                 Frame.gantry = gantry;
                 Frame.route = Frame.pole.y + kBeamDepth + 0.35;    // spód dźwigara (punkt zwisu) + pas górny + izolator 7200
                 Frame.pole = { gantry->data.points[ best ][ 0 ], gantry->data.points[ best ][ 1 ], gantry->data.points[ best ][ 2 ] };
@@ -6365,7 +6385,8 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     }
     glm::dvec3 const flat { wire.x - Frame.pole.x, 0.0, wire.z - Frame.pole.z };
     Frame.toward = glm::length( flat ) > 1e-3 ? glm::normalize( flat ) : glm::dvec3 { 1.0, 0.0, 0.0 };
-    Frame.top = data.height > 0.0 ? data.height : height + 0.45;
+    // zaciski 0,55 m pod wierzchołkiem słupa (użytkownik 2026-12-13: o 1 m niżej niż 0,45 m nad nim)
+    Frame.top = data.height > 0.0 ? data.height : height - 0.55;
     auto const parallel { false == data.card.empty() && ( data.card.back() - '0' ) % 2 == 0 };
     Frame.axis = parallel ? glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) : Frame.toward;
     // zespół poprzeczny z tyłu słupa (od toru), równoległy z boku słupa, "other_side" - na drugim boku (użytkownik 2026-12-13: z przodu
@@ -6553,7 +6574,64 @@ struct disconnector_end {
     std::string const &chain;
     std::string const &point;
     double at;
+    std::string const *other { nullptr };   // punkt drugiej linki w tym samym łańcuchu (odłącznik na izolatorze sekcyjnym)
+    bool to { false };                      // linka "do"
 };
+
+// numer punktu łańcucha (z kotwieniem na początku liczonym jako 0); -1 - nie ma go
+std::size_t
+chain_point_number( scene_chain const &Chain, std::string const &Point ) {
+    auto const listed { std::ranges::find( Chain.data.suspensions, Point ) };
+    if( listed == Chain.data.suspensions.end() ) { return static_cast<std::size_t>( -1 ); }
+    return static_cast<std::size_t>( listed - Chain.data.suspensions.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u );
+}
+
+// przęsło z izolatorem sekcyjnym przy punkcie Number łańcucha: za nim, a bez takiego - przed nim; -1 - przy punkcie go nie ma
+std::size_t
+chain_insulator_span( scene_chain const &Chain, std::size_t const Number ) {
+    auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
+    auto const insulated = [ &Chain, offset ]( std::size_t const Span ) {
+        if( Span < offset || Span - offset >= Chain.data.suspensions.size() || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return false; }
+        auto const &after { Chain.data.suspensions[ Span - offset ] };
+        return std::ranges::any_of( Chain.data.insulators, [ &after ]( catenary::chain::section_insulator const &Insulator ) { return Insulator.after == after; } );
+    };
+    if( insulated( Number ) ) { return Number; }
+    if( Number >= 1 && insulated( Number - 1 ) ) { return Number - 1; }
+    return static_cast<std::size_t>( -1 );
+}
+
+// przęsło linki: odłącznik "od" i "do" w tym samym punkcie łańcucha (użytkownik 2026-12-13: np. s0027 - s0027) - na izolatorze
+// sekcyjnym przy nim: "od" przed izolatorem od pierwszego słupa przęsła, "do" za nim od drugiego.
+// przęsło linki: odłącznik z obiema linkami w tym samym łańcuchu na sąsiednich punktach (na izolatorze sekcyjnym, użytkownik
+// 2026-12-13) - obie w przęśle między nimi, każda od swojego słupa, bez względu na znak "at"; inaczej disconnector_lead_span
+bool
+disconnector_lead_place( scene_chain const &Chain, disconnector_end const &End, std::size_t &Span, bool &Forward ) {
+    auto const number { chain_point_number( Chain, End.point ) };
+    if( number == static_cast<std::size_t>( -1 ) ) { return false; }
+    auto const other { End.other != nullptr ? chain_point_number( Chain, *End.other ) : static_cast<std::size_t>( -1 ) };
+    if( other == number && other != static_cast<std::size_t>( -1 ) ) {
+        Span = chain_insulator_span( Chain, number );
+        Forward = false == End.to;
+        return Span != static_cast<std::size_t>( -1 );
+    }
+    auto const has = [ &Chain ]( std::size_t const Index ) { return Index < Chain.spans.size() && Chain.spans[ Index ] != nullptr; };
+    if( other != static_cast<std::size_t>( -1 ) && other == number + 1 && has( number ) ) {
+        Span = number;
+        Forward = true;
+        return true;
+    }
+    if( other != static_cast<std::size_t>( -1 ) && other + 1 == number && has( other ) ) {
+        Span = other;
+        Forward = false;
+        return true;
+    }
+    return disconnector_lead_span( Chain, number, End.at, Span, Forward );
+}
+
+// jak daleko od swojego słupa linka może być w przęśle Span (Forward - od jego początku): do 0,3 m przed najbliższym izolatorem
+// sekcyjnym w tym przęśle (użytkownik 2026-12-13: przyłącza przed i za izolatorem), bez niego do 0,3 m przed drugim słupem.
+// Length - długość przewodu przęsła; false - brak punktów
+bool disconnector_lead_reach( scene_chain const &Chain, std::size_t Span, bool Forward, double &Reach, double &Length );
 
 void
 disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Frame, disconnector_end const &End, glm::dvec3 const &Terminal,
@@ -6576,20 +6654,21 @@ disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Fr
         }
         return;
     }
-    auto const listed { std::find( chain->data.suspensions.begin(), chain->data.suspensions.end(), End.point ) };
-    if( listed == chain->data.suspensions.end() ) { return; }
-    auto const number { static_cast<std::size_t>( listed - chain->data.suspensions.begin() ) + ( chain->data.anchor_start.empty() ? 0u : 1u ) };
     // przęsło od punktu w głąb łańcucha (za ostatnim - przed nim; z ujemnym "at" po drugiej stronie słupa), miejsce |at| od punktu
     std::size_t span;
     bool forward;
-    if( false == disconnector_lead_span( *chain, number, End.at, span, forward ) ) { return; }
+    if( false == disconnector_lead_place( *chain, End, span, forward ) ) { return; }
+    double reach;
+    double spanlength;
+    if( false == disconnector_lead_reach( *chain, span, forward, reach, spanlength ) ) { return; }
     double wa[ 3 ], wb[ 3 ], ra[ 3 ], rb[ 3 ];
     bool anchoreda, anchoredb;
     if( false == chain_point( *chain, span, wa, ra, anchoreda ) || false == chain_point( *chain, span + 1, wb, rb, anchoredb ) ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] }, b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     auto const length { glm::length( b - a ) };
     if( length < 1e-3 ) { return; }
-    auto const t { std::clamp( std::clamp( std::abs( End.at ), 0.3, 2.0 ) / length, 0.0, 0.5 ) };
+    // do 0,3 m od drugiego słupa przęsła albo od izolatora sekcyjnego (użytkownik 2026-12-13: suwak do długości przęsła)
+    auto const t { std::clamp( std::clamp( std::abs( End.at ), 0.3, reach ) / length, 0.0, 1.0 ) };
     auto const place { forward ? a + ( b - a ) * t : b + ( a - b ) * t };
     auto cut { connector_cut_of( *chain->spans[ span ], place ) };
     if( false == cut.valid() ) { return; }
@@ -6606,19 +6685,21 @@ disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Fr
         onrope( connector_node { Terminal }, 0.35 );
         return;
     }
-    // po dźwigarze: z zacisku w górę na wysokość linki, po dźwigarze na wspornikach co ~3 m, nad liną w dół
-    glm::dvec3 const start { Terminal.x, std::max( Terminal.y, Frame.route ), Terminal.z };
-    glm::dvec3 const over { rope.x, Frame.route, rope.z };
+    // po dźwigarze (użytkownik 2026-12-13: wsporniki na pasie górnym dźwigara, linka wzdłuż niego, nie na skos): z zacisku na dźwigar
+    // nad słupem, wzdłuż dźwigara na wspornikach 4820-3 z izolatorem 7200-1 (0,35 m) co ~3 m, nad liną w dół
+    auto const lift { up * 0.35 };
+    auto const start { disconnector_beam_top( Frame, Terminal ) + lift };
+    auto const over { disconnector_beam_top( Frame, rope ) + lift };
     add_tube( Solid, connector_arc( Terminal, start, 0.05 ), kConnectorRadius );
-    add_tube( Solid, { start, glm::dvec3 { over.x, start.y, over.z } }, kConnectorRadius );
+    add_tube( Solid, { start, over }, kConnectorRadius );
     auto const run { glm::length( glm::dvec3 { over.x - start.x, 0.0, over.z - start.z } ) };
     auto const steps { static_cast<int>( std::floor( run / kSupportStep ) ) };
-    for( int k = 1; k <= steps; ++k ) {
-        auto const at { start + ( glm::dvec3 { over.x, start.y, over.z } - start ) * ( k * kSupportStep / std::max( run, 1e-3 ) ) };
-        add_tube( Solid, { at - up * 0.35, at }, 0.045 );                                   // 7200-1 na 4820-3
-        add_box( Solid, at - up * 0.38, Frame.axis, 0.25, 0.06 );                           // 4820-3
+    for( int k = 0; k <= steps; ++k ) {
+        auto const at { start + ( over - start ) * ( k * kSupportStep / std::max( run, 1e-3 ) ) };
+        add_tube( Solid, { at - lift, at }, 0.045 );                                        // 7200-1 na 4820-3
+        add_box( Solid, at - lift - up * 0.03, Frame.axis, 0.25, 0.06 );                   // 4820-3
     }
-    onrope( connector_node { glm::dvec3 { over.x, start.y, over.z } }, 0.0 );
+    onrope( connector_node { over }, 0.0 );
 }
 
 // cały odłącznik z kartą: zespół (Solid) i linki "od" / "do" (Cables - miedziane, użytkownik 2026-11-30)
@@ -6631,8 +6712,11 @@ disconnector_solid( scene_disconnector const &Item, std::vector<catenary::solid_
     disconnector_assembly( Item, frame, Solid, Cables, Host );
     // odłącznik zasilacza: kabel na zacisk tylny (od słupa), przewody sieci na przedni, od toru (użytkownik 2026-12-13)
     auto const feeder { Item.data.to_chain == "cable" ? 1 : 0 };
-    disconnector_cable( Item, frame, { Item.data.from_chain, Item.data.from_point, Item.data.from_at }, frame.terminals[ 1 - feeder ], Cables, Clamps );
-    disconnector_cable( Item, frame, { Item.data.to_chain, Item.data.to_point, Item.data.to_at }, frame.terminals[ feeder ], Cables, Clamps );
+    auto const same { Item.data.from_chain == Item.data.to_chain };
+    disconnector_cable( Item, frame, { Item.data.from_chain, Item.data.from_point, Item.data.from_at, same ? &Item.data.to_point : nullptr },
+        frame.terminals[ 1 - feeder ], Cables, Clamps );
+    disconnector_cable( Item, frame, { Item.data.to_chain, Item.data.to_point, Item.data.to_at, same ? &Item.data.from_point : nullptr, true },
+        frame.terminals[ feeder ], Cables, Clamps );
 }
 
 // przęsło łańcucha "od", które rysuje odłącznik: to z przyłączem linki "od" (disconnector_lead_span)
@@ -6640,12 +6724,10 @@ std::size_t
 disconnector_span( scene_disconnector const &Item, scene_chain const &Chain ) {
     auto const none { static_cast<std::size_t>( -1 ) };
     if( Item.removed || Item.file != Chain.file || Item.data.from_chain != Chain.data.name ) { return none; }
-    auto const listed { std::find( Chain.data.suspensions.begin(), Chain.data.suspensions.end(), Item.data.from_point ) };
-    if( listed == Chain.data.suspensions.end() ) { return none; }
-    auto const number { static_cast<std::size_t>( listed - Chain.data.suspensions.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u ) };
+    auto const same { Item.data.from_chain == Item.data.to_chain };
     std::size_t span;
     bool forward;
-    return disconnector_lead_span( Chain, number, Item.data.from_at, span, forward ) ? span : none;
+    return disconnector_lead_place( Chain, { Item.data.from_chain, Item.data.from_point, Item.data.from_at, same ? &Item.data.to_point : nullptr }, span, forward ) ? span : none;
 }
 
 // uszynienie grupowe: uchwyt 6120 (karta 0805) na górze słupa podwieszenia, przodem do toru (X wzdłuż toru, słup w +Y, zero na
@@ -8754,6 +8836,31 @@ section_layout_of( scene_chain const &Chain, std::size_t const Span, catenary::c
     Layout.rope_half = Layout.ceramic ? 0.5 * kSection7210 : 0.5 * kSection7150 + kSection5120;
     auto const half { std::max( Layout.contact_half, Layout.rope_half ) };
     Layout.t = Insulator.at < 0.0 ? 0.5 : std::clamp( Insulator.at / Layout.length, std::min( 0.5, half / Layout.length ), std::max( 0.5, 1.0 - half / Layout.length ) );
+    return true;
+}
+
+bool
+disconnector_lead_reach( scene_chain const &Chain, std::size_t const Span, bool const Forward, double &Reach, double &Length ) {
+    double wa[ 3 ];
+    double wb[ 3 ];
+    double ra[ 3 ];
+    double rb[ 3 ];
+    bool anchored;
+    if( Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr
+     || false == chain_point( Chain, Span, wa, ra, anchored ) || false == chain_point( Chain, Span + 1, wb, rb, anchored ) ) {
+        return false;
+    }
+    Length = glm::length( glm::dvec3 { wb[ 0 ], wb[ 1 ], wb[ 2 ] } - glm::dvec3 { wa[ 0 ], wa[ 1 ], wa[ 2 ] } );
+    if( Length < 1e-3 ) { return false; }
+    auto free { Length };
+    for( auto const &insulator : Chain.data.insulators ) {
+        section_layout layout;
+        if( false == section_layout_of( Chain, Span, insulator, wa, wb, layout ) ) { continue; }
+        auto const half { std::max( layout.contact_half, layout.rope_half ) };
+        auto const centre { Forward ? layout.t * Length : ( 1.0 - layout.t ) * Length };
+        free = std::min( free, centre - half );
+    }
+    Reach = std::max( 0.3, free - 0.3 );
     return true;
 }
 
@@ -11348,6 +11455,44 @@ catenary_disconnector_update( std::size_t const Index, catenary::disconnector co
     return true;
 }
 
+bool
+catenary_chain_insulator_at( std::string const &File, std::string const &Chain, std::string const &Point ) {
+    auto const chain { std::ranges::find_if( Chains, [ &File, &Chain ]( scene_chain const &Item ) {
+        return false == Item.removed && Item.file == File && Item.data.name == Chain; } ) };
+    if( chain == Chains.end() ) { return false; }
+    auto const number { chain_point_number( *chain, Point ) };
+    return number != static_cast<std::size_t>( -1 ) && chain_insulator_span( *chain, number ) != static_cast<std::size_t>( -1 );
+}
+
+bool
+catenary_disconnector_lead_range( std::size_t const Index, bool const To, double &Back, double &Ahead ) {
+    Back = 0.0;
+    Ahead = 0.0;
+    if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed ) { return false; }
+    auto const &item { Disconnectors[ Index ] };
+    auto const &name { To ? item.data.to_chain : item.data.from_chain };
+    auto const chain { std::ranges::find_if( Chains, [ &item, &name ]( scene_chain const &Chain ) {
+        return false == Chain.removed && Chain.file == item.file && Chain.data.name == name; } ) };
+    if( chain == Chains.end() ) { return false; }
+    auto const same { item.data.from_chain == item.data.to_chain };
+    disconnector_end const end { name, To ? item.data.to_point : item.data.from_point, 1.0,
+        same ? ( To ? &item.data.from_point : &item.data.to_point ) : nullptr, To };
+    // ze znakiem dodatnim i ujemnym: przęsło, do którego idzie linka, i ewentualnie to po drugiej stronie słupa
+    std::size_t span;
+    bool forward;
+    double length;
+    if( false == disconnector_lead_place( *chain, end, span, forward ) || false == disconnector_lead_reach( *chain, span, forward, Ahead, length ) ) {
+        return false;
+    }
+    disconnector_end const back { end.chain, end.point, -1.0, end.other, To };
+    std::size_t backspan;
+    bool backforward;
+    if( disconnector_lead_place( *chain, back, backspan, backforward ) && backspan != span ) {
+        disconnector_lead_reach( *chain, backspan, backforward, Back, length );
+    }
+    return true;
+}
+
 void
 catenary_disconnector_remove( std::size_t const Index ) {
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed ) { return; }
@@ -11599,6 +11744,19 @@ bool
 catenary_disconnector_ends( std::size_t const Index, TTraction *&From, int &FromEnd, TTraction *&To, int &ToEnd ) {
     if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed ) { return false; }
     auto const &item { Disconnectors[ Index ] };
+    // "od" i "do" w tym samym punkcie: oba końce przęsła z izolatorem sekcyjnym przy nim (bez izolatora - nic nie łączy)
+    if( item.data.from_chain == item.data.to_chain && item.data.from_point == item.data.to_point ) {
+        std::size_t chain;
+        std::size_t number;
+        if( false == disconnector_place( item.file, item.data.from_chain, item.data.from_point, chain, number ) ) { return false; }
+        auto const span { chain_insulator_span( Chains[ chain ], number ) };
+        if( span == static_cast<std::size_t>( -1 ) ) { return false; }
+        From = Chains[ chain ].spans[ span ];
+        To = From;
+        FromEnd = 0;
+        ToEnd = 1;
+        return true;
+    }
     return disconnector_end( item.file, item.data.from_chain, item.data.from_point, From, FromEnd )
         && disconnector_end( item.file, item.data.to_chain, item.data.to_point, To, ToEnd );
 }

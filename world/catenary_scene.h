@@ -221,6 +221,10 @@ std::string catenary_disconnector_file( std::size_t Index );
 std::size_t catenary_disconnector_add( std::string const &File, catenary::disconnector const &Data );
 bool catenary_disconnector_update( std::size_t Index, catenary::disconnector const &Data );
 void catenary_disconnector_remove( std::size_t Index );
+// długości przęseł, w których może być przyłącze linki "od" (To false) / "do": Back - po drugiej stronie słupa (ujemne "at"), Ahead - dodatnie
+// czy przy punkcie łańcucha (za nim albo przed nim) jest izolator sekcyjny: odłącznik z "od" i "do" w tym punkcie go mostkuje
+bool catenary_chain_insulator_at( std::string const &File, std::string const &Chain, std::string const &Point );
+bool catenary_disconnector_lead_range( std::size_t Index, bool To, double &Back, double &Ahead );
 // przełączenie po nazwie (event "disconnector"), we wszystkich plikach; false, gdy takiego nie ma. State: 0 zamknięty, 1 otwarty, 2 uszyniony
 bool catenary_disconnector_switch( std::string const &Name, int State );
 // animacja przełączania (event, klik): kołyska / nóż i wajcha dochodzą do stanu; wywoływać co klatkę. Zwraca liczbę poruszanych

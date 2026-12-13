@@ -7709,10 +7709,11 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		ImGui::PopID();
 		return;
 	}
-	if (Data.from_chain == Data.to_chain && Data.from_point == Data.to_point)
+	// "from" and "to" at the same point bridge the section insulator at it (the user 2026-12-13), without one nothing
+	if (Data.from_chain == Data.to_chain && Data.from_point == Data.to_point && false == catenary_chain_insulator_at(catenary_disconnector_file(Index), Data.from_chain, Data.from_point))
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("\"from\" and \"to\" are the same point: this disconnector bridges nothing"));
 	// where the leads clamp onto the wires (the user 2026-12-13): moved along the span like the connections between sections,
-	// negative - in the span on the other side of the pole, up to 2 m either way
+	// negative - in the span on the other side of the pole, up to the length of the span (at a section insulator, short of it)
 	if (false == Data.card.empty())
 		render_disconnector_lead_sliders(Index, Data);
 	// an assembly along the track (even cards) stands on a side of the pole: this puts it on the other one
@@ -7806,8 +7807,15 @@ void catenary_editor::render_new_disconnector()
 		end_row("to", STR_C("To"), item.to_chain, item.to_point);
 	ImGui::SetNextItemWidth(80.0f);
 	ImGui::Combo(STR_C("Card"), &item.card, kDisconnectorCards.data(), static_cast<int>(kDisconnectorCards.size()));
-	auto const ready{false == item.from_chain.empty() && false == item.from_point.empty()
-	                 && (item.feeder || (false == item.to_chain.empty() && false == item.to_point.empty() && (item.to_chain != item.from_chain || item.to_point != item.from_point)))};
+	auto ready{false == item.from_chain.empty() && false == item.from_point.empty()
+	           && (item.feeder || (false == item.to_chain.empty() && false == item.to_point.empty()))};
+	// "from" and "to" at the same point: across the section insulator at it, without one the disconnector does nothing
+	auto const across{false == item.feeder && item.to_chain == item.from_chain && item.to_point == item.from_point && false == item.from_point.empty()};
+	if (across && false == catenary_chain_insulator_at(file, item.from_chain, item.from_point))
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("No section insulator at this point: a disconnector from it to itself would do nothing"));
+		ready = false;
+	}
 	ImGui::BeginDisabled(false == ready);
 	if (ImGui::Button(STR_C("Add the disconnector")))
 	{
@@ -7818,9 +7826,11 @@ void catenary_editor::render_new_disconnector()
 		made.to_chain = item.feeder ? "cable" : item.to_chain;
 		made.to_point = item.feeder ? "-" : item.to_point;
 		made.card = item.card == 0 ? std::string() : kDisconnectorCards[static_cast<std::size_t>(item.card)];
-		made.state = item.feeder ? 0 : 1;
+		made.state = (item.feeder || across) ? 0 : 1;
 		tool.disconnector_selected = static_cast<int>(catenary_disconnector_add(file, made));
 		tool.status = format(item.feeder ? STR_C("Disconnector %s with the feeder cable, closed") : STR_C("Disconnector %s between the chains, open"), made.name.c_str());
+		if (across)
+			tool.status = format(STR_C("Disconnector %s across the section insulator at %s, closed"), made.name.c_str(), made.from_point.c_str());
 		// the feeder takes it as its way into the catenary
 		for (std::size_t k = 0; item.feeder && k < catenary_substation_size(); ++k)
 		{
@@ -7846,14 +7856,21 @@ void catenary_editor::render_new_disconnector()
 // feeder cable): metres from the pole along the span, negative - in the span on the other side of the pole
 void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, catenary::disconnector const &Data)
 {
-	auto const slider = [Index, &Data](char const *Label, double catenary::disconnector::*Member) {
+	auto const slider = [Index, &Data](char const *Label, double catenary::disconnector::*Member, bool const To) {
 		auto at{static_cast<float>(Data.*Member)};
+		// up to the length of the span the lead is in (0.3 m short of its pole), on the other side of the pole as far as that span
+		double back{0.0};
+		double ahead{0.0};
+		if (false == catenary_disconnector_lead_range(Index, To, back, ahead))
+			ahead = 2.0;
+		auto const lowest{back > 0.6 ? -static_cast<float>(back - 0.3) : 0.3f};
+		auto const highest{std::max(0.3f, static_cast<float>(ahead - 0.3))};
 		ImGui::PushItemWidth(160.0f);
-		if (ImGui::SliderFloat(Label, &at, -2.0f, 2.0f, "%.2f"))
+		if (ImGui::SliderFloat(Label, &at, lowest, highest, "%.2f"))
 		{
 			at = std::round(at * 100.0f) / 100.0f;
 			if (std::abs(at) < 0.3f)
-				at = at < 0.0f ? -0.3f : 0.3f;
+				at = (at < 0.0f && back > 0.6) ? -0.3f : 0.3f;
 			auto changed{Data};
 			changed.*Member = at;
 			catenary_disconnector_update(Index, changed);
@@ -7862,11 +7879,11 @@ void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, 
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"));
 	};
-	slider(STR_C("Lead \"from\" from the pole (m)"), &catenary::disconnector::from_at);
+	slider(STR_C("Lead \"from\" from the pole (m)"), &catenary::disconnector::from_at, false);
 	if (Data.to_chain == "cable")
 		return;
 	ImGui::SameLine();
-	slider(STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at);
+	slider(STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at, true);
 }
 
 // a connection 0642/0648 of the selected chain with the chain Other at the cursor on its span Span: in the span of the selected chain

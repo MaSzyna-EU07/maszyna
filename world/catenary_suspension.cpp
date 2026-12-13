@@ -289,8 +289,8 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 else if( key == "other_side" ) { line.other_side = true; }
                 else if( ( key == "from_at" || key == "to_at" ) && index < count ) {
                     auto &at { key == "from_at" ? line.from_at : line.to_at };
-                    if( false == to_number( Tokens[ index++ ], at ) || std::abs( at ) > 2.0 + 1e-9 ) {
-                        report( line.name, "\"" + key + "\" needs a number of metres from the pole, up to 2 either way" ); at = 1.5; good = false;
+                    if( false == to_number( Tokens[ index++ ], at ) || std::abs( at ) > 200.0 ) {
+                        report( line.name, "\"" + key + "\" needs a number of metres from the pole, up to a span either way" ); at = 1.5; good = false;
                     }
                 }
                 else if( ( key == "from" || key == "to" ) && index + 1 < count ) {

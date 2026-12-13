@@ -265,7 +265,12 @@ void rebuild() {
             continue;
         }
         if( false == catenary_disconnector_ends( item, from, fromend, to, toend ) ) {
-            ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" points at a chain or a suspension which isn't there" );
+            if( data->from_chain == data->to_chain && data->from_point == data->to_point ) {
+                ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" goes from \"" + data->from_point + "\" to itself with no section insulator there, it does nothing" );
+            }
+            else {
+                ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" points at a chain or a suspension which isn't there" );
+            }
             continue;
         }
         auto const a { index.find( from ) }, b { index.find( to ) };

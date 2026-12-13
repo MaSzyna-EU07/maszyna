@@ -21464,3 +21464,9 @@ msgstr "Izolatory %s rysowane"
 
 msgid "Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"
 msgstr "Wyłączone: bez izolatorów i przerwy w drutach odchodzących do kotwy, przęsło dalej izolowane (na szlaku nie ma się tam już gdzie zewrzeć)"
+
+msgid "No section insulator at this point: a disconnector from it to itself would do nothing"
+msgstr "Przy tym punkcie nie ma izolatora sekcyjnego: odłącznik z punktu do niego samego nic by nie robił"
+
+msgid "Disconnector %s across the section insulator at %s, closed"
+msgstr "Odłącznik %s na izolatorze sekcyjnym przy %s, zamknięty"
