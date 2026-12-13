@@ -38,7 +38,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
+    static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -577,6 +577,10 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 if( list.empty() ) { entry.above_pole = true; }
                 else { report( entry.name, "\"above_pole\" takes no values" ); good = false; }
             }
+            else if( key == "no_y" ) {
+                if( list.empty() ) { entry.no_y = true; }
+                else { report( entry.name, "\"no_y\" takes no values" ); good = false; }
+            }
             else if( key == "arrester" ) {
                 if( list.size() == 1 && to_number( list[ 0 ], entry.arrester_drop ) && entry.arrester_drop >= 0.0 && entry.arrester_drop <= 5.0 ) { entry.arrester = true; }
                 else { report( entry.name, "\"arrester\" needs one number: metres below the default place, 0-5" ); entry.arrester_drop = 0.0; good = false; }
@@ -772,6 +776,7 @@ std::string write_suspension( suspension const &Entry ) {
     if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     if( Entry.above_pole ) { text += " above_pole"; }
+    if( Entry.no_y ) { text += " no_y"; }
     if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + number( Entry.stay_shift, 3 ); }
     if( Entry.strut_shift != 0.0 ) { text += " strut_shift " + number( Entry.strut_shift, 3 ); }
     if( Entry.turn_by_hand != 0.0 ) { text += " turn_by_hand " + number( Entry.turn_by_hand, 2 ); }

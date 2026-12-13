@@ -4715,6 +4715,7 @@ span_shared( scene_chain const &Chain, std::size_t const Span ) {
     return -1;
 }
 std::string section_gap_text( scene_chain const &Chain, std::size_t Span, double const *WireA, double const *WireB );
+bool point_no_y( scene_chain const &Chain, std::size_t Point );
 // treść wpisu node traction dla przęsła k łańcucha; pusta, gdy brakuje podwieszenia. Przęsło do kotwienia bez wieszaków
 std::string
 span_body( scene_chain const &Chain, std::size_t const Span ) {
@@ -4765,6 +4766,10 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
                 body += std::string( " spread " ) + ( end == 0 ? "start " : "end " ) + text_number( Suspensions[ index ].contact_spread, 3 );
             }
         }
+    }
+    // słup bez Y na końcu przęsła
+    for( auto const end : { 0, 1 } ) {
+        if( point_no_y( Chain, Span + end ) ) { body += std::string( " noy " ) + ( end == 0 ? "start" : "end" ); }
     }
     // przęsło przedzielone odciągiem sieci: wieszaki i linka Y wg całej rozpiętości między podwieszeniami
     {
@@ -5019,12 +5024,25 @@ add_tube( std::vector<catenary::solid_vertex> &Triangles, std::vector<glm::dvec3
     }
 }
 
-// czy przęsło k łańcucha ma linkę Y przy końcu End (0: punkt k, 1: punkt k+1) - tak samo jak y_at w catenary_span.cpp:
-// oba przęsła przy podwieszeniu mają wieszaki i tę samą długość Y z tablicy typu
+// podwieszenie Point łańcucha (punkt przęsła) to słup bez Y ("no_y" podwieszenia; użytkownik 2026-12-13)
 bool
-span_y_at( scene_chain const &Chain, catenary::network_definition const &Type, std::size_t const Span, int const End ) {
-    if( Type.type.y_tension <= 0.0 ) { return false; }
-    auto const ylength = [ & ]( std::size_t const K, double &Out ) {
+point_no_y( scene_chain const &Chain, std::size_t const Point ) {
+    auto const &data { Chain.data };
+    auto const offset { data.anchor_start.empty() ? 0u : 1u };
+    if( Point < offset || Point - offset >= data.suspensions.size() ) { return false; }
+    auto const index { suspension_named( Chain.file, data.suspensions[ Point - offset ] ) };
+    return ( index < Suspensions.size() && Suspensions[ index ].data.no_y );
+}
+
+// długość linki Y przęsła k łańcucha przy końcu End (0: punkt k, 1: punkt k+1), 0 gdy jej tam nie ma - tak samo jak y_at
+// w catenary_span.cpp: oba przęsła przy podwieszeniu mają wieszaki i tę samą długość Y z tablicy typu (przy wysokości
+// konstrukcyjnej poniżej 1 m najkrótszą), słup nie jest bez Y
+double
+span_y_length( scene_chain const &Chain, catenary::network_definition const &Type, std::size_t const Span, int const End ) {
+    if( Type.type.y_tension <= 0.0 ) { return 0.0; }
+    auto const point { Span + static_cast<std::size_t>( End ) };
+    if( point_no_y( Chain, point ) ) { return 0.0; }
+    auto const ylength = [ &Chain, &Type, point ]( std::size_t const K, double &Out ) {
         if( K + 1 >= chain_points( Chain ) ) { return false; }
         std::array<double, 3> wirea;
         std::array<double, 3> ropea;
@@ -5035,16 +5053,22 @@ span_y_at( scene_chain const &Chain, catenary::network_definition const &Type, s
         if( false == chain_point( Chain, K, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, K + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return false; }
         if( anchoreda || anchoredb || Chain.data.hangers[ 1 ] <= 0.0 ) { return false; }  // przęsło bez wieszaków
         auto const length { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) };
-        auto const y { Type.type.y_length( length ) };
+        auto const height { point == K ? ropea[ 1 ] - wirea[ 1 ] : ropeb[ 1 ] - wireb[ 1 ] };
+        auto const y { Type.type.y_length( length, height ) };
         Out = ( y < length ? y : 0.0 );
         return Out > 0.0;
     };
     double mine;
     double other;
-    if( false == ylength( Span, mine ) ) { return false; }
-    if( End == 0 && Span == 0 ) { return false; }
-    if( false == ylength( End == 0 ? Span - 1 : Span + 1, other ) ) { return false; }
-    return std::abs( mine - other ) <= 0.01;
+    if( false == ylength( Span, mine ) ) { return 0.0; }
+    if( End == 0 && Span == 0 ) { return 0.0; }
+    if( false == ylength( End == 0 ? Span - 1 : Span + 1, other ) ) { return 0.0; }
+    return ( std::abs( mine - other ) <= 0.01 ? mine : 0.0 );
+}
+
+bool
+span_y_at( scene_chain const &Chain, catenary::network_definition const &Type, std::size_t const Span, int const End ) {
+    return span_y_length( Chain, Type, Span, End ) > 0.0;
 }
 
 // kotwienie środkowe łańcucha (karty 63-0406 / 0408): przy podwieszeniu "middle" lina kotwienia zaciśnięta na linie nośnej 1,00 m
@@ -5364,9 +5388,11 @@ assemble_middle( scene_chain &Chain ) {
             points.contact_end = catenary::vec3 { wires[ second ][ 0 ], wires[ second ][ 1 ], wires[ second ][ 2 ] };
             points.messenger_start = catenary::vec3 { ropes[ first ][ 0 ], ropes[ first ][ 1 ], ropes[ first ][ 2 ] };
             points.messenger_end = catenary::vec3 { ropes[ second ][ 0 ], ropes[ second ][ 1 ], ropes[ second ][ 2 ] };
+            points.y_length[ 0 ] = span_y_length( Chain, *type, span, 0 );
+            points.y_length[ 1 ] = span_y_length( Chain, *type, span, 1 );
             std::string error;
             auto const gaps { catenary::types().hanger_gaps( type->hanger_table, spanlength ) };
-            solved = catenary::solve_span_points( definition, gaps, points, span_y_at( Chain, *type, span, 0 ), span_y_at( Chain, *type, span, 1 ), solution, error )
+            solved = catenary::solve_span_points( definition, gaps, points, points.y_length[ 0 ] > 0.0, points.y_length[ 1 ] > 0.0, solution, error )
                   && solution.result.messenger.size() >= 2;
         }
         // punkt liny nośnej jak w przęśle: w planie na cięciwie liny (nie nad osią przewodu jezdnego, który idzie zygzakiem),

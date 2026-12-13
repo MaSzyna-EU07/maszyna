@@ -21380,3 +21380,9 @@ msgstr "Źródło i cache scenerii są zrobione na nowo"
 
 msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
 msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"
+
+msgid "No Y suspension here"
+msgstr "Bez podwieszenia Y przy tym słupie"
+
+msgid "The spans on both sides of this suspension get no Y wire, though their type of net has one. Below 1 m of system height the shortest Y of the type is used anyway"
+msgstr "Przęsła po obu stronach tego podwieszenia nie dostają linki Y, choć ich typ sieci ją ma. Przy wysokości konstrukcyjnej poniżej 1 m i tak jest najkrótszy Y typu"

@@ -298,6 +298,8 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
     input.height_end = std::max( 0.0, m1.y - c1.y );
     input.y_at_start = Ystart;
     input.y_at_end = Yend;
+    input.y_length_start = Points.y_length[ 0 ];
+    input.y_length_end = Points.y_length[ 1 ];
     span_result result;
     auto solved { false };
     // nietypowe przęsła (niska wysokość konstrukcyjna jednego końca, naciąg liny obniżony brakującymi ciężarami poniżej naciągu
