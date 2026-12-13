@@ -872,6 +872,20 @@ std::optional<std::size_t> include_opened(std::vector<std::size_t> const &Includ
 	return std::nullopt;
 }
 
+// copies the entry of the reader which is neither a token nor a text: a side effect of an include, or an include opened by a file the
+// scenario file includes, by which the patch of a tape after an edit finds the statements of the templates (world/worldtapepatch.h).
+// the includes the scenario file opens itself stay off the tapes of the segments, as a shared segment is the same whatever the
+// scenario around it, and so do the ends of the includes
+void copy_other(parser_tape::reader const &Reader, parser_tape::writer &Writer) {
+	auto const kind{Reader.next_kind()};
+	if (kind == parser_tape::entry_kind::include) {
+		if (auto const &include{Reader.next_include()}; include.parent != 0)
+			Writer.include(Reader.file_name(include.parent), Reader.file_name(include.file), include);
+	}
+	else if (kind != parser_tape::entry_kind::include_end)
+		Writer.side_effect(kind);
+}
+
 // copies the entries the reader is moved over to the writer, or only those ahead of the first token
 void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool const Leading = false) {
 	while (Reader.next_kind() != parser_tape::entry_kind::end) {
@@ -888,7 +902,7 @@ void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 		if (kind == parser_tape::entry_kind::text)
 			Writer.text(Reader.next_text());
 		else
-			Writer.side_effect(kind);
+			copy_other(Reader, Writer);
 		Reader.pop();
 	}
 }
@@ -902,7 +916,7 @@ void copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, st
 			Leftout = Writer.position();
 		for (; Reader.next_kind() != parser_tape::entry_kind::end; Reader.pop()) {
 			if (auto const kind{Reader.next_kind()}; kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
-				Writer.side_effect(kind);
+				copy_other(Reader, Writer);
 		}
 		return;
 	}
@@ -1153,7 +1167,8 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	auto &statements{Table.statements};
 	if (statements.empty() || Tape.empty())
 		return "no statements";
-	parser_tape::reader reader{Tape};
+	// with the include entries, which the tapes of the segments keep (copy_other)
+	parser_tape::reader reader{Tape, true};
 	std::vector<statement_origin> origins(statements.size());
 	for (std::size_t index = 0; index < statements.size(); ++index) {
 		auto const begin{static_cast<std::size_t>(statements[index].offset)};
@@ -1167,7 +1182,7 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize)); // NOSONAR: statements isn't empty here (the early return above), so the element exists
 	}};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
-	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
+	// include of the outermost file opens, or with its shared_run_statements statements. the entries at the boundary (the end of the group of a template, as an include closes,
 	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
 	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
 	// the same whatever the scenario has around it. each statement moves to its segment in place once it was copied: what the
@@ -1179,7 +1194,7 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	while (first < statements.size()) {
 		auto const shared{origins[first].included};
 		auto last{first + 1};
-		while (last < statements.size() && origins[last].included == shared && !(shared && opened(last).has_value()))
+		while (last < statements.size() && origins[last].included == shared && !(shared && (opened(last).has_value() || last - first == shared_run_statements)))
 			++last;
 		parser_tape::writer writer;
 		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
@@ -1211,7 +1226,9 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 				copy_entries(reader, writer);
 				from = opening;
 			}
-			else if (shared) {
+			else if (shared && !origins[last].included) {
+				// a run cut at its count of statements (shared_run_statements) is followed by one of the same include, which keeps
+				// the entries ahead of its first token, as any statement in a run does
 				copy_entries(reader, writer, true);
 				skipleading = true;
 			}
