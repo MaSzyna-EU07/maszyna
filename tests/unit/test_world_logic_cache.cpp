@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1300,4 +1301,103 @@ TEST_CASE("the check of the trainsets puts one split by the placement with the w
 	CHECK(world_logic_cache::StatementsTogether(table, 0, 3));
 	CHECK(world_logic_cache::StatementsTogether(table, 3, 5));
 	CHECK(world_logic_cache::CheckTrainsets(table, trainsets).empty());
+}
+
+
+namespace {
+
+// what a statement replays: where it begins and ends, its start state, its transformations and its bytes on the tape of its segment
+struct replayed_statement {
+	std::uint64_t offset{0};
+	std::size_t end{0};
+	std::size_t line{0};
+	double offsetx{0.0};
+	std::string bytes;
+
+	friend bool operator==(replayed_statement const &, replayed_statement const &) = default;
+};
+
+std::optional<replayed_statement> replayed_of(world_logic_cache::statement_table const &Table, world_logic_cache::KeptStatements const &Kept, std::vector<world_logic_cache::segment> const &Segments, std::size_t const Index) {
+	auto const replayed{world_logic_cache::ToReplay(Table, Kept, Segments, Index)};
+	if (!replayed.has_value())
+		return std::nullopt;
+	auto const &item{*replayed->item};
+	auto const bytes{Segments[item.segment].bytes()};
+	return replayed_statement{item.offset, replayed->end, item.start.line, replayed->transformations->offset_x, std::string{bytes.substr(static_cast<std::size_t>(item.offset), replayed->end - static_cast<std::size_t>(item.offset))}};
+}
+
+} // namespace
+
+TEST_CASE("a region replayed from the statements and the tapes kept replays what it replayed from the whole table") {
+	test::scratch_folder const folder{"kept_round_trip"};
+	auto const a{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const b{world_logic_cache::statement_region(20000.0, 0.0)};
+	auto const c{world_logic_cache::statement_region(0.0, 20000.0)};
+	// three regions on two segments; the last statement of the first segment is one of b, followed by one of c on the second
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(a), statement_in(b), statement_in(c), statement_in(a), statement_in(b)};
+	std::vector<std::uint64_t> const offsets{0, 10, 0, 7, 20};
+	std::vector<std::uint32_t> const segments{0, 0, 1, 1, 1};
+	std::vector<std::uint32_t> const contexts{0, 1, 1, 2, 0};
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		table.statements[index].offset = offsets[index];
+		table.statements[index].segment = segments[index];
+		table.statements[index].context = contexts[index];
+		table.statements[index].start.line = 100 + index;
+	}
+	for (auto const x : {1.0, 2.0, 3.0}) {
+		world_logic_cache::context item;
+		item.has_offset = true;
+		item.offset_x = x;
+		table.contexts.push_back(item);
+	}
+	std::vector<world_logic_cache::segment> tapes(2);
+	tapes[0].tape = "statement of a.statement of b.";
+	tapes[1].tape = "of c.. of a ...... of b, to the end of the tape.";
+	// the statements of b, which waits, and of c, which can be let go of and loaded anew; a was replayed at the start
+	std::vector<std::size_t> const kept{4, 2, 1};
+	std::vector<std::optional<replayed_statement>> before;
+	world_logic_cache::KeptStatements const none{};
+	for (std::size_t index = 0; index < table.statements.size(); ++index)
+		before.push_back(replayed_of(table, none, tapes, index));
+	REQUIRE(before[1].has_value());
+	// the last statement of the first segment ends ahead of its end mark, as the next one is on the second
+	CHECK(before[1]->end == tapes[0].tape.size() - 1);
+	CHECK_FALSE(replayed_of(table, none, tapes, 5).has_value());
+
+	auto const used{world_logic_cache::SegmentsInUse(table, tapes.size(), kept)};
+	std::vector<std::size_t> const sizes{tapes[0].tape.size(), tapes[1].tape.size()};
+	auto const keptstatements{world_logic_cache::KeepStatements(table, kept, sizes)};
+	// the table goes, as state_serializer::trimRegions() lets it go
+	world_logic_cache::statement_table emptied;
+	auto const tapesheld{world_logic_cache::KeepSegments(tapes, used, folder.path("a.logic.eu07"))};
+	CHECK(tapesheld.held == 0);
+	REQUIRE(tapes[0].mapped != nullptr);
+	REQUIRE(tapes[1].mapped != nullptr);
+	// named as the next recording of the cache, which removes those a crash left, knows them
+	for (auto const &entry : std::filesystem::directory_iterator{folder.root()}) {
+		auto const name{entry.path().filename().string()};
+		CHECK(name.starts_with("a.logic.eu07."));
+		CHECK(name.ends_with(".tape.tmp"));
+	}
+	for (auto const index : kept)
+		CHECK(replayed_of(emptied, keptstatements, tapes, index) == before[index]);
+	// a statement not kept, or past the table, is refused
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 0).has_value());
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 3).has_value());
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 9).has_value());
+	tapes.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
+
+TEST_CASE("a tape whose temporary file can't be written stays in memory as it was, and no file is left") {
+	test::scratch_folder const folder{"kept_segments_unwritable"};
+	std::vector<world_logic_cache::segment> segments(1);
+	segments[0].tape = "the tape of a region still waiting";
+	auto const kept{world_logic_cache::KeepSegments(segments, {true}, folder.path("missing/scenario.logic.eu07"))};
+	CHECK(kept.mapped == 0);
+	CHECK(kept.held >= segments[0].tape.size());
+	CHECK(segments[0].mapped == nullptr);
+	CHECK(segments[0].bytes() == "the tape of a region still waiting");
+	CHECK(std::filesystem::is_empty(folder.root()));
 }

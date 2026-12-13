@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -348,9 +349,19 @@ struct KeptSegments {
 	std::size_t held{0};
 };
 // keeps the tapes of the segments in use only: the others go, and those held in memory go into temporary files named after the file
-// given, with a number of their own, and are mapped from there (segment::mapped), as a large shared segment is read: the system can
-// drop their pages again. the bytes the replay reads stay the same
+// given as TapeFileName() names them, so that the next recording of the cache removes those a crash left (RemoveStaleTapeFiles()),
+// and are mapped from there (segment::mapped), as a large shared segment is read: the system can drop their pages again. the bytes
+// the replay reads stay the same; a tape whose file can't be written or mapped stays in memory, and the file goes
 KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename);
+// a statement to be replayed: its entry, where it ends on the tape of its segment, and the transformations it was read with
+struct StatementToReplay {
+	statement const *item{nullptr};
+	std::size_t end{0};
+	context const *transformations{nullptr};
+};
+// the statement of the index: from the statements kept for a load by regions once there are any (KeepStatements()), from the table
+// otherwise; nothing for an index neither holds
+std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t index);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
 // string when the statements can be replayed, the reason why not otherwise

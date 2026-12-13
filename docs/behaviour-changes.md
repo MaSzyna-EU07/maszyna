@@ -253,6 +253,14 @@ existing data.
   `auto_155` is there and drives, as with `world.regions no`, so it gets a physicslog, and in longer runs the road cars near it
   can drive otherwise than before. A trainset left open (no `endtrainset` before the next `trainset`) ends with the statement ahead of the next one.
   Needs: nothing.
+- **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
+  `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
+  let go of stay, and the rest of the statement table goes. The tapes of the segments they are on move from memory into
+  temporary files next to the logic cache of the scenario, `<scenario>.logic.eu07.<hex>.tape.tmp`, tens of MB on the large
+  sceneries, mapped read-only from there; the memory they held becomes pages backed by those files, which the system can drop and
+  read again. The files go when the scenery is unloaded or the game ends; those a crash left go when a later load of that scenario
+  writes its own or records its cache. When no region waits and none can be let go of, nothing is written and the state of
+  the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. Needs: nothing.
 
 ## Data keys that need new data
 

@@ -1530,7 +1530,7 @@ KeptStatements KeepStatements(statement_table const &table, std::vector<std::siz
 	KeptStatements kept;
 	kept.statements.reserve(indices.size());
 	kept.ends.reserve(indices.size());
-	std::vector<std::uint32_t> renumbered(table.contexts.size(), std::numeric_limits<std::uint32_t>::max());
+	std::vector renumbered(table.contexts.size(), std::numeric_limits<std::uint32_t>::max());
 	for (auto const index : indices) {
 		auto item{table.statements[index]};
 		auto const next{index + 1};
@@ -1554,21 +1554,25 @@ namespace {
 // the tape held in memory moved into a temporary file of the name and mapped from there. returns: false, the tape staying in memory,
 // when the file can't be written or mapped
 bool mapHeldTape(segment &part, std::string const &filename) {
-	auto const temporary{std::format("{}.{:x}.tmp", filename, unique_number())};
+	std::filesystem::path const temporary{TapeFileName(filename)};
 	{
-		std::ofstream output{std::filesystem::path{temporary}, std::ios::binary | std::ios::trunc};
+		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
 		output.write(part.tape.data(), static_cast<std::streamsize>(part.tape.size()));
 		output.close();
 		if (!output) {
 			std::error_code ignored;
-			std::filesystem::remove(std::filesystem::path{temporary}, ignored);
+			std::filesystem::remove(temporary, ignored);
 			return false;
 		}
 	}
 	// the file goes with the mapping
-	auto mapped{std::make_shared<MappedFile const>(std::filesystem::path{temporary}, true)};
-	if (!mapped->IsMapped() || mapped->Bytes() != part.tape)
+	auto mapped{std::make_shared<MappedFile const>(temporary, true)};
+	if (!mapped->IsMapped() || mapped->Bytes() != part.tape) {
+		mapped.reset();
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
 		return false;
+	}
 	part.mapped = std::move(mapped);
 	std::string{}.swap(part.tape);
 	return true;
@@ -1595,6 +1599,24 @@ KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> cons
 			result.held += held;
 	}
 	return result;
+}
+
+std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t const index) {
+	if (!kept.indices.empty()) {
+		auto const place{kept.Find(index)};
+		if (place == std::string::npos)
+			return std::nullopt;
+		auto const &item{kept.statements[place]};
+		return StatementToReplay{&item, static_cast<std::size_t>(kept.ends[place]), &kept.contexts[item.context]};
+	}
+	if (index >= table.statements.size())
+		return std::nullopt;
+	auto const &item{table.statements[index]};
+	// the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
+	auto const next{index + 1};
+	auto const end{(next < table.statements.size() && table.statements[next].segment == item.segment) ? static_cast<std::size_t>(table.statements[next].offset)
+	                                                                                                   : segments[item.segment].bytes().size() - 1};
+	return StatementToReplay{&item, end, &table.contexts[item.context]};
 }
 
 } // namespace world_logic_cache
