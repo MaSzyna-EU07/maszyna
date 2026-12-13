@@ -17959,8 +17959,8 @@ msgstr "Zamknięty: obie strony połączone. Otwarty: przerwa. Uszyniony: przerw
 msgid "Disconnector %s %s: the circuit is made anew"
 msgstr "Odłącznik %s %s: obwód liczony od nowa"
 
-msgid "No disconnectors yet: \"Disconnector\" at a section insulator above adds one across it. Between two chains (a supply limit) - in the catenary file for now"
-msgstr "Nie ma jeszcze odłączników: \"Odłącznik\" przy izolatorze sekcyjnym wyżej dodaje go przez izolator. Między dwoma łańcuchami (granica zasilania) - na razie w pliku sieci"
+msgid "No disconnectors yet: \"New disconnector\" above, or \"Disconnector\" at a section insulator"
+msgstr "Nie ma jeszcze odłączników: „Nowy odłącznik” wyżej albo „Odłącznik” przy izolatorze sekcyjnym"
 
 msgid "Disconnector %s across the insulator after %s, closed: the section after it now takes power only through it"
 msgstr "Odłącznik %s przez izolator za %s, zamknięty: sekcja za izolatorem bierze teraz prąd tylko przez niego"
@@ -21398,3 +21398,63 @@ msgstr "Odłącznik równoległy do toru stoi na boku słupa: to przekłada go n
 
 msgid "\"from\" and \"to\" are the same point: this disconnector bridges nothing"
 msgstr "„od” i „do” to ten sam punkt: ten odłącznik niczego nie łączy"
+
+msgid "%s  %zu poles, %s, %s"
+msgstr "%s  %zu słupów, %s, %s"
+
+msgid "A feeder one starts closed and becomes the way of the feeder picked into the catenary; one between two chains starts open, its \"to\" another pole than its \"from\""
+msgstr "Zasilający powstaje zamknięty i staje się wejściem wybranego odpływu do sieci; między dwoma łańcuchami powstaje otwarty, jego „do” to inny słup niż „od”"
+
+msgid "Add the disconnector"
+msgstr "Dodaj odłącznik"
+
+msgid "Between two chains"
+msgstr "Między dwoma łańcuchami"
+
+msgid "Chain %s is %s now, with its disconnectors and connections"
+msgstr "Łańcuch %s nazywa się teraz %s, razem z jego odłącznikami i połączeniami"
+
+msgid "Chains"
+msgstr "Łańcuchy"
+
+msgid "Disconnector %s between the chains, open"
+msgstr "Odłącznik %s między łańcuchami, otwarty"
+
+msgid "Disconnector %s with the feeder cable, closed"
+msgstr "Odłącznik %s z kablem zasilacza, zamknięty"
+
+msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too"
+msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten"
+
+msgid "Feeder (to the cable)"
+msgstr "Zasilający (do kabla)"
+
+msgid "Feeder"
+msgstr "Odpływ"
+
+msgid "From"
+msgstr "Od"
+
+msgid "Name##chain"
+msgstr "Nazwa##chain"
+
+msgid "New disconnector"
+msgstr "Nowy odłącznik"
+
+msgid "Selected pole"
+msgstr "Wybrany słup"
+
+msgid "filter: chain, pole"
+msgstr "filtr: łańcuch, słup"
+
+msgid "filter: name, number, chain"
+msgstr "filtr: nazwa, numer, łańcuch"
+
+msgid "filter: name, power source"
+msgstr "filtr: nazwa, zasilacz"
+
+msgid "feeder cable"
+msgstr "kabel zasilacza"
+
+msgid "The name is empty, has a space or another chain of the file has it"
+msgstr "Nazwa jest pusta, ma spację albo ma ją już inny łańcuch pliku"

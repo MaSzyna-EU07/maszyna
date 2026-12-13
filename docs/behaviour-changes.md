@@ -289,7 +289,11 @@ existing data.
   at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
   the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
   ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the
-  overlaps of chains with other power sources that aren't insulated. Notices: scenery authors of the new catenary (#703).
+  overlaps of chains with other power sources that aren't insulated. The editor's Power page places a disconnector,
+  feeder or between two chains, from lists of chains and poles (or the pole selected), and moves the ends of one already
+  placed the same way; its lists of disconnectors and section insulators fold, filter and scroll, and the Wires page lists
+  the chains, with the name of the selected one editable (its disconnectors and connections follow). Notices: scenery
+  authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
 ## Rendering
 

@@ -11418,6 +11418,41 @@ catenary_substation_rename( std::size_t const Index, std::string const &Name ) {
     return true;
 }
 
+bool
+catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
+    if( Index >= Chains.size() || Chains[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;" ) != std::string::npos ) { return false; }
+    auto const old { Chains[ Index ].data.name };
+    if( Name == old ) { return true; }
+    auto const &file { Chains[ Index ].file };
+    auto const taken = [ &file, &Name ]( scene_chain const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; };
+    if( std::ranges::any_of( Chains, taken ) ) { return false; }
+    // odłączniki pliku: końce "od" i "do"
+    for( std::size_t item = 0; item < Disconnectors.size(); ++item ) {
+        if( Disconnectors[ item ].removed || Disconnectors[ item ].file != file ) { continue; }
+        auto data { Disconnectors[ item ].data };
+        auto const touched { data.from_chain == old || data.to_chain == old };
+        if( data.from_chain == old ) { data.from_chain = Name; }
+        if( data.to_chain == old ) { data.to_chain = Name; }
+        if( touched ) { catenary_disconnector_update( item, data ); }
+    }
+    // inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>")
+    auto const prefix { old + "_" };
+    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
+        if( chain == Index || Chains[ chain ].removed || Chains[ chain ].file != file ) { continue; }
+        auto data { Chains[ chain ].data };
+        auto touched { false };
+        for( auto &connection : data.connections ) {
+            if( connection.other == old ) { connection.other = Name; touched = true; }
+        }
+        if( data.parallel.starts_with( prefix ) ) { data.parallel = Name + "_" + data.parallel.substr( prefix.size() ); touched = true; }
+        if( touched ) { catenary_chain_update( chain, data ); }
+    }
+    auto data { Chains[ Index ].data };
+    data.name = Name;
+    catenary_chain_update( Index, data );
+    return true;
+}
+
 void
 catenary_substation_remove( std::size_t const Index ) {
     if( Index >= Substations.size() || Substations[ Index ].removed ) { return; }

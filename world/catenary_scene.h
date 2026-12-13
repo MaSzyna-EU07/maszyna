@@ -243,6 +243,9 @@ void catenary_substation_remove( std::size_t Index );
 // nowa nazwa podstacji / kabiny razem z łańcuchami, które ją biorą jako zasilacz (także za izolatorami sekcyjnymi), i wskazaniami
 // współpracujących wyłączników ("partner <podstacja>.<odpływ>"); false - nazwa pusta, ze spacją albo zajęta przez inną
 bool catenary_substation_rename( std::size_t Index, std::string const &Name );
+// nowa nazwa łańcucha (użytkownik 2026-12-13): z nią odłączniki, połączenia innych łańcuchów i bieżnie wspólne, które go wskazują
+// (w tym samym pliku); false - nazwa pusta, ze spacją albo inny łańcuch pliku już ją ma
+bool catenary_chain_rename( std::size_t Index, std::string const &Name );
 // wolna nazwa nowej podstacji ("<plik>_pt<n>") albo kabiny ("<plik>_ks<n>")
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny
