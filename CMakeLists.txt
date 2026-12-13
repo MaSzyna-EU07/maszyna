@@ -1010,6 +1010,8 @@ set(CORE_SOURCES
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
 "world/worldlogiccache.cpp"
+# and its tape patched after an edit which changed only numbers, in place of a recording anew
+"world/worldtapepatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
 "utilities/wholefile.cpp"

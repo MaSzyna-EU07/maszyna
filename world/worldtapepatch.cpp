@@ -1,0 +1,587 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "world/worldtapepatch.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <optional>
+
+#include "utilities/parser.h"
+
+namespace world_tape_patch {
+
+namespace {
+
+// the separators of a token as cParser::getToken() has them by default, and of the words of a header as cParser::headerText() has them
+constexpr std::string_view tokenBreaks{"\n\r\t ;"};
+constexpr std::string_view headerBreaks{"\n\r\t ;"};
+
+// cParser folds only the ASCII letters
+char lowerAscii(char const Char) {
+	return (Char >= 'A' && Char <= 'Z') ? static_cast<char>(Char - 'A' + 'a') : Char;
+}
+
+bool equalNoCase(std::string_view const Left, std::string_view const Right) {
+	return std::ranges::equal(Left, Right, {}, lowerAscii, lowerAscii);
+}
+
+std::string lowered(std::string_view const Text) {
+	std::string result{Text};
+	std::ranges::transform(result, result.begin(), lowerAscii);
+	return result;
+}
+
+bool hasLetter(std::string_view const Text) {
+	return std::ranges::any_of(Text, [](char const Char) { return lowerAscii(Char) >= 'a' && lowerAscii(Char) <= 'z'; });
+}
+
+bool allDigits(std::string_view const Text) {
+	return !Text.empty() && std::ranges::all_of(Text, [](char const Char) { return Char >= '0' && Char <= '9'; });
+}
+
+std::string_view withoutSign(std::string_view Text) {
+	if (!Text.empty() && (Text.front() == '-' || Text.front() == '+'))
+		Text.remove_prefix(1);
+	return Text;
+}
+
+// a number as a scenery has one: a sign, digits with a point among them or ahead of them, and an exponent
+bool isNumber(std::string_view const Text) {
+	auto const magnitude{withoutSign(Text)};
+	auto const exponent{magnitude.find_first_of("eE")};
+	auto const mantissa{magnitude.substr(0, exponent)};
+	auto const point{mantissa.find('.')};
+	auto const whole{mantissa.substr(0, point)};
+	auto const fraction{point == std::string_view::npos ? std::string_view{} : mantissa.substr(point + 1)};
+	if ((whole.empty() && fraction.empty()) || (!whole.empty() && !allDigits(whole)) || (!fraction.empty() && !allDigits(fraction)))
+		return false;
+	return exponent == std::string_view::npos || allDigits(withoutSign(magnitude.substr(exponent + 1)));
+}
+
+std::int64_t lineCount(std::string_view const Text) {
+	return static_cast<std::int64_t>(std::ranges::count(Text, '\n'));
+}
+
+// the tokens which stand at the place of a name: the name of a node, three tokens after its keyword, and the token after each keyword
+// of a track which names an event or the isolated circuit
+std::vector<bool> namePlaces(std::vector<StatementToken> const &Tokens) {
+	static constexpr std::array<std::string_view, 4> naming{"event0", "event1", "event2", "isolated"};
+	std::vector<bool> result(Tokens.size(), false);
+	for (std::size_t index = 0; index < Tokens.size(); ++index) {
+		auto const keyword{lowered(Tokens[index].text)};
+		std::size_t place{0};
+		if (keyword == "node")
+			place = index + 3;
+		else if (std::ranges::find(naming, std::string_view{keyword}) != naming.end() || keyword.starts_with("eventall"))
+			place = index + 1;
+		if (place != 0 && place < result.size())
+			result[place] = true;
+	}
+	return result;
+}
+
+// why the new token can't stand in the place of the old one, or the empty string when it can. Name: the old token stands at the
+// place of a name
+std::string tokenChange(StatementToken const &Old, StatementToken const &New, bool const Name) {
+	if (Old.included != New.included || Old.file != New.file)
+		return std::format(R"("{}" comes from another file than "{}")", New.text, Old.text);
+	if (Old.included && (Old.line != New.line || Old.begin != New.begin || Old.end != New.end))
+		return std::format(R"("{}" comes from another place of "{}")", New.text, New.file);
+	if (Old.text == New.text)
+		return {};
+	if (equalNoCase(Old.text, New.text))
+		return std::format(R"("{}" becomes "{}", the case changed)", Old.text, New.text);
+	if (!isNumber(Old.text) || !isNumber(New.text))
+		return std::format(R"("{}" becomes "{}", only numbers may change)", Old.text, New.text);
+	if (Name)
+		return std::format(R"(the name "{}" becomes "{}")", Old.text, New.text);
+	if (hasLetter(New.text) && !hasLetter(Old.text))
+		return std::format(R"("{}" becomes "{}", a number with an exponent the reader may lower)", Old.text, New.text);
+	return {};
+}
+
+// why the new tokens can't stand in the place of the old ones, or the empty string when they can
+std::string tokensChange(PreparedEdit const &Edit) {
+	if (Edit.oldTokens.size() != Edit.newTokens.size() || Edit.oldWords.size() != Edit.newWords.size())
+		return std::format("{} tokens become {}", Edit.oldTokens.size(), Edit.newTokens.size());
+	auto const names{namePlaces(Edit.oldTokens)};
+	for (std::size_t index = 0; index < Edit.oldTokens.size(); ++index) {
+		if (auto const reason{tokenChange(Edit.oldTokens[index], Edit.newTokens[index], names[index])}; !reason.empty())
+			return reason;
+	}
+	// the words of the directives: the files and the parameters of the includes, which give no token of their own
+	for (std::size_t index = 0; index < Edit.oldWords.size(); ++index) {
+		auto const &old{Edit.oldWords[index].text};
+		auto const &next{Edit.newWords[index].text};
+		if (old != next && (!isNumber(old) || !isNumber(next)))
+			return std::format(R"("{}" becomes "{}", only numbers may change)", old, next);
+	}
+	return {};
+}
+
+// the edit of the span checked and tokenised. returns the empty string when it can be patched, the reason otherwise
+std::string prepareEdit(FileEdits const &File, SpanEdit const &Edit, std::string const &Sceneryfolder, bool const Loadtraction, PreparedEdit &Result) {
+	auto const begin{static_cast<std::size_t>(Edit.begin)};
+	auto const end{static_cast<std::size_t>(Edit.end)};
+	// the separator after the span ends its last token as it ends it in the file, and counts its line the same way
+	auto const separated{end < File.before.size() && tokenBreaks.find(File.before[end]) != std::string_view::npos};
+	auto const separator{separated ? File.before.substr(end, 1) : std::string{}};
+	Result.before = File.before.substr(begin, end - begin) + separator;
+	Result.after = Edit.text + separator;
+	Result.oldTokens = Tokens(Result.before, Sceneryfolder, Loadtraction, true);
+	Result.newTokens = Tokens(Result.after, Sceneryfolder, Loadtraction, true);
+	Result.oldWords = Tokens(Result.before, Sceneryfolder, Loadtraction, false);
+	Result.newWords = Tokens(Result.after, Sceneryfolder, Loadtraction, false);
+	return tokensChange(Result);
+}
+
+// the header cParser::headerText() takes of the text: up to the end of the given count of words
+std::string_view headerOf(std::string_view const Text, std::size_t const Words) {
+	std::size_t position{0};
+	for (std::size_t word = 0; word < Words; ++word) {
+		position = std::min(Text.find_first_not_of(headerBreaks, position), Text.size());
+		position = std::min(Text.find_first_of(headerBreaks, position), Text.size());
+	}
+	return Text.substr(0, position);
+}
+
+std::size_t wordCount(std::string_view const Text) {
+	std::size_t count{0};
+	std::size_t position{Text.find_first_not_of(headerBreaks)};
+	while (position != std::string_view::npos) {
+		++count;
+		position = Text.find_first_not_of(headerBreaks, std::min(Text.find_first_of(headerBreaks, position), Text.size()));
+	}
+	return count;
+}
+
+// where an entry of an edited file stands among the edits of the file
+struct Placement {
+	// the first edit whose span ends after the beginning of the entry
+	std::size_t edit{0};
+	// the entry begins in the span of that edit
+	bool inside{false};
+	// the entry begins ahead of that span and ends in it
+	bool across{false};
+};
+
+Placement placeOf(PreparedFile const &File, std::int64_t const Begin, std::int64_t const End) {
+	auto const &edits{File.edits};
+	auto const found{std::ranges::upper_bound(edits, Begin, {}, &PreparedEdit::end)};
+	Placement result;
+	result.edit = static_cast<std::size_t>(found - edits.begin());
+	if (found != edits.end()) {
+		result.inside = found->begin <= Begin;
+		result.across = !result.inside && End > found->begin;
+	}
+	return result;
+}
+
+// the state of an entry after the edits of its file ahead of it: its place moved by their bytes, its line by their lines, and the line
+// of the scenario file too, for a token of the scenario file
+void shift(parser_tape::state &State, PreparedFile const &File, std::size_t const Edit, bool const Scenario) {
+	if (Edit == 0)
+		return;
+	auto const &last{File.edits[Edit - 1]};
+	State.begin += static_cast<std::streamoff>(last.bytesAfter);
+	State.end += static_cast<std::streamoff>(last.bytesAfter);
+	State.line = static_cast<std::size_t>(static_cast<std::int64_t>(State.line) + last.linesAfter);
+	if (Scenario)
+		State.line_main = static_cast<int>(State.line_main + last.linesAfter);
+}
+
+// the state of a token of the edited text after the edit: its place and line in the new text, in the file after the edits ahead of it
+void placeNew(parser_tape::state &State, PreparedEdit const &Edit, StatementToken const &New, bool const Scenario) {
+	auto const begin{Edit.begin + Edit.bytesBefore};
+	State.begin = static_cast<std::streamoff>(begin + New.begin);
+	State.end = static_cast<std::streamoff>(begin + New.end);
+	State.line = static_cast<std::size_t>(static_cast<std::int64_t>(Edit.line) + Edit.linesBefore + static_cast<std::int64_t>(New.line) - 1);
+	if (Scenario)
+		State.line_main = static_cast<int>(State.line);
+}
+
+// the token of the edited text in its place on the tape: the same file, place and line
+bool onTape(parser_tape::state const &State, PreparedEdit const &Edit, StatementToken const &Old) {
+	return State.begin == Edit.begin + Old.begin && State.end == Edit.begin + Old.end && State.line == Edit.line + Old.line - 1;
+}
+
+// the edited statement whose entries are being patched
+struct Run {
+	PreparedFile const *file{nullptr};
+	// the index of its file among the prepared ones, and on the tape
+	std::size_t fileIndex{0};
+	std::uint32_t tapeFile{0};
+	std::size_t edit{0};
+	// the tokens of the statement patched so far
+	std::size_t token{0};
+
+	bool active() const { return file != nullptr; }
+	PreparedEdit const &prepared() const { return file->edits[edit]; }
+	bool complete() const { return token == prepared().oldTokens.size(); }
+};
+
+// the patch of one tape, an entry at a time
+class SegmentPatch {
+public:
+	SegmentPatch(std::string_view const Tape, std::span<world_logic_cache::statement const> const Statements, std::vector<PreparedFile> const &Edits,
+	             std::string_view const Scenario, PatchedSegment &Result)
+	    : input{Tape, true, true}, statements{Statements}, edits{Edits}, scenarioFile{Scenario}, result{Result} {
+		result.statements.assign(Statements.begin(), Statements.end());
+		result.patched.clear();
+		done.resize(Edits.size());
+		for (std::size_t index = 0; index < Edits.size(); ++index)
+			done[index].assign(Edits[index].edits.size(), false);
+	}
+
+	std::string patch();
+
+private:
+	std::string begin();
+	std::string entry();
+	std::string token(std::string_view Text, parser_tape::state State);
+	std::string runToken(std::string_view Text, parser_tape::state State);
+	std::string text(std::string_view Text);
+	// whether an edit begins in the header after the last token outside the edited statements
+	bool cutByEdit(std::string_view Text) const;
+	std::string include(parser_tape::include_entry Entry);
+	std::string runInclude(parser_tape::include_entry &Entry) const;
+	std::string openRun(std::uint32_t File, std::size_t Edit);
+	void closeRun();
+	void noteFile(std::string_view Name);
+	void placeStatements(std::size_t Offset);
+	PreparedFile const *editsOf(std::uint32_t const File) const { return File < fileEdits.size() ? fileEdits[File] : nullptr; }
+
+	parser_tape::reader input;
+	parser_tape::writer output;
+	std::span<world_logic_cache::statement const> statements;
+	std::vector<PreparedFile> const &edits;
+	std::string_view scenarioFile;
+	PatchedSegment &result;
+	// by the index of the file on the tape: its edits, the index of those among the prepared ones, and whether it is the scenario file
+	std::vector<PreparedFile const *> fileEdits;
+	std::vector<std::size_t> fileIndices;
+	std::vector<bool> scenario;
+	std::vector<std::vector<bool>> done;
+	Run run;
+	// the statement whose offset comes next
+	std::size_t statement{0};
+	// the file and the end of the last token outside the edited statements, before the edits, for the text after it
+	std::optional<std::pair<std::uint32_t, std::int64_t>> lastToken;
+};
+
+std::string SegmentPatch::patch() {
+	if (auto const failure{begin()}; !failure.empty())
+		return failure;
+	while (input.next_kind() != parser_tape::entry_kind::end) {
+		placeStatements(input.next_offset());
+		if (auto const failure{entry()}; !failure.empty())
+			return failure;
+	}
+	if (input.broken())
+		return "the tape doesn't read";
+	if (run.active()) {
+		if (!run.complete())
+			return std::format(R"(the tape ends amid the edited statement at "{}":{})", run.file->file, run.prepared().line);
+		closeRun();
+	}
+	if (statement != statements.size())
+		return "a statement doesn't begin at an entry of the tape";
+	result.tape = output.finish();
+	return {};
+}
+
+std::string SegmentPatch::begin() {
+	if (input.broken() || input.next_kind() != parser_tape::entry_kind::file)
+		return "the tape doesn't read";
+	auto const name{input.next_text()};
+	noteFile(name);
+	auto start{input.current()};
+	// the state after the token ahead of the segment, unless it begins the tape: none has the same beginning and end
+	if (auto const *file{editsOf(start.file)}; file != nullptr && start.begin < start.end) {
+		auto const where{placeOf(*file, start.begin, start.end)};
+		if (where.across)
+			return "the segment begins amid an edited span";
+		if (where.inside) {
+			auto const &edit{file->edits[where.edit]};
+			auto const found{std::ranges::find_if(edit.oldTokens, [&start, &edit](StatementToken const &Old) { return !Old.included && onTape(start, edit, Old); })};
+			if (found == edit.oldTokens.end())
+				return "the segment begins after a token the edited text doesn't hold";
+			placeNew(start, edit, edit.newTokens[static_cast<std::size_t>(found - edit.oldTokens.begin())], scenario[start.file]);
+		}
+		else
+			shift(start, *file, where.edit, scenario[start.file]);
+	}
+	output.begin(name, start);
+	input.pop();
+	return {};
+}
+
+void SegmentPatch::noteFile(std::string_view const Name) {
+	auto const found{std::ranges::find_if(edits, [Name](PreparedFile const &File) { return File.file == Name; })};
+	fileEdits.push_back(found != edits.end() ? &*found : nullptr);
+	fileIndices.push_back(static_cast<std::size_t>(found - edits.begin()));
+	scenario.push_back(Name == scenarioFile);
+}
+
+void SegmentPatch::placeStatements(std::size_t const Offset) {
+	while (statement < statements.size() && statements[statement].offset == Offset) {
+		result.statements[statement].offset = output.position();
+		result.statements[statement].start = output.last_state();
+		++statement;
+	}
+}
+
+std::string SegmentPatch::entry() {
+	auto const kind{input.next_kind()};
+	auto const content{input.next_text()};
+	auto const directive{input.next_include()};
+	input.pop();
+	switch (kind) {
+	case parser_tape::entry_kind::file:
+		noteFile(content);
+		output.file(content);
+		return {};
+	case parser_tape::entry_kind::token:
+		return token(content, input.current());
+	case parser_tape::entry_kind::text:
+		return text(content);
+	case parser_tape::entry_kind::include:
+		return include(directive);
+	default:
+		output.side_effect(kind);
+		return {};
+	}
+}
+
+std::string SegmentPatch::openRun(std::uint32_t const File, std::size_t const Edit) {
+	auto const index{fileIndices[File]};
+	if (done[index][Edit])
+		return std::format(R"(the span edited at "{}":{} holds entries after its statement)", edits[index].file, edits[index].edits[Edit].line);
+	run.file = fileEdits[File];
+	run.fileIndex = index;
+	run.tapeFile = File;
+	run.edit = Edit;
+	run.token = 0;
+	return {};
+}
+
+void SegmentPatch::closeRun() {
+	done[run.fileIndex][run.edit] = true;
+	result.patched.emplace_back(run.fileIndex, run.edit);
+	run = {};
+}
+
+std::string SegmentPatch::token(std::string_view const Text, parser_tape::state State) {
+	if (run.active() && run.complete())
+		closeRun();
+	if (!run.active()) {
+		auto const *file{editsOf(State.file)};
+		if (file == nullptr) {
+			lastToken.reset();
+			output.token(Text, input.file_name(State.file), State);
+			return {};
+		}
+		auto const where{placeOf(*file, State.begin, State.end)};
+		if (where.across)
+			return std::format(R"("{}" of "{}" begins ahead of an edited span and ends in it)", Text, file->file);
+		if (!where.inside) {
+			lastToken.emplace(State.file, State.end);
+			shift(State, *file, where.edit, scenario[State.file]);
+			output.token(Text, input.file_name(State.file), State);
+			return {};
+		}
+		if (auto const failure{openRun(State.file, where.edit)}; !failure.empty())
+			return failure;
+	}
+	return runToken(Text, State);
+}
+
+std::string SegmentPatch::runToken(std::string_view const Text, parser_tape::state State) {
+	auto const &edit{run.prepared()};
+	if (run.complete())
+		return std::format(R"(the tape holds more tokens than the text edited at "{}":{})", run.file->file, edit.line);
+	auto const &old{edit.oldTokens[run.token]};
+	auto const &next{edit.newTokens[run.token]};
+	if (!equalNoCase(Text, old.text))
+		return std::format(R"(the tape holds "{}" where the text edited at "{}":{} held "{}")", Text, run.file->file, edit.line, old.text);
+	if (old.included) {
+		// a token of a file an include of the statement opened: the edit changes no place in it
+		if (editsOf(State.file) != nullptr)
+			return std::format(R"("{}" edited is included by the statement edited at "{}":{})", old.file, run.file->file, edit.line);
+		if (input.file_name(State.file) != old.file || State.line != old.line || State.begin != old.begin || State.end != old.end)
+			return std::format(R"("{}" of "{}" isn't on the tape where the text edited at "{}":{} has it)", old.text, old.file, run.file->file, edit.line);
+	}
+	else {
+		if (State.file != run.tapeFile || !onTape(State, edit, old))
+			return std::format(R"("{}" isn't on the tape where the text edited at "{}":{} has it)", old.text, run.file->file, edit.line);
+		placeNew(State, edit, next, scenario[State.file]);
+	}
+	std::string patched{Text};
+	if (old.text != next.text) {
+		// the reader took the old token as it was written, or lowered
+		patched = (Text == old.text) ? next.text : lowered(next.text);
+	}
+	++run.token;
+	lastToken.reset();
+	output.token(patched, input.file_name(State.file), State);
+	return {};
+}
+
+bool SegmentPatch::cutByEdit(std::string_view const Text) const {
+	if (!lastToken.has_value())
+		return false;
+	auto const *file{editsOf(lastToken->first)};
+	if (file == nullptr)
+		return false;
+	auto const where{placeOf(*file, lastToken->second, lastToken->second + 1 + static_cast<std::int64_t>(Text.size()))};
+	return where.inside || where.across;
+}
+
+std::string SegmentPatch::text(std::string_view const Text) {
+	if (!run.active()) {
+		if (cutByEdit(Text))
+			return std::format(R"(a span edited in "{}" begins in the header of a statement)", editsOf(lastToken->first)->file);
+		output.text(Text);
+		return {};
+	}
+	auto const &edit{run.prepared()};
+	if (run.token == 0)
+		return std::format(R"(a header ahead of the tokens of the statement edited at "{}":{})", run.file->file, edit.line);
+	auto const &old{edit.oldTokens[run.token - 1]};
+	if (old.included) {
+		// the header of a node of a file an include opened, which the edit doesn't change
+		output.text(Text);
+		return {};
+	}
+	// the header after the token as cParser::headerText() takes it, right after the token or after its separator
+	auto const words{wordCount(Text)};
+	auto const &next{edit.newTokens[run.token - 1]};
+	for (std::size_t const skip : {std::size_t{1}, std::size_t{0}}) {
+		auto const from{static_cast<std::size_t>(old.end) + skip};
+		if (from >= edit.before.size() || headerOf(std::string_view{edit.before}.substr(from), words) != Text || from + Text.size() >= edit.before.size())
+			continue;
+		auto const to{static_cast<std::size_t>(next.end) + skip};
+		auto const header{to < edit.after.size() ? headerOf(std::string_view{edit.after}.substr(to), words) : std::string_view{}};
+		if (to + header.size() >= edit.after.size())
+			break;
+		output.text(header);
+		return {};
+	}
+	return std::format(R"(the header "{}" doesn't follow "{}" in the text edited at "{}":{})", Text, old.text, run.file->file, edit.line);
+}
+
+std::string SegmentPatch::include(parser_tape::include_entry Entry) {
+	auto const *file{Entry.placed ? editsOf(Entry.parent) : nullptr};
+	if (run.active() && file != nullptr && Entry.parent == run.tapeFile && Entry.begin >= run.prepared().end) {
+		if (!run.complete())
+			return std::format(R"(an include after the span edited at "{}":{} amid the tokens of its statement)", run.file->file, run.prepared().line);
+		closeRun();
+	}
+	if (!run.active() && file != nullptr) {
+		auto const where{placeOf(*file, Entry.begin, Entry.end)};
+		if (where.across)
+			return std::format(R"(an include in "{}" begins ahead of an edited span and ends in it)", file->file);
+		if (where.inside) {
+			if (auto const failure{openRun(Entry.parent, where.edit)}; !failure.empty())
+				return failure;
+		}
+		else if (where.edit > 0) {
+			auto const bytes{file->edits[where.edit - 1].bytesAfter};
+			Entry.begin += bytes;
+			Entry.end += bytes;
+		}
+	}
+	if (run.active() && file != nullptr) {
+		if (Entry.parent != run.tapeFile)
+			return std::format(R"(an include of "{}" edited amid the statement edited at "{}":{})", file->file, run.file->file, run.prepared().line);
+		if (auto const failure{runInclude(Entry)}; !failure.empty())
+			return failure;
+	}
+	output.include(input.file_name(Entry.parent), input.file_name(Entry.file), Entry);
+	return {};
+}
+
+// the place of an include directive of the edited text in the new text: from the beginning of its keyword to the end of the end mark
+// after its parameters, the words of the directive being the same in both but for the numbers
+std::string SegmentPatch::runInclude(parser_tape::include_entry &Entry) const {
+	auto const &edit{run.prepared()};
+	auto const begin{Entry.begin - edit.begin};
+	auto const end{Entry.end - edit.begin};
+	auto const first{std::ranges::find(edit.oldWords, begin, &StatementToken::begin)};
+	auto const last{std::ranges::find(edit.oldWords, end, &StatementToken::end)};
+	if (first == edit.oldWords.end() || last == edit.oldWords.end())
+		return std::format(R"(an include isn't where the text edited at "{}":{} has it)", run.file->file, edit.line);
+	auto const moved{edit.begin + edit.bytesBefore};
+	Entry.begin = moved + edit.newWords[static_cast<std::size_t>(first - edit.oldWords.begin())].begin;
+	Entry.end = moved + edit.newWords[static_cast<std::size_t>(last - edit.oldWords.begin())].end;
+	return {};
+}
+
+} // namespace
+
+std::vector<StatementToken> Tokens(std::string const &Text, std::string const &Sceneryfolder, bool const Loadtraction, bool const Includes) {
+	std::vector<StatementToken> result;
+	cParser input{Text, cParser::buffer_TEXT, Sceneryfolder, Loadtraction};
+	input.expandIncludes = Includes;
+	for (auto token{input.getToken<std::string>(false)}; !token.empty(); token = input.getToken<std::string>(false)) {
+		auto &item{result.emplace_back()};
+		item.included = input.LineMain() < 0;
+		if (item.included)
+			item.file = input.Name();
+		item.text = std::move(token);
+		item.line = input.Line();
+		item.begin = static_cast<std::int64_t>(input.TokenBegin());
+		item.end = static_cast<std::int64_t>(input.TokenEnd());
+	}
+	return result;
+}
+
+std::string PrepareEdits(std::vector<FileEdits> const &Edits, std::string const &Sceneryfolder, bool const Loadtraction, std::vector<PreparedFile> &Prepared) {
+	Prepared.clear();
+	for (auto const &file : Edits) {
+		auto &prepared{Prepared.emplace_back()};
+		prepared.file = file.file;
+		std::int64_t bytes{0};
+		std::int64_t lines{0};
+		std::size_t line{1};
+		std::size_t counted{0};
+		for (auto const &edit : file.edits) {
+			auto const size{static_cast<std::int64_t>(file.before.size())};
+			if (edit.begin < 0 || edit.end < edit.begin || edit.end > size || (!prepared.edits.empty() && edit.begin < prepared.edits.back().end))
+				return std::format(R"(an edit of "{}" outside the file or out of order)", file.file);
+			auto const begin{static_cast<std::size_t>(edit.begin)};
+			line += static_cast<std::size_t>(lineCount(std::string_view{file.before}.substr(counted, begin - counted)));
+			counted = begin;
+			auto &item{prepared.edits.emplace_back()};
+			item.begin = edit.begin;
+			item.end = edit.end;
+			item.line = line;
+			item.bytesBefore = bytes;
+			item.linesBefore = lines;
+			bytes += static_cast<std::int64_t>(edit.text.size()) - (edit.end - edit.begin);
+			lines += lineCount(edit.text) - lineCount(std::string_view{file.before}.substr(begin, static_cast<std::size_t>(edit.end - edit.begin)));
+			item.bytesAfter = bytes;
+			item.linesAfter = lines;
+			if (auto const reason{prepareEdit(file, edit, Sceneryfolder, Loadtraction, item)}; !reason.empty())
+				return std::format(R"("{}":{}: {})", file.file, line, reason);
+		}
+	}
+	return {};
+}
+
+std::string PatchSegment(std::string_view const Tape, std::span<world_logic_cache::statement const> const Statements, std::vector<PreparedFile> const &Edits, std::string_view const Scenario,
+                         PatchedSegment &Result) {
+	SegmentPatch patch{Tape, Statements, Edits, Scenario, Result};
+	return patch.patch();
+}
+
+} // namespace world_tape_patch

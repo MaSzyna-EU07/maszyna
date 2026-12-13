@@ -877,6 +877,20 @@ std::optional<std::size_t> include_opened(std::vector<std::size_t> const &Includ
 	return std::nullopt;
 }
 
+// copies the entry of the reader which is neither a token nor a text: a side effect of an include, or an include opened by a file the
+// scenario file includes, by which the patch of a tape after an edit finds the statements of the templates (world/worldtapepatch.h).
+// the includes the scenario file opens itself stay off the tapes of the segments, as a shared segment is the same whatever the
+// scenario around it, and so do the ends of the includes
+void copy_other(parser_tape::reader const &Reader, parser_tape::writer &Writer) {
+	auto const kind{Reader.next_kind()};
+	if (kind == parser_tape::entry_kind::include) {
+		if (auto const &include{Reader.next_include()}; include.parent != 0)
+			Writer.include(Reader.file_name(include.parent), Reader.file_name(include.file), include);
+	}
+	else if (kind != parser_tape::entry_kind::include_end)
+		Writer.side_effect(kind);
+}
+
 // copies the entries the reader is moved over to the writer, or only those ahead of the first token
 void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool const Leading = false) {
 	while (Reader.next_kind() != parser_tape::entry_kind::end) {
@@ -893,7 +907,7 @@ void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 		if (kind == parser_tape::entry_kind::text)
 			Writer.text(Reader.next_text());
 		else
-			Writer.side_effect(kind);
+			copy_other(Reader, Writer);
 		Reader.pop();
 	}
 }
@@ -907,7 +921,7 @@ void copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, st
 			Leftout = Writer.position();
 		for (; Reader.next_kind() != parser_tape::entry_kind::end; Reader.pop()) {
 			if (auto const kind{Reader.next_kind()}; kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
-				Writer.side_effect(kind);
+				copy_other(Reader, Writer);
 		}
 		return;
 	}
@@ -1282,12 +1296,14 @@ struct run_source {
 };
 
 // sets the end of the run which begins at Run.first, and how the entries of the statement after it go with it. Opened: the place
-// the include which the statement of the index begins opens at, if any
+// the include which the statement of the index begins opens at, if any. a run of the included files ends too with its
+// shared_run_statements statements, and the run after it, of the same include, keeps the entries ahead of its first token, as any
+// statement in a run does
 template <typename Opened>
 void end_run(std::vector<statement_origin> const &Origins, Opened const &opened, run_span &Run) {
 	auto const shared{Origins[Run.first].included};
 	Run.last = Run.first + 1;
-	while (Run.last < Origins.size() && Origins[Run.last].included == shared && !(shared && opened(Run.last).has_value()))
+	while (Run.last < Origins.size() && Origins[Run.last].included == shared && !(shared && (opened(Run.last).has_value() || Run.last - Run.first == shared_run_statements)))
 		++Run.last;
 	Run.opening.reset();
 	Run.leading = false;
@@ -1296,7 +1312,7 @@ void end_run(std::vector<statement_origin> const &Origins, Opened const &opened,
 	if (auto const opening{opened(Run.last)}; Origins[Run.last].included && opening.has_value())
 		Run.opening = opening;
 	else
-		Run.leading = shared;
+		Run.leading = shared && !Origins[Run.last].included;
 }
 
 // makes the tape of the segment of the run, the segment of the index: a shared one, which starts in the file of the run's first token
@@ -1343,7 +1359,8 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	auto &statements{Table.statements};
 	if (statements.empty() || Tape.empty())
 		return "no statements";
-	parser_tape::reader reader{Tape};
+	// with the include entries, which the tapes of the segments keep (copy_other)
+	parser_tape::reader reader{Tape, true};
 	std::vector<statement_origin> origins(statements.size());
 	for (std::size_t index = 0; index < statements.size(); ++index) {
 		auto const begin{static_cast<std::size_t>(statements[index].offset)};
