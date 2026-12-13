@@ -12,10 +12,10 @@ http://mozilla.org/MPL/2.0/.
 // the record of a snapshot the circuit reads and writes itself. each model of such a circuit is a class of its own in a
 // directory of its own (physics/components/st43/ and so on), so that a change to one leaves the others as they were;
 // they share only the laws of the physics (seriesmotor.h, the shares of the tractive force of wheelsetadhesion.h).
-// the models may name their sections alike (TractionMotor:, MotorGroups:, LoadSchedule: and so on); the section of the
-// generator says which model the circuit is (MakeDieselElectricCircuit()), and the sections before it are read by that
-// one once it is known. a vehicle holds the circuit as dieselMainCircuit; with the circuit defined it takes its current,
-// voltage and force from it (DieselCircuitInCharge())
+// the models may name their sections alike (TractionMotor:, MotorGroups:, LoadSchedule: and so on), so the sections of a
+// main circuit are kept until the whole .fiz is read; a section of its own then says which model the circuit is
+// (MakeDieselElectricCircuit()), and that one reads them all. a vehicle holds the circuit as dieselMainCircuit; with the
+// circuit defined it takes its current, voltage and force from it (DieselCircuitInCharge())
 
 #pragma once
 
@@ -172,8 +172,8 @@ class DieselElectricCircuitSlot
 };
 
 // the models there are: physics/components/dieselelectriccircuits.cpp
-// the circuit of the model whose generator's section the line of the .fiz begins, if it begins one
-std::unique_ptr<DieselElectricMainCircuit> MakeDieselElectricCircuit(std::string const &line);
+// the circuit of the model a section of its own among the lines of the .fiz says, if one does
+std::unique_ptr<DieselElectricMainCircuit> MakeDieselElectricCircuit(std::span<std::string const> lines);
 // the section of a main circuit of any model the line begins, if it begins one
 DieselElectricMainCircuit::Section DieselElectricCircuitSection(std::string const &line);
 // the end of a list of a main circuit of any model

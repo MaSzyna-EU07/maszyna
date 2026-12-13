@@ -8,7 +8,8 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the main circuits of diesel-electrics there are, each by the sections of the .fiz it reads (dieselelectricmaincircuit.h).
-// a new one is a line in `models`, and a directory of its own
+// a new one is a line in `models`, and a directory of its own. a model whose sections are another's with some of its own
+// goes before that one: the first whose own section the .fiz has is the circuit's
 
 #include "stdafx.h"
 #include "physics/components/dieselelectricmaincircuit.h"
@@ -26,26 +27,26 @@ using physics::DieselElectricMainCircuit;
 // a model of a main circuit, by what its class says of its sections
 struct Model
 {
-	bool (*decides)(std::string const &); // the section of its generator, which makes a circuit this one
+	bool (*decides)(std::string const &); // a section of its own, which makes a circuit this one
 	DieselElectricMainCircuit::Section (*section)(std::string const &);
 	bool (*endsList)(std::string const &);
 	std::unique_ptr<DieselElectricMainCircuit> (*make)();
 };
 
-template <class Circuit> constexpr Model model_of()
+template <class Circuit> constexpr Model modelOf()
 {
 	return {&Circuit::Decides, &Circuit::SectionOf, &Circuit::EndsList, [] { return std::unique_ptr<DieselElectricMainCircuit>{std::make_unique<Circuit>()}; }};
 }
 
 constexpr std::array models{
-    model_of<physics::st43::MainCircuit>(),
+    modelOf<physics::st43::MainCircuit>(),
 };
 
 } // namespace
 
-std::unique_ptr<physics::DieselElectricMainCircuit> physics::MakeDieselElectricCircuit(std::string const &line)
+std::unique_ptr<physics::DieselElectricMainCircuit> physics::MakeDieselElectricCircuit(std::span<std::string const> const lines)
 {
-	auto const found{std::ranges::find_if(models, [&line](Model const &Candidate) { return Candidate.decides(line); })};
+	auto const found{std::ranges::find_if(models, [lines](Model const &candidate) { return std::ranges::any_of(lines, candidate.decides); })};
 	return found == models.end() ? nullptr : found->make();
 }
 
@@ -63,5 +64,5 @@ physics::DieselElectricMainCircuit::Section physics::DieselElectricCircuitSectio
 
 bool physics::IsDieselElectricCircuitListEnd(std::string const &line)
 {
-	return std::ranges::any_of(models, [&line](Model const &Candidate) { return Candidate.endsList(line); });
+	return std::ranges::any_of(models, [&line](Model const &candidate) { return candidate.endsList(line); });
 }

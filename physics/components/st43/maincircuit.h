@@ -32,7 +32,8 @@ class MainCircuit final : public DieselElectricMainCircuit
   public:
 	static_assert(MotorGroups::maxMotors == DieselElectricMainCircuit::maxMotors);
 
-	// the line of the .fiz begins the section of its generator, which makes a vehicle's circuit this one
+	// the line of the .fiz begins the section of its generator, which makes a vehicle's circuit this one, if no model before
+	// it in dieselelectriccircuits.cpp has a section of its own in the file
 	static bool Decides(std::string const &line);
 	// the section of this circuit the line begins
 	static Section SectionOf(std::string const &line);
