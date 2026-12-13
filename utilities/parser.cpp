@@ -722,7 +722,7 @@ scene::include_site cParser::include_site() const
 	return site;
 }
 
-bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const char* Break) {
+bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower, const char* Break) {
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;
@@ -735,15 +735,14 @@ bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const cha
 		if (false == substituteInclude(includefile))
 			startIncludeFromParser(*this, ToLower, std::move(includefile));
 
-		// after processing include, return next token from current parser
-		readToken(token, ToLower, Break);
+		// the caller reads the next token in place of the directive
 		return true;
 	}
 
 	// line-mode HACK: Break == "\n\r" and line begins with "include"
-	if (std::strcmp(Break, "\n\r") == 0 && token.compare(0, 7, "include") == 0) {
+	if (std::strcmp(Break, "\n\r") == 0 && token.starts_with("include")) {
 		mIncludeBegin = -1; // the directive is parsed out of a line of text, its exact location isn't known
-		cParser includeparser(token.substr(7));
+		cParser includeparser(std::string(token.substr(7)));
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(includeparser);
@@ -752,7 +751,6 @@ bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const cha
 
 		startIncludeFromParser(includeparser, ToLower, std::move(includefile));
 
-		readToken(token, ToLower, Break);
 		return true;
 	}
 
@@ -919,36 +917,36 @@ std::string_view cParser::headerText(std::size_t const Words)
 
 void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 {
-	if (mIncludeParser)
+	// an include directive gives no token of its own: the token after it is read in its place. in a loop rather than by a call for
+	// each directive, so that a long run of them giving nothing (missing files, empty ones, ones left out) doesn't use up the stack
+	do
 	{
-		mIncludeParser->readToken(out, ToLower, Break);
-		if (out.empty())
+		if (mIncludeParser)
 		{
-			mIncludeParser = nullptr;
+			mIncludeParser->readToken(out, ToLower, Break);
+			if (out.empty())
+			{
+				mIncludeParser = nullptr;
+				readTokenFromStream(out, ToLower, Break);
+			}
+		}
+		else
+		{
 			readTokenFromStream(out, ToLower, Break);
 		}
-	}
-	else
-	{
-		readTokenFromStream(out, ToLower, Break);
-	}
 
-	// NOTE: the checks repeat what the called methods test first, to skip the calls for vast majority of the tokens
-	if (mFirstToken)
-	{
-		stripFirstTokenBOM(out, ToLower, Break);
-	}
+		// NOTE: the checks repeat what the called methods test first, to skip the calls for vast majority of the tokens
+		if (mFirstToken)
+		{
+			stripFirstTokenBOM(out, ToLower, Break);
+		}
 
-	if (false == parameters.empty())
-	{
-		substituteParameters(out, ToLower);
-	}
-
-	if (out.size() >= 7 && out[0] == 'i')
-	{
-		// nothing else can be an include directive
-		handleIncludeIfPresent(out, ToLower, Break);
-	}
+		if (false == parameters.empty())
+		{
+			substituteParameters(out, ToLower);
+		}
+		// nothing shorter, nor starting with another letter, can be an include directive
+	} while (out.size() >= 7 && out[0] == 'i' && handleIncludeIfPresent(out, ToLower, Break));
 }
 
 std::vector<std::string> cParser::readParameters(cParser &Input)
