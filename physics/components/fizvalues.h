@@ -23,49 +23,49 @@ http://mozilla.org/MPL/2.0/.
 namespace physics::fiz
 {
 
-// the value of an optional key of the line taken only if it isn't under the least allowed (over it, with Strict); else
+// the value of an optional key of the line taken only if it isn't under the least allowed (over it, with strict); else
 // the value stays, the key told in the log
-inline void read_limited(double &Value, std::string_view const Key, std::string const &Line, bool const Strict)
+inline void ReadLimited(double &value, std::string_view const key, std::string const &line, bool const strict)
 {
 	auto read{0.0};
-	if (false == extract_value(read, std::string{Key}, Line, ""))
+	if (false == extract_value(read, std::string{key}, line, ""))
 	{
 		return;
 	}
-	if (read > 0.0 || (false == Strict && read == 0.0))
+	if (read > 0.0 || (false == strict && read == 0.0))
 	{
-		Value = read;
+		value = read;
 		return;
 	}
-	WriteLog(std::format("{}={} ignored: it has to be {} 0, {} kept", Key, read, Strict ? "over" : "at least", Value));
+	WriteLog(std::format("{}={} ignored: it has to be {} 0, {} kept", key, read, strict ? "over" : "at least", value));
 }
 
 // a key whose value the physics divides by: over 0
-inline void read_positive(double &Value, std::string_view const Key, std::string const &Line)
+inline void ReadPositive(double &value, std::string_view const key, std::string const &line)
 {
-	read_limited(Value, Key, Line, true);
+	ReadLimited(value, key, line, true);
 }
 
 // a time, a gain or a power: not under 0
-inline void read_not_negative(double &Value, std::string_view const Key, std::string const &Line)
+inline void ReadNotNegative(double &value, std::string_view const key, std::string const &line)
 {
-	read_limited(Value, Key, Line, false);
+	ReadLimited(value, key, line, false);
 }
 
-// a share of a whole: from 0 to 1, under 1 with Strict; else the value stays, the key told in the log
-inline void read_share(double &Value, std::string const &Key, std::string const &Line, bool const Strict)
+// a share of a whole: from 0 to 1, under 1 with strict; else the value stays, the key told in the log
+inline void ReadShare(double &value, std::string const &key, std::string const &line, bool const strict)
 {
 	auto read{0.0};
-	if (false == extract_value(read, Key, Line, ""))
+	if (false == extract_value(read, key, line, ""))
 	{
 		return;
 	}
-	if (read >= 0.0 && (read < 1.0 || (false == Strict && read == 1.0)))
+	if (read >= 0.0 && (read < 1.0 || (false == strict && read == 1.0)))
 	{
-		Value = read;
+		value = read;
 		return;
 	}
-	WriteLog(std::format("{}={} ignored: it has to be from 0 to {} 1, {} kept", Key, read, Strict ? "under" : "at most", Value));
+	WriteLog(std::format("{}={} ignored: it has to be from 0 to {} 1, {} kept", key, read, strict ? "under" : "at most", value));
 }
 
 } // namespace physics::fiz

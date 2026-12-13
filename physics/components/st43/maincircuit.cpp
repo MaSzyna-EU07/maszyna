@@ -26,79 +26,79 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-using physics::fiz::read_not_negative;
-using physics::fiz::read_positive;
-using physics::fiz::read_share;
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
+using physics::fiz::ReadShare;
 using physics::st43::DieselElectricCircuit;
 using physics::st43::FieldWeakeningRelays;
 using physics::st43::MotorGroups;
 
 // MainGenerator: the main generator by its windings (compoundgenerator.h)
-void read_main_generator(DieselElectricCircuit &circuit, std::string const &line)
+void readMainGenerator(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.generator.config};
 	config.enabled = true;
-	read_positive(config.ratedSpeed, "RatedSpeed", line);
-	read_positive(config.gearRatio, "GearRatio", line);
-	read_positive(config.gearEfficiency, "GearEff", line);
+	ReadPositive(config.ratedSpeed, "RatedSpeed", line);
+	ReadPositive(config.gearRatio, "GearRatio", line);
+	ReadPositive(config.gearEfficiency, "GearEff", line);
 	extract_value(config.emfResidual, "EmfResidual", line, "");
-	read_positive(config.emfSaturation, "EmfSat", line);
-	read_positive(config.emfKnee, "EmfKnee", line);
-	read_not_negative(config.emfSlope, "EmfSlope", line);
-	read_not_negative(config.shuntTurns, "ShuntTurns", line);
-	read_not_negative(config.seriesTurns, "SeriesTurns", line);
-	read_not_negative(config.armatureResistance, "ArmatureRes", line);
+	ReadPositive(config.emfSaturation, "EmfSat", line);
+	ReadPositive(config.emfKnee, "EmfKnee", line);
+	ReadNotNegative(config.emfSlope, "EmfSlope", line);
+	ReadNotNegative(config.shuntTurns, "ShuntTurns", line);
+	ReadNotNegative(config.seriesTurns, "SeriesTurns", line);
+	ReadNotNegative(config.armatureResistance, "ArmatureRes", line);
 	extract_value(config.armatureTemperature, "ArmatureTemp", line, "");
-	read_not_negative(config.brushDrop, "BrushDrop", line);
-	read_positive(config.fieldResistance, "FieldRes", line);
+	ReadNotNegative(config.brushDrop, "BrushDrop", line);
+	ReadPositive(config.fieldResistance, "FieldRes", line);
 	extract_value(config.fieldTemperature, "FieldTemp", line, "");
-	read_not_negative(config.fieldTime, "FieldTime", line);
-	read_not_negative(config.dampingResistance, "DampingRes", line);
-	read_not_negative(config.fixedResistance, "FixedRes", line);
-	read_not_negative(config.startResistance1, "StartRes1", line);
-	read_not_negative(config.startResistance2, "StartRes2", line);
-	read_not_negative(config.groupOutResistance, "GroupOutRes", line);
-	read_positive(config.fieldVoltage, "FieldVoltage", line);
-	read_not_negative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
-	read_not_negative(config.shuntResistance, "ShuntRes", line);
-	read_not_negative(config.shuntTime, "ShuntTime", line);
-	read_not_negative(config.constantLoss, "ConstLoss", line);
-	read_positive(config.temperatureRise, "TempRise", line);
-	read_positive(config.ratedCurrent, "RatedCurrent", line);
-	read_positive(config.thermalTime, "ThermalTime", line);
+	ReadNotNegative(config.fieldTime, "FieldTime", line);
+	ReadNotNegative(config.dampingResistance, "DampingRes", line);
+	ReadNotNegative(config.fixedResistance, "FixedRes", line);
+	ReadNotNegative(config.startResistance1, "StartRes1", line);
+	ReadNotNegative(config.startResistance2, "StartRes2", line);
+	ReadNotNegative(config.groupOutResistance, "GroupOutRes", line);
+	ReadPositive(config.fieldVoltage, "FieldVoltage", line);
+	ReadNotNegative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
+	ReadNotNegative(config.shuntResistance, "ShuntRes", line);
+	ReadNotNegative(config.shuntTime, "ShuntTime", line);
+	ReadNotNegative(config.constantLoss, "ConstLoss", line);
+	ReadPositive(config.temperatureRise, "TempRise", line);
+	ReadPositive(config.ratedCurrent, "RatedCurrent", line);
+	ReadPositive(config.thermalTime, "ThermalTime", line);
 }
 
 // TractionMotor: a traction motor by its own curve (physics/components/seriesmotor.h)
-void read_traction_motor(DieselElectricCircuit &circuit, std::string const &line)
+void readTractionMotor(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.motor.config};
-	read_positive(config.fluxSaturation, "FluxSat", line);
-	read_positive(config.fluxKnee, "FluxKnee", line);
-	read_not_negative(config.fluxSlope, "FluxSlope", line);
+	ReadPositive(config.fluxSaturation, "FluxSat", line);
+	ReadPositive(config.fluxKnee, "FluxKnee", line);
+	ReadNotNegative(config.fluxSlope, "FluxSlope", line);
 	// 1 or more would take the whole field away, and the flux the losses go by with it
-	read_share(config.armatureReaction, "ArmatureReaction", line, true);
-	read_positive(config.resistance, "Resistance", line);
+	ReadShare(config.armatureReaction, "ArmatureReaction", line, true);
+	ReadPositive(config.resistance, "Resistance", line);
 	extract_value(config.resistanceTemperature, "ResistanceTemp", line, "");
-	read_share(config.fieldShare, "FieldResShare", line, false);
-	read_not_negative(config.brushDrop, "BrushDrop", line);
-	read_not_negative(config.idleLoss, "IdleLoss", line);
-	read_share(config.ironLossShare, "IronLossShare", line, false);
-	read_not_negative(config.loadLoss, "LoadLoss", line);
-	read_positive(config.ratedSpeed, "RatedSpeed", line);
-	read_positive(config.ratedCurrent, "RatedCurrent", line);
-	read_positive(config.inductance, "Inductance", line);
-	read_positive(config.temperatureRise, "TempRise", line);
-	read_positive(config.thermalTime, "ThermalTime", line);
+	ReadShare(config.fieldShare, "FieldResShare", line, false);
+	ReadNotNegative(config.brushDrop, "BrushDrop", line);
+	ReadNotNegative(config.idleLoss, "IdleLoss", line);
+	ReadShare(config.ironLossShare, "IronLossShare", line, false);
+	ReadNotNegative(config.loadLoss, "LoadLoss", line);
+	ReadPositive(config.ratedSpeed, "RatedSpeed", line);
+	ReadPositive(config.ratedCurrent, "RatedCurrent", line);
+	ReadPositive(config.inductance, "Inductance", line);
+	ReadPositive(config.temperatureRise, "TempRise", line);
+	ReadPositive(config.thermalTime, "ThermalTime", line);
 }
 
 // MotorGroups: the traction motors in groups on the generator (motorgroups.h)
-void read_motor_groups(DieselElectricCircuit &circuit, std::string const &line)
+void readMotorGroups(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.groups.config};
 	extract_value(config.groups, "Groups", line, "");
 	extract_value(config.inSeries, "InSeries", line, "");
-	read_not_negative(config.overcurrent, "Overcurrent", line);
-	read_not_negative(config.slipVoltage, "SlipVoltage", line);
+	ReadNotNegative(config.overcurrent, "Overcurrent", line);
+	ReadNotNegative(config.slipVoltage, "SlipVoltage", line);
 	// the share of the current the field keeps at each stage of shunting, the full field first
 	config.fieldShares.assign(1, 1.0);
 	for (int stage = 1; stage <= static_cast<int>(FieldWeakeningRelays::maxStages); ++stage)
@@ -119,18 +119,18 @@ void read_motor_groups(DieselElectricCircuit &circuit, std::string const &line)
 }
 
 // FieldRegulator: the field regulator of the generator (fieldregulator.h)
-void read_field_regulator(DieselElectricCircuit &circuit, std::string const &line)
+void readFieldRegulator(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.regulator.config};
-	read_positive(config.travelTime, "TravelTime", line);
-	read_positive(config.rackBand, "RackBand", line);
-	read_not_negative(config.rackDeadBand, "RackDeadBand", line);
-	read_positive(config.slipSpeed, "SlipSpeed", line);
+	ReadPositive(config.travelTime, "TravelTime", line);
+	ReadPositive(config.rackBand, "RackBand", line);
+	ReadNotNegative(config.rackDeadBand, "RackDeadBand", line);
+	ReadPositive(config.slipSpeed, "SlipSpeed", line);
 	extract_value(config.firstPosition, "FirstPosition", line, "");
 }
 
 // FieldWeakening: the relays of the motors' field shunting (fieldweakeningrelays.h)
-void read_field_weakening(DieselElectricCircuit &circuit, std::string const &line)
+void readFieldWeakening(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.weakening.config};
 	for (std::size_t stage = 0; stage < FieldWeakeningRelays::maxStages; ++stage)
@@ -138,20 +138,20 @@ void read_field_weakening(DieselElectricCircuit &circuit, std::string const &lin
 		extract_value(config.stagePlates[stage], std::format("StagePlate{}", stage + 1), line, "");
 	}
 	extract_value(config.blockPlate, "BlockPlate", line, "");
-	read_not_negative(config.dropCurrent, "DropCurrent", line);
-	read_not_negative(config.dropDelay, "DropDelay", line);
-	read_not_negative(config.returnCurrent, "ReturnCurrent", line);
+	ReadNotNegative(config.dropCurrent, "DropCurrent", line);
+	ReadNotNegative(config.dropDelay, "DropDelay", line);
+	ReadNotNegative(config.returnCurrent, "ReturnCurrent", line);
 }
 
 // EmergencyContactor: what takes the excitation off and the engine to idling until the controller is back at 0
 // (dieselcircuit.h)
-void read_emergency_contactor(DieselElectricCircuit &circuit, std::string const &line)
+void readEmergencyContactor(DieselElectricCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.config};
 	extract_value(config.idleWithoutBlowers, "Blowers", line, "");
 	extract_value(config.idleOnTemperature, "Temperatures", line, "");
 	extract_value(config.idleOnSecurity, "Security", line, "");
-	read_not_negative(config.idlePipePressure, "PipePressure", line);
+	ReadNotNegative(config.idlePipePressure, "PipePressure", line);
 }
 
 // the sections of values of the circuit and their readers
@@ -163,12 +163,12 @@ struct ValueSection
 };
 constexpr std::string_view mainGeneratorTitle{"MainGenerator:"};
 constexpr std::array valueSections{
-    ValueSection{mainGeneratorTitle, "MainGenerator", &read_main_generator},
-    ValueSection{"TractionMotor:", "TractionMotor", &read_traction_motor},
-    ValueSection{"MotorGroups:", "MotorGroups", &read_motor_groups},
-    ValueSection{"FieldRegulator:", "FieldRegulator", &read_field_regulator},
-    ValueSection{"FieldWeakening:", "FieldWeakening", &read_field_weakening},
-    ValueSection{"EmergencyContactor:", "EmergencyContactor", &read_emergency_contactor},
+    ValueSection{mainGeneratorTitle, "MainGenerator", &readMainGenerator},
+    ValueSection{"TractionMotor:", "TractionMotor", &readTractionMotor},
+    ValueSection{"MotorGroups:", "MotorGroups", &readMotorGroups},
+    ValueSection{"FieldRegulator:", "FieldRegulator", &readFieldRegulator},
+    ValueSection{"FieldWeakening:", "FieldWeakening", &readFieldWeakening},
+    ValueSection{"EmergencyContactor:", "EmergencyContactor", &readEmergencyContactor},
 };
 // the sections of lists, and their ends
 constexpr std::string_view fieldRheostatTitle{"FieldRheostat:"};
@@ -176,27 +176,27 @@ constexpr std::string_view fieldRheostatEnd{"END-FRH"};
 constexpr std::string_view loadScheduleTitle{"LoadSchedule:"};
 constexpr std::string_view loadScheduleEnd{"END-LSCH"};
 
-ValueSection const *value_section(std::string const &line)
+ValueSection const *findValueSection(std::string const &line)
 {
-	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &Section) { return line.starts_with(Section.title); })};
+	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
 	return found == valueSections.end() ? nullptr : &*found;
 }
 
 // the protections which made the emergency contactor act, as the bits of a number
-double protections_number(DieselElectricCircuit::Protections const &Protections)
+double protectionsNumber(DieselElectricCircuit::Protections const &causes)
 {
 	auto bits{0u};
-	bits |= Protections.overcurrent ? 1u : 0u;
-	bits |= Protections.waterTemperature ? 2u : 0u;
-	bits |= Protections.oilTemperature ? 4u : 0u;
-	bits |= Protections.pipePressure ? 8u : 0u;
-	bits |= Protections.security ? 16u : 0u;
+	bits |= causes.overcurrent ? 1u : 0u;
+	bits |= causes.waterTemperature ? 2u : 0u;
+	bits |= causes.oilTemperature ? 4u : 0u;
+	bits |= causes.pipePressure ? 8u : 0u;
+	bits |= causes.security ? 16u : 0u;
 	return static_cast<double>(bits);
 }
 
-DieselElectricCircuit::Protections protections_of(double const Number)
+DieselElectricCircuit::Protections protectionsOf(double const number)
 {
-	auto const bits{static_cast<unsigned>(Number)};
+	auto const bits{static_cast<unsigned>(number)};
 	return {
 	    .overcurrent = (bits & 1u) != 0,
 	    .waterTemperature = (bits & 2u) != 0,
@@ -208,15 +208,15 @@ DieselElectricCircuit::Protections protections_of(double const Number)
 
 // the two latches of the relays of the field shunting as one number: 1 no stage gone out yet, 2 a stage held out by the
 // current. a snapshot of an earlier build of the ST43 has only the first
-double weakening_flags(FieldWeakeningRelays::State const &State)
+double weakeningFlags(FieldWeakeningRelays::State const &state)
 {
-	return (State.firstDrop ? 1.0 : 0.0) + (State.held ? 2.0 : 0.0);
+	return (state.firstDrop ? 1.0 : 0.0) + (state.held ? 2.0 : 0.0);
 }
 
-FieldWeakeningRelays::State weakening_of(double const Stage, double const Timer, double const Flags)
+FieldWeakeningRelays::State weakeningOf(double const stage, double const timer, double const flags)
 {
-	auto const flags{static_cast<int>(Flags)};
-	return {.stage = static_cast<int>(Stage), .timer = Timer, .firstDrop = (flags % 2) != 0, .held = flags >= 2};
+	auto const latches{static_cast<int>(flags)};
+	return {.stage = static_cast<int>(stage), .timer = timer, .firstDrop = (latches % 2) != 0, .held = latches >= 2};
 }
 
 } // namespace
@@ -228,7 +228,7 @@ bool physics::st43::MainCircuit::Decides(std::string const &line)
 
 physics::DieselElectricMainCircuit::Section physics::st43::MainCircuit::SectionOf(std::string const &line)
 {
-	if (auto const *section{value_section(line)}; section != nullptr)
+	if (auto const *section{findValueSection(line)}; section != nullptr)
 	{
 		return {.kind = SectionKind::values, .name = section->name};
 	}
@@ -241,7 +241,7 @@ physics::DieselElectricMainCircuit::Section physics::st43::MainCircuit::SectionO
 
 void physics::st43::MainCircuit::ReadSection(std::string const &line)
 {
-	if (auto const *section{value_section(line)}; section != nullptr)
+	if (auto const *section{findValueSection(line)}; section != nullptr)
 	{
 		section->read(circuit, line);
 		return;
@@ -435,10 +435,10 @@ std::vector<double> physics::st43::MainCircuit::SaveNumbers() const
 {
 	auto const state{circuit.Save()};
 	std::vector numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
-	                    static_cast<double>(state.weakening.stage), state.weakening.timer, weakening_flags(state.weakening),
-	                    protections_number(state.idleCauses), state.groups.voltage};
+	                    static_cast<double>(state.weakening.stage), state.weakening.timer, weakeningFlags(state.weakening),
+	                    protectionsNumber(state.idleCauses), state.groups.voltage};
 	numbers.insert(numbers.end(), state.groups.currents.begin(), state.groups.currents.end());
-	std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
+	std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const tripped) { return tripped ? 1.0 : 0.0; });
 	numbers.insert(numbers.end(), state.groups.temperatures.begin(), state.groups.temperatures.end());
 	numbers.insert(numbers.end(), {state.last.current, state.last.voltage, state.shaftPower});
 	numbers.insert(numbers.end(), state.last.moments.begin(), state.last.moments.end());
@@ -463,13 +463,13 @@ void physics::st43::MainCircuit::RestoreNumbers(std::span<double const> const nu
 	DieselElectricCircuit::State state;
 	state.generator = {numbers[0], numbers[1], numbers[2]};
 	state.regulator = numbers[3];
-	state.weakening = weakening_of(numbers[4], numbers[5], numbers[6]);
-	state.idleCauses = protections_of(numbers[7]);
+	state.weakening = weakeningOf(numbers[4], numbers[5], numbers[6]);
+	state.idleCauses = protectionsOf(numbers[7]);
 	state.groups.voltage = numbers[8];
 	auto rest{numbers.subspan(stateScalars)};
 	std::ranges::copy(rest.first(MotorGroups::maxGroups), state.groups.currents.begin());
 	rest = rest.subspan(MotorGroups::maxGroups);
-	std::ranges::transform(rest.first(MotorGroups::maxGroups), state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
+	std::ranges::transform(rest.first(MotorGroups::maxGroups), state.groups.tripped.begin(), [](double const tripped) { return tripped != 0.0; });
 	rest = rest.subspan(MotorGroups::maxGroups);
 	std::ranges::copy(rest.first(MotorGroups::maxMotors), state.groups.temperatures.begin());
 	rest = rest.subspan(MotorGroups::maxMotors);

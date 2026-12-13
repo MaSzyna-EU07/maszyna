@@ -2172,9 +2172,9 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	bool loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool loadFizCircuitSection(std::string const &inputline);
+	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	void readFizCircuitRow(std::string const &inputline);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	void LoadFIZ_TableRow(std::string const &inputline);
 	void LoadFIZ_Param(std::string const &line);

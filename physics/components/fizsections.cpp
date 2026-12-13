@@ -462,9 +462,9 @@ namespace
 {
 
 
-using physics::fiz::read_limited;
-using physics::fiz::read_not_negative;
-using physics::fiz::read_positive;
+using physics::fiz::ReadLimited;
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
 
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
@@ -1423,9 +1423,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// the excitation at once and no load regulator
 	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
 	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
-	read_not_negative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
-	read_not_negative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
-	read_not_negative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
+	ReadNotNegative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
+	ReadNotNegative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
+	ReadNotNegative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
@@ -1435,16 +1435,16 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
 	// default, told in the log
 	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
-	read_positive(dieselGovernor.config.inertia, "EngineInertia", Input);
-	read_positive(dieselGovernor.config.gain, "GovernorGain", Input);
-	read_positive(dieselGovernor.config.integralTime, "GovernorTi", Input);
-	read_not_negative(dieselGovernor.config.rackTime, "RackTime", Input);
-	read_positive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
-	read_not_negative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
-	read_not_negative(dieselGovernor.config.turboTime, "TurboTime", Input);
-	read_not_negative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
-	read_not_negative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
-	read_positive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
+	ReadPositive(dieselGovernor.config.inertia, "EngineInertia", Input);
+	ReadPositive(dieselGovernor.config.gain, "GovernorGain", Input);
+	ReadPositive(dieselGovernor.config.integralTime, "GovernorTi", Input);
+	ReadNotNegative(dieselGovernor.config.rackTime, "RackTime", Input);
+	ReadPositive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
+	ReadNotNegative(dieselGovernor.config.turboTime, "TurboTime", Input);
+	ReadNotNegative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
+	ReadNotNegative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
+	ReadPositive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 
