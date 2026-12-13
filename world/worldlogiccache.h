@@ -211,6 +211,11 @@ struct segment {
 inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
 // a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
+// the most statements of a run of the included files: a longer run is cut into runs of this many, each a segment of its own, so that
+// the patch of a segment after an edit (world/worldtapepatch.h) reads and writes some tens of megabytes rather than the half a
+// gigabyte of the templates of a large scenery. a count of statements rather than of bytes, as an edit of numbers changes the bytes
+// but not the statements: the text edited is cut where the text before it was
+inline constexpr std::size_t shared_run_statements{32768};
 // a shared segment of the cache of the scenario written before, which a split can take over: the size of its tape, and where each of
 // its statements begins on it, with the state there, in their order
 struct earlier_segment {
@@ -231,7 +236,9 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
 // which go with the statement after them. a run of them alone keeps its last one, which holds those entries. the statements the
 // repeated events name (statement_table::repeated_events) are renumbered as those before them are left out. returns the empty
-// string on success, the reason of the failure otherwise
+// string on success, the reason of the failure otherwise. the include entries go onto the tapes of the segments too, but those of the
+// includes the scenario file opens itself and the ends of the includes: what the patch of a tape after an edit finds the statements of
+// the templates by (world/worldtapepatch.h)
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
