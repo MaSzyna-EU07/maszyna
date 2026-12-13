@@ -2856,6 +2856,14 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             gfx_antialiasing = antialiasing_mode::dlss;
             gfx_dlss_native = ( mode == "dlaa" );
             iMultisampling = 0; }
+        else if( mode == "metalfx" ) {
+#ifdef __APPLE__
+            gfx_antialiasing = antialiasing_mode::metalfx;
+            iMultisampling = 0;
+#else
+            WriteLog( "gfx.antialiasing metalfx is of macOS only, ignored" );
+#endif
+        }
         else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
             gfx_antialiasing = antialiasing_mode::msaa;
             iMultisampling = ( mode == "msaax2" ) ? 1 : ( mode == "msaax4" ) ? 2 : ( mode == "msaax8" ) ? 3 : 4; }
@@ -3138,7 +3146,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
     export_as_text( Output, "timespeed", fTimeSpeed );
     export_as_text( Output, "multisampling", iMultisampling );
-    export_as_text( Output, "gfx.antialiasing", std::string{ gfx_antialiasing == antialiasing_mode::taa ? "taa" : gfx_antialiasing == antialiasing_mode::dlss ? ( gfx_dlss_native ? "dlaa" : "dlss" ) : ( gfx_antialiasing == antialiasing_mode::off || iMultisampling == 0 ) ? "off" : "msaax" + std::to_string( 1 << iMultisampling ) } );
+    if( gfx_antialiasing == antialiasing_mode::metalfx ) {
+        export_as_text( Output, "gfx.antialiasing", std::string{ "metalfx" } ); }
+    else {
+        export_as_text( Output, "gfx.antialiasing", std::string{ gfx_antialiasing == antialiasing_mode::taa ? "taa" : gfx_antialiasing == antialiasing_mode::dlss ? ( gfx_dlss_native ? "dlaa" : "dlss" ) : ( gfx_antialiasing == antialiasing_mode::off || iMultisampling == 0 ) ? "off" : "msaax" + std::to_string( 1 << iMultisampling ) } ); }
     export_as_text( Output, "gfx.buffer.percent", gfx_buffer_scale );
     export_as_text( Output, "gfx.dlss.preset", std::string{ gfx_dlss_preset == 10 ? "j" : gfx_dlss_preset == 11 ? "k" : gfx_dlss_preset == 12 ? "l" : gfx_dlss_preset == 13 ? "m" : "default" } );
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );

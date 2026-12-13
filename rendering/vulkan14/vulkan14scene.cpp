@@ -739,7 +739,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		if (Global.gfx_dlss())
+		if (Global.gfx_dlss() || Global.gfx_metalfx())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{

@@ -69,6 +69,26 @@ The starter (StarterNG) is a separate repository; its `Starter.app` goes into th
 The settings are read from `~/Library/Application Support/MaSzyna/eu07.ini`, and from the game folder only when that one
 isn't there.
 
+## Upscaling with MetalFX
+
+On a Retina screen the window has many pixels, and the scene is drawn at that size. With
+
+```ini
+gfx.antialiasing metalfx
+gfx.buffer.percent 50
+```
+
+the scene is drawn at a part of the window (here half its width and half its height) and Apple's MetalFX temporal scaler
+anti-aliases it and upscales it to the window, from the inputs DLSS takes on Windows and Linux (the colour, the depth, the
+velocities, the exposure and the jitter of the frame; `rendering/vulkan14/vulkan14metalfx.*`). It's off by default. The scale is
+kept within what the GPU takes (the log says it at start). Where MetalFX can't be had (MoltenVK without `VK_EXT_metal_objects`,
+a GPU without the temporal scaler) the game takes `taa`, with a line in the log. On other systems `metalfx` is ignored, with a
+line in the log.
+
+The scaler runs on a Metal queue of its own between two submits of the frame, which a timeline semaphore exported as a
+`MTLSharedEvent` orders on the GPU. With it the async compute (`gfx.vulkan.asynccompute`) is off; MoltenVK has no compute queue
+family of its own by default anyway.
+
 ## Known limits
 
 - A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:

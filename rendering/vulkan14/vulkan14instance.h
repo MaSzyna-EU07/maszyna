@@ -34,6 +34,8 @@ struct instance_config
 	bool debug_utils{false};
 	// the extensions a library asks for (dlss), taken where the loader has them
 	std::vector<std::string> wanted_extensions;
+	// the metal device of its devices can be exported (VK_EXT_metal_objects, metalfx on macOS)
+	bool metal_device{false};
 };
 
 class instance

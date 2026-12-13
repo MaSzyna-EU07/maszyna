@@ -38,6 +38,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#ifdef __APPLE__
+#include "rendering/vulkan14/vulkan14metalfx.h"
+#endif
 #include "rendering/vulkan14/vulkan14tasks.h"
 #include "utilities/workerpool.h"
 #include "model/material.h"
@@ -634,6 +637,10 @@ struct vulkan14_renderer::context
 	vk14::scene_state scene;
 	// dlss of the main viewport (gfx.antialiasing dlss), with the bias of the mipmaps of the textures of the scene it wants
 	vk14::dlss dlss;
+#ifdef __APPLE__
+	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
+	vk14::metalfx metalfx;
+#endif
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
@@ -718,6 +725,11 @@ struct vulkan14_renderer::context
 		// the value of the timeline of the frame, and whether part of it goes to the compute queue
 		std::uint64_t value{0};
 		bool async{false};
+#ifdef __APPLE__
+		// metalfx runs between the two submits of the frame, with these inputs
+		bool metal{false};
+		vk14::metalfx::frame_inputs metalfx;
+#endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;
 		// the windows presented once the frame is submitted (the render thread)
