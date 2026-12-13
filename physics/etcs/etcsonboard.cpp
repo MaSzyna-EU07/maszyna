@@ -27,6 +27,7 @@ namespace
 double constexpr kPowerUpTime{8.0}; // [s] of the power up test
 double constexpr kRadioConnectTime{3.0}; // [s] to open a session with the radio block centre
 double constexpr kStandstill{0.1}; // [km/h] below the train stands
+double constexpr kAccelerationLag{1.0}; // [s] of each of the two lags the estimate of the acceleration goes through
 double constexpr kTripTolerance{1.0}; // [m] past the end of the authority before the train trips
 double constexpr kTestPipeDrop{3.0}; // [bar] the brake pipe falls below at an application of the brake test
 double constexpr kTestPipeCharged{4.6}; // [bar] the brake pipe is charged again above
@@ -225,7 +226,13 @@ void EtcsOnboard::moveOn(AtpInputs const &Inputs, double const dt)
 {
 	odometer += Inputs.moved;
 	if (dt > 0.0)
-		acceleration = std::lerp(acceleration, (Inputs.velocity - speed) / 3.6 / dt, 0.2);
+	{
+		// the speed of a step swings with the train on its couplers, and its change over a step all the more: smoothed twice over
+		// the time, not over the steps, so that the compensation of the acceleration doesn't throw the limits about
+		auto const share{dt / (kAccelerationLag + dt)};
+		measuredAcceleration = std::lerp(measuredAcceleration, (Inputs.velocity - speed) / 3.6 / dt, share);
+		acceleration = std::lerp(acceleration, measuredAcceleration, share);
+	}
 	speed = Inputs.velocity;
 	if (Inputs.cab != cab)
 	{
@@ -563,6 +570,13 @@ void EtcsOnboard::followStatus(EtcsSupervision const &Previous)
 		supervision.monitoring = EtcsMonitoring::target;
 		supervision.targetMonitoring = true;
 		supervision.releaseSpeed = Previous.releaseSpeed;
+		supervision.timeToIndication = -1.0;
+	}
+	// the time to indication shown in the full supervision: the information sound, once for a target (ERA_ERTMS_015560 8.2.2.5.7)
+	if (mode == EtcsMode::fullSupervision && supervision.timeToIndication >= 0.0 && std::abs(supervision.targetLocation - timeToIndicationTarget) >= 1.0)
+	{
+		timeToIndicationTarget = supervision.targetLocation;
+		++informationSound;
 	}
 	// the information sound as the train comes into the target or the release speed monitoring, and as the most restrictive
 	// target changes in it; not in limited supervision (ERA_ERTMS_015560 7.4.1.1, 7.5.1.1)
@@ -693,6 +707,9 @@ bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 	}
 	// the post trip takes no authority of a balise group: Start takes the train into the staff responsible mode first (4.4.14.1.6)
 	if (false == message.authority.has_value() || mode == EtcsMode::postTrip)
+		return true;
+	// the override lets the train past the signal at stop: the authority of its group, ending at the signal, isn't taken
+	if (overrideActive && message.stopIfInStaffResponsible)
 		return true;
 	accept(message);
 	// on sight and limited supervision last to the end of their area (modeProfile())
@@ -881,26 +898,37 @@ void EtcsOnboard::reachModeArea(EtcsModeArea const &Area)
 	ask(acknowledgementOf(Area.mode));
 }
 
-void EtcsOnboard::announce(EtcsLevelTransition const &Transition)
+bool EtcsOnboard::fitted(EtcsLevel const Level) const
 {
-	if (Transition.level == level || (hasTransition && Transition.level == transition.level))
-		return;
-	auto const available{(Transition.level == EtcsLevel::level1 && config.level1) || (Transition.level == EtcsLevel::level2 && config.level2) ||
-	                     (Transition.level == EtcsLevel::ntc && config.nationalSystem) || Transition.level == EtcsLevel::level0};
-	if (false == available)
+	return (Level == EtcsLevel::level1 && config.level1) || (Level == EtcsLevel::level2 && config.level2) || (Level == EtcsLevel::ntc && config.nationalSystem) ||
+	       Level == EtcsLevel::level0;
+}
+
+void EtcsOnboard::announce(EtcsLevelTransition const &Order)
+{
+	// the level of the highest priority the train is fitted for, as the table of packet 41 orders them; none: the order is left as it is
+	auto chosen{Order};
+	if (false == fitted(chosen.level))
+	{
+		auto const lower{std::ranges::find_if(Order.alternatives, [this](EtcsLevel const Level) { return fitted(Level); })};
+		if (lower == Order.alternatives.end())
+			return;
+		chosen.level = *lower;
+	}
+	if (chosen.level == level || (hasTransition && chosen.level == transition.level))
 		return;
 	hasTransition = true;
-	transition = Transition;
+	transition = chosen;
 	transition.at += odometer;
-	say("announce_level_" + levelCode(Transition.level));
+	say("announce_level_" + levelCode(chosen.level));
 	// to level 0 and to the national system the driver acknowledges, not in the mode NL (5.10.4.1): asked for as the head passes
 	// the place the track gave in rear of the border, or as the order comes
-	transitionAckDue = acknowledgedTransition(Transition.level) && mode != EtcsMode::nonLeading;
-	transitionAckFrom = Transition.acknowledgeWindow < 0.0 ? odometer : std::max(transition.at - Transition.acknowledgeWindow, odometer);
+	transitionAckDue = acknowledgedTransition(chosen.level) && mode != EtcsMode::nonLeading;
+	transitionAckFrom = chosen.acknowledgeWindow < 0.0 ? odometer : std::max(transition.at - chosen.acknowledgeWindow, odometer);
 	askTransitionAcknowledgement();
-	if (Transition.level == EtcsLevel::level2 && radio != EtcsRadio::connected)
+	if (chosen.level == EtcsLevel::level2 && radio != EtcsRadio::connected)
 	{
-		radioBlockCentre = Transition.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(Transition.rbc.c_str());
+		radioBlockCentre = chosen.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(chosen.rbc.c_str());
 		radio = EtcsRadio::connecting;
 		radioTimer = 0.0;
 		say("rbc_connecting");
