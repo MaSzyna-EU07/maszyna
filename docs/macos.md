@@ -87,6 +87,59 @@ The scaler runs on a Metal queue of its own between two submits of the frame, wh
 `MTLSharedEvent` orders on the GPU. With it the async compute (`gfx.vulkan.asynccompute`) is off; MoltenVK has no compute queue
 family of its own by default anyway.
 
+## The keyboard of a MacBook
+
+The keys of the game put much on the numeric keypad and on Insert, Delete, Home, End, Page Up, Page Down and Pause, which the
+keyboard of a MacBook doesn't have. `data/eu07_input-keyboard-macbook.ini` binds every command to a key it has. It is a whole
+`eu07_input-keyboard.ini` (the game reads one file, the one of the profile when there is one), so it goes into the profile in
+place of that file:
+
+```sh
+mkdir -p ~/Library/Application\ Support/MaSzyna
+cp data/eu07_input-keyboard-macbook.ini ~/Library/Application\ Support/MaSzyna/eu07_input-keyboard.ini
+```
+
+run in the game folder. It replaces bindings of one's own already in the profile, so keep a copy of that file first if there
+is one. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
+two commands share a key, and that it takes none of those the game handles itself, such as Shift+digit for the events of the
+scenery and Ctrl+digit for the cameras of the free fly mode):
+
+| Command | Keypad and others | MacBook |
+|---|---|---|
+| Master controller +/− (Shift: fast) | Num + / Num − | `=` / `-` |
+| Second controller +/− (Shift: fast) | Num / / Num * | Ctrl+`=` / Ctrl+`-` (fast: Ctrl+Shift) |
+| Train brake: emergency, full service, increase, service, release, first service, decrease | Num 0, 2, 3, 5, 6, 8, 9 | `0`, `2`, `3`, `5`, `6`, `8`, `9` |
+| Independent brake increase / decrease, bail off | Num 1 / Num 7, Num 4 | `1` / `7`, `4` |
+| Independent brake fast increase / decrease | Shift+Num 1 / Shift+Num 7 | Ctrl+Shift+K / Ctrl+K |
+| Train brake charging | Num . | K |
+| Wheel spin brake | Num Enter | V |
+| Spring brake, its shut-off valve | Shift+Num Enter, Ctrl+Shift+`\` | Ctrl+Shift+S, Ctrl+Shift+G |
+| Distance counter | Ctrl+Num Enter | Ctrl+Shift+M |
+| Brake handle off; brake on/off in the vehicle | Ctrl+Num 5; Ctrl+Num 4 | Ctrl+O; Ctrl+B |
+| Brake pipe pressure +/−, its default | Ctrl+Num 3 / Ctrl+Num 9, Ctrl+Num 6 | Ctrl+Shift+Q / Ctrl+Q, Ctrl+D |
+| Manual brake +/− | Ctrl+Num 1 / Ctrl+Num 7 | Ctrl+Shift+X / Ctrl+X |
+| Brake mode +/− | Ctrl+Num 2 / Ctrl+Num 8 | Ctrl+Shift+C / Ctrl+C |
+| Electrodynamic brake +/−, fast | Ctrl+Num 3 / 9, Ctrl+Shift+Num 3 / 9 | Ctrl+Shift+T / Ctrl+T, Ctrl+Shift+E / Ctrl+Shift+Z |
+| Brake load compensation +/− | Ctrl+Shift+B / Ctrl+B | Ctrl+Shift+H / Ctrl+H |
+| Universal toggles 0–9 | `0`–`9` | Ctrl+Shift+`0`–`9` |
+| Radio channel +/−, radio volume +/− | `=` / `-`, Ctrl+`=` / Ctrl+`-` | Ctrl+Shift+`]` / `[`, Ctrl+Shift+`'` / `;` |
+| Radio stop | Ctrl+Shift+Pause | Ctrl+Shift+Space |
+| Camera up / down | Page Up / Page Down | `\` / Return |
+| Couple; put the adapter on | Insert; Ctrl+Insert | Shift+A; Ctrl+A |
+| Uncouple; at the occupied end; take the adapter off | Delete; Shift+Delete; Ctrl+Delete | Ctrl+⌫; Shift+⌫; Ctrl+Shift+⌫ |
+| Next room forward / backward | Home / End | Shift+U / Shift+J |
+| Big time jump (debug) | Ctrl+F1 | Ctrl+Shift+F1 |
+
+Everything else stays where it was. The F-keys (the panels, the views, F4 out of the cab) take Fn.
+
+macOS keeps some keys for itself in its default settings, and the game doesn't get them: Ctrl+←/→ (the mirrors in the cab)
+switch the desktops, Ctrl+↑/↓ (the fast free camera) show Mission Control and the windows of the app, Ctrl+F1–F8 (Ctrl+F6
+and Ctrl+F7 in the debug mode) move the keyboard focus. They can be turned off in System Settings → Keyboard → Keyboard
+Shortcuts (Mission Control, Keyboard).
+
+On a trackpad the right button is the click with two fingers (Control+click is a left click with Ctrl held). Cmd+Q closes
+the game as closing its window does.
+
 ## Known limits
 
 - A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:

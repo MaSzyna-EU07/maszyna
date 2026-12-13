@@ -122,23 +122,29 @@ std::unordered_map<int, std::string> keyboard_input::keytonamemap =
 };
 namespace fs = std::filesystem;
 
+namespace {
+
+// the file of the user's profile, or the one of the game folder when the profile has none
+std::string bindingsPath() {
+
+    if( auto const iniPath { user_config_path( "eu07_input-keyboard.ini" ) }; !iniPath.empty() && fs::exists( iniPath ) ) {
+        return iniPath.string();
+    }
+    return "eu07_input-keyboard.ini";
+}
+
+} // namespace
+
 bool
 keyboard_input::recall_bindings() {
 
-    fs::path iniPath = user_config_path("eu07_input-keyboard.ini");
-	std::string path = "";
+    return recall_bindings( bindingsPath() );
+}
 
-	if (!iniPath.empty() && fs::exists(iniPath))
-	{
-		// Plik istnieje w AppData / ~/.config
-		path = iniPath.string().c_str();
-	}
-	else
-	{
-		// Fallback � plik w folderze symulatora
-		path = "eu07_input-keyboard.ini";
-	}
-	cParser bindingparser(path, cParser::buffer_FILE);
+bool
+keyboard_input::recall_bindings( std::string_view const path ) {
+
+	cParser bindingparser(std::string(path), cParser::buffer_FILE);
 
 	bindingparser.skipComments = false;
     if( false == bindingparser.ok() ) {
