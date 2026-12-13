@@ -811,6 +811,17 @@ double physics::Vehicle::centre_of_gravity() const
 	return derailment::loaded_centre_of_gravity(empty, emptyMass, loadmass, loadshare, Floor, Dim.H);
 }
 
+derailment::vehicle_state physics::Vehicle::DerailmentState() const
+{
+	derailment::vehicle_state vehicle;
+	vehicle.mass = totalMass - mred;
+	vehicle.axles = nAxles > 0 ? nAxles : 4;
+	vehicle.length = Dim.L;
+	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
+	vehicle.centre_of_gravity = centre_of_gravity();
+	return vehicle;
+}
+
 void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam const &Track, double const Distance)
 {
 	if (DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) || DebugModeFlag)
@@ -823,12 +834,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	derailment::vehicle_state vehicle;
-	vehicle.mass = totalMass - mred;
-	vehicle.axles = nAxles > 0 ? nAxles : 4;
-	vehicle.length = Dim.L;
-	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
-	vehicle.centre_of_gravity = centre_of_gravity();
+	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
 		auto const *other{Neighbours[end].vehicle};
@@ -855,10 +861,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		return;
 	}
 	auto const physical{Global.derailment == global_settings::derailment_model::physical};
-	// physics.derailment.trustlimits: under the trusted speed of the limit of the track the curve alone derails nothing,
-	// the limit is a defect of the scenery (derailment.h)
+	// physics.derailment.trustlimits: on a track whose limit the curve alone doesn't take, a defect of the scenery, the
+	// curve and the couplings derail nothing under its trusted speed (derailment.h)
 	auto const trusted{physical && Global.derailment_trust_limits &&
-	                   derailment::limited_verdict(verdict, derailment::from_track_alone(verdict, vehicle, track, travelSpeed), travelSpeed, Track.Velmax).result == derailment::outcome::none};
+	                   derailment::limited_verdict(verdict, derailment::limit_answers_for(verdict, vehicle, track, travelSpeed, Track.Velmax), travelSpeed, Track.Velmax).result ==
+	                       derailment::outcome::none};
 	if (physical && false == trusted)
 	{
 		derail(verdict, vehicle, track, Track.Name);
