@@ -394,3 +394,28 @@ TEST_CASE("etcs: the balises of a group, as many as SUBSET-091 and its content a
 	point.data = {{"text", std::string(250, 'x')}};
 	CHECK(EtcsBaliseCount(point).count == 3);
 }
+
+TEST_CASE("etcs: the levels of a transition order in their priority, read and written") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.data = {{"level", "2,1,teleport,shp,1"}, {"distance", "400"}, {"rbc", "7"}};
+	auto const content{ReadEtcsBalise(point)};
+	REQUIRE(content.levelOrder.has_value());
+	CHECK(content.levelOrder->level == physics::EtcsLevel::level2);
+	// a name not known and a level twice left out
+	REQUIRE(content.levelOrder->alternatives.size() == 2);
+	CHECK(content.levelOrder->alternatives[0] == physics::EtcsLevel::level1);
+	CHECK(content.levelOrder->alternatives[1] == physics::EtcsLevel::ntc);
+	CHECK(content.levelOrder->Orders(physics::EtcsLevel::ntc));
+	CHECK_FALSE(content.levelOrder->Orders(physics::EtcsLevel::level0));
+	WriteEtcsBalise(content, point);
+	CHECK(valueOf(point, "level") == "2,1,shp");
+	CHECK(valueOf(point, "rbc") == "7");
+	// a level 2 of lower priority calls its radio block centre too
+	EtcsBaliseContent lower;
+	lower.levelOrder = EtcsBaliseLevelOrder{physics::EtcsLevel::level1, 300.0, 4};
+	lower.levelOrder->alternatives = {physics::EtcsLevel::level2};
+	WriteEtcsBalise(lower, point);
+	CHECK(valueOf(point, "level") == "1,2");
+	CHECK(valueOf(point, "rbc") == "4");
+}

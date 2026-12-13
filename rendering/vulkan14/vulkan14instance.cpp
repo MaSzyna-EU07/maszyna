@@ -13,8 +13,51 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cstring>
 
+#ifdef __APPLE__
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#endif
+
 namespace vk14
 {
+
+#ifdef __APPLE__
+void FindLoader()
+{
+	// the one of MaSzyna.app first, so the package runs with what it was made with
+	std::vector<std::filesystem::path> candidates;
+	std::array<char, PATH_MAX> executable{};
+	if (auto size{static_cast<std::uint32_t>(executable.size())}; _NSGetExecutablePath(executable.data(), &size) == 0)
+	{
+		auto const folder{std::filesystem::path{executable.data()}.parent_path()};
+		candidates.push_back(folder / ".." / "Frameworks" / "libvulkan.1.dylib");
+		candidates.push_back(folder / "libvulkan.1.dylib");
+	}
+	candidates.emplace_back("libvulkan.1.dylib");
+	candidates.emplace_back("/opt/homebrew/lib/libvulkan.1.dylib");
+
+	for (auto const &candidate : candidates)
+	{
+		void *module{dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL)};
+		if (module == nullptr)
+		{
+			continue;
+		}
+		if (auto const getprocaddr{reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(module, "vkGetInstanceProcAddr"))}; getprocaddr != nullptr)
+		{
+			glfwInitVulkanLoader(getprocaddr);
+			volkInitializeCustom(getprocaddr);
+			return;
+		}
+		dlclose(module);
+	}
+}
+#endif
 
 namespace
 {
@@ -96,9 +139,14 @@ void fill_messenger_info(VkDebugUtilsMessengerCreateInfoEXT &Info)
 bool load_vulkan(std::string &Reason)
 {
 	// the loader is loaded once for the run; volk keeps it
-	if (static VkResult const loaded{volkInitialize()}; loaded != VK_SUCCESS)
+	// FindLoader() may have given volk the loader already
+	if (static VkResult const loaded{(vkGetInstanceProcAddr != nullptr) ? VK_SUCCESS : volkInitialize()}; loaded != VK_SUCCESS)
 	{
+#ifdef __APPLE__
+		Reason = "no vulkan loader (libvulkan.1.dylib, in Contents/Frameworks of MaSzyna.app)";
+#else
 		Reason = "no vulkan loader (vulkan-1.dll / libvulkan.so.1) on the machine; the graphics driver has no vulkan";
+#endif
 		return false;
 	}
 	if (glfwVulkanSupported() == GLFW_FALSE)

@@ -43,9 +43,9 @@ bool structure_catalog::load( std::string const &Filename, std::vector<std::stri
 namespace {
 
 std::string trimmed( std::string_view Text ) {
-    auto const first { Text.find_first_not_of( " \t" ) };
+    auto const first { Text.find_first_not_of( " \t\r\n\v\f" ) };
     if( first == std::string::npos ) { return {}; }
-    auto const last { Text.find_last_not_of( " \t" ) };
+    auto const last { Text.find_last_not_of( " \t\r\n\v\f" ) };
     return std::string( Text.substr( first, last - first + 1 ) );
 }
 
@@ -150,7 +150,7 @@ void structure_catalog::parse( std::vector<std::string> const &Lines, std::strin
             for( std::size_t k = 3; k < words.size() && good; ) {
                 auto const &key { words[ k++ ] };
                 if( key == "cards" ) {
-                    while( k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
+                    while( good && k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
                         if( false == cards_of( words[ k++ ], family.cards ) ) { report( "family \"" + id + "\": bad card \"" + words[ k - 1 ] + "\"" ); good = false; }
                     }
                 }

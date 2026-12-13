@@ -215,7 +215,8 @@ class cParser //: public std::stringstream
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
-	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
+	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
+	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
 	// reads the text the substitution gives in place of the run of includes from the directive on, if it gives one
 	bool substituteInclude(std::string includefile);
 	// methods:
