@@ -164,6 +164,8 @@ struct catenary_overlap {
     std::vector<std::size_t> crossing;      // podwieszenia tego łańcucha na słupach krzyżowych (numery podwieszeń w scenie)
     std::size_t outer[ 2 ] { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) }; // skrajne podwieszenia części wspólnej
     bool connected { false };               // ten sam zasilacz: przęsło zwarte; inaczej izolowane
+    int end { 0 };                          // koniec tego łańcucha (0 - początek, 1 - koniec), przy którym jest część wspólna
+    int other_end { 0 };                    // to samo drugiego łańcucha
 };
 std::vector<catenary_overlap> catenary_chain_overlaps( std::size_t Index );
 // druga sieć wysięgnika podwieszenia z ostatniego złożenia (102x, 117x/118x, 0120, 120x, przerwy izolacyjne teowników): drugi
@@ -249,7 +251,7 @@ bool catenary_disconnector_feed( std::size_t Index, TTraction *&From, int &FromE
 // łańcuch każdego przęsła nowej sieci; przęsło naprężenia łańcuchów A i B zwarte (łącznik 0640); łączniki 0642 / 0648 / 0650 / 0652
 // jako połączenia końców przęseł (przęsło z izolatorem - koniec po stronie przerwy, w której stoi łącznik)
 void catenary_span_chains( std::unordered_map<TTraction const *, int> &Owners );
-bool catenary_chains_shorted( int A, int B );
+bool catenary_spans_shorted( int A, TTraction const *SpanA, int B, TTraction const *SpanB );
 struct catenary_span_link {
     TTraction *a { nullptr };
     int a_end { 0 };

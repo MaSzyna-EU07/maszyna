@@ -5914,12 +5914,20 @@ connector_kind( int const Code, bool const Singlewire, bool const Tworopes ) {
     return Tworopes ? 32 : 3;
 }
 
-// przęsło naprężenia łańcuchów A i B zwarte łącznikiem 0640: ten sam zasilacz obu (jak w panelu przęseł naprężenia) i żaden koniec
-// nie izolowany; izolowane - bez łączników. Rysowanie łącznika i obwód prądu biorą to samo
+// koniec łańcucha (0 - początek, 1 - koniec), przy którym leży jego przęsło Span: część wspólna przęsła naprężenia jest przy końcu łańcucha
+int
+overlap_end( scene_chain const &Chain, std::size_t const Span ) {
+    return ( 2 * Span + 1 < Chain.spans.size() ? 0 : 1 );
+}
+
+// przęsło naprężenia łańcuchów A i B (ich przęsła SpanA, SpanB) zwarte łącznikiem 0640: ten sam zasilacz obu (jak w panelu przęseł
+// naprężenia) i żaden z końców tego przęsła naprężenia nie izolowany - izolacja drugiego końca łańcucha (inne przęsło naprężenia) nie
+// liczy się tutaj (użytkownik 2026-12-13: łańcuch izolowany z jednej strony nie miał łącznika z drugiej); izolowane - bez łączników.
+// Rysowanie łącznika, panel i obwód prądu biorą to samo
 bool
-chains_shorted( catenary::chain const &A, catenary::chain const &B ) {
-    return false == A.power.empty() && A.power != "none" && A.power == B.power && false == A.isolated[ 0 ] && false == A.isolated[ 1 ]
-        && false == B.isolated[ 0 ] && false == B.isolated[ 1 ];
+chains_shorted( scene_chain const &A, std::size_t const SpanA, scene_chain const &B, std::size_t const SpanB ) {
+    return false == A.data.power.empty() && A.data.power != "none" && A.data.power == B.data.power
+        && false == A.data.isolated[ overlap_end( A, SpanA ) ] && false == B.data.isolated[ overlap_end( B, SpanB ) ];
 }
 
 // miejsce łącznika na przęśle A-B (ułamek T) przesunięte wzdłuż przęsła tak, żeby linka z zaciskami nie wpadła na wieszak żadnego
@@ -6011,11 +6019,15 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     auto const *other { overlap_span( a, b, index ) };
     if( other == nullptr ) { return; }
     std::size_t otherchain { Chains.size() };
+    std::size_t otherspan { 0 };
     for( std::size_t c = 0; c < Chains.size() && otherchain == Chains.size(); ++c ) {
-        if( std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), other ) != Chains[ c ].spans.end() ) { otherchain = c; }
+        if( auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), other ) }; found != Chains[ c ].spans.end() ) {
+            otherchain = c;
+            otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() );
+        }
     }
     if( otherchain >= Chains.size() || otherchain > index ) { return; }   // rysuje łańcuch o wyższym numerze (przy wczytaniu ten drugi już jest)
-    if( false == chains_shorted( Chain.data, Chains[ otherchain ].data ) ) { return; }
+    if( false == chains_shorted( Chain, Span, Chains[ otherchain ], otherspan ) ) { return; }
     auto const length { glm::length( b - a ) };
     auto const common { chain_common_part( Chains[ otherchain ], a, b ) };
     if( common.high - common.low < 2.0 * kConnectorFromPole ) { return; }
@@ -11007,8 +11019,9 @@ catenary_chain_overlaps( std::size_t const Index ) {
             result.emplace_back();
             entry = std::prev( result.end() );
             entry->other = otherchain;
-            entry->connected = false == chain.data.power.empty() && chain.data.power != "none" && chain.data.power == Chains[ otherchain ].data.power
-                && false == chain.data.isolated[ 0 ] && false == chain.data.isolated[ 1 ] && false == Chains[ otherchain ].data.isolated[ 0 ] && false == Chains[ otherchain ].data.isolated[ 1 ];
+            entry->connected = chains_shorted( chain, span, Chains[ otherchain ], otherspan );
+            entry->end = overlap_end( chain, span );
+            entry->other_end = overlap_end( Chains[ otherchain ], otherspan );
         }
         entry->spans.push_back( span );
         entry->other_spans.push_back( otherspan );
@@ -11557,9 +11570,15 @@ catenary_span_chains( std::unordered_map<TTraction const *, int> &Owners ) {
 }
 
 bool
-catenary_chains_shorted( int const A, int const B ) {
+catenary_spans_shorted( int const A, TTraction const *SpanA, int const B, TTraction const *SpanB ) {
     if( A < 0 || B < 0 || A >= static_cast<int>( Chains.size() ) || B >= static_cast<int>( Chains.size() ) ) { return false; }
-    return A == B || chains_shorted( Chains[ A ].data, Chains[ B ].data );
+    if( A == B ) { return true; }
+    auto const index_of = []( scene_chain const &Chain, TTraction const *Span ) {
+        return static_cast<std::size_t>( std::ranges::find( Chain.spans, Span ) - Chain.spans.begin() );
+    };
+    auto const &a { Chains[ A ] };
+    auto const &b { Chains[ B ] };
+    return chains_shorted( a, index_of( a, SpanA ), b, index_of( b, SpanB ) );
 }
 
 namespace {

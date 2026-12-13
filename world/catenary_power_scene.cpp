@@ -192,7 +192,7 @@ void rebuild() {
         for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
             // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
             if( auto const chains { std::make_pair( input.chain, owner( other ) ) };
-                chains.first >= 0 && chains.second >= 0 && false == catenary_chains_shorted( chains.first, chains.second ) ) { continue; }
+                chains.first >= 0 && chains.second >= 0 && false == catenary_spans_shorted( chains.first, &span, chains.second, other ) ) { continue; }
             if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
         }
         input.resistivity = span_resistivity( span );

@@ -21395,3 +21395,6 @@ msgstr "Na drugim boku słupa"
 
 msgid "A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"
 msgstr "Odłącznik równoległy do toru stoi na boku słupa: to przekłada go na drugi bok. Poprzeczny stoi z tyłu słupa"
+
+msgid "\"from\" and \"to\" are the same point: this disconnector bridges nothing"
+msgstr "„od” i „do” to ten sam punkt: ten odłącznik niczego nie łączy"

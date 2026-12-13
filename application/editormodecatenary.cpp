@@ -7553,8 +7553,17 @@ void catenary_editor::render_catenary_power_ui()
 				}
 				else if (data->to_chain == "cable")
 				{
+					// back to the chain: the next pole of the chain "from" (the last one - the one before it), not the same point, which
+					// would bridge nothing (the user 2026-12-13)
 					changed.to_chain = data->from_chain;
 					changed.to_point = data->from_point;
+					catenary::chain const *chain{nullptr};
+					for (std::size_t k = 0; k < catenary_chain_size() && chain == nullptr; ++k)
+						if (auto const *item{catenary_chain_get(k)}; item != nullptr && item->name == data->from_chain && catenary_chain_file(k) == catenary_disconnector_file(index))
+							chain = item;
+					if (chain != nullptr && chain->suspensions.size() >= 2)
+						if (auto const listed{std::ranges::find(chain->suspensions, data->from_point)}; listed != chain->suspensions.end())
+							changed.to_point = listed + 1 != chain->suspensions.end() ? *(listed + 1) : *(listed - 1);
 				}
 				catenary_disconnector_update(index, changed);
 			}
@@ -7569,6 +7578,8 @@ void catenary_editor::render_catenary_power_ui()
 				ImGui::PopID();
 				continue;
 			}
+			if (data->from_chain == data->to_chain && data->from_point == data->to_point)
+				ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("\"from\" and \"to\" are the same point: this disconnector bridges nothing"));
 			// where the leads clamp onto the wires (the user 2026-12-13): moved along the span like the connections between sections,
 			// negative - in the span on the other side of the pole, up to 2 m either way
 			if (false == data->card.empty())
@@ -8364,11 +8375,11 @@ void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
 			ImGui::TextUnformatted(format(STR_C("crossing poles: %s"), crossing.c_str()).c_str());
 		// insulated or connected, also after it's placed: this chain leaves to its anchor at the end of the overlap (tail) or at its start
 		{
-			auto const leavesend{overlap.spans.front() + overlap.spans.size() + 1 >= chain->suspensions.size() + (chain->anchor_start.empty() ? 0u : 1u)};
-			auto isolated{chain->isolated[leavesend ? 1 : 0] || other->isolated[leavesend ? 0 : 1]};
+			// the ends of both chains at this overlap, as the scene finds them (the other chain may run either way)
+			auto isolated{chain->isolated[overlap.end] || other->isolated[overlap.other_end]};
 			if (ImGui::Checkbox(STR_C("insulated overlap"), &isolated))
 			{
-				catenary_overlap_isolate(Chain, leavesend, overlap.other, false == leavesend, isolated);
+				catenary_overlap_isolate(Chain, overlap.end == 1, overlap.other, overlap.other_end == 1, isolated);
 				ImGui::PopID();
 				return;
 			}
@@ -8381,7 +8392,7 @@ void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
 				{
 					auto const index{side == 0 ? Chain : overlap.other};
 					auto const *data{side == 0 ? chain : other};
-					auto const end{side == 0 ? (leavesend ? 1 : 0) : (leavesend ? 0 : 1)};
+					auto const end{side == 0 ? overlap.end : overlap.other_end};
 					if (data == nullptr || false == data->isolated[end])
 						continue;
 					ImGui::PushID(100 + side);
