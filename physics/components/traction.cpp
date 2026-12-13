@@ -786,7 +786,7 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 
 // the shunt field relays of a diesel-electric, each kind its own conditions on the current, the speed or the
 // power (tmp, the power the engine gives)
-void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp)
+void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp, double const dt)
 {
 	auto const shuntfieldstate{scndCtrlPos};
 
@@ -808,7 +808,12 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 1:
 	{
-
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			// with the current relay of ShuntCurrentBlock the relays of type 3: an older build, without it, shunts by the speed
+			ShuntFieldRelaysType3(tmpV, dt);
+			break;
+		}
 		if (scndCtrlPos < scndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
 			++scndCtrlPos;
@@ -823,6 +828,15 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 
 		ShuntFieldRelaysType2(tmp);
+		break;
+	}
+	case 3:
+	{
+		// without the current relay of ShuntCurrentBlock, nothing, as before the relays of type 3
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			ShuntFieldRelaysType3(tmpV, dt);
+		}
 		break;
 	}
 	case 41:
@@ -850,6 +864,23 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 		SetFlag(soundFlag, sound::relay | sound::shuntfield);
 	}
+}
+
+// the relays of type 3 (physics/components/shuntcurrentrelay.h): up by the speed, with a delay, while the current relay
+// of a motor is released, down by the speed or at once to the full field when it picks up
+void physics::Vehicle::ShuntFieldRelaysType3(double const tmpV, double const dt)
+{
+	ShuntCurrentRelay::Inputs const inputs{
+	    .motorCurrent = std::abs(Im) / std::max(1, nPoweredAxles),
+	    // the speed contacts are those of the speedometer, driven from a wheelset, as the overspeed relay
+	    .speed = std::abs(tmpV) * 3.6,
+	    .stage = scndCtrlPos,
+	    .stages = scndCtrlPosNo,
+	    .upSpeed = MPTRelay[scndCtrlPos].Iup,
+	    .downSpeed = MPTRelay[scndCtrlPos].Idown,
+	    .dt = dt,
+	};
+	scndCtrlPos = shuntRelay.Update(inputs);
 }
 
 // the relays of type 2: up by the speed while the engine has power to spare (tmp, the power it gives), down by the current
@@ -1548,6 +1579,74 @@ bool physics::Vehicle::CutOffEngine(void)
 		COE = true;
 	}
 	return COE;
+}
+
+// the switch of running on part of the motors (PoweredAxlesEmergency, WWListEmergency), as the motor disconnector OS of the
+// SM31: only with the master controller at 0. the positions take the rows of WWListEmergency meanwhile, the field isn't
+// shunted
+bool physics::Vehicle::EmergencyMotorsSwitch(bool const State)
+{
+	if (false == motorDisconnector.IsAvailable() || State == motorDisconnector.IsOn() || false == IsMainCtrlNoPowerPos())
+	{
+		return false;
+	}
+	motorDisconnector.Switch(State);
+	nPoweredAxles = motorDisconnector.PoweredAxles();
+	PutDEListRows();
+	return true;
+}
+
+// the rows of WWList or of WWListEmergency into DElist, as the motor disconnector is set
+void physics::Vehicle::PutDEListRows()
+{
+	if (false == motorDisconnector.HasRows())
+	{
+		return;
+	}
+	for (int position = 0; position <= MainCtrlPosNo && position < static_cast<int>(MotorDisconnector::positions); ++position)
+	{
+		auto const &row{motorDisconnector.RowOf(position)};
+		DElist[position].RPM = row.rpm;
+		DElist[position].GenPower = row.genPower;
+		DElist[position].Umax = row.umax;
+		DElist[position].Imax = row.imax;
+	}
+}
+
+// what a diesel-electric's definition gives only once it's read whole: WWList kept for the motor disconnector, with the rows
+// WWListEmergency lacks taken from it; and the keys which do nothing without others, told in the log
+void physics::Vehicle::CompleteDieselElectricDefinition()
+{
+	if (EngineType != TEngineType::DieselElectric)
+	{
+		return;
+	}
+	if (motorDisconnector.IsAvailable() || motorDisconnector.HasRows())
+	{
+		std::array<MotorDisconnector::Row, MotorDisconnector::positions> normal{};
+		for (std::size_t position = 0; position < normal.size(); ++position)
+		{
+			normal[position] = {DElist[position].RPM, DElist[position].GenPower, DElist[position].Umax, DElist[position].Imax};
+		}
+		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
+		{
+			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
+		}
+	}
+	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)
+	{
+		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
+	}
+}
+
+int physics::Vehicle::GeneratorPosition() const
+{
+	// with DEGenUIEmergency the positions running on part of the motors have characteristics of their own
+	if (dieselGenerator.HasEmergencyTables())
+	{
+		return mainCtrlPos;
+	}
+	return motorDisconnector.GeneratorPosition(mainCtrlPos);
 }
 
 // *************************************************************************************************
