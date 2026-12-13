@@ -480,6 +480,7 @@ to `logs/`.
 
 | key | meaning |
 | --- | --- |
+| `like` | the name of another case this one is made from: its keys, with those given here over them, and the `ini` lines given here after its own, e.g. `{ "like": "eu07_td_timetable", "ini": ["world.terrain no"] }` |
 | `base_scenery` | scenery file in the game's `scenery/` dir |
 | `strip_trainsets` | drop the base scenery's trainsets (default `true`); `false` keeps them, for a case on one of the scenery's own missions (below) |
 | `vehicle` | the train under test is this vehicle of the base scenery (its node name), instead of the `autotest_<case>` one of the fragment: `test.vehicle`, the physicslog checked and `{{vehicle}}` are this one. With `strip_trainsets` `false` |

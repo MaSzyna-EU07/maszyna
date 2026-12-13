@@ -1,0 +1,8 @@
+{
+  "like": "l053_poranek_tme222158_debica",
+  "description": "a mission of the large scenery l053 (l053_poranek_tme222158_debica), with world.binary yes and world.terrain no set explicitly, so that the path is tested whatever the default of world.terrain",
+  "ini": [
+    "world.binary yes",
+    "world.terrain no"
+  ]
+}

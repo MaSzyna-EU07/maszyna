@@ -1,0 +1,8 @@
+{
+  "like": "eu07_td_off_track_curve_cutting",
+  "description": "the train off the track into a cutting (eu07_td_off_track_curve_cutting), with world.binary yes and world.terrain yes set explicitly, so that the path is tested whatever the default of world.terrain",
+  "ini": [
+    "world.binary yes",
+    "world.terrain yes"
+  ]
+}
