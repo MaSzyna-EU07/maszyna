@@ -220,9 +220,10 @@ public:
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
-    // adds provided shape to the cell
+    // adds provided shape to the cell. Candidates: the shapes of the list of the cell the shape goes to (opaque or translucent), to
+    // find the one it merges into among them rather than by going through the list; they're kept up to date
     void
-        insert( shape_node Shape );
+        insert( shape_node Shape, shape_spill::MergeCandidates *Candidates = nullptr );
     // what insert() does to the cell for the shape besides holding it: active, its area stretched over the shape
     void
         Stretch( shape_node &Shape );
@@ -485,6 +486,10 @@ public:
     // adds provided shape to the section
     void
         insert( shape_node Shape );
+    // adds provided shape to the section, the shape of a cell it merges into found among Candidates: two for each cell, of its opaque
+    // and of its translucent shapes (basic_cell::insert())
+    void
+        insert( shape_node Shape, std::vector<shape_spill::MergeCandidates> &Candidates );
     // what insert() does to the section for the shape besides holding it: its area stretched over the shape
     void
         Stretch( shape_node &Shape );
@@ -790,17 +795,18 @@ public:
         ReleaseStoredShapes();
     // world.streaming: the shapes put into the region from now on go into the spill of the first load, a scratch file next to the cache
     // of the shapes Cachefile (scene/shapespill.h), rather than into their sections, until StoreShapes() reads them back into the
-    // blocks of that cache. for an empty region. returns: whether the file was opened; when not, the shapes go into their sections
-    // as always
+    // blocks of that cache. with the height layer Heightsfile (none: no height layer), StoreShapes() also writes the terrain shapes of
+    // the sections to a scratch file next to it, which StoreHeights() makes the height layer of. for an empty region. returns: whether
+    // the files were opened; when not, the shapes go into their sections as always
     bool
-        SpillShapes( std::string const &Cachefile );
+        SpillShapes( std::string const &Cachefile, std::string const &Heightsfile );
     // world.streaming: the shapes still in the spill put back into their sections, as they'd be without it, and the spill closed:
     // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
     void
         RestoreSpilledShapes();
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
-    // (scene/heightlayer.h), while the sections hold their shapes. nothing is written when there's neither. returns: whether it was
-    // written
+    // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
+    // nothing is written when there's neither. returns: whether it was written
     bool
         StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
@@ -875,6 +881,7 @@ public:
     std::optional<glm::dvec3> m_lastinsert;
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
+    std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
 
 };
 
