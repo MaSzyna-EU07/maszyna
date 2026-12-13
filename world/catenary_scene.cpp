@@ -6302,7 +6302,8 @@ chain_connections( scene_chain const &Chain, std::size_t const Span, std::vector
 // na wspornikach 4820-3 z izolatorem 7200-1 co ok. 3 m (karta 0630/0639, użytkownik 2026-11-22), zejście nad łańcuchem
 double constexpr kSupportStep { 3.0 };
 double constexpr kBeamDepth { 0.9 };        // ZAŁOŻENIE: pas górny dźwigara 0,9 m nad spodem (głębokość kratownicy)
-double constexpr kDriveHeight { 1.2 };      // napęd odłącznika nad główką szyny (rysunki kart: przy ziemi, na wysokości ręki)
+double constexpr kDriveHeight { 1.2 };
+double constexpr kDisconnectorReach { 0.75 };   // środek zespołu od osi słupa: pół noża (0,45) i ZAŁOŻENIE 0,3 m      // napęd odłącznika nad główką szyny (rysunki kart: przy ziemi, na wysokości ręki)
 
 struct disconnector_frame {
     glm::dvec3 pole { 0.0 };        // oś słupa (nogi bramki) na wysokości główki szyny
@@ -6349,7 +6350,11 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     Frame.top = data.height > 0.0 ? data.height : height + 0.45;
     auto const parallel { false == data.card.empty() && ( data.card.back() - '0' ) % 2 == 0 };
     Frame.axis = parallel ? glm::cross( glm::dvec3 { 0.0, 1.0, 0.0 }, Frame.toward ) : Frame.toward;
-    auto const center { Frame.pole + Frame.toward * 0.45 + glm::dvec3 { 0.0, Frame.top, 0.0 } };
+    // zespół poprzeczny z tyłu słupa (od toru), równoległy z boku słupa, "other_side" - na drugim boku (użytkownik 2026-12-13: z przodu
+    // praktycznie nie ma); środek o pół noża i ZAŁOŻENIE 0,3 m odstępu od osi słupa
+    auto offset { -Frame.toward * kDisconnectorReach };
+    if( parallel ) { offset = Frame.axis * ( data.other_side ? -kDisconnectorReach : kDisconnectorReach ); }
+    auto const center { Frame.pole + offset + glm::dvec3 { 0.0, Frame.top, 0.0 } };
     Frame.terminals[ 0 ] = center - Frame.axis * 0.45;
     Frame.terminals[ 1 ] = center + Frame.axis * 0.45;
     return true;
@@ -6511,41 +6516,61 @@ disconnector_assembly( scene_disconnector const &Item, disconnector_frame &Frame
 }
 
 // linka od łańcucha (Chain, punkt Point) do zacisku Terminal: przewód - "S" na linę - łuk do zacisku; zwis bramki - po dźwigarze
+// przęsło z przyłączem linki odłącznika przy punkcie łańcucha Number (punkt przęsła): za nim, przy ostatnim przed nim; z ujemnym At
+// po drugiej stronie słupa, jeśli tam jest przęsło. Forward - przęsło za punktem. False, gdy przy punkcie nie ma żadnego
+bool
+disconnector_lead_span( scene_chain const &Chain, std::size_t const Number, double const At, std::size_t &Span, bool &Forward ) {
+    auto const hasafter { Number < Chain.spans.size() && Chain.spans[ Number ] != nullptr };
+    auto const hasbefore { Number >= 1 && Number - 1 < Chain.spans.size() && Chain.spans[ Number - 1 ] != nullptr };
+    if( false == hasafter && false == hasbefore ) { return false; }
+    Forward = hasafter;
+    if( At < 0.0 && hasafter && hasbefore ) { Forward = false; }
+    Span = Forward ? Number : Number - 1;
+    return true;
+}
+
+// koniec odłącznika: łańcuch i punkt, do którego idzie linka, i miejsce jej przyłącza ("from_at" / "to_at")
+struct disconnector_end {
+    std::string const &chain;
+    std::string const &point;
+    double at;
+};
+
 void
-disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Frame, std::string const &Chain, std::string const &Point, glm::dvec3 const &Terminal,
+disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Frame, disconnector_end const &End, glm::dvec3 const &Terminal,
     std::vector<catenary::solid_vertex> &Solid, connector_clamps *Clamps ) {
     glm::dvec3 const up { 0.0, 1.0, 0.0 };
-    if( Chain == "cable" ) {
+    if( End.chain == "cable" ) {
         // kabel zasilacza (0655/0656, stara 0617): z zacisku w dół słupa do ziemi
         auto const down { Frame.pole - Frame.toward * 0.25 };
         add_tube( Solid, { Terminal, glm::dvec3 { down.x, Terminal.y - 0.3, down.z }, down + up * 0.3, down - up * 0.5 }, 0.012 );
         return;
     }
     scene_chain const *chain { nullptr };
-    for( auto const &item : Chains ) { if( false == item.removed && item.file == Item.file && item.data.name == Chain ) { chain = &item; break; } }
+    for( auto const &item : Chains ) { if( false == item.removed && item.file == Item.file && item.data.name == End.chain ) { chain = &item; break; } }
     if( chain != nullptr && chain->data.dismantled > 0 ) { return; }   // rozebrana sieć: linki nie ma do czego
     if( chain == nullptr ) {
         // przewód rozdzielczy (0651 pośrednie, 0653 końcowe, 0656 z kablem): linka z zacisku łukiem do przewodu najbliżej słupa
         glm::dvec3 line;
-        if( line_point_near( Item.file, Chain, Terminal, line ) ) {
+        if( line_point_near( Item.file, End.chain, Terminal, line ) ) {
             connector_cable( { connector_node { Terminal }, barrel_node( line + glm::dvec3 { 0.0, kRopeBarrel, 0.0 }, Frame.axis, true, 0.25 ) }, Solid, Clamps );
         }
         return;
     }
-    auto const listed { std::find( chain->data.suspensions.begin(), chain->data.suspensions.end(), Point ) };
+    auto const listed { std::find( chain->data.suspensions.begin(), chain->data.suspensions.end(), End.point ) };
     if( listed == chain->data.suspensions.end() ) { return; }
     auto const number { static_cast<std::size_t>( listed - chain->data.suspensions.begin() ) + ( chain->data.anchor_start.empty() ? 0u : 1u ) };
-    // przęsło od punktu w głąb łańcucha (za ostatnim - przed nim), miejsce 1,5 m od punktu
-    auto const forward { number < chain->spans.size() && chain->spans[ number ] != nullptr };
-    auto const span { forward ? number : number - 1 };
-    if( span >= chain->spans.size() || chain->spans[ span ] == nullptr ) { return; }
+    // przęsło od punktu w głąb łańcucha (za ostatnim - przed nim; z ujemnym "at" po drugiej stronie słupa), miejsce |at| od punktu
+    std::size_t span;
+    bool forward;
+    if( false == disconnector_lead_span( *chain, number, End.at, span, forward ) ) { return; }
     double wa[ 3 ], wb[ 3 ], ra[ 3 ], rb[ 3 ];
     bool anchoreda, anchoredb;
     if( false == chain_point( *chain, span, wa, ra, anchoreda ) || false == chain_point( *chain, span + 1, wb, rb, anchoredb ) ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] }, b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     auto const length { glm::length( b - a ) };
     if( length < 1e-3 ) { return; }
-    auto const t { std::clamp( kConnectorFromPole / length, 0.0, 0.5 ) };
+    auto const t { std::clamp( std::clamp( std::abs( End.at ), 0.3, 2.0 ) / length, 0.0, 0.5 ) };
     auto const place { forward ? a + ( b - a ) * t : b + ( a - b ) * t };
     auto cut { connector_cut_of( *chain->spans[ span ], place ) };
     if( false == cut.valid() ) { return; }
@@ -6585,11 +6610,11 @@ disconnector_solid( scene_disconnector const &Item, std::vector<catenary::solid_
     disconnector_frame frame;
     if( false == disconnector_frame_of( Item, frame ) ) { return; }
     disconnector_assembly( Item, frame, Solid, Cables, Host );
-    disconnector_cable( Item, frame, Item.data.from_chain, Item.data.from_point, frame.terminals[ 0 ], Cables, Clamps );
-    disconnector_cable( Item, frame, Item.data.to_chain, Item.data.to_point, frame.terminals[ 1 ], Cables, Clamps );
+    disconnector_cable( Item, frame, { Item.data.from_chain, Item.data.from_point, Item.data.from_at }, frame.terminals[ 0 ], Cables, Clamps );
+    disconnector_cable( Item, frame, { Item.data.to_chain, Item.data.to_point, Item.data.to_at }, frame.terminals[ 1 ], Cables, Clamps );
 }
 
-// przęsło łańcucha "od", które rysuje odłącznik: od punktu "from" w głąb łańcucha (za ostatnim punktem - przed nim)
+// przęsło łańcucha "od", które rysuje odłącznik: to z przyłączem linki "od" (disconnector_lead_span)
 std::size_t
 disconnector_span( scene_disconnector const &Item, scene_chain const &Chain ) {
     auto const none { static_cast<std::size_t>( -1 ) };
@@ -6597,8 +6622,9 @@ disconnector_span( scene_disconnector const &Item, scene_chain const &Chain ) {
     auto const listed { std::find( Chain.data.suspensions.begin(), Chain.data.suspensions.end(), Item.data.from_point ) };
     if( listed == Chain.data.suspensions.end() ) { return none; }
     auto const number { static_cast<std::size_t>( listed - Chain.data.suspensions.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u ) };
-    if( number < Chain.spans.size() && Chain.spans[ number ] != nullptr ) { return number; }
-    return number > 0 ? number - 1 : none;
+    std::size_t span;
+    bool forward;
+    return disconnector_lead_span( Chain, number, Item.data.from_at, span, forward ) ? span : none;
 }
 
 // uszynienie grupowe: uchwyt 6120 (karta 0805) na górze słupa podwieszenia, przodem do toru (X wzdłuż toru, słup w +Y, zero na

@@ -483,6 +483,14 @@ struct disconnector {
     std::string card;
     std::string on;
     double height { -1.0 };
+    // przyłącze linki do przewodów łańcucha "od" / "do": m od słupa punktu w planie, w przęśle za nim (przy ostatnim - przed nim);
+    // ujemne - w przęśle po drugiej stronie słupa (użytkownik 2026-12-13: przesuwane jak połączenia między sekcjami, do ±2 m).
+    // Wpisy "from_at <m>" / "to_at <m>", bez nich 1,5 m jak dotąd
+    double from_at { 1.5 };
+    double to_at { 1.5 };
+    // zespół równoległy do toru (karty parzyste) na drugim boku słupa ("other_side"; użytkownik 2026-12-13: poprzeczne stoją z tyłu
+    // słupa, równoległe z boku, z przodu praktycznie nie ma)
+    bool other_side { false };
 };
 char const *disconnector_state_name( int State );
 

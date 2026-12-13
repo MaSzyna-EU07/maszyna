@@ -21380,3 +21380,18 @@ msgstr "Źródło i cache scenerii są zrobione na nowo"
 
 msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
 msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"
+
+msgid "Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"
+msgstr "Gdzie linka przyłącza się do przewodów: metry od słupa wzdłuż przęsła, ujemne - w przęśle po drugiej stronie słupa"
+
+msgid "Lead \"from\" from the pole (m)"
+msgstr "Przyłącze „od” od słupa (m)"
+
+msgid "Lead \"to\" from the pole (m)"
+msgstr "Przyłącze „do” od słupa (m)"
+
+msgid "On the other side of the pole"
+msgstr "Na drugim boku słupa"
+
+msgid "A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"
+msgstr "Odłącznik równoległy do toru stoi na boku słupa: to przekłada go na drugi bok. Poprzeczny stoi z tyłu słupa"

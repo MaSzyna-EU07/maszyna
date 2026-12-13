@@ -7566,12 +7566,58 @@ void catenary_editor::render_catenary_power_ui()
 				catenary_disconnector_remove(index);
 				if (chosen)
 					tool.disconnector_selected = -1;
+				ImGui::PopID();
+				continue;
+			}
+			// where the leads clamp onto the wires (the user 2026-12-13): moved along the span like the connections between sections,
+			// negative - in the span on the other side of the pole, up to 2 m either way
+			if (false == data->card.empty())
+				render_disconnector_lead_sliders(index, *data);
+			// an assembly along the track (even cards) stands on a side of the pole: this puts it on the other one
+			if (false == data->card.empty() && (data->card.back() - '0') % 2 == 0)
+			{
+				auto other{data->other_side};
+				if (ImGui::Checkbox(STR_C("On the other side of the pole"), &other))
+				{
+					auto changed{*data};
+					changed.other_side = other;
+					catenary_disconnector_update(index, changed);
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", STR_C("A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"));
 			}
 			ImGui::PopID();
 		}
 		if (false == any)
 			ImGui::TextDisabled("%s", STR_C("No disconnectors yet: \"Disconnector\" at a section insulator above adds one across it. Between two chains (a supply limit) - in the catenary file for now"));
 	}
+}
+
+// the sliders of the places where the leads of a disconnector clamp onto the wires of its chains, "from" and "to" (not for the
+// feeder cable): metres from the pole along the span, negative - in the span on the other side of the pole
+void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, catenary::disconnector const &Data)
+{
+	auto const slider = [Index, &Data](char const *Label, double catenary::disconnector::*Member) {
+		auto at{static_cast<float>(Data.*Member)};
+		ImGui::PushItemWidth(160.0f);
+		if (ImGui::SliderFloat(Label, &at, -2.0f, 2.0f, "%.2f"))
+		{
+			at = std::round(at * 100.0f) / 100.0f;
+			if (std::abs(at) < 0.3f)
+				at = at < 0.0f ? -0.3f : 0.3f;
+			auto changed{Data};
+			changed.*Member = at;
+			catenary_disconnector_update(Index, changed);
+		}
+		ImGui::PopItemWidth();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"));
+	};
+	slider(STR_C("Lead \"from\" from the pole (m)"), &catenary::disconnector::from_at);
+	if (Data.to_chain == "cable")
+		return;
+	ImGui::SameLine();
+	slider(STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at);
 }
 
 // a connection 0642/0648 of the selected chain with the chain Other at the cursor on its span Span: in the span of the selected chain
@@ -7639,6 +7685,7 @@ bool catenary_editor::catenary_connection_make(int const Other, std::size_t cons
 		auto const file{catenary_chain_file(index)};
 		item.name = catenary_scene_new_disconnector_name(file);
 		item.card = "0661";
+		item.state = 1; // between two chains: open until switched (the user 2026-12-13)
 		item.from_chain = chain->name;
 		item.from_point = after;
 		item.to_chain = other->name;

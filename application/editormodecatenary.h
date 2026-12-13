@@ -525,6 +525,7 @@ struct catenary_editor
 	bool catenary_connection_to_line();
 	void render_catenary_connections_ui();
 	void render_catenary_dismantled_ui(std::size_t Index, catenary::suspension const &Data);
+	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data);
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);
 	void catenary_connect(std::size_t const To);
