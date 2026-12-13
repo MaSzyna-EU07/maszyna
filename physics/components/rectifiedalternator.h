@@ -105,7 +105,7 @@ class RectifiedAlternator
 	// the first row over the current
 	std::vector<LimitPoint>::const_iterator nextPoint(double const current) const
 	{
-		return std::ranges::find_if(config.limit, [current](LimitPoint const &Point) { return Point.current > current; });
+		return std::ranges::find_if(config.limit, [current](LimitPoint const &point) { return point.current > current; });
 	}
 	// the electromotive force and the drop of the commutation both go with the frequency, so the whole characteristic goes
 	// with the revolutions

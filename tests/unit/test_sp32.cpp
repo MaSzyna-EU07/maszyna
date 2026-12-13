@@ -452,7 +452,8 @@ TEST_CASE("sp32: the stages of field shunting come in near 49 and 71 km/h, as in
 	auto changes{0};
 	auto stage{0};
 	// 0.5 km/h a second
-	for (auto speed{30.0}; speed <= 95.0; speed += 0.05) {
+	for (auto step{0}; step <= 1300; ++step) {
+		auto const speed{30.0 + 0.05 * step};
 		hold_speed(driven, speed, 0.1);
 		if (loco->Circuit().Stage() != stage) {
 			stage = loco->Circuit().Stage();
@@ -566,8 +567,8 @@ TEST_CASE("sp32: restored from a snapshot with a stage of field shunting in, it 
 	make_ready(driving_first);
 	notch_up_held(driving_first, 16, 40.0);
 	hold_speed(driving_first, 40.0, 15.0);
-	for (auto speed{40.0}; speed <= 60.0; speed += 0.1) {
-		hold_speed(driving_first, speed, 0.1);
+	for (auto step{0}; step <= 200; ++step) {
+		hold_speed(driving_first, 40.0 + 0.1 * step, 0.1);
 	}
 	hold_speed(driving_first, 60.0, 4.0);
 	REQUIRE(first->Circuit().Stage() == 1);
@@ -616,10 +617,10 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		CHECK(logged(log, "AlternatorLimit"));
 	}
 	{
-		// the relays let go over the voltage they pick up at
+		// the relays let go over the voltage they pick up at: no OffVoltage, a stage goes out with the excitation only
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"OffVoltage=600", "OffVoltage=900"}})), 0.0, "sp32", 1};
-		CHECK(loco->Circuit().voltageRelays.config.offVoltage == doctest::Approx(870.0));
+		CHECK(loco->Circuit().voltageRelays.config.offVoltage == 0.0);
 		CHECK(logged(log, "OffVoltage"));
 	}
 	{
@@ -628,6 +629,19 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		vehicle loco{definition::source(sp32_changed(folder, {{"Efficiency=0.955", "Efficiency=0"}})), 0.0, "sp32", 1};
 		CHECK(loco->Circuit().alternator.config.efficiency == doctest::Approx(1.0));
 		CHECK(logged(log, "Efficiency"));
+	}
+	{
+		// stages of field shunting and no voltage for their relays
+		test::log_capture log;
+		vehicle loco{definition::source(sp32_changed(folder, {{"OnVoltage=870 ", ""}})), 0.0, "sp32", 1};
+		CHECK(loco->Circuit().IsDefined());
+		CHECK(logged(log, "need OnVoltage of FieldWeakening:"));
+	}
+	{
+		// the file as it is says nothing of the relays
+		test::log_capture log;
+		vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+		CHECK_FALSE(logged(log, "OnVoltage"));
 	}
 }
 

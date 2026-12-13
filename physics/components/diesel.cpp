@@ -725,9 +725,19 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		alternator.enabled = false;
 	}
 	// a regulator which sets a share of the excitation has contacts and no resistances
-	if (auto &regulator{dieselCircuit.regulator.config}; regulator.steps.empty() && regulator.plates > 1)
+	if (auto &regulator{dieselCircuit.regulator.config}; alternator.enabled && regulator.steps.empty() && regulator.plates > 1)
 	{
 		regulator.steps.assign(static_cast<std::size_t>(regulator.plates), 0.0);
+	}
+	// the relays on the voltage are those of an alternator, the ones on the current those of a generator
+	if (auto &relays{dieselCircuit.voltageRelays.config}; false == alternator.enabled && relays.onVoltage > 0.0)
+	{
+		WriteLog("FieldWeakening: OnVoltage is for a main circuit with its Alternator:, left out, the stages go by the current");
+		relays.onVoltage = 0.0;
+	}
+	if (alternator.enabled && false == dieselCircuit.voltageRelays.IsDefined() && dieselCircuit.groups.Stages() > 0)
+	{
+		WriteLog("Alternator: the stages of field shunting need OnVoltage of FieldWeakening:, the vehicle runs without them");
 	}
 	if (auto const missing{dieselCircuitMissing()}; false == missing.empty())
 	{

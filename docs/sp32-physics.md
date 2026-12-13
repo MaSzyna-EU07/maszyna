@@ -29,11 +29,14 @@ otherwise. With both in a file the generator stays and the log says so.
   the shaft carries is the rectified power divided by it).
 - `AlternatorLimit:` ... `END-ALT`: rows of the rectified current [A] and voltage [V], the currents rising from 0. Two rows
   at least. Between the rows the voltage is linear; past the last one it stays.
-- `FieldRegulator:` `Plates` (used when `FieldRheostat:` isn't given), `SpeedBand` (the shortfall of the revolutions, of
+- `FieldRegulator:` `Plates` (used on an alternator when `FieldRheostat:` isn't given), `SpeedBand` (the shortfall of the revolutions, of
   the greatest ones, at which the servomotor runs at its full speed towards the least excitation; 0: it doesn't see the
   revolutions), `CurrentLimit` [A] (0: none), `BoostProtection` (Yes/No; No: the boost protection of the engine only
   holds its fuel back and doesn't run the regulator down, as it does on the ST43).
-- `FieldWeakening:` `OnVoltage`, `OffVoltage` [V], `StageDelay`, `OffDelay` [s].
+- `FieldWeakening:` `OnVoltage`, `OffVoltage` [V], `StageDelay`, `OffDelay` [s]. They are the relays of a circuit on an
+  alternator: with `MainGenerator:` `OnVoltage` is left out with a line in the log and the stages go by the current, and
+  an alternator with stages in `MotorGroups:` and no `OnVoltage` gets a line in the log and no shunting. An `OffVoltage`
+  over `OnVoltage` is left out too; a stage then goes out only with the excitation.
 
 The circuit on an alternator needs what the ST43's needs (`DieselTorqueModel=Yes`, `LoadSchedule:`, `TractionMotor:`,
 `MotorGroups:` with as many motors as powered axles); what is missing is told in the log and the vehicle runs without it.

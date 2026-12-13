@@ -1585,8 +1585,8 @@ void physics::Vehicle::LoadFIZ_FieldWeakening(std::string const &line)
 	read_not_negative(voltage.offDelay, "OffDelay", line);
 	if (voltage.offVoltage > voltage.onVoltage)
 	{
-		WriteLog(std::format("FieldWeakening: OffVoltage={} over OnVoltage={} would take a stage out as it comes in, OnVoltage taken for both", voltage.offVoltage, voltage.onVoltage));
-		voltage.offVoltage = voltage.onVoltage;
+		WriteLog(std::format("FieldWeakening: OffVoltage={} over OnVoltage={} would take a stage out as it comes in, OffVoltage left out: a stage goes out with the excitation only", voltage.offVoltage, voltage.onVoltage));
+		voltage.offVoltage = 0.0;
 	}
 }
 

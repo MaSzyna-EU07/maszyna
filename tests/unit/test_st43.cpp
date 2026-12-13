@@ -659,6 +659,35 @@ TEST_CASE("st43: the main circuit without what it needs of the rest of the defin
 	CHECK_FALSE(logged(log, "ignored"));
 }
 
+TEST_CASE("st43: what is for a main circuit on an alternator is told in the log and left out of one on a generator") {
+	test::scratch_folder const folder{"st43_alternator_keys"};
+	{
+		// the relays on the voltage: the stages still go by the current
+		test::log_capture log;
+		vehicle loco{definition::source(st43_changed(folder, {{"FieldWeakening: StagePlate1=5", "FieldWeakening: OnVoltage=870 StagePlate1=5"}})), 0.0, "st43", 1};
+		CHECK(loco->Circuit().IsDefined());
+		CHECK_FALSE(loco->Circuit().voltageRelays.IsDefined());
+		CHECK(logged(log, "OnVoltage is for a main circuit with its Alternator:"));
+	}
+	{
+		// plates without resistances in place of the rheostat
+		auto text{definition::source(st43_fiz).text()};
+		std::erase(text, '\r');
+		auto const from{text.find("\nFieldRheostat:\n") + 1};
+		auto const to{text.find("END-FRH\n")};
+		REQUIRE(from != 0);
+		REQUIRE(to != std::string::npos);
+		text.replace(from, to + 8 - from, "");
+		auto const regulator{text.find("FieldRegulator: ")};
+		REQUIRE(regulator != std::string::npos);
+		text.insert(regulator + 16, "Plates=41 ");
+		test::log_capture log;
+		vehicle loco{definition::source(folder.write("no_rheostat.fiz", text)), 0.0, "st43", 1};
+		CHECK_FALSE(loco->Circuit().IsDefined());
+		CHECK(logged(log, "FieldRheostat:"));
+	}
+}
+
 TEST_CASE("st43: the shares of a motor out of their range are told in the log and left, a list given again replaces the one before") {
 	test::scratch_folder const folder{"st43_bounds"};
 	test::log_capture const log;
