@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <ranges>
 
 namespace gfx {
 
@@ -204,10 +205,19 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
 void
 geometry_streamer::update() {
 
-    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ) );
+    // the banks used since the update before were stamped with its clock, or this one's by a walk running meanwhile: the sweep measures
+    // their idle time from it, so a long frame (a window dragged, a hitch) doesn't let go of the banks in use
+    auto const previous { m_now.load() };
+    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ) + m_testoffset );
     hand_over( frame_bytes, frame_time );
     report_failures();
-    sweep();
+    sweep( previous );
+}
+
+void
+geometry_streamer::advance_clock_for_test( std::uint32_t const Milliseconds ) {
+
+    m_testoffset += Milliseconds;
 }
 
 std::size_t
@@ -264,29 +274,34 @@ geometry_streamer::report_failures() {
 }
 
 void
-geometry_streamer::sweep() {
+geometry_streamer::sweep( std::uint32_t const Clock ) {
 
     std::vector<geometry_bank *> unused;
     {
         std::scoped_lock lock { m_mutex };
         if( m_resident.empty() ) { return; }
-        auto const clock { now() };
         auto const lifetime { static_cast<std::uint32_t>( std::max( 0.f, Global.modelstreaming_evictafter ) * 1000.f ) };
         std::size_t bytes { 0 };
         if( Global.modelstreaming_budget > 0 ) {
             for( auto const *bank : m_resident ) {
-                bytes += bank->data_bytes();
+                if( bank->source()->Budgeted() ) {
+                    bytes += bank->data_bytes();
+                }
             }
         }
         auto const overbudget { ( Global.modelstreaming_budget > 0 ) && ( bytes > ( static_cast<std::size_t>( Global.modelstreaming_budget ) << 20 ) ) };
-        auto const limit { overbudget ? std::min( lifetime, over_budget_unused_ms ) : lifetime };
+        auto const budgetedlimit { overbudget ? std::min( lifetime, over_budget_unused_ms ) : lifetime };
         for( std::size_t step = 0; ( step < sweep_count ) && ( false == m_resident.empty() ); ++step ) {
             if( m_sweepcursor >= m_resident.size() ) {
                 m_sweepcursor = 0;
             }
             auto *bank { m_resident[ m_sweepcursor ] };
             auto const gone { bank->state() != residency::resident };
-            auto const stale { ( false == gone ) && ( false == bank->pinned() ) && ( clock - bank->last_used() > limit ) };
+            auto const limit { bank->source()->Budgeted() ? budgetedlimit : lifetime };
+            // a bank used after Clock (by a walk running while the clock moved on) is newer than it: the difference taken signed, as it
+            // holds across the wrap of the clock
+            auto const idle { static_cast<std::int32_t>( Clock - bank->last_used() ) };
+            auto const stale { ( false == gone ) && ( false == bank->pinned() ) && ( idle > static_cast<std::int32_t>( limit ) ) };
             if( false == ( gone || stale ) ) {
                 ++m_sweepcursor;
                 continue;
@@ -348,6 +363,17 @@ geometry_streamer::stop() {
     m_wake.notify_all();
     threads.clear(); // joined here
     std::scoped_lock lock { m_mutex };
+    // the jobs dropped are run when they're asked for again after resume()
+    for( auto const &entry : m_queue | std::views::values ) {
+        if( entry.job != nullptr ) {
+            entry.job->m_requested.store( false );
+        }
+    }
+    for( auto const &done : m_done ) {
+        if( done.job != nullptr ) {
+            done.job->m_requested.store( false );
+        }
+    }
     m_queue.clear();
     m_queued.clear();
     m_done.clear();

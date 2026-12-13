@@ -585,8 +585,9 @@ public:
     static
     bool
         StreamsShapes();
-    // whether the section is drawn: always, unless its shapes stream and aren't made yet or their bank has no data; they're asked for
-    // then, the sooner the lower Priority (the distance), and the section is drawn whole once they're there. any walk
+    // whether the section is drawn: always, unless its shapes stream and aren't made yet or their bank has no data and is being loaded;
+    // they're asked for then, the sooner the lower Priority (the distance), and the section is drawn whole once they're there. a bank
+    // whose load failed leaves the section drawn without its shapes till a load gives them. any walk
     bool
         ShapesReady( float Priority );
     // the streaming shapes asked for ahead of their drawing (the ring around the camera, basic_region::PrefetchShapes()), the sooner the

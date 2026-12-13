@@ -3302,9 +3302,9 @@ bool opengl46_renderer::Streams_Banks() const
 	return true;
 }
 
-bool opengl46_renderer::Bank_Ready( gfx::geometrybank_handle const &Bank, float const Priority )
+bool opengl46_renderer::Bank_Settled( gfx::geometrybank_handle const &Bank, float const Priority )
 {
-	return m_geometry.ready( Bank, Priority );
+	return m_geometry.settled( Bank, Priority );
 }
 
 bool opengl46_renderer::Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data )

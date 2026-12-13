@@ -88,11 +88,15 @@ makes the bank and gives it the meshes decoded (`geometry_bank::supply()`), so t
 nodes stay.
 
 A section is drawn whole or not at all: till its shapes are made and their bank holds its data, the walks leave out all of it (its
-shapes, tracks, models and vehicles; `basic_section::ShapesReady()`), and the far terrain stands in for it. So that this doesn't show,
-the main thread asks every frame for the shapes of the sections within the draw range of the main view and one section beyond it,
-the nearest first (`basic_region::PrefetchShapes()`), which also keeps their banks from being let go of; and the loading screen waits
-for those around the start, as it does for the models (`scenarioloader_mode::geometry_ready()`). This is the ring of S4, brought
-forward; the route ahead is left to S4.
+shapes, tracks, models and vehicles; `basic_section::ShapesReady()`). In the colour pass of the main view with `gfx.terrain.far` on, on
+the plane, the far terrain stands in for it; without it, on the tiles of a curved world and in the shadow and reflection passes there
+is a hole there till the shapes come. So that this doesn't show, the main thread asks every frame for the shapes of the sections within
+the draw range of the main view and one section beyond it, the nearest first (`basic_region::PrefetchShapes()`), which also keeps
+their banks from being let go of; and the loading screen waits for those around the start, as it does for the models, asking for them
+at every frame till the simulation starts (`scenarioloader_mode::geometry_ready()`). This is the ring of S4, brought forward; the route
+ahead is left to S4. A bank whose block can't be read again (an error of the disk, the file changed) doesn't hide the section: it's
+drawn without those shapes, as when the first make can't read the block, and the streamer tries the bank again now and then
+(`geometry_bank::settled()`).
 
 Measured with S3 on the Steam data (DDS), `world.binary`, `world.terrain`, `world.terrain.heights` and `gfx.terrain.far` on, the
 StarterNG Ultra settings, 1600x900 in a window, one game at a time. Screenshots from six fixed places of each scenario (the simulation
@@ -157,8 +161,11 @@ source format replace the sections with the GPU blocks of E3 (`docs/world-format
 ## Eviction
 
 The sweep of the geometry streamer: a bank neither drawn nor asked for by the ring around the camera for `modelstreaming.evictafter`
-seconds (30 by default) goes, sooner past `modelstreaming.budget`. A section whose bank is gone isn't drawn till its data is back, and
-the walk and the ring ask for it again with the distance as the priority. The shape nodes stay, a few hundred bytes each; letting go
+seconds (30 by default) goes. The time is counted to the update of the streamer before, so a long frame (a window dragged, a stop in
+a debugger) doesn't let go of the banks the frame before used. The banks of the sections don't count against
+`modelstreaming.budget`, which is sized for the models, and aren't let go of sooner past it; the ring holds them whatever the models
+take. A section whose bank is gone isn't drawn till its data is back, and the walk and the ring ask for it again with the distance as
+the priority. The shape nodes stay, a few hundred bytes each; letting go
 of far sections whole is a later step.
 
 ## How it meets the rest
@@ -166,8 +173,9 @@ of far sections whole is a later step.
 - **`world.regions`.** Independent: the logic loads by the vehicles, the image by the camera. The ground of the logic is read from the
   block whatever is drawn (`StoredGround()`), as now, and its cache per section stays (small; an LRU is a later step).
 - **The far terrain (`gfx.terrain.far`)** draws beyond the sections drawn, and in place of a section within the draw range whose shapes
-  are still on their way (S3), so there is no hole. The start loads its ring before the first frame (`geometry_streamer::finish()` on
-  the loading screen) and the ring keeps ahead of the camera.
+  are still on their way (S3), in the colour pass of the main view on the plane; elsewhere such a section is a hole till its shapes
+  come. The start loads its ring before the first frame (`geometry_streamer::finish()` on the loading screen) and the ring keeps ahead
+  of the camera.
 - **Shadows and reflections** draw the same banks as the colour pass. Any walk that draws a bank keeps it, and their ranges are smaller
   than the draw range, so they hold no more than the colour pass does.
 - **The sky occlusion** (`rendering/common/skyocclusion.cpp`) reads the vertices of the shapes. It makes the shapes of a section at
@@ -205,6 +213,6 @@ and the simulation is the same; what changes is when the shapes are held in RAM 
 | --- | --- | --- |
 | S1 (#763) | the spill of the first load (3) | unit tests: a shape through the spill bit for bit in every field; a failed write read back from the file and the buffer; the materials of a section in the order of the block. Line 107 and `zwierzyniec_sm42`, null renderer: the logic cache, the cache of the shapes and the physics logs the same bit for bit with the switch off and on and as on `staging`; the peak of the first load and of a cached load |
 | S2 (#764) | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
-| S3 (this PR) | the shapes of the sections made of their blocks on the threads of the streamer, their meshes in streamed banks let go of by its sweep (4); the ring around the camera and the start ring | unit tests: the data a block gives the bank is the meshes `RestoreShapes()` makes; a job of the streamer runs once; a bank given its data goes when unused and is read again. Vulkan and OpenGL: screenshots of l053, line 107 and calkowo the same off and on; the frame times of a drive and the time of section loading on the thread that draws (#735, point 1); the memory over a drive (above) |
+| S3 (this PR) | the shapes of the sections made of their blocks on the threads of the streamer, their meshes in streamed banks let go of by its sweep (4); the ring around the camera and the start ring | unit tests: the data a block gives the bank is the meshes of its shapes; a block read apart is the block `Read()` gives, also while both read at once, and a file cut short gives none; a job of the streamer runs once, and again after `stop()` and `resume()`; a bank given its data goes when unused and is read again, a long frame doesn't let go of the banks in use, the banks of the sections don't count against `modelstreaming.budget`, and a bank whose load failed isn't waited for. Vulkan and OpenGL: screenshots of l053, line 107 and calkowo the same off and on; the frame times of a drive and the time of section loading on the thread that draws (#735, point 1); the memory over a drive (above) |
 | S4 | the prefetch of the route ahead (`Touch_Bank()`), and the geometry of the tracks and the traction of a section off the thread that draws | no frame with a section in view without its data on a drive at 160 km/h (a counter); the load time |
 | S5 | far sections let go of whole (nodes, cells, the cache of the ground), and the memory budget of the test mode (`world.memorybudget`, section 9) | the memory flat over the laps of the acceptance test (step 7); a self-test past the budget ends with an error |
