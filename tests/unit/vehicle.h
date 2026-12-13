@@ -37,6 +37,9 @@ public:
 	static definition load(std::string const &Name);
 	// tests/unit/data/fiz/<Path>.json
 	static definition fiz(std::string const &Path);
+	// a .fiz file of the repository, read as it is (<Path> from the root of the repository, docs/sm31_v1/411d.fiz say):
+	// what a branch proposes for the game's data, tested without a conversion. it can't be changed by set() or remove()
+	static definition source(std::string const &Path);
 
 	// sets the key of the section, adding either one when it's missing
 	definition &set(std::string const &Section, std::string const &Key, nlohmann::ordered_json const &Value);
@@ -57,6 +60,7 @@ public:
 private:
 	nlohmann::ordered_json m_sections = nlohmann::ordered_json::object();
 	std::string m_typename;
+	std::string m_source; // the text of a definition of source(); empty for the others
 };
 
 // conditions the vehicle runs in: straight track of the given friction and gradient (rise/run), under a

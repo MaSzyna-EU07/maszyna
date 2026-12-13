@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "utilities/parsertape.h"
@@ -34,6 +36,8 @@ inline constexpr std::uint32_t statements_tag{world_cache::four_cc('S', 'T', 'M'
 // the segments of a split cache, and the names of the files its tapes were recorded from
 inline constexpr std::uint32_t segments_tag{world_cache::four_cc('S', 'E', 'G', 'S')};
 inline constexpr std::uint32_t files_tag{world_cache::four_cc('F', 'I', 'L', 'E')};
+// the keys of the runs of statements of the segments of a split cache (segment::key), for the next split to take over those as they were
+inline constexpr std::uint32_t keys_tag{world_cache::four_cc('S', 'K', 'E', 'Y')};
 
 // a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
 // the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
@@ -194,6 +198,11 @@ struct segment {
 	std::vector<std::string> files;
 	// the hash of the bytes of a shared segment, 0 for one of the scenario
 	std::uint64_t shared{0};
+	// of a shared segment: the key of its run of statements on the tape recorded whole, what split_tape() makes its tape of
+	std::uint64_t key{0};
+	// of a shared segment taken over from the cache written before (earlier_cache), whose file holds it already: the size of its
+	// tape, which isn't held. 0 for a segment the split made
+	std::size_t taken{0};
 
 	// the bytes of the tape held in memory or mapped
 	std::string_view bytes() const;
@@ -207,6 +216,21 @@ inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // gigabyte of the templates of a large scenery. a count of statements rather than of bytes, as an edit of numbers changes the bytes
 // but not the statements: the text edited is cut where the text before it was
 inline constexpr std::size_t shared_run_statements{32768};
+// a shared segment of the cache of the scenario written before, which a split can take over: the size of its tape, and where each of
+// its statements begins on it, with the state there, in their order
+struct earlier_segment {
+	std::uint64_t shared{0};
+	std::size_t size{0};
+	std::vector<std::pair<std::uint64_t, parser_tape::state>> statements;
+};
+// the shared segments of the cache of the scenario written before which a split can take over, by their keys: a run of statements
+// of the included files as it was then, after an edit of another part of the scenery (docs/world-format-eu07.md, section 10, E2)
+struct earlier_cache {
+	std::unordered_map<std::uint64_t, earlier_segment> segments;
+};
+// reads the shared segments of the cache which a split can take over: those with a key, whose file is there and was made by this
+// build, of some bytes and with every statement within them. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
+std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, earlier_cache &Earlier);
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
@@ -219,7 +243,10 @@ inline constexpr std::size_t shared_run_statements{32768};
 // files ends and another begins, though no statement of the scenario file stands between them
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
 // index of the segment after it (segment::file), rather than held in memory; for a tape of gigabytes. the caller removes the files
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
+// Earlier: given, a run of statements of the included files whose key is that of a shared segment of the cache written before is
+// taken over from it (segment::taken) rather than made again: the same key stands for the same tape, so the segments and the table
+// are those the split would make
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {}, earlier_cache const *Earlier = nullptr);
 // the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
 // as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
 std::string TapeFileName(std::string const &Cachefile);
@@ -258,6 +285,15 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
+// the hash with a number added, its bytes little-endian
+std::uint64_t mix(std::uint64_t Hash, std::uint64_t Value);
+// a hash of the bytes quick enough for the gigabytes of the tape of a large scenery, 8 of them at a time. each step is a bijection
+// of the hash for a given word, so two spans which differ in one word never meet
+std::uint64_t quick_hash(std::string_view Bytes, std::uint64_t Hash);
+// the hash with a state of the tape added, every field of it
+std::uint64_t mix_state(std::uint64_t Hash, parser_tape::state const &State);
+// the names of the files of a tape, which its tokens are given by their indices
+std::uint64_t files_hash(std::vector<std::string> const &Files);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
 
