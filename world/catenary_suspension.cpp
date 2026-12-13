@@ -130,6 +130,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                         auto const which { end == "end" ? 1 : 0 };
                         line.isolated[ which ] = true;
                         if( index < count && Tokens[ index ] == "at" ) { ++index; number( line.isolated_at[ which ] ); }
+                        if( index < count && Tokens[ index ] == "hidden" ) { ++index; line.isolated_hidden[ which ] = true; }
                     }
                 }
                 else if( key == "middle_device" ) { one( line.middle_device ); }
@@ -855,6 +856,7 @@ std::string write_chain( chain const &Entry ) {
         if( false == Entry.isolated[ end ] ) { continue; }
         text += end == 0 ? " isolated start" : " isolated end";
         if( Entry.isolated_at[ end ] >= 0.0 ) { text += " at " + number( std::round( Entry.isolated_at[ end ] * 100.0 ) / 100.0 ); }
+        if( Entry.isolated_hidden[ end ] ) { text += " hidden"; }
     }
     for( auto const &shared : Entry.shared ) { text += " shared " + shared.first + ( shared.second ? " on" : " off" ); }
     for( auto const &insulator : Entry.insulators ) {

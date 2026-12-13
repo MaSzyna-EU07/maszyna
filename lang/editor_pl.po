@@ -21458,3 +21458,9 @@ msgstr "kabel zasilacza"
 
 msgid "The name is empty, has a space or another chain of the file has it"
 msgstr "Nazwa jest pusta, ma spację albo ma ją już inny łańcuch pliku"
+
+msgid "Insulators of %s drawn"
+msgstr "Izolatory %s rysowane"
+
+msgid "Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"
+msgstr "Wyłączone: bez izolatorów i przerwy w drutach odchodzących do kotwy, przęsło dalej izolowane (na szlaku nie ma się tam już gdzie zewrzeć)"

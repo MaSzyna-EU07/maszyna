@@ -328,6 +328,7 @@ void reverse_chain(catenary::chain &Chain)
 	std::swap(Chain.middle_ground[0], Chain.middle_ground[1]);
 	std::swap(Chain.isolated[0], Chain.isolated[1]);
 	std::swap(Chain.isolated_at[0], Chain.isolated_at[1]);
+	std::swap(Chain.isolated_hidden[0], Chain.isolated_hidden[1]);
 }
 
 // the new entries can go into the file: a scenery file (layer), a catenary file the scenery includes already, or a new one
@@ -5393,6 +5394,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 			changed.anchor_end_contact = other.anchor_end_contact;
 			changed.isolated[1] = other.isolated[1];
 			changed.isolated_at[1] = other.isolated_at[1];
+			changed.isolated_hidden[1] = other.isolated_hidden[1];
 			if (changed.middle.empty() && false == other.middle.empty())
 			{
 				changed.middle = other.middle;
@@ -8633,6 +8635,25 @@ void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
 					if (data == nullptr || false == data->isolated[end])
 						continue;
 					ImGui::PushID(100 + side);
+					// the insulators left out of the drawing (the user 2026-12-13: on the line, going off to the anchor, there's nothing
+					// left to short): the overlap stays insulated
+					auto drawn{false == data->isolated_hidden[end]};
+					if (ImGui::Checkbox(format(STR_C("Insulators of %s drawn"), data->name.c_str()).c_str(), &drawn))
+					{
+						auto changed{*data};
+						changed.isolated_hidden[end] = false == drawn;
+						tool.undo.push_back({++tool.group, true, index, std::nullopt, *data, false});
+						catenary_chain_update(index, changed);
+						ImGui::PopID();
+						continue;
+					}
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("%s", STR_C("Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"));
+					if (data->isolated_hidden[end])
+					{
+						ImGui::PopID();
+						continue;
+					}
 					auto at{static_cast<float>(data->isolated_at[end] < 0.0 ? 2.0 : data->isolated_at[end])};
 					ImGui::PushItemWidth(140.0f);
 					auto const moved{ImGui::DragFloat(format(STR_C("Insulators of %s from the crossing pole (m)"), data->name.c_str()).c_str(), &at, 0.05f, 0.5f, 60.0f, "%.2f")};

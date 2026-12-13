@@ -277,6 +277,9 @@ struct chain {
     // sekcyjny), bez niego domyślna
     bool isolated[ 2 ] { false, false };
     double isolated_at[ 2 ] { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
+    // izolatory izolowanego przęsła naprężenia bez rysowania (użytkownik 2026-12-13: na szlaku na odejściu do kotwy nie ma się już gdzie
+    // zewrzeć): przęsło dalej izolowane, bez izolatorów i przerwy w drutach. Wpis "isolated start|end [at <m>] hidden"
+    bool isolated_hidden[ 2 ] { false, false };
     // bieżnia wspólna ustawiona ręcznie dla jednego przęsła (Jan 2026-11-04, rozjazdy: pantograf szuka wtedy co chwilę najniższego
     // przewodu nad sobą zamiast trzymać się przewodu uciekającego do kotwienia): przęsło za podwieszeniem <nazwa> albo "start"
     // (przęsło od kotwienia początkowego), on = zawsze, off = nigdy; bez wpisu - wykrywane samo. Wpis "shared <nazwa|start> on|off",

@@ -292,7 +292,9 @@ existing data.
   overlaps of chains with other power sources that aren't insulated. The editor's Power page places a disconnector,
   feeder or between two chains, from lists of chains and poles (or the pole selected), and moves the ends of one already
   placed the same way; its lists of disconnectors and section insulators fold, filter and scroll, and the Wires page lists
-  the chains, with the name of the selected one editable (its disconnectors and connections follow). Notices: scenery
+  the chains, with the name of the selected one editable (its disconnectors and connections follow). The insulators of an
+  insulated overlap can be left out of the drawing ("isolated start|end ... hidden"; on the line there is nothing left to
+  short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
   authors of the new catenary (#703).
   Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
 ## Rendering

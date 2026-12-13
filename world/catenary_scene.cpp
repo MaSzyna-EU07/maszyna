@@ -8992,7 +8992,7 @@ overlap_insulator_at( scene_chain const &Chain, std::size_t const Span, double c
     auto const &data { Chain.data };
     auto const points { chain_points( Chain ) };
     for( auto const end : { 0, 1 } ) {
-        if( false == data.isolated[ end ] ) { continue; }
+        if( false == data.isolated[ end ] || data.isolated_hidden[ end ] ) { continue; }
         auto const &anchor { end == 0 ? data.anchor_start : data.anchor_end };
         if( anchor.empty() || points < 2 || Span != ( end == 0 ? 0 : points - 2 ) ) { continue; }
         auto const plan { std::hypot( WireB[ 0 ] - WireA[ 0 ], WireB[ 2 ] - WireA[ 2 ] ) };
