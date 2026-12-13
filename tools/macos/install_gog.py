@@ -55,8 +55,10 @@ def main():
     args = parser.parse_args()
 
     target = args.target.expanduser().resolve()
-    if not args.installer.is_file():
-        sys.exit(f"no installer {args.installer}")
+    # resolved, the path starts with "/", so innoextract can't take it for an option
+    installer = args.installer.expanduser().resolve()
+    if not installer.is_file():
+        sys.exit(f"no installer {installer}")
     if not (args.package / "MaSzyna.app").is_dir():
         sys.exit(f"no MaSzyna.app in {args.package}: cmake --build build --target macos_package makes it")
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
@@ -65,10 +67,10 @@ def main():
     if innoextract is None:
         sys.exit("no innoextract: brew install innoextract")
 
-    print(f"Unpacking {args.installer.name} into {target} (a few minutes)...", flush=True)
+    print(f"Unpacking {installer.name} into {target} (a few minutes)...", flush=True)
     target.mkdir(parents=True, exist_ok=True)
     # the temporary files of the installer (its own tools) aren't extracted at all
-    subprocess.run([innoextract, "--gog", "--exclude-temp", "--quiet", "--output-dir", str(target), str(args.installer)],
+    subprocess.run([innoextract, "--gog", "--exclude-temp", "--quiet", "--output-dir", str(target), "--", str(installer)],
                    check=True)
 
     # files the installer puts into {app}\app go to the game folder as well (scripts/kilometry, which a cab screen writes to)
