@@ -6610,8 +6610,10 @@ disconnector_solid( scene_disconnector const &Item, std::vector<catenary::solid_
     disconnector_frame frame;
     if( false == disconnector_frame_of( Item, frame ) ) { return; }
     disconnector_assembly( Item, frame, Solid, Cables, Host );
-    disconnector_cable( Item, frame, { Item.data.from_chain, Item.data.from_point, Item.data.from_at }, frame.terminals[ 0 ], Cables, Clamps );
-    disconnector_cable( Item, frame, { Item.data.to_chain, Item.data.to_point, Item.data.to_at }, frame.terminals[ 1 ], Cables, Clamps );
+    // odłącznik zasilacza: kabel na zacisk tylny (od słupa), przewody sieci na przedni, od toru (użytkownik 2026-12-13)
+    auto const feeder { Item.data.to_chain == "cable" ? 1 : 0 };
+    disconnector_cable( Item, frame, { Item.data.from_chain, Item.data.from_point, Item.data.from_at }, frame.terminals[ 1 - feeder ], Cables, Clamps );
+    disconnector_cable( Item, frame, { Item.data.to_chain, Item.data.to_point, Item.data.to_at }, frame.terminals[ feeder ], Cables, Clamps );
 }
 
 // przęsło łańcucha "od", które rysuje odłącznik: to z przyłączem linki "od" (disconnector_lead_span)
