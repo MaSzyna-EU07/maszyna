@@ -511,6 +511,17 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	}
 }
 
+// running on part of the motors: the switch moves only with the master controller at 0
+void TTrain::OnCommand_emergencymotorstoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action != GLFW_PRESS || false == Train->controlled->HasEmergencyMotors())
+	{
+		return;
+	}
+	Train->controlled->EmergencyMotorsSwitch(false == Train->controlled->EmergencyMotors());
+	Train->ggEmergencyMotorsSwitch.UpdateValue(Train->controlled->EmergencyMotors() ? 1.0 : 0.0, Train->dsbSwitch);
+}
+
 void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_data const &Command)
 {
 
