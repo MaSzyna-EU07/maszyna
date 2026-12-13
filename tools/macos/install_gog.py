@@ -92,7 +92,7 @@ def main():
     print(f"Unpacking {installer.name} into {target} (a few minutes)...", flush=True)
     target.mkdir(parents=True, exist_ok=True)
     # the temporary files of the installer (its own tools) aren't extracted at all
-    subprocess.run([innoextract, "--gog", "--exclude-temp", "--quiet", "--output-dir", str(target), "--", str(installer)],
+    subprocess.run([innoextract, "--gog", "--exclude-temp", "--quiet", "--output-dir", str(target), "--", str(installer)],  # NOSONAR: the path is resolved and after --, the user runs it on their own machine
                    check=True)
 
     # files the installer puts into {app}\app go to the game folder as well (scripts/kilometry, which a cab screen writes to)
