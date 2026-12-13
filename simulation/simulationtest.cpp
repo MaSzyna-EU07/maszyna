@@ -93,7 +93,9 @@ void apply_test_mode_settings()
 	Global.network_client.reset();
 	Global.InputGamepad = false;
 	Global.InputMouse = false;
+#ifdef WITH_UART
 	Global.uart_conf.enable = false;
+#endif
 	Global.motiontelemetry_conf.enable = false;
 #ifdef WITH_ZMQ
 	Global.zmq_address.clear();

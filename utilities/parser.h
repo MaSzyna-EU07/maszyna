@@ -215,7 +215,8 @@ class cParser //: public std::stringstream
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
-	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
+	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
+	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
 	// reads the text the substitution gives in place of the run of includes from the directive on, if it gives one
 	bool substituteInclude(std::string includefile);
 	// methods:
@@ -223,6 +224,8 @@ class cParser //: public std::stringstream
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
 	void recordToken(std::string const &Token);
+	// Name() without a copy: the tape gets it for every token it records
+	std::string const &fullName() const;
 	void replayToken(std::string &out);
 	// remainingText() as the text gives it, with or without a tape
 	std::string_view remainingTextSource(std::vector<std::string const *> *Parameters = nullptr) const;
@@ -254,6 +257,7 @@ class cParser //: public std::stringstream
     bool mCharClassesValid { false };
     std::string mFile; // name of the open file, if any
     std::string mPath; // path to open stream, for relative path lookups.
+    std::string mName; // mPath + mFile, what Name() gives
     std::streamoff mSize { 0 }; // size of open stream, for progress report.
     std::size_t mLine { 0 }; // currently processed line
     bool mIncFile { false }; // the parser is processing an *.inc file

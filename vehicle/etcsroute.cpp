@@ -57,6 +57,31 @@ double speedAt(std::vector<RouteSpeed> const &Layer, double const At)
 	return speed;
 }
 
+// the route From - To takes a switch on its diverging path, and every one it takes so gives the tracks Speed or less from it on.
+// one which leaves the speed of its path open has the signal limit it, as the tracks before it and past it may be faster; the
+// switches taken along the main path aren't what the signal shows a speed for
+bool switchesGive(RouteFacts const &Facts, double const From, double const To, double const Speed)
+{
+	auto const within = [From, To](double const At) { return At >= From && At < To; };
+	return std::ranges::any_of(Facts.divergingSwitches, within)
+	    && std::ranges::all_of(Facts.divergingSwitches, [&Facts, &within, Speed](double const At) { return false == within(At) || speedAt(Facts.trackSpeeds, At) <= Speed; });
+}
+
+// the speeds of the signals the tracks of the route have themselves: a signal shows a speed for the switches set behind it, which
+// the tracks give where they are, the speed limit of the path of a switch from the switch on, as the static speed profile of the
+// ETCS has it. a signal whose speed every switch taken on its diverging path past it, before the next signal, gives itself limits
+// nothing; the speed of the others holds from the signal on, where the tracks don't tell it
+void yieldToTracks(std::vector<RouteSpeed> &Signals, RouteFacts const &Facts, double const End)
+{
+	for (std::size_t i = 0; i < Signals.size(); ++i)
+	{
+		auto &signal{Signals[i]};
+		auto const to{i + 1 < Signals.size() ? Signals[i + 1].at : End};
+		if (signal.speed > 0.0 && switchesGive(Facts, signal.at, to, signal.speed))
+			signal.speed = 0.0;
+	}
+}
+
 // the authority along the events of the route: where it ends, the speeds of the signals and of the speed events, the areas of on
 // sight past the signals at stop which let the train on
 struct AuthorityWalk
@@ -141,12 +166,9 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	// the signal of the group, the first one so near
 	auto const own{std::ranges::find(Facts.events, RouteEvent::Kind::signal, &RouteEvent::kind)};
 	auto const ownNear{Request.group && own != Facts.events.end() && own->at < kSignalNear};
-	if (Request.group && OwnSignalAtStop(Facts).has_value())
-	{
-		// at stop: no authority, which would end where the train is, but a train in the staff responsible mode trips (packet 137)
-		message.stopIfInStaffResponsible = true;
-		return message;
-	}
+	// at stop: a train in the staff responsible mode trips (packet 137)
+	auto const ownAtStop{Request.group && OwnSignalAtStop(Facts).has_value()};
+	message.stopIfInStaffResponsible = ownAtStop;
 	AuthorityWalk walk;
 	walk.end = Facts.length;
 	walk.request = &Request;
@@ -156,10 +178,13 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 		if (false == walk.take(event))
 			break;
 	physics::EtcsMovementAuthority authority;
-	authority.endOfAuthority = fromHead(walk.end);
+	// the authority up to its own signal at stop ends there, behind the head too: it takes back one an infill group gave past the
+	// signal before it went back to stop, and the train trips once its antenna is past the signal (3.13.10.2.7)
+	authority.endOfAuthority = ownAtStop ? walk.end - Request.ahead : fromHead(walk.end);
 	authority.releaseSpeed = Request.releaseSpeed;
 	authority.dangerPoint = walk.stopsAtDanger ? Request.overlap : 0.0;
 	message.authority = authority;
+	yieldToTracks(walk.signalSpeeds, Facts, walk.end);
 	// the speed in force: the least of the track, the speed events and the signals passed
 	std::vector<double> places{0.0};
 	std::array<std::vector<RouteSpeed> const *, 3> const layers{&Facts.trackSpeeds, &walk.eventSpeeds, &walk.signalSpeeds};
