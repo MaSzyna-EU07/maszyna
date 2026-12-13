@@ -14,7 +14,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 
 definition sm31_standing() {
 	return definition::load("sm31_book").set("Security", "StandAwareDelay", 15).set("Security", "StandMaxSpeed", 30);
