@@ -637,13 +637,22 @@ cache_folder( std::string const &Cachefile ) {
     return ( split == std::string::npos ? std::string {} : Cachefile.substr( 0, split + 1 ) );
 }
 
+// whether what was written before (the shared segments of the logic cache, the packages of the maps) may be taken over as it was:
+// only in the editor's compile after a save (--build-caches --reuse-segments). a game load and the compile for the release packages
+// make it all
+bool
+reuse_asked() {
+
+    return true == Global.test.build_caches && true == Global.test.reuse_segments;
+}
+
 // the shared segments of the logic cache written before which the split may take over, as they were: only for the editor's compile
-// after a save (--build-caches --reuse-segments). a game load and the compile for the release packages make them all
+// after a save (reuse_asked())
 world_logic_cache::earlier_cache
 earlier_segments( std::string const &Cachefile, std::uint64_t const Engine ) {
 
     world_logic_cache::earlier_cache earlier;
-    if( true == Global.test.build_caches && true == Global.test.reuse_segments ) {
+    if( true == reuse_asked() ) {
         world_logic_cache::read_earlier( Cachefile, cache_folder( Cachefile ), Engine, earlier );
     }
     return earlier;
@@ -838,12 +847,27 @@ map_settings( world_logic_cache::load_settings Settings ) {
     return Settings;
 }
 
-// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state
+// writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
+// where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
+// be made by to be taken over
 void
-write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files ) {
+write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
+    auto const settings { map_settings( State.cachesettings ) };
+    // every package gets the key of its run; in the editor's compile (reuse_asked()) the packages written before whose runs are as
+    // they were are taken over, rather than made again
+    world_source::earlier_packages earlier;
+    earlier.engine = Engine;
+    earlier.includes = Includes;
+    if( true == reuse_asked() ) {
+        earlier.read = [ &settings ]( std::string const &File ) -> std::optional<world_source::package> {
+            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
+            if( true == folder.empty() ) { return std::nullopt; }
+            return world_source::earlier_package( FileOnDiskToWrite( folder ), settings );
+        };
+    }
     world_source::split_result result;
-    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::split( Tape, Files, State.statements, read_scenery_file, result, State.surroundings, &earlier ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", State.scenariofile, failure ) );
         State.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
         return;
@@ -855,8 +879,13 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     for( auto const &[ reason, count ] : reasons ) {
         WriteLog( std::format( "World source: {} runs of includes of the scenario got no package: {}", count, reason ) );
     }
-    auto const settings { map_settings( State.cachesettings ) };
     for( auto &package : result.packages ) {
+        if( true == package.taken ) {
+            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+            WriteLog( std::format( R"(World source: "{}" taken over from the package written before, as it was, {} files)", folder, package.files.size() ) );
+            State.cachefiles.emplace_back( folder );
+            continue;
+        }
         package.stamps = world_logic_cache::stamp_files( package.files );
         package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
         auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
@@ -1963,7 +1992,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         std::vector<world_logic_cache::segment> segments;
         if( true == error.empty() && true == world_source_write_asked() ) {
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
-            write_world_source( *state, tape, files );
+            write_world_source( *state, tape, files, includes, logic_cache_engine() );
         }
         // the split leaves out the statements of the shapes of the cache of the shapes (world.terrain)
         auto const recordedstatements { state->statements.statements.size() };
