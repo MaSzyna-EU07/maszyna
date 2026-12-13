@@ -392,7 +392,7 @@ struct global_settings {
     // dlss is on: asked for, with the post-processing (the renderer sets gfx_antialiasing to taa where it can't have it)
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
     // metalfx is on, the same way
-    bool gfx_metalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
+    bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
     // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
     float gfx_buffer_scale{ 1.f };

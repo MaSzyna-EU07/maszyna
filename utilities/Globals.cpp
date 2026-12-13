@@ -81,6 +81,30 @@ std::optional<int> year_day_of(std::string_view const Date)
 		yearday += lengths[static_cast<std::size_t>(i)];
 	return yearday;
 }
+
+// the value of gfx.antialiasing for the mode, as it's read: msaa without samples is off
+std::string antialiasingName(global_settings::antialiasing_mode const mode, bool const dlaa, int const multisampling)
+{
+	using enum global_settings::antialiasing_mode;
+	switch (mode)
+	{
+	case taa:
+		return "taa";
+	case dlss:
+		return dlaa ? "dlaa" : "dlss";
+	case metalfx:
+		return "metalfx";
+	case off:
+		return "off";
+	case msaa:
+		break;
+	}
+	if (multisampling == 0)
+	{
+		return "off";
+	}
+	return std::format("msaax{}", 1 << multisampling);
+}
 } // namespace
 
 template <typename T>
@@ -3146,10 +3170,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
     export_as_text( Output, "timespeed", fTimeSpeed );
     export_as_text( Output, "multisampling", iMultisampling );
-    if( gfx_antialiasing == antialiasing_mode::metalfx ) {
-        export_as_text( Output, "gfx.antialiasing", std::string{ "metalfx" } ); }
-    else {
-        export_as_text( Output, "gfx.antialiasing", std::string{ gfx_antialiasing == antialiasing_mode::taa ? "taa" : gfx_antialiasing == antialiasing_mode::dlss ? ( gfx_dlss_native ? "dlaa" : "dlss" ) : ( gfx_antialiasing == antialiasing_mode::off || iMultisampling == 0 ) ? "off" : "msaax" + std::to_string( 1 << iMultisampling ) } ); }
+    export_as_text( Output, "gfx.antialiasing", antialiasingName( gfx_antialiasing, gfx_dlss_native, iMultisampling ) );
     export_as_text( Output, "gfx.buffer.percent", gfx_buffer_scale );
     export_as_text( Output, "gfx.dlss.preset", std::string{ gfx_dlss_preset == 10 ? "j" : gfx_dlss_preset == 11 ? "k" : gfx_dlss_preset == 12 ? "l" : gfx_dlss_preset == 13 ? "m" : "default" } );
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );

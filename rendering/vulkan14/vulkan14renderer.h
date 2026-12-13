@@ -453,9 +453,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	void render_dlss(std::size_t const Viewport);
 	// the velocities and the exposure dlss and metalfx take; the exposure image, or null where it isn't made
-	vk14::image *render_upscaler_inputs(std::size_t const Viewport, bool const Exposure);
+	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
 #ifdef __APPLE__
-	void render_metalfx(std::size_t const Viewport);
+	void renderMetalfx(std::size_t const index);
 #endif
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
@@ -695,19 +695,19 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// dlss is used for the main viewport this frame
 	bool dlss_active() const;
 	// metalfx is used for the main viewport this frame (always false off macOS)
-	bool metalfx_active() const;
+	bool metalfxActive() const;
 	// either of the two upscales the main viewport this frame
-	bool upscaler_active() const
+	bool upscalerActive() const
 	{
-		return dlss_active() || metalfx_active();
+		return dlss_active() || metalfxActive();
 	}
 	// the offsets of the jitter the one of them which is active goes through
-	std::uint32_t upscaler_jitter_phases() const;
+	std::uint32_t upscalerJitterPhases() const;
 #ifdef __APPLE__
-	void start_metalfx();
-	// the scaler of the frame recorded (render_metalfx()), for its submit
-	bool m_metalfxframe{false};
-	vk14::metalfx::frame_inputs m_metalfxinputs;
+	void startMetalfx();
+	// the scaler of the frame recorded (renderMetalfx()), for its submit
+	bool metalfxFrame{false};
+	vk14::MetalFx::FrameInputs metalfxInputs;
 #endif
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};

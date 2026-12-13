@@ -32,12 +32,12 @@ http://mozilla.org/MPL/2.0/.
 namespace vk14
 {
 
-class metalfx
+class MetalFx
 {
   public:
 	// what a frame gives it, the images in the states the scaler takes them in (the barriers of the frame before the split). the
 	// images are made with VkExportMetalObjectCreateInfoEXT (image_desc::metal)
-	struct frame_inputs
+	struct FrameInputs
 	{
 		VkImage colour{VK_NULL_HANDLE}; // hdr, linear, before the exposure
 		VkImage depth{VK_NULL_HANDLE}; // reverse z
@@ -49,40 +49,39 @@ class metalfx
 		bool reset{false}; // the last frames have nothing to do with this one
 	};
 
-	metalfx();
-	~metalfx();
-	metalfx(metalfx const &) = delete;
-	metalfx &operator=(metalfx const &) = delete;
+	MetalFx();
+	~MetalFx();
+	MetalFx(MetalFx const &) = delete;
+	MetalFx &operator=(MetalFx const &) = delete;
 
 	// the device extension it needs, asked for before the device is made
-	static char const *device_extension();
-	// the timeline semaphore shared with metal, the metal queue, and whether the gpu has the temporal scaler. false: Reason tells why
-	bool init(VkDevice Device, std::string &Reason);
+	static char const *DeviceExtension();
+	// the timeline semaphore shared with metal, the metal queue, and whether the gpu has the temporal scaler. false: reason tells why
+	bool Init(VkDevice device, std::string &reason);
 	// the gpu is done with everything (the device is idle)
-	void shutdown();
-	bool available() const;
-	// the size the scene is drawn at for the window of the size Output and the part Scale of it, kept within the scales the gpu
-	// takes. false: it can't upscale to Output
-	bool plan(glm::ivec2 const &Output, float Scale, glm::ivec2 &Render);
+	void Shutdown();
+	bool Available() const;
+	// the size the scene is drawn at for the window of the size output and the part scale of it, kept within the scales the gpu
+	// takes. false: it can't upscale to output
+	bool Plan(glm::ivec2 const &output, float scale, glm::ivec2 &render);
 	// for the sizes planned: the bias of the mipmaps of the textures of the scene, the number of the offsets the jitter goes through
-	float lod_bias() const;
-	std::uint32_t jitter_phases() const;
+	float LodBias() const;
+	std::uint32_t JitterPhases() const;
 	// the timeline semaphore the two submits of a frame signal and wait for
-	VkSemaphore semaphore() const;
-	// the render thread, once the first submit of the frame is made: the scaler on the metal queue, after the gpu reached Wait of the
-	// semaphore. it signals Signal whatever happens, so that the second submit never waits for ever
-	void encode(frame_inputs const &Inputs, std::uint64_t Wait, std::uint64_t Signal);
+	VkSemaphore Semaphore() const;
+	// the render thread, once the first submit of the frame is made: the scaler on the metal queue, after the gpu reached waitValue of
+	// the semaphore. it signals signalValue whatever happens, so that the second submit never waits for ever
+	void Encode(FrameInputs const &inputs, std::uint64_t waitValue, std::uint64_t signalValue);
 	// what went wrong on the render thread, the first time, or empty; the main thread takes it once the render thread is done
-	std::string sync();
+	std::string Sync();
 	// the scaler couldn't be made or run: metalfx stays off from then on
-	bool failed() const;
+	bool Failed() const;
 	// the sizes, for the statistics
-	std::string info() const;
-
-	struct state;
+	std::string Info() const;
 
   private:
-	std::unique_ptr<state> m_state;
+	struct State;
+	std::unique_ptr<State> state;
 };
 
 } // namespace vk14

@@ -639,7 +639,7 @@ struct vulkan14_renderer::context
 	vk14::dlss dlss;
 #ifdef __APPLE__
 	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
-	vk14::metalfx metalfx;
+	vk14::MetalFx metalfx;
 #endif
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
@@ -728,7 +728,7 @@ struct vulkan14_renderer::context
 #ifdef __APPLE__
 		// metalfx runs between the two submits of the frame, with these inputs
 		bool metal{false};
-		vk14::metalfx::frame_inputs metalfx;
+		vk14::MetalFx::FrameInputs metalfx;
 #endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;

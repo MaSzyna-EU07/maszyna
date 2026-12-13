@@ -221,7 +221,7 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 	VkExportMetalObjectCreateInfoEXT exported{};
 	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
 	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT;
-	if (Config.metal_device)
+	if (Config.metalDevice)
 	{
 		*tail = &exported;
 		tail = &exported.pNext;

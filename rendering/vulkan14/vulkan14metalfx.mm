@@ -29,10 +29,10 @@ http://mozilla.org/MPL/2.0/.
 namespace vk14
 {
 
-struct metalfx::state
+struct MetalFx::State
 {
 	VkDevice device{VK_NULL_HANDLE};
-	PFN_vkExportMetalObjectsEXT export_objects{nullptr};
+	PFN_vkExportMetalObjectsEXT exportObjects{nullptr};
 	VkSemaphore semaphore{VK_NULL_HANDLE};
 	id<MTLSharedEvent> event{nil};
 	id<MTLDevice> metal{nil};
@@ -42,25 +42,25 @@ struct metalfx::state
 	// the render thread's
 	id<MTLFXTemporalScaler> scaler{nil};
 	bool available{false};
-	glm::ivec2 plan_render{0};
-	glm::ivec2 plan_output{0};
+	glm::ivec2 planRender{0};
+	glm::ivec2 planOutput{0};
 	std::atomic<bool> failed{false};
-	std::mutex error_lock;
+	std::mutex errorLock;
 	std::string error;
 
-	void fail(std::string_view const Message)
+	void fail(std::string_view const message)
 	{
-		std::scoped_lock lock{error_lock};
+		std::scoped_lock lock{errorLock};
 		if (error.empty() && (false == failed.load()))
 		{
-			error = Message;
+			error = message;
 		}
 		failed = true;
 	}
 
-	id<MTLTexture> texture(VkImage const Image) const
+	id<MTLTexture> texture(VkImage const image) const
 	{
-		if (Image == VK_NULL_HANDLE)
+		if (image == VK_NULL_HANDLE)
 		{
 			return nil;
 		}
@@ -68,75 +68,75 @@ struct metalfx::state
 		// __unsafe_unretained: the strong reference the caller keeps is the only one taken
 		VkExportMetalTextureInfoEXT exported{};
 		exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_TEXTURE_INFO_EXT;
-		exported.image = Image;
+		exported.image = image;
 		exported.plane = VK_IMAGE_ASPECT_PLANE_0_BIT;
 		VkExportMetalObjectsInfoEXT objects{};
 		objects.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT;
 		objects.pNext = &exported;
-		export_objects(device, &objects);
+		exportObjects(device, &objects);
 		return exported.mtlTexture;
 	}
 
 	// the scaler for the textures of the frame, made anew when their sizes or formats change
-	bool make_scaler(id<MTLTexture> const Colour, id<MTLTexture> const Depth, id<MTLTexture> const Motion, id<MTLTexture> const Output)
+	bool makeScaler(id<MTLTexture> const colour, id<MTLTexture> const depth, id<MTLTexture> const motion, id<MTLTexture> const output)
 	{
-		if ((scaler != nil) && (scaler.inputWidth == Colour.width) && (scaler.inputHeight == Colour.height) && (scaler.outputWidth == Output.width) && (scaler.outputHeight == Output.height) &&
-		    (scaler.colorTextureFormat == Colour.pixelFormat) && (scaler.depthTextureFormat == Depth.pixelFormat) && (scaler.motionTextureFormat == Motion.pixelFormat) && (scaler.outputTextureFormat == Output.pixelFormat))
+		if ((scaler != nil) && (scaler.inputWidth == colour.width) && (scaler.inputHeight == colour.height) && (scaler.outputWidth == output.width) && (scaler.outputHeight == output.height) &&
+		    (scaler.colorTextureFormat == colour.pixelFormat) && (scaler.depthTextureFormat == depth.pixelFormat) && (scaler.motionTextureFormat == motion.pixelFormat) && (scaler.outputTextureFormat == output.pixelFormat))
 		{
 			return true;
 		}
 		auto *descriptor{[MTLFXTemporalScalerDescriptor new]};
-		descriptor.colorTextureFormat = Colour.pixelFormat;
-		descriptor.depthTextureFormat = Depth.pixelFormat;
-		descriptor.motionTextureFormat = Motion.pixelFormat;
-		descriptor.outputTextureFormat = Output.pixelFormat;
-		descriptor.inputWidth = Colour.width;
-		descriptor.inputHeight = Colour.height;
-		descriptor.outputWidth = Output.width;
-		descriptor.outputHeight = Output.height;
+		descriptor.colorTextureFormat = colour.pixelFormat;
+		descriptor.depthTextureFormat = depth.pixelFormat;
+		descriptor.motionTextureFormat = motion.pixelFormat;
+		descriptor.outputTextureFormat = output.pixelFormat;
+		descriptor.inputWidth = colour.width;
+		descriptor.inputHeight = colour.height;
+		descriptor.outputWidth = output.width;
+		descriptor.outputHeight = output.height;
 		// the pipelines compiled at once, not the slower interim scaler of the first frames
 		descriptor.requiresSynchronousInitialization = YES;
 		// the command buffers of the frames before it hold the old one as long as they need it
 		scaler = [descriptor newTemporalScalerWithDevice:metal];
 		if (scaler == nil)
 		{
-			fail(std::format("metalfx: no temporal scaler from {}x{} to {}x{}", Colour.width, Colour.height, Output.width, Output.height));
+			fail(std::format("metalfx: no temporal scaler from {}x{} to {}x{}", colour.width, colour.height, output.width, output.height));
 			return false;
 		}
-		auto const fits = [](id<MTLTexture> const Texture, MTLTextureUsage const Usage) { return (Texture.usage & Usage) == Usage; };
-		if ((false == fits(Colour, scaler.colorTextureUsage)) || (false == fits(Depth, scaler.depthTextureUsage)) || (false == fits(Motion, scaler.motionTextureUsage)) ||
-		    (false == fits(Output, scaler.outputTextureUsage)) || (Output.storageMode != MTLStorageModePrivate))
+		auto const fits = [](id<MTLTexture> const candidate, MTLTextureUsage const needed) { return (candidate.usage & needed) == needed; };
+		if ((false == fits(colour, scaler.colorTextureUsage)) || (false == fits(depth, scaler.depthTextureUsage)) || (false == fits(motion, scaler.motionTextureUsage)) ||
+		    (false == fits(output, scaler.outputTextureUsage)) || (output.storageMode != MTLStorageModePrivate))
 		{
 			fail("metalfx: the images of the frame lack the uses the temporal scaler needs");
 			scaler = nil;
 			return false;
 		}
 		scaler.depthReversed = YES;
-		log_info(std::format("metalfx: the temporal scaler made, {}x{} to {}x{}", Colour.width, Colour.height, Output.width, Output.height));
+		log_info(std::format("metalfx: the temporal scaler made, {}x{} to {}x{}", colour.width, colour.height, output.width, output.height));
 		return true;
 	}
 };
 
-metalfx::metalfx() : m_state{std::make_unique<state>()} {}
+MetalFx::MetalFx() : state{std::make_unique<State>()} {}
 
-metalfx::~metalfx()
+MetalFx::~MetalFx()
 {
-	shutdown();
+	Shutdown();
 }
 
-char const *metalfx::device_extension()
+char const *MetalFx::DeviceExtension()
 {
 	return VK_EXT_METAL_OBJECTS_EXTENSION_NAME;
 }
 
-bool metalfx::init(VkDevice const Device, std::string &Reason)
+bool MetalFx::Init(VkDevice const device, std::string &reason)
 {
-	auto &s{*m_state};
-	s.device = Device;
-	s.export_objects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(vkGetDeviceProcAddr(Device, "vkExportMetalObjectsEXT"));
-	if (s.export_objects == nullptr)
+	auto &s{*state};
+	s.device = device;
+	s.exportObjects = reinterpret_cast<PFN_vkExportMetalObjectsEXT>(vkGetDeviceProcAddr(device, "vkExportMetalObjectsEXT"));
+	if (s.exportObjects == nullptr)
 	{
-		Reason = "the vulkan driver doesn't export its metal objects (VK_EXT_metal_objects)";
+		reason = "the vulkan driver doesn't export its metal objects (VK_EXT_metal_objects)";
 		return false;
 	}
 	VkExportMetalObjectCreateInfoEXT exported{};
@@ -149,40 +149,40 @@ bool metalfx::init(VkDevice const Device, std::string &Reason)
 	VkSemaphoreCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 	info.pNext = &type;
-	if (vkCreateSemaphore(Device, &info, nullptr, &s.semaphore) != VK_SUCCESS)
+	if (vkCreateSemaphore(device, &info, nullptr, &s.semaphore) != VK_SUCCESS)
 	{
-		Reason = "its timeline semaphore can't be made";
+		reason = "its timeline semaphore can't be made";
 		return false;
 	}
 	VkExportMetalSharedEventInfoEXT event{};
 	event.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_SHARED_EVENT_INFO_EXT;
 	event.semaphore = s.semaphore;
-	// the instance is made with VkExportMetalObjectCreateInfoEXT for it (instance_config::metal_device); the objects come back
-	// without a retain, as in texture()
+	// the instance is made with VkExportMetalObjectCreateInfoEXT for it (instance_config::metalDevice); the objects come back
+	// without a retain, as in State::texture()
 	VkExportMetalDeviceInfoEXT metal{};
 	metal.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_DEVICE_INFO_EXT;
 	metal.pNext = &event;
 	VkExportMetalObjectsInfoEXT objects{};
 	objects.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECTS_INFO_EXT;
 	objects.pNext = &metal;
-	s.export_objects(Device, &objects);
+	s.exportObjects(device, &objects);
 	s.event = event.mtlSharedEvent;
 	s.metal = metal.mtlDevice;
 	if ((s.event == nil) || (s.metal == nil))
 	{
-		Reason = "the metal objects of the device can't be had";
+		reason = "the metal objects of the device can't be had";
 		return false;
 	}
 	if (false == [MTLFXTemporalScalerDescriptor supportsDevice:s.metal])
 	{
-		Reason = std::format("the temporal scaler isn't available on {}", s.metal.name.UTF8String);
+		reason = std::format("the temporal scaler isn't available on {}", s.metal.name.UTF8String);
 		return false;
 	}
 	s.queue = [s.metal newCommandQueue];
 	s.listener = [MTLSharedEventListener new];
 	if ((s.queue == nil) || (s.listener == nil))
 	{
-		Reason = "its metal queue can't be made";
+		reason = "its metal queue can't be made";
 		return false;
 	}
 	s.queue.label = @"metalfx";
@@ -190,9 +190,9 @@ bool metalfx::init(VkDevice const Device, std::string &Reason)
 	return true;
 }
 
-void metalfx::shutdown()
+void MetalFx::Shutdown()
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	s.scaler = nil;
 	s.queue = nil;
 	s.listener = nil;
@@ -206,14 +206,14 @@ void metalfx::shutdown()
 	s.available = false;
 }
 
-bool metalfx::available() const
+bool MetalFx::Available() const
 {
-	return m_state->available;
+	return state->available;
 }
 
-bool metalfx::plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
+bool MetalFx::Plan(glm::ivec2 const &output, float const scale, glm::ivec2 &render)
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	if (false == s.available)
 	{
 		return false;
@@ -221,45 +221,45 @@ bool metalfx::plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Rend
 	// the scales are the size of the output over the size of the input
 	auto const smallest{[MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:s.metal]};
 	auto const largest{[MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:s.metal]};
-	auto const scale{std::clamp(1.f / std::max(Scale, 0.01f), std::max(smallest, 1.f), std::max(largest, 1.f))};
-	Render = glm::max(glm::ivec2{glm::round(glm::vec2{Output} / scale)}, glm::ivec2{1});
-	s.plan_render = Render;
-	s.plan_output = Output;
-	log_info(std::format("metalfx: the scene drawn at {}x{} for the window of {}x{} (the gpu upscales {:.2f} to {:.2f} times)", Render.x, Render.y, Output.x, Output.y, smallest, largest));
+	auto const upscale{std::clamp(1.f / std::max(scale, 0.01f), std::max(smallest, 1.f), std::max(largest, 1.f))};
+	render = glm::max(glm::ivec2{glm::round(glm::vec2{output} / upscale)}, glm::ivec2{1});
+	s.planRender = render;
+	s.planOutput = output;
+	log_info(std::format("metalfx: the scene drawn at {}x{} for the window of {}x{} (the gpu upscales {:.2f} to {:.2f} times)", render.x, render.y, output.x, output.y, smallest, largest));
 	return true;
 }
 
-float metalfx::lod_bias() const
+float MetalFx::LodBias() const
 {
-	auto const &s{*m_state};
-	if ((s.plan_output.x <= 0) || (s.plan_render.x <= 0))
+	auto const &s{*state};
+	if ((s.planOutput.x <= 0) || (s.planRender.x <= 0))
 	{
 		return 0.f;
 	}
 	// the textures sampled as at the size of the window
-	return std::log2(static_cast<float>(s.plan_render.x) / static_cast<float>(s.plan_output.x));
+	return std::log2(static_cast<float>(s.planRender.x) / static_cast<float>(s.planOutput.x));
 }
 
-std::uint32_t metalfx::jitter_phases() const
+std::uint32_t MetalFx::JitterPhases() const
 {
-	auto const &s{*m_state};
-	if ((s.plan_output.x <= 0) || (s.plan_render.x <= 0))
+	auto const &s{*state};
+	if ((s.planOutput.x <= 0) || (s.planRender.x <= 0))
 	{
 		return 8;
 	}
 	// 8 offsets for each pixel of the window, as for dlss
-	auto const ratio{static_cast<float>(s.plan_output.x) / static_cast<float>(s.plan_render.x)};
+	auto const ratio{static_cast<float>(s.planOutput.x) / static_cast<float>(s.planRender.x)};
 	return static_cast<std::uint32_t>(std::clamp(std::ceil(8.f * ratio * ratio), 8.f, 128.f));
 }
 
-VkSemaphore metalfx::semaphore() const
+VkSemaphore MetalFx::Semaphore() const
 {
-	return m_state->semaphore;
+	return state->semaphore;
 }
 
-void metalfx::encode(frame_inputs const &Inputs, std::uint64_t const Wait, std::uint64_t const Signal)
+void MetalFx::Encode(FrameInputs const &inputs, std::uint64_t const waitValue, std::uint64_t const signalValue)
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	auto const buffer{[s.queue commandBuffer]};
 	if (buffer == nil)
 	{
@@ -267,23 +267,23 @@ void metalfx::encode(frame_inputs const &Inputs, std::uint64_t const Wait, std::
 		// image on the first, once, before metalfx is off
 		s.fail("metalfx: no metal command buffer");
 		auto *const event{s.event};
-		[event notifyListener:s.listener atValue:Wait block:^(id<MTLSharedEvent> Event, std::uint64_t) { Event.signaledValue = Signal; }];
+		[event notifyListener:s.listener atValue:waitValue block:^(id<MTLSharedEvent> shared, std::uint64_t) { shared.signaledValue = signalValue; }];
 		return;
 	}
 	buffer.label = @"metalfx";
-	[buffer encodeWaitForEvent:s.event value:Wait];
+	[buffer encodeWaitForEvent:s.event value:waitValue];
 	if (false == s.failed.load())
 	{
-		auto const colour{s.texture(Inputs.colour)};
-		auto const depth{s.texture(Inputs.depth)};
-		auto const motion{s.texture(Inputs.motion)};
-		auto const output{s.texture(Inputs.output)};
-		auto const exposure{s.texture(Inputs.exposure)};
+		auto const colour{s.texture(inputs.colour)};
+		auto const depth{s.texture(inputs.depth)};
+		auto const motion{s.texture(inputs.motion)};
+		auto const output{s.texture(inputs.output)};
+		auto const exposure{s.texture(inputs.exposure)};
 		if ((colour == nil) || (depth == nil) || (motion == nil) || (output == nil) || (exposure == nil))
 		{
 			s.fail("metalfx: the metal textures of the images of the frame can't be had");
 		}
-		else if (s.make_scaler(colour, depth, motion, output))
+		else if (s.makeScaler(colour, depth, motion, output))
 		{
 			auto *const scaler{s.scaler};
 			scaler.colorTexture = colour;
@@ -293,35 +293,35 @@ void metalfx::encode(frame_inputs const &Inputs, std::uint64_t const Wait, std::
 			scaler.exposureTexture = exposure;
 			scaler.inputContentWidth = colour.width;
 			scaler.inputContentHeight = colour.height;
-			scaler.jitterOffsetX = Inputs.jitter.x;
-			scaler.jitterOffsetY = Inputs.jitter.y;
+			scaler.jitterOffsetX = inputs.jitter.x;
+			scaler.jitterOffsetY = inputs.jitter.y;
 			// the velocities are parts of the image, metalfx takes pixels of the colour
 			scaler.motionVectorScaleX = static_cast<float>(colour.width);
 			scaler.motionVectorScaleY = static_cast<float>(colour.height);
-			scaler.reset = Inputs.reset;
+			scaler.reset = inputs.reset;
 			[scaler encodeToCommandBuffer:buffer];
 		}
 	}
-	[buffer encodeSignalEvent:s.event value:Signal];
+	[buffer encodeSignalEvent:s.event value:signalValue];
 	[buffer commit];
 }
 
-std::string metalfx::sync()
+std::string MetalFx::Sync()
 {
-	auto &s{*m_state};
-	std::scoped_lock lock{s.error_lock};
+	auto &s{*state};
+	std::scoped_lock lock{s.errorLock};
 	return std::exchange(s.error, std::string{});
 }
 
-bool metalfx::failed() const
+bool MetalFx::Failed() const
 {
-	return m_state->failed.load();
+	return state->failed.load();
 }
 
-std::string metalfx::info() const
+std::string MetalFx::Info() const
 {
-	auto const &s{*m_state};
-	return std::format("metalfx {}x{} to {}x{}", s.plan_render.x, s.plan_render.y, s.plan_output.x, s.plan_output.y);
+	auto const &s{*state};
+	return std::format("metalfx {}x{} to {}x{}", s.planRender.x, s.planRender.y, s.planOutput.x, s.planOutput.y);
 }
 
 } // namespace vk14
