@@ -303,6 +303,7 @@ set(SOURCES
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
+"input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
