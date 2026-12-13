@@ -547,6 +547,7 @@ struct catenary_editor
 	void render_new_disconnector();
 	void render_catenary_insulator_list();
 	void render_catenary_chain_list();
+	std::string catenary_pole_name(std::string const &File, int Chain, std::size_t Position) const;
 	void render_catenary_chain_name();
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);

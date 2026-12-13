@@ -21423,8 +21423,8 @@ msgstr "Odłącznik %s między łańcuchami, otwarty"
 msgid "Disconnector %s with the feeder cable, closed"
 msgstr "Odłącznik %s z kablem zasilacza, zamknięty"
 
-msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too"
-msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten"
+msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles are named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"
+msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten, a słupy łańcucha nazywają się od niej (nazwa_S1, nazwa_S2, ...; słup nazwany już od innego łańcucha zostaje)"
 
 msgid "Feeder (to the cable)"
 msgstr "Zasilający (do kabla)"
@@ -21444,8 +21444,8 @@ msgstr "Nowy odłącznik"
 msgid "Selected pole"
 msgstr "Wybrany słup"
 
-msgid "filter: chain, pole"
-msgstr "filtr: łańcuch, słup"
+msgid "filter: chain, pole, name"
+msgstr "filtr: łańcuch, słup, nazwa"
 
 msgid "filter: name, number, chain"
 msgstr "filtr: nazwa, numer, łańcuch"
@@ -21470,3 +21470,27 @@ msgstr "Przy tym punkcie nie ma izolatora sekcyjnego: odłącznik z punktu do ni
 
 msgid "Disconnector %s across the section insulator at %s, closed"
 msgstr "Odłącznik %s na izolatorze sekcyjnym przy %s, zamknięty"
+
+msgid "Power: LMB on a pole selects it, LMB on a disconnector selects it"
+msgstr "Zasilanie: LPM na słupie go zaznacza, LPM na odłączniku go zaznacza"
+
+msgid "poles renamed after it: %d (the undo steps before this are gone)"
+msgstr "słupy przemianowane od niego: %d (wcześniejsze kroki cofania przepadły)"
+
+msgid "Name##disconnector"
+msgstr "Nazwa##disconnector"
+
+msgid "Disconnector %s is %s now; events switching it by the old name need changing by hand"
+msgstr "Odłącznik %s nazywa się teraz %s; eventy przełączające go po starej nazwie trzeba poprawić ręcznie"
+
+msgid "The name is empty, has a space or another disconnector of the file has it"
+msgstr "Nazwa jest pusta, ma spację albo ma ją już inny odłącznik w pliku"
+
+msgid "Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"
+msgstr "Enter zatwierdza: odpływy podstacji, które go wskazują, idą za nią; eventy scenerii przełączające go po nazwie nie"
+
+msgid "The name of a section insulator can't have a space, ';' or quotes"
+msgstr "Nazwa izolatora sekcyjnego nie może mieć spacji, ';' ani cudzysłowów"
+
+msgid "The name of the section insulator, only to tell it apart on the lists; Enter takes it"
+msgstr "Nazwa izolatora sekcyjnego, tylko do odróżniania go na listach; Enter zatwierdza"

@@ -254,7 +254,7 @@ struct chain {
     // izolatory sekcyjne: w przęśle za podwieszeniem "after", rodzaj "resin" (żywiczny; na jeden albo dwa przewody wg typu sieci) albo
     // "ceramic"; przęsła za nim zasila "power" (puste - zasilacz łańcucha). Domyślnie w połowie przęsła, "at" - odległość od podwieszenia
     // "after" wzdłuż przęsła w metrach (Jan 2026-10-30: do przestawiania). Wpis "insulator <podwieszenie> <rodzaj> <zasilacz|-> [at <m>]"
-    // przed "suspensions"
+    // [skin <tekstura>] [name <nazwa>] przed "suspensions"
     struct section_insulator {
         std::string after;
         std::string kind { "resin" };
@@ -263,6 +263,8 @@ struct chain {
         // tekstura (Jan 2026-12-02, "skin <tekstura>" po "at", siec_trakcyjna/siec_*): pusta - wg stanu drutów łańcucha ("state":
         // nowe - siec_new, przejściowe - siec_used, zaśniedziałe - siec_old); z wpisem - np. izolator wymieniony na nowy
         std::string skin;
+        // nazwa do odróżniania na liście (użytkownik 2026-12-13, "name <nazwa>" na końcu wpisu); pusta - bez nazwy, jak dotąd
+        std::string name;
     };
     std::vector<section_insulator> insulators;
     // druga sieć wysięgnika (Jan 2026-10-30, przęsła naprężenia: 102x - druga lina i drugi przewód, 117x/118x, 0115/0116, 0135/0136,

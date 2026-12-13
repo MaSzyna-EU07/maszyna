@@ -221,10 +221,13 @@ std::string catenary_disconnector_file( std::size_t Index );
 std::size_t catenary_disconnector_add( std::string const &File, catenary::disconnector const &Data );
 bool catenary_disconnector_update( std::size_t Index, catenary::disconnector const &Data );
 void catenary_disconnector_remove( std::size_t Index );
-// długości przęseł, w których może być przyłącze linki "od" (To false) / "do": Back - po drugiej stronie słupa (ujemne "at"), Ahead - dodatnie
 // czy przy punkcie łańcucha (za nim albo przed nim) jest izolator sekcyjny: odłącznik z "od" i "do" w tym punkcie go mostkuje
 bool catenary_chain_insulator_at( std::string const &File, std::string const &Chain, std::string const &Point );
+// długości przęseł, w których może być przyłącze linki "od" (To false) / "do": Back - po drugiej stronie słupa (ujemne "at"), Ahead - dodatnie
 bool catenary_disconnector_lead_range( std::size_t Index, bool To, double &Back, double &Ahead );
+// nowa nazwa odłącznika (użytkownik 2026-12-13), z odpływami podstacji pliku, które go wskazują; false - nazwa zła albo zajęta w pliku.
+// Eventy scenerii przełączające go po nazwie trzeba poprawić samemu
+bool catenary_disconnector_rename( std::size_t Index, std::string const &Name );
 // przełączenie po nazwie (event "disconnector"), we wszystkich plikach; false, gdy takiego nie ma. State: 0 zamknięty, 1 otwarty, 2 uszyniony
 bool catenary_disconnector_switch( std::string const &Name, int State );
 // animacja przełączania (event, klik): kołyska / nóż i wajcha dochodzą do stanu; wywoływać co klatkę. Zwraca liczbę poruszanych
@@ -250,6 +253,12 @@ bool catenary_substation_rename( std::size_t Index, std::string const &Name );
 // nowa nazwa łańcucha (użytkownik 2026-12-13): z nią odłączniki, połączenia innych łańcuchów i bieżnie wspólne, które go wskazują
 // (w tym samym pliku); false - nazwa pusta, ze spacją albo inny łańcuch pliku już ją ma
 bool catenary_chain_rename( std::size_t Index, std::string const &Name );
+// nazwa słupa (podwieszenia) wstawianego do łańcucha na miejsce Position jego listy (użytkownik 2026-12-13): łańcuch z nazwą nadaną
+// przez użytkownika - "<łańcuch>_S<numer>" (numer miejsca w łańcuchu, zajęty - następny po najwyższym), z domyślną - s0001 jak dotąd
+std::string catenary_chain_pole_name( std::size_t Chain, std::size_t Position );
+// słupy łańcucha z nazwą nadaną przez użytkownika nazwane od niego po kolei, "<łańcuch>_S1", "_S2", ... z odwołaniami w pliku
+// (łańcuchy, kotwienia, uszynienia, odłączniki); słup nazwany już od innego łańcucha, w którym też stoi, zostaje. Liczba przemianowanych
+std::size_t catenary_chain_name_poles( std::size_t Index );
 // wolna nazwa nowej podstacji ("<plik>_pt<n>") albo kabiny ("<plik>_ks<n>")
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny

@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "world/catenary_span.h"
 
+#include <cstdint>
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -444,7 +446,16 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
-    return circuit.island_fed( node ) ? circuit.island( node ) : -1;
+    // numer od zasilacza wyspy, nie od kolejności wysp (użytkownik 2026-12-13: odpięty odłącznikiem tor przestawiał kolory połowy
+    // scenerii): FNV-1a jego nazwy
+    auto const feed { circuit.island_feed( node ) };
+    if( feed.empty() ) { return -1; }
+    std::uint32_t hash { 2166136261u };
+    for( auto const letter : feed ) {
+        hash ^= static_cast<unsigned char>( letter );
+        hash *= 16777619u;
+    }
+    return static_cast<int>( hash & 0x7fffffffu );
 }
 
 bool catenary_power_outlet_state( std::string const &Name, catenary_power_outlet &Outlet ) {

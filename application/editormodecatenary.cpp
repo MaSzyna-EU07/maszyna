@@ -3986,6 +3986,28 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	return true;
 }
 
+// the name of a new pole (the user 2026-12-13): put into the chain Chain at Position, or the chain going on from the last pole - after the
+// chain when it has a name of the user's (name_S<n>), else s0001 as before
+std::string catenary_editor::catenary_pole_name(std::string const &File, int Chain, std::size_t Position) const
+{
+	auto const &tool{m_catenary};
+	if (Chain < 0 && tool.chaining && tool.last >= 0 && tool.chain >= 0 && catenary_scene_file_of(static_cast<std::size_t>(tool.last)) == File
+	    && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == File)
+	{
+		if (auto const *chain{catenary_chain_get(static_cast<std::size_t>(tool.chain))}; chain != nullptr)
+		{
+			Chain = tool.chain;
+			Position = tool.append ? chain->suspensions.size() : 0;
+		}
+	}
+	if (Chain >= 0)
+	{
+		if (auto name{catenary_chain_pole_name(static_cast<std::size_t>(Chain), Position)}; false == name.empty())
+			return name;
+	}
+	return catenary_scene_new_name(File);
+}
+
 void catenary_editor::catenary_place(catenary_spot const &Spot)
 {
 	auto &tool{m_catenary};
@@ -4000,7 +4022,7 @@ void catenary_editor::catenary_place(catenary_spot const &Spot)
 		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
 		return;
 	}
-	data.name = catenary_scene_new_name(file);
+	data.name = catenary_pole_name(file, inserting ? insert.chain : -1, inserting ? insert.after + 1 : 0);
 	// a drop on a gantry takes the texture of the gantry
 	if (auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr}; gantry != nullptr && catenary_scene_catalog() != nullptr && catenary_scene_catalog()->pole(data.pole_type) != nullptr && false == catenary_scene_catalog()->pole(data.pole_type)->drop.empty())
 		data.pole_skin = gantry->skin;
@@ -7476,7 +7498,7 @@ void catenary_editor::render_catenary_power_ui()
 	{
 		auto any{false};
 		ImGui::SetNextItemWidth(200.0f);
-		ImGui::InputTextWithHint("##insulatorfilter", STR_C("filter: chain, pole"), tool.insulator_filter.data(), tool.insulator_filter.size());
+		ImGui::InputTextWithHint("##insulatorfilter", STR_C("filter: chain, pole, name"), tool.insulator_filter.data(), tool.insulator_filter.size());
 		std::string_view const filter{tool.insulator_filter.data()};
 		// a long list scrolls in a window of its own (the user 2026-12-13)
 		auto const scrolled{insulators > 6};
@@ -7492,9 +7514,28 @@ void catenary_editor::render_catenary_power_ui()
 			{
 				auto const &mark{marks[k]};
 				any = true;
-				if (false == filter.empty() && data->name.find(filter) == std::string::npos && mark.after.find(filter) == std::string::npos)
+				auto const &named{data->insulators[mark.insulator].name};
+				if (false == filter.empty() && data->name.find(filter) == std::string::npos && mark.after.find(filter) == std::string::npos && named.find(filter) == std::string::npos)
 					continue;
 				ImGui::PushID(static_cast<int>(chain * 1000 + mark.insulator));
+				// its name (the user 2026-12-13), only to tell them apart
+				std::array<char, 64> name{};
+				std::snprintf(name.data(), name.size(), "%s", named.c_str());
+				ImGui::SetNextItemWidth(140.0f);
+				if (ImGui::InputTextWithHint("##insulatorname", STR_C("name"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && named != name.data())
+				{
+					if (std::string_view{name.data()}.find_first_of(" \t;\"") != std::string_view::npos)
+						tool.status = STR("The name of a section insulator can't have a space, ';' or quotes");
+					else
+					{
+						auto changed{*data};
+						changed.insulators[mark.insulator].name = name.data();
+						catenary_chain_update(chain, changed);
+					}
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", STR_C("The name of the section insulator, only to tell it apart on the lists; Enter takes it"));
+				ImGui::SameLine();
 				ImGui::TextUnformatted(format(STR_C("%s, after %s (%s)"), data->name.c_str(), mark.after.c_str(), mark.kind.c_str()).c_str());
 				ImGui::SameLine();
 				if (ImGui::SmallButton(STR_C("Select")))
@@ -7621,6 +7662,19 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		ImGui::PopID();
 		return;
 	}
+	// the name (the user 2026-12-13): the outlets of the substations pointing at it follow, the events of the scenery don't
+	std::array<char, 64> name{};
+	std::snprintf(name.data(), name.size(), "%s", Data.name.c_str());
+	ImGui::SetNextItemWidth(160.0f);
+	if (ImGui::InputText(STR_C("Name##disconnector"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && Data.name != name.data())
+	{
+		std::string const old{Data.name};
+		tool.status = catenary_disconnector_rename(Index, name.data())
+		                  ? format(STR_C("Disconnector %s is %s now; events switching it by the old name need changing by hand"), old.c_str(), name.data())
+		                  : STR("The name is empty, has a space or another disconnector of the file has it");
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"));
 	ImGui::PushItemWidth(70.0f);
 	char number[32]{};
 	std::snprintf(number, sizeof(number), "%s", Data.number.c_str());
@@ -9843,7 +9897,15 @@ void catenary_editor::render_catenary_chain_name()
 	{
 		std::string const old{chain->name};
 		if (catenary_chain_rename(static_cast<std::size_t>(index), tool.chain_name.data()))
+		{
 			tool.status = format(STR_C("Chain %s is %s now, with its disconnectors and connections"), old.c_str(), tool.chain_name.data());
+			// its poles named after it (the user 2026-12-13): the steps to undo remember the old names, so they go
+			if (auto const renamed{catenary_chain_name_poles(static_cast<std::size_t>(index))}; renamed > 0)
+			{
+				tool.undo.clear();
+				tool.status += ", " + format(STR_C("poles renamed after it: %d (the undo steps before this are gone)"), static_cast<int>(renamed));
+			}
+		}
 		else
 		{
 			tool.status = STR("The name is empty, has a space or another chain of the file has it");
@@ -9851,7 +9913,7 @@ void catenary_editor::render_catenary_chain_name()
 		}
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too"));
+		ImGui::SetTooltip("%s", STR_C("Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles are named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"));
 }
 
 void catenary_editor::render_catenary_wires_ui()
@@ -14013,8 +14075,8 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 		return true;
 	}
 	// the track a pole goes by: under the cursor or the nearest one to where the cursor points beside it
-	// the wires page and the earthing page place nothing by the tracks
-	auto const targeted{((m_catenary.page != 2 && m_catenary.page != 3 && m_catenary.page != 5) || m_catenary.anchor_cantilever >= 0) && catenary_find_target(m_target)};
+	// the wires page, the earthing page, the anchors page and the power page place nothing by the tracks
+	auto const targeted{((m_catenary.page != 2 && m_catenary.page != 3 && m_catenary.page != 5 && m_catenary.page != 6) || m_catenary.anchor_cantilever >= 0) && catenary_find_target(m_target)};
 	if (false == targeted)
 		m_target = place_target{};
 	// a cantilever on the pole of an anchor: by any track
@@ -14083,6 +14145,8 @@ std::string catenary_editor::catenary_mode_name() const
 	}
 	if (m_catenary.anchor_cantilever >= 0)
 		return STR_C("Anchor: LMB by the track the cantilever on the anchor pole reaches to; Esc stops");
+	if (m_catenary.page == 6)
+		return STR_C("Power: LMB on a pole selects it, LMB on a disconnector selects it");
 	if (m_catenary.page == 5)
 		return m_catenary.anchor_pick >= 0 ? STR_C("Anchors: LMB on the pole the tensioning device goes on") : STR_C("Anchors: LMB on a span selects its chain, LMB on a tensioning device selects the anchor");
 	if (m_catenary.page == 4)
@@ -14111,14 +14175,15 @@ std::string catenary_editor::catenary_mode_name() const
 void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 {
 	Hints.clear();
-	if (m_catenary.page != 0 || m_catenary.pole_insert)
+	auto const placing{(m_catenary.page != 0 && m_catenary.page != 6) || m_catenary.pole_insert};
+	if (placing)
 		Hints.push_back({"LMB by a track", "places a pole on that side, with the card for its distance"});
 	Hints.push_back({"LMB on a pole", "selects it: the settings then change it at once"});
 	if (m_catenary.page == 0)
 		Hints.push_back({"Ins", m_catenary.pole_insert ? "editing only: no new poles by a click" : "placing new poles by the tracks"});
 	Hints.push_back({"LMB on a tensioning device", "selects the anchor and its chain"});
 	Hints.push_back({"Drag a tensioning device", "moves the anchor pole along the track"});
-	if (m_catenary.page != 0 || m_catenary.pole_insert)
+	if (placing)
 		Hints.push_back({"LMB under a span", "puts the pole into the chain between the two poles"});
 	if (m_catenary.chaining && m_catenary.last >= 0 && m_catenary.selected < 0)
 	{

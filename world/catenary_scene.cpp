@@ -11606,6 +11606,154 @@ catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
     return true;
 }
 
+namespace {
+
+// nazwa łańcucha nadana w edytorze domyślnie: "<plik>_l<numer>" (catenary_scene_new_chain_name)
+bool
+chain_named_by_default( scene_chain const &Chain ) {
+    auto stem { std::filesystem::path( Chain.file ).stem().string() };
+    std::ranges::transform( stem, stem.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+    auto const prefix { stem + "_l" };
+    auto const &name { Chain.data.name };
+    return name.size() > prefix.size() && name.starts_with( prefix )
+        && std::ranges::all_of( name.substr( prefix.size() ), []( unsigned char const C ) { return std::isdigit( C ) != 0; } );
+}
+
+// numer słupa nazwanego od łańcucha Chain ("<łańcuch>_S<numer>"); 0 - nie jest tak nazwany
+int
+chain_pole_number( std::string const &Chain, std::string const &Pole ) {
+    auto const prefix { Chain + "_S" };
+    if( Pole.size() <= prefix.size() || false == Pole.starts_with( prefix ) ) { return 0; }
+    auto const digits { Pole.substr( prefix.size() ) };
+    if( digits.size() > 6 || false == std::ranges::all_of( digits, []( unsigned char const C ) { return std::isdigit( C ) != 0; } ) ) { return 0; }
+    return std::stoi( digits );
+}
+
+// nazwy podwieszeń pliku File zmienione wg Renames w nich samych i we wszystkim, co je wskazuje; potem składane od nowa
+void
+rename_suspensions( std::string const &File, std::map<std::string, std::string> const &Renames ) {
+    if( Renames.empty() ) { return; }
+    auto const rename = [ &Renames ]( std::string &Name ) {
+        if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
+    };
+    std::vector<std::size_t> suspensions;
+    for( std::size_t k = 0; k < Suspensions.size(); ++k ) {
+        if( Suspensions[ k ].removed || Suspensions[ k ].file != File || false == Renames.contains( Suspensions[ k ].data.name ) ) { continue; }
+        rename( Suspensions[ k ].data.name );
+        suspensions.push_back( k );
+    }
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.file != File ) { continue; }
+        auto &data { chain.data };
+        for( auto &name : data.suspensions ) { rename( name ); }
+        for( auto &pair : data.messenger_from ) {
+            rename( pair.first );
+            rename( pair.second );
+        }
+        for( auto &name : data.second_net ) { rename( name ); }
+        for( auto &insulator : data.insulators ) { rename( insulator.after ); }
+        for( auto &connection : data.connections ) { rename( connection.after ); }
+        rename( data.middle );
+    }
+    for( auto &anchor : Anchors ) {
+        if( false == anchor.removed && anchor.file == File ) { rename( anchor.data.on ); }
+    }
+    for( auto &earthing : Earthings ) {
+        if( earthing.removed || earthing.file != File ) { continue; }
+        for( auto &name : earthing.data.poles ) { rename( name ); }
+        for( auto &holder : earthing.data.holders ) { rename( holder.pole ); }
+        rename( earthing.data.from );
+        rename( earthing.data.to );
+    }
+    for( auto &item : Disconnectors ) {
+        if( item.removed || item.file != File ) { continue; }
+        rename( item.data.from_point );
+        rename( item.data.to_point );
+        rename( item.data.on );
+    }
+    mark_changed( File );
+    ++DisconnectorGeneration;
+    for( auto const k : suspensions ) { reassemble( k ); }
+    for( auto &anchor : Anchors ) {
+        if( false == anchor.removed && anchor.file == File ) { assemble_anchor( anchor ); }
+    }
+    for( auto &chain : Chains ) {
+        if( false == chain.removed && chain.file == File ) { rebuild_chain( chain ); }
+    }
+    for( auto &earthing : Earthings ) {
+        if( false == earthing.removed && earthing.file == File ) { assemble_earthing( earthing ); }
+    }
+}
+
+} // namespace
+
+std::string
+catenary_chain_pole_name( std::size_t const Chain, std::size_t const Position ) {
+    if( Chain >= Chains.size() || Chains[ Chain ].removed ) { return {}; }
+    auto const &chain { Chains[ Chain ] };
+    if( chain_named_by_default( chain ) ) { return catenary_scene_new_name( chain.file ); }
+    auto const &stem { chain.data.name };
+    auto highest { 0 };
+    for( auto const &suspension : Suspensions ) {
+        if( false == suspension.removed && suspension.file == chain.file ) { highest = std::max( highest, chain_pole_number( stem, suspension.data.name ) ); }
+    }
+    auto const wanted { std::format( "{}_S{}", stem, Position + 1 ) };
+    return suspension_named( chain.file, wanted ) < Suspensions.size() ? std::format( "{}_S{}", stem, highest + 1 ) : wanted;
+}
+
+std::size_t
+catenary_chain_name_poles( std::size_t const Index ) {
+    if( Index >= Chains.size() || Chains[ Index ].removed || chain_named_by_default( Chains[ Index ] ) ) { return 0; }
+    auto const &chain { Chains[ Index ] };
+    auto const &file { chain.file };
+    // słup nazwany już od innego łańcucha pliku, w którym też stoi (użytkownik 2026-12-13: wspólny słup - od pierwszego łańcucha)
+    auto const owned_elsewhere = [ &chain, &file ]( std::string const &Pole ) {
+        return std::ranges::any_of( Chains, [ &chain, &file, &Pole ]( scene_chain const &Other ) {
+            return &Other != &chain && false == Other.removed && Other.file == file && chain_pole_number( Other.data.name, Pole ) > 0
+                && std::ranges::find( Other.data.suspensions, Pole ) != Other.data.suspensions.end(); } );
+    };
+    std::map<std::string, std::string> renames;
+    for( std::size_t position = 0; position < chain.data.suspensions.size(); ++position ) {
+        auto const &pole { chain.data.suspensions[ position ] };
+        auto const wanted { std::format( "{}_S{}", chain.data.name, position + 1 ) };
+        if( pole == wanted || owned_elsewhere( pole ) || renames.contains( pole ) ) { continue; }
+        renames.emplace( pole, wanted );
+    }
+    // nazwa docelowa zajęta przez słup spoza zmiany: ten słup zostaje
+    std::erase_if( renames, [ &file, &renames ]( std::pair<std::string const, std::string> const &Item ) {
+        auto const holder { suspension_named( file, Item.second ) };
+        return holder < Suspensions.size() && false == renames.contains( Suspensions[ holder ].data.name );
+    } );
+    rename_suspensions( file, renames );
+    return renames.size();
+}
+
+bool
+catenary_disconnector_rename( std::size_t const Index, std::string const &Name ) {
+    if( Index >= Disconnectors.size() || Disconnectors[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;\"" ) != std::string::npos ) { return false; }
+    auto const old { Disconnectors[ Index ].data.name };
+    if( Name == old ) { return true; }
+    auto const &file { Disconnectors[ Index ].file };
+    if( std::ranges::any_of( Disconnectors, [ &file, &Name ]( scene_disconnector const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; } ) ) {
+        return false;
+    }
+    for( std::size_t station = 0; station < Substations.size(); ++station ) {
+        if( Substations[ station ].removed || Substations[ station ].file != file ) { continue; }
+        auto data { Substations[ station ].data };
+        auto touched { false };
+        for( auto &outlet : data.outlets ) {
+            if( outlet.disconnector == old ) {
+                outlet.disconnector = Name;
+                touched = true;
+            }
+        }
+        if( touched ) { catenary_substation_update( station, data ); }
+    }
+    auto data { Disconnectors[ Index ].data };
+    data.name = Name;
+    return catenary_disconnector_update( Index, data );
+}
+
 void
 catenary_substation_remove( std::size_t const Index ) {
     if( Index >= Substations.size() || Substations[ Index ].removed ) { return; }

@@ -134,6 +134,9 @@ public:
     // czy wyspa węzła ma zasilacz (nie zwarcie odłącznikiem uszynionym) i czy jest w niej zwarcie z szynami; po prepare()
     bool island_fed( int Node ) const;
     bool island_earthed( int Node ) const;
+    // zasilacz wyspy węzła, który się nie zmienia, gdy obwód dzieli się gdzie indziej (użytkownik 2026-12-13: kolor części sieci w
+    // edytorze): nazwa zasilacza wyspy (bez zwarć z szynami), przy kilku - najmniejsza; pusta - bez zasilacza
+    std::string island_feed( int Node ) const;
 
 private:
     // rozkład wyspy: numeracja, obwiednia, wartości L i D

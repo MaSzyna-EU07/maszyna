@@ -194,6 +194,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                         insulator.power = ( power == "-" ? std::string() : power );
                         if( index < count && Tokens[ index ] == "at" ) { ++index; number( insulator.at ); }
                         if( index < count && Tokens[ index ] == "skin" ) { ++index; one( insulator.skin ); }
+                        if( index < count && Tokens[ index ] == "name" ) { ++index; one( insulator.name ); }
                         line.insulators.push_back( insulator );
                     }
                 }
@@ -863,6 +864,7 @@ std::string write_chain( chain const &Entry ) {
         text += " insulator " + insulator.after + " " + insulator.kind + " " + ( insulator.power.empty() ? std::string( "-" ) : insulator.power );
         if( insulator.at >= 0.0 ) { text += " at " + number( std::round( insulator.at * 100.0 ) / 100.0 ); }
         if( false == insulator.skin.empty() ) { text += " skin " + insulator.skin; }
+        if( false == insulator.name.empty() ) { text += " name " + insulator.name; }
     }
     for( auto const &connection : Entry.connections ) {
         text += " connection " + connection.after + " " + connection.card + " " + connection.other;

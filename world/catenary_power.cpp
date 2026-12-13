@@ -172,6 +172,18 @@ bool circuit::island_fed( int const Node ) const {
     return std::ranges::any_of( m_islandsources[ which ], [ this ]( int const Source ) { return false == m_sources[ Source ].earth; } );
 }
 
+std::string circuit::island_feed( int const Node ) const {
+    auto const which { island( Node ) };
+    if( which < 0 || which >= static_cast<int>( m_islandsources.size() ) ) { return {}; }
+    std::string feed;
+    for( auto const index : m_islandsources[ which ] ) {
+        auto const &item { m_sources[ index ] };
+        if( item.earth ) { continue; }
+        if( feed.empty() || item.name < feed ) { feed = item.name; }
+    }
+    return feed;
+}
+
 bool circuit::island_earthed( int const Node ) const {
     auto const which { island( Node ) };
     if( which < 0 || which >= static_cast<int>( m_islandsources.size() ) ) { return false; }
