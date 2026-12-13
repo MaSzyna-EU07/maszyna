@@ -946,6 +946,8 @@ set(CORE_SOURCES
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
 "scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 # which glyphs the fonts of the interface get with the language

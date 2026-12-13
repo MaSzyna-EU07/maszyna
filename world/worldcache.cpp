@@ -36,6 +36,7 @@ enum class section_id : std::uint32_t {
 // the fixed part of the header, before the count of sections: magic, type, versions, flags, the body (17), package, layer, tile
 // level, LOD count and the two hashes
 constexpr std::size_t header_size{4 + 4 + 2 + 2 + 4 + 17 + 4 + 1 + 1 + 1 + 8 + 8};
+static_assert(header_size == source_hash_offset + 8, "the source hash ends the fixed part of the header");
 // a section: its id, offset and size
 constexpr std::size_t section_entry_size{4 + 8 + 8};
 constexpr std::uint32_t section_limit{64};
