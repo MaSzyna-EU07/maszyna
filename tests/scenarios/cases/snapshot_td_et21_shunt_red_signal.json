@@ -1,0 +1,16 @@
+{
+  "description": "Simulation snapshot on td.scn: an ET21 shunting up to the exit signal stacja1_j at stop, as et21_td_shunt_red_signal. Its independent brake valve is worked by time (LocBrakeHandle=Knorr), and the AI keeps the position it asks for apart from the handle's fill, lap or release. A snapshot is taken at 8.7 s, as it begins to brake and asks for less than the full brake while the handle fills (the snapshot didn't keep the asked position, and the run loaded from it filled to the full pressure and stopped 0.8 m sooner); the run loaded from it is compared at 60 s, when it stands before the signal, with the run that went on.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_shunt_red_signal.scn",
+  "vars": {
+    "offset": "0.0",
+    "velocity": "30",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/et21_v2 ET21-367 3e2 0 headdriver 0 0 enddynamic"
+  },
+  "snapshot": {
+    "at": 8.7,
+    "until": 60
+  },
+  "timeout": 600
+}

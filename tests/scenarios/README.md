@@ -522,7 +522,12 @@ on `tor1k`, the track in front of the signal.
 stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alone and
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
-by #409). They stop after 145 m and 141 m.
+by #409). They stop after 145 m and 141 m. `et21_td_shunt_red_signal` is the first with an ET21, whose
+independent brake valve is worked by time (`LocBrakeHandle=Knorr`, `TH1405`): the position of its handle sets how fast
+the cylinder fills, and at the middle and below it lets the cylinder down. The AI moved its handle like that of a
+valve that sets the pressure, a step at a time from release, so the brake came on 4.5-6 s after it was asked for, and
+the ET21 passed the signal by 9.6 m. Now the AI moves it to fill, to lap just above the middle at the pressure it asks
+for, and to release when it asks for none.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -894,6 +899,7 @@ event checks the switch and the way in the cell.
 | `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
 | `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new` and `physics.derailment.runthrough yes`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
 | `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points; `physics.derailment.runthrough yes` | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
+| `eu04x2_td_reverse_cab_change` | two EU04 coupled by control (independent valves worked by time) leave track 1 through `zwr02` set for them, stop before the memory cell at stop at z 1500 and change direction: the AI moves into the other EU04 and takes over its valve | `xfail`: backing, it runs on past `stacja1_p` at stop; two EU07 do the same on staging |
 | `eu07_td_switch_run_through_backs_new` | as above, `physics.derailment new`, `physics.derailment.runthrough` left at `no` | the run-through is told, the blades aren't pushed over: backs onto track 1 on the rails; passes on `tdo_n1744` |
 | `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` and `physics.derailment.runthrough yes` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
 
@@ -928,6 +934,12 @@ the run which went on (the log of the loaded run mustn't say a section "counted 
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
+
+`snapshot_td_et21_shunt_red_signal` (fragment `td_shunt_red_signal.scn`) runs the ET21 of
+`et21_td_shunt_red_signal`, whose independent brake valve is worked by time, and takes its snapshot at 8.7 s, as
+it begins to brake: the AI asks for less than the full brake while the handle is at fill. The snapshot has to keep
+the position the AI asks for apart from the handle's; without it the loaded run took the handle's fill for the ask,
+filled the cylinder 4.1 bar higher and stood 0.8 m sooner.
 
 `snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
