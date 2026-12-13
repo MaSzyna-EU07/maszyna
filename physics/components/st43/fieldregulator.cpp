@@ -8,12 +8,12 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/fieldregulator.h"
+#include "physics/components/st43/fieldregulator.h"
 
 #include <algorithm>
 #include <cmath>
 
-double physics::FieldRegulator::Update(Inputs const &in)
+double physics::st43::FieldRegulator::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
@@ -37,7 +37,7 @@ double physics::FieldRegulator::Update(Inputs const &in)
 	return contact;
 }
 
-double physics::FieldRegulator::Resistance() const
+double physics::st43::FieldRegulator::Resistance() const
 {
 	if (config.steps.empty())
 	{

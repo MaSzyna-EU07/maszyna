@@ -15,14 +15,14 @@ http://mozilla.org/MPL/2.0/.
 // so each position of the controller holds its power, whatever the speed of the train. the first positions keep it at
 // the least excitation, and so do the boost protection of the engine and the wheel-slip relay while they act. cams on its
 // shaft close the microswitches which let the stages of the motors' field shunting in (fieldweakeningrelays.h).
-// held by physics::DieselElectricCircuit as `regulator`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::st43::DieselElectricCircuit as `regulator`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
 #pragma once
 
 #include <vector>
 
-namespace physics
+namespace physics::st43
 {
 
 class FieldRegulator
@@ -71,4 +71,4 @@ class FieldRegulator
 	double contact{0.0}; // 0: not yet moved, at the least excitation
 };
 
-} // namespace physics
+} // namespace physics::st43

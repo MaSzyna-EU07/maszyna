@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 // grows, under it they are pressed and it falls. the engine running faster than the position is meant to is so loaded
 // until it slows down to it: each position holds its revolutions, and with the fill of its step of the engine's governor
 // (dieselgovernor.h) its power.
-// held by physics::DieselElectricCircuit as `excitation`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::sm41::DieselElectricCircuit as `excitation`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
 #pragma once
@@ -27,18 +27,16 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <vector>
 
-namespace physics
+#include "physics/components/sm41/measuredcurve.h"
+
+namespace physics::sm41
 {
 
 class ExciterRegulation
 {
   public:
 	// a point of a measured curve
-	struct CurvePoint
-	{
-		double x{0.0};
-		double y{0.0};
-	};
+	using CurvePoint = physics::sm41::CurvePoint;
 	// ExcitationSteps:, what a position of the controller sets
 	struct Step
 	{
@@ -165,4 +163,4 @@ class ExciterRegulation
 	double shuntBranchCurrent{0.0}; // of the armature into the shunt winding, its pile and their resistors [A]
 };
 
-} // namespace physics
+} // namespace physics::sm41

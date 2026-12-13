@@ -58,6 +58,7 @@ file(GLOB HEADERS "*.h"
 "Console/*.h"
 "physics/*.h"
 "physics/components/*.h"
+"physics/components/*/*.h"
 "physics/etcs/*.h"
 "physics/steam/*.h"
 "gl/*.h"
@@ -893,11 +894,7 @@ set(CORE_SOURCES
 "physics/components/diesel.cpp"
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
-"physics/components/compoundgenerator.cpp"
-"physics/components/exciterregulation.cpp"
-"physics/components/fieldregulator.cpp"
-"physics/components/motorgroups.cpp"
-"physics/components/dieselcircuit.cpp"
+"physics/components/dieselelectriccircuits.cpp"
 "physics/components/doors.cpp"
 "physics/components/electrics.cpp"
 "physics/components/fizparser.cpp"
@@ -1049,6 +1046,10 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 )
+# the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
+# and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
+file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
+set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

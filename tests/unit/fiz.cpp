@@ -35,7 +35,7 @@ constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
 constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
 constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
 constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
-// the tables of openCircuitTable, one read at a time
+// the lists of the SM41's main circuit (startCIRCUITLIST) and the tables of its governor (governorTable), one read at a time
 constexpr unsigned exciter_magnetisation{1 << 23};
 constexpr unsigned tacho_generator{1 << 24};
 constexpr unsigned excitation_steps{1 << 25};

@@ -12,7 +12,8 @@
 #include "doctest.h"
 #include "drive.h"
 #include "logcapture.h"
-#include "physics/components/dieselcircuit.h"
+#include "physics/components/dieselgovernor.h"
+#include "physics/components/sm41/maincircuit.h"
 #include "scratch.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
@@ -113,27 +114,31 @@ simulation::snapshot::record snapshot_of(physics::Vehicle const &Vehicle) {
 	return read.records[1];
 }
 
+// the main circuit of the vehicle, the SM41's own; an empty one, if it has none
+physics::sm41::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
+	static physics::sm41::DieselElectricCircuit const none;
+	auto const *main{dynamic_cast<physics::sm41::MainCircuit const *>(Loco->DieselCircuit())};
+	return main != nullptr ? main->Circuit() : none;
+}
+
 // the windings as after a run: those of the motors and of the generator at the temperatures given [deg C]. the books give
 // their currents for a locomotive warmed up, the physics model its curves for 90 degrees
 void warm(vehicle &Loco, double const Motors, double const Generator) {
+	using physics::sm41::MainCircuit;
+	using physics::sm41::MotorGroups;
 	auto entry{snapshot_of(Loco.physics())};
-	// the generator's temperature after its two field currents; the motors' after the 9 numbers of the generator and the
-	// relays and the currents and the relays of the 4 groups
+	// the generator's temperature after its two field currents; the armatures' and the fields' of the motors after the
+	// numbers of the circuit and the currents and the relays of the 4 groups
 	auto circuit{simulation::snapshot::text_numbers(entry.text("dieselcircuit"))};
-	REQUIRE(circuit.size() >= 25);
+	REQUIRE(circuit.size() >= MainCircuit::stateSize + MainCircuit::outcomeSize);
 	circuit[2] = Generator;
-	std::fill_n(circuit.begin() + 17, physics::MotorGroups::maxMotors, Motors);
+	std::fill_n(circuit.begin() + MainCircuit::stateScalars + 2 * MotorGroups::maxGroups, 2 * MotorGroups::maxMotors, Motors);
 	entry.set("dieselcircuit", simulation::snapshot::numbers_text(circuit));
-	// the fields of the motors after the 17 numbers of the exciter, the shunting and the bridge
-	auto exciter{simulation::snapshot::text_numbers(entry.text("dieselexciter"))};
-	REQUIRE(exciter.size() == 25);
-	std::fill_n(exciter.begin() + 17, physics::MotorGroups::maxMotors, Motors);
-	entry.set("dieselexciter", simulation::snapshot::numbers_text(exciter));
 	simulation::snapshot::apply_mover(Loco.physics(), entry);
 }
 
 // the same of a circuit by itself
-void warm(physics::DieselElectricCircuit &Circuit, double const Motors, double const Generator) {
+void warm(physics::sm41::DieselElectricCircuit &Circuit, double const Motors, double const Generator) {
 	auto state{Circuit.Save()};
 	state.groups.temperatures.fill(Motors);
 	state.groups.fieldTemperatures.fill(Motors);
@@ -142,18 +147,18 @@ void warm(physics::DieselElectricCircuit &Circuit, double const Motors, double c
 }
 
 // the SM41 of the definition of the game's parts alone, for the circuit by itself
-void define(physics::DieselElectricCircuit &Circuit, vehicle &Loco) {
-	Circuit.motor.config = Loco->Circuit().motor.config;
-	Circuit.generator.config = Loco->Circuit().generator.config;
-	Circuit.groups.config = Loco->Circuit().groups.config;
-	Circuit.excitation.config = Loco->Circuit().excitation.config;
-	Circuit.shunting.config = Loco->Circuit().shunting.config;
-	Circuit.config = Loco->Circuit().config;
+void define(physics::sm41::DieselElectricCircuit &Circuit, vehicle &Loco) {
+	Circuit.motor.config = circuit_of(Loco).motor.config;
+	Circuit.generator.config = circuit_of(Loco).generator.config;
+	Circuit.groups.config = circuit_of(Loco).groups.config;
+	Circuit.excitation.config = circuit_of(Loco).excitation.config;
+	Circuit.shunting.config = circuit_of(Loco).shunting.config;
+	Circuit.config = circuit_of(Loco).config;
 }
 
 // the motors turning as at the speed [km/h], those of the first bogie Faster [km/h] than the others
-std::array<double, physics::MotorGroups::maxMotors> motor_speeds(double const Speed, double const Faster = 0.0) {
-	std::array<double, physics::MotorGroups::maxMotors> omega{};
+std::array<double, physics::sm41::MotorGroups::maxMotors> motor_speeds(double const Speed, double const Faster = 0.0) {
+	std::array<double, physics::sm41::MotorGroups::maxMotors> omega{};
 	for (std::size_t k = 0; k < 4; ++k) {
 		omega[k] = (Speed + (k < 2 ? Faster : 0.0)) / 3.6 / 0.52 * 77.0 / 17.0;
 	}
@@ -161,9 +166,9 @@ std::array<double, physics::MotorGroups::maxMotors> motor_speeds(double const Sp
 }
 
 // the circuit alone on a position at a speed held, the engine held at the revolutions, for the seconds
-void run_circuit(physics::DieselElectricCircuit &Circuit, int const Position, double const Rpm, std::array<double, physics::MotorGroups::maxMotors> const &Omega, double const Seconds,
-                 std::array<bool, physics::MotorGroups::maxGroups> const &GroupsOut = {}) {
-	physics::DieselElectricCircuit::Inputs in;
+void run_circuit(physics::sm41::DieselElectricCircuit &Circuit, int const Position, double const Rpm, std::array<double, physics::sm41::MotorGroups::maxMotors> const &Omega, double const Seconds,
+                 std::array<bool, physics::sm41::MotorGroups::maxGroups> const &GroupsOut = {}) {
+	physics::sm41::DieselElectricCircuit::Inputs in;
 	in.position = Position;
 	in.contactors = Position > 0;
 	in.engineRevolutions = Rpm / 60.0;
@@ -183,9 +188,9 @@ TEST_CASE("sm41: the file reads, with every part of its main circuit and of its 
 	CHECK(loco->MainCtrlPosNo == 20);
 	CHECK(loco->DElist[20].RPM == doctest::Approx(1100.0));
 	CHECK(loco->NPoweredAxles() == 4);
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	REQUIRE(circuit.IsDefined());
-	REQUIRE(circuit.HasExciter());
+	REQUIRE(dynamic_cast<physics::sm41::MainCircuit const *>(loco->DieselCircuit()) != nullptr);
 	REQUIRE(loco->DieselCircuitInCharge());
 	CHECK(circuit.groups.config.groups == 2);
 	CHECK(circuit.groups.config.inSeries == 2);
@@ -258,12 +263,33 @@ TEST_CASE("sm41 engine: the map of B p. 31 and 33, 600 KM at 1100 rpm with 175 g
 	// the rack for a moment is that giving it
 	CHECK(governor.Moment(governor.RackFor(2500.0, 900.0), 900.0) == doctest::Approx(2500.0).epsilon(0.001));
 	// with a group of motors out the valve Tk holds the engine to about 360 KM at 1000 rpm
-	CHECK(power(loco->Circuit().config.oneGroupRack, 1000.0) == doctest::Approx(360.0).epsilon(0.01));
+	CHECK(power(circuit_of(loco).config.oneGroupRack, 1000.0) == doctest::Approx(360.0).epsilon(0.01));
+}
+
+TEST_CASE("sm41 engine: under the least fill of a map giving that fill no moment the fuel is none, not a NaN") {
+	vehicle loco{definition::source(sm41_fiz), 0.0, "sm41", 1};
+	physics::DieselGovernor governor{loco->Governor()};
+	REQUIRE(governor.HasFuelMap());
+	// without DieselFullLoad: no friction, and the first fill of the map giving no moment at all
+	governor.config.fullLoad.clear();
+	for (auto &point : governor.config.partLoad) {
+		point.moments[0] = 0.0;
+	}
+	auto const least{governor.config.partFills.front()};
+	REQUIRE(governor.Moment(least, 1000.0) == doctest::Approx(0.0));
+	auto const rate{governor.FuelRate(0.5 * least, 1000.0)};
+	CHECK(std::isfinite(rate));
+	CHECK(rate == doctest::Approx(0.0));
+	// a moment under none there: no fuel under the least fill either, and none negative
+	for (auto &point : governor.config.partLoad) {
+		point.moments[0] = -100.0;
+	}
+	CHECK(governor.FuelRate(0.5 * least, 1000.0) == doctest::Approx(0.0));
 }
 
 TEST_CASE("sm41 circuit: the top of the generator's voltage, 510 V at 760 A with 13.2 A in its separate winding (B p. 15, 45)") {
 	vehicle loco{definition::source(sm41_fiz), 0.0, "sm41", 1};
-	physics::DieselElectricCircuit circuit;
+	physics::sm41::DieselElectricCircuit circuit;
 	define(circuit, loco);
 	// the test of B at the continuous rating: the windings at 105 degrees
 	warm(circuit, 105.0, 105.0);
@@ -288,7 +314,7 @@ TEST_CASE("sm41 circuit: the top of the generator's voltage, 510 V at 760 A with
 
 TEST_CASE("sm41 circuit: a bogie spinning drives a current through the bridge and picks the wheel-slip relay up") {
 	vehicle loco{definition::source(sm41_fiz), 0.0, "sm41", 1};
-	physics::DieselElectricCircuit circuit;
+	physics::sm41::DieselElectricCircuit circuit;
 	define(circuit, loco);
 	warm(circuit, 60.0, 60.0);
 	// standing on 7g, as the book's test of the current the relay leaves
@@ -328,12 +354,32 @@ TEST_CASE("sm41 circuit: a bogie spinning drives a current through the bridge an
 	CHECK_FALSE(circuit.IsSlipLatched());
 }
 
+TEST_CASE("sm41 circuit: with BridgeDelay=0 the wheel-slip relay picks up with the current through the bridge only") {
+	vehicle loco{definition::source(sm41_fiz), 0.0, "sm41", 1};
+	physics::sm41::DieselElectricCircuit circuit;
+	define(circuit, loco);
+	circuit.groups.config.bridgeDelay = 0.0;
+	warm(circuit, 60.0, 60.0);
+	constexpr int position_7g{18};
+	// the bogies alike: no current in the bridge, the relay stays down and puts no resistor in
+	run_circuit(circuit, position_7g, 1100.0, motor_speeds(10.0), 15.0);
+	CHECK(std::abs(circuit.groups.BridgeCurrent()) < 1.0);
+	CHECK_FALSE(circuit.groups.IsSlipping());
+	CHECK_FALSE(circuit.IsSlipLatched());
+	// a bogie spinning: the relay picks up as soon as the bridge carries BridgeCurrent
+	for (int i = 0; i < 100 && std::abs(circuit.groups.BridgeCurrent()) < circuit.groups.config.bridgeCurrent; ++i) {
+		run_circuit(circuit, position_7g, 1100.0, motor_speeds(10.0, 2.0), step_time);
+	}
+	REQUIRE(std::abs(circuit.groups.BridgeCurrent()) >= circuit.groups.config.bridgeCurrent);
+	CHECK(circuit.groups.IsSlipping());
+}
+
 TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A in 10 s (A p. 183)") {
-	physics::FieldShuntSequence shunting;
+	physics::sm41::FieldShuntSequence shunting;
 	shunting.config.pickupCurrent = 16.0;
 	shunting.config.tripCurrent = 1550.0;
 	shunting.config.tripCurrentOneGroup = 900.0;
-	physics::FieldShuntSequence::Inputs in;
+	physics::sm41::FieldShuntSequence::Inputs in;
 	in.excited = true;
 	in.dt = step_time;
 	// the relay Sr picks up: its valve cut at once, the first contactor 1.25 s later, the second 0.2 s after it
@@ -399,10 +445,10 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 }
 
 TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the time relay starts anew") {
-	physics::FieldShuntSequence shunting;
+	physics::sm41::FieldShuntSequence shunting;
 	shunting.config.pickupCurrent = 16.0;
 	shunting.config.tripCurrent = 1550.0;
-	physics::FieldShuntSequence::Inputs in;
+	physics::sm41::FieldShuntSequence::Inputs in;
 	in.excited = true;
 	in.dt = step_time;
 	// Sr picks up and stays up with the shunting in, the current trips the thermal relay
@@ -441,7 +487,7 @@ TEST_CASE("sm41: started, the engine idles at about 470 rpm; on S it runs up wit
 	// the governor's first range is 450-520 rpm, the book's idling 470 (A p. 114; 440-510 in B)
 	CHECK(60.0 * loco->enrot > 450.0);
 	CHECK(60.0 * loco->enrot < 475.0);
-	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(circuit_of(loco).Current() == doctest::Approx(0.0));
 	CHECK(loco->Ft() == doctest::Approx(0.0));
 	CHECK(loco->diesel.fuelConsumptionActual > 5.0);
 	CHECK(loco->diesel.fuelConsumptionActual < 30.0);
@@ -456,22 +502,22 @@ TEST_CASE("sm41: started, the engine idles at about 470 rpm; on S it runs up wit
 	// the AI goes on from S though the contactors are open: they close on X
 	CHECK(loco->LineContactorsPosition() == position_x);
 	CHECK(loco->IsUnderLineContactorsPosition());
-	CHECK(loco->Circuit().Current() == doctest::Approx(0.0));
+	CHECK(circuit_of(loco).Current() == doctest::Approx(0.0));
 	// X: the line contactors closed, no excitation: the residual field alone
 	notch_up_held(driven, position_x, 0.0);
 	hold_speed(driven, 0.0, 5.0);
 	CHECK(loco->lineContactors.IsClosed());
 	CHECK_FALSE(loco->IsUnderLineContactorsPosition());
-	CHECK_FALSE(loco->Circuit().IsExcited());
-	CHECK(loco->Circuit().Current() < 400.0);
+	CHECK_FALSE(circuit_of(loco).IsExcited());
+	CHECK(circuit_of(loco).Current() < 400.0);
 	// 1a: the excitation on its first tap
 	notch_up_held(driven, position_1a, 0.0);
 	hold_speed(driven, 0.0, 10.0);
-	MESSAGE("1a standing: ", loco->Circuit().Current(), " A, ", loco->Ft() / kilogram_force, " kG");
-	CHECK(loco->Circuit().IsExcited());
+	MESSAGE("1a standing: ", circuit_of(loco).Current(), " A, ", loco->Ft() / kilogram_force, " kG");
+	CHECK(circuit_of(loco).IsExcited());
 	// the physics model: 529 A with the motors at 90 degrees, a quarter more with them cold as here
-	CHECK(loco->Circuit().Current() > 520.0);
-	CHECK(loco->Circuit().Current() < 700.0);
+	CHECK(circuit_of(loco).Current() > 520.0);
+	CHECK(circuit_of(loco).Current() < 700.0);
 	// back at 0 the contactors open and the engine idles
 	while (loco->MainCtrlPowerPos() > 0) {
 		loco->DecMainCtrl(1);
@@ -502,7 +548,7 @@ TEST_CASE("sm41: on 7i the tractive effort is that of the books' curves, A fig. 
 		REQUIRE(loco->IsMainCtrlMaxPowerPos());
 		hold_speed(driven, at.speed, 40.0);
 		auto const force{0.001 * mean_held(driven, at.speed, 5.0, [&loco] { return loco->Ft(); })};
-		auto const &circuit{loco->Circuit()};
+		auto const &circuit{circuit_of(loco)};
 		auto const power{0.001 * circuit.Voltage() * circuit.Current()};
 		MESSAGE(at.speed, " km/h: ", force, " kN (model ", at.model, ", A ", at.rims, ", B on the hook ", at.hook, "), ", circuit.Voltage(), " V, ", circuit.Current(), " A, ", power, " kW, shunting ",
 		        circuit.Stage(), ", ", 60.0 * loco->enrot, " rpm, rack ", loco->Governor().Rack());
@@ -548,9 +594,9 @@ TEST_CASE("sm41: each step of the fill holds its revolutions and the power of ta
 		notch_up_held(driven, book.position, 10.0);
 		hold_speed(driven, 10.0, 40.0);
 		auto const rpm{mean_held(driven, 10.0, 5.0, [&loco] { return 60.0 * loco->enrot; })};
-		auto const power{0.001 * loco->Circuit().Voltage() * loco->Circuit().Current()};
+		auto const power{0.001 * circuit_of(loco).Voltage() * circuit_of(loco).Current()};
 		MESSAGE("position ", book.position, ": ", rpm, " rpm (book ", book.rpm, "), ", power, " kW (the dynamometer ", book.least, "-", book.most, "), rack ", loco->Governor().Rack(), ", stroke ",
-		        loco->Circuit().excitation.EffectiveStroke());
+		        circuit_of(loco).excitation.EffectiveStroke());
 		CHECK(rpm == doctest::Approx(book.rpm).epsilon(0.012));
 		// the rack rests on the stop of its step
 		CHECK(loco->Governor().Rack() == doctest::Approx(loco->Governor().StepOf(book.position).rackStop).epsilon(0.005));
@@ -567,7 +613,7 @@ TEST_CASE("sm41: with the motors standing the generator gives its starting curre
 	warm(loco, 60.0, 60.0);
 	notch_up_held(driven, position_7i, 0.0);
 	hold_speed(driven, 0.0, 20.0);
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	MESSAGE("7i standing: ", circuit.Current(), " A, ", circuit.Voltage(), " V, ", loco->Ft() / kilogram_force, " kG, groups ", circuit.groups.Current(0), " and ", circuit.groups.Current(1), " A, ",
 	        60.0 * loco->enrot, " rpm");
 	CHECK(circuit.Current() > 2000.0);
@@ -596,7 +642,7 @@ TEST_CASE("sm41: running up on 7i the field is shunted once, the engine falling 
 	for (auto step = 0; step < 6500; ++step) {
 		auto const speed{15.0 + 0.01 * step};
 		hold_speed(driven, speed, 0.05);
-		auto const &circuit{loco->Circuit()};
+		auto const &circuit{circuit_of(loco)};
 		if (circuit.Stage() != stage) {
 			stage = circuit.Stage();
 			++changes;
@@ -626,7 +672,7 @@ TEST_CASE("sm41: the overcurrent relay of a group takes the excitation off until
 	make_ready(driven);
 	notch_up_held(driven, position_7i, 0.0);
 	hold_speed(driven, 0.0, 5.0);
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	CHECK(circuit.groups.IsAnyTripped());
 	CHECK(circuit.IsIdleForced());
 	CHECK(circuit.IdleCauses().overcurrent);
@@ -651,7 +697,7 @@ TEST_CASE("sm41: on one group of motors the engine is held to its limit and the 
 	warm(loco, 60.0, 60.0);
 	notch_up_held(driven, position_7a, 0.0);
 	hold_speed(driven, 0.0, 20.0);
-	auto const &circuit{loco->Circuit()};
+	auto const &circuit{circuit_of(loco)};
 	MESSAGE("7a standing on one group: ", circuit.Current(), " A; groups ", circuit.groups.Current(0), " and ", circuit.groups.Current(1), " A");
 	// A: 1000-1300 A with the motors standing on 7a
 	CHECK(circuit.Current() > 1000.0);
@@ -673,12 +719,12 @@ TEST_CASE("sm41: a snapshot keeps the exciter, its regulator, the shunting and t
 	make_ready(driven);
 	notch_up_held(driven, position_7i, 45.0);
 	hold_speed(driven, 45.0, 30.0);
-	REQUIRE(loco->Circuit().Stage() == 1);
+	REQUIRE(circuit_of(loco).Stage() == 1);
 	auto const entry{snapshot_of(loco.physics())};
 	vehicle other{definition::source(sm41_fiz), 0.0, "sm41", 1};
 	simulation::snapshot::apply_mover(other.physics(), entry);
-	auto const saved{loco->Circuit().Save()};
-	auto const restored{other->Circuit().Save()};
+	auto const saved{circuit_of(loco).Save()};
+	auto const restored{circuit_of(other).Save()};
 	CHECK(restored.excitation.stroke == doctest::Approx(saved.excitation.stroke));
 	CHECK(restored.excitation.voltage == doctest::Approx(saved.excitation.voltage));
 	CHECK(restored.excitation.excitation == doctest::Approx(saved.excitation.excitation));
@@ -687,8 +733,19 @@ TEST_CASE("sm41: a snapshot keeps the exciter, its regulator, the shunting and t
 	CHECK(restored.groups.fieldTemperatures[0] == doctest::Approx(saved.groups.fieldTemperatures[0]));
 	CHECK(restored.groups.temperatures[0] == doctest::Approx(saved.groups.temperatures[0]));
 	CHECK(restored.generator.fieldCurrent == doctest::Approx(saved.generator.fieldCurrent));
-	CHECK(other->Circuit().Stage() == 1);
+	CHECK(circuit_of(other).Stage() == 1);
 	CHECK(other->Governor().Rack() == doctest::Approx(loco->Governor().Rack()));
+}
+
+TEST_CASE("sm41: the circuit is the SM41's by its Exciter: after MainGenerator:, a section of the ST43's own left out") {
+	test::scratch_folder folder{"sm41_model"};
+	test::log_capture log;
+	vehicle loco{definition::source(sm41_changed(folder, {{"EmergencyContactor: Blowers=No", "FieldRegulator: TravelTime=5\nEmergencyContactor: Blowers=No"}})), 0.0, "sm41", 1};
+	REQUIRE(dynamic_cast<physics::sm41::MainCircuit const *>(loco->DieselCircuit()) != nullptr);
+	CHECK(loco->DieselCircuitInCharge());
+	CHECK(logged(log, "FieldRegulator: a section of the main circuit of another model"));
+	CHECK(circuit_of(loco).excitation.config.steps.size() == 21);
+	CHECK(circuit_of(loco).generator.config.magnetisation.size() == 23);
 }
 
 TEST_CASE("sm41: the file without the steps of the governor's fill runs without the main circuit, and says so") {
@@ -737,7 +794,7 @@ TEST_CASE("sm41: the line contactors close on X only; opened over it, they wait 
 	loco->lineContactors.Open();
 	hold_speed(driven, 0.0, 2.0);
 	CHECK_FALSE(loco->lineContactors.IsClosed());
-	CHECK(loco->Circuit().Current() < 50.0);
+	CHECK(circuit_of(loco).Current() < 50.0);
 	loco->DecMainCtrl(1);
 	REQUIRE(loco->MainCtrlPowerPos() == position_x);
 	hold_speed(driven, 0.0, 1.0);

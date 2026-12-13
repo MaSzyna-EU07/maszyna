@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 // time relay Rk; that one closes the shunting contactor of the first group of motors (Sk1), whose contacts close that of
 // the second (Sk2), and the valve gets its air back. the thermal relay Br opens the contactors again when the current of
 // the generator has been too high for too long: 1550 A for 10 s, and 900 A with one group of motors out.
-// held by physics::DieselElectricCircuit as `shunting`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::sm41::DieselElectricCircuit as `shunting`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
 #pragma once
@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstddef>
 
-namespace physics
+namespace physics::sm41
 {
 
 class FieldShuntSequence
@@ -189,4 +189,4 @@ class FieldShuntSequence
 	bool tripped{false}; // Br
 };
 
-} // namespace physics
+} // namespace physics::sm41

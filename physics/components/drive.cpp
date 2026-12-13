@@ -522,10 +522,7 @@ public:
 	{
 		if (vehicle.DieselCircuitInCharge())
 		{
-			auto const &circuit{vehicle.Circuit()};
-			// the ammeter of each group of motors; the others, the current of the generator
-			auto const group{ammeter > 0 && ammeter <= circuit.groups.config.groups};
-			return std::fabs(group ? circuit.groups.Current(static_cast<std::size_t>(ammeter) - 1) : circuit.Current());
+			return vehicle.DieselCircuit()->AmmeterCurrent(ammeter);
 		}
 		return std::fabs(vehicle.Im);
 	}

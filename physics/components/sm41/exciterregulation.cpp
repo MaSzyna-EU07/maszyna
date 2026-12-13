@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/exciterregulation.h"
+#include "physics/components/sm41/exciterregulation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,19 +22,6 @@ constexpr double openCircuit{1e9};
 constexpr int tachoBisections{50};
 constexpr double leastTachoCurrent{1e-4};
 
-// a measured curve at X: linear between its points and past its ends
-double curve(std::vector<physics::ExciterRegulation::CurvePoint> const &Points, double const X)
-{
-	auto upper{std::size_t{1}};
-	while (upper + 1 < Points.size() && Points[upper].x < X)
-	{
-		++upper;
-	}
-	auto const &from{Points[upper - 1]};
-	auto const &to{Points[upper]};
-	return from.y + (to.y - from.y) / (to.x - from.x) * (X - from.x);
-}
-
 // two resistances in parallel [ohm]
 double parallel(double const First, double const Second)
 {
@@ -43,7 +30,7 @@ double parallel(double const First, double const Second)
 
 } // namespace
 
-physics::ExciterRegulation::Step const &physics::ExciterRegulation::StepOf(int const position) const
+physics::sm41::ExciterRegulation::Step const &physics::sm41::ExciterRegulation::StepOf(int const position) const
 {
 	static Step const none{};
 	if (config.steps.empty())
@@ -53,13 +40,13 @@ physics::ExciterRegulation::Step const &physics::ExciterRegulation::StepOf(int c
 	return config.steps[static_cast<std::size_t>(std::clamp(position, 0, static_cast<int>(config.steps.size()) - 1))];
 }
 
-int physics::ExciterRegulation::ContactorsPosition() const
+int physics::sm41::ExciterRegulation::ContactorsPosition() const
 {
 	auto const first{std::ranges::find_if(config.steps, [](Step const &Each) { return Each.contactors; })};
 	return first == config.steps.end() ? 1 : static_cast<int>(first - config.steps.begin());
 }
 
-void physics::ExciterRegulation::Restore(State const &saved)
+void physics::sm41::ExciterRegulation::Restore(State const &saved)
 {
 	stroke = saved.stroke;
 	effectiveStroke = saved.stroke;
@@ -70,16 +57,16 @@ void physics::ExciterRegulation::Restore(State const &saved)
 	shuntBranchCurrent = saved.shuntBranchCurrent;
 }
 
-double physics::ExciterRegulation::pileResistance(double const at) const
+double physics::sm41::ExciterRegulation::pileResistance(double const at) const
 {
 	return config.pileMinResistance * std::pow(config.pileMaxResistance / config.pileMinResistance, std::clamp(at, 0.0, 1.0));
 }
 
-double physics::ExciterRegulation::TachoCurrent(double const engineRpm) const
+double physics::sm41::ExciterRegulation::TachoCurrent(double const engineRpm) const
 {
 	// a series generator on its own circuit: the current at which its electromotive force is the drop on the circuit
 	auto const rpm{engineRpm * config.gearRatio};
-	auto const surplus{[this, rpm](double const Current) { return curve(config.tachoFlux, Current) * rpm - Current * config.tachoResistance; }};
+	auto const surplus{[this, rpm](double const Current) { return CurveValue(config.tachoFlux, Current) * rpm - Current * config.tachoResistance; }};
 	if (surplus(leastTachoCurrent) <= 0.0)
 	{
 		return 0.0;
@@ -98,7 +85,7 @@ double physics::ExciterRegulation::TachoCurrent(double const engineRpm) const
 	return 0.5 * (low + high);
 }
 
-void physics::ExciterRegulation::updateRegulator(Inputs const &in)
+void physics::sm41::ExciterRegulation::updateRegulator(Inputs const &in)
 {
 	if (false == in.excited || in.regulatorOut)
 	{
@@ -112,7 +99,7 @@ void physics::ExciterRegulation::updateRegulator(Inputs const &in)
 	effectiveStroke = std::clamp(stroke + config.compliance * offBalance, 0.0, 1.0);
 }
 
-double physics::ExciterRegulation::Update(Inputs const &in)
+double physics::sm41::ExciterRegulation::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
@@ -144,7 +131,7 @@ double physics::ExciterRegulation::Update(Inputs const &in)
 
 	auto const target{separateCurrent + config.shuntTurns * shuntCurrent - seriesExcitation};
 	excitation += (target - excitation) * std::min(in.dt / std::max(config.fieldTime, 1e-6), 1.0);
-	auto const ratedEmf{excitation >= 0.0 ? curve(config.magnetisation, excitation) : std::max(config.magnetisation.front().y + reversalSlope * excitation, 0.0)};
+	auto const ratedEmf{excitation >= 0.0 ? CurveValue(config.magnetisation, excitation) : std::max(config.magnetisation.front().y + reversalSlope * excitation, 0.0)};
 	auto const emf{ratedEmf * in.engineRpm * config.gearRatio / config.ratedSpeed};
 	// the armature carries the separate winding of the main generator and its own shunt branch
 	voltage = std::max((emf - config.armatureResistance * in.generatorFieldCurrent) / (1.0 + config.armatureResistance / shuntBranch), 0.0);

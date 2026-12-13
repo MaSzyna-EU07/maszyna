@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 // on their circuits and the inductance of the group; the voltage from the generator carrying the groups together
 // (compoundgenerator.h). each group has an overcurrent relay, which opens its contactor until the controller is back at 0,
 // and a wheel-slip relay on the difference of the voltages of its motors.
-// held by physics::DieselElectricCircuit as `groups`. as the parts of the main circuit (maincircuit.h): the definition in
+// held by physics::sm41::DieselElectricCircuit as `groups`. as the parts of the main circuit (maincircuit.h): the definition in
 // `config`, the state behind queries and operations
 
 #pragma once
@@ -23,10 +23,10 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <vector>
 
-#include "physics/components/compoundgenerator.h"
-#include "physics/components/seriesmotor.h"
+#include "physics/components/sm41/compoundgenerator.h"
+#include "physics/components/sm41/seriesmotor.h"
 
-namespace physics
+namespace physics::sm41
 {
 
 class MotorGroups
@@ -159,4 +159,4 @@ class MotorGroups
 	double lastVoltage{0.0}; // of the generator in the last step [V], where the next one looks for it first
 };
 
-} // namespace physics
+} // namespace physics::sm41

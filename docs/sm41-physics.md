@@ -27,16 +27,23 @@ model.
 | `Engine:` `GovernorDroop`, `GovernorDeadBand`, `DieselFillSteps:` | a centrifugal governor with a droop and a dead band; for each position the revolutions its spring holds with no load and the stop of its rack | `dieselgovernor.h/.cpp` |
 | `DieselPartLoad:` | the moment of the engine at its part fills and the fuel for the work at each | `dieselgovernor.h/.cpp` |
 | `Engine:` `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare` | what the engine drives besides the generator: fans, gears, a compressor on its shaft | `dieselgovernor.h`, `diesel.cpp` |
-| `MainGenerator:` new keys, `GeneratorMagnetisation:`, `GeneratorIronLoss:` | the generator on the terminals of an exciter: a measured magnetisation curve, the reaction of the armature, the shunt winding behind its resistors, windings at the temperature of the armature, the losses of the iron | `compoundgenerator.h/.cpp` |
-| `Exciter:`, `ExciterMagnetisation:`, `PileRegulator:`, `TachoGenerator:`, `ExcitationSteps:` | the exciter with its three windings, the carbon-pile regulator and the tachogenerator feeding its coil; what each position closes and taps | `exciterregulation.h/.cpp` |
-| `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise` | the flux of a motor by the curve of Froelich, with a residual flux; the field winding with its own temperature | `seriesmotor.h` |
-| `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | two groups with their fields ahead of their armatures, a resistor shunting the fields of each, a bridge between the groups with the coil of the wheel-slip relay | `motorgroups.h/.cpp` |
-| `FieldShunting:` | the field shunting let in by the current of the generator's separate winding and taken out by a thermal relay | `fieldshuntsequence.h` |
+| `MainGenerator:` new keys, `GeneratorMagnetisation:`, `GeneratorIronLoss:` | the generator on the terminals of an exciter: a measured magnetisation curve, the reaction of the armature, the shunt winding behind its resistors, windings at the temperature of the armature, the losses of the iron | `sm41/compoundgenerator.h/.cpp`, `sm41/measuredcurve.h` |
+| `Exciter:`, `ExciterMagnetisation:`, `PileRegulator:`, `TachoGenerator:`, `ExcitationSteps:` | the exciter with its three windings, the carbon-pile regulator and the tachogenerator feeding its coil; what each position closes and taps | `sm41/exciterregulation.h/.cpp` |
+| `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise` | the flux of a motor by the curve of Froelich, with a residual flux; the field winding with its own temperature | `sm41/seriesmotor.h` |
+| `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | two groups with their fields ahead of their armatures, a resistor shunting the fields of each, a bridge between the groups with the coil of the wheel-slip relay | `sm41/motorgroups.h/.cpp` |
+| `FieldShunting:` | the field shunting let in by the current of the generator's separate winding and taken out by a thermal relay | `sm41/fieldshuntsequence.h` |
 
-`physics::DieselElectricCircuit` (`dieselcircuit.h`) holds them: with `Exciter:` and its tables it steps the circuit as
-below, without them as for the ST43.
+The parts of the main circuit are the SM41's own, in `physics/components/sm41/` (namespace `physics::sm41`):
+`dieselcircuit.h` holds them and steps them as below, `maincircuit.h` is how the vehicle takes the circuit
+(`physics/components/dieselelectricmaincircuit.h`): its sections of the `.fiz`, its step, its record `dieselcircuit` of a
+snapshot. `compoundgenerator`, `motorgroups` and `seriesmotor` began as copies of the ST43's (`physics/components/st43/`)
+and go their own way: a change to the SM41 leaves the ST43 as it is, and the other way round. `measuredcurve.h` is the
+one reading of the measured curves of the generator, the exciter and the tachogenerator. The governor
+(`dieselgovernor.h`) is the engine's, shared by every diesel-electric. The `.fiz` makes the circuit the SM41's by its
+`Exciter:`, wherever it stands in the file; a section of the ST43's own in it (`FieldRegulator:`, `FieldRheostat:`,
+`LoadSchedule:`, `FieldWeakening:`) is left out and told in the log.
 
-### How a step goes (`DieselElectricCircuit::updateWithExciter`)
+### How a step goes (`physics::sm41::DieselElectricCircuit::Update`)
 
 1. The emergency contactor, as on the ST43: an overcurrent relay of a group (RT1, RT2) or the vigilance device takes the
    contactors and the excitation off and the engine to idling until the controller is back at 0.
@@ -109,7 +116,14 @@ All optional; a table given again replaces the one before, its rows are kept in 
 
 With `Exciter:` the circuit needs `GovernorDroop` with `DieselFillSteps:`, and for `FieldShuntRes` or `BridgeRes` two
 groups with `ByBogie=Yes`; without one of them the log says which
-(`MainGenerator: the main circuit needs ..., the vehicle runs without it`) and the vehicle runs as before.
+(`MainGenerator: the main circuit needs ..., the vehicle runs without it ...`) and the vehicle runs without the circuit,
+its current and force by `WWList` as before. The keys of the engine's governor are the engine's and act on their own,
+with the circuit or without it: `GovernorDroop` with `DieselFillSteps:` replaces the PI governor and sets the revolutions
+of the positions and the stops of the rack, `DieselPartLoad:` gives the moment and the fuel, `CompressorShaftPower`,
+`AuxiliaryCubicPower` and `AuxiliaryQuadraticPower` load the shaft. A partial SM41 is therefore not the vehicle as it was
+before these keys, only one without its main circuit; the log line says so.
+`BridgeDelay=0` is a wheel-slip relay with no delay: it picks up as soon as the bridge carries `BridgeCurrent`, and not
+without it.
 The line contactors close on the first position `ExcitationSteps:` closes them at, and stay closed over it.
 
 ## Against the books (tests/unit/test_sm41.cpp)

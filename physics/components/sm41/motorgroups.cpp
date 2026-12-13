@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/motorgroups.h"
+#include "physics/components/sm41/motorgroups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +23,7 @@ constexpr double voltageTolerance{1e-6}; // of the balance of the generator [V]
 // the balance of the voltages of a group of motors in series at a step: the same current through them all
 struct GroupBalance
 {
-	physics::SeriesMotor const *motor{nullptr};
+	physics::sm41::SeriesMotor const *motor{nullptr};
 	double fieldShare{1.0};
 	double inductanceRate{0.0}; // the inductance of the group over the step [ohm]
 	double previous{0.0}; // the current before the step [A]
@@ -39,19 +39,19 @@ struct GroupBalance
 	// its slope by the current [ohm]
 	double slope(double const current) const
 	{
-		auto const cosh{std::cosh(current / physics::SeriesMotor::brushCurrent)};
+		auto const cosh{std::cosh(current / physics::sm41::SeriesMotor::brushCurrent)};
 		return inductanceRate + motor->FluxSlope(current, fieldShare) * omega + resistance +
-		       motors * motor->config.brushDrop / physics::SeriesMotor::brushCurrent / (cosh * cosh);
+		       motors * motor->config.brushDrop / physics::sm41::SeriesMotor::brushCurrent / (cosh * cosh);
 	}
 	// the current the group takes at the voltage [A], looked for from Start
 	double current(double const target, double const start) const
 	{
-		if (voltage(physics::MotorGroups::leastCurrent) >= target)
+		if (voltage(physics::sm41::MotorGroups::leastCurrent) >= target)
 		{
-			return physics::MotorGroups::leastCurrent;
+			return physics::sm41::MotorGroups::leastCurrent;
 		}
-		auto low{physics::MotorGroups::leastCurrent};
-		auto high{physics::MotorGroups::mostCurrent};
+		auto low{physics::sm41::MotorGroups::leastCurrent};
+		auto high{physics::sm41::MotorGroups::mostCurrent};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -76,11 +76,11 @@ struct GroupBalance
 // the groups on the generator at a step
 struct CircuitBalance
 {
-	std::array<GroupBalance, physics::MotorGroups::maxGroups> groups{};
-	std::array<bool, physics::MotorGroups::maxGroups> closed{};
-	std::array<double, physics::MotorGroups::maxGroups> currents{};
+	std::array<GroupBalance, physics::sm41::MotorGroups::maxGroups> groups{};
+	std::array<bool, physics::sm41::MotorGroups::maxGroups> closed{};
+	std::array<double, physics::sm41::MotorGroups::maxGroups> currents{};
 	std::size_t count{0};
-	physics::CompoundGenerator const *generator{nullptr};
+	physics::sm41::CompoundGenerator const *generator{nullptr};
 	double generatorRpm{0.0};
 
 	int closedCount() const { return static_cast<int>(std::ranges::count(closed.begin(), closed.begin() + count, true)); }
@@ -98,7 +98,7 @@ struct CircuitBalance
 			}
 			currents[g] = groups[g].current(voltage, currents[g]);
 			sum += currents[g];
-			if (currents[g] > physics::MotorGroups::leastCurrent)
+			if (currents[g] > physics::sm41::MotorGroups::leastCurrent)
 			{
 				conductance += 1.0 / std::max(groups[g].slope(currents[g]), 1e-9);
 			}
@@ -109,8 +109,8 @@ struct CircuitBalance
 	double solve(double const start)
 	{
 		auto const carried{closedCount()};
-		auto low{generator->TerminalVoltage(generatorRpm, physics::MotorGroups::mostCurrent * carried)};
-		auto high{generator->TerminalVoltage(generatorRpm, physics::MotorGroups::leastCurrent * carried)};
+		auto low{generator->TerminalVoltage(generatorRpm, physics::sm41::MotorGroups::mostCurrent * carried)};
+		auto high{generator->TerminalVoltage(generatorRpm, physics::sm41::MotorGroups::leastCurrent * carried)};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -158,8 +158,8 @@ struct FieldsAheadBalance
 		double omega{0.0}; // the angular speeds of its motors together [rad/s]
 		double current{0.0}; // [A]
 	};
-	physics::SeriesMotor const *motor{nullptr};
-	physics::CompoundGenerator const *generator{nullptr};
+	physics::sm41::SeriesMotor const *motor{nullptr};
+	physics::sm41::CompoundGenerator const *generator{nullptr};
 	double generatorRpm{0.0};
 	int inSeries{1};
 	double bridgeResistance{0.0}; // 0, no bridge
@@ -189,7 +189,7 @@ struct FieldsAheadBalance
 			return;
 		}
 		auto low{0.0};
-		auto high{physics::MotorGroups::mostCurrent};
+		auto high{physics::sm41::MotorGroups::mostCurrent};
 		for (int i = 0; i < bisections; ++i)
 		{
 			auto const middle{0.5 * (low + high)};
@@ -236,7 +236,7 @@ struct FieldsAheadBalance
 
 } // namespace
 
-double physics::MotorGroups::FieldShare(int const stage) const
+double physics::sm41::MotorGroups::FieldShare(int const stage) const
 {
 	if (config.fieldShares.empty())
 	{
@@ -245,17 +245,17 @@ double physics::MotorGroups::FieldShare(int const stage) const
 	return config.fieldShares[static_cast<std::size_t>(std::clamp(stage, 0, Stages()))];
 }
 
-double physics::MotorGroups::GreatestCurrent() const
+double physics::sm41::MotorGroups::GreatestCurrent() const
 {
 	return *std::ranges::max_element(currents);
 }
 
-bool physics::MotorGroups::IsAnyTripped() const
+bool physics::sm41::MotorGroups::IsAnyTripped() const
 {
 	return std::ranges::any_of(tripped, [](bool const Tripped) { return Tripped; });
 }
 
-void physics::MotorGroups::Restore(State const &saved)
+void physics::sm41::MotorGroups::Restore(State const &saved)
 {
 	currents = saved.currents;
 	temperatures = saved.temperatures;
@@ -266,7 +266,7 @@ void physics::MotorGroups::Restore(State const &saved)
 	bridgeTimer = saved.bridgeTimer;
 }
 
-physics::MotorGroups::Result physics::MotorGroups::updateFieldsAhead(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
+physics::sm41::MotorGroups::Result physics::sm41::MotorGroups::updateFieldsAhead(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
 {
 	Result result;
 	auto const places{static_cast<std::size_t>(config.inSeries)};
@@ -339,13 +339,14 @@ physics::MotorGroups::Result physics::MotorGroups::updateFieldsAhead(Inputs cons
 	result.voltage = mainGenerator.TerminalVoltage(in.generatorRpm, result.current);
 	lastVoltage = result.voltage;
 	bridgeCurrent = balance.bridge;
-	// the wheel-slip relay in the bridge, with its own delay
-	bridgeTimer = config.bridgeCurrent > 0.0 && in.bridgeIn && std::abs(bridgeCurrent) >= config.bridgeCurrent ? bridgeTimer + in.dt : 0.0;
-	slipping = config.bridgeCurrent > 0.0 && bridgeTimer >= config.bridgeDelay;
+	// the wheel-slip relay in the bridge, with its own delay: it needs the current, with BridgeDelay=0 as well
+	auto const over{config.bridgeCurrent > 0.0 && in.bridgeIn && std::abs(bridgeCurrent) >= config.bridgeCurrent};
+	bridgeTimer = over ? bridgeTimer + in.dt : 0.0;
+	slipping = over && bridgeTimer >= config.bridgeDelay;
 	return result;
 }
 
-physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
+physics::sm41::MotorGroups::Result physics::sm41::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
 {
 	Result result;
 	if (false == IsDefined() || in.dt <= 0.0)

@@ -76,7 +76,7 @@ namespace
 {
 
 // a column of DieselPartLoad at the revolutions given: linear between its rows, held past its ends
-template <typename Value_> double part_load(std::vector<physics::DieselGovernor::PartLoadPoint> const &Table, double const Rpm, Value_ const Value)
+template <typename Value_> double partLoadAt(std::vector<physics::DieselGovernor::PartLoadPoint> const &Table, double const Rpm, Value_ const Value)
 {
 	if (Rpm <= Table.front().rpm)
 	{
@@ -99,12 +99,12 @@ constexpr int rackBisections{40};
 
 double physics::DieselGovernor::partMoment(std::size_t const Fill, double const Rpm) const
 {
-	return part_load(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.moments[Fill]; });
+	return partLoadAt(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.moments[Fill]; });
 }
 
 double physics::DieselGovernor::partConsumption(std::size_t const Fill, double const Rpm) const
 {
-	return part_load(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.consumption[Fill]; });
+	return partLoadAt(config.partLoad, Rpm, [Fill](PartLoadPoint const &Point) { return Point.consumption[Fill]; });
 }
 
 bool physics::DieselGovernor::HasFuelMap() const
@@ -149,9 +149,14 @@ double physics::DieselGovernor::FuelRate(double const Rack, double const Rpm) co
 	{
 		return mapped(std::min(Rack, 1.0));
 	}
-	// under it the map has nothing: the fuel goes with the indicated moment
+	// under it the map has nothing: the fuel goes with the indicated moment, none where the map gives the least fill none
 	auto const friction{FrictionMoment(Rpm)};
-	return mapped(least) * (Moment(Rack, Rpm) + friction) / (Moment(least, Rpm) + friction);
+	auto const leastIndicated{Moment(least, Rpm) + friction};
+	if (leastIndicated <= 0.0)
+	{
+		return 0.0;
+	}
+	return mapped(least) * std::max(Moment(Rack, Rpm) + friction, 0.0) / leastIndicated;
 }
 
 double physics::DieselGovernor::FuelMoment(double const Rpm) const

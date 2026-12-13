@@ -39,7 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
-#include "physics/components/dieselcircuit.h"
+#include "physics/components/dieselelectricmaincircuit.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -806,16 +806,16 @@ class Vehicle
 	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
 	// (physics/components/dieselgovernor.h)
 	DieselGovernor const &Governor() const { return dieselGovernor; }
-	// the main circuit of a diesel-electric by its own parts: MainGenerator:, TractionMotor:, MotorGroups:, FieldRegulator:,
-	// FieldWeakening: (physics/components/dieselcircuit.h)
-	DieselElectricCircuit const &Circuit() const { return dieselCircuit; }
+	// the main circuit of a diesel-electric by its own parts, that of the model whose sections the .fiz has
+	// (physics/components/dieselelectricmaincircuit.h); none without them
+	DieselElectricMainCircuit const *DieselCircuit() const { return dieselMainCircuit.Get(); }
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
 	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
 	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
 	// the SM41 after its S
-	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselCircuit.ContactorsPosition() : 1; }
+	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
 	// the master controller under that position: the line contactors aren't asked for yet
 	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
@@ -1968,15 +1968,11 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
-	// the parts of DieselElectricCircuitStep()
+	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())
 	int dieselGovernorPosition() const;
 	double dieselCompressorLoad() const;
-	double dieselCircuitRackSchedule(int position) const;
-	bool dieselCircuitBoostLimited() const;
-	DieselElectricCircuit::Protections dieselCircuitIdleCauses() const;
-	void dieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &omega) const;
-	void dieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &out) const;
-	std::string dieselCircuitMissing() const;
+	// the parts of DieselElectricCircuitStep()
+	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
@@ -2119,10 +2115,10 @@ class Vehicle
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
-	DieselElectricCircuit dieselCircuit; // the main circuit of MainGenerator:, MotorGroups: and the rest
-	std::array<double, MotorGroups::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselCircuit
+	DieselElectricCircuitSlot dieselMainCircuit; // the main circuit of a diesel-electric by its own parts, if it has one
+	std::array<double, DieselElectricMainCircuit::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselMainCircuit
 	bool wheelsetForceShared{false}; // the shares are those of the last step
-	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselCircuit, which the relay mends dropping out
+	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselMainCircuit, which the relay mends dropping out
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2185,7 +2181,9 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	bool loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool loadFizCircuitSection(std::string const &inputline);
+	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
+	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	void LoadFIZ_TableRow(std::string const &inputline);
 	void LoadFIZ_Param(std::string const &line);
@@ -2193,15 +2191,6 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
-	void LoadFIZ_MainGenerator(std::string const &line);
-	void LoadFIZ_TractionMotor(std::string const &line);
-	void LoadFIZ_MotorGroups(std::string const &line);
-	void LoadFIZ_FieldRegulator(std::string const &line);
-	void LoadFIZ_FieldWeakening(std::string const &line);
-	void LoadFIZ_EmergencyContactor(std::string const &line);
-	void LoadFIZ_Exciter(std::string const &line);
-	void LoadFIZ_PileRegulator(std::string const &line);
-	void LoadFIZ_FieldShunting(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2264,10 +2253,8 @@ class Vehicle
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
-	bool readFieldRheostat(std::string const &line);
-	bool readLoadSchedule(std::string const &line);
-	bool readCircuitTableRow(std::string const &line);
-	void openCircuitTableSection(std::string const &partLoadLine);
+	void openGovernorTable(std::string const &partLoadLine);
+	bool readGovernorTableRow(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

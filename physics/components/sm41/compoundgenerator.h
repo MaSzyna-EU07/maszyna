@@ -14,25 +14,23 @@ http://mozilla.org/MPL/2.0/.
 // winding on the generator's own voltage; and a series winding against them, which bends the voltage down with the
 // current up to the short circuit. the electromotive force goes by their ampere-turns together along the magnetisation
 // curve, and with the revolutions.
-// held by physics::DieselElectricCircuit as `generator`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::sm41::DieselElectricCircuit as `generator`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
 #pragma once
 
 #include <vector>
 
-namespace physics
+#include "physics/components/sm41/measuredcurve.h"
+
+namespace physics::sm41
 {
 
 class CompoundGenerator
 {
   public:
 	// a point of a measured curve
-	struct CurvePoint
-	{
-		double x{0.0};
-		double y{0.0};
-	};
+	using CurvePoint = physics::sm41::CurvePoint;
 
 	struct Config
 	{
@@ -174,4 +172,4 @@ class CompoundGenerator
 	double temperature{20.0}; // of the armature [deg C]
 };
 
-} // namespace physics
+} // namespace physics::sm41
