@@ -1128,11 +1128,15 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks ) };
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
-        // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the binary
-        // terrain files are read and written as without world.terrain, rather than the scenery read from its text on every start
+        // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
+        // without world.terrain, rather than the scenery read from its text on every start: with the binary terrain files, and with the
+        // logic cache recorded without the key (of a release package built without it, or of the player's starts before the key) when
+        // that one is current
         terrainblocks = false;
         binaryterrain = classicterrain;
         WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
+        state.reset();
+        state = make_deserializer_state( Scenariofile, binaryterrain, terrainblocks );
     }
 
 	state->scratchpad.name = Scenariofile;
