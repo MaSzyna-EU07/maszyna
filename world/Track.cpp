@@ -4624,6 +4624,11 @@ double tightest_radius(TSegment const &Segment) {
 
 } // namespace
 
+double
+TTrack::TightestRadius() const {
+    return Segment != nullptr ? tightest_radius( *Segment ) : 0.0;
+}
+
 void
 path_table::CheckTracks() const {
 

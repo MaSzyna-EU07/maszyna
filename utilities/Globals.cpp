@@ -1401,8 +1401,8 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "physics.derailment")
     {
-        // new: the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment from the speed,
-        // monitor: the legacy draw, and the criteria to the log
+        // new (the default): the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment
+        // from the speed, monitor: the legacy draw, and the criteria to the log
         std::string model;
         ParseOne(Parser, model, 1);
         derailment = derailment_model_of(model);

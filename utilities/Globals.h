@@ -524,14 +524,16 @@ struct global_settings {
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
-	// monitor is the default until the speed limits of the bundled sceneries are checked against the criteria (some
-	// tracks allow more than the reference vehicle survives there): new is opt-in until then
+	// new is the default: the tracks whose speed limit allows more than a vehicle survives in their curve (144 of them
+	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below; on a curve
+	// without a limit the AI keeps to the one the curve takes (TController::curveSpeedLimit())
 	enum class derailment_model { off, old, physical, monitor };
-	derailment_model derailment = derailment_model::monitor;
-	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
-	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
-	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
-	// derailment::limited_verdict(). no: the criteria decide at any speed
+	derailment_model derailment = derailment_model::physical;
+	// physics.derailment.trustlimits, with new: on a track whose speed limit (and 10 % and 5 km/h over it) the curve and
+	// the cant alone don't take, a defect of the scenery, nothing the curve, the cant and the couplings bring about
+	// derails a vehicle under that speed; the track is told once in the log (derailment monitor: data:). what a buckle or
+	// the damage or unevenness of the track bring about derails at any speed, and so does everything on a track whose
+	// limit the curve takes, see derailment::limit_answers_for(). no: the criteria decide at any speed
 	bool derailment_trust_limits = true;
 	// physics.derailment.runthrough: the damage of a switch run through from its frog end (world/switchfork.h) acts with
 	// new, or is told with monitor: the throws of the events are refused for the rest of the run, and a vehicle running
@@ -1116,13 +1118,13 @@ inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
         default: { return "marked"; }
     }
 }
-// the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a
-// name it doesn't know)
+// the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
+// off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "new" ) { return global_settings::derailment_model::physical; }
     if( Name == "old" ) { return global_settings::derailment_model::old; }
     if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    return global_settings::derailment_model::monitor;
+    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
+    return global_settings::derailment_model::physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
     switch( Model ) {
