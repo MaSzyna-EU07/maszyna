@@ -820,11 +820,40 @@ void keep_exists(std::string const &Name, bool const Exists)
 }
 } // namespace load_cache
 
+#ifdef __APPLE__
+namespace
+{
+// the file systems of macOS name the files in utf-8 only. a name of the data is in 1250 and the folders above it (the game folder of
+// the player) in utf-8, so each part of the path is turned into utf-8 on its own
+std::string utf8Path(std::string_view const Path)
+{
+	std::string result;
+	result.reserve(Path.size());
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find('/', start), Path.size())};
+		result += data_text_to_utf8(std::string{Path.substr(start, end - start)});
+		if (end < Path.size())
+		{
+			result += '/';
+		}
+		start = end + 1;
+	}
+	return result;
+}
+} // namespace
+#endif
+
 bool FileExists(std::string const &Filename)
 {
 	if (auto const known{load_cache::exists(Filename)}; known.has_value())
 		return *known;
+#ifdef __APPLE__
+	auto const result{std::filesystem::exists(utf8Path(Filename))};
+#else
 	auto const result{std::filesystem::exists(Filename)};
+#endif
 	load_cache::keep_exists(Filename, result);
 	return result;
 }
@@ -1067,7 +1096,12 @@ std::string on_disk_to_write(std::string const &Filename, bool const Report)
 
 std::string FileCased(std::filesystem::path const &Filename)
 {
+#ifdef __APPLE__
+	// a name of the data in 1250 is looked for as its utf-8 (utf8Path())
+	return file_cased(std::filesystem::path{utf8Path(Filename.string())}, true);
+#else
 	return file_cased(Filename, true);
+#endif
 }
 
 std::string FileOnDisk(std::string const &Filename)
@@ -1078,7 +1112,12 @@ std::string FileOnDisk(std::string const &Filename)
 
 std::string FileOnDiskToWrite(std::string const &Filename)
 {
+#ifdef __APPLE__
+	// as FileCased(): a new file named in 1250 couldn't even be made there
+	return on_disk_to_write(utf8Path(Filename), true);
+#else
 	return on_disk_to_write(Filename, true);
+#endif
 }
 
 std::size_t FilesInAnotherCase()
