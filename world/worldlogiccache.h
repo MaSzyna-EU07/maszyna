@@ -278,6 +278,15 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
+// the hash with a number added, its bytes little-endian
+std::uint64_t mix(std::uint64_t Hash, std::uint64_t Value);
+// a hash of the bytes quick enough for the gigabytes of the tape of a large scenery, 8 of them at a time. each step is a bijection
+// of the hash for a given word, so two spans which differ in one word never meet
+std::uint64_t quick_hash(std::string_view Bytes, std::uint64_t Hash);
+// the hash with a state of the tape added, every field of it
+std::uint64_t mix_state(std::uint64_t Hash, parser_tape::state const &State);
+// the names of the files of a tape, which its tokens are given by their indices
+std::uint64_t files_hash(std::vector<std::string> const &Files);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
 

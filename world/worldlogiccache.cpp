@@ -48,10 +48,14 @@ std::array<char, 8> bytes_of(std::uint64_t const Value) {
 	return bytes;
 }
 
+} // namespace
+
 std::uint64_t mix(std::uint64_t const Hash, std::uint64_t const Value) {
 	auto const bytes{bytes_of(Value)};
 	return fnv1a(std::string_view{bytes.data(), bytes.size()}, Hash);
 }
+
+namespace {
 
 // the value of each field of the stamp of a file that isn't there
 constexpr std::uint64_t missing{~std::uint64_t{0}};
@@ -1183,8 +1187,8 @@ void copy_run(parser_tape::reader &Reader, parser_tape::writer &Writer, statemen
 	}
 }
 
-// a hash of the bytes quick enough for the gigabytes of the tape of a large scenery, 8 of them at a time. each step is a bijection
-// of the hash for a given word, so two spans which differ in one word never meet
+} // namespace
+
 std::uint64_t quick_hash(std::string_view const Bytes, std::uint64_t Hash) {
 	constexpr std::uint64_t multiplier{0x9E3779B97F4A7C15u};
 	auto const step{[](std::uint64_t const Value, std::uint64_t const Word) { return std::rotl((Value ^ Word) * multiplier, 29); }};
@@ -1214,13 +1218,14 @@ std::uint64_t mix_state(std::uint64_t Hash, parser_tape::state const &State) {
 	return mix(Hash, State.layer_file ? 1 : 0);
 }
 
-// the names of the files of the tape, which the copies of its tokens are given by their indices
 std::uint64_t files_hash(std::vector<std::string> const &Files) {
 	auto hash{mix(fnv1a(std::string_view{}), Files.size())};
 	for (auto const &name : Files)
 		hash = mix(fnv1a(name, hash), name.size());
 	return hash;
 }
+
+namespace {
 
 // the key of a run of statements: what its segment is copied from. those are its entries up to its first token, the first token as
 // it is read, then the bytes of the whole tape from there to the end of the entries after the run which go with it, read from the
