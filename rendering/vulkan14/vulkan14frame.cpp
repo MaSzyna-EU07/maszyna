@@ -254,6 +254,31 @@ VkRenderingAttachmentInfo attachment_info(VkImageView View, VkImageLayout Layout
 	return info;
 }
 
+// the image, already a transfer source, copied into a buffer the cpu reads once the gpu is done with the frame value
+void copyScreenshot(vk14::command_stream *commands, vk14::allocator &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
+                    std::uint64_t const value)
+{
+	scene.screenshot = std::make_shared<vk14::buffer>();
+	if (false == scene.screenshot->create(memory, static_cast<VkDeviceSize>(extent.width) * extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "screenshot"))
+		return;
+	VkBufferImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
+	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.imageExtent = {extent.width, extent.height, 1};
+	VkCopyImageToBufferInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2;
+	copy.srcImage = image;
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	copy.dstBuffer = scene.screenshot->handle();
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	commands->copy_image_to_buffer2(&copy);
+	host_read_barrier(commands);
+	scene.screenshot_pending = true;
+	scene.screenshot_value = value;
+	scene.screenshot_extent = extent;
+}
+
 } // namespace
 
 // the data of the frames, prepared once the renderer is there
@@ -1036,6 +1061,16 @@ bool vulkan14_renderer::Render()
 		}
 		m_commands->end_rendering();
 		ctx.passes.end_pass();
+		// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
+		// doesn't allow it) the output of the main viewport below stands in
+		if (ismain && scene.screenshot_wanted && scene.screenshotInterface && window->Readable() && (false == scene.screenshot_pending))
+		{
+			scene.screenshot_wanted = false;
+			vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+			scene.screenshotOfWindow = true;
+			scene.screenshotBgra = (window->format() == VK_FORMAT_B8G8R8A8_UNORM) || (window->format() == VK_FORMAT_B8G8R8A8_SRGB);
+			copyScreenshot(m_commands, ctx.memory, scene, window->image(), window->extent(), value);
+		}
 		vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)});
 	}
 	if (false == uidrawn)
@@ -1048,28 +1083,9 @@ bool vulkan14_renderer::Render()
 	{
 		scene.screenshot_wanted = false;
 		auto &output{*scene.targets.front().output};
-		VkExtent2D const extent{output.desc().extent.width, output.desc().extent.height};
-		scene.screenshot = std::make_shared<vk14::buffer>();
-		if (scene.screenshot->create(ctx.memory, static_cast<VkDeviceSize>(extent.width) * extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "screenshot"))
-		{
-			vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
-			VkBufferImageCopy2 region{};
-			region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
-			region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-			region.imageExtent = {extent.width, extent.height, 1};
-			VkCopyImageToBufferInfo2 copy{};
-			copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2;
-			copy.srcImage = output.handle();
-			copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-			copy.dstBuffer = scene.screenshot->handle();
-			copy.regionCount = 1;
-			copy.pRegions = &region;
-			m_commands->copy_image_to_buffer2(&copy);
-			host_read_barrier(m_commands);
-			scene.screenshot_pending = true;
-			scene.screenshot_value = value;
-			scene.screenshot_extent = extent;
-		}
+		vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+		scene.screenshotOfWindow = false;
+		copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
@@ -4994,6 +5010,16 @@ void vulkan14_renderer::MakeScreenshot()
 	if (m_context)
 	{
 		m_context->scene.screenshot_wanted = true;
+		m_context->scene.screenshotInterface = false;
+	}
+}
+
+void vulkan14_renderer::MakeInterfaceScreenshot()
+{
+	if (m_context)
+	{
+		m_context->scene.screenshot_wanted = true;
+		m_context->scene.screenshotInterface = true;
 	}
 }
 
@@ -5014,13 +5040,22 @@ void vulkan14_renderer::update_screenshot()
 	auto const height{static_cast<int>(scene.screenshot_extent.height)};
 	scene.screenshot->invalidate(0, VK_WHOLE_SIZE);
 	auto const *rgba{scene.screenshot->mapped()};
-	// rgb rows as glReadPixels() of the opengl renderer gives them: the rows of the images are those of opengl (decision K8)
+	// rgb rows as glReadPixels() of the opengl renderer gives them: the rows of the images are those of opengl (decision K8),
+	// while those of the window, flipped into it, start at the top
 	auto *image = new char[static_cast<std::size_t>(width) * height * 3];
-	for (std::size_t pixel = 0; pixel < static_cast<std::size_t>(width) * height; ++pixel)
+	std::size_t const red{scene.screenshotBgra ? 2u : 0u};
+	std::size_t const blue{2u - red};
+	for (std::size_t row = 0; row < static_cast<std::size_t>(height); ++row)
 	{
-		image[pixel * 3 + 0] = static_cast<char>(rgba[pixel * 4 + 0]);
-		image[pixel * 3 + 1] = static_cast<char>(rgba[pixel * 4 + 1]);
-		image[pixel * 3 + 2] = static_cast<char>(rgba[pixel * 4 + 2]);
+		auto const source{scene.screenshotOfWindow ? static_cast<std::size_t>(height) - 1 - row : row};
+		for (std::size_t column = 0; column < static_cast<std::size_t>(width); ++column)
+		{
+			auto const from{(source * width + column) * 4};
+			auto const to{(row * width + column) * 3};
+			image[to + 0] = static_cast<char>(rgba[from + red]);
+			image[to + 1] = static_cast<char>(rgba[from + 1]);
+			image[to + 2] = static_cast<char>(rgba[from + blue]);
+		}
 	}
 	scene.screenshot.reset();
 	screenshot_manager::save(image, width, height);
