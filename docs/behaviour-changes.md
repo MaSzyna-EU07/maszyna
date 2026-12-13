@@ -296,6 +296,19 @@ existing data.
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
 
+## Sound
+
+- **The rails sing as a train comes and passes** (#584, #655, #661, #685, fix/rail-singing-3d), on by default. A listener
+  by the track hears the rail next to them ring with the trains coming or going along it, from up to 1500 m, and the wheels
+  of a near train, heard from where they are, with the pitch dropping as they pass (the Doppler effect of `sound.doppler`).
+  A camera moving with a train hears its wheels steadily, as a listener riding along would. In a closed cab it loses 20 dB,
+  as measured cab levels say a cab takes, and the cab's own train is heard through it; before fix/rail-singing-3d the own train wasn't
+  heard and the others came from a point at the listener. The volume follows CNOSSOS-EU (Directive (EU) 2015/996): it
+  rises with the speed about as 30 lg(v), every axle of the train adds to it, and a heavier axle is a little quieter; no
+  sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from 50 km/h. Needs: nothing; the
+  sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before it; the other
+  `sound.railsinging.*` keys set its volume, range and losses.
+
 ## Rendering
 
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
