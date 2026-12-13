@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "environment/liveweather.h"
 #include "simulation/simulationtest.h"
+#include "simulation/includedsbt.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
@@ -988,7 +989,7 @@ state_serializer::logic_cache_engine() {
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
-state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks ) {
+state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain ) {
 
     // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
     world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
@@ -1022,9 +1023,11 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     else {
         reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
         if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
-            // recorded where an included SBT file gave the geometry of the scenery (include_binary_terrain()): no cache of the shapes goes with it
+            // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
+            // and the load went on as without the key, with the default binary terrain file where there is one
             auto sbtsettings { settings };
             sbtsettings.includedSbt = true;
+            sbtsettings.binary_terrain = Classicterrain;
             if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table ).empty() ) {
                 settings = std::move( sbtsettings );
                 reason.clear();
@@ -1143,7 +1146,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
-	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks ) };
+	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
         // without world.terrain, rather than the scenery read from its text on every start: with the binary terrain files, and with the
@@ -1153,17 +1156,20 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         binaryterrain = classicterrain;
         WriteLog( "Shape cache not used: no logic cache is recorded, the binary terrain files are used as without world.terrain" );
         state.reset();
-        state = make_deserializer_state( Scenariofile, binaryterrain, terrainblocks );
+        state = make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain );
     }
     if( ( true == terrainblocks ) && ( true == state->cachesettings.includedSbt ) ) {
-        // the logic cache was recorded with an included SBT file giving the geometry of the scenery: the shapes are read as without
-        // world.terrain from the start, as they were from that file on, before which none was read
+        // the logic cache was recorded where world.terrain gave way to an included SBT file: the load goes as without world.terrain from
+        // the start, as it went from that file on, before which no shape was read
         terrainblocks = false;
+        binaryterrain = classicterrain;
         WriteLog( "Shape cache not used: an included SBT file gives the geometry of the scenery, as without world.terrain" );
     }
 
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
+    // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
+    state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
@@ -1947,9 +1953,11 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
-        if( ( true == state->cachesettings.terrain ) && ( false == state->scratchpad.binary.terrainBlocks ) ) {
-            // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes with it
+        if( true == state->scratchpad.binary.terrainGaveWay ) {
+            // world.terrain gave way to an included SBT file (include_binary_terrain()): the cache says so, as no cache of the shapes goes
+            // with it, and that the load went on as without the key, with the default binary terrain file where there is one
             state->cachesettings.includedSbt = true;
+            state->cachesettings.binary_terrain = state->scratchpad.binary.terrainClassic;
         }
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
@@ -3296,6 +3304,80 @@ state_serializer::open_trainset( cParser &Input, scene::scratch_data &Scratchpad
 
 namespace {
 
+// what include_binary_terrain() decides on: the state of the load at an included SBT file
+simulation::IncludedSbtState
+included_sbt_state( std::string const &File, scene::scratch_data const &Scratchpad ) {
+
+    auto const &binary { Scratchpad.binary };
+    auto const terrainfiles { false == binary.terrain_textfiles.empty() };
+    auto const alreadyused { std::ranges::find( binary.terrain_files, File ) != binary.terrain_files.end() };
+    return simulation::IncludedSbtState {
+        // the file is read only where it matters, as before
+        .usable = ( false == terrainfiles ) && ( false == alreadyused ) && simulation::Region->is_scene( File ),
+        .terrainFiles = terrainfiles,
+        .alreadyUsed = alreadyused,
+        .othersInUse = false == binary.terrain_files.empty(),
+        .initialized = Scratchpad.initialized,
+        .defaultSbt = binary.terrain_default,
+        .terrain = binary.terrain,
+        .includedInUse = binary.terrain_included,
+        .nothingSkipped = ( binary.geometry_skipped == 0 ) && ( Global.file_binary_terrain_skipped == 0 ),
+        .geometryImported = binary.geometry_imported > 0 };
+}
+
+// carries out what include_binary_terrain() decided of an included SBT file other than taking it: the log, and the fallback where the
+// file can't be used. true if the file is taken
+bool
+apply_included_sbt_decision( simulation::IncludedSbtDecision const Decision, std::string const &File, scene::scratch_data &Scratchpad ) {
+
+    auto &binary { Scratchpad.binary };
+    switch( Decision ) {
+        using enum simulation::IncludedSbtDecision;
+        case ignoredForTerrainFiles:
+            // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
+            WriteLog( "Included SBT file: " + File + " ignored, the scenery uses terrain files" );
+            return false;
+        case ignoredAlreadyUsed:
+            WriteLog( "Included SBT file: " + File + " is already in use, ignored" );
+            return false;
+        case ignoredUnusable:
+            // the file is missing, or of a type or version we can't read. nothing changes: the default file if there's one, or the text
+            // otherwise, remains the source of the geometry
+            WriteLog( "Included SBT file: " + File + " can't be used, ignored" );
+            return false;
+        case missingTooLate:
+            // the other named files are loaded already, it's too late to give up on them
+        case missing:
+            ErrorLog( "Bad scenario: included SBT file \"" + File + "\" can't be used, the geometry it should provide will be missing" );
+            return false;
+        case fallBackOnDefault:
+            // the default file was made out of the complete text of this scenario, so it can stand in for the incomplete set
+            binary.terrain_files.clear();
+            binary.terrain_included = false;
+            WriteLog( "Included SBT file: " + File + " can't be used, falling back on the default SBT" );
+            return false;
+        case fallBackOnText:
+            // none of the text definitions was skipped so far, so the whole scenery can still be read from the text
+            binary.terrain_files.clear();
+            binary.terrain_included = false;
+            binary.terrain = false;
+            Global.file_binary_terrain_state = false;
+            WriteLog( "Included SBT file: " + File + " can't be used, the scenery will be loaded from the text files" );
+            return false;
+        case ignoredForText:
+            // part of the geometry was read from the text already, and the binary file would bring it in for the second time
+            WriteLog( "Included SBT file: " + File + " ignored, the scenery geometry is already being loaded from the text files" );
+            return false;
+        case ignoredForDefault:
+            // likewise if the default file was loaded by now
+            WriteLog( "Included SBT file: " + File + " ignored, the scenery geometry is already loaded from the default SBT" );
+            return false;
+        case taken:
+            return true;
+    }
+    return false;
+}
+
 // processes binary terrain file named by a terrain directive.
 // a binary terrain file holds all static geometry of the scenery it was written for, and while one is in use
 // the text definitions of that geometry are skipped, wherever they are. the two can't be mixed without some
@@ -3313,69 +3395,28 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool 
         WriteLog( "Included SBT file: " + File + " ignored, the scenery goes onto the planet (world.planet)" );
         return;
     }
+    auto state { included_sbt_state( File, Scratchpad ) };
     if( true == binary.terrainBlocks ) {
         // a replay meets the file only where the recording went on with world.terrain, and its count of the shapes misses those of the cache
-        if( ( true == Replaying ) || ( binary.geometry_imported > 0 ) || ( true == Scratchpad.initialized ) || ( false == binary.terrain_textfiles.empty() )
-         || ( false == simulation::Region->is_scene( File ) ) ) {
+        if( false == simulation::TerrainGivesWay( state, binary.terrainClassic, Replaying ) ) {
             // the shapes are read from the text into the cache of the shapes, the file would bring them in twice
             WriteLog( std::format( "Included SBT file: {} ignored, the shapes come from the cache of the shapes (world.terrain)", File ) );
             return;
         }
-        // the file gives the geometry of the scenery without world.terrain, and no shape was read yet: it gives it with the key too, so
-        // that the scenery looks as without it. the shapes are read as without the key, and no cache of the shapes goes with the logic
-        // cache (load_settings::includedSbt)
+        // the load without world.terrain takes the file, and no shape was read yet: world.terrain gives way to it, so that the scenery
+        // looks as without the key. from here on the load goes as without the key, with the default binary terrain file of the scenario
+        // where there is one, which stands in for the included files if one of them can't be used. no cache of the shapes goes with the
+        // logic cache (load_settings::includedSbt)
         binary.terrainBlocks = false;
         binary.terrain_heights = false;
-        WriteLog( std::format( "Included SBT file: {} gives the geometry of the scenery, the shapes are read as without world.terrain", File ) );
+        binary.terrainGaveWay = true;
+        binary.terrain = binary.terrainClassic;
+        binary.terrain_default = binary.terrainClassic;
+        Global.file_binary_terrain_state = binary.terrainClassic;
+        state = simulation::WithoutTerrainKey( state, binary.terrainClassic );
+        WriteLog( std::format( "Included SBT file: {}: world.terrain gives way to it, the shapes are read as without the key", File ) );
     }
-    if( false == binary.terrain_textfiles.empty() ) {
-        // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
-        WriteLog( "Included SBT file: " + File + " ignored, the scenery uses terrain files" );
-        return;
-    }
-    if( std::find( binary.terrain_files.begin(), binary.terrain_files.end(), File ) != binary.terrain_files.end() ) {
-        WriteLog( "Included SBT file: " + File + " is already in use, ignored" );
-        return;
-    }
-
-    if( false == simulation::Region->is_scene( File ) ) {
-        // the file is missing, or of a type or version we can't read
-        if( true == binary.terrain_files.empty() ) {
-            // nothing changes: the default file if there's one, or the text otherwise, remains the source of the geometry
-            WriteLog( "Included SBT file: " + File + " can't be used, ignored" );
-        }
-        else if( true == Scratchpad.initialized ) {
-            // the other named files are loaded already, it's too late to give up on them
-            ErrorLog( "Bad scenario: included SBT file \"" + File + "\" can't be used, the geometry it should provide will be missing" );
-        }
-        else if( true == binary.terrain_default ) {
-            // the default file was made out of the complete text of this scenario, so it can stand in for the incomplete set
-            binary.terrain_files.clear();
-            binary.terrain_included = false;
-            WriteLog( "Included SBT file: " + File + " can't be used, falling back on the default SBT" );
-        }
-        else if( ( binary.geometry_skipped == 0 ) && ( Global.file_binary_terrain_skipped == 0 ) ) {
-            // none of the text definitions was skipped so far, so the whole scenery can still be read from the text
-            binary.terrain_files.clear();
-            binary.terrain_included = false;
-            binary.terrain = false;
-            Global.file_binary_terrain_state = false;
-            WriteLog( "Included SBT file: " + File + " can't be used, the scenery will be loaded from the text files" );
-        }
-        else {
-            ErrorLog( "Bad scenario: included SBT file \"" + File + "\" can't be used, the geometry it should provide will be missing" );
-        }
-        return;
-    }
-
-    if( binary.geometry_imported > 0 ) {
-        // part of the geometry was read from the text already, and the binary file would bring it in for the second time
-        WriteLog( "Included SBT file: " + File + " ignored, the scenery geometry is already being loaded from the text files" );
-        return;
-    }
-    if( ( true == Scratchpad.initialized ) && ( true == binary.terrain ) && ( false == binary.terrain_included ) ) {
-        // likewise if the default file was loaded by now
-        WriteLog( "Included SBT file: " + File + " ignored, the scenery geometry is already loaded from the default SBT" );
+    if( false == apply_included_sbt_decision( simulation::DecideIncludedSbt( state ), File, Scratchpad ) ) {
         return;
     }
 

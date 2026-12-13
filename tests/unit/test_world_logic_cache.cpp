@@ -120,10 +120,13 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 TEST_CASE("with world.terrain a cache recorded where an included SBT file gave the geometry reads only as such") {
 	test::scratch_folder const folder{"logic_cache_sbt"};
 	folder.write("main.scn", "terrain part.sbt endterrain\nnode 1 0 a model 0 0 0 none 1 endmodel\n");
+	auto const included{folder.write("part.unbounded.sbt", "the geometry")};
 	parser_tape::writer recorder;
 	{
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
 		input.startRecording(recorder);
+		// the load watches the file the terrain directive names, as deserialize_terrain() does
+		input.recordFile(included);
 		while (!input.getToken<std::string>().empty()) {
 			// the tokens only go onto the tape
 		}
@@ -149,6 +152,14 @@ TEST_CASE("with world.terrain a cache recorded where an included SBT file gave t
 	auto marked{plain};
 	marked.includedSbt = true;
 	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), marked) == world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), plain));
+	// the load went on as without the key: whether the default binary terrain file of the scenario was there is a part of what the
+	// cache stands for, as it is without the key
+	auto withdefault{sbt};
+	withdefault.binary_terrain = true;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, withdefault, back).empty());
+	// the included file changed: the cache is out of date
+	folder.write("part.unbounded.sbt", "the geometry, changed");
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, sbt, back).empty());
 }
 
 TEST_CASE("the logic cache checks its files by their bytes when their times are others, as in a release package installed") {
