@@ -46,8 +46,7 @@ struct deserializer_state {
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
 	// the trainsets recorded
-	std::vector<world_logic_cache::RecordedTrainset> trainsets;
-	std::size_t trainsetstart { 0 };
+	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
 	struct binding_source {
 		std::string_view reason;

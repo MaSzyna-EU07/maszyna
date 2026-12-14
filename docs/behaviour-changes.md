@@ -271,13 +271,16 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
-- **`world.regions yes`: every consist is made, with all of its trainset** (#767; `world.regions` is off by default). The
-  statements of a trainset (`trainset`, its vehicles, `endtrainset`) now load together: those of a consist standing with no
-  driver in the region of its tracks, all the others with the whole package. Before, a vehicle that made a track at the free end
-  of its own (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made
-  and the log got `placed on nonexistent path` and `Bad trainset: empty trainset`. Notices: on wrzosy_roj34800 the road car
-  `auto_155` is there and drives, as with `world.regions no`, so it gets a physicslog, and in longer runs the road cars near it
-  can drive otherwise than before. A trainset left open (no `endtrainset` before the next `trainset`) ends with the statement ahead of the next one.
+- **`world.regions yes`: the statements of a trainset load together** (#767; `world.regions` is off by default). The statements
+  of a trainset (`trainset`, `reversed`, `assignment`, its vehicles, `endtrainset`) now load together: those of a consist standing
+  with no driver in the region of its tracks, unless the trainset holds a statement of a region other than those of its vehicles;
+  every other trainset with the whole package. Before, a vehicle that made a track at the free end of its own
+  (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made and the log
+  got `placed on nonexistent path` and `Bad trainset: empty trainset`. A consist with no driver whose trainset holds a statement of
+  another region still loads with the whole package, and is made only when the region of its track is loaded at the start.
+  Notices: on wrzosy_roj34800 the road car `auto_155` is there and drives, as with `world.regions no`, so it gets a
+  physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
+  before the next `trainset`) ends with the statement ahead of the next one.
   Needs: nothing.
 - **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
   `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
@@ -290,6 +293,17 @@ existing data.
   the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
   on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
   and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
+- **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
+  `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
+  threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
+  `modelstreaming.evictafter` seconds (30 by default) away from it, whatever `modelstreaming` says (#774). A section is
+  drawn whole once its shapes are there. If they aren't yet, the far terrain stands in for it in the main view
+  (`gfx.terrain.far` on, on the plane); elsewhere (shadows, reflections, without the far terrain, on a curved world)
+  the section is missing till they come. The ring around the camera and the loading screen make this rare. A block that
+  can't be read again leaves the section drawn without those shapes. The meshes of the sections don't count against
+  `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
+  streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
+  jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
