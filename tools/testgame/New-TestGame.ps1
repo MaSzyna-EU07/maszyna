@@ -11,6 +11,9 @@ take no space. Whatever a run may write into goes into real folders of its own:
 - textures, terrain, dynamic: the same, with -CopyTextures, -CopyTerrain and -CopyDynamic. The editor saves a
   heightmap terrain into terrain\<name>, and tests\scenarios\run.py writes its vehicle variants into
   dynamic\<vehicle dir>, so those are to be copied for such a test;
+- scripts: the same, with scripts\kilometry always a real folder of its own (copied when the data has it): the Python
+  cab screens of some vehicles write their mileage there. A vehicle whose screen keeps it in dynamic\<vehicle
+  dir>\kilometry writes through the junction unless its folder is named in -CopyDynamic;
 - a name may be a path of subfolders, such as -CopyDynamic pkp\e6act_v2: the folders on the way (pkp) are real
   folders with their files copied and their other subfolders junctions, and only the last one is copied whole. Name
   the vehicle folder rather than pkp, which would copy every vehicle of it;
@@ -80,6 +83,7 @@ $split = [ordered]@{
     'textures' = @{ Copied = $CopyTextures; Excluded = @() }
     'terrain'  = @{ Copied = $CopyTerrain; Excluded = @() }
     'dynamic'  = @{ Copied = $CopyDynamic; Excluded = @() }
+    'scripts'  = @{ Copied = @('kilometry'); Excluded = @() }
 }
 foreach ($name in $split.Keys) {
     $split[$name].Copied = @(foreach ($copy in $split[$name].Copied) { ConvertTo-CopyPath $name $copy })
@@ -128,6 +132,9 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $source $copy))) { Write-Warning "$name\$copy isn't in the data, nothing copied" }
         }
     }
+    # the cab screens write into scripts\kilometry, so it's the run's own even where the data has none
+    $kilometry = Join-Path $Destination 'scripts\kilometry'
+    if (-not (Test-Path -LiteralPath $kilometry)) { New-Item -ItemType Directory $kilometry | Out-Null }
 
     New-Item -ItemType Directory (Join-Path $Destination 'appdata') | Out-Null
     New-Item -ItemType Directory (Join-Path $Destination 'localappdata') | Out-Null

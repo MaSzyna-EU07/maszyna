@@ -137,12 +137,13 @@ private:
 class reader {
 public:
 	reader() = default;
-	// Includes: the include entries come out too, rather than being passed over
-	explicit reader(std::string_view Bytes, bool Includes = false);
+	// Includes: the include entries come out too, rather than being passed over; Files: the file entries too, each with its name as
+	// its text, so that the entries can be copied through a writer one by one into the same bytes
+	explicit reader(std::string_view Bytes, bool Includes = false, bool Files = false);
 
 	// the next entry that isn't internal to the tape, decoded, or entry_kind::end at the end of the tape or past a broken entry
 	entry_kind next_kind() const { return m_next; }
-	// the text of the next entry, a token or a text
+	// the text of the next entry, a token or a text, or the name of a file entry
 	std::string_view next_text() const { return m_nexttext; }
 	// the include of the next entry, an include
 	include_entry const &next_include() const { return m_nextinclude; }
@@ -180,6 +181,7 @@ private:
 	std::string_view m_nexttext;
 	include_entry m_nextinclude;
 	bool m_includes{false};
+	bool m_fileentries{false};
 	state m_nextstate;
 	state m_current;
 	bool m_broken{false};

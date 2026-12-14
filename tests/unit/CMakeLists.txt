@@ -60,6 +60,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
+	# and the server of the diagnostic channel, the lines of the tools on this machine
+	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
 	# the snow lying, as the weather lays it, drifts and melts it
 	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
 	# and the weather made of the climate of a place
@@ -88,6 +90,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	# and the cadastral parcels of ULDK read and joined
 	"${CMAKE_SOURCE_DIR}/editor/editorParcel.cpp"
+	# and what a change of the layout of a piece of a road means for the rest of the road
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
+	# and the safety barriers along the roads
+	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"

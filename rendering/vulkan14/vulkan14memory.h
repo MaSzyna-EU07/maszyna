@@ -212,6 +212,8 @@ struct image_desc
 	VkComponentMapping components{VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY};
 	// used by the queues of the families the allocator shares between (allocator::share_between())
 	bool shared{false};
+	// its metal texture is exported (VK_EXT_metal_objects, metalfx on macOS)
+	bool metal{false};
 };
 
 class image

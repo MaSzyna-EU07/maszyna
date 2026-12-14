@@ -336,7 +336,7 @@ void vulkan14_renderer::draw_debug_ui()
 			gfx::exposure_settings::draw_debug_ui(scene.exposure.values);
 			ImGui::Separator();
 			// dlss (gfx.antialiasing dlss), set at the start
-			if (Global.gfx_dlss() || (m_dlssrender.x > 0))
+			if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx))
 			{
 				m_context->dlss.draw_debug_ui();
 				ImGui::Separator();
