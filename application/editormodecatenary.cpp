@@ -9900,11 +9900,11 @@ void catenary_editor::render_catenary_chain_name()
 		if (catenary_chain_rename(static_cast<std::size_t>(index), tool.chain_name.data()))
 		{
 			tool.status = format(STR_C("Chain %s is %s now, with its disconnectors and connections"), old.c_str(), tool.chain_name.data());
-			// its poles named after it (the user 2026-12-13): the steps to undo remember the old names, so they go
-			if (auto const renamed{catenary_chain_name_poles(static_cast<std::size_t>(index))}; renamed > 0)
+			// its poles named after it (the user 2026-12-13), asked first: the steps to undo remember the old names, so they go
+			if (catenary_chain_poles_to_name(static_cast<std::size_t>(index)) > 0)
 			{
-				tool.undo.clear();
-				tool.status += ", " + format(STR_C("poles renamed after it: %d (the undo steps before this are gone)"), static_cast<int>(renamed));
+				tool.name_poles_of = index;
+				ImGui::OpenPopup("##namepoles");
 			}
 		}
 		else
@@ -9914,7 +9914,33 @@ void catenary_editor::render_catenary_chain_name()
 		}
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles are named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"));
+		ImGui::SetTooltip("%s", STR_C("Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles can be named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"));
+	render_catenary_name_poles();
+}
+
+// the question after renaming a chain: its poles named after it too? (the review of #789: it drops the undo steps, so not on its own)
+void catenary_editor::render_catenary_name_poles()
+{
+	auto &tool{m_catenary};
+	if (false == ImGui::BeginPopup("##namepoles"))
+	{
+		tool.name_poles_of = -1;
+		return;
+	}
+	auto const index{tool.name_poles_of};
+	auto const count{index >= 0 ? catenary_chain_poles_to_name(static_cast<std::size_t>(index)) : 0};
+	ImGui::TextUnformatted(format(STR_C("Name the poles of the chain after it (%d)? The undo steps before this go."), static_cast<int>(count)).c_str());
+	if (ImGui::Button(STR_C("Name the poles")) && count > 0)
+	{
+		auto const renamed{catenary_chain_name_poles(static_cast<std::size_t>(index))};
+		tool.undo.clear();
+		tool.status = format(STR_C("poles renamed after the chain: %d (the undo steps before this are gone)"), static_cast<int>(renamed));
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Leave them")))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
 }
 
 void catenary_editor::render_catenary_wires_ui()

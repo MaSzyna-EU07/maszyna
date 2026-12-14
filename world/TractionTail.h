@@ -69,7 +69,16 @@ read_traction_tail( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Ta
             Tail.pulled = true;
         }
         else if( token == "noy" ) {
-            Tail.no_y[ Parser.getToken<std::string>() == "end" ? 1 : 0 ] = true;
+            // "noy" without start|end (hand edited) leaves the next token to the loop rather than eating it (the review of #789:
+            // "noy endtraction" ran on into the next node)
+            auto const which { Parser.getToken<std::string>() };
+            if( which == "start" || which == "end" ) {
+                Tail.no_y[ which == "end" ? 1 : 0 ] = true;
+            }
+            else {
+                token = which;
+                continue;
+            }
         }
         else if( token == "gap" ) {
             auto const which { Parser.getToken<std::string>() == "messenger" ? 1 : 0 };

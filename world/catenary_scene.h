@@ -259,6 +259,8 @@ std::string catenary_chain_pole_name( std::size_t Chain, std::size_t Position );
 // słupy łańcucha z nazwą nadaną przez użytkownika nazwane od niego po kolei, "<łańcuch>_S1", "_S2", ... z odwołaniami w pliku
 // (łańcuchy, kotwienia, uszynienia, odłączniki); słup nazwany już od innego łańcucha, w którym też stoi, zostaje. Liczba przemianowanych
 std::size_t catenary_chain_name_poles( std::size_t Index );
+// how many poles catenary_chain_name_poles would rename, without renaming them
+std::size_t catenary_chain_poles_to_name( std::size_t Index );
 // wolna nazwa nowej podstacji ("<plik>_pt<n>") albo kabiny ("<plik>_ks<n>")
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny

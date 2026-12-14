@@ -21506,8 +21506,8 @@ msgstr "Odłącznik %s między łańcuchami, otwarty"
 msgid "Disconnector %s with the feeder cable, closed"
 msgstr "Odłącznik %s z kablem zasilacza, zamknięty"
 
-msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles are named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"
-msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten, a słupy łańcucha nazywają się od niej (nazwa_S1, nazwa_S2, ...; słup nazwany już od innego łańcucha zostaje)"
+msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles can be named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"
+msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten, a słupy łańcucha można nazwać od niej (nazwa_S1, nazwa_S2, ...; słup nazwany już od innego łańcucha zostaje)"
 
 msgid "Feeder (to the cable)"
 msgstr "Zasilający (do kabla)"
@@ -21557,8 +21557,8 @@ msgstr "Odłącznik %s na izolatorze sekcyjnym przy %s, zamknięty"
 msgid "Power: LMB on a pole selects it, LMB on a disconnector selects it"
 msgstr "Zasilanie: LPM na słupie go zaznacza, LPM na odłączniku go zaznacza"
 
-msgid "poles renamed after it: %d (the undo steps before this are gone)"
-msgstr "słupy przemianowane od niego: %d (wcześniejsze kroki cofania przepadły)"
+msgid "poles renamed after the chain: %d (the undo steps before this are gone)"
+msgstr "słupy przemianowane od łańcucha: %d (wcześniejsze kroki cofania przepadły)"
 
 msgid "Name##disconnector"
 msgstr "Nazwa##disconnector"
@@ -21582,3 +21582,12 @@ msgstr "Bez podwieszenia Y przy tym słupie"
 
 msgid "The spans on both sides of this suspension get no Y wire, though their type of net has one. Below 1 m of system height the shortest Y of the type is used anyway"
 msgstr "Przęsła po obu stronach tego podwieszenia nie dostają linki Y, choć ich typ sieci ją ma. Przy wysokości konstrukcyjnej poniżej 1 m i tak jest najkrótszy Y typu"
+
+msgid "Name the poles of the chain after it (%d)? The undo steps before this go."
+msgstr "Nazwać słupy łańcucha od niego (%d)? Wcześniejsze kroki cofania przepadną."
+
+msgid "Name the poles"
+msgstr "Nazwij słupy"
+
+msgid "Leave them"
+msgstr "Zostaw"

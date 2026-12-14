@@ -10739,6 +10739,7 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     for( auto const s : suspensions ) {
         auto &suspension { Suspensions[ s ] };
         rename( suspension.data.name, suspension_names );
+        rename( suspension.data.pull_from, suspension_names );
         suspension.file = File;
         suspension.skin = ( suspension.data.skin.empty() ? target->skin : suspension.data.skin );
     }
@@ -10748,6 +10749,7 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
         for( auto &pair : data.messenger_from ) { rename( pair.first, suspension_names ); rename( pair.second, suspension_names ); }
         for( auto &name : data.second_net ) { rename( name, suspension_names ); }
         for( auto &insulator : data.insulators ) { rename( insulator.after, suspension_names ); }
+        for( auto &pair : data.shared ) { rename( pair.first, suspension_names ); }
         rename( data.middle, suspension_names );
         for( auto *name : { &data.anchor_start, &data.anchor_end, &data.anchor_start_contact, &data.anchor_end_contact } ) { rename( *name, anchor_names ); }
         Chains[ c ].file = File;
@@ -11608,7 +11610,14 @@ catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
     auto const old { Chains[ Index ].data.name };
     if( Name == old ) { return true; }
     auto const &file { Chains[ Index ].file };
-    auto const taken = [ &file, &Name ]( scene_chain const &Other ) { return false == Other.removed && Other.file == file && Other.data.name == Name; };
+    // without regard to case (the review of #789): the spans of a chain are named in lower case (span_name), so "T1" next to "t1"
+    // would give two spans of one name
+    auto const same = []( std::string_view const A, std::string_view const B ) {
+        return A.size() == B.size() && std::equal( A.begin(), A.end(), B.begin(), []( unsigned char const L, unsigned char const R ) { return std::tolower( L ) == std::tolower( R ); } );
+    };
+    auto const taken = [ Index, &file, &Name, &same ]( scene_chain const &Other ) {
+        return &Other != &Chains[ Index ] && false == Other.removed && Other.file == file && same( Other.data.name, Name );
+    };
     if( std::ranges::any_of( Chains, taken ) ) { return false; }
     // odłączniki pliku: końce "od" i "do"
     for( std::size_t item = 0; item < Disconnectors.size(); ++item ) {
@@ -11671,10 +11680,14 @@ rename_suspensions( std::string const &File, std::map<std::string, std::string> 
     auto const rename = [ &Renames ]( std::string &Name ) {
         if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
     };
+    // every suspension of the file: its own name, and the pull-off of the neighbouring track it goes on from (pull_from)
     std::vector<std::size_t> suspensions;
     for( std::size_t k = 0; k < Suspensions.size(); ++k ) {
-        if( Suspensions[ k ].removed || Suspensions[ k ].file != File || false == Renames.contains( Suspensions[ k ].data.name ) ) { continue; }
-        rename( Suspensions[ k ].data.name );
+        if( Suspensions[ k ].removed || Suspensions[ k ].file != File ) { continue; }
+        auto &data { Suspensions[ k ].data };
+        if( false == Renames.contains( data.name ) && false == Renames.contains( data.pull_from ) ) { continue; }
+        rename( data.name );
+        rename( data.pull_from );
         suspensions.push_back( k );
     }
     for( auto &chain : Chains ) {
@@ -11688,6 +11701,7 @@ rename_suspensions( std::string const &File, std::map<std::string, std::string> 
         for( auto &name : data.second_net ) { rename( name ); }
         for( auto &insulator : data.insulators ) { rename( insulator.after ); }
         for( auto &connection : data.connections ) { rename( connection.after ); }
+        for( auto &pair : data.shared ) { rename( pair.first ); }
         rename( data.middle );
     }
     for( auto &anchor : Anchors ) {
@@ -11736,9 +11750,12 @@ catenary_chain_pole_name( std::size_t const Chain, std::size_t const Position ) 
     return suspension_named( chain.file, wanted ) < Suspensions.size() ? std::format( "{}_S{}", stem, highest + 1 ) : wanted;
 }
 
-std::size_t
-catenary_chain_name_poles( std::size_t const Index ) {
-    if( Index >= Chains.size() || Chains[ Index ].removed || chain_named_by_default( Chains[ Index ] ) ) { return 0; }
+namespace {
+
+// the poles of the chain Index to be named after it: old name -> new name (catenary_chain_name_poles)
+std::map<std::string, std::string>
+chain_pole_renames( std::size_t const Index ) {
+    if( Index >= Chains.size() || Chains[ Index ].removed || chain_named_by_default( Chains[ Index ] ) ) { return {}; }
     auto const &chain { Chains[ Index ] };
     auto const &file { chain.file };
     // słup nazwany już od innego łańcucha pliku, w którym też stoi (użytkownik 2026-12-13: wspólny słup - od pierwszego łańcucha)
@@ -11759,7 +11776,20 @@ catenary_chain_name_poles( std::size_t const Index ) {
         auto const holder { suspension_named( file, Item.second ) };
         return holder < Suspensions.size() && false == renames.contains( Suspensions[ holder ].data.name );
     } );
-    rename_suspensions( file, renames );
+    return renames;
+}
+
+} // namespace
+
+std::size_t
+catenary_chain_poles_to_name( std::size_t const Index ) {
+    return chain_pole_renames( Index ).size();
+}
+
+std::size_t
+catenary_chain_name_poles( std::size_t const Index ) {
+    auto const renames { chain_pole_renames( Index ) };
+    if( false == renames.empty() ) { rename_suspensions( Chains[ Index ].file, renames ); }
     return renames.size();
 }
 

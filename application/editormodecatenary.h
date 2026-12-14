@@ -192,6 +192,7 @@ struct catenary_editor
 		std::array<char, 64> chain_filter{};
 		std::array<char, 64> chain_name{}; // the name of the selected chain as typed, taken with Enter
 		int chain_name_of{-1};             // ... and the chain it was taken from
+		int name_poles_of{-1};             // the chain just renamed whose poles may be named after it (asked first: it drops the undo steps)
 		bool anchor_scroll{false}; // the panel scrolls to the anchor picked in the view, once
 		std::array<char, 64> power{'n', 'o', 'n', 'e'};
 		float voltage{3000.0f};
@@ -548,6 +549,7 @@ struct catenary_editor
 	void render_catenary_insulator_list();
 	void render_catenary_chain_list();
 	std::string catenary_pole_name(std::string const &File, int Chain, std::size_t Position) const;
+	void render_catenary_name_poles();
 	void render_catenary_chain_name();
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);
