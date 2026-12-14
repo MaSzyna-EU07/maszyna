@@ -27,7 +27,7 @@ char const *const hrsd = ".";
 // the radio channel an entry of the station ware gives: R and the number of the channel, 1 to 10, whatever follows the
 // number (the words of the ware are read glued together, "R2 H" is "R2H"). -1 for an entry which isn't a channel: an
 // empty one, R alone, R0, a negative number, one too large for an int
-int radio_channel_of(std::string_view const entry) {
+int radioChannelOf(std::string_view const entry) {
 	if (false == entry.starts_with('R')) {
 		return -1;
 	}
@@ -248,7 +248,7 @@ class TimetableReader {
 	// the radio channel of a station, of the channels its station ware lists
 	void readRadioChannel(TMTableEntry &record) {
 		for (auto const &entry : Split(record.StationWare, ',')) {
-			auto const radiochannel{radio_channel_of(entry)};
+			auto const radiochannel{radioChannelOf(entry)};
 			if (radiochannel != -1 && (record.radio_channel == -1 || radiochannel != activeRadioChannel)) {
 				// if the station has more than one radiochannel listed,
 				// it generally means we should switch to the one we weren't using so far
