@@ -298,21 +298,6 @@ TTrack::sort_by_material( TTrack const *Left, TTrack const *Right ) {
     return std::tie( Left->m_material1, Left->m_material2 ) < std::tie( Right->m_material1, Right->m_material2 );
 }
 
-TTrack * TTrack::Create400m(int what, double dx)
-{ // tworzenie toru do wstawiania taboru podczas konwersji na E3D
-    scene::node_data nodedata;
-    nodedata.name = "auto_400m"; // track isn't visible so only name is needed
-    auto *trk = new TTrack( nodedata );
-    trk->m_visible = false; // nie potrzeba pokazywać, zresztą i tak nie ma tekstur
-    trk->iCategoryFlag = what; // taki sam typ plus informacja, że dodatkowy
-    trk->Init(); // utworzenie segmentu
-	trk->Segment->Init(glm::dvec3(-dx, 0, 0), glm::dvec3(-dx, 0, 400), 10.0, 0, 0); // prosty
-    trk->location( glm::dvec3{ -dx, 0, 200 } ); //środek, aby się mogło wyświetlić
-    simulation::Paths.insert( trk );
-    simulation::Region->insert( trk );
-    return trk;
-};
-
 TTrack * TTrack::NullCreate(int dir)
 { // tworzenie toru wykolejającego od strony (dir), albo pętli dla samochodów
     TTrack
@@ -2679,15 +2664,6 @@ double TTrack::WidthTotal()
     return 0.5 * fabs(fTrackWidth + fTrackWidth2); // a tak tylko zwykła średnia szerokość
 };
 
-bool TTrack::IsGroupable()
-{ // czy wyświetlanie toru może być zgrupwane z innymi
-    if (eType == tt_Switch || eType == tt_Table)
-        return false; // tory ruchome nie są grupowane
-    if (eEnvironment == e_canyon || eEnvironment == e_tunnel)
-        return false; // tory ze zmianą światła
-    return true;
-};
-
 bool Equal(const glm::dvec3 v1, const glm::dvec3 *v2)
 { // sprawdzenie odległości punktów
     // Ra: powinno być do 100cm wzdłuż toru i ze 2cm w poprzek (na prostej może nie być długiego
@@ -3326,24 +3302,6 @@ float TTrack::Friction() const {
         return std::clamp( fFriction * m_friction.second->Value1() + m_friction.second->Value2(), 0.0, 1.0 );
     }
 }
-
-void TTrack::ConnectionsLog()
-{ // wypisanie informacji o połączeniach
-    int i;
-    WriteLog("--> tt_Cross named " + m_name);
-    if (eType == tt_Cross)
-        for (i = 0; i < 2; ++i)
-        {
-            if (SwitchExtension->pPrevs[i])
-                WriteLog("Point " + std::to_string(i + i + 1) + " -> track " +
-                         SwitchExtension->pPrevs[i]->m_name + ":" +
-                         std::to_string(int(SwitchExtension->iPrevDirection[i])));
-            if (SwitchExtension->pNexts[i])
-                WriteLog("Point " + std::to_string(i + i + 2) + " -> track " +
-                         SwitchExtension->pNexts[i]->m_name + ":" +
-                         std::to_string(int(SwitchExtension->iNextDirection[i])));
-        }
-};
 
 bool
 TTrack::DoubleSlip() const {
