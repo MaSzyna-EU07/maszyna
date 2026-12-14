@@ -55,7 +55,7 @@ struct LegacyWipers {
 			return (bytesum & 1 << i) != 0 && battery;
 		}
 		if (cabActive == -1) {
-			return (bytesum & 1 << position.size() - 1 - i) != 0 && battery;
+			return (bytesum & 1 << (position.size() - 1 - i)) != 0 && battery;
 		}
 		return false;
 	}
