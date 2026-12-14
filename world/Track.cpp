@@ -2250,8 +2250,10 @@ bool TTrack::Switch(int i, float const t, float const d)
         }
         else if (eType == tt_Table)
         { // blokowanie (0, szukanie torów) lub odblokowanie (1, rozłączenie) obrotnicy
-            if (i) // NOTE: this condition seems opposite to intention/comment? TODO: investigate this
-            { // 0: rozłączenie sąsiednich torów od obrotnicy
+            // 1 releases the turntable to turn and 0 locks it, as the comment above says: the state is kept in CurrentIndex, which
+            // RaAnimate() and InMovement() take as 0 locked (not animated), 1 turning
+            if (i)
+            { // 1: rozłączenie sąsiednich torów od obrotnicy
                 if (trPrev) // jeśli jest tor od Point1 obrotnicy
                     if (iPrevDirection) // 0:dołączony Point1, 1:dołączony Point2
                         trPrev->trNext = nullptr; // rozłączamy od Point2
@@ -2269,7 +2271,7 @@ bool TTrack::Switch(int i, float const t, float const d)
                 // TODO: unregister path ends in the owner cell
             }
             else
-            { // 1: ustalenie finalnego położenia (gdy nie było animacji)
+            { // 0: ustalenie finalnego położenia (gdy nie było animacji)
                 RaAnimate(); // ostatni etap animowania
                 // zablokowanie pozycji i połączenie do sąsiednich torów
                 // TODO: register new position of the path endpoints with the region
