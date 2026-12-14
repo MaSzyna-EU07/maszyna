@@ -90,17 +90,11 @@ family of its own by default anyway.
 ## The keyboard of a MacBook
 
 The keys of the game put much on the numeric keypad and on Insert, Delete, Home, End, Page Up, Page Down and Pause, which the
-keyboard of a MacBook doesn't have. `data/eu07_input-keyboard-macbook.ini` binds every command to a key it has. It is a whole
-`eu07_input-keyboard.ini` (the game reads one file, the one of the profile when there is one), so it goes into the profile in
-place of that file:
-
-```sh
-mkdir -p ~/Library/Application\ Support/MaSzyna
-cp data/eu07_input-keyboard-macbook.ini ~/Library/Application\ Support/MaSzyna/eu07_input-keyboard.ini
-```
-
-run in the game folder. It replaces bindings of one's own already in the profile, so keep a copy of that file first if there
-is one. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
+keyboard of a MacBook doesn't have. `data/eu07_input-keyboard-macbook.ini` binds every command to a key it has. The player
+chooses it in the starter: Settings → Controls → "MacBook layout" (StarterNG, on macOS only, which ships a copy of this file
+as `startercfg/eu07_input-keyboard-macbook.ini`; keep the two the same). The starter saves it as the profile's
+`eu07_input-keyboard.ini` with the other bindings, so it takes the place of bindings of one's own; "Restore defaults" brings
+the standard ones back. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
 two commands share a key, and that it takes none of those the game handles itself, such as Shift+digit for the events of the
 scenery and Ctrl+digit for the cameras of the free fly mode):
 
