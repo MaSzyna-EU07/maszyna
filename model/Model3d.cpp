@@ -1201,14 +1201,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 struct ToLower
 {
 	char operator()(char input)

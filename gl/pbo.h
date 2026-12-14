@@ -17,6 +17,5 @@ namespace gl {
         bool is_busy();
 
 		void* map(GLuint mode, targets target = PIXEL_UNPACK_BUFFER);
-		void unmap(targets target = PIXEL_UNPACK_BUFFER);
     };
 }

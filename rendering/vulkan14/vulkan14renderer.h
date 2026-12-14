@@ -472,7 +472,6 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	// the light buffer and its header written for the draws which follow
 	void upload_light_header();
-	void upload_lights();
 	void upload_scene_block();
 	void setup_sunlight_intensity(float const Factor = 1.f);
 	void setup_shadow_color(glm::vec4 const &Shadowcolor);
