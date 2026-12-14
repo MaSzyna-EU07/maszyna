@@ -329,8 +329,10 @@ existing data.
   regulator of plates without resistances which also watches the revolutions of the engine and the current
   (`Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`), and stages of field shunting by the voltage of the
   alternator (`OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` of `FieldWeakening:`), see `docs/sp32-physics.md`.
-  Without the new sections and keys a vehicle runs as before, the ST43 included. Notices: nobody until
-  `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`.
+  Without the new sections and keys a vehicle runs as before, the ST43 included. The `.fiz` gives `LoPP=3.5` rather
+  than the 0.34 MPa of the pipe at the full service braking, so that the LSt of MaSzyna, whose impulse chamber stops at
+  1.5 bar, fills the cylinders to the 0.42 / 0.60 MPa of the manual (with 3.4 they stop at 3.94 / 5.63 bar).
+  Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`.
 - **With the train heating raising the revolutions, the field regulator holds the load of the raised revolutions**
   (#780). On a vehicle with the SP32's main circuit (`Alternator:`), `HeatingRPM` and `HeatingP`, a position whose
   revolutions are under `HeatingRPM` now takes the power `LoadSchedule:` gives the first position that has them;

@@ -449,12 +449,12 @@ TEST_CASE("sp32: on R the second stage of the brake comes in over 60 km/h and st
 	auto const driven{test::driving(loco)};
 	make_ready(driven);
 	auto const [fast, between, slow, rising]{test::BrakedOnR(driven)};
-	// the manual has 6.0 and 4.2 bar (p. 63); the physics gives about 6% less, 5.6 and 3.9 bar (docs/sp32-physics.md). held
-	// to 7% of the manual, without the absolute margin doctest adds by default
-	CHECK(fast == doctest::Approx(6.0).epsilon(0.07).scale(0.0));
-	CHECK(between == doctest::Approx(6.0).epsilon(0.07).scale(0.0));
-	CHECK(slow == doctest::Approx(4.2).epsilon(0.07).scale(0.0));
-	CHECK(rising == doctest::Approx(4.2).epsilon(0.07).scale(0.0));
+	// the manual has 0.60 and 0.42 MPa, each +- 0.02 MPa, at the full service braking (vol. 1A p. 63, the cylinders of 9")
+	constexpr double tolerance{0.2}; // [bar]
+	CHECK(std::abs(fast - 6.0) <= tolerance);
+	CHECK(std::abs(between - 6.0) <= tolerance);
+	CHECK(std::abs(slow - 4.2) <= tolerance);
+	CHECK(std::abs(rising - 4.2) <= tolerance);
 }
 
 TEST_CASE("sp32: the rheostatic brake gives the model's force") {

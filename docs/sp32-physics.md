@@ -73,7 +73,7 @@ The numbers of `tests/unit/test_sp32.cpp`, on `docs/sp32_v1/sp32.fiz`, the motor
 | engine on positions 1 / 3 / 6 / 9 / 12 / 14 [kW] at 30 km/h | 239 / 307 / 425 / 562 / 719 / 834, on `LoadSchedule:` | | 957 kW at 1500 rpm |
 | engine on position 16 at 30 km/h [kW] | 882 (the alternator at its limit) | 861 | 957 |
 | rheostatic brake at 50 / 100 km/h [kN] | 124.6 / 62.3 | 122 / 64 | |
-| brake cylinders on R under 50 / over 60 km/h [bar] | 3.9 / 5.6 at the full service braking | | 4.2 / 6.0 (p. 63) |
+| brake cylinders on R under 50 / over 60 km/h [bar] | 4.2 / 6.0 at the full service braking (`LoPP=3.5`, see the `.fiz`) | | 4.2 / 6.0 +- 0.2 (p. 63) |
 | idling | 750 rpm, 9.2 kg/h | | 750 rpm |
 | heating on at idling | the revolutions sag to 726 rpm, then 850 rpm | 850 rpm | 850 rpm (vol. 2 p. 18) |
 
