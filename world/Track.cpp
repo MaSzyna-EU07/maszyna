@@ -289,6 +289,8 @@ void TTrack::Init()
 		SwitchExtension = std::make_shared<TSwitchExtension>( this, 1 ); // kopia oryginalnego toru
         Segment = std::make_shared<TSegment>(this);
         break;
+    default:
+        break;
     }
 }
 
@@ -1234,6 +1236,8 @@ void TTrack::init_segments( bool const Initial ) {
         }
         break;
         }
+    default:
+        break;
     }
 }
 
@@ -1872,6 +1876,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
 
             break;
         }
+        default:
+            break;
         }
     } // koniec obsługi torów
     break;
@@ -2080,6 +2086,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             }
             break;
         } // tt_cross
+        default:
+            break;
         } // road
         break;
     case 4: // Ra: rzeki na razie jak drogi, przechyłki na pewno nie mają
@@ -2110,6 +2118,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 vertices.clear();
             }
         }
+        default:
+            break;
         }
         break;
     }
@@ -2770,6 +2780,8 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
         // if (trNext==NULL)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(), Point))
             return 5;
+        break;
+    default:
         break;
     }
     return -1;

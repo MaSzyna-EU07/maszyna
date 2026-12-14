@@ -1343,6 +1343,8 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		} while (sm);
 	}
 	break;
+	default:
+		break;
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{

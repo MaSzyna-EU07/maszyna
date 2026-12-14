@@ -358,6 +358,8 @@ void TDynamicObject::place_by_axles()
                     case e_tunnel:
                         fShade = 0.20f;
                         break; // zacienienie w tunelu
+                    default:
+                        break;
                     }
                 }
                 else // dwa różne
