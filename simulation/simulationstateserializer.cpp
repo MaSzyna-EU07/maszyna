@@ -3770,6 +3770,8 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool 
         // logic cache (load_settings::includedSbt)
         binary.terrainBlocks = false;
         binary.terrain_heights = false;
+        // no cache of the shapes, so no prefabs either (world.terrain.prefabs)
+        binary.prefabs = false;
         binary.terrainGaveWay = true;
         binary.terrain = binary.terrainClassic;
         binary.terrain_default = binary.terrainClassic;
