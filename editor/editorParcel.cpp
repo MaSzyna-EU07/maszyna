@@ -249,7 +249,9 @@ void request::start(std::string Url)
 		{
 			std::scoped_lock lock{m_mutex};
 			m_parcel = std::move(parcel);
-			m_error = ok ? std::string{} : (error.empty() ? std::string{"no answer"} : error);
+			m_error.clear();
+			if (false == ok)
+				m_error = error.empty() ? std::string{"no answer"} : error;
 			m_url = url;
 		}
 		m_done = true;

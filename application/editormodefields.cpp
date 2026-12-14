@@ -298,7 +298,8 @@ struct field_layout
 	field_layout(std::vector<glm::dvec2> const &Outline, double const Angle, double const Drift, double const Headland, double const Tramlines)
 	    : drift{std::max(0.0, Drift)}, headland{std::max(0.0, Headland)}, tramlines{std::max(0.0, Tramlines)}
 	{
-		glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+		glm::dvec2 low{std::numeric_limits<double>::max()};
+		glm::dvec2 high{-std::numeric_limits<double>::max()};
 		for (auto const &point : Outline)
 		{
 			low = glm::min(low, point);
@@ -891,9 +892,9 @@ template <typename Waves> struct WaveShaper
 	{
 		auto const inner{layout.body(point, edgeDistance)};
 		auto const u{layout.across_rows(point)};
-		auto const row = [this, &point](double const across) {
+		auto const row = [this, &point](double const distance) {
 			auto const depth{1.0 - variation * 0.5 * wave_noise(point.x / (length * 30.0) + 3.1, point.y / (length * 30.0))};
-			return profile(std::sin(glm::two_pi<double>() * across / length) * depth);
+			return profile(std::sin(glm::two_pi<double>() * distance / length) * depth);
 		};
 		auto value{(row(u) * inner + row(edgeDistance) * (1.0 - inner)) * half};
 		if (auto const lands{static_cast<double>(waves.lands)}; lands >= 1.0)
@@ -994,8 +995,7 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 {
 	auto const flat{std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f};
 	auto const lands{m_waves.land_height >= 0.001f && m_waves.lands >= 1.0f};
-	auto const ruts{m_waves.ruts >= 0.001f && m_waves.tramlines >= 1.0f};
-	if (Outline.size() < 3 || (flat && (m_waves.kind != terrain_waves::field || (false == lands && false == ruts))))
+	if (auto const ruts{m_waves.ruts >= 0.001f && m_waves.tramlines >= 1.0f}; Outline.size() < 3 ||(flat && (m_waves.kind != terrain_waves::field || (false == lands && false == ruts))))
 		return false;
 	glm::dvec2 low{std::numeric_limits<double>::max()};
 	glm::dvec2 high{-std::numeric_limits<double>::max()};
@@ -1763,6 +1763,6 @@ void editor_mode::parcel_answer()
 		m_paint_outline.emplace_back(at.x, height, at.z);
 	}
 	m_parcel_status = m_parcel_ids.empty() ? std::string{} : format(STR_C("%zu parcels, %zu points"), m_parcel_ids.size(), m_paint_outline.size());
-	WriteLog("Editor: parcel " + found.id + ", " + std::to_string(found.ring.size()) + " points");
+	WriteLog(std::format("Editor: parcel {}, {} points", found.id, found.ring.size()));
 }
 

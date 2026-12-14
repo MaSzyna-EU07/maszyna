@@ -2,6 +2,8 @@
 #include "doctest.h"
 #include "editor/editorParcel.hpp"
 
+#include <format>
+
 TEST_CASE("parcel: the answer of ULDK read into the outer ring of the parcel") {
 	parcel::found found;
 	std::string error;
@@ -49,7 +51,7 @@ TEST_CASE("parcel: an outline with a number that isn't one, or with more points 
 	CHECK_FALSE(parcel::read_answer("0\n021903_2.0003.176/5|SRID=2180;POLYGON((1 1,2 2x,3 3,1 1))", found, error));
 	std::string many{"0\n021903_2.0003.176/5|SRID=2180;POLYGON(("};
 	for (int i = 0; i < 20002; ++i)
-		many += std::to_string(i) + " " + std::to_string(i % 7) + ",";
+		many += std::format("{} {},", i, i % 7);
 	many += "0 0))";
 	CHECK_FALSE(parcel::read_answer(many, found, error));
 }

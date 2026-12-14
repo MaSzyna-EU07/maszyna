@@ -147,6 +147,15 @@ class grass_field
 		glm::dvec3 to_world(glm::dvec3 const &Point) const;
 	};
 
+	// what prepare() works out the draws of every chunk of a frame with
+	struct prepare_pass
+	{
+		glm::dvec3 camera{0.0};
+		float reach{0.f}; // where the grass of the frame ends
+		float multiplier{0.f}; // of the density
+	};
+	// the draws of the tiles of a chunk seen, added to those of prepare()
+	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible);
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);
 	void release(std::uint64_t const Id, chunk &Chunk);
 
