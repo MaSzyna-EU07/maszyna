@@ -1204,6 +1204,24 @@ bool cParser::InLayerFile() const
 	return mIncludeParser ? mIncludeParser->InLayerFile() : (false == mFile.empty() && false == mIncFile);
 }
 
+cParser::TemplateInstance cParser::RootTemplate()
+{
+	for (auto *parser{this}; parser != nullptr; parser = parser->mIncludeParser.get())
+	{
+		if (false == parser->mIncFile)
+		{
+			continue;
+		}
+		// a parser opened for the file is a new instance of it: the first time it's asked about, it gets the next number
+		if (parser->templateNumber == 0)
+		{
+			parser->templateNumber = ++templatesNumbered;
+		}
+		return {parser->templateNumber, parser->mFile};
+	}
+	return {};
+}
+
 std::string_view cParser::remainingText(std::vector<std::string const *> *Parameters) const
 {
 	// with a tape every token goes through it, none is taken straight from the text
