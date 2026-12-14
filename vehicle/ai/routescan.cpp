@@ -231,6 +231,12 @@ bool TController::holds( std::function<bool( TTrack const * )> const &Track, std
         || std::ranges::any_of( sSpeedTable, [ &track, &event ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || event( Point.evEvent ); } );
 }
 
+void TController::forget_route()
+{
+    TableClear();
+    eSignNext = nullptr;
+}
+
 void TController::TableClear()
 { // wyczyszczenie tablicy
     sSpeedTable.clear();

@@ -366,7 +366,9 @@ WyslijObsadzone()
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
-            strcpy( r.cString + 64 * i + 32, vehicle->GetTrack()->RemoteIsolatedName().c_str() );
+            // a vehicle gone from the simulation is off the tracks once the region of its last track is let go of (world.regions)
+            auto *track { vehicle->GetTrack() };
+            strcpy( r.cString + 64 * i + 32, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ).c_str() );
             strcpy( r.cString + 64 * i + 48, vehicle->Mechanik->TrainName().c_str() );
             i++;
             if( i > 30 ) break;

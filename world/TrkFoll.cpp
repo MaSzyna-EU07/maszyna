@@ -70,6 +70,16 @@ bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
     return true;
 }
 
+void TTrackFollower::Detach()
+{
+    pCurrentTrack = nullptr;
+    pCurrentSegment = nullptr;
+    iSegment = 0;
+    iPath = -1;
+    m_paths.clear();
+    m_facingentry = nullptr;
+}
+
 void TTrackFollower::Reset()
 {
 	fCurrentDistance = 0.0;
