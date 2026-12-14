@@ -1767,7 +1767,8 @@ std::vector<std::string> file_names(std::string const &Block) {
 } // namespace
 
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
-	return write_split(Filename, Sceneryfolder, Segments, Files, stamp_files(Files), Engine, Settings, Statements);
+	auto const stamps{stamp_files(Files)};
+	return write_split(Filename, Sceneryfolder, Segments, Files, stamps, Engine, Settings, Statements);
 }
 
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
