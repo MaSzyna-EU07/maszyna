@@ -180,7 +180,7 @@ private:
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
     // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
     // with that cache current
-    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks );
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
