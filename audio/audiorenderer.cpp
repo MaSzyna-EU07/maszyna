@@ -563,6 +563,12 @@ openal_renderer::fetch_buffer( std::string const &Filename ) {
 }
 
 audio::buffer_handle
+openal_renderer::generated_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
+
+    return m_buffers.create_generated( Name, Samples, Rate );
+}
+
+audio::buffer_handle
 openal_renderer::make_buffer( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
 
     return m_buffers.create( Name, Samples, Rate );

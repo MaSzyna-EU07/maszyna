@@ -127,11 +127,10 @@ void opengl46_hiz::build(GLuint const Source, int const Width, int const Height,
 std::string opengl46_hiz::info_times(bool const Second)
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 	{
 		text += " occlusion depth: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
-		auto const second{m_secondtimer.result()};
-		if (Second && second)
+		if (auto const second{m_secondtimer.result()}; Second && second.has_value())
 			text += " (+" + to_string(static_cast<double>(*second) / 1000000.0, 3) + " ms with the instances drawn first)";
 		text += "\n";
 	}

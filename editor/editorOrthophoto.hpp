@@ -63,6 +63,7 @@ class editor_orthophoto
 		bool drape{true};       // fit the imagery onto the ground geometry instead of a flat plane
 		float lift{0.05f};      // with drape: distance above the ground (in the scene it has to clear the ground to be seen)
 		bool in_scene{false};   // render as opaque scene geometry, covered by whatever is in front of it
+		std::string layer;      // empty: the orthophoto of geoportal.gov.pl; otherwise a map layer of editor_foreign (maps, quick imagery)
 		// a WMS of the user's in place of the orthophoto of geoportal.gov.pl: its address and the layers asked of it in EPSG:2180, PNG
 		// clear where it draws nothing. Its tiles are kept in memory only and asked for only around the camera, none ahead
 		std::string service;
@@ -107,6 +108,8 @@ class editor_orthophoto
 	// disabling drops the queue and returns the gpu memory of the resident tiles
 	void enabled(bool State);
 	config const &settings() const { return m_config; }
+	// side of a tile in metres: tile_size, or a multiple of it for the map layers with larger tiles
+	double tile_side() const { return m_tile; }
 	// the line of the scenery (//$o): whether the imagery is on and, with Origin, where the scenery lies; the rest of the settings
 	// are the user's
 	static std::string mark(config const &Config, bool Enabled, bool Origin);
@@ -192,6 +195,8 @@ class editor_orthophoto
 	{
 		int year{0};
 		bool hires{false};
+		std::string layer;
+		double tile{tile_size};
 		std::string service;
 		std::string layers;
 	};
@@ -284,6 +289,7 @@ class editor_orthophoto
 	void restart_prefetch();
 
 	config m_config;
+	double m_tile{tile_size};
 	bool m_enabled{false};
 	std::map<tile_key, tile> m_tiles; // main thread only
 	tile_key m_camera_tile{0, 0};

@@ -6,6 +6,46 @@
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
+namespace
+{
+
+// the mark of the water heater in the list of the devices
+char waterHeaterMark(physics::Vehicle const &Physics)
+{
+	if (true == Physics.WaterHeater.is_damaged)
+		return '!';
+	if (Physics.WaterHeater.is_active)
+		return 'H';
+	if (false == Physics.WaterHeater.breaker)
+		return '-';
+	return Physics.WaterHeater.is_enabled ? 'h' : '.';
+}
+
+// the mark of the converter in the list of the devices
+char converterMark(physics::Vehicle const &Physics)
+{
+	if (false == Physics.converter.LocalSwitchOn())
+		return '-';
+	if (false == Physics.converter.IsAllowed())
+		return '.';
+	return Physics.converter.IsRunning() ? 'X' : 'x';
+}
+
+// the mark of the compressor in the list of the devices
+char compressorMark(physics::Vehicle const &Physics)
+{
+	auto const &compressor{Physics.air.compressor};
+	if (compressor.IsRunning())
+		return 'C';
+	if (false == compressor.LocalSwitchOn())
+		return '-';
+	return (compressor.IsAllowed() || compressor.config.start == start_t::automatic) ? 'c' : '.';
+}
+
+} // namespace
+
 ui::vehicleparams_panel::vehicleparams_panel(const std::string &vehicle) : ui_panel(std::string(STR("Vehicle parameters")) + ": " + vehicle, false), m_vehicle_name(vehicle)
 {
 	vehicle_mini = GfxRenderer->Fetch_Texture("vehicle_mini");
@@ -152,10 +192,10 @@ void ui::vehicleparams_panel::render_contents()
 	              (physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), (physics.pantographs[VehicleEnd::rear].is_active ? (physics.pantographCircuit.RearVoltage() > 0.0 ? 'O' : 'o') : '.'),
 	              (physics.pantographs[VehicleEnd::front].is_active ? (physics.pantographCircuit.FrontVoltage() > 0.0 ? 'P' : 'p') : '.'), (physics.pantographAir.IsPressureLockActive() ? '!' : (physics.pantographAir.IsPressureSwitchPrimed() ? '*' : '.')),
 	              (physics.WaterPump.is_active ? 'W' : (false == physics.WaterPump.breaker ? '-' : (physics.WaterPump.is_enabled ? 'w' : '.'))),
-	              (true == physics.WaterHeater.is_damaged ? '!' : (physics.WaterHeater.is_active ? 'H' : (false == physics.WaterHeater.breaker ? '-' : (physics.WaterHeater.is_enabled ? 'h' : '.')))),
+	              waterHeaterMark(physics),
 	              (physics.FuelPump.is_active ? 'F' : (physics.FuelPump.is_enabled ? 'f' : '.')), (physics.OilPump.is_active ? 'O' : (physics.OilPump.is_enabled ? 'o' : '.')),
-	              (false == physics.converter.LocalSwitchOn() ? '-' : (physics.converter.IsAllowed() ? (physics.converter.IsRunning() ? 'X' : 'x') : '.')), (physics.converter.IsOverloaded() ? '!' : '.'),
-	              (physics.air.compressor.IsRunning() ? 'C' : (false == physics.air.compressor.LocalSwitchOn() ? '-' : ((physics.air.compressor.IsAllowed() || physics.air.compressor.config.start == start_t::automatic) ? 'c' : '.'))),
+	              converterMark(physics), (physics.converter.IsOverloaded() ? '!' : '.'),
+	              compressorMark(physics),
 	              (physics.air.compressor.IsGovernorLocked() ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
 	              // power transfers
 	              physics.Couplers[VehicleEnd::front].power_high.voltage, physics.Couplers[VehicleEnd::front].power_high.current, std::string(physics.Couplers[VehicleEnd::front].power_high.is_local ? "" : "-").c_str(),
@@ -169,7 +209,7 @@ void ui::vehicleparams_panel::render_contents()
 	                    "cooling fans: %.0f+%.0f"),
 	              // controllers
 	              physics.MainCtrlPos(), physics.MainCtrlActualPos,
-	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::to_string(physics.ScndCtrlPos()) + "(" + std::to_string(physics.ScndCtrlActualPos) + ")").c_str(),
+	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::format("{}({})", physics.ScndCtrlPos(), physics.ScndCtrlActualPos)).c_str(),
 	              // engine
 	              physics.EnginePower, std::abs(physics.TrainType() == train_type::emu ? physics.ShowCurrent(0) : physics.Im),
 	              // revolutions

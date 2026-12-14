@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/shadersource.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+
 namespace gfx
 {
 
@@ -28,12 +30,12 @@ std::array<int, 3> constexpr array_sizes{1024, 512, 256};
 
 // the texels of one of the two textures of the weights, four layers to a texture: the weights of the layers painted (samples
 // of them for each layer in turn), or the first layer alone all over
-void fillWeightTexels(std::vector<std::uint8_t> &texels, std::size_t const texture, std::size_t const count, bool const painted, std::uint8_t const *weights, std::size_t const samples)
+void fillWeightTexels(std::vector<std::uint8_t> &texels, std::size_t const textureindex, std::size_t const count, bool const painted, std::uint8_t const *weights, std::size_t const samples)
 {
-	std::fill(texels.begin(), texels.end(), 0);
+	std::ranges::fill(texels, std::uint8_t{0});
 	for (std::size_t channel = 0; channel < 4; ++channel)
 	{
-		auto const layer{texture * 4 + channel};
+		auto const layer{textureindex * 4 + channel};
 		if (layer >= count)
 			break;
 		if (false == painted)
@@ -83,25 +85,26 @@ enum class TextureState
 };
 
 // reads and makes a texture which isn't ready; attempts: the frames the layer has waited for its textures
-TextureState prepareTexture(texture_source &texture, int &attempts)
+TextureState prepareTexture(texture_source &source, int &attempts)
 {
+	using enum TextureState;
 	// a texture which is on the card already may have dropped its data after the upload (create() would refuse it then),
 	// one released by the sweep or never read has to be read first
-	if (texture.data_state == resource_state::none)
+	if (source.data_state == resource_state::none)
 	{
-		texture.reload_on_use = false;
-		texture.load();
+		source.reload_on_use = false;
+		source.load();
 	}
-	if (texture.data_state == resource_state::failed)
-		return TextureState::missing;
-	if (false == texture.create())
+	if (source.data_state == resource_state::failed)
+		return missing;
+	if (false == source.create())
 	{
 		if (++attempts < copy_attempts)
-			return TextureState::awaited;
-		WriteLog("heightmap terrain: texture \"" + texture.name + "\" isn't ready, the terrain goes without it");
-		return TextureState::missing; // waited long enough, the layer goes without it
+			return awaited;
+		WriteLog("heightmap terrain: texture \"" + source.name + "\" isn't ready, the terrain goes without it");
+		return missing; // waited long enough, the layer goes without it
 	}
-	return TextureState::ready;
+	return ready;
 }
 
 } // namespace
@@ -116,7 +119,7 @@ bool terrain_materials::init()
 
 	m_white = make_texture("internal_src:terrain/white", texture_kind::white);
 	gpu_white(m_textures.texture(m_white));
-	char const *names[]{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
+	std::array const names{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)
 	{
 		auto &array{m_arrays[i]};
@@ -145,21 +148,26 @@ bool terrain_materials::init()
 texture_handle terrain_materials::make_texture(std::string const &Name, texture_kind const Kind)
 {
 	auto const handle{m_textures.create(Name, false, GL_RGBA)};
-	auto &texture{m_textures.texture(handle)};
-	gpu_texture(texture, Kind);
+	auto &made{m_textures.texture(handle)};
+	gpu_texture(made, Kind);
 	// the content is supplied here, the texture manager isn't to load, release or replace it
-	texture.is_ready = true;
-	texture.is_static = true;
-	texture.is_rendertarget = true;
-	texture.is_texstub = false;
-	texture.data_state = resource_state::good;
+	made.is_ready = true;
+	made.is_static = true;
+	made.is_rendertarget = true;
+	made.is_texstub = false;
+	made.data_state = resource_state::good;
 	return handle;
 }
 
 void terrain_materials::read_material(layer &Layer)
 {
 	auto const &material{m_materials.material(Layer.material)};
-	Layer.repeat = (Layer.size > 0.f ? Layer.size : (material.size.x > 0.f ? material.size.x : default_repeat));
+	if (Layer.size > 0.f)
+		Layer.repeat = Layer.size;
+	else if (material.size.x > 0.f)
+		Layer.repeat = material.size.x;
+	else
+		Layer.repeat = default_repeat;
 	Layer.normalmap = (material.shader && material.shader->texture_conf.contains("normalmap"));
 	Layer.specgloss = (material.shader && material.shader->texture_conf.contains("specgloss"));
 	Layer.reflection = (std::isfinite(material.params[1].z) ? material.params[1].z : 0.f);
@@ -271,10 +279,10 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	auto const side{painted ? Samples + 1 : 1};
 	auto const samples{static_cast<std::size_t>(side) * side};
 	std::vector<std::uint8_t> texels(samples * 4);
-	for (std::size_t texture = 0; texture < 2; ++texture)
+	for (std::size_t textureindex = 0; textureindex < 2; ++textureindex)
 	{
-		fillWeightTexels(texels, texture, count, painted, Weights, samples);
-		gpu_weights(entry.weights[texture], side, texels.data());
+		fillWeightTexels(texels, textureindex, count, painted, Weights, samples);
+		gpu_weights(entry.weights[textureindex], side, texels.data());
 	}
 	entry.count = count;
 	entry.layers = indices;
@@ -286,8 +294,8 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	auto const cut{Holes != nullptr && HoleSamples > 0};
 	{
 		auto const holeside{cut ? HoleSamples + 1 : 1};
-		std::uint8_t const none{0};
-		gpu_holes(entry.holes, holeside, cut ? Holes : &none);
+		std::uint8_t const nohole{0};
+		gpu_holes(entry.holes, holeside, cut ? Holes : &nohole);
 		gpu_changed();
 	}
 	auto &material{m_materials.material(entry.material)};
@@ -363,16 +371,16 @@ bool terrain_materials::copy_layer(layer &Layer)
 	{
 		if (slots[i] < 0 || material.textures[slots[i]] == null_handle)
 			continue;
-		auto &texture{m_textures.mark_as_used(material.textures[slots[i]])};
-		if (false == texture.is_ready)
+		auto &source{m_textures.mark_as_used(material.textures[slots[i]])};
+		if (false == source.is_ready)
 		{
-			auto const state{prepareTexture(texture, Layer.attempts)};
+			auto const state{prepareTexture(source, Layer.attempts)};
 			if (state == TextureState::awaited)
 				return false;
 			if (state == TextureState::missing)
 				continue;
 		}
-		sources[i] = &texture;
+		sources[i] = &source;
 	}
 	// defaults for maps the layer doesn't have: grey, flat, without specular reflections
 	std::array<std::array<float, 4>, 3> const defaults{{{0.5f, 0.5f, 0.5f, 1.f}, {0.5f, 0.5f, 1.f, 1.f}, {0.f, 1.f, 0.f, 1.f}}};

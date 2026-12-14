@@ -57,6 +57,26 @@ public:
 	};
 	std::vector<wms_layer> &wms_layers() { return m_wms_layers; }
 
+	// terrain model from the sheets in a folder instead of the service, kept per scenery
+	struct nmt_sheets
+	{
+		bool on{false};
+		std::string folder;
+		double correction{0.0};
+	};
+	nmt_sheets sheets(std::string const &Scenery) const;
+	// the brush of each tool of the terrain: radius and strength; false when none was stored for it
+	bool terrain_brush_stored(int const Tool, float &Radius, float &Strength) const;
+	void terrain_brush(int const Tool, float const Radius, float const Strength);
+	// m the formation the terrain is dug to under the tracks lies above the foot of their ballast
+	double nmt_shallower() const { return m_nmt_shallower; }
+	void nmt_shallower(double Height) { m_nmt_shallower = Height; }
+	void sheets(std::string const &Scenery, nmt_sheets const &Sheets);
+
+	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
+	std::string catenary_file(std::string const &Scenery) const;
+	void catenary_file(std::string const &Scenery, std::string const &File);
+
 	double platform_edge() const { return m_platform_edge; }
 	void platform_edge(double Distance) { m_platform_edge = Distance; }
 	double signal_offset() const { return m_signal_offset; }
@@ -71,7 +91,7 @@ public:
 	int nodebank_card() const { return m_nodebank_card; }
 	void nodebank_card(int Size) { m_nodebank_card = Size; }
 
-	// colours of the editor: 0 green, as the rest of the simulator; 1 amber
+	// colours of the editor: 0 green, as the rest of the simulator; 1 amber; 2 light and 3 dark, rounded, in the colour of the work mode
 	int palette() const { return m_palette; }
 	void palette(int Palette) { m_palette = Palette; }
 
@@ -119,6 +139,10 @@ public:
 	};
 	lay_heights heights() const { return m_heights; }
 	void heights(lay_heights Heights) { m_heights = Heights; }
+	// View > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
+	// so that a new view needs no change here
+	std::string const &catenary_view() const { return m_catenary_view; }
+	void catenary_view(std::string const &Views) { m_catenary_view = Views; }
 	// the free camera: its speed, how many times faster Ctrl makes it, and in the top view as fast as the view is zoomed
 	struct camera_settings
 	{
@@ -133,6 +157,10 @@ private:
 	orthophoto_settings m_orthophoto;
 	camera_settings m_camera;
 	std::map<std::string, std::pair<double, double>> m_orthophoto_origins;
+	std::map<std::string, nmt_sheets> m_sheets;
+	std::map<std::string, std::string> m_catenary_files;
+	double m_nmt_shallower{0.0};
+	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
 	double m_platform_edge{1.725};
 	double m_signal_offset{2.25};
@@ -150,6 +178,7 @@ private:
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
 	lay_heights m_heights{lay_heights::points};
+	std::string m_catenary_view;
 };
 
 // global editor settings instance

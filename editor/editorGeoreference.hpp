@@ -24,7 +24,8 @@ class IncludeScanner
 		std::istringstream words{uncommented(Line)};
 		std::string word;
 		std::string included;
-		for (bool first = true; words >> word; first = false)
+		bool first{true};
+		while (words >> word)
 		{
 			auto const keyword{lowered(word)};
 			if (rotationLeft > 0)
@@ -37,6 +38,7 @@ class IncludeScanner
 				startRotation();
 			else if (first && keyword == "include" && placedAsScenery() && words >> included)
 				std::ranges::replace(included, '\\', '/');
+			first = false;
 		}
 		return included;
 	}

@@ -110,6 +110,17 @@ TEST_CASE("the poses are blended along the line and the arc, and a jump isn't") 
 	CHECK(fs::blend(before, moved, 0.5).position.x == doctest::Approx(100.0));
 }
 
+TEST_CASE("the velocities of a frame are the way the vehicle was drawn to go since the frame before") {
+	// 0.42 m further on, as the drawn poses go and not as the speed of the physics times the frame would
+	auto const movement{fs::drawn_movement({10.0, 0.0, 20.0}, {10.0, 0.0, 20.42})};
+	CHECK(movement.x == doctest::Approx(0.0));
+	CHECK(movement.z == doctest::Approx(0.42));
+	// standing, no movement
+	CHECK(glm::length(fs::drawn_movement({10.0, 0.0, 20.0}, {10.0, 0.0, 20.0})) == doctest::Approx(0.0));
+	// a vehicle put somewhere else isn't blurred across the way
+	CHECK(glm::length(fs::drawn_movement({10.0, 0.0, 20.0}, {500.0, 0.0, 20.0})) == doctest::Approx(0.0));
+}
+
 TEST_CASE("the camera in a cab goes with the drawn pose of its vehicle") {
 	auto const physics{pose_at({10.0, 0.0, 20.0}, std::numbers::pi / 2.0)};
 	auto const drawn{pose_at({10.0, 0.0, 19.6}, std::numbers::pi / 2.0)};

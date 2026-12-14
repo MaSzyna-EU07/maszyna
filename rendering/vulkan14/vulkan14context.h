@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14shadows.h"
 #include "rendering/vulkan14/vulkan14cabprobe.h"
 #include "rendering/vulkan14/vulkan14skyocclusion.h"
+#include "rendering/vulkan14/vulkan14snowwake.h"
 #include "rendering/vulkan14/vulkan14terrain.h"
 #include "rendering/vulkan14/vulkan14grass.h"
 #include "rendering/vulkan14/vulkan14particles.h"
@@ -65,7 +66,8 @@ enum class vertex_kind : std::uint8_t
 	star, // direction with the magnitude and colour with the phase of the twinkling in one stream, the stars
 	particle, // position, colour and texture coordinates in one stream, the smoke
 	position_uv, // position and texture coordinates in two streams, the precipitation
-	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	particle_instance, // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
 // the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
@@ -104,6 +106,11 @@ struct scene_program : public gfx::shader_program
 	bool multidraw_tried{false};
 	// its shaders are being compiled by the background threads, the draws it's for are left out till then
 	bool multidraw_pending{false};
+	// the variant for the chunks of the compact layout (COMPACT_VERTEX, vertex_kind::scene_compact), made when it's first needed,
+	// as the one of the multi draws
+	std::shared_ptr<scene_program> compact;
+	bool compact_tried{false};
+	bool compact_pending{false};
 	vertex_kind vertices{vertex_kind::scene};
 	// the pipelines made, by the key of bind_scene_pipeline(), and the ones the background threads are making (M5). guarded by the
 	// mutex, as are the variants above made when they're first needed: the walks of the passes and the background threads ask for
@@ -478,6 +485,8 @@ struct scene_state
 	// the shadow maps of the lamps and the headlights (the stage P4), and the programs drawing the cube maps
 	local_shadow_maps lamps;
 	std::shared_ptr<scene_program> cube_shadow, cube_alpha_shadow;
+	// the shadows of the wires of the traction, blown aside by the wind as they are drawn (wire_sway.glsl)
+	std::shared_ptr<scene_program> wire_shadow, cube_wire_shadow;
 	target_formats cube_formats;
 	// the probe of the occupied cab (the stage A4): its maps, the programs and the targets drawing it, the kernel of the spherical
 	// harmonics of the light it reflects and their storage (CAB_PROBE_SSBO), and the stand-in of its maps
@@ -490,12 +499,21 @@ struct scene_state
 	// the occlusion of the sky by the scenery around the camera (the track T): its maps, and their stand-ins while there are none
 	sky_occlusion_maps skyocclusion;
 	std::shared_ptr<image> skyocclusion_heights_empty, skyocclusion_empty;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
+	SnowWakeMap snowwake;
+	std::shared_ptr<image> snowwake_empty;
 	// the materials of the heightmap terrain (the stage P6), made with the bank of the textures
 	std::unique_ptr<terrain_materials> terrain;
 	// the grass of the heightmap terrain, and its program, made when it's first drawn
 	grass_field grass;
 	std::shared_ptr<scene_program> grass_program;
 	bool grass_tried{false};
+	// the butterflies and the flies over the grass (insects.vert, insects.frag)
+	std::shared_ptr<scene_program> insectsProgram;
+	bool insectsTried{false};
+	// the swarms of moths at the lamps (moths.vert, insects.frag)
+	std::shared_ptr<scene_program> mothsProgram;
+	bool mothsTried{false};
 	// the smoke and the rain or snow of the gpu
 	gpu_particles particles;
 	// the water on the windscreens of the cab of the train; its storage is held by the pass sets (WATER_SSBO)
@@ -813,6 +831,7 @@ struct vulkan14_renderer::draw_state
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	VkBuffer vertices{VK_NULL_HANDLE};
 	VkBuffer userdata{VK_NULL_HANDLE};
+	VkBuffer attributes{VK_NULL_HANDLE}; // binding 2, the chunks of the compact layout (vk14::chunk_source::attributes)
 	VkBuffer indices{VK_NULL_HANDLE};
 	VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_MAX_ENUM};
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
@@ -824,6 +843,7 @@ struct vulkan14_renderer::draw_state
 	bool blending{false};
 	bool cullface{true};
 	bool glare{false};
+	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the

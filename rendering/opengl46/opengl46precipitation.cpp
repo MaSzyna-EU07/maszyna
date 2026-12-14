@@ -41,9 +41,8 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
 
 } // namespace
 
-opengl46_precipitation::~opengl46_precipitation() {
-    // TODO: release allocated resources
-}
+// TODO: release allocated resources
+opengl46_precipitation::~opengl46_precipitation() = default;
 
 void
 opengl46_precipitation::create( int const Tesselation ) {
@@ -80,10 +79,13 @@ opengl46_precipitation::create( int const Tesselation ) {
                 m_vertices.emplace_back( glm::vec3( -x * zr, -z * heightfactor, -y * zr ) * radius );
                 // uvs
                 // NOTE: first and last row receives modified u values to deal with limitation of mapping onto triangles
-                auto u = (
-                    i == 0 ? longitude + longitudehalfstep :
-                    i == latitudes ? longitude - longitudehalfstep :
-                    longitude );
+                auto u = longitude;
+                if( i == 0 ) {
+                    u = longitude + longitudehalfstep;
+                }
+                else if( i == latitudes ) {
+                    u = longitude - longitudehalfstep;
+                }
                 m_uvs.emplace_back(
                     u / ( 2.0 * M_PI ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );

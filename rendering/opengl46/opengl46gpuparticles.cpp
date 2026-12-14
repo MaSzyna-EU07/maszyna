@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "gl/vao.h"
 
+#include <array>
+
 namespace
 {
 
@@ -128,8 +130,8 @@ void opengl46_gpu_particles::gpu_simulate(smoke_simulation const &Simulation, st
 
 void opengl46_gpu_particles::collect(gl::readback &Readback, std::size_t &Drawn)
 {
-	GLuint command[4];
-	if (Readback.pop(command))
+	std::array<GLuint, 4> command{};
+	if (Readback.pop(command.data()))
 		Drawn = command[1];
 }
 
@@ -157,8 +159,8 @@ void opengl46_gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_
 	collect(*m_smokereadback, Drawn);
 
 	m_smoketimer.begin();
-	GLuint const command[4]{4, 0, 0, 0};
-	m_smokecommand->update(command, 0, sizeof(command));
+	std::array<GLuint, 4> const command{4, 0, 0, 0};
+	m_smokecommand->update(command.data(), 0, sizeof(command));
 	m_particles->bind_base();
 	m_sources->bind_base();
 	m_owners->bind_base();
@@ -197,8 +199,8 @@ void opengl46_gpu_particles::gpu_precipitation_storage(std::uint32_t const Capac
 void opengl46_gpu_particles::gpu_render_precipitation(precipitation_draw const &Draw)
 {
 	m_precipitationtimer.begin();
-	GLuint const command[4]{4, 0, 0, 0};
-	m_precipitationcommand->update(command, 0, sizeof(command));
+	std::array<GLuint, 4> const command{4, 0, 0, 0};
+	m_precipitationcommand->update(command.data(), 0, sizeof(command));
 	m_precipitationoutput->bind_base();
 	m_precipitationcommand->bind_base();
 	auto &program{*m_precipitationprepare};
@@ -225,7 +227,7 @@ std::string opengl46_gpu_particles::info_times()
 {
 	std::string text;
 	auto const add = [&text](gl::gpu_timer &Timer, char const *Name) {
-		if (auto const time = Timer.result())
+		if (auto const time = Timer.result(); time.has_value())
 			text += std::string(text.empty() ? " particles:" : ",") + " " + Name + " " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms";
 	};
 	if (places() > 0)

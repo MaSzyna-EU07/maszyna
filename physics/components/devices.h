@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "physics/vehicletypes.h"
+#include "vehicle/doorwings.h"
 
 namespace physics
 {
@@ -165,6 +166,9 @@ struct basic_door
 	float close_delay{0.f}; // delay between activation of closing state and actual closing
 	float open_delay{0.f}; // delay between activation of opening state and actual opening
 	float position{0.f}; // current shift of the door from the closed position
+	// the motion of a folding door (type 3), which holds on the way; its rocking is for the animation only. only
+	// door_data::Move() sets the position, so the two stay in step: whatever sets the position directly clears fold.begun
+	door_wings::fold_state fold;
 	float step_position{0.f}; // current shift of the movable step from the retracted position
 	// ld outputs
 	bool is_closed{true}; // the door is fully closed
@@ -188,6 +192,7 @@ struct door_data
 	int type{2};
 	float range{0.f}; // extent of primary move/rotation
 	float range_out{0.f}; // extent of shift outward, applicable for plug doors
+	float foldHold{0.f}; // folding doors: the hold at half way on closing [s] (DoorFoldHold)
 	int step_type{2};
 	float step_rate{0.5f};
 	float step_range{0.f};
@@ -229,12 +234,13 @@ struct door_data
 
   private:
 	// the permit, the state and the requests of a door, and whether it and its step open or close
-	void UpdateRequests(basic_door &door, StepInputs const &Inputs, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
+	void UpdateRequests(basic_door &door, StepInputs const &Inputs, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol) const;
 	bool OpenRequest(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
 	bool CloseRequest(basic_door const &door, StepInputs const &Inputs, bool localclosecontrol, bool remoteclosecontrol) const;
 	bool StepFolding(basic_door const &door) const;
 	float OpenDuration(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	void Move(basic_door &door, StepInputs const &Inputs, double Deltatime);
+	void Move(basic_door &door, StepInputs const &Inputs, double Deltatime) const;
+	float moveFold(basic_door &door, bool opening, double deltatime) const;
 	void UpdateTimers(StepInputs const &Inputs, double Deltatime);
 };
 

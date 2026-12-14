@@ -139,6 +139,10 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the legacy one, and so do the collisions of the road vehicles (the traffic of a scenery), with the legacy rule
 	auto const rails{TestFlag(CategoryFlag, 1) && TestFlag(othervehicle->CategoryFlag, 1)};
 	auto const crushing{Global.collisions == global_settings::collision_model::physical && rails};
+	// physics.collisions.road: two road vehicles on a lane, one running into the other: a bump keeps the legacy exchange of the
+	// momentum, a hit past the safe speed (the wreck speed of vehicle/roadcontact.h, 15 km/h too) makes wrecks of both
+	auto const roads{Global.collisions == global_settings::collision_model::physical && Global.collisionsRoad && false == TestFlag(CategoryFlag, 1) &&
+	                 false == TestFlag(othervehicle->CategoryFlag, 1)};
 	if (crushing && (thiscoupler.hit_handled || crush_hit(End, dt)))
 	{
 		return;
@@ -204,12 +208,18 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 			{
 				WriteLog("Bad driving: " + Name + " and " + othervehicle->Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
 			}
+			if (roads)
+			{
+				auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Name, othervehicle->Name, velocitydifference)};
+				WreckOnRoad(why);
+				othervehicle->WreckOnRoad(why);
+			}
 
-			if (velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
 			{
 				Derail(COLLISION);
 			}
-			if (velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
+			if (false == roads && velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
 			{
 				othervehicle->Derail(COLLISION);
 			}
@@ -325,6 +335,8 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -361,6 +373,8 @@ void physics::Vehicle::derail_at_switch(int const Side, derailment::reason const
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -801,6 +815,17 @@ double physics::Vehicle::centre_of_gravity() const
 	return derailment::loaded_centre_of_gravity(empty, emptyMass, loadmass, loadshare, Floor, Dim.H);
 }
 
+derailment::vehicle_state physics::Vehicle::DerailmentState() const
+{
+	derailment::vehicle_state vehicle;
+	vehicle.mass = totalMass - mred;
+	vehicle.axles = nAxles > 0 ? nAxles : 4;
+	vehicle.length = Dim.L;
+	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
+	vehicle.centre_of_gravity = centre_of_gravity();
+	return vehicle;
+}
+
 void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam const &Track, double const Distance)
 {
 	if (DamageFlag.HasAll(VehicleDamage::derailed) || false == TestFlag(CategoryFlag, 1) || DebugModeFlag)
@@ -813,12 +838,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	derailment::vehicle_state vehicle;
-	vehicle.mass = totalMass - mred;
-	vehicle.axles = nAxles > 0 ? nAxles : 4;
-	vehicle.length = Dim.L;
-	vehicle.axle_base = aDist > 0.0 ? aDist : bDist;
-	vehicle.centre_of_gravity = centre_of_gravity();
+	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
 		auto const *other{Neighbours[end].vehicle};
@@ -845,10 +865,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		return;
 	}
 	auto const physical{Global.derailment == global_settings::derailment_model::physical};
-	// physics.derailment.trustlimits: under the trusted speed of the limit of the track the curve alone derails nothing,
-	// the limit is a defect of the scenery (derailment.h)
+	// physics.derailment.trustlimits: on a track whose limit the curve alone doesn't take, a defect of the scenery, the
+	// curve and the couplings derail nothing under its trusted speed (derailment.h)
 	auto const trusted{physical && Global.derailment_trust_limits &&
-	                   derailment::limited_verdict(verdict, derailment::from_track_alone(verdict, vehicle, track, travelSpeed), travelSpeed, Track.Velmax).result == derailment::outcome::none};
+	                   derailment::limited_verdict(verdict, derailment::limit_answers_for(verdict, vehicle, track, travelSpeed, Track.Velmax), travelSpeed, Track.Velmax).result ==
+	                       derailment::outcome::none};
 	if (physical && false == trusted)
 	{
 		derail(verdict, vehicle, track, Track.Name);
@@ -961,6 +982,8 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
 	// ground as the vehicles the criteria derail do, and its brake hoses tear
@@ -984,10 +1007,15 @@ void physics::Vehicle::noteDerailment(derailment::reason const Reason)
 
 bool physics::Vehicle::leaves_track() const
 {
-	if (Global.derailment != global_settings::derailment_model::physical || false == TestFlag(CategoryFlag, 1) || false == DamageFlag.HasAll(VehicleDamage::derailed) ||
-	    derailOutcome == derailment::outcome::none || OffTrack.active())
+	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.HasAll(VehicleDamage::derailed) || derailOutcome == derailment::outcome::none ||
+	    OffTrack.active())
 	{
 		return false;
+	}
+	// of the road vehicles only the wrecks of the road collisions leave their lanes
+	if (false == TestFlag(CategoryFlag, 1))
+	{
+		return derailCause == derail_motion::cause::road;
 	}
 	// one that climbed onto another one (or got its body torn off its bogie) is carried along the line by the underframe it
 	// rides on for as long as the ends of the pair crush on: it goes its own way once nothing closes in on a crushed end.
@@ -1018,12 +1046,57 @@ void physics::Vehicle::DerailFlank(int const Side, double const Acceleration, st
 		// HACK: prevent permanent axle spin in static vehicle after a collision
 		nrotValue = 0.0;
 		slippingWheels = false;
+		// the wheelsets of AdhesionModel=Polach as well
+		wheelsetAdhesion.Reset();
 	}
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
 	derailment_monitor.reset();
 	pushed_off_monitor.reset();
 	ErrorLog(std::format("Bad driving: {} derailed in a flank collision, {}", Name, Why));
+}
+
+void physics::Vehicle::WreckOnRoad(std::string_view const Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	if (Global.derailment == global_settings::derailment_model::physical)
+	{
+		derailOutcome = derailment::outcome::off_rails;
+		derailCause = derail_motion::cause::road;
+	}
+	derailAcceleration = 0.0;
+	derailSide = 0;
+	noteDerailment(derailment::reason::road_collision);
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	derailment_monitor.reset();
+	pushed_off_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} wrecked in a road collision, {}", Name, Why));
+}
+
+bool physics::Vehicle::RoadWreck() const
+{
+	return DamageFlag.HasAll(VehicleDamage::derailed) && derailedBy == derailment::reason::road_collision;
+}
+
+void physics::Vehicle::CrushEnd(VehicleEnd const End, double const Depth, std::string_view const Why)
+{
+	auto &crush{Couplers[End].crush};
+	auto const crushed{std::min(crush + std::max(Depth, 0.0), crush_curve_at(End).limit)};
+	if (crushed <= crush)
+	{
+		return;
+	}
+	crush = crushed;
+	ErrorLog(std::format("Bad driving: the {} end of {} crushed to {:.2f} m in a road collision, {}", End == VehicleEnd::front ? "front" : "rear", Name, crush, Why));
+}
+
+double physics::Vehicle::EndGivesAt(VehicleEnd const End) const
+{
+	return crush_curve_at(End).force(Couplers[End].crush);
 }
 
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)

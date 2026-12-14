@@ -56,12 +56,10 @@ closeManualDoors( TDynamicObject const *front ) {
     const auto *vehicle = front; // pojazd na czole składu
     while( vehicle != nullptr ) {
         // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
-        auto const ismanualdoor {
+        if( auto const ismanualdoor {
             vehicle->physics->Doors.auto_velocity == -1.f
          && ( vehicle->physics->Doors.close_control == control_t::passenger
-           || vehicle->physics->Doors.close_control == control_t::mixed ) };
-
-        if( true == ismanualdoor
+           || vehicle->physics->Doors.close_control == control_t::mixed ) }; true == ismanualdoor
          && ( vehicle->LoadExchangeTime() == 0.f
            || vehicle->physics->Vel > EU07_AI_MOVEMENT ) ) {
             vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );
@@ -75,7 +73,8 @@ closeManualDoors( TDynamicObject const *front ) {
 
 // the doors opened on the given sides
 void TController::openDoors( int const side ) {
-    using enum driver_hint;
+    using driver_hint::doorrightopen, driver_hint::doorleftopen, driver_hint::doorrightpermiton, driver_hint::doorleftpermiton,
+        driver_hint::doorstepon, driver_hint::doorstepoff;
 
     auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
     auto const prawe = 3 - lewe;
@@ -262,7 +261,7 @@ TController::check_load_exchange() {
     if( fStopTime > 0 ) { return; }
 
     // czas postoju przed dalszą jazdą (np. na przystanku)
-    auto *vehicle { pVehicles[ VehicleEnd::front ] };
+    auto const *vehicle { pVehicles[ VehicleEnd::front ] };
     while( vehicle != nullptr ) {
         auto const vehicleexchangetime { vehicle->LoadExchangeTime() };
         DoesAnyDoorNeedOpening |= vehicleexchangetime > 0 && vehicle->LoadExchangeSpeed() == 0;

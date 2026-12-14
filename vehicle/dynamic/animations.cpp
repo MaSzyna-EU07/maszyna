@@ -374,6 +374,16 @@ float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
             VehicleSide::left ].position;
 }
 
+// the same for a folding wing, with the rocking of the wings while they hold on closing
+float fold_door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
+
+    auto const &door { Physics.Doors.instances[
+        door_wings::on_right_side( Animation->iNumber ) ?
+            VehicleSide::right :
+            VehicleSide::left ] };
+    return door.position + door.fold.rock;
+}
+
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
 std::array<TSubModel *, 2> wing_parts( TAnim const *Animation ) {
 
@@ -429,7 +439,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angles { door_wings::fold( door_position( *physics, pAnim ) ) };
+    auto const angles { door_wings::fold( fold_door_position( *physics, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         fold_wing( wing, angles );
     }
@@ -466,7 +476,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
                 break;
             }
             case door_wings::fold_type: {
-                fold_wing( wing, door_wings::fold( position ) );
+                fold_wing( wing, door_wings::fold( door_wings::wing_position( fold_door_position( *physics, pAnim ), physics->Doors.range, Spec.range ) ) );
                 break;
             }
             case door_wings::plug_type: {
@@ -584,15 +594,16 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 		return;
 
 	int i = pAnim->iNumber; 
-    // odwaramy animacje dla parzystych indexow
-	const double rotateAngle = (i + 1) % 2 == 0 ? -physics->WiperAngle : physics->WiperAngle;
+    // odwaramy animacje dla parzystych indexow (unless the .fiz gives the angle of the wiper)
+	const double rotateAngle = physics->wipers.Angle(i);
+	auto const position{physics->wipers.Position(i)};
 
 	if (pAnim->smElement[0]) // ramie 1
-		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
 	if (pAnim->smElement[1]) // ramie 2
-		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
 	if (pAnim->smElement[2]) // pioro
-		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, dWiperPos[i]));
+		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, position));
 }
 
 // sets light levels for registered interior sections

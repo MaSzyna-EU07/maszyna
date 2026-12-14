@@ -61,6 +61,9 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		scndCtrlPosNo = MotorParametersArraySize;
 	}
 
+	CompleteDieselElectricDefinition();
+	completeDieselCircuitDefinition();
+
 	if (contains(AxleArangement, "o") && EngineType == TEngineType::ElectricSeriesMotor)
 	{
 		// test poprawnosci ilosci osi indywidualnie napedzanych
@@ -89,7 +92,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		lightsPos = LightsDefPos;
 
 	// set default wiper switch position
-	wiperSwitchPos = WiperDefaultPos;
+	wipers.SetToDefault();
 
 	air.compressor.ResetListPosition();
 
@@ -198,6 +201,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
 	}
 	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
+	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
+	atp.config.shp = SecuritySystem.HasCabSignal();
+	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
+	atp.config.maxSpeed = Vmax();
+	atp.Configure();
 
 	return OK;
 }
@@ -299,6 +307,10 @@ void physics::Vehicle::CreateBrakeValve()
 
 	brakes.distributor->SetASBP(brakes.config.maxCylinderPressure[4]);
 	brakes.distributor->SetRV(brakes.config.rapidSpeed);
+	if (brakes.config.rapidOnSpeed > 0.0)
+	{
+		brakes.distributor->SetRapidSpeeds(brakes.config.rapidOnSpeed, brakes.config.rapidOffSpeed > 0.0 ? brakes.config.rapidOffSpeed : brakes.config.rapidOnSpeed);
+	}
 }
 
 // the driver's handle and the local brake handle of the vehicle's kinds

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 namespace powerline
 {
@@ -130,6 +131,19 @@ std::optional<double> MidSag(double const Length, double const Rise, double cons
 		return std::nullopt;
 	}
 	return 0.5 * Rise - curve[1].up;
+}
+
+std::optional<double> LeastClearance(double const Length, double const Rise, double const Parameter, double const FromGround, double const ToGround, int const Samples)
+{
+	auto const curve{SpanCurve(Length, Rise, Parameter, Samples)};
+	if (curve.empty())
+	{
+		return std::nullopt;
+	}
+	auto const above{[Length, FromGround, ToGround](SpanPoint const &Point) {
+		return Point.up - std::lerp(FromGround, ToGround, Point.along / Length);
+	}};
+	return std::ranges::min(curve | std::views::transform(above));
 }
 
 double EquivalentTopForce(std::span<Pull const> Pulls, double const ForceHeight)

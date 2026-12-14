@@ -232,3 +232,26 @@ TEST_CASE("power line span: a tension section behaves as its ruling span")
 	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, std::numeric_limits<double>::quiet_NaN()}).has_value());
 	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, std::numeric_limits<double>::infinity()}).has_value());
 }
+
+TEST_CASE("power line span: the least clearance is the sag under the supports over level ground, less over a slope")
+{
+	auto const catalogue{realCatalogue()};
+	auto const &wire{*catalogue.FindConductor("AsXSn4x70")};
+	auto const parameter{powerline::CatenaryParameter(wire, powerline::StressAt(wire, 50.0, 40.0))};
+	auto const sag{powerline::MidSag(50.0, 0.0, parameter)};
+	REQUIRE(sag.has_value());
+	// level supports 8 m over level ground: the lowest point is in the middle, the sag below them
+	auto const level{powerline::LeastClearance(50.0, 0.0, parameter, -8.0, -8.0)};
+	REQUIRE(level.has_value());
+	CHECK(*level == doctest::Approx(8.0 - *sag).epsilon(1e-9));
+	// the ground rising toward the second pole only takes the clearance away
+	auto const slope{powerline::LeastClearance(50.0, 0.0, parameter, -8.0, -6.0)};
+	REQUIRE(slope.has_value());
+	CHECK(*slope < *level);
+	CHECK(*slope > 6.0 - *sag);
+	// a longer span sags more, so it clears the ground less
+	auto const longer{powerline::CatenaryParameter(wire, powerline::StressAt(wire, 90.0, 40.0))};
+	CHECK(*powerline::LeastClearance(90.0, 0.0, longer, -8.0, -8.0) < *level);
+	// a span that doesn't hang has none
+	CHECK_FALSE(powerline::LeastClearance(0.0, 0.0, parameter, -8.0, -8.0).has_value());
+}

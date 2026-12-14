@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -199,7 +200,7 @@ class instance_cull
 	// sends records to their place in the record buffer
 	virtual void send_records(std::uint32_t const First, scene::basic_cell::instance_record const *Records, std::uint32_t const Count) = 0;
 	// the buffer is started over without growing: the records go to the places of the buffer from its start again
-	virtual void restart_records() {}
+	virtual void restart_records() { /* nothing to do where the records sent before stay in place */ }
 	// the counters of the pass (INSTANCE_COUNTER_HEADER + READBACK_ENTRIES words) go back to the cpu, and the oldest of them which
 	// arrived: false when none did
 	virtual void push_counts() = 0;
@@ -208,7 +209,7 @@ class instance_cull
 	// the start of the dispatch of the first phase: false when there's nothing to cull
 	bool dispatch_begin();
 	// planes of the frustum of the pass moved to its camera, in double precision: the cpu tests world coordinates
-	void frustum_planes(glm::vec4 (&Planes)[6]) const;
+	void frustum_planes(std::array<glm::vec4, 6> &Planes) const;
 	// the end of the dispatch of the first phase
 	void dispatch_end();
 	// the buckets of the pass placed again where the record buffer was started over by another pass since they were placed, and the
@@ -256,7 +257,7 @@ class instance_cull
 	// finds a place for the records of a bucket in the record buffer and sends them
 	void place(scene::basic_cell::instance_bucket const &Bucket);
 
-	std::shared_ptr<record_state> m_records;
+	std::shared_ptr<record_state> m_records{std::make_shared<record_state>()};
 
 	bool m_inpass{false};
 	bool m_ran{false};

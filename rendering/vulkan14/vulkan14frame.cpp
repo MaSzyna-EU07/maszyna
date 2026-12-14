@@ -28,11 +28,19 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
 #include "model/AnimModel.h"
+#include "world/catenary_dust.h"
 #include "utilities/Globals.h"
+
+#include <algorithm>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
+#include "rendering/common/fieldinsects.h"
+#include <format>
+#include <string_view>
 #include "utilities/color.h"
+#include "rendering/common/skincache.h"
+#include "rendering/common/snowwakeview.h"
 
 #include <chrono>
 
@@ -566,6 +574,14 @@ glm::mat4 view_in_local_axes(glm::mat4 const &Modelview, glm::dvec3 const &Camer
 	return Modelview * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Camera))}};
 }
 
+// the white balance the lit script screens divide out; none when the pipeline is skipped
+glm::vec4 screen_white_balance()
+{
+	if (Global.gfx_skippipeline)
+		return glm::vec4{0.f};
+	return glm::vec4{gfx::exposure_settings::white_balance(), 0.f};
+}
+
 } // namespace
 
 // the frame
@@ -676,6 +692,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.BeginFrame(value, slot);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -772,7 +789,7 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
@@ -858,6 +875,16 @@ bool vulkan14_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -882,7 +909,12 @@ bool vulkan14_renderer::Render()
 	{
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
+		// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
+		insectPlaces.Reset();
+		butterflyAtlasTried = false;
 		scene.skyocclusion.clear();
+		scene.snowwake.Clear();
+		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -901,8 +933,12 @@ bool vulkan14_renderer::Render()
 		++m_instancerecordsversion;
 		m_nodestateversion = scene::node_state_version;
 	}
+	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
+	gfx::skin_cache::instance().flush(m_framestamp);
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
+	scene.snowwake.Flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1229,6 +1265,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.block = ~0u;
 	draw.cullface = true;
 	draw.glare = false;
+	draw.additive = false;
 	draw.depthmask_off = false;
 	vk14::set_draw_state(draw.commands, draw.extent);
 	// the faces counter-clockwise in the window of opengl are clockwise in the framebuffer of vulkan, which counts its rows the
@@ -1659,43 +1696,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (owner != nullptr)
 		{
-			auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-			for (int i = 0; i < 4; ++i)
-			{
-				if (i < owner->dWiperPos.size())
-				{
-					int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-					// the places of its sweep the blade went over since the last frame get the rain fallen now
-					auto const position{owner->dWiperPos[index]};
-					gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
-					m_wiperlastpos[i] = position;
-					scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
-					if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
-					{
-						scene_ubs.wiper_pos[i] += 1.;
-					}
-					if (owner->dWiperPos[index] < .025)
-					{
-						scene_ubs.wiper_timer_out[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
-					}
-					if (owner->dWiperPos[index] > .975)
-					{
-						scene_ubs.wiper_timer_return[i] = scene_ubs.time;
-						scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
-					}
-				}
-				else
-				{
-					scene_ubs.wiper_pos[i] = 0.;
-					scene_ubs.wiper_timer_out[i] = -1000.;
-					scene_ubs.wiper_timer_return[i] = -1000.;
-					scene_ubs.wiper_bugs_out[i] = -1.;
-					scene_ubs.wiper_bugs_return[i] = -1.;
-					gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-					m_wiperlastpos[i] = -1.0;
-				}
-			}
+			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 		}
 		else
 		{
@@ -1709,6 +1711,9 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// the reflections: the ground below the horizon of the environment map, and the screen space ones set up for the colour pass of
 	// the main view only. and how the water of the scenery is drawn (gfx.water.realistic, water_surface.glsl)
 	scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, (m_rtfoliage ? 0.f : 1.f), Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
+	// what the tonemapping makes of the image, which the script screens drawn as displays undo
+	scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+	scene_ubs.screen_white_balance = screen_white_balance();
 	gfx::screen_reflections::clear(scene_ubs);
 
 	if (vp.main)
@@ -1814,6 +1819,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		auto const fogtarget{glm::ivec2{vp.width, vp.height}};
 		// the occlusion of the sky by the scenery, seen from the camera of the view
 		scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
+		// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
+		catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
@@ -1927,7 +1934,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	{
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
+		renderInsectPlaces(future);
 	}
+	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
+	renderMoths(future);
 
 	// ...translucent parts
 	ctx.passes.begin_pass("colour, translucent and cab");
@@ -2248,8 +2258,14 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 {
 	auto &draw{*m_draw};
-	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare)
+	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
+		return;
+	}
+	if ((m_current_instance_count > 0) && (model_ubs.light_part != 0.f))
+	{
+		// a part of a light of the instanced models with lights (gfx.instancedlights): which instances show it the shaders tell, the
+		// rays can't, so the reflections leave the small parts of the lights out
 		return;
 	}
 	if ((Geometry.bank == 0) || (Geometry.bank > m_banks.size()) || (m_banks[Geometry.bank - 1] == nullptr))
@@ -2272,7 +2288,8 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	glm::vec3 const colour{glm::pow(glm::max(glm::vec3{model_ubs.param[0]}, glm::vec3{0.f}), glm::vec3{2.2f})};
 	auto const value{std::max({model_ubs.param[0].r, model_ubs.param[0].g, model_ubs.param[0].b})};
 	ray.colour = (value > 0.f ? colour * (model_ubs.param[1].x / value) : glm::vec3{0.f});
-	ray.glow = model_ubs.emission;
+	// a script screen drawn as a display gives its light as a negative emission (gl::model_ubs::emission)
+	ray.glow = std::abs(model_ubs.emission);
 	// the id of a texture of the material in the image table, 0: none (yet)
 	auto const image_of = [&](texture_handle const Texture) -> std::uint64_t {
 		if (Texture == null_handle)
@@ -3111,7 +3128,337 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 		}
 	}
 	m_renderpass.draw_stats.triangles += static_cast<int>(grass.triangles());
+	// the butterflies and the flies over the grass drawn
+	auto const insects{gfx::FieldInsects::Now()};
+	if (insects.Any())
+	{
+		renderInsects(insects);
+	}
 	// the textures of the next material go in place of the ones of the grass
+	draw.textures_dirty = true;
+	draw.cullface = cullface;
+	apply_draw_state();
+}
+
+namespace
+{
+
+// the textures pushed for the insects: Images (those of a chunk of the grass, or none) at their units, the atlas at unit 4, White
+// at the others
+std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> insectTextures(VkDescriptorImageInfo const &atlas, VkDescriptorImageInfo const &white, vk14::grass_field::chunk_images const *images)
+{
+	std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
+	for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+	{
+		if ((images != nullptr) && (unit < images->images.size()))
+		{
+			descriptors[unit] = VkDescriptorImageInfo{images->samplers[unit], images->images[unit]->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		}
+		else if (unit == 4)
+		{
+			descriptors[unit] = atlas;
+		}
+		else
+		{
+			descriptors[unit] = white;
+		}
+	}
+	return descriptors;
+}
+
+} // namespace
+
+// a program of the scene drawing without vertex buffers (Vertex, insects.frag), made the first time; nullptr when it can't be
+vk14::scene_program *vulkan14_renderer::insectProgram(std::shared_ptr<vk14::scene_program> &program, bool &tried, std::string_view const vertex)
+{
+	auto &ctx{*m_context};
+	if ((program == nullptr) && (false == tried))
+	{
+		tried = true;
+		try
+		{
+			auto made{std::make_shared<vk14::scene_program>()};
+			made->vertex = ctx.shaders.get(std::string{vertex});
+			made->fragment = ctx.shaders.get("insects.frag");
+			made->fragment_name = "insects.frag";
+			made->vertex_name = std::string{vertex};
+			made->vertices = vk14::vertex_kind::none;
+			made->name = std::format("{} + insects.frag", vertex);
+			program = made;
+		}
+		catch (gfx::shader_exception const &e)
+		{
+			ErrorLog(std::format("can't use the shader {}: {}", vertex, e.what()));
+		}
+	}
+	return program.get();
+}
+
+// the atlas of the butterflies and the moths, fetched the first time (looked up quietly: without it only the flies are drawn): Atlas
+// its image once it's made, white till then. returns: whether it's made
+bool vulkan14_renderer::butterflyAtlas(VkDescriptorImageInfo &atlas)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if (false == butterflyAtlasTried)
+	{
+		butterflyAtlasTried = true;
+		butterflyAtlasHandle = gfx::ButterflyAtlasThere() ? Fetch_Texture("fx/butterflies") : null_handle;
+	}
+	atlas = VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	if ((butterflyAtlasHandle == null_handle) || (false == bool(ctx.textures)))
+	{
+		return false;
+	}
+	auto &source{used_texture(butterflyAtlasHandle)};
+	if (false == texture_ready(source))
+	{
+		return false;
+	}
+	auto const *entry{ctx.images.find(source.get_id())};
+	if (entry == nullptr)
+	{
+		return false;
+	}
+	atlas = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	return true;
+}
+
+// the draws of the insects of a chunk of the grass which follow: drawn by Modelview, the textures Descriptors pushed, the camera
+// relative to the chunk and the constants of the frame in Constants. returns: false when no draw is left
+bool vulkan14_renderer::bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	model_ubs.set_modelview(modelview);
+	auto const block{push_draw_block()};
+	if (block == ~0u)
+	{
+		return false;
+	}
+	if (draw.set_dirty)
+	{
+		bind_pass_set();
+	}
+	scene.material_set.push(draw.commands, scene.scene_layout, descriptors);
+	auto const &frame{scene.grass.frame()};
+	constants.draw = block;
+	constants.data[2] = camera;
+	constants.data[3] = frame.lod;
+	constants.data[4] = frame.wind;
+	constants.data[5] = frame.season;
+	return true;
+}
+
+// the butterflies and the flies over the grass of the tiles near the camera (insects.vert, opengl46_grass::RenderInsects()): a
+// draw of their instances for each tile the grass drew, the textures of its chunk and the atlas of the butterflies pushed in place
+// of those of a material. the state of the draws (the model block, no culling) is the one render_grass() set
+void vulkan14_renderer::renderInsects(gfx::FieldInsects const &insects)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto &grass{scene.grass};
+	auto *program{insectProgram(scene.insectsProgram, scene.insectsTried, "insects.vert")};
+	if (program == nullptr)
+	{
+		return;
+	}
+	VkDescriptorImageInfo atlas;
+	auto const atlasReady{butterflyAtlas(atlas)};
+	if (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	VkDescriptorImageInfo const white{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	auto const &tiles{grass.tile_draws()};
+	auto const reach{static_cast<std::uint32_t>(insects.reach * 100.f)};
+	for (auto const &chunk : grass.chunk_draws())
+	{
+		auto const *images{grass.images(chunk)};
+		if (images == nullptr)
+		{
+			continue;
+		}
+		auto bound{false};
+		vk14::draw_constants constants;
+		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
+		{
+			auto const &tile{tiles[i]};
+			if (tile.distance > insects.reach)
+			{
+				continue;
+			}
+			auto const butterflies{atlasReady ? insects.ButterfliesOf(tile.tile.z, tile.part.z, tile.part.w) : 0};
+			auto const flies{insects.FliesOf(tile.tile.z, tile.part.z, tile.part.w)};
+			if (butterflies + flies == 0)
+			{
+				continue;
+			}
+			// the chunk is drawn relative to its corner, the heights as they are
+			if ((false == bound) && (false == bindInsectChunk(glm::translate(view, glm::vec3{chunk.offset}), chunk.camera, insectTextures(atlas, white, images).data(), constants)))
+			{
+				return;
+			}
+			bound = true;
+			constants.flags = static_cast<std::uint32_t>(butterflies);
+			constants.pad0 = 0; // a tile
+			constants.pad1 = reach;
+			constants.data[0] = tile.tile;
+			constants.data[1] = tile.part;
+			push_constants(&constants);
+			// two quads, the wings of a butterfly (a fly takes the first one)
+			draw.commands->draw(12, static_cast<std::uint32_t>(butterflies + flies), 0, 0);
+			++draw.draws;
+			m_renderpass.draw_stats.triangles += butterflies * 4 + flies * 2;
+		}
+	}
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+// (gfx::InsectPlaces, opengl46_renderer::renderInsectPlaces()): a draw of the instances of each place, relative to the camera
+void vulkan14_renderer::renderInsectPlaces(glm::mat4 const &future)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto const insects{gfx::FieldInsects::Now()};
+	if (false == insects.Any())
+	{
+		return;
+	}
+	auto *program{insectProgram(scene.insectsProgram, scene.insectsTried, "insects.vert")};
+	if (program == nullptr)
+	{
+		return;
+	}
+	VkDescriptorImageInfo atlas;
+	auto const atlasReady{butterflyAtlas(atlas)};
+	auto const &places{insectPlaces.Gather(m_renderpass.pass_camera.position(), insects, atlasReady)};
+	if (places.empty())
+	{
+		return;
+	}
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	auto const cullface{draw.cullface};
+	draw.cullface = false;
+	apply_draw_state();
+	// the places are relative to the camera, at the origin of the view
+	model_ubs.set_modelview(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)});
+	if (auto const block{push_draw_block()}; block != ~0u)
+	{
+		if (draw.set_dirty)
+		{
+			bind_pass_set();
+		}
+		auto const descriptors{insectTextures(atlas, VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, nullptr)};
+		scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
+		vk14::draw_constants constants;
+		constants.draw = block;
+		constants.pad0 = 1; // a place
+		constants.pad1 = static_cast<std::uint32_t>(insects.reach * 100.f);
+		constants.data[2] = glm::vec4{0.f};
+		constants.data[3] = glm::vec4{0.f};
+		constants.data[4] = glm::vec4{0.f, 0.f, 0.f, gfx::InsectPlaces::Time()};
+		constants.data[5] = glm::vec4{0.f};
+		for (auto const &place : places)
+		{
+			constants.flags = static_cast<std::uint32_t>(place.butterflies);
+			constants.data[0] = place.point;
+			constants.data[1] = place.ground;
+			push_constants(&constants);
+			draw.commands->draw(12, static_cast<std::uint32_t>(place.butterflies + place.flies), 0, 0);
+			++draw.draws;
+			m_renderpass.draw_stats.triangles += place.butterflies * 4 + place.flies * 2;
+		}
+	}
+	// the textures of the next material go in place of these
+	draw.textures_dirty = true;
+	draw.cullface = cullface;
+	apply_draw_state();
+}
+
+// the swarms of moths at the lit lamps (gfx::moths, opengl46_renderer::renderMoths()): a draw of ten moths (120 vertices made of
+// their numbers, moths.vert) for each swarm, the atlas of the butterflies (its tiles of the moths) pushed at unit 4 (insects.frag)
+void vulkan14_renderer::renderMoths(glm::mat4 const &future)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto const &swarms{gfx::Moths.Swarms()};
+	if (swarms.empty() || (false == bool(ctx.textures)))
+	{
+		return;
+	}
+	auto *program{insectProgram(scene.mothsProgram, scene.mothsTried, "moths.vert")};
+	if (program == nullptr)
+	{
+		return;
+	}
+	// the atlas made, or no swarm yet
+	VkDescriptorImageInfo atlas;
+	if (false == butterflyAtlas(atlas))
+	{
+		return;
+	}
+	auto const descriptors{insectTextures(atlas, VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, nullptr)};
+	// as a model of a plain material (Diffuse 255, Specular 0)
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (false == bind_scene_pipeline(*program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	// the wings are single quads seen from both sides
+	auto const cullface{draw.cullface};
+	draw.cullface = false;
+	apply_draw_state();
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (auto const &swarm : swarms)
+	{
+		model_ubs.set_modelview(glm::translate(view, glm::vec3{swarm.position - camera}));
+		auto const block{push_draw_block()};
+		if (block == ~0u)
+		{
+			break;
+		}
+		if (draw.set_dirty)
+		{
+			bind_pass_set();
+		}
+		scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
+		vk14::draw_constants constants;
+		constants.draw = block;
+		constants.flags = swarm.seed;
+		// the clock of the insects, from 0 again every hour (moths.vert)
+		constants.data[0] = glm::vec4{gfx::InsectPlaces::Time(), 0.f, 0.f, 0.f};
+		constants.pad0 = 0;
+		constants.pad1 = 0;
+		push_constants(&constants);
+		draw.commands->draw(120, 1, 0, 0);
+		++draw.draws;
+		m_renderpass.draw_stats.triangles += 40;
+	}
+	// the textures of the next material go in place of these
 	draw.textures_dirty = true;
 	draw.cullface = cullface;
 	apply_draw_state();
@@ -3422,6 +3769,9 @@ void vulkan14_renderer::render_editor_overlay()
 	draw.cullface = false;
 	draw.depthmask_off = true;
 	walk_program(walk_shader::line);
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
@@ -4733,6 +5083,125 @@ void vulkan14_renderer::update_texture_release()
 		}
 	}
 	textures.release_unneeded();
+}
+
+// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
+bool vulkan14_renderer::Prefetches_Textures() const
+{
+	return Global.gfx_texture_streaming && m_context && m_context->textures;
+}
+
+void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
+{
+	if (false == Prefetches_Textures())
+	{
+		return;
+	}
+	auto &textures{*m_context->textures};
+	if (Model != nullptr)
+	{
+		for (auto const texture : Model_Textures(Model))
+		{
+			textures.prefetch(texture, Origin);
+			if (m_collectstart)
+			{
+				m_starttextures.push_back(texture);
+			}
+		}
+	}
+	if (Skins == nullptr)
+	{
+		return;
+	}
+	for (auto const skin : Skins->replacable_skins)
+	{
+		Prefetch_Material(skin, Origin);
+	}
+}
+
+namespace
+{
+// a texture of a material read ahead, and kept among those around the start while they are collected
+void prefetch_texture(texture_bank &Textures, texture_handle const Texture, glm::dvec3 const &Origin, bool const Collect,
+	std::vector<texture_handle> &Collected)
+{
+	Textures.prefetch(Texture, Origin);
+	if (Collect && (Texture > 0))
+	{
+		Collected.push_back(Texture);
+	}
+}
+} // namespace
+
+void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
+{
+	if ((Material <= 0) || (static_cast<std::size_t>(Material) >= m_materials.size()) || (false == Prefetches_Textures()))
+	{
+		return;
+	}
+	auto *const bank{m_context->textures.get()};
+	if (bank == nullptr)
+	{
+		return;
+	}
+	auto const &material{m_materials.material(Material)};
+	for (auto const texture : material.textures)
+	{
+		prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			prefetch_texture(*bank, texture, Origin, m_collectstart, m_starttextures);
+		}
+	}
+}
+
+void vulkan14_renderer::Collect_Start_Textures(bool const Collect)
+{
+	m_collectstart = Collect && Prefetches_Textures();
+	if (m_collectstart)
+	{
+		m_starttextures.clear();
+	}
+	else
+	{
+		// each once
+		std::ranges::sort(m_starttextures);
+		auto const [first, last]{std::ranges::unique(m_starttextures)};
+		m_starttextures.erase(first, last);
+	}
+}
+
+std::size_t vulkan14_renderer::Make_Start_Textures()
+{
+	if (m_starttextures.empty() || (false == Prefetches_Textures()))
+	{
+		return 0;
+	}
+	std::size_t left{0};
+	for (auto const handle : m_starttextures)
+	{
+		auto &texture{static_cast<vk14::vulkan14_texture &>(m_context->textures->texture(handle))};
+		if (texture.made())
+		{
+			continue;
+		}
+		++left;
+		texture.request_background(false);
+	}
+	if (left == 0)
+	{
+		m_starttextures.clear();
+	}
+	return left;
+}
+
+std::size_t vulkan14_renderer::Textures_Being_Read() const
+{
+	return Prefetches_Textures() ? static_cast<std::size_t>(m_context->textures->memory().reading) : 0;
 }
 
 std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *Model)

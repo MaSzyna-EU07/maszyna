@@ -79,7 +79,7 @@ void dumpGantries(catenary::cantilever_catalog const &Catalog, std::string &Text
 }
 
 // the registrations, the mounts and the assemblies are only reached by name: every word of the file is tried as one
-void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string> const &Names, std::string &Text) {
+void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string, std::less<>> const &Names, std::string &Text) {
 	for (auto const &name : Names) {
 		auto const *registration{Catalog.registration(name)};
 		if (registration == nullptr) {
@@ -115,7 +115,7 @@ void dumpNamed(catenary::cantilever_catalog const &Catalog, std::set<std::string
 	}
 }
 
-std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::string> const &Names, std::vector<std::string> const &Errors) {
+std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::string, std::less<>> const &Names, std::vector<std::string> const &Errors) {
 	auto const &rules{Catalog.rules};
 	auto text{std::format("models {}\nrules stay_gap=[{} {} {}] clamp_margin={} cord_clamp_inset={} umbrella_spread={}\ncounts parts={} schemes={} registrations={}\n", Catalog.models(),
 	                      rules.stay_gap_min, rules.stay_gap, rules.stay_gap_max, rules.clamp_margin, rules.cord_clamp_inset, rules.umbrella_spread, Catalog.part_count(), Catalog.scheme_count(),
@@ -134,7 +134,7 @@ std::string dump(catenary::cantilever_catalog const &Catalog, std::set<std::stri
 // a catalogue fed with pieces of text, as the game feeds it with its two files one after another
 struct Parsed {
 	catenary::cantilever_catalog catalog;
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	std::vector<std::string> errors;
 
 	void parse(std::string const &Text, std::string const &Source) {
@@ -219,9 +219,11 @@ pole P4 name=P4 model= foundation= top=0 length=2 depth=[2 2] width=0 mount_max=
 mast MS1 name=MS1 model=bramki/ms1 width=0.4 length=0.6 height=9 mount=[6.2 7.4] offset=0.25 through=true strut=M-strut stay=M-stay steady=M-steady below_beam=0.2
 mast MS2 name=MS2 model=bramki/ms2 width=0 length=0.6 height=8 mount=[6 0] offset=0 through=false strut=M-strut stay=M-stay steady= below_beam=0.15
 mast MS3 name=MS3 model=m3 width=0 length=0 height=0 mount=[5 5.5] offset=0 through=true strut=M-strut stay= steady= below_beam=0.15
+mast MSskipped name=MSskipped model=m width=0 length=0 height=0 mount=[5 5] offset=0 through=false strut= stay= steady= below_beam=0.15
 mast P2 name=P2 model=m width=0 length=0 height=0 mount=[5 5] offset=0 through=false strut=a stay=b steady= below_beam=0.15
 beam B1 name=B1 model=bramki/b1 span=10.1 drop=4850 single=true
 beam B2 name=B2 model=b2 span=12 drop= single=false
+beam Bskipped name=Bskipped model=b span=5 drop= single=false
 mount K1 name=K1 back=K1-b hinge= rod= twin= console=true console_x=[-0.4 0.4] console_face=-0.15 point=[0 0] hinge_eye=[0 0] attach=[0 0]
 mount M-stay name=M-stay back= hinge= rod=ROD1 twin= console=false console_x=[0 0] console_face=0 point=[0.12 0.04] hinge_eye=[0 0] attach=[0.12 0.04]
 mount M-strut name=M-strut back=M-strut-b hinge=H1 rod= twin=M-strut-t console=false console_x=[0 0] console_face=0 point=[0.1 0.03] hinge_eye=[0.05 -0.02] attach=[0.15000000000000002 0.009999999999999998]
@@ -249,7 +251,6 @@ error Bad cantilever file "supports.txt", mast "MSbeamkey": unknown keyword "spa
 error Bad cantilever file "supports.txt", mast "MSbeamkey": bad or missing value
 error Bad cantilever file "supports.txt", beam "Bmastkey": unknown keyword "width"
 error Bad cantilever file "supports.txt", beam "Bmastkey": bad or missing value
-error Bad cantilever file "supports.txt", mount "5": unknown keyword "5"
 )=="};
 std::string const expectedAssemblies{R"==(models siec_trakcyjna/components/
 rules stay_gap=[0.1 0.15 0.3] clamp_margin=0.03 cord_clamp_inset=0 umbrella_spread=0.1
@@ -476,7 +477,8 @@ TEST_CASE("cantilever catalogue: poles, mounts, masts and beams as the parser re
 	    "beam Bnospan model b endbeam "
 	    "beam Bbad span wide endbeam "
 	    "pole P3 length 1 depth 1 1 endpole "
-	    // a keyword of the other kind; what follows the broken entry is skipped up to the next entry the skipping knows
+	    // a keyword of the other kind; what follows the broken entry is skipped up to its end (endmast, endbeam), so the next
+	    // entries are read (before, Bskipped was swallowed up to the pole, and MSskipped up to its "mount", read then as a mount "5")
 	    "mast MSbeamkey span 5 endmast beam Bskipped model b span 5 endbeam pole P4 length 2 depth 2 2 endpole "
 	    "beam Bmastkey width 1 endbeam mast MSskipped model m mount 5 5 endmast mount M4 endmount",
 	    "supports.txt");

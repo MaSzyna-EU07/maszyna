@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <array>
 #include <format>
 
 namespace
@@ -98,7 +99,7 @@ void opengl46_ao::apply(int const Mode, opengl_texture &Depth, opengl_texture &O
 
 	// result = image * occlusion; the blending state is put back as it was
 	auto const blending{glIsEnabled(GL_BLEND) == GL_TRUE};
-	GLint blendfunc[4];
+	std::array<GLint, 4> blendfunc{};
 	glGetIntegerv(GL_BLEND_SRC_RGB, &blendfunc[0]);
 	glGetIntegerv(GL_BLEND_DST_RGB, &blendfunc[1]);
 	glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendfunc[2]);
@@ -133,7 +134,7 @@ void opengl46_ao::end_timing()
 std::string opengl46_ao::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " ambient occlusion: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }
@@ -145,8 +146,8 @@ void opengl46_ao::draw_debug_ui(bool const Available) const
 		ImGui::TextUnformatted("ambient occlusion: off at the start, set gfx.postfx.ao in eu07.ini");
 		return;
 	}
-	char const *modes[]{"off", "older ssao", "ground truth (gtao)"};
-	ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes, IM_ARRAYSIZE(modes));
+	std::array const modes{"off", "older ssao", "ground truth (gtao)"};
+	ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes.data(), static_cast<int>(modes.size()));
 	if (Global.gfx_postfx_ao != 2)
 		return;
 	ImGui::SliderFloat("ao radius (m)", &Global.gfx_postfx_ao_radius, 0.1f, 10.f, "%.2f", ImGuiSliderFlags_Logarithmic);

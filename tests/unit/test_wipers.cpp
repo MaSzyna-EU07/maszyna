@@ -2,6 +2,10 @@
 #include "doctest.h"
 #include "vehicle.h"
 
+#include <algorithm>
+#include <array>
+#include <vector>
+
 using test::definition;
 using test::vehicle;
 
@@ -17,6 +21,93 @@ definition wiper_list(nlohmann::ordered_json const &Rows) {
 	    .set("WiperList", "Angle", 58);
 }
 
+// the rows of an EP09: off, interval, two speeds
+std::array<physics::WiperScheme, 4> constexpr ep09Rows{{
+    {0, 0.7, 0.0, 0.5},
+    {5, 0.7, 7.0, 0.5},
+    {12, 0.6, 0.7, 0.0},
+    {15, 0.5, 0.5, 0.25},
+}};
+
+physics::Wipers wipersOf(physics::WiperDrive const drive, physics::WiperControl const control = physics::WiperControl::common) {
+	physics::Wipers wipers;
+	std::ranges::copy(ep09Rows, wipers.config.schemes.begin());
+	wipers.config.positions = static_cast<int>(ep09Rows.size());
+	wipers.config.drive = drive;
+	wipers.config.control = control;
+	wipers.Fit(4);
+	wipers.SetToDefault();
+	return wipers;
+}
+
+// the steps of the wipers of TDynamicObject before they became a part of the vehicle (GE#545), line by line: the electric
+// wipers have to move as they did
+struct LegacyWipers {
+	std::vector<double> position = std::vector<double>(4, 0.0);
+	std::vector<double> outTimer = std::vector<double>(8, 0.0);
+	std::vector<double> parkTimer = std::vector<double>(8, 0.0);
+	std::vector<int> workingSwitchPos = std::vector<int>(8, 0);
+	std::vector<bool> direction = std::vector<bool>(8, false);
+
+	bool active(std::array<physics::WiperScheme, 4> const &list, int const i, int const switchPos, int const cabActive, bool const battery) const {
+		auto const bytesum = list[switchPos].mask;
+		if (cabActive == 1) {
+			return (bytesum & 1 << i) != 0 && battery;
+		}
+		if (cabActive == -1) {
+			return (bytesum & 1 << position.size() - 1 - i) != 0 && battery;
+		}
+		return false;
+	}
+
+	void step(std::array<physics::WiperScheme, 4> const &list, int const switchPos, int const cabActive, bool const battery, double const dt) {
+		for (int i = 0; i < static_cast<int>(position.size()); i++) {
+			bool const wipersActive = active(list, i, switchPos, cabActive, battery);
+			auto const params = list[workingSwitchPos[i]];
+			outTimer[i] += dt;
+			parkTimer[i] += dt;
+			if (!wipersActive && position[i] <= 0.0) {
+				continue;
+			}
+			if (position[i] > 0.0 && !wipersActive) {
+				position[i] = std::max(0.0, position[i] - 1.f / params.strokeTime * dt);
+				continue;
+			}
+			if (position[i] < 1.0 && !direction[i] && parkTimer[i] > params.interval) {
+				position[i] = std::min(1.0, position[i] + 1.f / params.strokeTime * dt);
+			}
+			if (position[i] > 0.0 && direction[i] && outTimer[i] > params.outBackDelay) {
+				position[i] = std::max(0.0, position[i] - 1.f / params.strokeTime * dt);
+			}
+			if (position[i] >= 1.0) {
+				parkTimer[i] = 0.0;
+				direction[i] = true;
+			}
+			if (position[i] <= 0.0) {
+				outTimer[i] = 0.0;
+				direction[i] = false;
+				workingSwitchPos[i] = switchPos;
+			}
+		}
+	}
+};
+
+void run(physics::Wipers &wipers, physics::WiperSupply const &supply, double const seconds, double const dt = 0.02) {
+	for (auto step{0}; step * dt < seconds; ++step) {
+		wipers.Update(supply, dt);
+	}
+}
+
+// the cabs in turn: 1, -1, none
+int nextCab(int const cab) {
+	if (cab == 1) {
+		return -1;
+	}
+	return cab == -1 ? 0 : 1;
+}
+
+physics::WiperSupply constexpr cab1{1, true, 6.0};
+
 } // namespace
 
 TEST_CASE("wipers: the mask of the wipers of a WiperList row is read as a number") {
@@ -26,17 +117,18 @@ TEST_CASE("wipers: the mask of the wipers of a WiperList row is read as a number
 	    {"12", "0.6", "0.7", "0.0"},
 	    {"15", "0.5", "0.5", "0.25"},
 	}))};
-	REQUIRE(cab->WiperListSize == 4);
+	auto const &config{cab->wipers.config};
+	REQUIRE(config.positions == 4);
 
-	CHECK(cab->WiperList[0].byteSum == 0);
-	CHECK(cab->WiperList[1].byteSum == 5);
-	CHECK(cab->WiperList[2].byteSum == 12);
-	CHECK(cab->WiperList[3].byteSum == 15);
+	CHECK(config.schemes[0].mask == 0);
+	CHECK(config.schemes[1].mask == 5);
+	CHECK(config.schemes[2].mask == 12);
+	CHECK(config.schemes[3].mask == 15);
 
 	// and the numbers after it still land in their own fields
-	CHECK(cab->WiperList[1].interval == doctest::Approx(7.0));
-	CHECK(cab->WiperList[2].WiperSpeed == doctest::Approx(0.6));
-	CHECK(cab->WiperList[3].outBackDelay == doctest::Approx(0.25));
+	CHECK(config.schemes[1].interval == doctest::Approx(7.0));
+	CHECK(config.schemes[2].strokeTime == doctest::Approx(0.6));
+	CHECK(config.schemes[3].outBackDelay == doctest::Approx(0.25));
 }
 
 TEST_CASE("wipers: a mask out of the range of a byte is clamped to it") {
@@ -45,6 +137,265 @@ TEST_CASE("wipers: a mask out of the range of a byte is clamped to it") {
 	    {"300", "0.7", "0.0", "0.5"},
 	}))};
 
-	CHECK(cab->WiperList[0].byteSum == 0);
-	CHECK(cab->WiperList[1].byteSum == 255);
+	CHECK(cab->wipers.config.schemes[0].mask == 0);
+	CHECK(cab->wipers.config.schemes[1].mask == 255);
+}
+
+TEST_CASE("wipers: a WiperList without the keys of GE#545 gives electric wipers on one switch") {
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"5", "0.7", "0.0", "0.5"}})).set("WiperList", "Default", 1)};
+	auto const &config{cab->wipers.config};
+	CHECK(config.drive == physics::WiperDrive::electric);
+	CHECK(config.control == physics::WiperControl::common);
+	CHECK(config.minPressure == 0.0);
+	CHECK(config.manualStrokeTime == 1.0);
+	CHECK(config.angle == 58.0);
+	CHECK(std::ranges::none_of(config.angles, [](auto const &angle) { return angle.has_value(); }));
+	CHECK(cab->wipers.SelectorPosition() == 1);
+}
+
+TEST_CASE("wipers: the drive, the switches, the air, the handle and the angles of each wiper are read from WiperList") {
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"1", "0.7", "0.0", "0.5"}}))
+	                .set("WiperList", "Drive", "Pneumatic")
+	                .set("WiperList", "Control", "Single")
+	                .set("WiperList", "MinPress", 3.5)
+	                .set("WiperList", "ManualTime", 2.5)
+	                .set("WiperList", "Angle1", 50)
+	                .set("WiperList", "Angle3", -40)};
+	auto const &config{cab->wipers.config};
+	CHECK(config.drive == physics::WiperDrive::pneumatic);
+	CHECK(config.control == physics::WiperControl::single);
+	CHECK(config.minPressure == 3.5);
+	CHECK(config.manualStrokeTime == 2.5);
+	CHECK(cab->wipers.Angle(0) == 50.0);
+	CHECK(cab->wipers.Angle(1) == -58.0); // not given: every other one turned the other way, as before
+	CHECK(cab->wipers.Angle(2) == -40.0);
+	CHECK(cab->wipers.Angle(3) == -58.0);
+}
+
+TEST_CASE("wipers: a ManualTime of zero or less is ignored and the stroke by hand keeps its second") {
+	for (auto const manualTime : {0.0, -1.5}) {
+		CAPTURE(manualTime);
+		vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"1", "0.7", "0.0", "0.5"}}))
+		                .set("WiperList", "Drive", "Pneumatic")
+		                .set("WiperList", "ManualTime", manualTime)};
+		CHECK(cab->wipers.config.manualStrokeTime == 1.0);
+	}
+}
+
+TEST_CASE("wipers: electric wipers on one switch move as TDynamicObject moved them") {
+	auto wipers{wipersOf(physics::WiperDrive::electric)};
+	LegacyWipers legacy;
+	// the switch, the battery and the cab changed now and then, at uneven steps
+	auto switchPos{0};
+	auto cab{1};
+	auto battery{true};
+	for (auto step{0}; step < 40000; ++step) {
+		if (step % 997 == 0) {
+			switchPos = (switchPos + 1 + step / 997 % 3) % 4;
+			wipers.StepSelector(switchPos - wipers.SelectorPosition());
+		}
+		if (step % 4513 == 0) {
+			cab = nextCab(cab);
+		}
+		if (step % 7919 == 0) {
+			battery = !battery;
+		}
+		auto const dt{0.005 + 0.001 * (step % 37)};
+		legacy.step(ep09Rows, switchPos, cab, battery, dt);
+		wipers.Update({cab, battery, 0.0}, dt);
+		for (auto wiper{0}; wiper < 4; ++wiper) {
+			CAPTURE(step);
+			CAPTURE(wiper);
+			REQUIRE(wipers.Position(wiper) == legacy.position[wiper]);
+			REQUIRE(wipers.IsReturning(wiper) == legacy.direction[wiper]);
+		}
+	}
+}
+
+TEST_CASE("wipers: an electric wiper switched off goes back to the park position") {
+	auto wipers{wipersOf(physics::WiperDrive::electric)};
+	wipers.StepSelector(3);
+	run(wipers, cab1, 0.3);
+	REQUIRE(wipers.Position(0) > 0.3);
+	wipers.StepSelector(-3);
+	run(wipers, cab1, 2.0);
+	CHECK(wipers.Position(0) == 0.0);
+}
+
+TEST_CASE("wipers: a pneumatic wiper switched off stops where it is, and goes on when switched on") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.StepSelector(3); // 0.5 s a stroke, after 0.5 s parked
+	run(wipers, cab1, 0.8);
+	auto const stopped{wipers.Position(0)};
+	REQUIRE(stopped > 0.3);
+	REQUIRE(stopped < 1.0);
+	wipers.StepSelector(-3);
+	run(wipers, cab1, 5.0);
+	CHECK(wipers.Position(0) == stopped);
+	CHECK(wipers.Position(2) == wipers.Position(0)); // the other one stopped too
+	wipers.StepSelector(3);
+	wipers.Update(cab1, 0.02);
+	CHECK(wipers.Position(0) > stopped);
+}
+
+TEST_CASE("wipers: a pneumatic wiper works only above the pressure it needs") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.minPressure = 3.0;
+	wipers.StepSelector(3);
+	run(wipers, {1, true, 2.9}, 1.0);
+	CHECK(wipers.Position(0) == 0.0);
+	run(wipers, {1, false, 3.1}, 0.2); // no battery needed
+	CHECK(wipers.Position(0) > 0.0);
+	auto const position{wipers.Position(0)};
+	run(wipers, {1, true, 2.0}, 1.0); // the air gone, it stops
+	CHECK(wipers.Position(0) == position);
+}
+
+TEST_CASE("wipers: a pneumatic wiper takes a new speed at once, an electric one in the park position") {
+	for (auto const drive : {physics::WiperDrive::pneumatic, physics::WiperDrive::electric}) {
+		CAPTURE(static_cast<int>(drive));
+		auto wipers{wipersOf(drive)};
+		wipers.StepSelector(2); // 0.6 s a stroke, after 0.7 s parked
+		// the pneumatic one waits the 0.7 s of its row, the electric one starts by the row it found parked, at once
+		run(wipers, cab1, drive == physics::WiperDrive::pneumatic ? 0.8 : 0.5);
+		REQUIRE(wipers.Position(2) > 0.0);
+		REQUIRE_FALSE(wipers.IsReturning(2));
+		wipers.StepSelector(1); // 0.5 s a stroke
+		auto const before{wipers.Position(2)};
+		wipers.Update(cab1, 0.02);
+		// the electric one started its first stroke by the switch it found parked: off, 0.7 s a stroke
+		auto const stroke{drive == physics::WiperDrive::pneumatic ? 0.5 : 0.7};
+		CHECK(wipers.Position(2) - before == doctest::Approx(0.02 / stroke));
+	}
+}
+
+TEST_CASE("wipers: wipers of their own switches work each by its switch, from either cab or none") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic, physics::WiperControl::single)};
+	wipers.StepSelector(0, 2);
+	CHECK(wipers.SelectorPosition(0) == 2);
+	CHECK(wipers.SelectorPosition(1) == 0);
+	run(wipers, {0, false, 6.0}, 1.0); // after the 0.7 s of row 2 parked
+	CHECK(wipers.Position(0) > 0.0);
+	CHECK(wipers.Position(1) == 0.0);
+	// the common switch moves none of them
+	wipers.StepSelector(3);
+	run(wipers, {1, true, 6.0}, 0.2);
+	CHECK(wipers.Position(1) == 0.0);
+	// a switch goes only as far as the rows
+	CHECK_FALSE(wipers.StepSelector(1, -1));
+	CHECK(wipers.StepSelector(1, 10));
+	CHECK(wipers.SelectorPosition(1) == 3);
+}
+
+TEST_CASE("wipers: under one switch the switches of the wipers are that switch") {
+	auto wipers{wipersOf(physics::WiperDrive::electric)};
+	CHECK(&wipers.SelectorPosition(2) == &wipers.SelectorPosition());
+	wipers.StepSelector(2, 1);
+	CHECK(wipers.SelectorPosition() == 1);
+}
+
+TEST_CASE("wipers: the common switch stays within the rows") {
+	auto wipers{wipersOf(physics::WiperDrive::electric)};
+	CHECK_FALSE(wipers.StepSelector(-1));
+	CHECK(wipers.SelectorPosition() == 0);
+	CHECK(wipers.StepSelector(9));
+	CHECK(wipers.SelectorPosition() == 3);
+	physics::Wipers none;
+	CHECK_FALSE(none.StepSelector(1));
+	CHECK(none.SelectorPosition() == 0);
+}
+
+TEST_CASE("wipers: a wiper cut off its drive stops where it is while the others work") {
+	for (auto const drive : {physics::WiperDrive::pneumatic, physics::WiperDrive::electric}) {
+		CAPTURE(static_cast<int>(drive));
+		auto wipers{wipersOf(drive)};
+		wipers.StepSelector(3);
+		// out of the park position on the stroke (the pneumatic one waits the interval of the row first)
+		run(wipers, cab1, 0.6);
+		wipers.ToggleCutOff(1);
+		CHECK(wipers.IsCutOff(1));
+		auto const cutoff{wipers.Position(1)};
+		CHECK(cutoff > 0.0);
+		CHECK(cutoff < 1.0);
+		run(wipers, cab1, 3.0);
+		// the isolating switch takes the park circuit of the electric one too: both stay
+		CHECK(wipers.Position(1) == cutoff);
+		auto moved{false};
+		for (auto step{0}; step < 50; ++step) {
+			auto const before{wipers.Position(0)};
+			wipers.Update(cab1, 0.02);
+			moved = moved || wipers.Position(0) != before;
+		}
+		CHECK(moved);
+		// put back on its drive with the switch off: the electric one parks as when switched off, the pneumatic one stays
+		wipers.StepSelector(-3);
+		wipers.ToggleCutOff(1);
+		run(wipers, cab1, 3.0);
+		CHECK(wipers.Position(1) == (drive == physics::WiperDrive::pneumatic ? cutoff : 0.0));
+	}
+}
+
+TEST_CASE("wipers: the handle moves a pneumatic wiper without its air out and back, and ends the stroke when let go") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.manualStrokeTime = 1.0;
+	physics::WiperSupply const noair{1, true, 0.0};
+	wipers.HoldHandle(0, true);
+	run(wipers, noair, 0.5, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.5).epsilon(0.03));
+	CHECK_FALSE(wipers.IsReturning(0));
+	CHECK(wipers.Position(1) == 0.0);
+	wipers.HoldHandle(0, false);
+	run(wipers, noair, 0.6, 0.01);
+	CHECK(wipers.Position(0) > 0.8);
+	CHECK(wipers.IsReturning(0));
+	run(wipers, noair, 3.0, 0.01);
+	CHECK(wipers.Position(0) == 0.0);
+	// held on, it goes again after the park position
+	wipers.HoldHandle(0, true);
+	run(wipers, noair, 2.2, 0.01);
+	CHECK(wipers.Position(0) > 0.0);
+	CHECK_FALSE(wipers.IsReturning(0));
+}
+
+TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
+	auto electric{wipersOf(physics::WiperDrive::electric)};
+	electric.HoldHandle(0, true);
+	run(electric, cab1, 1.0);
+	CHECK(electric.Position(0) == 0.0);
+
+	auto pneumatic{wipersOf(physics::WiperDrive::pneumatic)};
+	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
+	pneumatic.StepSelector(1);
+	reference.StepSelector(1);
+	pneumatic.HoldHandle(0, true);
+	for (auto step{0}; step < 200; ++step) {
+		pneumatic.Update(cab1, 0.02);
+		reference.Update(cab1, 0.02);
+		REQUIRE(pneumatic.Position(0) == reference.Position(0));
+	}
+}
+
+TEST_CASE("wipers: a pneumatic wiper moving tells the vehicle its air works, an electric one doesn't") {
+	for (auto const drive : {physics::WiperDrive::pneumatic, physics::WiperDrive::electric}) {
+		auto wipers{wipersOf(drive)};
+		wipers.StepSelector(3);
+		auto out{false};
+		auto air{false};
+		for (auto step{0}; step < 50; ++step) {
+			auto const &motions{wipers.Update(cab1, 0.02)};
+			out = out || motions[0].strokeOut;
+			air = air || motions[0].movedByAir;
+		}
+		CHECK(out);
+		CHECK(air == (drive == physics::WiperDrive::pneumatic));
+	}
+}
+
+TEST_CASE("wipers: a wiper the model doesn't have stands parked") {
+	auto wipers{wipersOf(physics::WiperDrive::electric)};
+	CHECK(wipers.Count() == 4);
+	CHECK(wipers.Position(7) == 0.0);
+	CHECK_FALSE(wipers.IsReturning(7));
+	wipers.Fit(2); // never fewer
+	CHECK(wipers.Count() == 4);
 }

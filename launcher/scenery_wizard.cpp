@@ -266,7 +266,10 @@ void ui::scenerywizard_panel::render_form()
 		wrapped(error_colour, m_status);
 
 	ImGui::Spacing();
-	wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	if (auto const credit{editor_map::credit()}; credit.empty())
+		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	else
+		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
 }
 
 void ui::scenerywizard_panel::render_place()

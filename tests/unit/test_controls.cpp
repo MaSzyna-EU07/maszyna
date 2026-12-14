@@ -503,7 +503,8 @@ TEST_CASE("controls: a locomotive running into a standing wagon") {
 		~legacy() { Global.collisions = previous; }
 		legacy(legacy const &) = delete;
 		legacy &operator=(legacy const &) = delete;
-	} const model;
+	};
+	legacy const model;
 	for (auto const speed : {5.0, 15.0, 40.0}) {
 		CAPTURE(speed);
 		scenario scenario{std::format("controls/collision/{} kmh", static_cast<int>(speed)), motion()};

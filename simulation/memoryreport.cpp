@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/scenerychunks.h"
 #include "simulation/logicregions.h"
+#include "rendering/common/memoryreport.h"
 #include "model/MdlMngr.h"
 #include "model/AnimModel.h"
 #include "audio/audiorenderer.h"
@@ -43,18 +44,18 @@ std::string block_size_line( heap_memory const &Heap ) {
 
     std::string text { " by block size:" };
     std::size_t first { 0 };
-    for( auto const &range : size_ranges ) {
+    for( auto const &sizeRange : size_ranges ) {
         std::uint64_t bytes { 0 };
         std::uint64_t blocks { 0 };
-        for( auto index { first }; index <= range.last; ++index ) {
+        for( auto index { first }; index <= sizeRange.last; ++index ) {
             bytes += Heap.classbytes[ index ];
             blocks += Heap.classblocks[ index ];
         }
-        first = range.last + 1;
+        first = sizeRange.last + 1;
         if( blocks == 0 ) {
             continue;
         }
-        text += std::format( " {}: {} in {};", range.name, memory_megabytes( bytes ), blocks );
+        text += std::format( " {}: {} in {};", sizeRange.name, memory_megabytes( bytes ), blocks );
     }
     return text + "\n";
 }
@@ -242,7 +243,12 @@ log_memory_report( std::string_view const When ) {
     auto const program { program_memory_report() };
     // with world.binary: the regions of the logic, which it is to be loaded by. only here, as the panel's report every 2 s would walk
     // all the tracks and events each time
+    // the shapes in the compact layout, those from the cache of the shapes among them
+    std::string compact;
+    for( auto const &line : gfx::CompactShapeLines() ) {
+        compact += line + "\n";
+    }
     WriteLog( std::format(
-        "memory {}:\n{}{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text,
+        "memory {}:\n{}{}{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text, compact,
         simulation::logic_regions_report(), accounted_memory_line( process, renderer.accounted + program.accounted ) ) );
 }

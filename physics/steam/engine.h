@@ -173,7 +173,7 @@ class engine
 
 	parameters m_parameters;
 	std::array<valve_gear, 2> m_gears; // of the right and of the left side
-	double m_mid_gear;
+	double m_mid_gear{0.0};
 	double m_front_area; // of the piston less its rod, at the front end
 	double m_back_area;
 	double m_clearance; // m³

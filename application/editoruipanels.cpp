@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorModelSets.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorSettings.hpp"
+#include "world/catenary_scene.h"
 #include "imgui/imgui_internal.h"
 
 #include <array>
@@ -1057,14 +1058,22 @@ void nodebank_panel::render_set_cards(int const Setid)
 
 void nodebank_panel::render()
 {
-	if (false == is_open || suppressed)
+	auto const island{editor_ui::islands()};
+	// with the islands the node bank is a tray at the bottom, for the modes which insert models or brought there from the rail
+	editor_ui::sets_shown(island && m_setsopen && editor_ui::tray_shown() && false == suppressed);
+	if (island ? false == editor_ui::tray_shown() || suppressed : false == is_open || suppressed)
 	{
 		return;
 	}
 
 	auto flags = ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse | (size.x > 0 ? ImGuiWindowFlags_NoResize : 0);
 
-	if (size.x > 0)
+	if (island)
+	{
+		editor_ui::place_island(editor_ui::island::bank);
+		flags = editor_ui::island_flags() | ImGuiWindowFlags_NoFocusOnAppearing;
+	}
+	else if (size.x > 0)
 	{
 		ImGui::SetNextWindowSize(ImVec2S(size.x, size.y));
 	}
@@ -1072,7 +1081,7 @@ void nodebank_panel::render()
 	{
 		ImGui::SetNextWindowSize(ImVec2S(440, 400), ImGuiCond_FirstUseEver);
 	}
-	if (size_min.x > 0)
+	if (false == island && size_min.x > 0)
 	{
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2S(size_max.x, size_max.y));
 	}
@@ -1080,7 +1089,11 @@ void nodebank_panel::render()
 	{
 		// the same window, so it keeps its place in the dock
 		if (ImGui::Begin((m_standintitle + "###" + name()).c_str(), nullptr, flags))
+		{
+			if (island)
+				editor_ui::island_shadow();
 			m_standin();
+		}
 		ImGui::End();
 		return;
 	}
@@ -1088,6 +1101,10 @@ void nodebank_panel::render()
 
 	if (true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{
+		if (island)
+		{
+			editor_ui::island_shadow();
+		}
 		if (m_largepreviews)
 		{
 			m_largepreviews->update();
@@ -1461,12 +1478,17 @@ void nodebank_panel::open_sets_window(int const Setid)
 
 void nodebank_panel::render_sets_window()
 {
-	ImGui::SetNextWindowSize(ImVec2S(600, 380), ImGuiCond_FirstUseEver);
-	if (false == ImGui::Begin((std::string(STR_C("Model sets")) + "###modelsets").c_str(), &m_setsopen, ImGuiWindowFlags_NoCollapse))
+	// with the islands the model sets share the tray with the node bank
+	auto const island{editor_ui::place_island(editor_ui::island::sets)};
+	if (false == island)
+		ImGui::SetNextWindowSize(ImVec2S(600, 380), ImGuiCond_FirstUseEver);
+	if (false == ImGui::Begin((std::string(STR_C("Model sets")) + "###modelsets").c_str(), &m_setsopen, island ? (editor_ui::island_flags() & ~ImGuiWindowFlags_NoTitleBar) : ImGuiWindowFlags_NoCollapse))
 	{
 		ImGui::End();
 		return;
 	}
+	if (island)
+		editor_ui::island_shadow();
 
 	auto const &sets{EditorModelSets.sets()};
 	if (EditorModelSets.find(m_setsselected) == nullptr)
@@ -1825,6 +1847,15 @@ std::string layer_content(scene::basic_layer const &Layer)
 	return content;
 }
 
+// two names of a scenery file are the same file (separators, case)
+bool same_scenery_file(std::string const &A, std::string const &B)
+{
+	auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
+	std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+	std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+	return a == b;
+}
+
 std::string layer_name(scene::layer_handle const Layer)
 {
 	return scene::Layers.valid(Layer) ? data_name_to_utf8(scene::Layers.layer(Layer).name) : std::string{STR_C("(none)")};
@@ -1942,22 +1973,44 @@ void layers_panel::report(std::string const &Status, bool const Error)
 
 void layers_panel::render()
 {
-	if (false == is_open)
+	auto const island{editor_ui::islands()};
+	if (island && focus)
+	{
+		// asked for (the orthophoto of the map menu, the layer of a node): its drawer is opened
+		editor_ui::show_drawer(editor_ui::drawer::layers);
+		focus = false;
+	}
+	// with the islands the layers are a drawer by the rail, shown from it
+	if (island ? editor_ui::shown_drawer() != editor_ui::drawer::layers : false == is_open)
 	{
 		return;
 	}
 
-	// initially next to the toolset window
-	ImGui::SetNextWindowPos(ImVec2S(520, 60), ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize(ImVec2S(440, 340), ImGuiCond_FirstUseEver);
 	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name};
+	if (island)
+	{
+		editor_ui::place_island(editor_ui::island::drawer);
+	}
+	else
+	{
+		// initially next to the toolset window
+		ImGui::SetNextWindowPos(ImVec2S(520, 60), ImGuiCond_FirstUseEver);
+		ImGui::SetNextWindowSize(ImVec2S(440, 340), ImGuiCond_FirstUseEver);
+	}
 	if (focus)
 	{
 		ImGui::SetNextWindowFocus();
 		focus = false;
 	}
-	if (ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
+	auto const flags{island ? editor_ui::island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
+	if (ImGui::Begin(panelname.c_str(), island ? nullptr : &is_open, flags))
 	{
+		if (island)
+		{
+			editor_ui::island_shadow();
+			ImGui::TextUnformatted(STR_C("Layers"));
+			ImGui::Spacing();
+		}
 		if (scene::Layers.empty())
 		{
 			// layers are established only when the scenery is loaded for editing, regular load skips the bookkeeping
@@ -2114,6 +2167,12 @@ void layers_panel::render_list()
 		{
 			label += std::string{"  "} + STR_C("[after FirstInit]");
 		}
+		// the catenary straight in the file of the layer, the new poles of the catenary editor go there
+		auto const &target{catenary_scene_target()};
+		if (false == target.empty() && catenary_scene_file_inline(target) && same_scenery_file(layer.name, target))
+		{
+			label += std::string{"  "} + STR_C("[new catenary goes here]");
+		}
 		if (ImGui::Selectable(label.c_str(), handle == m_selected))
 		{
 			m_selected = handle;
@@ -2142,6 +2201,42 @@ void layers_panel::render_list()
 		if (isremoved)
 		{
 			ImGui::PopStyleVar();
+		}
+		// catenary files of the layer (catenary <file> endcatenary, also the ones made in the editor, written on save): the one the
+		// new poles go into is marked, a click makes another one it
+		if (false == isremoved)
+		{
+			for (auto const &file : catenary_scene_files())
+			{
+				if (catenary_scene_file_inline(file))
+				{
+					continue;
+				}
+				auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
+				if ((owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) != handle)
+				{
+					continue;
+				}
+				auto const istarget{file == catenary_scene_target()};
+				auto filelabel{std::string(2 * scene::Layers.depth(handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file)};
+				if (catenary_scene_file_changed(file))
+				{
+					filelabel += " *";
+				}
+				if (istarget)
+				{
+					filelabel += std::string{"  "} + STR_C("[new catenary goes here]");
+				}
+				if (ImGui::Selectable((filelabel + "##catenary_" + file).c_str(), istarget))
+				{
+					catenary_scene_target_request(file);
+					report(format(STR_C("New catenary goes into \"%s\""), file.c_str()));
+				}
+				if (ImGui::IsItemHovered())
+				{
+					ImGui::SetTooltip("%s", STR_C("Catenary file included by this layer (* - changes to save). Click: the catenary editor puts new poles into it"));
+				}
+			}
 		}
 		ImGui::PopID();
 	}

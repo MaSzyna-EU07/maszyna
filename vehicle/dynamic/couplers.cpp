@@ -277,10 +277,8 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
 
     // potentially attach automatic coupler adapter to allow the connection
     // HACK: we're doing it after establishin actual connection, as the method needs valid neighbour data
-    auto &coupler { physics->Couplers[ vehicleend ] };
-    auto &othercoupler { Object->physics->Couplers[ othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ] };
-
-    if( coupler.type() != othercoupler.type() ) {
+    auto const &coupler { physics->Couplers[ vehicleend ] };
+    if( auto const &othercoupler { Object->physics->Couplers[ othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ] }; coupler.type() != othercoupler.type() ) {
         if( othercoupler.type() == TCouplerType::Automatic ) {
             // try to attach adapter to the vehicle
             attach_coupler_adapter(
@@ -300,7 +298,7 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
     // potentially adjust vehicle position to avoid collision at the simulation start
     if( physics->Neighbours[ vehicleend ].distance > -0.001 ) { return; }
 
-    Object->Move( physics->Neighbours[ vehicleend ].distance * Object->DirectionGet() );
+    Object->Move( physics->Neighbours[ vehicleend ].distance * static_cast<float>( Object->DirectionGet() ) );
     // HACK: manually update vehicle position as it's used by neighbour distance update we do next
     Object->physics->SetLoc({
         -Object->vPosition.x,

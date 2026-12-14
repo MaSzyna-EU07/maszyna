@@ -26,7 +26,7 @@ layout(location = 5) uniform vec4 velocity;
 layout(location = 6) uniform vec4 timing;
 // the world axes around the camera to the view space of the pass
 layout(location = 7) uniform mat4 view;
-// y: how much a particle scatters the light onwards, z: brightness
+// y: how much a particle scatters the light onwards, z: brightness, w: 1 for the snow drawn as flakes (gfx.precipitation.flakes)
 layout(location = 11) uniform vec4 options;
 layout(location = 12) uniform vec4 planes[5];
 
@@ -72,11 +72,19 @@ void main()
 	if (opacity <= 0.002)
 		return;
 	vec3 tail = -(toworld * move) * timing.y;
+	// a drop is drawn as a streak up to 3 m long, and so is a flake, as it always was. with gfx.precipitation.flakes (options.w) a
+	// flake is at most three times as long as it is wide, and near the camera shorter still, 3 cm a metre away: drawn as long as
+	// its way in the time of a streak, every flake of a storm is a strip the same way, the snow a field of stripes
+	bool flakes = snow && (options.w > 0.5);
 	float streak = length(tail);
-	if (streak > 3.0)
-		tail *= 3.0 / streak;
+	float longest = flakes ? min(min(0.08, 0.03 * length(world)), 3.0 * width) : 3.0;
+	if (streak > longest)
+		tail *= longest / streak;
 	if (false == particle_visible(planes, world + 0.5 * tail, 0.5 * length(tail) + width))
 		return;
 	vec3 color = particle_light((view * vec4(world, 1.0)).xyz, world, options.y);
-	particle_emit(world, width, tail, color * options.z, opacity, uint(timing.w));
+	// a flake drawn as one carries its number (1 to 1024), for the shape the draw gives it near the camera; a drop and a flake drawn
+	// as a streak none
+	float number = flakes ? float(1U + (particle_hash(index ^ 0x5BD1E995U) & 1023U)) : 0.0;
+	particle_emit(world, width, vec4(tail, number), color * options.z, opacity, uint(timing.w));
 }

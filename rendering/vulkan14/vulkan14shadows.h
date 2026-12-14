@@ -81,14 +81,14 @@ class local_shadow_maps : public gfx::local_shadows
 	bool gpu_allocate_headlights(int const Count, int const Size) override;
 	void gpu_release_headlights() override;
 	void gpu_begin_cab(std::size_t const Slot) override;
-	void gpu_end_cab() override {}
+	void gpu_end_cab() override { /* the pass ends with the drawing recorded */ }
 	void gpu_begin_lamp(int const Scenerycube, int const Workingcube, bool const Vehicles) override;
-	void gpu_end_lamp() override {}
+	void gpu_end_lamp() override { /* the pass ends with the drawing recorded */ }
 	void gpu_begin_headlight(std::size_t const Slot) override;
-	void gpu_end_headlight() override {}
+	void gpu_end_headlight() override { /* the pass ends with the drawing recorded */ }
 	// the gpu times are those of the pass list
-	void gpu_lamps_timer(bool const Begin) override {}
-	void gpu_headlights_timer(bool const Begin) override {}
+	void gpu_lamps_timer(bool const Begin) override { /* timed by the pass list */ }
+	void gpu_headlights_timer(bool const Begin) override { /* timed by the pass list */ }
 
   private:
 	// a depth map array of Layers layers of Size x Size, its default view a cube array (Cube) or a 2d array, and a view of each

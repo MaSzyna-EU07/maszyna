@@ -61,4 +61,9 @@ glm::dvec3 carry(glm::dvec3 const &Point, pose const &From, pose const &To) {
 	return To.position + glm::dmat3(To.matrix) * local;
 }
 
+glm::dvec3 drawn_movement(glm::dvec3 const &Last, glm::dvec3 const &Drawn) {
+	auto const movement { Drawn - Last };
+	return (glm::length(movement) > most_blended ? glm::dvec3 { 0.0 } : movement);
+}
+
 } // namespace simulation::fixed_step

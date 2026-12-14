@@ -423,7 +423,7 @@ TEST_CASE("wasm screens: the commands and the log lines of one call are capped")
 	auto const lines{log.lines_with("aaaaaaaaaa")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
 	CHECK(longest.size() < modulePath.size() + log_line_length + 100);
 	queue.exit();
 }
@@ -1085,7 +1085,7 @@ TEST_CASE("lua screens: the commands and the log lines of one call are capped") 
 	auto const lines{log.lines_with("yyyyyyyyyy")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
 	CHECK(longest.size() < script.size() + log_line_length + 100);
 	queue.exit();
 }

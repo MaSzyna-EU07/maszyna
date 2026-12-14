@@ -253,13 +253,9 @@ void TDynamicObject::ABuBogies()
     }
     if (smBogie[0] != nullptr && smBogie[1] != nullptr)
     {
-        // modelRot.z=ABuAcos(Axle0.pPosition-Axle1.pPosition); //kąt obrotu pojazdu
-        // [rad]
-        // bogieRot[0].z=ABuAcos(Axle0.pPosition-Axle3.pPosition);
         bogieRot[0].z = Axle0.vAngles.z;
 		bogieRot[0] = glm::degrees(modelRot - bogieRot[0]); // mnożenie wektora przez stałą
         smBogie[0]->SetRotateXYZ(bogieRot[0]);
-        // bogieRot[1].z=ABuAcos(Axle2.pPosition-Axle1.pPosition);
         bogieRot[1].z = Axle1.vAngles.z;
 		bogieRot[1] = glm::degrees(modelRot - bogieRot[1]);
         smBogie[1]->SetRotateXYZ(bogieRot[1]);
@@ -275,8 +271,7 @@ void TDynamicObject::ABuCheckMyTrack()
     // pociagu na poczatku stawiane sa na jednym torze i wpisywane
     // do jednej tablicy. Wykonuje sie tylko raz - po to 'ABuChecked'
     TTrack *OldTrack = MyTrack;
-    TTrack *NewTrack = Axle0.GetTrack();
-    if( NewTrack != OldTrack ) {
+    if( TTrack *NewTrack = Axle0.GetTrack(); NewTrack != OldTrack ) {
         if( OldTrack ) {
             OldTrack->RemoveDynamicObject( this );
         }
@@ -323,15 +318,6 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
         if( byway && passes_by( *dynamic, Path, dynamic->path_on( Track ) ) ) {
             continue;
         }
-/*
-        if( ( ( dynamic == PrevConnected ) && ( physics->Couplers[ physics::Vehicle::side::front ].CouplingFlag != Coupling::none ) )
-         || ( ( dynamic == NextConnected ) && ( physics->Couplers[ physics::Vehicle::side::rear  ].CouplingFlag != Coupling::none ) )  ){
-            // stop-gap check to prevent 'detection' of attached vehicles
-            // which seems to be a side-effect of inaccurate location calculation in 'simple' mode?
-            // TODO: investigate actual cause
-            continue;
-        }
-*/
         objectposition = distanceAhead( *dynamic, Direction, myposition );
         if( objectposition > 0
          && objectposition < distance ) {

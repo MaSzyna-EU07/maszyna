@@ -760,7 +760,11 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.Pressure() >= (is_emu() ? (pantographUnit->pantographAir.IsPressureLockActive() ? 4.6 : 2.6) : 4.2); } );
+                    auto required{4.2};
+                    if (is_emu()) {
+                        required = (pantographUnit->pantographAir.IsPressureLockActive() ? 4.6 : 2.6);
+                    }
+                    return pantographUnit->pantographAir.Pressure() >= required; } );
             break;
         }
         case driver_hint::waitbrakecharge: {

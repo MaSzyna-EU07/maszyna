@@ -1457,7 +1457,24 @@ void TTrain::updateBrakeControllers()
 	}
 }
 
+// the controls of the wipers of their own: the switches (wiperN_sw:) and the cut-off valves (wiperNcutoff_sw:) set as the
+// wipers are, the handles on the drives (wiperNdrive:) turned with the wipers
+void TTrain::updateWiperGauges()
+{
+	auto const &wipers{occupied->wipers};
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperSwitchGauges[wiper].UpdateValue(static_cast<float>(wipers.SelectorPosition(wiper)));
+		wiperSwitchGauges[wiper].Update();
+		wiperCutOffGauges[wiper].UpdateValue(wipers.IsCutOff(wiper) ? 1.f : 0.f);
+		wiperCutOffGauges[wiper].Update();
+		wiperDriveGauges[wiper].UpdateValue(static_cast<float>(wipers.Position(wiper)));
+		wiperDriveGauges[wiper].Update();
+	}
+}
+
 // updates the direction, the brake setting, the door and the compressor switches and buttons
+
 void TTrain::updateCabSwitches(bool const lowvoltagepower)
 {
 	ggDirForwardButton.Update(lowvoltagepower);
@@ -1469,8 +1486,11 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	ggBrakeProfileR.Update();
 	ggBrakeOperationModeCtrl.Update();
 	ggWiperSw.Update();
+	updateWiperGauges();
 	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
+	ggEmergencyMotorsSwitch.UpdateValue(controlled->EmergencyMotors() ? 1.f : 0.f);
+	ggEmergencyMotorsSwitch.Update();
 	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	ggAutoRelayButton.Update();
 	// NBMX wrzesien 2003 - drzwi

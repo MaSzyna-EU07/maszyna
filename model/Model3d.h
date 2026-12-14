@@ -13,8 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
 #include "model/material.h"
+#include "model/skinning.h"
+#include "model/clip.h"
 
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #define EU07_USE_GEOMETRYINDEXING
 
@@ -23,6 +27,11 @@ const int TP_ROTATOR = 256;
 const int TP_FREESPOTLIGHT = 257;
 const int TP_STARS = 258;
 const int TP_TEXT = 259;
+
+namespace t3d_edit
+{
+struct Look;
+}
 
 enum class TAnimType // rodzaj animacji
 {
@@ -43,14 +52,24 @@ enum class TAnimType // rodzaj animacji
 	at_Sky, // animacja nieba
 	at_Digital, // dziesięciocyfrowy licznik mechaniczny (z cylindrami)
 	at_DigiClk, // zegar cyfrowy jako licznik na dziesięciościanach
-	at_Undefined // animacja chwilowo nieokreślona
+	at_Undefined, // animacja chwilowo nieokreślona
+	at_Clip // the transform from an animation clip of an EU07M model (SetClipTransform())
 };
+
+// the kind of animation of a submodel from what its anim: has in the text, other than false: at_Undefined for one not known
+TAnimType AnimTypeOf(std::string_view Type);
 
 namespace scene {
 class shape_node;
 }
 
 class TModel3d;
+namespace eu07m {
+struct model;
+}
+namespace eu07m::payload {
+struct light;
+}
 using nameoffset_sequence = std::vector<std::pair<std::string, glm::vec3>>;
 
 class TSubModel
@@ -161,7 +180,17 @@ public: // chwilowo
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
+    // the compact streams of a submodel loaded from EU07M, in place of Vertices till they go to the renderer (Insert_Compact())
+    gfx::position_array CompactPositions;
+    gfx::compact_array CompactAttributes;
+    // a submodel of an EU07M model skinned by the joints of a skin: its bind pose, for the renderer to move the vertices by the pose of
+    // the joints of each instance (rendering/common/skincache.h)
+    std::shared_ptr<skinning::skinned_geometry> m_skin;
+    glm::mat4 m_clipanimation{1.f}; // applied after the matrix of the submodel (at_Clip)
     float m_boundingradius { 0 };
+    // of a submodel of a streamed EU07M model (modelstreaming): the bounds of its node, minimum and maximum, in its space, taken in
+    // place of the vertices, which may not be there (the bounding radius, the bounds of the branches)
+    std::array<glm::vec3, 2> const *m_nodebounds { nullptr };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane
 	std::shared_ptr<float4x4> mAnimMatrix; // macierz do animacji kwaternionowych
@@ -183,6 +212,11 @@ public:
 	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices );
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
+	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
+	// walk of the renderer applies them: the matrix, then the animation, of each submodel flagged as transformed (0xC000)
+	glm::mat4 posed_transform();
+	// the transform of the submodel within its parent, from an animation clip, for the instance drawn (iInstance)
+	void SetClipTransform(glm::mat4 const &Local);
     // returns true if the submodel is a smoke emitter attachment point, false otherwise
     bool is_emitter() const;
 
@@ -313,12 +347,36 @@ private:
     bool m_lodboundsfound { false };
     bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
+    std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
+    std::vector<animation::channel> m_channels; // of an EU07M model
+    bool m_streamed { false }; // the geometry is streamed (modelstreaming)
+    std::vector<std::array<glm::vec3, 2>> m_nodebounds; // of a streamed EU07M model, for TSubModel::m_nodebounds
+
+    void finish_binary( bool dynamic, bool hastangents );
+    // the bounding radius of a streamed model from the bounds of its nodes, in place of TSubModel::create_geometry()
+    void bounds_from_nodes();
+    // the geometry bank of an EU07M model made streamed, the bounds of the nodes kept (model/eu07m/eu07m_load.cpp)
+    void stream_geometry( std::string const &FileName, eu07m::model const &Model, std::uint64_t const Hash );
+    // the flags of the submodel tree worked out again after the editor changed it, and the renderer told
+    void submodels_changed();
+    std::vector<std::unique_ptr<TSubModel>> m_editorsubmodels; // added by the editor, linked into the tree
+    std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
     float m_swayreach { 0.f }; // see sway_reach()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
 
 public:
+    // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
+    // (TModelsManager::GetModel()), for the scenery models
+    bool m_streamable { false };
+
     TModel3d() = default;
     ~TModel3d();
+    // the geometry is streamed: its banks get their data when they're drawn and let go of it when unused
+    bool streamed() const {
+        return m_streamed; }
+    // the geometry of a streamed model loaded now and kept for good: the model is wanted by something which reads its vertices (a vehicle)
+    void pin_geometry();
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
     // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
@@ -345,11 +403,51 @@ public:
         return m_stateversion; }
     void state_changed() {
         ++m_stateversion; }
+    std::vector<skinning::skin> const & skins() const {
+        return m_skins; }
+    std::vector<animation::clip> const & clips() const {
+        return m_clips; }
+    std::vector<animation::channel> const & channels() const {
+        return m_channels; }
+    int submodel_count() const {
+        return iSubModelsCount; }
 	TSubModel * AddToNamed(const char *Name, TSubModel *SubModel);
     nameoffset_sequence const & find_smoke_sources();
 	void AddTo(TSubModel *tmp, TSubModel *SubModel);
 	void LoadFromTextFile(std::string const &FileName, bool dynamic);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
+	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
+	// in the log and nothing loaded, when the file can't be read or isn't valid
+	bool LoadFromEU07M(std::string const &FileName, bool dynamic);
+	// the light of the submodel as the loading of an EU07M model sets it from Light (model/eu07m/eu07m_load.cpp)
+	static void ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const &Light);
+	// for the editor, which shows a change of an EU07M file on the model at once. a new submodel of a light, the last child of
+	// Parent, placed by Local in its space and kept by the model
+	TSubModel &AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t Flags, eu07m::payload::light const &Light);
+	// for the editor: a new empty submodel, a mesh with no vertices which the parts under it hang on, the last child of Parent, placed by
+	// Local in its space and kept by the model
+	TSubModel &AddEditorEmpty(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local);
+	// for the editor: a new submodel made as Source is, with a copy of its geometry of its own, the last child of Parent, placed by Local
+	// in its space and kept by the model; what hangs on Source isn't copied with it
+	TSubModel &AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string const &Name, glm::mat4 const &Local);
+	// the transform of the submodel in the space of its parent; a submodel without one of its own gets one, kept by the model
+	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
+	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
+	void SetEditorRange(TSubModel &Submodel, float MinSq, float MaxSq);
+	// for the editor: the look of the submodel as TSubModel::Load takes it from the text (colours, glow, opacity, map, animation).
+	// NewMap: its material is looked for anew, in the folder of the textures set (Global.asCurrentTexturePath); otherwise it keeps the
+	// one it has, which the loader found in the folder of the model
+	void SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bool NewMap);
+	// for the editor: the name of the submodel, as the scenery, the .mmd and the lookups by name find it
+	void SetEditorName(TSubModel &Submodel, std::string const &Name);
+	// for the editor, which moves the pivot of a part: the vertices of the submodel moved by Offset in its space, on the gpu and in
+	// the copy the model keeps. false when the renderer has none of them, or can't replace them
+	bool ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset);
+	// for the editor: the submodel taken out of the children of its parent, where it's no longer drawn; it stays where it's kept.
+	// returns the child before it, none when it was the first one or has no parent (then it isn't taken out)
+	TSubModel *UnlinkEditorSubmodel(TSubModel &Submodel);
+	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
+	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	// returns: whether the whole of the file was written

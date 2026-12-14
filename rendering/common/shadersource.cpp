@@ -14,10 +14,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 
 #include "utilities/Logs.h"
@@ -80,7 +82,7 @@ void log_error(std::string const &Name, std::string const &Message)
 }
 
 // the position of the next directive Magic ("texture", "param") of the materials: #pragma <magic>(...), or the older #<magic> (...)
-std::size_t find_directive(std::string const &Text, std::string const &Magic, std::size_t const From, std::size_t &Arguments)
+std::size_t find_directive(std::string_view const Text, std::string_view const Magic, std::size_t const From, std::size_t &Arguments)
 {
 	auto start{From};
 	while ((start = Text.find('#', start)) != std::string::npos)
@@ -153,7 +155,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		{
 			conf.id = static_cast<std::size_t>(std::stoul(args[1]));
 		}
-		catch (std::exception const &)
+		catch (std::logic_error const &)
 		{
 			log_error(Source.name, "invalid texture binding: " + args[1]);
 			continue;
@@ -182,7 +184,7 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.id >= MAX_SHADER_TEXTURES)
 		{
-			log_error(Source.name, "invalid texture binding: " + std::to_string(conf.id));
+			log_error(Source.name, std::format("invalid texture binding: {}", conf.id));
 		}
 		else
 		{
@@ -210,7 +212,7 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 			conf.offset = static_cast<std::size_t>(std::stoul(args[2]));
 			conf.size = static_cast<std::size_t>(std::stoul(args[3]));
 		}
-		catch (std::exception const &)
+		catch (std::logic_error const &)
 		{
 			log_error(Source.name, "invalid param: " + args[0]);
 			continue;
@@ -228,15 +230,15 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 		}
 		else if (conf.location >= MAX_SHADER_PARAMS)
 		{
-			log_error(Source.name, "invalid param binding: " + std::to_string(conf.location));
+			log_error(Source.name, std::format("invalid param binding: {}", conf.location));
 		}
 		else if (conf.offset > 3)
 		{
-			log_error(Source.name, "invalid offset: " + std::to_string(conf.offset));
+			log_error(Source.name, std::format("invalid offset: {}", conf.offset));
 		}
 		else if (conf.offset + conf.size > 4)
 		{
-			log_error(Source.name, "invalid size: " + std::to_string(conf.size));
+			log_error(Source.name, std::format("invalid size: {}", conf.size));
 		}
 		else
 		{
@@ -245,7 +247,7 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 	}
 }
 
-std::size_t count_lines(std::string const &Text, std::size_t const End)
+std::size_t count_lines(std::string_view const Text, std::size_t const End)
 {
 	return static_cast<std::size_t>(std::count(Text.begin(), Text.begin() + std::min(End, Text.size()), '\n'));
 }
@@ -253,7 +255,7 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
+	if (auto const lookup{std::ranges::find(Source.files, File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}
@@ -309,7 +311,7 @@ void appendIncluded(std::string &result, std::string const &filename, std::strin
 	auto const number{file_number(source, filename)};
 	auto content{read_file(basedir + filename)};
 	expand_includes(content, number, basedir, source, depth);
-	result += "#line 1 " + std::to_string(number) + "\n";
+	result += std::format("#line 1 {}\n", number);
 	result += content;
 	if ((false == content.empty()) && (content.back() != '\n'))
 	{
@@ -341,7 +343,7 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 		if (auto const filename{includedFile(line)}; filename.has_value())
 		{
 			appendIncluded(result, *filename, Basedir, Source, Depth + 1);
-			result += "#line " + std::to_string(linenumber + 1) + " " + std::to_string(Number);
+			result += std::format("#line {} {}", linenumber + 1, Number);
 		}
 		else
 		{
@@ -357,7 +359,12 @@ void expand_includes(std::string &Text, std::size_t const Number, std::string co
 	Text = std::move(result);
 }
 
-std::mutex manifest_mutex;
+// guards the manifests read
+std::mutex &manifestMutex()
+{
+	static std::mutex guard;
+	return guard;
+}
 
 // the manifest of the binaries of a directory: binary -> (source file, hash)
 struct manifest_data
@@ -407,6 +414,7 @@ manifest_data const &manifest_of(std::string const &Directory)
 			}
 			catch (std::exception const &)
 			{
+				// an entry without a valid hash is left out of the manifest
 			}
 		}
 	}
@@ -512,7 +520,7 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 
 std::uint64_t shader_file_hash(std::string_view const Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (std::size_t i = 0; i < Text.size(); ++i)
 	{
 		auto const c{Text[i]};
@@ -521,12 +529,12 @@ std::uint64_t shader_file_hash(std::string_view const Text)
 			continue;
 		}
 		hash ^= static_cast<std::uint8_t>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }
 
-shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string const &Preamble, bool const Allowmissing, std::string const &Basedir)
+shader_source preprocess_shader(shader_api const Api, std::string const &Name, std::string const &Defines, std::string_view const Preamble, bool const Allowmissing, std::string const &Basedir)
 {
 	shader_source source;
 	source.api = Api;
@@ -585,7 +593,7 @@ shader_source preprocess_shader(shader_api const Api, std::string const &Name, s
 		// the includes come after the #version line, which is where it was
 		versionend = text.find('\n', text.find("#version"));
 		auto const line{count_lines(text, versionend) + 2};
-		text.insert(versionend + 1, preamble + "#line " + std::to_string(line) + " 0\n");
+		text.insert(versionend + 1, std::format("{}#line {} 0\n", preamble, line));
 	}
 	else
 	{
@@ -624,7 +632,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::scoped_lock lock(manifest_mutex);
+	std::scoped_lock lock(manifestMutex());
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)
@@ -678,6 +686,52 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 	return result;
 }
 
+std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words)
+{
+	constexpr std::uint32_t opVariable{59};
+	constexpr std::uint32_t opDecorate{71};
+	constexpr std::uint32_t decorationLocation{30};
+	constexpr std::uint32_t storageInput{1};
+	if ((Words.size() < 5) || (Words[0] != 0x07230203))
+	{
+		return {};
+	}
+	std::unordered_map<std::uint32_t, std::uint32_t> locationOf; // id -> location
+	std::vector<std::uint32_t> inputs;
+	std::size_t index{5};
+	while (index < Words.size())
+	{
+		auto const count{Words[index] >> 16};
+		auto const opcode{Words[index] & 0xffffu};
+		if ((count == 0) || (index + count > Words.size()))
+		{
+			break;
+		}
+		// OpDecorate %target Location <location>, OpVariable %type %id Input
+		if ((opcode == opDecorate) && (count >= 4) && (Words[index + 2] == decorationLocation))
+		{
+			locationOf[Words[index + 1]] = Words[index + 3];
+		}
+		else if ((opcode == opVariable) && (count >= 4) && (Words[index + 3] == storageInput))
+		{
+			inputs.push_back(Words[index + 2]);
+		}
+		index += count;
+	}
+	std::vector<std::uint32_t> result;
+	for (auto const id : inputs)
+	{
+		if (auto const location{locationOf.find(id)}; location != locationOf.end())
+		{
+			result.push_back(location->second);
+		}
+	}
+	std::ranges::sort(result);
+	auto const duplicates{std::ranges::unique(result)};
+	result.erase(duplicates.begin(), duplicates.end());
+	return result;
+}
+
 std::unordered_map<std::string, std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
 {
 	std::unordered_map<std::string, std::string> result;
@@ -728,6 +782,7 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 		}
 		catch (std::exception const &)
 		{
+			// not a number: the value stays as it was written
 		}
 		return Value;
 	};

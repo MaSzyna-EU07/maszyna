@@ -29,6 +29,9 @@ layout(set = COMPUTE_SET, binding = 3) uniform sampler2D occlusion_depth;
 layout(set = PASS_SET, binding = SHADOW_TEX) uniform sampler2DArrayShadow shadowmap;
 layout(set = PASS_SET, binding = HEADLIGHT_TEX) uniform sampler2D headlightmap;
 layout(set = PASS_SET, binding = HEADLIGHT_SHADOW_TEX) uniform sampler2DArrayShadow headlight_shadowmap;
+// the haze of the snow the vehicles throw up, a map of the ground around the camera (weather_ubo.snow_wake_*): r the extinction at
+// the ground, 1/m, g the height of its top over its base, b the height of its base
+layout(set = PASS_SET, binding = SNOW_WAKE_TEX) uniform sampler2D snow_wake_map;
 
 // the parameters of the kernel (a block of the ring of the frame: more of them than the push constants hold)
 layout(std140, set = COMPUTE_SET, binding = 2) uniform kernel_block
@@ -281,6 +284,42 @@ bool cell_history(ivec3 cell, out vec3 previous)
 	return all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0)));
 }
 
+// the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField): what its map holds over the place of a point
+// (its offset from the camera along the world axes), by the height of the point over the rails there; extinction, 1/m. the map is
+// smooth: the billows of the cloud are the noise of the fog, a tile of it about 14 m, drifting with the fog (a whole number of
+// tiles to a patch of the fog, so nothing jumps where the place of the camera in the noise wraps)
+float snow_wake_density(vec3 world)
+{
+	if (snow_wake_origin.w < 0.5)
+		return 0.0;
+	vec2 coords = (world.xz - snow_wake_origin.xy) * snow_wake_params.x + 0.5;
+	vec2 edge = min(coords, 1.0 - coords);
+	float inside = min(edge.x, edge.y);
+	if (inside <= 0.0)
+		return 0.0;
+	vec4 field = textureLod(snow_wake_map, coords, 0.0);
+	if ((field.r <= 0.0) || (field.a <= 0.0))
+		return 0.0;
+	// the air inside the vehicle the camera is in is clear of it
+	if (snow_wake_clear[3][3] > 0.5)
+	{
+		vec3 box = abs((snow_wake_clear * vec4(world, 1.0)).xyz);
+		if (max(box.x, max(box.y, box.z)) < 1.0)
+			return 0.0;
+	}
+	// the heights are kept multiplied by the coverage of the texel (a): divided by it after the filtering, they don't sink to
+	// the height of the map where the texels around the cloud, which hold nothing, blend in at its edge
+	vec2 heights = field.gb / field.a;
+	float tiles = max(round(1.0 / (fog_noise.w * 14.0)), 1.0);
+	vec4 noise = textureLod(cloud_shape_noise, (world + fog_noise.xyz) * (fog_noise.w * tiles), 0.0);
+	float thick = mix(1.0, clamp((noise.g - 0.083) * 2.4, 0.15, 2.0), snow_wake_params.w);
+	float top = max(heights.x, 0.5) * mix(1.0, 0.7 + 0.6 * noise.r, snow_wake_params.w);
+	float above = world.y - (snow_wake_origin.z + heights.y);
+	// even up to a third of its height, thinning out to its top; none under the ground
+	float profile = (1.0 - smoothstep(0.35, 1.0, above / top)) * smoothstep(-0.8, -0.2, above);
+	return field.r * thick * profile * smoothstep(0.0, snow_wake_params.z, inside);
+}
+
 void main()
 {
 	ivec3 cell = ivec3(gl_GlobalInvocationID);
@@ -320,7 +359,8 @@ void main()
 		ground *= mix(1.0, clamp((patches - 0.3) * 2.6, 0.0, 2.2), fog_ground.w);
 	}
 	float clouds = cloud_density_coarse(world);
-	float extinction = haze + ground + clouds;
+	float wake = snow_wake_density(world);
+	float extinction = haze + ground + clouds + wake;
 
 	vec4 result = vec4(0.0);
 	if (extinction > 1e-7)
@@ -336,7 +376,7 @@ void main()
 			float shadow = sun_shadow(start + raydirection * (span * 0.5 * offset.z)) + sun_shadow(start + raydirection * (span * 0.5 * (offset.z + 1.0)));
 			sunlit *= 1.0 - 0.5 * shadow;
 		}
-		vec3 light = fog_whiten(fog_color_world(direction), (ground + clouds) / extinction) * ((1.0 - fog_light.x) * skyoccl.x + fog_light.x * sunlit);
+		vec3 light = fog_light_color(direction, (ground + clouds + wake) / extinction, extinction) * ((1.0 - fog_light.x) * skyoccl.x + fog_light.x * sunlit);
 		// lamps and headlights of the clusters the segment of the cell goes through, each part of the segment with the lights of
 		// its own cluster. the lights of the cluster of the point sampled would change with the point, frame to frame, where the
 		// cell reaches into two clusters which don't hold the same lights (a full cluster leaves the least important out)
@@ -368,7 +408,10 @@ void main()
 				}
 				lamps += partlamps * (partspan / max(span, 1e-4));
 			}
-			light += lamps * options.y;
+			// henyey_greenstein() is 4 pi times the phase, as the light of the sky needs it (an even light of 1 scatters 1), while
+			// the lamps come in the units of the shading, the irradiance over pi (light_common.glsl): their irradiance times the
+			// phase is the light times henyey_greenstein() over 4
+			light += lamps * (0.25 * options.y);
 		}
 		result = vec4(light * fog_haze.w * extinction, extinction);
 	}
