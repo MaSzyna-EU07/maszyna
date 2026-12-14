@@ -945,21 +945,6 @@ int eu07_application::run()
 			std::this_thread::sleep_until(*nextframe);
 		}
 	}
-	// Handled by application.exit
-	// Global.applicationQuitOrder = true;
-	// auto it = Global.threads.find("LogService");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
-	//
-	// it = Global.threads.find("DiscordRPC");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
 	return 0;
 }
 

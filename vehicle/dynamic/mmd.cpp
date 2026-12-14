@@ -472,17 +472,6 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         }
                     }
                 }
-                // else if (str==AnsiString("animrodprefix:")) //prefiks wiazarow dwoch
-                // {
-                //  str= Parser->GetNextSymbol();
-                //  for (int i=1; i<=2; i++)
-                //  {//McZapkie-050402: wyszukiwanie max 2 wiazarow o nazwie str*
-                //   asAnimName=str+i;
-                //   smWiazary[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                //   smWiazary[i-1]->WillBeAnimated();
-                //  }
-                // }
-
                 else {
                     return false;
                 }
