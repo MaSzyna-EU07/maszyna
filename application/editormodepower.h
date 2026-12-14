@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// The power lines of the editor (energetyka, F7): its state and workings. The editor (editormode.h) holds it behind a
+// The power lines of the editor (energetyka, Ctrl+Shift+F7): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, as it does the catenary, so a change here rebuilds only
 // editormodepower.cpp. The tool is a friend of editor_mode and reaches the editor through `e`.
 // The field of work has a page for each voltage: nN, the low voltage lines and the street lighting, whose poles and

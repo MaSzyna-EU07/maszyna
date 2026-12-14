@@ -3400,7 +3400,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int catenary_page();
 	void catenary_choose_page(int const Page);
 
-	// the power lines (energetyka, F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
 	friend struct power_editor;
 	std::shared_ptr<power_editor> m_power_editor;
 	bool m_power_open{false}; // the power lines are the field of work

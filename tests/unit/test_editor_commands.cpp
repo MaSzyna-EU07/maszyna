@@ -35,9 +35,10 @@ TEST_CASE("editor commands: the keys keep to the rules") {
 	// the main functions alone on F1-F12
 	CHECK(editor_commands::text(editor_commands::of(command::help).key) == "F1");
 	CHECK(editor_commands::text(editor_commands::of(command::minimap).key) == "F12");
-	// the power lines took F7, the top view went to Ctrl+Shift+F7 and the tracks drawn in it to Ctrl+Shift+=
-	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "F7");
-	CHECK(editor_commands::text(editor_commands::of(command::top_view).key) == "Ctrl+Shift+F7");
+	// F7 is the models, the power lines took Ctrl+Shift+F7, the top view Ctrl+Shift+A and the tracks drawn in it Ctrl+Shift+=
+	CHECK(editor_commands::text(editor_commands::of(command::area_models).key) == "F7");
+	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "Ctrl+Shift+F7");
+	CHECK(editor_commands::text(editor_commands::of(command::top_view).key) == "Ctrl+Shift+A");
 	CHECK(editor_commands::text(editor_commands::of(command::top_view_tracks).key) == "Ctrl+Shift+=");
 	CHECK(editor_commands::text(editor_commands::of(command::tracks_lay).key) == "Ctrl+Shift+L");
 	CHECK(editor_commands::text(editor_commands::of(command::save).key) == "Ctrl+S");
