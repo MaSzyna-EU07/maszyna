@@ -61,6 +61,15 @@ std::vector<double> rule_gaps( double const Length, double Endgap, double Maxgap
     return gaps;
 }
 
+// odstępy wieszaków dopasowane do rozpiętości przęsła: dobrane do innej rozpiętości (podwieszenie przesunięte po ich doborze)
+// rozciągnięte albo ściśnięte w tej samej proporcji - inaczej solver ich nie przyjmuje i przęsło rysuje się bez wieszaków
+std::vector<double> fitted_gaps( std::vector<double> Gaps, double const Length ) {
+    auto const sum { std::accumulate( Gaps.begin(), Gaps.end(), 0.0 ) };
+    if( Gaps.size() < 2 || sum <= 0.0 || std::abs( sum - Length ) <= 0.01 ) { return Gaps; }
+    for( auto &gap : Gaps ) { gap *= Length / sum; }
+    return Gaps;
+}
+
 } // namespace
 
 type_registry &types() {
@@ -140,18 +149,23 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         values[ trim( line.substr( 0, colon ) ) ] = trim( line.substr( colon + 1 ) );
     }
     bool good { true };
+    auto const warn = [ & ]( std::string const &Reason ) { report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason ); };
     auto const fail = [ & ]( std::string const &Reason ) {
-        report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason );
+        warn( Reason );
         good = false;
     };
+    // zły zapis wpisu wymaganego psuje typ; opcjonalnego jest zgłaszany, a typ zostaje z wartością domyślną
     auto const number = [ & ]( char const *Key, double &Value, bool const Required ) {
         auto const lookup { values.find( Key ) };
         if( lookup == values.end() || lookup->second.empty() ) {
             if( Required ) { fail( std::string( "missing entry \"" ) + Key + "\"" ); }
             return false;
         }
-        if( false == to_number( lookup->second, Value ) ) { fail( std::string( "entry \"" ) + Key + "\" is not a number" ); return false; }
-        return true;
+        double read { 0.0 };
+        if( to_number( lookup->second, read ) ) { Value = read; return true; }
+        if( Required ) { fail( std::string( "entry \"" ) + Key + "\" is not a number" ); }
+        else { warn( std::string( "entry \"" ) + Key + "\" is not a number, it is left out" ); }
+        return false;
     };
     auto const wire = [ & ]( char const *Key, wire_data &Wire, bool const Required ) {
         auto const lookup { values.find( Key ) };
@@ -189,9 +203,14 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
     number( "y_plan_offset", definition->y_plan_offset, false );
     if( number( "contact_tension", value, false ) ) { type.contact_tension = value * dan; }
     {
-        // linka wieszaków: domyślnie L10, jak na kartach wieszaków
+        // linka wieszaków: domyślnie L10, jak na kartach wieszaków; nieznana jest zgłaszana i zostaje L10
         auto const lookup { values.find( "hanger_wire" ) };
-        auto const data { m_wires.find( lookup != values.end() && false == lookup->second.empty() ? lookup->second : "L10" ) };
+        auto const name { lookup != values.end() && false == lookup->second.empty() ? lookup->second : std::string( "L10" ) };
+        auto data { m_wires.find( name ) };
+        if( data == m_wires.end() ) {
+            warn( "hanger wire \"" + name + "\" isn't listed in traction_tables.txt, " + ( name != "L10" ? "L10 is used" : "the hangers have no wire data" ) );
+            data = m_wires.find( "L10" );
+        }
         if( data != m_wires.end() ) { definition->hanger_wire = data->second; }
     }
     if( number( "y_tension", value, false ) && value > 0.0 ) {
@@ -274,7 +293,7 @@ bool solve_span_points( network_definition const &Definition, std::vector<double
 
     span_input input;
     input.length = length;
-    input.hanger_gaps = Hangergaps;
+    input.hanger_gaps = fitted_gaps( Hangergaps, length );
     input.height_start = std::max( 0.0, m0.y - c0.y );
     input.height_end = std::max( 0.0, m1.y - c1.y );
     input.y_at_start = Ystart;

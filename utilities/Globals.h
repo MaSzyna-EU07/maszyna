@@ -135,6 +135,9 @@ struct global_settings {
         bool build_caches{ false };
         // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
         bool keep_binary_terrain{ false };
+        // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
+        // editor's compile after a save); without it the caches are made whole
+        bool reuse_segments{ false };
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -146,8 +149,26 @@ struct global_settings {
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
-    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
-    bool world_binary{ false };
+    // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
+    bool world_binary{ true };
+    // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
+    // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
+    // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
+    // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
+    bool world_terrain{ false };
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
+    // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
+    // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. off by
+    // default: then nothing changes
+    bool world_streaming{ false };
+    // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
+    // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
+    // by default: then it isn't made, and the caches stay as they are
+    bool world_terrain_heights{ false };
+    // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
+    // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
+    bool gfx_terrain_far{ false };
     // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
     // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
     // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read
@@ -234,6 +255,10 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
+    // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
+    // how AI trains drive; 5000 is the distance measured in the PR). see vehicle_table::update()
+    double physics_lod{ 0.0 };
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
     float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
@@ -508,14 +533,16 @@ struct global_settings {
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
-	// monitor is the default until the speed limits of the bundled sceneries are checked against the criteria (some
-	// tracks allow more than the reference vehicle survives there): new is opt-in until then
+	// new is the default: the tracks whose speed limit allows more than a vehicle survives in their curve (144 of them
+	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below; on a curve
+	// without a limit the AI keeps to the one the curve takes (TController::curveSpeedLimit())
 	enum class derailment_model { off, old, physical, monitor };
-	derailment_model derailment = derailment_model::monitor;
-	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
-	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
-	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
-	// derailment::limited_verdict(). no: the criteria decide at any speed
+	derailment_model derailment = derailment_model::physical;
+	// physics.derailment.trustlimits, with new: on a track whose speed limit (and 10 % and 5 km/h over it) the curve and
+	// the cant alone don't take, a defect of the scenery, nothing the curve, the cant and the couplings bring about
+	// derails a vehicle under that speed; the track is told once in the log (derailment monitor: data:). what a buckle or
+	// the damage or unevenness of the track bring about derails at any speed, and so does everything on a track whose
+	// limit the curve takes, see derailment::limit_answers_for(). no: the criteria decide at any speed
 	bool derailment_trust_limits = true;
 	// physics.derailment.runthrough: the damage of a switch run through from its frog end (world/switchfork.h) acts with
 	// new, or is told with monitor: the throws of the events are refused for the rest of the run, and a vehicle running
@@ -582,6 +609,9 @@ struct global_settings {
 	int screens_cabframes{4}; // the script screens in the cab are refreshed every so many rendered frames
 	int screens_externalframes{30}; // the script screens outside the cab (destination signs) are refreshed every so many rendered frames
 	bool screens_gpupost{true}; // the post-processing of the script screens (image:led_post, image:resize) on the gpu, when the renderer can
+	// screens.display: a lit script screen shows the very image of its script on the monitor, whatever light falls on it and whatever
+	// the exposure and the tonemapping make of the scene (as with the legacy renderer); off, it is lit as any other surface
+	bool screensDisplay{true};
 
     bool gfx_skiprendering = false;
     // the size of the image the scene of the main window is drawn to: -1 until the renderer works it out from the window and
@@ -879,18 +909,25 @@ struct global_settings {
     // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
     bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
-    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm of ten worked out by the renderers
+    // (their flight and the beats of their wings, the pictures of the atlas fx/butterflies) at a part of the lamps shining downwards,
+    // picked by their places, in the warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // butterflies and flies over the grass (rendering/common/fieldinsects.cpp, insects.vert): the grass of the terrain (heightmap and
+    // classic) and the models of grass and reed of the scenery, flies also over water; on warm days of the year without the winter,
+    // in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    bool insects { true };
+    float insectsDensity { 1.f }; // how many of them, 1: as many as usual, 0-3
+    float insectsRange { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
-    // or the train coming close. off unless turned on
-    bool deer { false };
-    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    // or the train coming close
+    bool deer { true };
+    float deer_interval { 5000.0f }; // metres the train covers between the deer, 0 none
     float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
-    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_chance { 0.3f }; // of a deer at each interval, 0-1
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
@@ -1100,13 +1137,13 @@ inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
         default: { return "marked"; }
     }
 }
-// the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a
-// name it doesn't know)
+// the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
+// off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "new" ) { return global_settings::derailment_model::physical; }
     if( Name == "old" ) { return global_settings::derailment_model::old; }
     if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    return global_settings::derailment_model::monitor;
+    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
+    return global_settings::derailment_model::physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
     switch( Model ) {

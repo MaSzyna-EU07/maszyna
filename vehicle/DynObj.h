@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <functional>
 
@@ -150,6 +151,12 @@ class TAnimPant
 	float rg2rf{1.f}; // mnoznik obrotu ramienia gornego 2
 	float slizgrf{1.f}; // mnoznik obrotu slizgacza
 	void common_pantograph_settings();
+	// the lower arm at the Angle, the upper one and the height of the strip (PantWys) following it, unless the arms would go past
+	// the most they open
+	void SetLowerArm(double Angle);
+	// the arms moved till the strip touches the wire at PantTraction, as the air brings them to over the steps of their motion
+	// (TDynamicObject::updatePantographMotion()), or as far as they open
+	void ReachWire();
 	void AKP_4E();
 	void WBL85();
 	void DSAx();
@@ -213,6 +220,21 @@ enum class announcement_t : int {
     chime,
     end
 };
+
+// physics.lod: whether the brakes of a running consist let it go kinematically: released, the most applied brake cylinder at most
+// MostApplied [bar] as its driver counts it (TController::BrakesReleaseLevel()), and settled. the kinematic step keeps the brakes
+// as they are, so a consist going kinematically with its brakes still applied (releasing after a running brake test, say) would run
+// braked the whole way and hand its driver back a brake it took for released
+inline bool KinematicBrakesReleased( double const MostApplied, bool const Settled ) {
+    return Settled && ( MostApplied <= 0.4 );
+}
+
+// physics.lod: whether a consist going kinematically brakes for the stop Distance [m] ahead kinematically: nearer than it would brake
+// to it late (LateDistance), or braking so since its last tick (Latched) with the stop still nearer than it would go by its forces
+// again for (StopDistance). a stop farther, as when a signal ahead clears and another at stop lies beyond it, isn't braked for so
+inline bool KinematicLateStop( bool const Latched, double const Distance, double const LateDistance, double const StopDistance ) {
+    return ( Latched && ( Distance < StopDistance ) ) || ( Distance <= LateDistance );
+}
 
 // parameters for the material object, as currently used by various simulator models
 class TDynamicObject { // klasa pojazdu
@@ -848,7 +870,44 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+    // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
+    // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
+    // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
+    void UpdateKinematic(double Deltatime);
+    // physics.lod: the vehicle placed by its axles after its kinematic step: its position, its axes and its matrix, which depend
+    // on nothing but the vehicle, so the vehicles of the ticks are placed on many threads at once. true if it runs onto a switch
+    // forked, which UpdateKinematicForks() then looks at, on the main thread
+    bool PlaceKinematic();
+    void UpdateKinematicForks() { update_forks(); }
+    // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
+    bool IsKinematic() const { return kinematic.active; }
+    // physics.lod: its consist goes by its forces again (vehicle_table::updateKinematicConsists())
+    void EndKinematic();
+    double KinematicTickTime() const { return kinematic.time; }
 private:
+    // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
+    // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
+    struct KinematicState {
+        bool active { false };
+        int phase { -1 }; // of the steps between the ticks, the one of the ticks of its consist (head)
+        std::uint64_t ticked { 0 }; // the step of the table of its last tick
+        std::size_t vehicles { 0 }; // in its consist at the last tick (head)
+        double pending { 0.0 }; // the time its consist has gone since the last tick [s] (head)
+        double time { 0.0 }; // the time the vehicle goes in the tick [s]
+        double standingsince { -1.0 }; // the time its consist stands by its forces with its driver not wanting to go since, or -1 (head)
+        bool waiting { false }; // its consist went kinematically standing (head)
+        double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
+        bool stopping { false }; // its consist brakes kinematically for a stop which came up too near, till it stands (head)
+        bool stood { false }; // its consist stood so, and its driver's valve still brakes (head)
+        double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
+        double independent { 0.0 }; // and of the independent brake (head)
+        bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
+    };
+    KinematicState kinematic;
+    // physics.lod: the raised pantographs brought to the wire over them, when the consist goes by its forces again
+    void resumePantographs();
+    // whether the air raises the arms of the pantographs and the low voltage lets it
+    bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
@@ -959,6 +1018,11 @@ private:
     // the most triangles of terrain taken around the vehicle off the track
     static constexpr std::size_t off_track_triangles { 400000 };
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
+    // physics.lod: the kinematic step moved the axles, and PlaceKinematic() has yet to place the vehicle by them; where it was
+    // before and the time of the step, for its movement
+    bool m_placedue { false };
+    glm::dvec3 m_placefrom {};
+    double m_placetime { 0.0 };
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
     std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
@@ -1318,6 +1382,10 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // the positions of the vehicles by their places in the table, as the last update left them: for what picks the vehicles by
+    // where they are without reading each of them. a vehicle moved outside the update is seen there after the next update
+    std::vector<glm::dvec3> const &
+        positions() const { return m_positions; }
     // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
     // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
     // const makes them, without the zones, which the next update builds
@@ -1350,7 +1418,7 @@ private:
         erase_disabled();
     // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
     void
-        update_neighbours_and_facts();
+        update_neighbours_and_facts( std::vector<std::uint8_t> const &Coarse );
     // the facts of the vehicle at Index in the table, once the places of all of them are set
     void
         take_facts( std::size_t const Index );
@@ -1367,9 +1435,71 @@ private:
     // the trains it closes in on
     void
         update_coupler_physics() const;
-    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
+    // physics.lod: marks in Coarse the vehicles of the consists far from everyone, which go kinematically: 2 those of the consists
+    // which have their tick in this update, and get their speed for the time since the last one; 3 the others, left alone
     void
-        update_brake_pipes( double const Deltatime );
+        updateKinematicConsists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
+    // what the tick of a consist decides, worked out on the threads of worker_pool (decideKinematicConsist(), which changes
+    // nothing) and done after all of them, in the order of the drivers (updateKinematicConsist())
+    struct KinematicDecision {
+        TDynamicObject *head { nullptr };
+        TController const *controller { nullptr };
+        std::vector<TDynamicObject *> train;
+        physics::Vehicle *occupied { nullptr }; // the vehicle the driver sits in
+        double standingsince { -1.0 };
+        bool ending { false }; // the driver no longer leads the consist kinematically: its last tick
+        bool stopping { false }; // braking kinematically for a stop which came up too near, till the consist stands
+        bool stood { false }; // standing after it, the driver's valve still braking
+        bool eligible { false };
+        double time { 0.0 }; // the time the consist goes in the tick [s]
+        double braking { 0.0 };
+        double speed { 0.0 };
+        double acceleration { 0.0 };
+        // the places of the vehicles of the train, and whether its couplings join none but them, so that the ticks applied at
+        // once touch none of the vehicles of each other
+        std::vector<std::uint32_t> places;
+        bool separate { false };
+    };
+    KinematicDecision
+        decideKinematicConsist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
+    void
+        updateKinematicConsist( KinematicDecision const &Decision );
+    void
+        findKinematicDrivers();
+    void
+        queueKinematicTick( TDynamicObject &Vehicle, bool Enabled, double Deltatime );
+    void
+        markKinematicVehicles( std::vector<std::uint8_t> &Coarse );
+    std::vector<KinematicDecision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
+    // the vehicles of the ticks of the update placed by their axles after the steps of all of them, see
+    // TDynamicObject::PlaceKinematic()
+    void
+        placeKinematicVehicles();
+    std::vector<std::uint32_t> m_placed; // the places of the vehicles of the ticks of the update
+    std::vector<std::uint8_t> m_forked; // of each of them, whether it runs onto a switch forked
+    std::uint64_t m_kinematicstep { 0 }; // the steps of updateKinematicConsists()
+    int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
+    unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
+    // gives the vehicles added to the table since the last update their places (TDynamicObject::m_tableindex) and room in the
+    // arrays kept by the places. the table only grows, a vehicle keeps its place
+    void
+        indexNewVehicles();
+    std::size_t m_indexed { 0 }; // the vehicles given their places
+    // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
+    // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them
+    std::vector<std::uint64_t> m_kinematicticked;
+    std::vector<std::uint8_t> m_kinematicactive;
+    std::vector<std::uint64_t> m_kinematicapplied; // the step whose tick touched each vehicle, to find the trains which share one
+    // whether the ticks of the step touch none of the vehicles of each other, so that they are applied at once
+    bool
+        kinematicTicksSeparate();
+    // the places of the vehicles with a driver, gathered anew every kinematic period and when vehicles come
+    std::vector<std::uint32_t> m_kinematicdrivers;
+    int m_kinematicdriversdue { 0 }; // the steps till they are gathered anew
+    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did.
+    // Coarse: as in update()
+    void
+        update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse );
     // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
     void
         collect_brake_pipes( TDynamicObject const *Vehicle );
@@ -1378,7 +1508,8 @@ private:
         exchange_brake_pipes( double const Deltatime );
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
-        report_derailments();
+        report_derailments( std::vector<std::uint8_t> const &Coarse );
+    std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second

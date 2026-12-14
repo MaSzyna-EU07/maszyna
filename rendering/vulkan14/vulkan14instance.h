@@ -20,6 +20,12 @@ namespace vk14
 // loads the vulkan loader (once). false: there's no vulkan on the machine, Reason tells what is missing
 bool load_vulkan(std::string &Reason);
 
+#ifdef __APPLE__
+// before glfwInit(): finds the vulkan loader (in the Frameworks of its .app, beside the program, of the system, Homebrew's) and
+// gives it to glfw and volk, which by themselves look for it in the folders of the system only
+void FindLoader();
+#endif
+
 struct instance_config
 {
 	// 0: none, 1: VK_LAYER_KHRONOS_validation, 2: also its gpu-assisted validation

@@ -19,10 +19,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/workerpool.h"
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
 #include "scene/shapeblocks.h"
+#include "scene/heightlayer.h"
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
@@ -391,9 +393,8 @@ basic_cell::export_as_text( std::ostream &Output ) const {
     }
 }
 
-// adds provided shape to the cell
 void
-basic_cell::insert( shape_node Shape ) {
+basic_cell::Stretch( shape_node &Shape ) {
 
     m_active = true;
 
@@ -401,17 +402,36 @@ basic_cell::insert( shape_node Shape ) {
     m_area.radius = std::max<float>(
         m_area.radius,
 	    glm::length( m_area.center - Shape.data().area.center ) + Shape.radius() );
+}
+
+// adds provided shape to the cell
+void
+basic_cell::insert( shape_node Shape, shape_spill::MergeCandidates *Candidates ) {
+
+    Stretch( Shape );
 
     auto const &shapedata { Shape.data() };
     auto &shapes = shapedata.translucent ? m_shapestranslucent : m_shapesopaque;
+    if( Candidates != nullptr ) {
+        // the first shape of the list the loop below would merge it into
+        if( auto const target { Candidates->First( shape_spill::MergeKey::Of( shapedata ), shapedata.area.center ) }; target.has_value() ) {
+            auto &targetshape { shapes[ *target ] };
+            targetshape.merge( Shape );
+            Candidates->Move( *target, targetshape.data().area.center );
+            return;
+        }
+        Candidates->Add( shape_spill::MergeKey::Of( shapedata ), shapedata.area.center );
+        Shape.origin( m_area.center );
+        shapes.emplace_back( std::move( Shape ) );
+        return;
+    }
     for( auto &targetshape : shapes ) {
         // try to merge shapes with matching view ranges...
         auto const &targetshapedata { targetshape.data() };
         if( shapedata.rangesquared_min == targetshapedata.rangesquared_min
          && shapedata.rangesquared_max == targetshapedata.rangesquared_max
         // ...and located close to each other (within arbitrary limit of 25m)
-		    // length2 is better than length for comparing because it does not require sqrt function
-         && glm::length2(shapedata.area.center - targetshapedata.area.center) < sq(25.0) ) {
+         && shape_spill::MergeReach( shapedata.area.center, targetshapedata.area.center ) ) {
 
             if( true == targetshape.merge( Shape ) ) {
                 // if the shape was merged there's nothing left to do
@@ -421,7 +441,7 @@ basic_cell::insert( shape_node Shape ) {
     }
     // otherwise add the shape to the relevant list
     Shape.origin( m_area.center );
-    shapes.emplace_back( Shape );
+    shapes.emplace_back( std::move( Shape ) );
 }
 
 // adds provided lines to the cell
@@ -1044,23 +1064,60 @@ basic_section::export_as_text( std::ostream &Output ) const {
     }
 }
 
-// adds provided shape to the section
-void
-basic_section::insert( shape_node Shape ) {
+namespace {
 
-    auto const &shapedata = Shape.data();
+// whether the shape goes to a cell of its section: small, translucent or not always visible shapes are placed in the sub-cells
+bool
+goesToCell( shape_node::shapenode_data const &Shape ) {
+
+    return true == Shape.translucent
+        || Shape.rangesquared_max <= 90000.0
+        || Shape.rangesquared_min > 0.0;
+}
+
+} // namespace
+
+void
+basic_section::Stretch( shape_node &Shape ) {
 
     // re-calculate section radius, in case shape geometry extends outside the section's boundaries
     m_area.radius = std::max<float>(
         m_area.radius,
-	    static_cast<float>( glm::length( m_area.center - shapedata.area.center ) + Shape.radius() ) );
+	    static_cast<float>( glm::length( m_area.center - Shape.data().area.center ) + Shape.radius() ) );
     note_radius( m_area.radius );
+}
 
-    if( true == shapedata.translucent
-     || shapedata.rangesquared_max <= 90000.0
-     || shapedata.rangesquared_min > 0.0 ) {
+// adds provided shape to the section
+void
+basic_section::insert( shape_node Shape ) {
+
+    std::vector<shape_spill::MergeCandidates> none;
+    insert( std::move( Shape ), none );
+}
+
+void
+basic_section::insert( shape_node Shape, std::vector<shape_spill::MergeCandidates> &Candidates ) {
+
+    auto const &shapedata = Shape.data();
+
+    Stretch( Shape );
+
+    if( goesToCell( shapedata ) ) {
         // small, translucent or not always visible shapes are placed in the sub-cells
-        cell( shapedata.area.center ).insert( Shape );
+        auto &target { cell( shapedata.area.center ) };
+        auto const list { 2 * static_cast<std::size_t>( &target - m_cells.data() ) + ( shapedata.translucent ? 1 : 0 ) };
+        target.insert( std::move( Shape ), list < Candidates.size() ? &Candidates[ list ] : nullptr );
+    }
+    else if( Candidates.size() > 2 * m_cells.size() ) {
+        // large, opaque shapes are placed on section level, merged into the first shape the loop below would merge them into
+        auto &candidates { Candidates[ 2 * m_cells.size() ] };
+        if( auto const target { candidates.First( shape_spill::MergeKey::OfSection( shapedata ), shapedata.area.center ) }; target.has_value() ) {
+            m_shapes[ *target ].merge( Shape );
+            return;
+        }
+        candidates.Add( shape_spill::MergeKey::OfSection( shapedata ), shapedata.area.center );
+        Shape.origin( m_area.center );
+        m_shapes.emplace_back( std::move( Shape ) );
     }
     else {
         // large, opaque shapes are placed on section level
@@ -1073,8 +1130,55 @@ basic_section::insert( shape_node Shape ) {
         }
         // otherwise add the shape to the section's list
         Shape.origin( m_area.center );
-        m_shapes.emplace_back( Shape );
+        m_shapes.emplace_back( std::move( Shape ) );
     }
+}
+
+void
+basic_section::Spill( shape_node &Shape, shape_spill::Spill &File ) {
+
+    Stretch( Shape );
+    auto const &data { Shape.data() };
+    shape_spill::Record record;
+    record.material = data.material;
+    record.translucent = data.translucent;
+    if( goesToCell( data ) ) {
+        auto &target { cell( data.area.center ) };
+        target.Stretch( Shape );
+        record.cell = static_cast<std::uint32_t>( &target - m_cells.data() );
+    }
+    record.place = File.Add( Shape.Name(), data );
+    spilledShapes.push_back( record );
+}
+
+bool
+basic_section::Unspill( shape_spill::Spill const &File ) {
+
+    // the shapes a shape coming to a cell may merge into, found among those near it rather than by going through the lists of the
+    // cell, with those the lists hold already
+    std::vector<shape_spill::MergeCandidates> candidates( 2 * m_cells.size() );
+    // and the section's own, which merge whatever their places
+    auto &own { candidates.emplace_back( false ) };
+    for( auto const &shape : m_shapes ) {
+        own.Add( shape_spill::MergeKey::OfSection( shape.data() ), shape.data().area.center );
+    }
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        for( auto const &shape : m_cells[ index ].m_shapesopaque ) {
+            candidates[ 2 * index ].Add( shape_spill::MergeKey::Of( shape.data() ), shape.data().area.center );
+        }
+        for( auto const &shape : m_cells[ index ].m_shapestranslucent ) {
+            candidates[ 2 * index + 1 ].Add( shape_spill::MergeKey::Of( shape.data() ), shape.data().area.center );
+        }
+    }
+    for( auto const &record : spilledShapes ) {
+        std::string name;
+        shape_node::shapenode_data data;
+        if( false == File.Read( record.place, name, data ) ) { return false; }
+        shape_node shape;
+        shape.Unspill( std::move( name ), std::move( data ) );
+        insert( std::move( shape ), candidates );
+    }
+    return true;
 }
 
 // adds provided lines to the section
@@ -1207,7 +1311,8 @@ basic_section::create_geometry() {
     if( m_geometrybank == null_handle ) {
         m_geometrybank = GfxRenderer->Create_Bank();
     }
-    if( ( shapeBank == null_handle ) && shape_node::CompactGeometry() ) {
+    // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
+    if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
         shapeBank = GfxRenderer->Create_Bank();
     }
 
@@ -1243,12 +1348,18 @@ namespace {
 
 static_assert( EU07_SECTIONTILELEVEL == 14, "the blocks of the cache of the shapes are kept under the tiles of the sections (scene/shapeblocks.cpp)" );
 
+// the name of the material, as the blocks of the cache of the shapes keep it
+std::string
+materialName( material_handle const Material ) {
+
+    return ( Material != null_handle ? GfxRenderer->Material( Material )->GetName() : std::string {} );
+}
+
 // the name of the material of the shape, as the blocks of the cache of the shapes keep it
 std::string
 shapeMaterial( shape_node const &Shape ) {
 
-    auto const material { Shape.data().material };
-    return ( material != null_handle ? GfxRenderer->Material( material )->GetName() : std::string {} );
+    return materialName( Shape.data().material );
 }
 
 // what the shape is made of, as the blocks of the cache of the shapes keep it (its vertices, their user data and its origin hashed)
@@ -1285,6 +1396,10 @@ basic_section::CreateShapesFromBlock() {
     if( false == shapeBlock.has_value() ) { return; }
     auto const source { std::move( *shapeBlock ) };
     shapeBlock.reset();
+    if( source.whole ) {
+        RestoreShapes( source );
+        return;
+    }
     if( false == shape_node::CompactGeometry() ) { return; }
 
     auto const start { std::chrono::steady_clock::now() };
@@ -1390,6 +1505,129 @@ basic_section::load_region_blocks() {
             note_damaged_region_file( block );
         }
     }
+}
+
+namespace {
+
+// a shape of a block which holds the shapes of its section whole, without its geometry
+shape_node
+restoredShape( shape_blocks::ShapeRecord const &Record, shape_blocks::ShapeNode const &Node, std::string const &Material ) {
+
+    shape_node::shapenode_data data;
+    data.area = { Node.center, Node.radius };
+    data.rangesquared_min = Node.rangeMinSquared;
+    data.rangesquared_max = Node.rangeMaxSquared;
+    data.visible = Node.visible;
+    data.translucent = Record.translucent;
+    data.material = ( Material.empty() ? null_handle : GfxRenderer->Fetch_Material( Material ) );
+    data.lighting.diffuse = Node.diffuse;
+    data.lighting.ambient = Node.ambient;
+    data.lighting.specular = Node.specular;
+    data.origin = Node.origin;
+    shape_node shape;
+    shape.Restore( Node.name, std::move( data ) );
+    return shape;
+}
+
+// the shapes of a block put ahead of those of a list, in their order
+void
+putAhead( std::vector<shape_node> &Shapes, std::vector<shape_node> &&Restored ) {
+
+    Shapes.insert( Shapes.begin(), std::make_move_iterator( Restored.begin() ), std::make_move_iterator( Restored.end() ) );
+}
+
+} // namespace
+
+void
+basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    auto const read { Source.reader->Read( Source.tile, block, reason ) };
+    auto const placed {
+        ( block.nodes.size() == block.shapes.size() )
+     && std::ranges::all_of( block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
+            return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < m_cells.size() ); } )
+     && std::ranges::all_of( block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
+    if( ( false == read ) || ( false == placed ) ) {
+        // the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
+        // start reads the scenery and writes it anew
+        static std::atomic<bool> told { false };
+        if( false == told.exchange( true ) ) {
+            ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( read ? std::string { "places a shape outside its section" } : reason ) ) );
+        }
+        damaged_region_files().insert( Source.reader->FileName() );
+        return;
+    }
+    for( auto const &cell : block.cells ) {
+        auto &area { m_cells[ cell.cell ].m_area };
+        area.radius = std::max( area.radius, cell.radius );
+    }
+    std::vector<shape_node> own;
+    std::vector<std::vector<shape_node>> opaque( m_cells.size() );
+    std::vector<std::vector<shape_node>> translucent( m_cells.size() );
+    auto &stats { gfx::CompactShapeStats() };
+    for( std::size_t index = 0; index < block.shapes.size(); ++index ) {
+        auto const &record { block.shapes[ index ] };
+        if( record.vertexCount == 0 ) {
+            // not whole finite triangles, nothing the gpu can be given
+            continue;
+        }
+        auto const &node { block.nodes[ index ] };
+        auto shape { restoredShape( record, node, Source.reader->Name( record.material ) ) };
+        auto mesh { block.Mesh( index ) };
+        ++stats.meshes;
+        ++stats.cached;
+        stats.vertices += record.sourceVertices;
+        stats.welded += mesh.positions.size();
+        stats.indices += mesh.indices.size();
+        shape.CreateGeometry( ShapeBank(), mesh );
+        if( node.cell == shape_blocks::ShapeNode::sectionLevel ) {
+            own.push_back( std::move( shape ) );
+        }
+        else {
+            ( record.translucent ? translucent : opaque )[ node.cell ].push_back( std::move( shape ) );
+        }
+    }
+    putAhead( m_shapes, std::move( own ) );
+    for( std::size_t index = 0; index < m_cells.size(); ++index ) {
+        auto &cell { m_cells[ index ] };
+        if( opaque[ index ].empty() && translucent[ index ].empty() ) { continue; }
+        cell.m_active = true;
+        putAhead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
+        putAhead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
+    }
+    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+}
+
+void
+basic_section::ReleaseShapes() {
+
+    shapenode_sequence().swap( m_shapes );
+    for( auto &cell : m_cells ) {
+        basic_cell::shapenode_sequence().swap( cell.m_shapesopaque );
+        basic_cell::shapenode_sequence().swap( cell.m_shapestranslucent );
+    }
+}
+
+std::vector<shape_blocks::GroundShape> const *
+basic_section::StoredGround() {
+
+    if( false == groundBlock.has_value() ) { return nullptr; }
+    if( false == storedGround.has_value() ) {
+        std::vector<shape_blocks::GroundShape> ground;
+        if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
+            // the file is damaged: the section is without its ground this session, and the file goes with the region
+            static std::atomic<bool> told { false };
+            if( false == told.exchange( true ) ) {
+                ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the ground of its section is missing", groundBlock->reader->FileName(), reason ) );
+            }
+            damaged_region_files().insert( groundBlock->reader->FileName() );
+        }
+        storedGround = std::move( ground );
+    }
+    return &*storedGround;
 }
 
 bool
@@ -1984,6 +2222,473 @@ basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t cons
     WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it", Filename, attached ) );
 }
 
+namespace {
+
+// whether the section holds any shape, of its own or in its cells, or has any waiting in the spill of the first load
+bool
+holdsShapes( basic_section const &Section ) {
+
+    return ( false == Section.m_shapes.empty() ) || ( false == Section.spilledShapes.empty() )
+        || std::ranges::any_of( Section.m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } );
+}
+
+// what the blocks of the shapes held whole by their sections came to
+struct StoredCounts {
+    std::size_t shapes { 0 };
+    std::size_t welded { 0 };
+    std::size_t refused { 0 };
+};
+
+// the numbers of the materials of the shapes held whole, by their handles. they're given on one thread in the order the blocks meet
+// the shapes, before the blocks are made on the threads of the pool, so the file is the same made on one thread or on many
+struct MaterialNumbers {
+    MaterialNames names;
+    std::unordered_map<material_handle, std::uint32_t> byHandle;
+
+    void add( material_handle const Material ) {
+        if( false == byHandle.contains( Material ) ) {
+            byHandle.emplace( Material, names.of( materialName( Material ) ) );
+        }
+    }
+};
+
+// whether the block which holds the shapes of a section whole keeps the shapes of its cell: an active one with shapes
+bool
+keptCell( basic_cell const &Cell ) {
+
+    return Cell.m_active && ( ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ) );
+}
+
+// visits the shapes the block which holds the shapes of the section whole keeps, in its order, the order the section makes their
+// geometry (ShapesInOrder()): its own (ShapeNode::sectionLevel), then those of its kept cells (keptCell()), opaque before
+// translucent, each with the index of its cell. the one walk of both the gathering of the materials and the making of the block, so
+// a shape the block takes always has its material numbered
+template <typename Section_, typename Visitor_>
+void
+forEachWholeShape( Section_ &Section, Visitor_ const &Visit ) {
+
+    for( auto &shape : Section.m_shapes ) {
+        Visit( shape, shape_blocks::ShapeNode::sectionLevel );
+    }
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        auto &cell { Section.m_cells[ index ] };
+        if( false == keptCell( cell ) ) { continue; }
+        for( auto &shape : cell.m_shapesopaque ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+        for( auto &shape : cell.m_shapestranslucent ) {
+            Visit( shape, static_cast<std::uint32_t>( index ) );
+        }
+    }
+}
+
+// the materials of the shapes the section holds whole, each once, in the order wholeShapeBlock() meets them
+std::vector<material_handle>
+wholeShapeMaterials( basic_section const &Section ) {
+
+    if( false == Section.spilledShapes.empty() ) {
+        // the shapes wait in the spill of the first load (world.streaming), and the section holds none of them
+        return shape_spill::MaterialsInBlockOrder( Section.spilledShapes );
+    }
+    std::vector<material_handle> materials;
+    forEachWholeShape( Section, [ &materials ]( shape_node const &Shape, std::uint32_t ) {
+        if( std::ranges::find( materials, Shape.data().material ) == materials.end() ) { materials.push_back( Shape.data().material ); } } );
+    return materials;
+}
+
+// adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node
+void
+addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+
+    auto const &data { Shape.data() };
+    shape_blocks::ShapeRecord record;
+    record.material = Materials.byHandle.at( data.material );
+    record.sourceVertices = static_cast<std::uint32_t>( data.vertices.size() );
+    record.translucent = data.translucent;
+    gfx::CompactMesh mesh;
+    if( false == Shape.MakeCompactMesh( mesh ) ) {
+        // no whole finite triangles: nothing the gpu can be given, left out
+        mesh = {};
+        ++Counts.refused;
+    }
+    ++Counts.shapes;
+    Counts.welded += mesh.positions.size();
+    Block.Add( record, mesh );
+    shape_blocks::ShapeNode node;
+    node.cell = Cell;
+    node.name = Shape.Name();
+    node.center = data.area.center;
+    node.radius = data.area.radius;
+    node.rangeMinSquared = data.rangesquared_min;
+    node.rangeMaxSquared = data.rangesquared_max;
+    node.visible = data.visible;
+    node.diffuse = data.lighting.diffuse;
+    node.ambient = data.lighting.ambient;
+    node.specular = data.lighting.specular;
+    node.origin = data.origin;
+    Block.nodes.push_back( std::move( node ) );
+}
+
+// the block which holds the shapes of the section whole, in the order the section makes their geometry (ShapesInOrder())
+shape_blocks::SectionBlock
+wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+
+    shape_blocks::SectionBlock block;
+    for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
+        if( auto const &cell { Section.m_cells[ index ] }; keptCell( cell ) ) {
+            block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
+        }
+    }
+    forEachWholeShape( Section, [ &block, &Materials, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
+        Shape.radius(); // the radius is worked out when it's first asked for
+        addWholeShape( Shape, Cell, block, Materials, Counts ); } );
+    return block;
+}
+
+// a section whose shapes go to the cache, and the tile of its block
+struct StoredSection {
+    world_geometry::tile_id tile;
+    basic_section *section;
+};
+
+// the block of a section made and packed, with what it came to
+struct PackedSection {
+    shape_blocks::PackedBlock packed;
+    std::string failure;
+    StoredCounts counts;
+    shape_spill::TerrainShapes terrain; // the shapes of the terrain files of the section, for the terrain of the spill (SpillShapes())
+};
+
+// visits the shapes of the terrain files the section holds, in the order the height layer takes them (basic_region::StoreHeights()):
+// its own, then those of its cells, opaque before translucent
+template <typename Visitor_>
+void
+forEachTerrainShape( basic_section const &Section, Visitor_ const &Visit ) {
+
+    auto const visitList = [ &Visit ]( std::vector<shape_node> const &Shapes ) {
+        for( auto const &shape : Shapes ) {
+            if( shape.data().terrain && ( false == shape.data().vertices.empty() ) ) {
+                Visit( shape );
+            }
+        }
+    };
+    visitList( Section.m_shapes );
+    for( auto const &cell : Section.m_cells ) {
+        visitList( cell.m_shapesopaque );
+        visitList( cell.m_shapestranslucent );
+    }
+}
+
+// numbers the materials of the sections, in the order of the sections and of their shapes. the materials are gathered on the
+// threads of the pool and numbered on one thread, so the numbers are the same gathered on one thread or on many
+void
+numberWholeShapeMaterials( std::vector<StoredSection> const &Sections, MaterialNumbers &Materials ) {
+
+    std::vector<std::vector<material_handle>> materials( Sections.size() );
+    Workers().run( Sections.size(), worker_pool::capacity(), [ &materials, &Sections ]( std::size_t const Index ) {
+        materials[ Index ] = wholeShapeMaterials( *Sections[ Index ].section ); } );
+    for( auto const &section : materials ) {
+        for( auto const material : section ) { Materials.add( material ); }
+    }
+}
+
+// makes, encodes and packs the block of the section. the shapes of a section waiting in the spill of the first load (world.streaming)
+// are put into it for the block and let go of again, but by a section whose geometry is made already, which keeps them as it does
+// without the spill (basic_region::ReleaseStoredShapes()). Terrain: its terrain shapes are copied for the terrain of the spill
+PackedSection
+packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials, shape_spill::Spill const *Spill, bool const Terrain ) {
+
+    PackedSection result;
+    auto &section { *Stored.section };
+    auto const spilled { ( Spill != nullptr ) && ( false == section.spilledShapes.empty() ) };
+    if( spilled && ( false == section.Unspill( *Spill ) ) ) {
+        section.ReleaseShapes();
+        result.failure = std::format( "a shape of the spill \"{}\" can't be read back", Spill->Path().string() );
+        return result;
+    }
+    shape_blocks::PlacedBlock placed { Stored.tile, section.area().radius, shape_blocks::Encode( wholeShapeBlock( section, Materials, result.counts ) ) };
+    result.failure = shape_blocks::Pack( std::move( placed ), result.packed );
+    if( Terrain ) {
+        forEachTerrainShape( section, [ &result ]( shape_node const &Shape ) {
+            result.terrain.Add( Shape.data().material, Shape.data().vertices ); } );
+    }
+    if( spilled && ( false == section.m_geometrycreated ) ) {
+        section.ReleaseShapes();
+    }
+    return result;
+}
+
+// packs the blocks of the sections for shape_blocks::Write(), which asks for them in the order given to both: the next blocks of
+// the file are made and packed a batch at a time on the threads of the pool, each section's shapes being its own, and each is let
+// go of once the file takes it. a large scenery holds one batch of blocks packed, rather than all of them, besides its shapes
+class WholeShapeBlockPacker {
+
+public:
+    // Spill: the spill of the first load the shapes of the sections wait in (world.streaming), or none. Terrain: the terrain of the
+    // spill the terrain shapes of the sections go to, by the numbers of the sections, or none
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials, shape_spill::Spill const *Spill, shape_spill::TerrainSpill *Terrain ) :
+        sections { Sections },
+        materials { Materials },
+        fileOrder { Order },
+        spill { Spill },
+        terrain { Terrain } {}
+    // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
+    std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
+        if( false == packed.contains( Index ) ) { packBatch(); }
+        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials, spill, terrain != nullptr ) ); }
+        auto node { packed.extract( Index ) };
+        auto &section { node.mapped() };
+        if( terrain != nullptr ) {
+            terrain->Add( Index, section.terrain );
+        }
+        counts.shapes += section.counts.shapes;
+        counts.welded += section.counts.welded;
+        counts.refused += section.counts.refused;
+        Packed = std::move( section.packed.tile );
+        failure = std::move( section.failure );
+        return failure;
+    }
+    StoredCounts const &Counts() const { return counts; }
+    // the failure of the last block handed over
+    std::string const &Failure() const { return failure; }
+
+private:
+    // makes and packs the next batch of the blocks of the file
+    void packBatch() {
+        auto const threads { std::min( worker_pool::capacity(), packingThreads ) };
+        auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
+        std::vector<PackedSection> batch( count );
+        Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
+            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials, spill, terrain != nullptr ); } );
+        for( std::size_t index = 0; index < count; ++index ) {
+            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+        }
+        nextInOrder += count;
+    }
+
+    // the blocks a thread makes in a batch: enough for the threads to share out blocks of different sizes evenly
+    static constexpr std::size_t batchPerThread { 4 };
+    // the threads which make blocks at once at most: each holds the copies of the shapes of its section it packs, tens of MB for the
+    // large sections of the terrain, over all the shapes still held. on line 107 the peak of the first load is in this write with 16
+    // threads, ~360 MB above that with 8, which take about a second more
+    static constexpr std::size_t packingThreads { 8 };
+    std::vector<StoredSection> const &sections;
+    MaterialNumbers const &materials;
+    std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())
+    shape_spill::Spill const *spill;
+    shape_spill::TerrainSpill *terrain;
+    std::size_t nextInOrder { 0 }; // the place in fileOrder of the next batch
+    std::unordered_map<std::size_t, PackedSection> packed; // the blocks of the batch not handed over yet
+    StoredCounts counts;
+    std::string failure;
+};
+
+} // namespace
+
+bool
+basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    for( auto const &[ key, section ] : m_sections ) {
+        if( ( false == shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() ) && holdsShapes( *section ) ) {
+            // the cache can't hold it, so it holds none: the shapes stay with their sections and the next start reads the scenery again
+            WriteLog( "Shape cache not written: the shapes of the scenery reach beyond the 16384 km the cache keeps, they are made from the scenery" );
+            return false;
+        }
+    }
+    // the sections with shapes and the names of their materials, in the order of the region, all known ahead of the blocks. the
+    // blocks are made and packed a batch at a time as the file takes them, and let go of once written: a large scenery holds one batch
+    // of blocks besides its shapes, which stay with their sections until the file is written and read back. with the spill of the
+    // first load (world.streaming) they wait in the spill instead, and a section holds them only while its block is made
+    if( shapeSpill != nullptr ) {
+        shapeSpill->Finish();
+    }
+    std::vector<StoredSection> sections;
+    std::vector<std::pair<world_geometry::tile_id, float>> table;
+    for( auto const &[ key, section ] : m_sections ) {
+        auto const tile { shape_blocks::SectionTile( key.face, key.row, key.column ) };
+        if( ( false == tile.has_value() ) || ( false == holdsShapes( *section ) ) ) { continue; }
+        sections.emplace_back( *tile, section );
+        table.emplace_back( *tile, section->area().radius );
+    }
+    MaterialNumbers materials;
+    numberWholeShapeMaterials( sections, materials );
+    auto const order { shape_blocks::FileOrder( table ) };
+    WholeShapeBlockPacker packer { sections, order, materials, shapeSpill.get(), terrainSpill.get() };
+    auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, order, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == packer.Failure().empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
+        return false;
+    }
+    if( false == error.empty() ) {
+        ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, error ) );
+        return false;
+    }
+    WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
+        Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    if( shapeSpill != nullptr ) {
+        std::size_t spilled { 0 };
+        for( auto const &[ key, section ] : m_sections ) {
+            spilled += section->spilledShapes.size();
+        }
+        WriteLog( std::format( "Shape spill: {} shapes, {:.1f} MB, read back from \"{}\" into the blocks of the cache (world.streaming)",
+            spilled, static_cast<double>( shapeSpill->Size() ) / ( 1024.0 * 1024.0 ), shapeSpill->Path().string() ) );
+    }
+    return true;
+}
+
+void
+basic_region::ReleaseStoredShapes() {
+
+    // the cache holds them now, and the sections make them of it as they're drawn; one drawn already wouldn't, so it keeps its own
+    for( auto const &[ key, section ] : m_sections ) {
+        if( shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() && ( false == section->m_geometrycreated ) ) {
+            section->ReleaseShapes();
+        }
+    }
+    if( shapeSpill == nullptr ) { return; }
+    // nor are they put back from the spill any more
+    for( auto const &[ key, section ] : m_sections ) {
+        std::vector<shape_spill::Record>().swap( section->spilledShapes );
+    }
+    shapeSpill.reset();
+    terrainSpill.reset();
+}
+
+bool
+basic_region::SpillShapes( std::string const &Cachefile, std::string const &Heightsfile ) {
+
+    shape_spill::RemoveStaleFiles( Cachefile );
+    std::unique_ptr<shape_spill::TerrainSpill> terrain;
+    if( false == Heightsfile.empty() ) {
+        shape_spill::RemoveStaleFiles( Heightsfile );
+        terrain = std::make_unique<shape_spill::TerrainSpill>( shape_spill::FileName( Heightsfile ) );
+        if( false == terrain->Ok() ) {
+            ErrorLog( std::format( "Bad file: the spill \"{}\" can't be opened, the shapes are held in their sections while the scenery loads", terrain->Path().string() ) );
+            return false;
+        }
+    }
+    auto spill { std::make_unique<shape_spill::Spill>( shape_spill::FileName( Cachefile ) ) };
+    if( false == spill->Ok() ) {
+        ErrorLog( std::format( "Bad file: the spill \"{}\" can't be opened, the shapes are held in their sections while the scenery loads", spill->Path().string() ) );
+        return false;
+    }
+    WriteLog( std::format( "Shape spill: the shapes go to \"{}\" while the scenery loads (world.streaming)", spill->Path().string() ) );
+    if( terrain != nullptr ) {
+        WriteLog( std::format( "Shape spill: the terrain of the height layer goes to \"{}\" as the blocks of the cache of the shapes are made (world.streaming)", terrain->Path().string() ) );
+    }
+    shapeSpill = std::move( spill );
+    terrainSpill = std::move( terrain );
+    return true;
+}
+
+void
+basic_region::RestoreSpilledShapes() {
+
+    if( shapeSpill == nullptr ) { return; }
+    // the height layer is made of the shapes held then
+    terrainSpill.reset();
+    shapeSpill->Finish();
+    std::size_t sections { 0 };
+    std::size_t shapes { 0 };
+    std::size_t lost { 0 };
+    for( auto const &[ key, section ] : m_sections ) {
+        if( section->spilledShapes.empty() ) { continue; }
+        // what a block being made left in the section goes first, so the shapes come back whole, in the order they came
+        section->ReleaseShapes();
+        if( false == section->Unspill( *shapeSpill ) ) {
+            ++lost;
+        }
+        ++sections;
+        shapes += section->spilledShapes.size();
+        std::vector<shape_spill::Record>().swap( section->spilledShapes );
+    }
+    if( lost > 0 ) {
+        ErrorLog( std::format( "Bad file: the spill \"{}\" can't be read back whole, {} sections are without some of their shapes", shapeSpill->Path().string(), lost ) );
+    }
+    WriteLog( std::format( "Shape spill: {} shapes put back into {} sections, held there as without world.streaming", shapes, sections ) );
+    shapeSpill.reset();
+}
+
+bool
+basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source, height_layer::Heightmap const &Terrain ) {
+
+    auto const start { std::chrono::steady_clock::now() };
+    std::vector<height_layer::Surface> surfaces;
+    MaterialNames names;
+    if( terrainSpill != nullptr ) {
+        // the terrain shapes StoreShapes() wrote to the spill, in the order of the sections and of their shapes, as they're held without it
+        terrainSpill->Finish();
+        auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
+            surfaces.emplace_back( Vertices, names.of( materialName( Material ) ) ); } ) };
+        if( false == whole ) {
+            ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: the terrain of the spill \"{}\" can't be read back", Filename, terrainSpill->Path().string() ) );
+            return false;
+        }
+        WriteLog( std::format( "Shape spill: the height layer made of {} terrain shapes, {:.1f} MB, read back from \"{}\" (world.streaming)",
+            surfaces.size(), static_cast<double>( terrainSpill->Size() ) / ( 1024.0 * 1024.0 ), terrainSpill->Path().string() ) );
+    }
+    else {
+        for( auto const &[ key, section ] : m_sections ) {
+            forEachTerrainShape( *section, [ &surfaces, &names ]( shape_node const &Shape ) {
+                surfaces.emplace_back( std::span<world_vertex const> { Shape.data().vertices }, names.of( shapeMaterial( Shape ) ) ); } );
+        }
+    }
+    if( surfaces.empty() && Terrain.chunks.empty() ) {
+        WriteLog( "Height layer not written: the scenery has neither terrain files nor heightmap terrain" );
+        return false;
+    }
+    height_layer::Summary summary;
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {
+        if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, Source, summary ) }; false == failure.empty() ) {
+            throw std::runtime_error( failure );
+        } } ) };
+    if( false == error.empty() ) {
+        ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
+        return false;
+    }
+    std::string levels;
+    for( std::size_t lod = 0; lod < summary.tiles.size(); ++lod ) {
+        levels += std::format( "{}{}", lod == 0 ? "" : "/", summary.tiles[ lod ] );
+    }
+    WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
+        Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
+        summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    return true;
+}
+
+void
+basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader ) {
+
+    std::size_t attached { 0 };
+    for( auto const &[ tile, radius ] : Reader->Sections() ) {
+        auto const place { tile.to_face_ij() };
+        section_key const key { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = new basic_section();
+            target->center( section_center( key ) );
+            index_section( key, target );
+        }
+        // a section drawn before kept its shapes (ReleaseStoredShapes()), which are its ground then, as without world.terrain
+        if( ( true == target->m_geometrycreated ) && holdsShapes( *target ) ) { continue; }
+        // the ground of the logic is read of the block whatever is drawn
+        target->groundBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        if( true == target->m_geometrycreated ) { continue; }
+        target->m_area.radius = std::max( target->m_area.radius, radius );
+        basic_section::note_radius( target->m_area.radius );
+        target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        ++attached;
+    }
+    storesGround = true;
+    WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it alone (world.terrain)", Reader->FileName(), attached ) );
+}
+
 // looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
 // it comes into use, with its bounding area at once so it can be culled before. returns: true on success, false otherwise
 bool
@@ -2166,7 +2871,12 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
         note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
-            section( shape.m_data.area.center ).insert( shape );
+            if( shapeSpill == nullptr ) {
+                section( shape.m_data.area.center ).insert( shape );
+            }
+            else {
+                SpillShape( shape );
+            }
         }
         else {
             ErrorLog(
@@ -2176,6 +2886,17 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
                         " \"" + shape.m_name + "\"" )
                 + " placed in location outside region bounds (" + to_string( shape.m_data.area.center ) + ")" );
         }
+    }
+}
+
+void
+basic_region::SpillShape( shape_node &Shape ) {
+
+    section( Shape.m_data.area.center ).Spill( Shape, *shapeSpill );
+    if( true == shapeSpill->Failed() ) {
+        // a full disk: the shapes spilled so far go back into their sections, and the rest goes there as it comes
+        ErrorLog( std::format( "Bad file: the spill \"{}\" can't be written, the shapes are held in their sections while the scenery loads", shapeSpill->Path().string() ) );
+        RestoreSpilledShapes();
     }
 }
 

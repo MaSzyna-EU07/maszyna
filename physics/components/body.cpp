@@ -24,7 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
+#include <ranges>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -47,6 +49,30 @@ bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 {
 	return Global.collisions == global_settings::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
 	       Vehicle.Derailed() == derailment::outcome::none;
+}
+
+// the vehicles coupled to this one in a line, this one first, each with the direction of its axis to the axis of this one
+std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Vehicle)
+{
+	std::vector<std::pair<physics::Vehicle *, int>> train{{&Vehicle, 1}};
+	// the line grows as it's gone along
+	std::size_t next{0};
+	while (next < train.size())
+	{
+		auto const [vehicle, direction] = train[next];
+		++next;
+		for (auto const end : VehicleEnds)
+		{
+			auto const &coupler{vehicle->Couplers[end]};
+			auto *other{coupler.Connected};
+			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::ranges::any_of(train, [other](auto const &Entry) { return Entry.first == other; }))
+			{
+				continue;
+			}
+			train.emplace_back(other, direction * DirPatch(end, coupler.ConnectedEnd()));
+		}
+	}
+	return train;
 }
 
 } // namespace
@@ -168,23 +194,95 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 
 void physics::Vehicle::change_train_velocity(double const Change)
 {
-	// the vehicles coupled to this one in a line, each with the direction of its axis to the axis of this one
-	std::vector<std::pair<physics::Vehicle *, int>> train{{this, 1}};
-	for (std::size_t i = 0; i < train.size(); ++i)
+	auto const train{coupledLine(*this)};
+	// the vehicles coupled to this one, not this one
+	for (auto const &[vehicle, direction] : train | std::views::drop(1))
 	{
-		auto const [vehicle, direction] = train[i];
-		for (auto const end : VehicleEnds)
+		vehicle->travelSpeed += Change * direction;
+	}
+}
+
+void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double const Acceleration)
+{
+	for (auto const &[vehicle, direction] : coupledLine(*this))
+	{
+		vehicle->travelSpeed = Speed * direction;
+		vehicle->accS = Acceleration * direction;
+		vehicle->accSVBased = vehicle->accS;
+		vehicle->accN = 0.0;
+		vehicle->Vel = std::abs(Speed) * 3.6;
+		vehicle->nrotValue = vehicle->travelSpeed / M_PI / vehicle->wheelDiameter;
+	}
+}
+
+double physics::Vehicle::KinematicMovement(double const Deltatime, double const TrackVelmax)
+{
+	RunningTrack.Velmax = TrackVelmax;
+	auto const distance{travelSpeed * Deltatime};
+	distCounter += std::abs(distance) / 1000.0;
+	Odometer.run(distance);
+	if (loadStatus > 0)
+	{
+		LastLoadChangeTime += Deltatime;
+	}
+	// the commands the driver sends along the consist, and the doors it opens and closes at the stops
+	RunInternalCommand();
+	update_doors(Deltatime);
+	return distance;
+}
+
+void physics::Vehicle::SettleConsistBrakes()
+{
+	double constexpr step{0.01}; // [s], as the physics steps
+	int constexpr stepsPerCheck{100};
+	int constexpr maxChecks{120};
+	double constexpr tolerance{0.01}; // [bar] in a second
+	auto const train{coupledLine(*this)};
+	std::vector<physics::Vehicle *> vehicles;
+	vehicles.reserve(train.size());
+	std::ranges::transform(train, std::back_inserter(vehicles), [](auto const &Entry) { return Entry.first; });
+	// the air of a step, as compute_movement_() and the exchange through the hoses after it step it. the driver's valve gets the
+	// average pressure in the brake pipe of the consist, as TDynamicObject::GetEPP() gives it
+	auto const stepAir = [this, &vehicles]() {
+		auto pipe{0.0};
+		auto length{0.0};
+		for (auto const *vehicle : vehicles)
 		{
-			auto const &coupler{vehicle->Couplers[end]};
-			auto *other{coupler.Connected};
-			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::any_of(train.begin(), train.end(), [other](auto const &Entry) { return Entry.first == other; }))
-			{
-				continue;
-			}
-			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedEnd())};
-			other->travelSpeed += Change * otherdirection;
-			train.emplace_back(other, otherdirection);
+			pipe += vehicle->brakePipe.Pressure() * vehicle->Dim.L;
+			length += vehicle->Dim.L;
 		}
+		brakes.equivalentPipePressure = pipe / length;
+		for (auto *vehicle : vehicles)
+		{
+			vehicle->air.UpdatePressure();
+			vehicle->UpdateBrakePressure(step);
+			vehicle->UpdatePipePressure(step);
+			vehicle->UpdateScndPipePressure(step);
+		}
+		UpdatePipeCouplers(vehicles, step);
+	};
+	auto const pressures = [&vehicles]() {
+		std::vector<double> values;
+		values.reserve(vehicles.size() * 2);
+		for (auto const *vehicle : vehicles)
+		{
+			values.push_back(vehicle->brakePipe.Pressure());
+			values.push_back(vehicle->brakes.cylinderPressure);
+		}
+		return values;
+	};
+	// a second at a time, till no pipe and no cylinder changes in one, two minutes at most
+	auto previous{pressures()};
+	auto settled{false};
+	for (int check = 0; check < maxChecks && false == settled; ++check)
+	{
+		for (int i = 0; i < stepsPerCheck; ++i)
+		{
+			stepAir();
+		}
+		auto current{pressures()};
+		settled = std::ranges::equal(current, previous, [](double const Now, double const Before) { return std::abs(Now - Before) <= tolerance; });
+		previous = std::move(current);
 	}
 }
 
@@ -860,54 +958,13 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	UpdateBrakeWeather(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
-	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
-	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
-	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
+	if (wheelsetAdhesion.config.enabled && nAxles > 0)
 	{
-		slippingWheels = true;
+		UpdateWheelsetAdhesion(dt);
 	}
-	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
-	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	else
 	{
-		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
-		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
-		slippingWheels = false;
-		nrotValue = travelSpeed / M_PI / wheelDiameter;
-	}
-	double temp_nrot = nrotValue;
-	if (true == slippingWheels)
-	{
-
-		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
-		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
-		{
-			slippingWheels = false;
-			temp_nrot = travelSpeed / M_PI / wheelDiameter;
-		}
-	}
-	if (true == slippingWheels)
-	{
-		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
-		if (Fwheels * Sign(travelSpeed) > 0)
-		{
-			FTrain = Fwheels + brakingForce * Sign(travelSpeed);
-		}
-		else if (FTrain * Sign(travelSpeed) > 0)
-		{
-			brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
-		}
-		else
-		{
-			double factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
-			brakingForce *= factor;
-			FTrain *= factor;
-		}
-		if (std::abs(nrotValue) < 0.1)
-		{
-			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
-		}
-
-		nrotValue = temp_nrot;
+		UpdateVehicleSlip(dt);
 	}
 	nrot_eps = (abs(nrotValue) - old_nrot) / dt;
 	// doliczenie sił z innych pojazdów
@@ -1122,6 +1179,102 @@ double physics::Vehicle::FrictionForce() const
 	else
 		FF = FrictConst1 * travelSpeed * travelSpeed + FrictConst2s;
 	return FF;
+}
+
+// the wheels of the vehicle as a whole slipping, by Adhesive(): FTrain and brakingForce held to what the rail takes
+void physics::Vehicle::UpdateVehicleSlip(double const dt)
+{
+	auto Fwheels{FTrain - brakingForce * Sign(travelSpeed)};
+	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
+	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
+	{
+		slippingWheels = true;
+	}
+	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
+	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	{
+		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
+		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
+		slippingWheels = false;
+		nrotValue = travelSpeed / M_PI / wheelDiameter;
+	}
+	double temp_nrot = nrotValue;
+	if (true == slippingWheels)
+	{
+
+		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
+		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
+		{
+			slippingWheels = false;
+			temp_nrot = travelSpeed / M_PI / wheelDiameter;
+		}
+	}
+	if (true == slippingWheels)
+	{
+		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
+		LimitForcesToWheels(Fwheels);
+		if (std::abs(nrotValue) < 0.1)
+		{
+			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
+		}
+
+		nrotValue = temp_nrot;
+	}
+}
+
+// the wheels slipping: the tractive and the braking force held to Fwheels, what the rails take, the share of each as it
+// was
+void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
+{
+	if (Fwheels * Sign(travelSpeed) > 0)
+	{
+		FTrain = Fwheels + brakingForce * Sign(travelSpeed);
+	}
+	else if (FTrain * Sign(travelSpeed) > 0)
+	{
+		brakingForce = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
+	}
+	else
+	{
+		double const factor = FTrain - brakingForce * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - brakingForce * Sign(travelSpeed)) : 1.0;
+		brakingForce *= factor;
+		FTrain *= factor;
+	}
+}
+
+// AdhesionModel=Polach: the wheelsets each by the law of Polach (physics/components/wheelsetadhesion.h). while none slips
+// FTrain and brakingForce stay as asked, the vehicle's reduced mass carrying the wheelsets along; one slipping, they're
+// held to what the rails take, shared as the slip of the vehicle as a whole does
+void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
+{
+	WheelsetAdhesion::Inputs const inputs{
+	    .speed = travelSpeed,
+	    .radius = 0.5 * wheelDiameter,
+	    .inertia = AxleInertialMoment / nAxles,
+	    .weight = TotalMassxg,
+	    .wheelsets = nAxles,
+	    .powered = nPoweredAxles,
+	    .tractiveForce = FTrain,
+	    .brakeForce = brakingForce,
+	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
+	    .dt = dt,
+	    .pivotBase = bDist,
+	    .bogieBase = aDist,
+	    .forceShares = circuitForceShares(),
+	};
+	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
+	slippingWheels = wheelsetAdhesion.IsSlipping();
+	if (false == slippingWheels)
+	{
+		return;
+	}
+	LimitForcesToWheels(Fwheels);
+	auto const rimSpeed{wheelsetAdhesion.RimSpeed(travelSpeed)};
+	if (std::abs(rimSpeed) < 0.1 * M_PI * wheelDiameter)
+	{
+		wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
+	}
+	nrotValue = rimSpeed / (M_PI * wheelDiameter);
 }
 
 // *************************************************************************************************

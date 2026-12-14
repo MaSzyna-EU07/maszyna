@@ -484,6 +484,15 @@ geometry_bank::draw_group() const {
     return draw_group_();
 }
 
+// lets go of every chunk of the bank, for the bank to be filled anew
+void
+geometry_bank::clear() {
+
+    if( streamed() ) { return; }
+    m_chunks.clear();
+    clear_();
+}
+
 // frees subclass-specific resources associated with the bank, typically called when the bank wasn't in use for a period of time
 void
 geometry_bank::release() {
@@ -840,6 +849,14 @@ geometrybank_manager::erase( gfx::geometry_handle const &Geometry ) {
     if( ( Geometry.bank == 0 ) || ( Geometry.bank > m_geometrybanks.size() ) ) { return; }
 
     bank( Geometry ).first->erase( Geometry );
+}
+
+void
+geometrybank_manager::clear( gfx::geometrybank_handle const &Bank ) {
+
+    if( ( Bank.bank == 0 ) || ( Bank.bank > m_geometrybanks.size() ) ) { return; }
+
+    bank( Bank ).first->clear();
 }
 // draws geometry stored in specified chunk
 void

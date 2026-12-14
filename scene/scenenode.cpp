@@ -510,8 +510,10 @@ shape_node::merge( shape_node &Shape ) {
 
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
-     || m_data.terrainfile != Shape.m_data.terrainfile ) {
-        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from)
+     || m_data.terrainfile != Shape.m_data.terrainfile
+     || m_data.terrain != Shape.m_data.terrain ) {
+        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
+        // the terrain files from the others, so that the height layer is made of those alone)
         // can't merge nodes with different appearance
         return false;
     }
@@ -556,6 +558,15 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     m_data.geometry = GfxRenderer->Insert(vertices, m_data.userdata, Bank, GL_TRIANGLES);
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
+}
+
+shape_node &
+shape_node::Restore( std::string Name, shapenode_data Data ) {
+
+    m_name = std::move( Name );
+    m_data = std::move( Data );
+    restored = true;
+    return *this;
 }
 
 bool

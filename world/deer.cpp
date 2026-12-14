@@ -160,9 +160,7 @@ bool is_water(scene::shape_node const &Shape)
 	{
 		return false;
 	}
-	auto name{material->GetName()};
-	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	return (name.find("water") != std::string::npos) || (name.find("woda") != std::string::npos) || (name.find("wody") != std::string::npos);
+	return scene::shape_blocks::WaterMaterial(material->GetName());
 }
 
 // what's looked for under a point: its place, the highest ground found so far
@@ -213,8 +211,29 @@ struct ground_probe
 		}
 	}
 
+	// a shape of the ground of the logic of a section (world.terrain), in the numbers of an uploaded shape whatever was drawn
+	void storedShape(scene::shape_blocks::GroundShape const &Shape)
+	{
+		auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
+		if (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
+		{
+			return;
+		}
+		shape_water = Shape.water;
+		auto const vertex{[&Shape](gfx::basic_index const Index) { return world_geometry::plan_point(Shape.Point(Index)); }};
+		for (std::size_t index = 0; index + 2 < Shape.indices.size(); index += 3)
+		{
+			triangle(vertex(Shape.indices[index]), vertex(Shape.indices[index + 1]), vertex(Shape.indices[index + 2]));
+		}
+	}
+
 	void shape(scene::shape_node const &Shape)
 	{
+		if (Shape.Restored())
+		{
+			// made of the cache of the shapes, whose ground of the logic stands for it (storedShape())
+			return;
+		}
 		auto const &data{Shape.data()};
 		if (auto const centre{world_geometry::plan_point(glm::dvec3{data.area.center})}; (data.area.radius >= 0.f) && (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > data.area.radius))
 		{
@@ -307,6 +326,13 @@ ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 	{
 		// the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
 		section->load_region_blocks();
+		if (auto const *stored{section->StoredGround()}; stored != nullptr)
+		{
+			for (auto const &shape : *stored)
+			{
+				probe.storedShape(shape);
+			}
+		}
 		for (auto const &shape : section->m_shapes)
 		{
 			probe.shape(shape);

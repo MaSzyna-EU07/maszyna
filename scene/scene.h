@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"
+#include "scene/shapespill.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -34,6 +35,10 @@ http://mozilla.org/MPL/2.0/.
 class opengl46_renderer;
 
 namespace scene {
+
+namespace height_layer {
+struct Heightmap;
+}
 
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
@@ -97,6 +102,11 @@ struct scratch_data {
         bool terrain{ false }; // static geometry comes from binary terrain, its text definitions are skipped
 		bool terrain_included{false}; // binary terrain comes from the files named by terrain directives instead of the default one
         bool terrain_default{ false }; // the scenario has usable binary terrain file of its own
+        // world.terrain: the shapes go to the cache of the shapes as they're read while the tape is recorded, and come from it while
+        // the tape is replayed; never from binary terrain
+        bool terrainBlocks{ false };
+        // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
+        bool terrain_heights{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -210,9 +220,13 @@ public:
     // sends content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
-    // adds provided shape to the cell
+    // adds provided shape to the cell. Candidates: the shapes of the list of the cell the shape goes to (opaque or translucent), to
+    // find the one it merges into among them rather than by going through the list; they're kept up to date
     void
-        insert( shape_node Shape );
+        insert( shape_node Shape, shape_spill::MergeCandidates *Candidates = nullptr );
+    // what insert() does to the cell for the shape besides holding it: active, its area stretched over the shape
+    void
+        Stretch( shape_node &Shape );
     // adds provided lines to the cell
     void
         insert( lines_node Lines );
@@ -472,6 +486,22 @@ public:
     // adds provided shape to the section
     void
         insert( shape_node Shape );
+    // adds provided shape to the section, the shape of a cell it merges into found among Candidates: two for each cell, of its opaque
+    // and of its translucent shapes (basic_cell::insert())
+    void
+        insert( shape_node Shape, std::vector<shape_spill::MergeCandidates> &Candidates );
+    // what insert() does to the section for the shape besides holding it: its area stretched over the shape
+    void
+        Stretch( shape_node &Shape );
+    // world.streaming: puts the shape into the spill of the first load rather than into the section (scene/shapespill.h). the section,
+    // and the cell the shape goes to, are stretched as insert() stretches them, and the section keeps a record of it
+    void
+        Spill( shape_node &Shape, shape_spill::Spill &File );
+    // world.streaming: puts the shapes of the spill into the section, in the order they came, as insert() would have put them then.
+    // the records stay, for the shapes to be put back again (basic_region::RestoreSpilledShapes()). returns: false when one can't be
+    // read back
+    bool
+        Unspill( shape_spill::Spill const &File );
     // adds provided lines to the section
     void
         insert( lines_node Lines );
@@ -537,8 +567,24 @@ public:
     struct ShapeBlockSource {
         std::shared_ptr<shape_blocks::Reader> reader;
         world_geometry::tile_id tile;
+        // the block holds the shapes of the section whole, which the scenery didn't load (world.terrain)
+        bool whole { false };
     };
     std::optional<ShapeBlockSource> shapeBlock;
+    // world.terrain: makes the shapes of the section, with their geometry, of the block which holds them whole, ahead of the shapes
+    // the section has. a block that can't be read leaves the section without them, and its file goes with the region
+    void
+        RestoreShapes( ShapeBlockSource const &Source );
+    // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
+    void
+        ReleaseShapes();
+    // world.terrain: the block of the cache of the shapes whose meshes are the ground of the logic of the shapes of the section
+    std::optional<ShapeBlockSource> groundBlock;
+    // world.terrain: the ground of the logic of the shapes of the section, read from its block the first time it's asked for, whatever
+    // was drawn; it stands for the shapes made of the block (shape_node::Restored()). nullptr when the section has no such block: its
+    // shapes are its ground then, as without world.terrain. a block that can't be read gives no ground, and its file goes with the region
+    std::vector<shape_blocks::GroundShape> const *
+        StoredGround();
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
@@ -598,11 +644,13 @@ public:
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
     std::vector<terrain_block> m_terrain; // geometry in binary terrain files, loaded when the section comes into use
     std::vector<region_block> m_regionblocks; // geometry in the region file, loaded when the section comes into use (world.binary)
+    std::vector<shape_spill::Record> spilledShapes; // see Spill()
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
     gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
+    std::optional<std::vector<shape_blocks::GroundShape>> storedGround; // see StoredGround()
 
     gfx::geometrybank_handle m_map_geometryhandle;
 };
@@ -736,6 +784,40 @@ public:
     // scenery was loaded with
     void
         AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario; the
+    // sections keep them until ReleaseStoredShapes(). returns: whether it was written; when not, the sections keep their shapes and
+    // make them as always
+    bool
+        StoreShapes( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+    // world.terrain: lets go of the shapes StoreShapes() wrote, which the sections make of the cache then. a section whose geometry is
+    // made already keeps them, as it won't make it again. the spill goes with them (SpillShapes())
+    void
+        ReleaseStoredShapes();
+    // world.streaming: the shapes put into the region from now on go into the spill of the first load, a scratch file next to the cache
+    // of the shapes Cachefile (scene/shapespill.h), rather than into their sections, until StoreShapes() reads them back into the
+    // blocks of that cache. with the height layer Heightsfile (none: no height layer), StoreShapes() also writes the terrain shapes of
+    // the sections to a scratch file next to it, which StoreHeights() makes the height layer of. for an empty region. returns: whether
+    // the files were opened; when not, the shapes go into their sections as always
+    bool
+        SpillShapes( std::string const &Cachefile, std::string const &Heightsfile );
+    // world.streaming: the shapes still in the spill put back into their sections, as they'd be without it, and the spill closed:
+    // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
+    void
+        RestoreSpilledShapes();
+    // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
+    // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
+    // nothing is written when there's neither. returns: whether it was written
+    bool
+        StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
+    // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
+    // and get their shapes from their blocks when their geometry is made
+    void
+        AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader );
+    // world.terrain: whether the ground of the logic of the sections comes from the cache of the shapes (AttachStoredShapes()), so it
+    // is read whatever was drawn
+    bool
+        StoresGround() const {
+            return storesGround; }
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
@@ -780,6 +862,9 @@ public:
 	// provides access to section enclosing specified point
 	basic_section &
 	    section( glm::dvec3 const &Location );
+    // puts the shape into the spill through its section (SpillShapes()); a write that failed puts the shapes back
+    void
+        SpillShape( shape_node &Shape );
     // takes a section made on the tiles of a curved body into the cubes of space sections() looks in
     void
         index_section( section_key const &Key, basic_section *Section );
@@ -794,6 +879,9 @@ public:
     std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
+    bool storesGround { false }; // see StoresGround()
+    std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
+    std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
 
 };
 
