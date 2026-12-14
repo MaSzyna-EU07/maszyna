@@ -7,11 +7,12 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the towns and villages of Poland found by name, for the new scenery wizard to put its centre on. they're asked of the Nominatim
-// service of OpenStreetMap, on a thread of their own, and as its usage policy wants
-// (https://operations.osmfoundation.org/policies/nominatim/): only when the user asks (Enter or a button), never as the name is
-// typed; at most one request a second for the whole program; a query asked once a session, its answer kept. the data is
-// (c) OpenStreetMap contributors, ODbL, and the window that shows it says so
+// the towns and villages of Poland found by name, for the new scenery wizard to put its centre on. they're asked of the
+// geocoding service of GUGiK (UUG, https://services.gugik.gov.pl/uug/), the same family as the
+// ULDK and geoportal services the editor already uses, on a thread of their own: only when the user asks (Enter or a button),
+// never as the name is typed; at most one request a second for the whole program; a query asked once a session, its answer
+// kept. the service gives the place in PUWG 1992 itself, and finds a name written in full, with its Polish letters
+// (the case doesn't matter)
 
 #pragma once
 
@@ -31,31 +32,28 @@ namespace editor_places
 struct place
 {
 	std::string name;
-	std::string where; // the county and the province
-	double latitude{0.0}; // degrees
-	double longitude{0.0};
-	bool town{false};
+	std::string where; // the commune, the county and the province, each once
+	double east{0.0}; // PUWG 1992 (EPSG:2180), metres
+	double north{0.0};
 };
 
-// the server asked when the game data doesn't name another
-inline constexpr std::string_view default_server{"https://nominatim.openstreetmap.org/search"};
-// a file of the game data whose first line that isn't empty or a # comment is the address of the search of another server (the
-// https address of a Nominatim API), so the service can be changed without a new build of the simulator
-inline constexpr std::string_view server_file{"editor/places_search.txt"};
+// the address of the search
+inline constexpr std::string_view server{"https://services.gugik.gov.pl/uug/"};
 
 // the query as it's asked and kept: the white space at its ends dropped and the inner runs of it made one space
 std::string trimmed(std::string_view Query);
 
-// the address of the search of the query on the server: the settlements of Poland, their names in Polish, at most 20
+// the address of the search of the query on the server, the answer in PUWG 1992
 std::string search_url(std::string_view Server, std::string_view Query);
 
-// the places of an answer of the server (Nominatim, jsonv2 with addressdetails); a result without a name, or whose position isn't
-// a number inside the box of Poland, is left out. none for a text which isn't such an answer
-std::vector<place> read_answer(std::string_view Answer);
+// the places of an answer of the server, in the order it numbers them; a result without a name, or whose position isn't a
+// number inside the box of Poland, is left out. an answer of no places gives an empty list, a text which isn't an answer of
+// the service (a page of an error, a cut answer) gives none, so it's told apart from a name not found
+std::optional<std::vector<place>> read_answer(std::string_view Answer);
 
-// latitude and longitude of the place in degrees; none when they aren't finite or lie outside the box of Poland, so a broken
-// entry never moves the centre of a scenery
-std::optional<glm::dvec2> degrees(place const &Place);
+// the place in PUWG 1992 (east, north); none when the numbers aren't finite or lie outside the box of Poland, so a broken entry
+// never moves the centre of a scenery
+std::optional<glm::dvec2> position(place const &Place);
 
 // the search of one window: a query at a time, answered on a thread of its own
 class search

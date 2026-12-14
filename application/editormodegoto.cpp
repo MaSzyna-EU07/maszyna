@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// Map, Go to: the map with the camera on it, a search of the towns and villages of Poland (editor_places, asked of OpenStreetMap),
+// Map, Go to: the map with the camera on it, a search of the towns and villages of Poland (editor_places, asked of GUGiK's UUG),
 // and the places of the camera kept next to the scenery (<scenery>.kamery)
 
 #include "stdafx.h"
@@ -37,11 +37,9 @@ namespace
 // a place of the search as east and north of PUWG 1992; none where its position can't be used, so it never moves the camera
 std::optional<glm::dvec2> eastNorth(editor_places::place const &Place)
 {
-	auto const degrees{editor_places::degrees(Place)};
-	if (false == degrees.has_value())
-		return std::nullopt;
-	auto const point{editor_geo::to_puwg(degrees->x, degrees->y)};
-	if (false == std::isfinite(point.x) || false == std::isfinite(point.y) || false == editor_geo::in_poland(point))
+	// the service gives the place in PUWG 1992 itself
+	auto const point{editor_places::position(Place)};
+	if (false == point.has_value() || false == editor_geo::in_poland(*point))
 		return std::nullopt;
 	return point;
 }
@@ -185,7 +183,7 @@ void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 	auto const button{STR("Search##goto")};
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.0f - ImGui::GetStyle().ItemSpacing.x));
 	auto const entered{ImGui::InputTextWithHint("##gotosearch", STR_C("Find a town or village..."), m_goto_query.data(), m_goto_query.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-	item_tooltip(STR_C("Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"));
+	item_tooltip(STR_C("The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"));
 	ImGui::SameLine();
 	ImGui::BeginDisabled(m_goto_towns.busy());
 	if (ImGui::Button(button.c_str()) || entered)
@@ -198,9 +196,9 @@ void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 	if (m_goto_towns.busy())
 		ImGui::TextDisabled("%s", STR_C("Searching..."));
 	else if (m_goto_towns.failed())
-		ImGui::TextWrapped("%s", STR_C("The search isn't available now: OpenStreetMap didn't answer"));
+		ImGui::TextWrapped("%s", STR_C("The search isn't available now: the geocoding service of GUGiK didn't answer"));
 	else if (found.empty() && false == m_goto_towns.query().empty())
-		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+		ImGui::TextWrapped("%s", STR_C("No town or village of that name. The name must be written in full, with its Polish letters"));
 	auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)};
 	if (false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
 	{
@@ -215,7 +213,7 @@ void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 	if (main_button(STR_C("Go to the place found"), ImVec2(-FLT_MIN, tall_button_height())) && chosen)
 		go_to_plan(planOf(*Origin, *point));
 	ImGui::EndDisabled();
-	credit_line(STR("Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"));
+	credit_line(STR("Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"));
 }
 
 void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
@@ -224,7 +222,7 @@ void editor_mode::render_go_to_found(std::optional<glm::dvec2> const &Origin)
 	for (std::size_t i = 0; i < found.size(); ++i)
 	{
 		auto const &entry{found[i]};
-		auto const label{std::format("{}{}, {}##{}", entry.name, entry.town ? STR(" (town)") : std::string{}, entry.where, i)};
+		auto const label{std::format("{}, {}##{}", entry.name, entry.where, i)};
 		auto const point{eastNorth(entry)};
 		if (ImGui::Selectable(label.c_str(), i == m_goto_found))
 		{

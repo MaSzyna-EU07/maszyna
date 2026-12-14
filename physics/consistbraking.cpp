@@ -251,12 +251,16 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
 void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
 {
-    std::vector<bool> PrzekrF( state.np );
+    auto &PrzekrF { distribution.saturated };
+    PrzekrF.assign( state.np, false );
     state.nPrzekrF = 0;
     bool test = true;
-    std::vector<float> FzED( state.np );
-    std::vector<float> FzEP( state.np );
-    std::vector<float> FmaxEP( state.np );
+    auto &FzED { distribution.ed };
+    FzED.assign( state.np, 0.f );
+    auto &FzEP { distribution.ep };
+    FzEP.assign( state.np, 0.f );
+    auto &FmaxEP { distribution.maxEp };
+    FmaxEP.assign( state.np, 0.f );
     // 3. ustaw pojazdom sile hamowania ED
     //   - proporcjonalnie do mozliwosci
 

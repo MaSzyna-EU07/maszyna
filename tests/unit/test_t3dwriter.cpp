@@ -277,7 +277,9 @@ TEST_CASE("t3d writer: a straight down light has the transform of the lamps mode
 	t3d::Model model;
 	model.Mesh(t3d::LightOnName);
 	model.Light({.name = "lamp.star", .parent = std::string{t3d::LightOnName}, .position = {0.0, 0.5, 0.0}});
-	auto const &transform{named(readModel(model.Text({0.0, 0.0, 0.0})), "lamp.star").transform};
+	// the submodels kept: a reference into the vector readModel() gives back would outlive it
+	auto const submodels{readModel(model.Text({0.0, 0.0, 0.0}))};
+	auto const &transform{named(submodels, "lamp.star").transform};
 	std::array<double, 16> const expected{1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 1.0};
 	for (std::size_t i = 0; i < expected.size(); ++i)
 	{

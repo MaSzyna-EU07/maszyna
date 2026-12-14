@@ -76,6 +76,13 @@ existing data.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
+- **The AI throttles down when the emergency contactor of a diesel-electric's main circuit holds the engine idling**
+  (#768). The latch of `EmergencyContactor:` (the water or the oil too hot, the brake pipe under `PipePressure`, the
+  vigilance device braking, an overcurrent relay of a group) counts as an open motor overload relay: the AI puts the
+  controller back to 0, which drops the latch, and notches up again. Before, only the overcurrent relay reached the AI,
+  and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
+  the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
+  file of #768 goes in). Needs: nothing.
 
 ## Cab controls
 
@@ -110,10 +117,29 @@ existing data.
 - **`physics.collisions` defaults to `new`** (#379, with #377 and #378): rail vehicle collisions past the buffers
   crush the ends, a vehicle may ride up or be pushed off the track; road traffic keeps the old rule. `old` or
   `monitor` in eu07.ini bring back the earlier behaviour. Notices: harder collisions, derailments of struck vehicles,
-  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaults to `monitor` (the
-  legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
-  `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
-  off by default.
+  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaulted to `monitor` then
+  (the legacy draw decides, the log tells what the criteria would do), `new` opt-in; it defaults to `new` since the
+  entry below. `physics.trackcheck` and `couplerphysics` (slack, hysteresis and breaking of the coupler; commits
+  c85aab4f to 226155d4, no PR number) are off by default.
+- **`physics.derailment` defaults to `new`** (#631, after #546): the physical criteria
+  decide (overturning, the flange climbing the rail, a train running forked on a switch thrown under it, a coupling
+  pulling a vehicle off, the end of the track), and a derailed vehicle leaves the track and moves on the ground. The
+  legacy draw of the lateral acceleration is no longer the default. With `physics.derailment.trustlimits` (the default
+  `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
+  5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
+  or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
+  data: ...`). On a curve without a speed limit the AI keeps to the highest limit the guard would take for right
+  there, for the vehicles of its consist: the speed the curve overturns them or lets their flange climb at, less
+  5 km/h, divided by 1.1 (#631; moczniki_eu06_eu07 overturned su46-041 at 94 km/h on such a 220 m curve, it now
+  takes it at 75 km/h). A human driver is left to the criteria there, as before. An unknown name now means `new` as
+  well. The damage of a switch run through from its frog end (#587:
+  its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
+  default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
+  over 60 km/h derails.
+  Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
+  run off the end of a track goes on onto the ground, an AI train slows down for a curve without a limit that it would
+  take too fast. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
+  back the previous default, `old` the legacy draw alone.
 - **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
   new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and
   1.5 m (wagon, coach), the force packing down to at most twice the plateau (6 MN and 4 MN); crash zones (EN 15227)
@@ -245,6 +271,75 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
+  is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
+  `logic/` beside it), and read back from it while its sources are unchanged. Notices:
+  - The cache is recorded on the first start after every update of the exe (the cache holds the build's identity, as
+    the tokens it holds are the ones the loader of that build asked for), and after a change of the files of the
+    scenery. That start takes longer on large sceneries (calkowo_v2 160 s instead of 63 s, null renderer, Steam data);
+    the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of 10-13 s, with less memory:
+    0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
+    consists, time or weather than the last one (a random overcast too) records it again, but only the scenario file:
+    the includes which are as they were (the same file, parameters, transformations and settings at the directive) are
+    taken over from the shared segments of the cache out of date, or of the cache of `<scenery>.scn`, unless
+    `world.terrain` is on (calkowo_v2 37 s
+    instead of 101 s for a whole recording and 32-43 s with `world.binary no`; peak 3.9 GB, against 3.8 GB and 3.3 GB).
+    The cache names the include each shared segment holds in a new block (`INCL`). The trainsets chosen in the
+    built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
+    With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
+    the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each
+    cache of the logic, instead of one per scenery shared by all of them, which every other start wrote over.
+  - While the cache is replayed, the table of its statements and the parts of its tape under 64 MB are held until the
+    load ends: calkowo_v2 (2.8 million statements, about 0.3 GB of table) peaks about 0.4 GB higher than without it.
+  - The geometry files get names of their own: `<scenery>.unbounded.sbt` and `<terrain file>.unbounded.btf`. A
+    `<scenery>.sbt` which is there and has nothing in the sections along the edge of the square of +-250 km is read in
+    place of the first; otherwise the first start reads the scenery from its text and writes `<scenery>.unbounded.sbt`,
+    and the cache is recorded on the second start, so a scenery without terrain files and without a usable `.sbt` has
+    two slow starts. A scenery reaching past +-250 km gets no `.sbt`: its geometry is replayed from the cache on every
+    start and loaded whole, with no `.sbt` to defer its sections. It keeps the nodes past +-250 km instead of leaving them out or putting them into
+    the sections at the edge.
+  - Turned off again, the classic `.sbt` and `.btf` files are written next to the `.unbounded` ones, which stay, as do
+    the logic caches.
+  - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
+    with the log line `Logic cache not recorded`.
+  - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
+  regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
+  emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).
+  Without the sections a vehicle runs as before; with some of them but not all it runs as before and the log says what
+  is missing. Notices: nobody until `dynamic/pkp/st43_v1` takes `docs/st43_v1/st43.fiz`. The ST43 then pulls 9 to 16 %
+  less between 20 and 100 km/h (it keeps the book's 1350 kW at the generator, not the engine's whole 2100 KM), its
+  group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
+  on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
+  `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
+- **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
+  speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
+  swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
+  are. Without the new optional `DoorFoldHold=<s>` in the `Doors:` line of the `.fiz` the times are the same as
+  before (range / `OpenSpeed`, range / `CloseSpeed`), only the shape of the motion changes. With it, a closing door
+  holds at half way for that many seconds, the wings rocking a little, and is closed only after the hold, so the AI
+  departs later. With the data proposed for the SVN (the 45 coach `.fiz` files with folding doors in `dynamic/pkp`:
+  `11xa_v2`, `14xa_v1`, `110a_v2`, `111arow_v1`, `11xa-techniczne_v1`, `bdhinu_v1`, going from `OpenSpeed=70
+  CloseSpeed=400` to `OpenSpeed=32 CloseSpeed=53` with `DoorFoldHold=3.3`) every stop of a train with these coaches
+  gets about 1.4 s longer opening, 1.3 s longer closing and the 3.3 s hold, about 6 s in all; worth checking the
+  slack of AI timetables with many stops of them. The rocking draws random numbers only for a hold, so vehicles
+  without the key keep their sequence; with it, the values drawn after the first hold differ, and so do runs compared
+  byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
+  to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
+  folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+
+## Rendering
+
+- **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
+  `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
+  in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
+  `detail_parallax`, `pbr_parallax`, `trackblend_parallax`) and glass. Before, such a surface took the occlusion of
+  whatever the depth held within 5% of its distance behind it. The parallax skins of the Impuls (EN90, 31WE, 36WEa)
+  showed the seats of their interior through the body (issue 569 on git.eu07.pl). A parallax surface lying just above
+  a surface the depth holds, such as a parallax road over terrain with a non-parallax material, also loses the
+  occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
+  `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
+  parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
 
 ## Data keys that need new data
 
@@ -259,6 +354,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` AI `ShuntPantstate=1/2/3` | Pantographs the AI keeps up while shunting. | ET41 files (`203e-a.fiz`, `203e-b.fiz`, `_dsa150`). | #281 |
 | `.fiz` Engine `EDBrake`, `EDBrakeFmax/Pmax/V0/V1/Rate/Blending` | Dynamic brake of diesel-electric vehicles. | BR285 and the like. | #394 |
 | `.fiz` Doors `DoorClosureSignal=Yes` | SOD lamp of the whole consist, see above. | Vehicles with `DoorNeedPermit`. | #291 |
+| `.fiz` Doors `DoorFoldHold=<s>` (default 0) | A closing folding door holds at half way for that long, see Physics and scenery. | The coach files with folding doors in `dynamic/pkp`: `OpenSpeed=32 CloseSpeed=53 DoorFoldHold=3.3`. | #597 |
 | `.fiz` Engine `JointEngineStart=No`, `.mmd` `mainb_*`, `mainc_*` | Separate engine start per vehicle (ST43, SP32, SN61), see above. | Cabs and `.fiz` of those vehicles. | #294 |
 | `.fiz` security system `AwareOffInShuntMode=Yes` | The SM42's vigilance device (CA) is off in the shunt mode. | SM42/SP42 files. | #275 |
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
@@ -272,3 +368,5 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
+| `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |

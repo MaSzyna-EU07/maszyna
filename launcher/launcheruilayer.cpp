@@ -10,6 +10,7 @@ launcher_ui::launcher_ui() : m_scenery_scanner(m_vehicles_bank), m_scenerylist_p
 
 	add_external_panel(&m_scenerylist_panel);
 	add_external_panel(&m_keymapper_panel);
+	add_external_panel(&m_editorshortcuts_panel);
 	add_external_panel(&m_vehiclepicker_panel);
 	add_external_panel(&m_scenerywizard_panel);
 
@@ -48,7 +49,13 @@ void launcher_ui::render_()
 		if (ImGui::Button(STR_C("Vehicle list"), topbar_button_size))
 			open_panel(&m_vehiclepicker_panel);
 		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Keymapper"), topbar_button_size))
+		// an edit session shows the shortcuts of the editor, not the keys of the simulator
+		if (Global.editor_session)
+		{
+			if (ImGui::Button(STR_C("Keyboard shortcuts"), topbar_button_size))
+				open_panel(&m_editorshortcuts_panel);
+		}
+		else if (ImGui::Button(STR_C("Keymapper"), topbar_button_size))
 			open_panel(&m_keymapper_panel);
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("New scenery"), topbar_button_size))
@@ -65,6 +72,7 @@ void launcher_ui::close_panels()
 	m_scenerylist_panel.is_open = false;
 	m_vehiclepicker_panel.is_open = false;
 	m_keymapper_panel.is_open = false;
+	m_editorshortcuts_panel.is_open = false;
 	m_scenerywizard_panel.is_open = false;
 }
 

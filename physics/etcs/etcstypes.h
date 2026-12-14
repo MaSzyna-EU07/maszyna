@@ -169,6 +169,9 @@ struct EtcsLevelTransition
 	// [m] in rear of the border the driver is asked to acknowledge a transition which needs it from (L_ACKLEVELTR); negative: as
 	// the order comes
 	double acknowledgeWindow{-1.0};
+	// the levels of lower priority than the level, in their order (the table of packet 41): a train not fitted for the level takes
+	// the first of them it is fitted for
+	std::vector<EtcsLevel> alternatives;
 };
 
 // the movement authority: how far the train may go, at what speed it may reach that end

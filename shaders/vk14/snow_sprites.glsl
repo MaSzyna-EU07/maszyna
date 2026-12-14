@@ -14,6 +14,7 @@ const float snow_cover      = 0.25;  // the lumps get opaque from three times th
 const float snow_lump_cell  = 0.0225; // a lump at most every this many metres of the glass (its size: up to two of them)
 const vec2  snow_lump_grow  = vec2(0.75, 0.88); // a lump's size as it comes .. on thick snow, of its size (small gaps stay open)
 const float snow_heap_cells = 2.85;  // the heaps the lumps come in, cells of the lumps (bigger: bigger heaps)
+const float snow_heap_wide  = 7.3;   // and the wider ones they lie in (two sizes: no even pattern of patches)
 const float snow_opaque     = 1.8;   // mm of fresh snow letting 1/e of the light through (packed: half of it)
 const float snow_ice        = 0.75;  // opacity of a lump until the snow gets thick (icy: the picture shows through, bent)
 const vec3  snow_ice_tint   = vec3(0.93, 0.97, 1.0);   // the colour of the icy snow
@@ -155,17 +156,22 @@ vec3 snTone(vec4 q, float random)
 
 // how much a cell of the lumps lies in a heap: the snow landing side by side runs together, so the lumps come in heaps with
 // barer glass between them; a random number for every few cells, blended between them (the same for every pixel of the cell)
-float snHeap(ivec2 cell)
+float snHeapNoise(ivec2 cell, float cells, uint salt)
 {
-    vec2 c = (vec2(cell) + 0.5) / snow_heap_cells;
+    vec2 c = (vec2(cell) + 0.5) / cells;
     ivec2 i = ivec2(floor(c - 0.5));
     vec2 f = c - 0.5 - vec2(i);
     f = f * f * (3.0 - 2.0 * f);
-    uint s00 = Hash(uvec3(uvec2(i + 8192), 53u));
-    uint s10 = Hash(uvec3(uvec2(i + ivec2(1, 0) + 8192), 53u));
-    uint s01 = Hash(uvec3(uvec2(i + ivec2(0, 1) + 8192), 53u));
-    uint s11 = Hash(uvec3(uvec2(i + ivec2(1, 1) + 8192), 53u));
+    uint s00 = Hash(uvec3(uvec2(i + 8192), salt));
+    uint s10 = Hash(uvec3(uvec2(i + ivec2(1, 0) + 8192), salt));
+    uint s01 = Hash(uvec3(uvec2(i + ivec2(0, 1) + 8192), salt));
+    uint s11 = Hash(uvec3(uvec2(i + ivec2(1, 1) + 8192), salt));
     return mix(mix(RandF(s00), RandF(s10), f.x), mix(RandF(s01), RandF(s11), f.x), f.y);
+}
+// heaps of two sizes, the small ones in the wide ones, so the glass shows no even pattern of patches
+float snHeap(ivec2 cell)
+{
+    return 0.6 * snHeapNoise(cell, snow_heap_cells, 53u) + 0.4 * snHeapNoise(cell, snow_heap_wide, 59u);
 }
 
 // the lumps, in grids of cells of snow_lump_cell metres of the glass, shifted against each other. every cell of a grid has its
@@ -208,13 +214,13 @@ lump_grid snGrid(int grid)
     case 0:
         return lump_grid(vec2(0.4, 0.6), 271u, vec2(0.6, 2.0), vec2(1.2, 1.6), 6, 6, 0.03);
     case 1:
-        return lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(2.0, 3.0), 2, 4, 1.0);
+        return lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(1.2, 3.0), 2, 4, 1.0);
     case 2:
-        return lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(2.0, 3.0), 0, 6, 1.0);
+        return lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(1.4, 3.0), 0, 6, 1.0);
     case 3:
-        return lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.8, 2.8), 2, 4, 1.0);
+        return lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.0, 3.0), 2, 4, 1.0);
     default:
-        return lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(1.4, 2.4), 2, 4, 1.0);
+        return lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(0.8, 2.6), 2, 4, 1.0);
     }
 }
 // (nine grids before: each grid alone covers the glass a few times over, so five close it as well, with fewer sprites one on
@@ -280,14 +286,16 @@ bool snLumpCell(vec2 p, ivec2 cell, vec2 perUV, lump_grid grid, float pixelUV, f
     float flip = (RandF(seed) < 0.5) ? -1.0 : 1.0;
     int tile = snLumpTile(grid.tiles + min(int(RandF(seed) * float(grid.count)), grid.count - 1));
     float random = RandF(seed);
-    float aniso = mix(0.8, 1.0, RandF(seed));
+    float aniso = mix(0.6, 1.0, RandF(seed));
     float sizeDraw = mix(grid.size.x, grid.size.y, RandF(seed));
     vec2 local;
     if (false == snLocal(p, centre, sizeDraw * snow_lump_grow.y + 2.0 * reach, vec2(1.0), rot, flip, aniso, local))
         return false;
     // the snow it takes, sooner in a heap
-    float needs = mix(grid.snow.x, grid.snow.y, needsDraw) * mix(1.4, 0.6, snHeap(cell));
+    // the snow it takes, sooner in a heap; the thicker the snow, the less the heaps show (it evens out over the glass)
     vec4 q = snSnowAt((centre - grid.shift) / perUV);
+    float even = smoothstep(snow_cover * 3.0, snow_deep, q.x);
+    float needs = mix(grid.snow.x, grid.snow.y, needsDraw) * mix(mix(1.25, 0.75, snHeap(cell)), 1.0, even);
     if (q.x <= needs)
         return false;
     float size = sizeDraw * mix(snow_lump_grow.x, snow_lump_grow.y, smoothstep(needs, needs * 2.0 + 0.2, q.x));
@@ -371,8 +379,9 @@ snow_layer_s snCompose(vec2 uv, vec2 span, float pixelUV)
 // offset + 3 * (1 - the row offset)), 0 after the last one (a layer cleared to zeros lists nothing). the glass lays only those at
 // its pixels, sharp from the atlas as when it laid all of the cells around itself, at a fraction of the cost
 const int SN_REFS = 6;    // the top ones, the listing stops when full (sixteen fit in the four uint; 8 if thick snow shows gaps)
-// the sprites over a texel covering it on the whole (the level of the atlas the size of the texel): those under it are left out
-const float SN_LIST_COVERED = 0.97;
+// which of the sprites at a texel get listed does not hang on what lies over them (the cover of the sprites over it changes
+// as the snow grows, and the sprites under it would come and go): of the cells of a list touching the texel those of the lowest
+// rank, fixed per cell, so the texels side by side keep the same sprites
 
 // the list Refs with the sprite Ref put at its place Count (0 .. 15)
 uvec4 snRefPut(uvec4 refs, int count, uint ref)
@@ -405,6 +414,40 @@ uint snRefWord(uvec4 refs, int count)
     return refs.w;
 }
 
+// the rank of the cell Cell of the list List: the cells of the lowest rank are listed first
+uint snRank(ivec2 cell, uint list)
+{
+    return Hash(uvec3(uvec2(cell + 4096), 977u + 131u * list));
+}
+
+// the list Refs with up to Room of the cells Found (bits 0 .. 8, the cells around Here) of the list List put at its place Count
+// and on, those of the lowest rank first. the cells are looked over anew for every one taken (no arrays indexed while running)
+uvec4 snKeep(uint found, ivec2 here, uint list, int room, uvec4 refs, inout int count)
+{
+    for (int taken = 0; taken < room; ++taken)
+    {
+        if (found == 0u)
+            break;
+        int best = 0;
+        uint low = 0xffffffffu;
+        for (int k = 0; k < 9; ++k)
+        {
+            if ((found & (1u << uint(k))) == 0u)
+                continue;
+            uint rank = snRank(here + ivec2(1 - k % 3, 1 - k / 3), list);
+            if (rank <= low)
+            {
+                best = k;
+                low = rank;
+            }
+        }
+        found &= ~(1u << uint(best));
+        refs = snRefPut(refs, count, 16u * list + uint(best));
+        ++count;
+    }
+    return refs;
+}
+
 // the sprites of the texel of the layer centred at UV (PixelUV its size in the uv), as the layer holds them
 uvec4 snList(vec2 uv, vec2 span, float pixelUV)
 {
@@ -413,43 +456,37 @@ uvec4 snList(vec2 uv, vec2 span, float pixelUV)
     snBendA = 0.0;
     uvec4 refs = uvec4(0u);
     int count = 0;
-    sprite_acc layer = sprite_acc(vec3(0.0), 0.0, vec3(0.0), 0.0);
-    sprite_acc flakes = sprite_acc(vec3(0.0), 0.0, vec3(0.0), 0.0);
     // the sprites coming within the corners of the texel (cells of the list), as big as they grow before it is listed anew
     float half_diagonal = 0.75 * pixelUV;
     vec2 perF = span / snow_flake_cell;
     vec2 pF = uv * perF;
     ivec2 hereF = ivec2(floor(pF));
     float reachF = half_diagonal * max(perF.x, perF.y) * 1.25;
+    uint found = 0u;
     for (int k = 0; k < 9; ++k)
     {
-        if (count >= 2)
-            break;   // two flakes at most, the rest of the list for the lumps
-        if (snFlakeCell(pF, hereF + ivec2(1 - k % 3, 1 - k / 3), perF, pixelUV, reachF, flakes))
-        {
-            refs = snRefPut(refs, count, uint(k));
-            ++count;
-        }
+        sprite_acc one = sprite_acc(vec3(0.0), 0.0, vec3(0.0), 0.0);
+        if (snFlakeCell(pF, hereF + ivec2(1 - k % 3, 1 - k / 3), perF, pixelUV, reachF, one))
+            found |= 1u << uint(k);
     }
+    refs = snKeep(found, hereF, 0u, 2, refs, count);   // two flakes at most, the rest of the list for the lumps
     vec2 perL = span / snow_lump_cell;
     float reachL = half_diagonal * max(perL.x, perL.y) * 1.25 + 0.05;
     for (int g = 0; g < SN_GRIDS; ++g)
     {
-        if ((layer.a >= SN_LIST_COVERED) || (count >= SN_REFS))
-            break;   // the grids over this one cover the texel, or the list is full
+        if (count >= SN_REFS)
+            break;   // the list is full
         lump_grid grid = snGrid(g);
         vec2 pL = uv * perL + grid.shift;
         ivec2 hereL = ivec2(floor(pL));
+        found = 0u;
         for (int k = 0; k < 9; ++k)
         {
-            if (count >= SN_REFS)
-                break;   // the list is full: nothing more worked out, and the cover counts only the sprites the glass lays
-            if (snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, grid, pixelUV, reachL, layer))
-            {
-                refs = snRefPut(refs, count, uint(16 * (g + 1) + k));
-                ++count;
-            }
+            sprite_acc one = sprite_acc(vec3(0.0), 0.0, vec3(0.0), 0.0);
+            if (snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, grid, pixelUV, reachL, one))
+                found |= 1u << uint(k);
         }
+        refs = snKeep(found, hereL, uint(g + 1), SN_REFS - count, refs, count);
     }
     return refs;
 }
