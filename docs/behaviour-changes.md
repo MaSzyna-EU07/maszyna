@@ -51,8 +51,12 @@ existing data.
   a tested train ends a test run with the new exit code 15. Needs: nothing.
 - **The null renderer of `--test` and `--build-caches` reads the materials** (#770): the `.mat` files and what the files
   of their textures say of them (alpha, the traits after the name), with no texture made, so that the cache of the shapes
-  (`world.terrain`) and the `.sbt` come out as a drawing renderer makes them. Notices: whoever runs the test mode with the
-  assets. Its log gets the lines of missing or broken textures and materials that a drawing renderer logs (not the checks
+  (`world.terrain`) and the `.sbt` come out as a drawing renderer makes them. Of a DDS or KTX2 file only the header is
+  read (and of BC7 the level of up to 256x256 texels its alpha is checked on); other image files are read whole. Notices:
+  whoever runs the test mode with the assets. A material named again is the one read before, where the null renderer made
+  a new one at every use, so the shapes of a material merge as with a drawing renderer: a `--test` run of
+  `linia_107_poludnie` (1298 DDS files) loads in 42 to 47 s with 4.0 GB at the peak, against 303 to 305 s and 7.1 GB
+  before. Its log gets the lines of missing or broken textures and materials that a drawing renderer logs (not the checks
   of the bindings against the shader, which only the drawing renderers make). It reads the programs of the materials from
   `shaders/vk14` (or their compiled binaries in `shaders/vk14bin`), and without them the run fails to start (exit code 14),
   as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move

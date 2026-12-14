@@ -40,8 +40,10 @@ private:
 };
 
 // a texture of the null renderer of the game: what its file says of it (its size, whether it has alpha), read as the renderers
-// drawing it read it, with no object made of it and no copy of its data kept
+// drawing it read it, with no object made of it and no copy of its data kept. of a dds or ktx2 file only the header is read (and of
+// bc7 the level of up to 256x256 texels its alpha is checked on)
 struct DescribedTexture : public texture_source {
+    DescribedTexture() { describedOnly = true; }
     bool create( bool ) override { return false; }
     size_t get_id() const override { return 0; }
     void release() override { data = std::vector<unsigned char>(); }
