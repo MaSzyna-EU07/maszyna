@@ -514,12 +514,52 @@ def animation(d):
     poly(d, [(25, 19), (25, 45), (47, 32)])
 
 
+# the pages of the catenary with no icon of their own before (the user 2026-12-13), at the end so the other cells stay where they were
+
+def semi_gantry(d):
+    # one lattice mast with the beam reaching out from its top over the track, a drop with the wire under its end
+    line(d, [(10, 60), (10, 8)], W - 2)
+    rect(d, 10, 8, 58, 18, outline=True, width=W - 8)
+    for x0 in (16, 28, 40):
+        line(d, [(x0, 18), (x0 + 12, 8)], W - 12)
+    line(d, [(44, 18), (44, 34)], W - 8)
+    line(d, [(30, 40), (60, 40)], W - 6)
+
+
+def anchor(d):
+    # a pole, the wire running off to the pulley on it and the stack of weights hanging under the pulley
+    line(d, [(12, 60), (12, 4)], W - 2)
+    line(d, [(62, 14), (30, 14)], W - 8)
+    circle(d, 26, 18, 8, outline=True, width=W - 8)
+    line(d, [(20, 22), (20, 32)], W - 10)
+    for y in (34, 42, 50):
+        rect(d, 13, y, 27, y + 6, radius=1)
+    line(d, [(4, 60), (28, 60)], W - 8)
+
+
+def earthing(d):
+    # the earthing rope over the tops of two poles, and the earth under the near one
+    line(d, [(14, 46), (14, 12)], W - 4)
+    line(d, [(50, 46), (50, 12)], W - 4)
+    line(d, [(2, 12), (62, 12)], W - 8)
+    line(d, [(4, 48), (24, 48)], W - 6)
+    line(d, [(8, 55), (20, 55)], W - 8)
+    line(d, [(11, 61), (17, 61)], W - 10)
+    line(d, [(40, 48), (60, 48)], W - 6)
+
+
+def power(d):
+    # a lightning bolt
+    poly(d, [(38, 2), (12, 36), (30, 36), (22, 62), (52, 24), (34, 24), (44, 2)])
+
+
 ICONS = [select, insert, brush, area_fill, copy_to_bank, translate, rotate, scale,
          local_space, ortho, perspective, sculpt, smooth, chunks, orthophoto, road,
          place, lanes, lay_track, switch, straight, curve, signal, objects,
          vehicle, profile, speed, joints, infra, gauge, turntable, parallel, station, kilometrage, more, work_surroundings,
          work_tracks, work_roads, work_terrain, station_signals, line_block, hole, grass, catenary,
-         work_catenary, gantry, wires, work_models, light, pantograph, parts_tree, animation]
+         work_catenary, gantry, wires, work_models, light, pantograph, parts_tree, animation,
+         semi_gantry, anchor, earthing, power]
 
 
 # the commands of the editor (editor/editorCommands.hpp), each its own picture
