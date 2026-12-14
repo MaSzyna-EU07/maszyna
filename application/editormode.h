@@ -34,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorCommands.hpp"
+#include "application/editorcommandmenu.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorMinimap.hpp"
@@ -121,6 +123,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
 	void toggle_ortho();
+	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
+	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
+	// command can't be run now (run_command), or no command has the key (command_key)
+	std::uint8_t command_scopes() const;
+	bool run_command(editor_commands::command const Id);
+	bool command_enabled(editor_commands::command const Id) const;
+	bool command_on(editor_commands::command const Id) const;
+	bool command_key(int const Key, int const Mods);
+	// the entry of a menu for a command, run when clicked: returns true when it ran
+	bool command_menu_item(editor_commands::command const Id);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }
@@ -413,6 +425,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the heightmap terrain of the scenery (terrain/<name>/): chunks, sculpting, painting, water
 	void render_terrain_ui();
+	// the panels of render_terrain_ui: the settings of the terrain tool chosen, one panel a tool, then what all of them share
+	void render_terrain_tool_panel();
+	void render_terrain_chunks_panel();
+	void render_terrain_spacing_panel();
+	void render_terrain_brush_panel();
+	void render_terrain_materials_panel();
+	void render_terrain_fill_panel();
+	// the outline of the fill cut as a hole or closed, grass grown in it or taken away
+	void render_terrain_outline_tools();
+	void render_terrain_water_panel();
+	// the bodies of water made, the one chosen changed
+	void render_terrain_water_list();
+	void render_terrain_modifiers_panel();
+	void render_terrain_files_panel();
+	// the slopes of the formation modifiers made natural, in the panel of the modifiers
+	void render_natural_slopes_ui();
 	// the terrain as a field of work of its own: the terrain tools and the orthophoto in the tool options window
 	void render_terrain_tool_options();
 	// opens or leaves the terrain; leaving it puts the terrain tools away, so the mouse doesn't stay with them
@@ -931,7 +959,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// replaces the chosen triangles of the chosen terrain files with chunks of heightmap terrain of their shape, painted with
 	// their materials; the files lose them on save. returns: summary for the user
 	std::string convert_ground();
-	void render_ground_conversion();
+	// the conversion of the terrain files (.txtf/.btf) to heightmap terrain: its button, the choice of files and materials
+	void render_terrain_conversion();
 	// handles a click of the chunk, spacing and water tools (Shift: the other way round)
 	void handle_terrain_click(bool const Shift);
 	// writes the changes to the files of scenery opened for editing (Ctrl+S)
@@ -2508,6 +2537,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		char const *tooltip;
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
+		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
 	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
@@ -2568,7 +2598,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_selection();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra; }
-	bool track_shortcut(int const Key);
+	bool track_shortcut(editor_commands::command const Command);
 	bool track_busy() const; // something going on in the mode, which Esc drops before it leaves the mode
 	std::string track_mode_name() const;
 	void render_turnout_ui();
@@ -3304,6 +3334,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_select(scene::instance_handle const Instance);
 	std::string signal_next_name(std::string const &Name) const;
 	void render_signal_ui();
+	// More settings of the signals: the plate and the link of the one placed next, and the settings all the next ones take
+	void render_signal_own_settings(signal_template const *Armed);
+	// the fields of the plate of the signal placed next; true while a texture is typed or the one typed isn't there
+	bool render_signal_plate_fields();
+	void render_signal_defaults(signal_template const *Armed);
 	void render_signal_palette();
 	void render_signal_selected();
 	// the paths reading the signal, each turned the other way or removed, a path picked or the one the editor gives. returns: true when they changed
@@ -3349,6 +3384,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	// the digits typed are the span of the next pole from the last one
