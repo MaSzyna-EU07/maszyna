@@ -17493,15 +17493,11 @@ msgstr "Poza Polską:"
 msgid "Layer"
 msgstr "Warstwa"
 
-
-
 msgid "Map: %s"
 msgstr "Mapa: %s"
 
 msgid "The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\nwhich come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"
 msgstr "Ortofoto z geoportal.gov.pl (a tam, gdzie go nie ma, z innych krajów) albo zamiast niego mapa lub zdjęcia ogólnoświatowe,\nktóre przychodzą dużo szybciej: do poruszania się po okolicy, potem z powrotem ortofoto do pracy. Lista: editor/foreign_sources.txt, linie map"
-
-
 
 msgid "A map around the camera (the map layers of editor/foreign_sources.txt): drag and zoom it, a double click takes the camera there"
 msgstr "Mapa wokół kamery (warstwy map z editor/foreign_sources.txt): przeciągaj i przybliżaj, dwuklik przenosi tam kamerę"
@@ -19356,9 +19352,6 @@ msgstr "Przegub"
 msgid "Spring"
 msgstr "Sprężyna"
 
-msgid "Chain"
-msgstr "Łańcuch"
-
 msgid "Variants"
 msgstr "Warianty"
 
@@ -21111,7 +21104,6 @@ msgstr "Lampki kabiny ({})"
 msgid "Lit here in the editor only, to see them and to hang a light source on them: it shines when the game lights the lamp up."
 msgstr "Zapalane tylko tu, w edytorze, żeby je zobaczyć i postawić na nich źródło światła: świeci, gdy gra zapala lampkę."
 
-
 msgid "Hang cantilevers"
 msgstr "Wstawiaj zwisy"
 
@@ -21135,8 +21127,6 @@ msgstr "Naprawione zwisy: %d"
 
 msgid "The drops of this gantry, also those which came off it (up to 3 m away), on its beam again: the wires stay by the track, the card and the length of the drop fitted anew, the texture of the gantry"
 msgstr "Zwisy tej bramki, także odklejone (do 3 m), z powrotem na jej dźwigar: druty zostają przy torze, karta i długość zwisu dobrane od nowa, tekstura z bramki"
-
-
 
 msgid "m acknowledged before the border"
 msgstr "m przed granicą potwierdzenie"
@@ -21425,6 +21415,98 @@ msgstr "LPM maluje materiałem wybranym w palecie, Shift+LPM pierwszym materiał
 
 msgid "LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. In the tool options the grass can be grown along a path instead"
 msgstr "LPM wysiewa rodzaj trawy wybrany w palecie trawy, Shift+LPM usuwa trawę, Alt+LPM wybiera rodzaj spod kursora. W opcjach narzędzia trawę można zamiast tego wysiać wzdłuż ścieżki"
+
+msgid "The origin of the scenery in PUWG 1992 isn't known: the map can't show the camera. It's set in Terrain, Terrain model, Location"
+msgstr "Nie znam punktu odniesienia scenerii w PUWG 1992: mapa nie pokaże kamery. Ustawia się go w Teren, Prawdziwy teren z map, Położenie"
+
+msgid "Show the camera##goto"
+msgstr "Pokaż kamerę##goto"
+
+msgid "Go to the point clicked"
+msgstr "Idź do klikniętego punktu"
+
+msgid "Camera: %.5f N, %.5f E (X %.0f, Y %.0f in PUWG 1992)"
+msgstr "Kamera: %.5f N, %.5f E (X %.0f, Y %.0f w PUWG 1992)"
+
+msgid "Find a town or village..."
+msgstr "Szukaj miasta lub wsi..."
+
+msgid "Go to the place found"
+msgstr "Idź do wyszukanego"
+
+msgid "Search##goto"
+msgstr "Szukaj##goto"
+
+msgid "The search isn't available now: the geocoding service of GUGiK didn't answer"
+msgstr "Wyszukiwanie jest teraz niedostępne: usługa geokodowania GUGiK nie odpowiada"
+
+msgid "Add the camera"
+msgstr "Dodaj kamerę"
+
+msgid "Name of the place..."
+msgstr "Nazwa miejsca..."
+
+msgid "place"
+msgstr "miejsce"
+
+msgid "Keeps where the camera stands and where it looks; kept next to the scenery, in <scenery>.kamery"
+msgstr "Zapamiętuje, gdzie stoi kamera i gdzie patrzy; zapis obok scenerii, w <sceneria>.kamery"
+
+msgid "None kept yet"
+msgstr "Jeszcze żadnej"
+
+msgid "Jump##place"
+msgstr "Skocz##place"
+
+msgid "Forget this place"
+msgstr "Usuń to miejsce"
+
+msgid "Go to###goto"
+msgstr "Idź do###goto"
+
+msgid "Map##goto"
+msgstr "Mapa##goto"
+
+msgid "Towns and villages##goto"
+msgstr "Miejscowości##goto"
+
+msgid "Places of the camera##goto"
+msgstr "Zapisane kamery##goto"
+
+msgid "Go to..."
+msgstr "Idź do..."
+
+msgid "A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."
+msgstr "Okno, które przenosi kamerę do punktu klikniętego na mapie Polski, do miasta lub wsi znalezionej po nazwie albo do miejsca kamery zapisanego obok scenerii."
+
+# the new scenery wizard: a town or a village found by name
+
+msgid "or find a town or village by name"
+msgstr "albo znajdź miasto lub wieś po nazwie"
+
+msgid "Search##town"
+msgstr "Szukaj##town"
+
+msgid "The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"
+msgstr "Pełna nazwa, z polskimi literami, szukana po Enterze albo przyciskiem: nie w trakcie pisania"
+
+msgid "Searching..."
+msgstr "Szukam..."
+
+msgid "The search isn't available now: the geocoding service of GUGiK didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: usługa geokodowania GUGiK nie odpowiada. Współrzędne można wpisać jak dotąd"
+
+msgid "No town or village of that name. The name must be written in full, with its Polish letters"
+msgstr "Nie ma miasta ani wsi o takiej nazwie. Nazwę trzeba wpisać w całości, z polskimi literami"
+
+msgid "%.4f N, %.4f E"
+msgstr "%.4f N, %.4f E"
+
+msgid "The position of this place can't be used"
+msgstr "Położenia tej miejscowości nie da się użyć"
+
+msgid "Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"
+msgstr "Miasta i wsie: GUGiK, Uniwersalna Usługa Geokodowania"
 
 # scenery editor: switch speeds, the selection filter, the track geometry, the level priority of ETCS
 
