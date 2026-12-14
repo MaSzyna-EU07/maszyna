@@ -11,10 +11,6 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
-//#include "stdafx.h"
-//
-//#include <sys/types.h>
-//#include <sys/stat.h>
 #include <charconv>
 #include <mutex>
 #include <ranges>
@@ -22,13 +18,6 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <functional>
 #include <string_view>
 #include <unordered_set>
-//#ifndef WIN32
-//#include <unistd.h>
-//#endif
-//
-//#ifdef WIN32
-//#define stat _stat
-//#endif
 
 #include "utilities/utilities.h"
 #include "utilities/lazyrandom.h"
