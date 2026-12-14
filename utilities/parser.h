@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parsertape.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <sstream>
@@ -144,6 +145,14 @@ class cParser //: public std::stringstream
 	std::streamoff TokenEnd() const;
 	// true if the most recently read token came straight from a scenery file which isn't an *.inc node template
 	bool InLayerFile() const;
+	// the root template instance the most recently read token comes from, as the text is read (a tape replayed has none): an *.inc
+	// file included by a file which isn't one, numbered from 1 in the order this parser is first asked about them, with the name its
+	// include gave it. number 0 and no name outside any
+	struct TemplateInstance {
+		std::uint64_t number { 0 };
+		std::string_view file;
+	};
+	TemplateInstance RootTemplate();
 	// text which follows the most recently read token, for the readers which take entries of a known kind straight from
 	// the text instead of token by token. empty if the tokens can't be taken that way: some wait to be picked up, there
 	// are parameters of an include to put in them, or comment marks other than the standard ones are in use
@@ -272,6 +281,8 @@ class cParser //: public std::stringstream
     bool mIncFile { false }; // the parser is processing an *.inc file
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
+    std::uint64_t templateNumber { 0 }; // the number RootTemplate() of the outermost parser gave the root template instance this one reads
+    std::uint64_t templatesNumbered { 0 }; // the root template instances RootTemplate() has numbered
     bool mRecordedInclude { false }; // the include which opened the file is on the tape being recorded, its end goes there too
     include_substitution mSubstitution; // asked at each include directive of the file, see substituteIncludes()
     std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far
