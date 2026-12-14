@@ -541,11 +541,11 @@ private:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
     // locates specified profile in the profile database, potentially loading it from a file
