@@ -406,8 +406,12 @@ std::vector<track_property> make_properties()
 			if (material == Track.m_material1 && (Track.eType != tt_Switch || material == Track.m_material2))
 				return false;
 			Track.m_material1 = material;
+			Track.unloadedMaterials[0].clear();
 			if (Track.eType == tt_Switch)
+			{
 				Track.m_material2 = material;
+				Track.unloadedMaterials[1].clear();
+			}
 			return true;
 		};
 	}
@@ -426,6 +430,7 @@ std::vector<track_property> make_properties()
 			if (Track.eType != tt_Switch || material == Track.m_material2)
 				return false;
 			Track.m_material2 = material;
+			Track.unloadedMaterials[1].clear();
 			return true;
 		};
 	}
@@ -467,7 +472,10 @@ std::vector<track_property> make_properties()
 			if (Track.eType == tt_Switch)
 				Track.SwitchExtension->m_material3 = material;
 			else
+			{
 				Track.m_material2 = material;
+				Track.unloadedMaterials[1].clear();
+			}
 			return true;
 		};
 	}
