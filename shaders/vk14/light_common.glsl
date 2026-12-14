@@ -27,6 +27,7 @@ layout(std430, set = PASS_SET, binding = CAB_PROBE_SSBO) readonly buffer cab_pro
 #include "envmapping.glsl"
 #include "ssr.glsl"
 #include "conversion.glsl"
+#include "screen_display.glsl"
 #include "weather_common.glsl"
 #include "sky_occlusion.glsl"
 
@@ -964,6 +965,9 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
 {
     // Diffuse colour is applied once, to the albedo; the light terms below are not scaled by it again
     texturecolor *= material_diffuse();
+    // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
+    if (display_surface)
+        return screen_display_color(texturecolor * emission);
     float polished = 0.0;
     if (sunless)
     {
