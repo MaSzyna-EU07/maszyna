@@ -387,13 +387,16 @@ struct global_settings {
     // iMultisampling 0) or dlss (nvidia dlss of the vulkan renderer, one sample: the image of gfx.buffer.percent upscaled to the
     // window; dlaa is dlss at the full size of the window). the old key multisampling sets msaa or off. read at the start; where dlss
     // can't be had at the start (the opengl renderers, no nvidia rtx, a build without WITH_DLSS) the renderer takes taa instead, a
-    // failure of dlss later leaves the scene stretched to the window without anti-aliasing
-    enum class antialiasing_mode { off, msaa, taa, dlss };
+    // failure of dlss later leaves the scene stretched to the window without anti-aliasing. metalfx is the same with apple's metalfx
+    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log)
+    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx };
     antialiasing_mode gfx_antialiasing{ antialiasing_mode::msaa };
     // the temporal anti-aliasing is on: asked for, and the post-processing which does it is there
     bool gfx_taa() const { return ( gfx_antialiasing == antialiasing_mode::taa ) && ( false == gfx_skippipeline ); }
     // dlss is on: asked for, with the post-processing (the renderer sets gfx_antialiasing to taa where it can't have it)
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
+    // metalfx is on, the same way
+    bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
     // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
     float gfx_buffer_scale{ 1.f };
@@ -441,12 +444,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
     double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
     double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
     double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
     double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
