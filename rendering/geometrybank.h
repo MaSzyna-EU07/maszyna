@@ -119,6 +119,9 @@ public:
     virtual auto name() const -> std::string const & = 0;
     // whether the loads fail till the data is set up anew (the file was replaced since): the bank isn't tried again. any thread
     virtual auto FailsForGood() const -> bool { return false; }
+    // whether the data counts against modelstreaming.budget: not the shapes of the sections (world.streaming), which the ring around the
+    // camera holds whatever the models take. any thread
+    virtual auto Budgeted() const -> bool { return true; }
 };
 
 // whether the data of a streamed bank is there
@@ -250,8 +253,15 @@ public:
     auto ready( float const Priority = 0.f ) -> bool;
     // a streamed bank noted as used, and asked of the streamer without being drawn (the prefetch). any thread
     void touch( float const Priority );
+    // a bank what is drawn with needn't wait for (the shapes of a section, world.streaming), noted as used and asked for as ready() does.
+    // returns: whether its data is there, or its last load failed: what is drawn with it goes without it then, till a load gives it. any
+    // thread
+    auto settled( float const Priority ) -> bool;
     // the data of a streamed bank loaded now by the thread which asks, unless it's there; Pin keeps it for good
     void load_now( bool const Pin );
+    // the data of a streamed bank given by the thread which read it for the bank as it was made (the shapes of a section, world.streaming),
+    // unless the bank has its data. returns: whether it was taken
+    auto supply( bank_data &Data ) -> bool;
     // the streamer: a load begun for an absent bank. returns: false when the bank isn't absent
     auto begin_load( float const Priority ) -> bool;
     // the streamer: the data of a load begun at Epoch taken, unless the bank was let go of or loaded since. returns: whether it was taken
@@ -445,6 +455,11 @@ public:
     void pin( gfx::geometrybank_handle const &Bank );
     // a streamed bank noted as used and asked for ahead of its drawing (the prefetch); the lower the Priority, the sooner
     void touch( gfx::geometrybank_handle const &Bank, float const Priority );
+    // whether what is drawn with the bank needn't wait for it: a streamed one is noted as used, and asked for when its data isn't there
+    // (geometry_bank::settled())
+    auto settled( gfx::geometrybank_handle const &Bank, float const Priority ) -> bool;
+    // the data of a streamed bank given by the thread which read it (geometry_bank::supply()). returns: whether it was taken
+    auto supply( gfx::geometrybank_handle const &Bank, bank_data &Data ) -> bool;
     // whether the bank is streamed
     auto streamed( gfx::geometrybank_handle const &Bank ) const -> bool;
     template <typename Iterator_>

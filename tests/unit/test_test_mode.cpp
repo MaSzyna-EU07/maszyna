@@ -214,6 +214,14 @@ TEST_CASE("test mode: --build-caches")
 		CHECK_FALSE(parse({"--build-caches", "td.scn"}).player_settings);
 		CHECK(parse({"--test", "--player-settings"}).error == "--player-settings needs --build-caches");
 	}
+	SUBCASE("the unchanged shared segments taken over, with --build-caches only; without it the caches are made whole")
+	{
+		auto const reused{parse({"--build-caches", "td.scn", "--reuse-segments"})};
+		CHECK(reused.reuse_segments);
+		CHECK(reused.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).reuse_segments);
+		CHECK(parse({"--test", "--reuse-segments"}).error == "--reuse-segments needs --build-caches");
+	}
 }
 
 TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")
@@ -221,12 +229,12 @@ TEST_CASE("test mode: the command line of --build-caches the editor starts after
 	std::vector<std::string> const settings{"C:/Games/MaSzyna/extra.ini", "C:/Users/a/AppData/Local/MaSzyna/cache/eu07_source_compile.ini"};
 	SUBCASE("the player's settings, the settings files in their order, the scenario, and the binary terrain file kept")
 	{
-		std::vector<std::string> const expected{"--player-settings", "-ini", settings[0], "-ini", settings[1], "--build-caches", "td.scn", "--keep-binary-terrain"};
+		std::vector<std::string> const expected{"--player-settings", "-ini", settings[0], "-ini", settings[1], "--build-caches", "td.scn", "--reuse-segments", "--keep-binary-terrain"};
 		CHECK(simulation::cache_build_arguments("td.scn", settings, true) == expected);
 	}
 	SUBCASE("the run after one which wrote the binary terrain file removes it")
 	{
-		std::vector<std::string> const expected{"--player-settings", "--build-caches", "td.scn"};
+		std::vector<std::string> const expected{"--player-settings", "--build-caches", "td.scn", "--reuse-segments"};
 		CHECK(simulation::cache_build_arguments("td.scn", {}, false) == expected);
 	}
 	SUBCASE("what the parser of the game makes of it")
@@ -238,6 +246,7 @@ TEST_CASE("test mode: the command line of --build-caches the editor starts after
 		auto const commandline{simulation::parse_test_command_line(argv)};
 		CHECK(commandline.build_caches == "td.scn");
 		CHECK(commandline.keep_binary_terrain);
+		CHECK(commandline.reuse_segments);
 		CHECK(commandline.player_settings);
 		CHECK(commandline.error.empty());
 	}
