@@ -769,8 +769,9 @@ void vulkan14_renderer::context::destroy()
 	uploads.reset();
 	images.clear();
 	deletions.flush();
-	// the features of dlss released by the deletions above, ngx goes before the device
+	// the features of dlss released by the deletions above, ngx goes before the device; so does the library of fsr
 	dlss.shutdown();
+	fsr.Shutdown();
 	pipelines.shutdown();
 	shaders.shutdown();
 	passes.destroy();
@@ -894,8 +895,9 @@ void vulkan14_renderer::start_dlss()
 	{
 		if (ctx.dlss.plan(output, Global.gfx_dlss_native ? 1.f : Global.gfx_buffer_scale, render))
 		{
-			m_dlssrender = render;
-			m_dlssoutput = output;
+			upscaleRenderSize = render;
+			upscaleWindowSize = output;
+			upscaler = &ctx.dlss;
 			ctx.lod_bias = ctx.dlss.lod_bias();
 			vk14::log_info("dlss: the bias of the mipmaps of the scene " + std::to_string(ctx.lod_bias) + ", " + std::to_string(ctx.dlss.jitter_phases()) + " offsets of the jitter");
 			// the frame generation, as far as the gpu goes (x3 and x4 from the rtx 50 series on)
@@ -918,6 +920,31 @@ void vulkan14_renderer::start_dlss()
 	}
 	ctx.dlss.shutdown();
 	vk14::log_info("gfx.antialiasing dlss: " + reason + ", using taa");
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+
+// fsr on the device, and the size the scene of the main window is drawn at; where it can't be had, taa instead
+void vulkan14_renderer::startFsr()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.fsr.Init(ctx.device.physical(), ctx.device.handle(), reason))
+	{
+		if (ctx.fsr.plan(output, Global.gfxFsrNative ? 1.f : Global.gfx_buffer_scale, render))
+		{
+			upscaleRenderSize = render;
+			upscaleWindowSize = output;
+			upscaler = &ctx.fsr;
+			ctx.lod_bias = ctx.fsr.lod_bias();
+			vk14::log_info("fsr: the bias of the mipmaps of the scene " + std::to_string(ctx.lod_bias) + ", " + std::to_string(ctx.fsr.jitter_phases()) + " offsets of the jitter");
+			return;
+		}
+		reason = "it doesn't upscale to the window of " + std::to_string(output.x) + "x" + std::to_string(output.y);
+	}
+	ctx.fsr.Shutdown();
+	vk14::log_info("gfx.antialiasing fsr: " + reason + ", using taa");
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
@@ -954,10 +981,18 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::dlss::device_extensions(ctx.instance.handle(), ctx.device.physical(), deviceextensions);
 	}
+	if (ok && Global.GfxFsr())
+	{
+		vk14::Fsr::DeviceExtensions(deviceextensions);
+	}
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
 	if (ok && Global.gfx_dlss())
 	{
 		start_dlss();
+	}
+	if (ok && Global.GfxFsr())
+	{
+		startFsr();
 	}
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
 	if (ok)
@@ -1046,8 +1081,8 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 	}
 	if (viewport->main && (viewport->output_width > 0))
 	{
-		// the size dlss was planned for isn't the one of the viewport: the main window without it
-		vk14::log_info("dlss: off for the main window, drawn by the viewport " + conf.monitor + " at a size of its own");
+		// the size the upscaling was planned for isn't the one of the viewport: the main window without it
+		vk14::log_info(std::string{upscaler != nullptr ? upscaler->name() : "the upscaling"} + ": off for the main window, drawn by the viewport " + conf.monitor + " at a size of its own");
 		viewport->output_width = 0;
 		viewport->output_height = 0;
 	}
@@ -1336,7 +1371,7 @@ void vulkan14_renderer::update_info()
 	if (false == m_viewports.empty())
 	{
 		auto const &main{m_viewports.front()};
-		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (dlss_active() ? ", " + ctx.dlss.info() : std::string{}) + "\n";
+		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (upscalingActive() ? ", " + upscaler->info() : std::string{}) + "\n";
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();

@@ -335,10 +335,10 @@ void vulkan14_renderer::draw_debug_ui()
 			ImGui::Separator();
 			gfx::exposure_settings::draw_debug_ui(scene.exposure.values);
 			ImGui::Separator();
-			// dlss (gfx.antialiasing dlss), set at the start
-			if (Global.gfx_dlss() || (m_dlssrender.x > 0))
+			// dlss or fsr (gfx.antialiasing dlss, fsr), set at the start
+			if (upscaler != nullptr)
 			{
-				m_context->dlss.draw_debug_ui();
+				upscaler->draw_debug_ui();
 				ImGui::Separator();
 			}
 			// the ambient occlusion (opengl46_ao::draw_debug_ui()): its images are made with the targets of the viewports

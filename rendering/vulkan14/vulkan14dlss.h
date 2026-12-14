@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/vulkan14/vulkan14upscaler.h"
 
 #include <glm/glm.hpp>
 
@@ -34,24 +34,9 @@ class command_stream;
 class image;
 class deletion_queue;
 
-class dlss
+class dlss final : public Upscaler
 {
   public:
-	// what a frame gives it, the images in the states the evaluation takes (the inputs read by the shaders, the output a storage
-	// image in the general layout)
-	struct frame_inputs
-	{
-		image *colour{nullptr}; // hdr, linear, before the exposure
-		image *depth{nullptr}; // reverse z
-		image *motion{nullptr}; // the velocities to the last frame, in parts of the image (uv), without the offset of the frame
-		image *exposure{nullptr}; // 1x1, the exposure the tonemapping applies; null: dlss works it out itself
-		image *output{nullptr}; // the size of the window
-		// the offset of the projection of the frame in pixels of the colour, along its columns and rows
-		glm::vec2 jitter{0.f};
-		bool reset{false}; // the last frames have nothing to do with this one
-		float frame_time{0.f}; // milliseconds
-	};
-
 	// what the frame generation is given, the images in the general layout: the backbuffer and the hudless the size and the format
 	// of the outputs (what the window shows, the rows from the top down), the depth and the velocities the size the scene is drawn
 	// at, turned over to the same way up (postfx_fg_flip.frag)
@@ -78,7 +63,7 @@ class dlss
 	};
 
 	dlss();
-	~dlss();
+	~dlss() override;
 	dlss(dlss const &) = delete;
 	dlss &operator=(dlss const &) = delete;
 
@@ -93,21 +78,21 @@ class dlss
 	bool init(VkInstance Instance, VkPhysicalDevice Physical, VkDevice Device, std::string &Reason);
 	// the gpu is done with everything (the device is idle)
 	void shutdown();
-	bool available() const;
+	bool available() const override;
 	// the size the scene is drawn at for the window of the size Output and the part Scale of it (1: dlaa), kept within what dlss takes
 	// for the mode it picks for them. false: dlss can't upscale to Output
-	bool plan(glm::ivec2 const &Output, float Scale, glm::ivec2 &Render);
+	bool plan(glm::ivec2 const &Output, float Scale, glm::ivec2 &Render) override;
 	// for the sizes planned: the bias of the mipmaps of the textures of the scene, the number of the offsets the jitter goes through
-	float lod_bias() const;
-	std::uint32_t jitter_phases() const;
+	float lod_bias() const override;
+	std::uint32_t jitter_phases() const override;
 	// the evaluation recorded to Commands (the replay does it on the command buffer of the frame). the feature is made at the first
 	// one and again when the sizes or the settings change; the old one goes once the gpu is past Value of the timeline
-	void evaluate(command_stream &Commands, frame_inputs const &Inputs, deletion_queue &Deletions, std::uint64_t Value);
+	void evaluate(command_stream &Commands, frame_inputs const &Inputs, deletion_queue &Deletions, std::uint64_t Value) override;
 	// what the replay of the last frame left (the feature made, an error) taken over for the main thread, once the replay is done
 	// (after the wait for the render thread); what went wrong, the first time, or empty
-	std::string sync();
+	std::string sync() override;
 	// the feature couldn't be made or evaluated: dlss stays off from then on (as of the last sync())
-	bool failed() const;
+	bool failed() const override;
 	// the most frames the frame generation makes between two frames drawn (1 for x2, 3 for x4), 0 where it isn't available (not
 	// asked for at the start, an older gpu than the rtx 40 series, the driver)
 	std::uint32_t generation_max() const;
@@ -115,10 +100,14 @@ class dlss
 	// made or evaluated the outputs get the backbuffer and the frame generation stays off from then on (generation_failed())
 	void generate(command_stream &Commands, generation_inputs const &Inputs, deletion_queue &Deletions, std::uint64_t Value);
 	bool generation_failed() const;
+	char const *name() const override
+	{
+		return "dlss";
+	}
 	// the mode and the sizes, for the statistics (as of the last sync())
-	std::string info() const;
+	std::string info() const override;
 	// the part of the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() override;
 
 	struct state;
 

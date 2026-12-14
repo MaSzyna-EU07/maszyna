@@ -81,6 +81,26 @@ std::optional<int> year_day_of(std::string_view const Date)
 		yearday += lengths[static_cast<std::size_t>(i)];
 	return yearday;
 }
+
+// the value of gfx.antialiasing the settings are written with
+std::string antialiasingName(global_settings const &Settings)
+{
+	using enum global_settings::antialiasing_mode;
+	switch (Settings.gfx_antialiasing)
+	{
+	case taa:
+		return "taa";
+	case dlss:
+		return Settings.gfx_dlss_native ? "dlaa" : "dlss";
+	case fsr:
+		return Settings.gfxFsrNative ? "fsraa" : "fsr";
+	default:
+		break;
+	}
+	if ((Settings.gfx_antialiasing == off) || (Settings.iMultisampling == 0))
+		return "off";
+	return "msaax" + std::to_string(1 << Settings.iMultisampling);
+}
 } // namespace
 
 template <typename T>
@@ -2843,18 +2863,23 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser >> level;
         gfx_fog_quality = ( level == "low" || level == "1" ) ? 1 : ( level == "high" || level == "3" ) ? 3 : ( level == "ultra" || level == "4" ) ? 4 : 2; }
     else if( Token == "gfx.antialiasing" ) {
-        // off, msaax2, msaax4, msaax8, taa, dlss or dlaa; it sets the multisampling too, the key which used to say it
+        // off, msaax2, msaax4, msaax8, taa, dlss, dlaa, fsr or fsraa; it sets the multisampling too, the key which used to say it
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
         std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_native = false;
+        gfxFsrNative = false;
         if( mode == "taa" ) {
             gfx_antialiasing = antialiasing_mode::taa;
             iMultisampling = 0; }
         else if( mode == "dlss" || mode == "dlaa" ) {
             gfx_antialiasing = antialiasing_mode::dlss;
             gfx_dlss_native = ( mode == "dlaa" );
+            iMultisampling = 0; }
+        else if( mode == "fsr" || mode == "fsraa" ) {
+            gfx_antialiasing = antialiasing_mode::fsr;
+            gfxFsrNative = ( mode == "fsraa" );
             iMultisampling = 0; }
         else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
             gfx_antialiasing = antialiasing_mode::msaa;
@@ -2863,7 +2888,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             gfx_antialiasing = antialiasing_mode::off;
             iMultisampling = 0; }
         else {
-            ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss or dlaa" ); } }
+            ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss, dlaa, fsr or fsraa" ); } }
     else if( Token == "gfx.dlss.preset" ) {
         // the presets of the dlss sdk 310 (the others are gone, deprecated or reserved)
         Parser.getTokens( 1 );
@@ -3138,7 +3163,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
     export_as_text( Output, "timespeed", fTimeSpeed );
     export_as_text( Output, "multisampling", iMultisampling );
-    export_as_text( Output, "gfx.antialiasing", std::string{ gfx_antialiasing == antialiasing_mode::taa ? "taa" : gfx_antialiasing == antialiasing_mode::dlss ? ( gfx_dlss_native ? "dlaa" : "dlss" ) : ( gfx_antialiasing == antialiasing_mode::off || iMultisampling == 0 ) ? "off" : "msaax" + std::to_string( 1 << iMultisampling ) } );
+    export_as_text( Output, "gfx.antialiasing", antialiasingName( *this ) );
     export_as_text( Output, "gfx.buffer.percent", gfx_buffer_scale );
     export_as_text( Output, "gfx.dlss.preset", std::string{ gfx_dlss_preset == 10 ? "j" : gfx_dlss_preset == 11 ? "k" : gfx_dlss_preset == 12 ? "l" : gfx_dlss_preset == 13 ? "m" : "default" } );
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );

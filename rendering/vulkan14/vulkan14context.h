@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#include "rendering/vulkan14/vulkan14fsr.h"
 #include "rendering/vulkan14/vulkan14tasks.h"
 #include "utilities/workerpool.h"
 #include "model/material.h"
@@ -173,14 +174,15 @@ struct viewport_targets
 	std::shared_ptr<image> colour;
 	std::shared_ptr<image> motion_image;
 	std::shared_ptr<image> depth;
-	// the size of the images after the upscaling of dlss (the window), the same as extent without it; dlss is on for the viewport
+	// the size of the images after the upscaling of dlss or fsr (the window), the same as extent without it; the upscaling is on for
+	// the viewport
 	VkExtent2D output_extent{0, 0};
-	bool dlss{false};
-	// dlss (gfx.antialiasing dlss): the velocities it takes (those of the sky made from the motion of the camera), the exposure of the
-	// tonemapping in a texel, and its output, the size of the window (hdr, a storage image)
-	std::shared_ptr<image> dlss_motion;
-	std::shared_ptr<image> dlss_exposure;
-	std::shared_ptr<image> dlss_output;
+	bool upscaling{false};
+	// the upscaling (gfx.antialiasing dlss or fsr): the velocities it takes (those of the sky made from the motion of the camera), the
+	// exposure of the tonemapping in a texel, and its output, the size of the window (hdr, a storage image)
+	std::shared_ptr<image> upscaleMotion;
+	std::shared_ptr<image> upscaleExposure;
+	std::shared_ptr<image> upscaleOutput;
 	// the colour after the motion blur (hdr)
 	std::shared_ptr<image> blurred;
 	// the temporal anti-aliasing (gfx.antialiasing taa, the main viewport): the two images of the history, written in turn (hdr, the
@@ -632,8 +634,10 @@ struct vulkan14_renderer::context
 	vk14::resources resources;
 	vk14::imgui_backend imgui;
 	vk14::scene_state scene;
-	// dlss of the main viewport (gfx.antialiasing dlss), with the bias of the mipmaps of the textures of the scene it wants
+	// dlss or fsr of the main viewport (gfx.antialiasing dlss, fsr), with the bias of the mipmaps of the textures of the scene the one
+	// used wants
 	vk14::dlss dlss;
+	vk14::Fsr fsr;
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
