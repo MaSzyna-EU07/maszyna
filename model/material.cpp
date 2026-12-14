@@ -362,19 +362,6 @@ bool is_season( std::string const &String ) {
     return seasons.contains(String);
 }
 
-// a scenery opened for editing has the summer textures whatever the season (seasons.editorsummer)
-bool summer_for_editing() {
-
-    return Global.editor_session && Global.EditorSummerTextures;
-}
-
-// the season whose textures the materials take
-std::string const &texture_season() {
-
-    static std::string const summer { "summer:" };
-    return summer_for_editing() ? summer : Global.Season;
-}
-
 std::unordered_set<std::string> weather = {
     "clear:", "cloudy:", "rain:", "snow:" };
 
@@ -440,7 +427,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
         // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
         // snowfall: a snow: block is skipped like any other which doesn't apply
         // nor in the summer of the editor
-        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == summer_for_editing() ) || ( key != "snow:" ) ) };
+        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
         if( weatherapplies ) {
             // weather textures override generic (pri 0) and seasonal (pri 1) textures
             // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
@@ -450,7 +437,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
                 // all work is done in the header
             }
         }
-        else if( key == texture_season() ) {
+        else if( key == Global.SeasonShown() ) {
             // seasonal textures override generic textures
             // skip the opening bracket
             auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
