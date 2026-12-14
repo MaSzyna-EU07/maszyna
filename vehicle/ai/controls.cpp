@@ -113,9 +113,21 @@ TController::increase_train_brake() {
     return false;
 }
 
+namespace {
+
+// a vehicle with a working train brake, as the charge check of a start counts them (TController::determine_consist_state())
+bool hasWorkingTrainBrake( physics::Vehicle const &Vehicle )
+{
+    return ( Vehicle.brakes.config.kind != TBrakeSystem::Individual )
+        && ( Vehicle.brakes.config.maxCylinderPressure[ 3 ] > 0.0 )
+        && ( false == TestFlag( Vehicle.brakes.distributor->GetBrakeStatus(), b_dmg ) );
+}
+
+} // namespace
+
 // whether the AI brakes the consist as a light engine, with the independent brake of the occupied vehicle, rather than with
 // the train brake (IncBrake())
-bool TController::brakes_as_light_engine() const
+bool TController::brakesAsLightEngine() const
 {
     using enum VehicleEnd;
     if( occupied->TrainType() == train_type::et41
@@ -140,22 +152,27 @@ bool TController::brakes_as_light_engine() const
         // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
         return true;
     }
-    // the vehicles coupled by control count as a part of the light engine only where the brake of the occupied vehicle
-    // reaches them: behind a vehicle with induction motors, which blends its braking over them (eu07/maszyna#733)
-    auto const blended { occupied->EngineType == TEngineType::ElectricInductionMotor };
     auto const side { []( auto const &Coupler ) {
-        return light_engine_brake::neighbour {
+        return light_engine_brake::Neighbour {
             Coupler.Connected != nullptr,
             Coupler.CouplingFlag.HasAny( Coupling::control ),
             Coupler.Connected != nullptr && Coupler.Connected->Power > 1 }; } };
+    // the train brake acts on a vehicle once its control reservoir is charged; a brake cut out doesn't count
+    auto const working { std::min( occupied->brakes.driverValve->GetRP(), 5.0 ) };
+    auto trainbrakeacts { true };
     for( auto const *vehicle = pVehicles[ front ]; vehicle != nullptr; vehicle = vehicle->Next() ) {
         // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
-        if( ( false == light_engine_brake::reaches( side( vehicle->physics->Couplers[ front ] ), blended ) )
-         || ( false == light_engine_brake::reaches( side( vehicle->physics->Couplers[ rear ] ), blended ) ) ) {
+        auto const &physics { *vehicle->physics };
+        if( ( false == light_engine_brake::LightEngineSide( side( physics.Couplers[ front ] ) ) )
+         || ( false == light_engine_brake::LightEngineSide( side( physics.Couplers[ rear ] ) ) ) ) {
             return false;
         }
+        trainbrakeacts = trainbrakeacts && ( ( false == hasWorkingTrainBrake( physics ) )
+                                          || light_engine_brake::TrainBrakeActs( physics.brakes.distributor->GetCRP(), working ) );
     }
-    return true;
+    // powered vehicles coupled by control: the independent brake of the occupied one reaches the others only when it
+    // has induction motors, which blend its braking over them (eu07/maszyna#733)
+    return light_engine_brake::IndependentBrake( occupied->EngineType == TEngineType::ElectricInductionMotor, trainbrakeacts );
 }
 
 bool TController::IncBrake()
@@ -184,9 +201,7 @@ bool TController::IncBrake()
 					occupied->brakes.operatingMode >>= 1;
 				}
 			}
-            auto const standalone { brakes_as_light_engine() };
-
-            if( true == standalone && false == ForcePNBrake ) {
+            if( auto const standalone { brakesAsLightEngine() }; standalone && false == ForcePNBrake ) {
                 if( mvControlling->EIMCtrlType > 0 ) {
                     OK = IncBrakeEIM();
                 }
