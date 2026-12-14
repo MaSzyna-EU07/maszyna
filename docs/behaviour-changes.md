@@ -83,6 +83,10 @@ existing data.
   and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
   the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
   file of #768 goes in). Needs: nothing.
+- **`SetSignal` sent to a driver by the scenery stays with the driver** (#750). A `PutValues ... SetSignal` (or the
+  same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
+  `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
+  `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
 
 ## Cab controls
 
@@ -327,6 +331,10 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **A session started while the local date and the UTC date differ starts on the local date** (#750). In Poland that
+  is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
+  Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
+  snapshots record another weekday. At any other time nothing changes. Needs: nothing.
 
 ## Rendering
 
