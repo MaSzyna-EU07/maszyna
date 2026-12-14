@@ -1062,8 +1062,8 @@ void eu07_application::exit()
 	glfwPollEvents(); // TODO: This fixes a segfault on Wayland when closing. Remove after updating glfw to 3.5.
 	glfwTerminate();
 
-	if (!Global.exec_on_exit.empty())
-		system(Global.exec_on_exit.c_str());
+	if (!Global.exec_on_exit.empty() && std::system(Global.exec_on_exit.c_str()) != 0)
+		WriteLog("The command run on exit returned an error: " + Global.exec_on_exit);
 
 	end_timer_period();
 	step("done");
