@@ -625,7 +625,7 @@ void main()
     float uvPerPx = max(length(duv1), length(duv2));
     vec3  Ngl     = normalize(f_normal);
 
-    vec4 tex_color = texture(diffuse, f_coord);
+    vec4 tex_color = surface_texture(diffuse, f_coord);
     float glassA   = tex_color.a * alpha_mult;
 
     float gridSize = ceil(param[2].x);

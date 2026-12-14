@@ -76,6 +76,13 @@ existing data.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
+- **The AI throttles down when the emergency contactor of a diesel-electric's main circuit holds the engine idling**
+  (#768). The latch of `EmergencyContactor:` (the water or the oil too hot, the brake pipe under `PipePressure`, the
+  vigilance device braking, an overcurrent relay of a group) counts as an open motor overload relay: the AI puts the
+  controller back to 0, which drops the latch, and notches up again. Before, only the overcurrent relay reached the AI,
+  and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
+  the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
+  file of #768 goes in). Needs: nothing.
 
 ## Cab controls
 
@@ -264,6 +271,58 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
+  `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
+  threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
+  `modelstreaming.evictafter` seconds (30 by default) away from it, whatever `modelstreaming` says (#774). A section is
+  drawn whole once its shapes are there. If they aren't yet, the far terrain stands in for it in the main view
+  (`gfx.terrain.far` on, on the plane); elsewhere (shadows, reflections, without the far terrain, on a curved world)
+  the section is missing till they come. The ring around the camera and the loading screen make this rare. A block that
+  can't be read again leaves the section drawn without those shapes. The meshes of the sections don't count against
+  `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
+  streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
+  jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
+- **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
+  is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
+  `logic/` beside it), and read back from it while its sources are unchanged. Notices:
+  - The cache is recorded on the first start after every update of the exe (the cache holds the build's identity, as
+    the tokens it holds are the ones the loader of that build asked for), and after a change of the files of the
+    scenery. That start takes longer on large sceneries (calkowo_v2 160 s instead of 63 s, null renderer, Steam data);
+    the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of 10-13 s, with less memory:
+    0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
+    consists, time or weather than the last one (a random overcast too) records it again, but only the scenario file:
+    the includes which are as they were (the same file, parameters, transformations and settings at the directive) are
+    taken over from the shared segments of the cache out of date, or of the cache of `<scenery>.scn`, unless
+    `world.terrain` is on (calkowo_v2 37 s
+    instead of 101 s for a whole recording and 32-43 s with `world.binary no`; peak 3.9 GB, against 3.8 GB and 3.3 GB).
+    The cache names the include each shared segment holds in a new block (`INCL`). The trainsets chosen in the
+    built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
+    With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
+    the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each
+    cache of the logic, instead of one per scenery shared by all of them, which every other start wrote over.
+  - While the cache is replayed, the table of its statements and the parts of its tape under 64 MB are held until the
+    load ends: calkowo_v2 (2.8 million statements, about 0.3 GB of table) peaks about 0.4 GB higher than without it.
+  - The geometry files get names of their own: `<scenery>.unbounded.sbt` and `<terrain file>.unbounded.btf`. A
+    `<scenery>.sbt` which is there and has nothing in the sections along the edge of the square of +-250 km is read in
+    place of the first; otherwise the first start reads the scenery from its text and writes `<scenery>.unbounded.sbt`,
+    and the cache is recorded on the second start, so a scenery without terrain files and without a usable `.sbt` has
+    two slow starts. A scenery reaching past +-250 km gets no `.sbt`: its geometry is replayed from the cache on every
+    start and loaded whole, with no `.sbt` to defer its sections. It keeps the nodes past +-250 km instead of leaving them out or putting them into
+    the sections at the edge.
+  - Turned off again, the classic `.sbt` and `.btf` files are written next to the `.unbounded` ones, which stay, as do
+    the logic caches.
+  - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
+    with the log line `Logic cache not recorded`.
+  - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
+  regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
+  emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).
+  Without the sections a vehicle runs as before; with some of them but not all it runs as before and the log says what
+  is missing. Notices: nobody until `dynamic/pkp/st43_v1` takes `docs/st43_v1/st43.fiz`. The ST43 then pulls 9 to 16 %
+  less between 20 and 100 km/h (it keeps the book's 1350 kW at the generator, not the engine's whole 2100 KM), its
+  group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
+  on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
+  `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
 - **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
   speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
   swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
@@ -320,3 +379,5 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
+| `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |

@@ -135,6 +135,9 @@ struct global_settings {
         bool build_caches{ false };
         // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
         bool keep_binary_terrain{ false };
+        // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
+        // editor's compile after a save); without it the caches are made whole
+        bool reuse_segments{ false };
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -146,13 +149,22 @@ struct global_settings {
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
-    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
-    bool world_binary{ false };
+    // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
+    bool world_binary{ true };
     // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
     // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). the first
+    // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
+    // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. a load from the
+    // cache, with the opengl 4.6 or the vulkan renderer: the shapes of a section are made of its block by the threads of the geometry
+    // streamer, in a ring around the camera and along the route of the player's train ahead of it, and their meshes are let go of after
+    // modelstreaming.evictafter seconds out of it; the tracks and the traction of a section are made between frames before it's drawn. off
+    // by default: then nothing changes
+    bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
     // by default: then it isn't made, and the caches stay as they are
@@ -600,6 +612,9 @@ struct global_settings {
 	int screens_cabframes{4}; // the script screens in the cab are refreshed every so many rendered frames
 	int screens_externalframes{30}; // the script screens outside the cab (destination signs) are refreshed every so many rendered frames
 	bool screens_gpupost{true}; // the post-processing of the script screens (image:led_post, image:resize) on the gpu, when the renderer can
+	// screens.display: a lit script screen shows the very image of its script on the monitor, whatever light falls on it and whatever
+	// the exposure and the tonemapping make of the scene (as with the legacy renderer); off, it is lit as any other surface
+	bool screensDisplay{true};
 
     bool gfx_skiprendering = false;
     // the size of the image the scene of the main window is drawn to: -1 until the renderer works it out from the window and
@@ -897,18 +912,25 @@ struct global_settings {
     // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
     bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
-    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm of ten worked out by the renderers
+    // (their flight and the beats of their wings, the pictures of the atlas fx/butterflies) at a part of the lamps shining downwards,
+    // picked by their places, in the warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // butterflies and flies over the grass (rendering/common/fieldinsects.cpp, insects.vert): the grass of the terrain (heightmap and
+    // classic) and the models of grass and reed of the scenery, flies also over water; on warm days of the year without the winter,
+    // in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    bool insects { true };
+    float insectsDensity { 1.f }; // how many of them, 1: as many as usual, 0-3
+    float insectsRange { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
-    // or the train coming close. off unless turned on
-    bool deer { false };
-    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    // or the train coming close
+    bool deer { true };
+    float deer_interval { 5000.0f }; // metres the train covers between the deer, 0 none
     float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
-    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_chance { 0.3f }; // of a deer at each interval, 0-1
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres

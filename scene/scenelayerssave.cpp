@@ -32,9 +32,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
+#include <string_view>
 
 // scenery save for sceneries opened for editing.
 // the scenery files are patched rather than generated: text of a file is carried over as it is, except for the
@@ -116,6 +118,7 @@ struct node_layers::file_patch
 		layer_handle site{null_handle}; // layer included by the directive in the replacement
 		instance_handle instance{0}; // include of a template made by the directive in the replacement
 		layer_handle inlined{null_handle}; // layer whose content replaces the range
+		SaveEditKind kind{SaveEditKind::node}; // what the change concerns, for save_result::edits
 	};
 	std::vector<edit> edits;
 };
@@ -144,6 +147,33 @@ struct node_layers::composition
 	std::vector<site_place> sites;
 	std::vector<instance_place> instances;
 	source_span init; // location of what performs the scenario initialization, see basic_layer::init
+	EditTrail trail; // what of the text was carried over from the file and what was written, for save_result::edits
+
+	// text of the original file, from Begin up to End, follows
+	void copy(std::string const &Base, std::streamoff const Begin, std::streamoff const End)
+	{
+		text.append(Base, static_cast<std::size_t>(Begin), static_cast<std::size_t>(End - Begin));
+		trail.Copy(Begin, static_cast<std::size_t>(End - Begin));
+	}
+	// text written by the save follows
+	void add(std::string_view const Text, SaveEditKind const Kind, basic_node const *Node = nullptr, instance_handle const Instance = 0)
+	{
+		text += Text;
+		trail.Write(Text.size(), Kind, Node, Instance);
+	}
+	// a line break at the end, unless there's one already
+	void newline(std::string_view const Eol)
+	{
+		auto const size{text.size()};
+		ensure_newline(text, Eol);
+		trail.Pad(text.size() - size);
+	}
+	// the whole text counts as written by the save, in place of specified range of the file it goes to
+	void written(SaveEditKind const Kind, source_span const Replaced = {})
+	{
+		trail = {};
+		trail.Write(text.size(), Kind, Replaced);
+	}
 
 	// adds another piece of text at the end
 	void append(composition const &Other)
@@ -182,6 +212,7 @@ struct node_layers::composition
 			init = {Other.init.begin + Location, Other.init.end + Location};
 		}
 		text.insert(static_cast<std::size_t>(Location), Other.text);
+		trail.Insert(static_cast<std::size_t>(Location), Other.trail);
 		for (auto place : Other.nodes)
 		{
 			place.span.begin += Location;
@@ -312,7 +343,7 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 				end = lineend;
 			}
 		}
-		Output.text.append(base, static_cast<std::size_t>(cursor), static_cast<std::size_t>(begin - cursor));
+		Output.copy(base, cursor, begin);
 		if (edit.inlined != null_handle)
 		{
 			// content of the included file takes place of the include directive
@@ -337,6 +368,7 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 			{
 				ensure_newline(included.text, eol);
 			}
+			included.written(SaveEditKind::include, {begin, end});
 			Output.append(included);
 		}
 		else
@@ -358,11 +390,12 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 				Output.instances.push_back({edit.instance, span});
 			}
 			Output.text.append(edit.text, edit.lead - lead, std::string::npos);
+			Output.trail.Write(edit.text.size() - (edit.lead - lead), edit.kind, {begin, end}, edit.node, edit.instance);
 		}
 		cursor = end;
 		shifts.emplace_back(end, static_cast<std::streamoff>(Output.text.size()) - end);
 	}
-	Output.text.append(base, static_cast<std::size_t>(cursor), std::string::npos);
+	Output.copy(base, cursor, basesize);
 
 	// what the changes didn't touch only moves along with the text around it
 	auto const shift = [&](source_span Span) {
@@ -665,13 +698,14 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		}
 		output.emplace_back(nullptr, "endgroup");
 	}
-	auto const push_edit = [&](layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node) {
+	auto const push_edit = [&](layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node, SaveEditKind const Kind = SaveEditKind::node) {
 		file_patch::edit edit;
 		edit.begin = Span.begin;
 		edit.end = Span.end;
 		edit.length = Text.size();
 		edit.text = std::move(Text);
 		edit.node = Node;
+		edit.kind = Kind;
 		state.patches[Layer].edits.emplace_back(std::move(edit));
 	};
 	// changes which can't be written, as their definition stands for more than one node
@@ -1164,11 +1198,20 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		state.patches[source.layer].edits.emplace_back(std::move(edit));
 		rewritten.emplace(line);
 	}
+	std::set<std::pair<layer_handle, std::streamoff>> erasedshapes;
+	for (auto const &shape : m_shapes)
+	{
+		if (shape.erased)
+		{
+			erasedshapes.emplace(shape.layer, shape.span.begin);
+		}
+	}
 	for (auto const &erased : m_erased)
 	{
 		file_patch::edit edit;
 		edit.begin = erased.second.begin;
 		edit.end = erased.second.end;
+		edit.kind = (erasedshapes.contains({erased.first, erased.second.begin}) ? SaveEditKind::shape : SaveEditKind::node);
 		state.patches[erased.first].edits.emplace_back(std::move(edit));
 	}
 
@@ -1184,7 +1227,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			{
 				if (line.mark == mark)
 				{
-					push_edit(markedlayer, line.span, {}, nullptr);
+					push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
 				}
 			}
 		}
@@ -1211,7 +1254,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			if (line.moved && m_marking.count({markedlayer, line.mark}) == 0)
 			{
-				push_edit(markedlayer, line.span, {}, nullptr);
+				push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
 				markedtext[target].push_back(line.mark + ' ' + line.text);
 			}
 		}
@@ -1257,6 +1300,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = included.span.begin;
 				edit.end = included.span.end;
+				edit.kind = SaveEditKind::include;
 				state.patches[included.layer].edits.emplace_back(std::move(edit));
 			}
 			else if (false == included.directive.empty())
@@ -1268,6 +1312,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				edit.length = included.directive.size();
 				edit.text = included.directive;
 				edit.instance = static_cast<instance_handle>(idx + 1);
+				edit.kind = SaveEditKind::include;
 				state.patches[included.layer].edits.emplace_back(std::move(edit));
 			}
 		}
@@ -1309,6 +1354,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = source.sites.front().span.begin;
 				edit.end = source.sites.front().span.end;
+				edit.kind = SaveEditKind::include;
 				if (resolve(source.sites.front().parent) == target)
 				{
 					edit.inlined = candidate;
@@ -1332,6 +1378,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = source.sites.front().span.begin;
 				edit.end = source.sites.front().span.end;
+				edit.kind = SaveEditKind::include;
 				state.patches[source.sites.front().parent].edits.emplace_back(std::move(edit));
 				detached.emplace(candidate);
 			}
@@ -1343,6 +1390,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			auto const directive{"include " + source.name + " end"};
 			file_patch::edit edit;
 			edit.site = candidate;
+			edit.kind = SaveEditKind::include;
 			edit.length = directive.size();
 			if (valid(source.anchor) && layer(source.anchor).sites.size() == 1 && layer(source.anchor).sites.front().parent == parent && layer(source.anchor).sites.front().span.valid())
 			{
@@ -1431,7 +1479,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		if (layer(output).created)
 		{
 			// NOTE: the parser treats an empty file as a missing one
-			text.text = (layer(output).header.empty() ? std::string{"// scenery layer created in the editor"} : layer(output).header) + eol;
+			text.add((layer(output).header.empty() ? std::string{"// scenery layer created in the editor"} : layer(output).header) + eol, SaveEditKind::addition);
 		}
 		composition body;
 		if (false == compose(state, output, body, 0))
@@ -1450,7 +1498,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				{
 					return fail(state.error);
 				}
-				ensure_newline(added.text, eol);
+				added.newline(eol);
+				mergedtext.written(SaveEditKind::include);
 				added.append(mergedtext);
 			}
 		}
@@ -1458,13 +1507,13 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			for (auto const &definition : lookup->second)
 			{
-				ensure_newline(added.text, eol);
+				added.newline(eol);
 				auto const offset{static_cast<std::streamoff>(added.text.size())};
 				if (definition.first != nullptr)
 				{
 					added.nodes.push_back({definition.first, {offset, offset + static_cast<std::streamoff>(definition.second.size())}, true});
 				}
-				added.text += definition.second + eol;
+				added.add(definition.second + eol, SaveEditKind::node, definition.first);
 			}
 		}
 		if (auto const lookup{placed.find(output)}; lookup != placed.end())
@@ -1472,50 +1521,50 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			for (auto const included : lookup->second)
 			{
 				auto const &directive{instance(included).directive};
-				ensure_newline(added.text, eol);
+				added.newline(eol);
 				auto const offset{static_cast<std::streamoff>(added.text.size())};
 				added.instances.push_back({included, {offset, offset + static_cast<std::streamoff>(directive.size())}});
-				added.text += directive + eol;
+				added.add(directive + eol, SaveEditKind::include, nullptr, included);
 			}
 		}
 		if (auto const lookup{markedtext.find(output)}; lookup != markedtext.end())
 		{
 			for (auto const &line : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += line + eol;
+				added.newline(eol);
+				added.add(line + eol, SaveEditKind::mark);
 			}
 		}
 		if (output == root)
 		{
 			for (auto const &statement : Rootstatements)
 			{
-				ensure_newline(added.text, eol);
-				added.text += statement + eol;
+				added.newline(eol);
+				added.add(statement + eol, SaveEditKind::addition);
 			}
 		}
 		if (auto const lookup{Layerstatements.find(output)}; lookup != Layerstatements.end())
 		{
 			for (auto const &statement : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += statement + eol;
+				added.newline(eol);
+				added.add(statement + eol, SaveEditKind::addition);
 			}
 		}
 		if (auto const lookup{blocktext.find(output)}; lookup != blocktext.end())
 		{
 			for (auto const &line : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += line + eol;
+				added.newline(eol);
+				added.add(line + eol, SaveEditKind::node);
 			}
 		}
 		if (output == root && false == Trailingstatements.empty())
 		{
 			composition trailing;
 			for (auto const &statement : Trailingstatements)
-				trailing.text += statement + eol;
-			ensure_newline(text.text, eol);
+				trailing.add(statement + eol, SaveEditKind::addition);
+			text.newline(eol);
 			text.append(trailing);
 		}
 		if (added.text.empty())
@@ -1524,13 +1573,13 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		}
 		if (false == text.init.valid())
 		{
-			ensure_newline(text.text, eol);
+			text.newline(eol);
 			text.append(added);
 			continue;
 		}
 		// the scenario initialization is meant to be followed by nothing but the vehicles, so the additions go ahead
 		// of it. they take whole lines, with the initialization left at the start of a line the way it was
-		ensure_newline(added.text, eol);
+		added.newline(eol);
 		auto location{text.init.begin};
 		while (location > 0 && (text.text[location - 1] == ' ' || text.text[location - 1] == '\t'))
 		{
@@ -1544,6 +1593,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			composition separated;
 			separated.text = eol;
+			separated.trail.Pad(eol.size());
 			separated.append(added);
 			text.insert(text.init.begin, separated);
 		}
@@ -1651,6 +1701,20 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto const &file : result.files)
 	{
 		WriteLog("Scenery save: file \"" + file + "\" updated");
+	}
+	// what was changed in the files, for what follows them up without reading them again
+	for (auto const output : written)
+	{
+		auto const lookup{state.content.find(output)};
+		auto const &newtext{texts[output].text};
+		auto edits{texts[output].trail.Edits(layer(output).name, newtext)};
+		if (ApplyEdits(lookup != state.content.end() ? std::string_view{lookup->second} : std::string_view{}, edits) != newtext)
+		{
+			ErrorLog(std::format("Scenery save: the edits worked out for file \"{}\" don't make its new text, none are given", layer(output).name));
+			result.edits.clear();
+			break;
+		}
+		result.edits.insert(result.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
 	}
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it

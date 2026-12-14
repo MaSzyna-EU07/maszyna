@@ -150,6 +150,9 @@ struct save_result
 	std::vector<std::string> files; // names of saved files
 	std::vector<std::string> backups; // copies of the files made before they lost their ground
 	std::string message; // summary, or cause of the failure
+	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
+	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
+	std::vector<SaveEdit> edits;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)
