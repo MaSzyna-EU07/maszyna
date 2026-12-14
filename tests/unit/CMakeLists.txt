@@ -33,6 +33,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# and the radius of a curve read from its plan
+	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
@@ -84,6 +86,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	# and the cadastral parcels of ULDK read and joined
 	"${CMAKE_SOURCE_DIR}/editor/editorParcel.cpp"
+	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)
+	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

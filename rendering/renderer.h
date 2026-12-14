@@ -153,6 +153,14 @@ public:
     virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) {}
     // a streamed bank asked for ahead of its drawing (the prefetch), and kept meanwhile; the lower the Priority, the sooner
     virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) {}
+    // whether the renderer can stream banks (the geometry streamer, which it updates each frame), whatever modelstreaming says: the
+    // shapes of the sections are streamed with world.streaming (docs/world-streaming.md)
+    virtual auto Streams_Banks() const -> bool { return false; }
+    // whether what is drawn with the bank needn't wait for it: its data is there, or its last load failed (gfx::geometry_bank::settled()).
+    // a streamed one is noted as used, and asked of the streamer when its data isn't there; the lower the Priority, the sooner
+    virtual auto Bank_Settled( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) -> bool { return true; }
+    // the data of a streamed bank given by the thread which read it as the bank was made (world.streaming). returns: whether it was taken
+    virtual auto Supply_Bank( gfx::geometrybank_handle const & /*Bank*/, gfx::bank_data & /*Data*/ ) -> bool { return false; }
     // the streaming of the textures (gfx.textures.streaming): whether the renderer reads the textures of the models ahead through
     // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
     // the cells for them itself
@@ -314,6 +322,8 @@ struct gfx_backend_desc
     create_method create { nullptr };
     // whether the backend can run on this machine. false: Reason tells why. null: it always can
     bool (*probe)( std::string &Reason ) { nullptr };
+    // before glfwInit(), whichever backend is used: what glfw has to be told before it starts
+    void (*beforeGlfwInit)() { nullptr };
     // glfw hints of the windows of the backend, set over the defaults before the main window is made. they stay in effect for
     // the windows made after it
     void (*window_hints)() { nullptr };

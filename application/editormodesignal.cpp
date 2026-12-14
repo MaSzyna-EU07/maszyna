@@ -1835,7 +1835,7 @@ void signal_looks(basic_event *First, double const At, std::vector<std::pair<dou
 {
 	for (auto *current{First}; current != nullptr; current = current->m_sibling)
 	{
-		if (current->m_ignored || false == Seen.insert(current).second || Seen.size() > 1024)
+		if (current->Ignored() || false == Seen.insert(current).second || Seen.size() > 1024)
 			continue;
 		auto const at{At + current->m_delay};
 		auto const *multiple{dynamic_cast<multi_event const *>(current)};
