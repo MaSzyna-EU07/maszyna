@@ -28,6 +28,8 @@ http://mozilla.org/MPL/2.0/.
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
 #else
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -192,6 +194,11 @@ std::uint32_t CurrentThreadId()
 {
 #ifdef _WIN32
 	return static_cast<std::uint32_t>(::GetCurrentThreadId());
+#elif defined(__APPLE__)
+	// SYS_gettid of macOS is another call (the credentials of the thread), not its id
+	std::uint64_t id{0};
+	::pthread_threadid_np(nullptr, &id);
+	return static_cast<std::uint32_t>(id);
 #else
 	return static_cast<std::uint32_t>(::syscall(SYS_gettid));
 #endif
