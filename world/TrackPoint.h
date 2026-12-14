@@ -65,6 +65,8 @@ class TrackPoint : public scene::basic_node
 	void Preview(TrackPointModel const &Look);
 	// the node is one of the models of the point put in the scene
 	bool Shows(scene::basic_node const *Node) const;
+	// the models of the point in view, out of it while its cell says "hide"
+	void FollowCell();
 	// members
 	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
@@ -93,6 +95,8 @@ class TrackPointTable : public basic_table<TrackPoint>
 	// puts the models of the points in the scene, once it's ready to take them; the ones made from then on are put in at once
 	void CreateModels();
 	bool ModelsReady() const { return modelsPlaced; }
+	// the models of the points in view or out of it, as their cells say now
+	void FollowCells();
 	// the points by the tracks they lie on, made anew after a point or a track changed
 	void Reindex();
 	// there are points on the tracks: the trains look for them

@@ -500,6 +500,8 @@ bool TController::CheckVehicles(DriverOrders user)
             iTableDirection = 0;
         }
     } // blok wykonywany, gdy aktywnie prowadzi
+    // the limits the AI keeps to on the curves without one are the ones its vehicles take, a changed consist takes others
+    limitCurves();
     return true;
 }
 
@@ -825,7 +827,9 @@ TController::determine_consist_state() {
             auto const *vehicle { Vehicle->physics };
             islocalconverterswitchoff |= vehicle->LineContactorsHeldByLocalConverterSwitch();
             IsAnyConverterOverloadRelayOpen |= vehicle->converter.IsOverloaded();
-            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag;
+            // the emergency contactor of a diesel-electric's main circuit (EmergencyContactor:) holds the engine idling until the
+            // controller is back at 0, like a tripped overload relay, whatever picked it up
+            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag || (vehicle->DieselCircuit() != nullptr && vehicle->DieselCircuit()->IsIdleForced());
             IsAnyGroundRelayOpen |= !vehicle->protection.GroundHolds();
             IsAnyCompressorPresent |= vehicle->air.compressor.config.speed > 0.0;
             IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == start_t::automatic) && vehicle->air.compressor.LocalSwitchOn() : false;

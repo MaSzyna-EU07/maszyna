@@ -17,11 +17,13 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <regex>
 #include <optional>
+#include <ranges>
 #include "application/editormode.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
+#include "application/editorshortcuts.h"
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
@@ -1108,6 +1110,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Fill)
+    {
+        restore_fill(snap, true);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::Lamps)
     {
         swapLamps(snap);
@@ -1299,6 +1308,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::Fill)
+    {
+        restore_fill(snap, false);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -5371,36 +5387,36 @@ void editor_mode::finish_area_fill()
         return;
     }
     // a changed area keeps its name and the names of its models, a new one gets them
-    auto const *before{m_fill_editing.empty() ? nullptr : fill_store::find(m_fill_editing)};
-    fill_undo undo;
-    if (before != nullptr)
+    // a copy: putting the area anew may move the stored ones
+    std::optional<fill_store::area> before;
+    if (auto const *stored{m_fill_editing.empty() ? nullptr : fill_store::find(m_fill_editing)}; stored != nullptr)
+        before = *stored;
+    std::vector<EditorSnapshot::fill_model> models;
+    if (before.has_value())
     {
-        undo.what = fill_undo::kind::changed;
-        undo.before = *before;
         area.id = before->id;
         area.label = before->label;
         // its own rotation, unless the rotation of the Functions panel was changed since it was picked up
         if (false == area.random_rotation && false == before->random_rotation && static_cast<int>(ui()->rot_mode()) == m_fill_editing_panel_mode &&
             ui()->rot_val() == m_fill_editing_panel_value)
             area.rotation = m_fill_editing_rotation;
+        models = fill_models_now(area.id);
         erase_fill_area_models(area.id);
     }
     else
     {
-        undo.what = fill_undo::kind::added;
         area.id = fill_store::next_id();
         area.label = format(STR_C("Area %zu"), fill_store::areas().size() + 1);
     }
-    undo.id = area.id;
     area.seed = static_cast<std::uint32_t>(LocalRandom(0.0, 4294967295.0));
     // a changed area stays in its layer, with its models; a new one goes to the active layer
-    area.layer = before != nullptr ? undo.before.layer : scene::Layers.active();
+    area.layer = before.has_value() ? before->layer : scene::Layers.active();
 
     std::size_t target{0};
     std::size_t unsupported{0};
     area.objects = place_fill_area(area, target, unsupported);
     fill_store::put(area);
-    m_fill_undo = std::move(undo);
+    push_fill_step(area.id, std::move(before), area, std::move(models));
     m_fill_points.clear();
     m_fill_editing.clear();
 
@@ -5469,14 +5485,12 @@ void editor_mode::remove_fill_area(std::string const &Id)
         m_fill_editing.clear();
         m_fill_points.clear();
     }
-    fill_undo undo;
-    undo.what = fill_undo::kind::removed;
-    undo.id = Id;
-    undo.before = *area;
+    auto before{*area};
+    auto models{fill_models_now(Id)};
     auto const removed{erase_fill_area_models(Id)};
-    m_fill_status = format(STR_C("%s removed with its %zu objects"), undo.before.label.c_str(), removed);
+    m_fill_status = format(STR_C("%s removed with its %zu objects"), before.label.c_str(), removed);
     fill_store::forget(Id);
-    m_fill_undo = std::move(undo);
+    push_fill_step(Id, std::move(before), std::nullopt, std::move(models));
 }
 
 void editor_mode::show_fill_area(std::string const &Id)
@@ -5503,31 +5517,128 @@ void editor_mode::show_fill_area(std::string const &Id)
     Global.pCamera = Camera;
 }
 
-void editor_mode::undo_last_area_fill()
+void editor_mode::push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After, std::vector<EditorSnapshot::fill_model> Models)
 {
-    if (false == m_fill_undo.has_value())
+    trim_history();
+    EditorSnapshot step;
+    step.action = EditorSnapshot::Action::Fill;
+    if (auto const &shown{After.has_value() ? After : Before}; shown.has_value())
+    {
+        step.node_name = shown->label;
+        if (false == shown->outline.empty())
+            step.position = shown->outline.front();
+    }
+    step.fill = EditorSnapshot::fill_change{Id, std::move(Before), std::move(After), std::move(Models)};
+    m_history.push_back(std::move(step));
+    g_redo.clear();
+}
+
+void editor_mode::restore_fill(EditorSnapshot const &Snapshot, bool const Back)
+{
+    if (false == Snapshot.fill.has_value())
         return;
-    auto const undo{std::move(*m_fill_undo)};
-    m_fill_undo.reset();
-    if (m_fill_editing == undo.id)
+    auto const &change{*Snapshot.fill};
+    // the outline of this area in the tool would be filled as a change of what isn't there any more
+    if (m_fill_editing == change.id)
     {
         m_fill_editing.clear();
         m_fill_points.clear();
     }
-    auto const removed{erase_fill_area_models(undo.id)};
-    if (undo.what == fill_undo::kind::added)
+    auto const removed{erase_fill_area_models(change.id)};
+    auto const &wanted{Back ? change.before : change.after};
+    if (false == wanted.has_value())
     {
-        fill_store::forget(undo.id);
-        m_fill_status = format(STR_C("Removed %zu objects of the last fill"), removed);
+        fill_store::forget(change.id);
+        // taken back, a fill is gone; made again, a removal is
+        if (Back || false == change.before.has_value())
+            m_fill_status = format(STR_C("Removed %zu objects of the last fill"), removed);
+        else
+            m_fill_status = format(STR_C("%s removed with its %zu objects"), change.before->label.c_str(), removed);
         return;
     }
-    // changed or removed: the area as it was, filled again from its seed, which gives the same objects
+    // the area as it was, filled again from its seed, which gives the same objects
     std::size_t target{0};
     std::size_t unsupported{0};
-    auto before{undo.before};
-    before.objects = place_fill_area(before, target, unsupported);
-    fill_store::put(before);
-    m_fill_status = format(STR_C("%s back as it was, %zu objects"), before.label.c_str(), before.objects);
+    auto area{*wanted};
+    area.objects = place_fill_area(area, target, unsupported);
+    // taken back, the area is as it was just before the step, not as it was filled: the models removed or moved since are so again,
+    // or the steps which removed or moved them would be taken back onto models which aren't as they left them
+    if (Back)
+        area.objects = keep_fill_models(change.id, change.models);
+    fill_store::put(area);
+    m_fill_status = format(STR_C("%s back as it was, %zu objects"), area.label.c_str(), area.objects);
+}
+
+std::vector<editor_mode::EditorSnapshot::fill_model> editor_mode::fill_models_now(std::string const &Id) const
+{
+    std::vector<EditorSnapshot::fill_model> models;
+    for (auto const *model : fill_area_models(Id))
+        models.emplace_back(model->name(), model->location(), model->Angles(), model->Scale());
+    return models;
+}
+
+std::size_t editor_mode::keep_fill_models(std::string const &Id, std::vector<EditorSnapshot::fill_model> const &Models)
+{
+    std::size_t kept{0};
+    for (auto *model : fill_area_models(Id))
+    {
+        auto const stood{std::ranges::find(Models, model->name(), &EditorSnapshot::fill_model::name)};
+        if (stood == Models.end())
+        {
+            if (m_node == model)
+            {
+                m_node = nullptr;
+                ui()->set_node(nullptr);
+            }
+            erase_model(model);
+            continue;
+        }
+        ++kept;
+        if (model->location() != stood->position)
+            model->location(stood->position);
+        if (model->Angles() != stood->rotation)
+            m_editor.rotate(model, stood->rotation - model->Angles(), 0);
+        model->Scale(stood->scale);
+    }
+    return kept;
+}
+
+void editor_mode::relabel_fill_steps(std::string const &Id, std::string const &Label)
+{
+    auto const relabel = [&Id, &Label](EditorSnapshot &Step) {
+        if (false == Step.fill.has_value() || Step.fill->id != Id)
+            return;
+        for (auto *area : {&Step.fill->before, &Step.fill->after})
+            if (area->has_value())
+                (*area)->label = Label;
+        Step.node_name = Label;
+    };
+    std::ranges::for_each(m_history, relabel);
+    std::ranges::for_each(g_redo, relabel);
+}
+
+std::optional<std::size_t> editor_mode::last_fill_step() const
+{
+    auto const step{std::ranges::find_if(std::views::reverse(m_history), [](EditorSnapshot const &Step) { return Step.action == EditorSnapshot::Action::Fill; })};
+    if (step == m_history.rend())
+        return std::nullopt;
+    return static_cast<std::size_t>(std::distance(step, m_history.rend())) - 1;
+}
+
+void editor_mode::undo_last_area_fill()
+{
+    auto const step{last_fill_step()};
+    if (false == step.has_value())
+        return;
+    // the steps done since are taken back first, as Ctrl+Z would: left in the history they would point at models of the area which
+    // aren't there any more. Ctrl+Y makes them all again
+    while (m_history.size() > *step)
+    {
+        auto const steps{m_history.size()};
+        undo_last();
+        if (m_history.size() == steps)
+            break;
+    }
 }
 
 void editor_mode::draw_area_fill_outline() const
@@ -5641,10 +5752,12 @@ void editor_mode::render_area_fill()
     if (ImGui::Button(m_fill_editing.empty() ? STR_C("Fill area (Enter)") : STR_C("Fill again (Enter)")))
         finish_area_fill();
     ImGui::SameLine();
-    if (m_fill_undo.has_value())
+    if (last_fill_step().has_value())
     {
         if (ImGui::Button(STR_C("Undo last fill")))
             undo_last_area_fill();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Takes back the last fill, change or removal of an area, together with everything done after it. Ctrl+Y makes it all again"));
     }
     else
         ImGui::TextDisabled("%s", STR_C("Undo last fill"));
@@ -5694,6 +5807,7 @@ void editor_mode::render_fill_area_list()
             {
                 auto changed{area};
                 changed.label = name.data();
+                relabel_fill_steps(changed.id, changed.label);
                 fill_store::put(std::move(changed));
                 ImGui::PopID();
                 break; // the list changed under the loop
@@ -7474,112 +7588,6 @@ void editor_mode::render_shortcuts_window()
 {
 	if (false == m_shortcuts_open)
 		return;
-	struct shortcut
-	{
-		char const *keys;
-		char const *action;
-	};
-	struct group
-	{
-		char const *title;
-		std::vector<shortcut> shortcuts;
-	};
-	static std::vector<group> const groups{
-	    {"General",
-	     {{"F1", "This list of shortcuts"},
-	      {"Ctrl+S", "Save the scenery"},
-	      {"Ctrl+Z / Ctrl+Y", "Undo / redo"},
-	      {"Ctrl+Space", "Unpin all docks for the most of the view, or pin them back"},
-	      {"F9", "Log"},
-	      {"PrtScr", "Screenshot"},
-	      {"Ctrl+Shift+F11", "Export scenery dump"},
-	      {"F11", "Leave the editor"},
-	      {"Shift+F11", "Leave the editor into the cab of the nearest vehicle"},
-	      {"F10", "Quit the simulator"}}},
-	    {"Fields of work", {{"F2", "Surroundings"}, {"F3", "Tracks"}, {"F4", "Roads"}, {"F5", "Terrain"}, {"F6", "Catenary"}, {"F7", "Models"}}},
-	    {"Camera",
-	     {{"RMB held, mouse", "Look around"},
-	      {"RMB held, W S A D", "Fly forwards, back, left, right (arrows in the legacy scheme)"},
-	      {"RMB held, E / Q", "Fly up / down (Page Up / Page Down in the legacy scheme)"},
-	      {"F", "Fly to the selected"},
-	      {"O", "Top view, orthographic"},
-	      {"F8", "Wireframe on / off"}}},
-	    {"Ride along the track",
-	     {{"Y", "Ride along the track under the cursor, the tools working on; Y again leaves"},
-	      {"RMB held, W / S", "Drive; Shift faster, Ctrl+W / Ctrl+Down much faster"},
-	      {"RMB held, A / D", "Next track on the left / right"},
-	      {"Z", "The way at the next switch (it isn't thrown)"},
-	      {"RMB held, E / Q; wheel", "Higher / lower"},
-	      {"Ctrl+M", "Minimap, stations by their W4"}}},
-	    {"Gizmo",
-	     {{"Q / W / E", "Translate / rotate / scale; in the tracks they bring the hidden gizmo out"},
-	      {"R", "Local space"},
-	      {"Ctrl held while dragging", "Snap to the step set in the gizmo settings"},
-	      {"Tool options, Gizmo, Off", "Hides the gizmo, so nothing moves by chance; in the tracks it is hidden until Q, W or E"}}},
-	    {"Surroundings",
-	     {{"1 2 3 4 5", "Select, insert, brush, area fill, copy to bank"},
-	      {"LMB", "Select a model, or place one in the insert and brush modes"},
-	      {"Shift+LMB", "Add a model to the selection, or take it out"},
-	      {"Ctrl+RMB", "Menu of the selection at the cursor"},
-	      {"Ctrl+C / Ctrl+V", "Copy the selected models / paste them at the cursor"},
-	      {"Ctrl+G / Ctrl+Shift+G", "Group the selected models / take their group apart"},
-	      {"End", "Drop the selected onto the ground, each model of a group by itself"},
-	      {"Del", "Delete the selected"},
-	      {"B", "Bend the selected along the track"},
-	      {"Backspace", "Area fill: take the last point of the outline back"}}},
-	    {"Tracks",
-	     {{"Esc", "Select tool; cancels what's going on first"},
-	      {"L / T / U", "Lay track / switch / turntable"},
-	      {"H", "Throw the selected switch over to its other path, in the editor only"},
-	      {"G (C)", "Plan: a straight, its ends and the middle; a curve, its vertex and radius"},
-	      {"I / X / B", "Signals / kilometrage / posts along the track"},
-	      {"P / V / J", "Profile / speed / joints"},
-	      {"Ctrl+F", "Find a track by its name"},
-	      {"Shift+LMB", "Add a track to the selection, drag: a box"},
-	      {"RMB on a track", "What can be done with it"},
-	      {"K", "Split the selected track at the cursor, a break of the grade at the height of the ground"},
-	      {"L, LMB, LMB...", "Lay track: each click a bend of the straights, eased with a large curve; Enter lays them; a click on a free end goes on from it"},
-	      {"Tab while laying", "The points clicked next go along the middle of a curve seen on the photo, which ends at the last one; Tab again: back to the bends"},
-	      {"Drag from a free end", "Lead a track out of it: a straight, an arc and a straight where a curve is traced (Tab); onto another free end: join the two"},
-	      {"Ctrl+wheel", "Dragging from a free end: radius"},
-	      {"Shift+wheel", "Dragging over another free end: another way to join"},
-	      {"0-9 while laying", "Type the length of the next straight, Enter puts the point"},
-	      {"Alt held while laying", "The direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track; the first click with Alt goes onto the axis of the track"},
-	      {"N", "Parallel track: LMB on a track, then the side and the spacing"},
-	      {"Shift+LMB on a track in L", "The Parallel tool (N) with it"},
-	      {"Enter / Backspace", "Laying track: lay the points clicked / take back the last point"},
-	      {"Esc twice while laying", "Drop the points clicked and not laid yet"},
-	      {"Del", "Delete the selected tracks"}}},
-	    {"Plan of a curve",
-	     {{"G, LMB on a curve", "Its design: the vertex and the radius to drag in the view, the curvature in the panel"},
-	      {"Drag a plateau of the curvature band", "The radius of that arc"},
-	      {"Drag a ramp sideways", "The length of the transition curve"},
-	      {"Wheel over the band", "The radius by 5%, a transition by 5 m"},
-	      {"Apply to the scenery", "Lay the paths by the design; Ctrl+Z takes it back"}}},
-	    {"Trainset",
-	     {{"B, Trainset, LMB on a track", "Where the train stands"},
-	      {"LMB LMB on the list", "Adds the vehicle to the train"},
-	      {"LMB on a vehicle of the train", "Moves it, turns it around or takes it out"},
-	      {"Place and drive", "Puts the train on the track and gives the cab at once"}}},
-	    {"Vertical profile",
-	     {{"P, LMB on a track", "The grade line of its whole line, in the strip under the view"},
-	      {"Shift+LMB box", "The route between the outermost of the tracks, through the switches"},
-	      {"LMB + move on a point", "Change the grade before and after it"},
-	      {"LMB LMB on the line", "Add a point"},
-	      {"Del", "Remove the chosen point"},
-	      {"Wheel", "Zoom along the line"},
-	      {"Ctrl+wheel", "Stretch the heights"},
-	      {"RMB + move", "Move the view along the line"},
-	      {"Apply in the scenery", "Write the heights into the tracks; Ctrl+Z takes them back"}}},
-	    {"Roads",
-	     {{"Esc", "Finish the road being built"},
-	      {"Ctrl held", "Build: straight ahead"},
-	      {"Shift+LMB", "Select: add a point, or take it out"},
-	      {"K", "Split the road at the cursor, or make a point there"},
-	      {"P", "The vertical profile of the selected road, in a window of its own"},
-	      {"Del", "Delete the selected"}}},
-	    {"Terrain", {{"LMB", "Sculpt: raise; smooth: even out; chunks: add one"}, {"Shift+LMB", "Sculpt: lower; chunks: delete one"}}},
-	};
 	ImGui::SetNextWindowSize(ImVec2(620.0f * Global.ui_scale, 560.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
 	keep_on_screen("###shortcuts");
 	// it floats over the view, read better on a solid background
@@ -7592,47 +7600,7 @@ void editor_mode::render_shortcuts_window()
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Tutorial")))
 			m_first_steps_open = true;
-		auto const lower = [](std::string Text) {
-			std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-			return Text;
-		};
-		auto const wanted{lower(filter)};
-		auto const matches = [&](shortcut const &Item) { return wanted.empty() || lower(STR_C(Item.keys)).find(wanted) != std::string::npos || lower(STR_C(Item.action)).find(wanted) != std::string::npos; };
-		auto const picture{std::round(ImGui::GetTextLineHeight() * 1.15f)};
-		for (auto const &entry : groups)
-		{
-			if (std::none_of(entry.shortcuts.begin(), entry.shortcuts.end(), matches))
-				continue;
-			ImGui::SeparatorText(STR_C(entry.title));
-			if (false == ImGui::BeginTable(entry.title, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
-				continue;
-			ImGui::TableSetupColumn("##keys", ImGuiTableColumnFlags_WidthFixed, 250.0f * Global.ui_scale);
-			ImGui::TableSetupColumn("##action", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-			for (auto const &item : entry.shortcuts)
-			{
-				if (false == matches(item))
-					continue;
-				ImGui::TableNextColumn();
-				auto const words{gesture_picture(item.keys)};
-				if (false == words.empty())
-				{
-					auto const at{ImGui::GetCursorScreenPos()};
-					auto const drawn{gesture_draw(*ImGui::GetWindowDrawList(), at, picture, words, ImGui::GetColorU32(ImGuiCol_Text))};
-					ImGui::Dummy(ImVec2(drawn, picture));
-					ImGui::SameLine();
-					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((picture - ImGui::GetTextLineHeight()) * 0.5f));
-				}
-				if (words.empty() || false == gesture_keys_only(item.keys))
-					ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "%s", STR_C(item.keys));
-				else
-					ImGui::NewLine();
-				ImGui::TableNextColumn();
-				if (false == words.empty())
-					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((picture - ImGui::GetTextLineHeight()) * 0.5f));
-				ImGui::TextWrapped("%s", STR_C(item.action));
-			}
-			ImGui::EndTable();
-		}
+		editor_shortcuts::draw(editor_shortcuts::lower(filter));
 	}
 	ImGui::End();
 }
@@ -8345,7 +8313,6 @@ void editor_mode::exit()
     g_redo.clear();
     m_history.clear();
     m_orphans.clear();
-    m_fill_undo.reset();
     m_orthophoto.cancel_pending();
     m_orthophoto.detach_scene(); // the layer is an editor aid, keep it out of the other modes
     for (auto &layer : m_wms)
@@ -9301,6 +9268,26 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
     m_input.mouse.button(Button, Action);
 }
 
+char const *editor_mode::history_tag(EditorSnapshot::Action const Action)
+{
+    using enum EditorSnapshot::Action;
+    switch (Action)
+    {
+    case Add: return "ADD";
+    case Delete: return "DEL";
+    case Move: return "MOV";
+    case Rotate: return "ROT";
+    case Scale: return "SCA";
+    case TrackEdit: return "TRK";
+    case RoadEdit: return "ROAD";
+    case Array: return "ARR";
+    case Terrain: return "TER";
+    case Kilometrage: return "KM";
+    case Fill: return "FILL";
+    default: return "OTH";
+    }
+}
+
 void editor_mode::render_change_history(){
 
 
@@ -9335,17 +9322,7 @@ void editor_mode::render_change_history(){
     {
         auto &s = m_history[i];
         char buf[256];
-        std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i,
-                        s.action == EditorSnapshot::Action::Add ? "ADD" :
-                        s.action == EditorSnapshot::Action::Delete ? "DEL" :
-                        s.action == EditorSnapshot::Action::Move ? "MOV" :
-                        s.action == EditorSnapshot::Action::Rotate ? "ROT" :
-                        s.action == EditorSnapshot::Action::Scale ? "SCA" :
-                        s.action == EditorSnapshot::Action::TrackEdit ? "TRK" :
-                        s.action == EditorSnapshot::Action::RoadEdit ? "ROAD" :
-                        s.action == EditorSnapshot::Action::Array ? "ARR" :
-                        s.action == EditorSnapshot::Action::Terrain ? "TER" :
-                        s.action == EditorSnapshot::Action::Kilometrage ? "KM" : "OTH",
+        std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i, history_tag(s.action),
                         s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),
                         s.position.x, s.position.y, s.position.z);
 
