@@ -142,6 +142,54 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
 // the region of the statement of the index; none (0) for an index past the table, as std::string::npos
 std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+// whether the statements from first to last, those of a trainset (trainset, its vehicles, endtrainset), have one region and one
+// vehicles flag: a load by regions replays a vehicle apart from its trainset otherwise, and makes it with no trainset open
+bool StatementsTogether(statement_table const &table, std::size_t first, std::size_t last);
+// puts the statements from first to last, those of a trainset, with the whole package unless they're together already. the statement
+// of a vehicle gets a region of its own when the vehicle made a track on the run at the free end of its track (TTrack::NullCreate()).
+// returns: whether it moved them
+bool KeepTogether(statement_table &table, std::size_t first, std::size_t last);
+// a trainset as the recording of the scenery saw it: its first statement (trainset) and last (endtrainset), the statements of its
+// vehicles (made or not), the regions of its vehicles and of the tracks under them, the names of the vehicles, and whether any of
+// those keeps regions loaded (simulation::keeps_regions)
+struct RecordedTrainset {
+	std::size_t first{0};
+	std::size_t last{0};
+	std::vector<std::size_t> vehicleStatements;
+	std::vector<std::uint64_t> regions;
+	std::vector<std::string> vehicles;
+	bool keeps{false};
+};
+// the trainsets as the recording of the scenery reads their statements, each given by its index in the table
+class TrainsetRecording {
+public:
+	// a trainset statement opens one. leftOpen: the one before had no endtrainset, and was closed (Close()) as this one opened, at
+	// this statement: it ends with the statement ahead of this one. an older record, as when the one left open was empty and wasn't
+	// recorded, stays as it was
+	void Open(std::size_t index, bool leftOpen);
+	// a vehicle of the open trainset, made or not: the region its statement gets is one of the consist's own (PlaceTrainset())
+	void AddVehicle(std::size_t index);
+	// the statement closes the open trainset, recorded with its regions, vehicles and keeps as the record gives them
+	void Close(std::size_t index, RecordedTrainset record);
+	std::vector<RecordedTrainset> const &Trainsets() const { return trainsets; }
+
+private:
+	std::size_t first{0};
+	std::vector<std::size_t> vehicleStatements;
+	std::vector<RecordedTrainset> trainsets;
+};
+// places the statements of the trainset, all of them together. those of a consist standing with no driver go into the first of its
+// regions, so that a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded:
+// the regions of its vehicles, of the tracks under them and of the statements of its vehicles (a vehicle which made a track at the
+// free end of its own, TTrack::NullCreate()). its vehicles are added to the parked ones with that region, unsorted. those of a consist
+// with a driver, or with no regions, or with a region on a statement other than those of its vehicles go with the whole package.
+// returns: the regions of a consist placed, in their order, the first the one it went into, to be bound to it; nothing for one of the
+// whole package
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset);
+// puts with the whole package the trainsets whose statements are split across regions, or across the vehicles flag, once they were
+// placed (PlaceTrainset()): defensive, as a range of statements recorded for each trainset alone is together then. returns: the first
+// vehicle of each
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets);
 
 // an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
 // gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the

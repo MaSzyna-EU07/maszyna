@@ -45,17 +45,8 @@ struct deserializer_state {
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
-	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
-	// tracks under them, the names of the vehicles, and whether any of those keeps regions loaded (simulation::keeps_regions)
-	struct recorded_trainset {
-		std::size_t first { 0 };
-		std::size_t last { 0 };
-		std::vector<std::uint64_t> regions;
-		std::vector<std::string> vehicles;
-		bool keeps { false };
-	};
-	std::vector<recorded_trainset> trainsets;
-	std::size_t trainsetstart { 0 };
+	// the trainsets recorded
+	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
 	struct binding_source {
 		std::string_view reason;

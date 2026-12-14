@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <fstream>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -342,6 +343,82 @@ std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_vi
 
 std::uint64_t region_of_statement(statement_table const &Table, std::size_t const Index) {
 	return (Index < Table.statements.size() ? Table.statements[Index].region : 0);
+}
+
+bool StatementsTogether(statement_table const &table, std::size_t const first, std::size_t const last) {
+	if (last >= table.statements.size() || first > last)
+		return true;
+	auto const span{std::span{table.statements}.subspan(first, last - first + 1)};
+	auto const &head{span.front()};
+	return std::ranges::all_of(span, [&head](statement const &item) { return item.region == head.region && item.vehicles == head.vehicles; });
+}
+
+bool KeepTogether(statement_table &table, std::size_t const first, std::size_t const last) {
+	if (StatementsTogether(table, first, last))
+		return false;
+	for (auto &item : std::span{table.statements}.subspan(first, last - first + 1)) {
+		item.region = 0;
+		item.vehicles = false;
+	}
+	return true;
+}
+
+void TrainsetRecording::Open(std::size_t const index, bool const leftOpen) {
+	if (leftOpen && !trainsets.empty() && trainsets.back().last == index)
+		trainsets.back().last = index - 1;
+	first = index;
+	vehicleStatements.clear();
+}
+
+void TrainsetRecording::AddVehicle(std::size_t const index) {
+	vehicleStatements.push_back(index);
+}
+
+void TrainsetRecording::Close(std::size_t const index, RecordedTrainset record) {
+	record.first = first;
+	record.last = index;
+	record.vehicleStatements = std::move(vehicleStatements);
+	vehicleStatements.clear();
+	trainsets.push_back(std::move(record));
+}
+
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset) {
+	if (trainset.last >= table.statements.size() || trainset.first > trainset.last)
+		return {};
+	auto const range{std::span{table.statements}.subspan(trainset.first, trainset.last - trainset.first + 1)};
+	// a region on the statement of one of its vehicles is that of a track the vehicle made (TTrack::NullCreate()); a region on any other
+	// statement of the range is foreign, as trainset, reversed, assignment and endtrainset make nothing
+	auto const others{std::ranges::any_of(std::views::iota(trainset.first, trainset.last + 1), [&table, &trainset](std::size_t const index) {
+		return table.statements[index].region != 0 && std::ranges::find(trainset.vehicleStatements, index) == trainset.vehicleStatements.end();
+	})};
+	if (trainset.keeps || trainset.regions.empty() || others) {
+		KeepTogether(table, trainset.first, trainset.last);
+		return {};
+	}
+	auto regions{trainset.regions};
+	for (auto const &item : range) {
+		if (item.region != 0)
+			regions.push_back(item.region);
+	}
+	std::ranges::sort(regions);
+	auto const [last, end]{std::ranges::unique(regions)};
+	regions.erase(last, end);
+	for (auto &item : range) {
+		item.region = regions.front();
+		item.vehicles = true;
+	}
+	for (auto const &vehicle : trainset.vehicles)
+		table.parked_vehicles.emplace_back(vehicle, regions.front());
+	return regions;
+}
+
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets) {
+	std::vector<std::string> split;
+	for (auto const &trainset : trainsets) {
+		if (KeepTogether(table, trainset.first, trainset.last) && !trainset.vehicles.empty())
+			split.push_back(trainset.vehicles.front());
+	}
+	return split;
 }
 
 std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {

@@ -1008,39 +1008,37 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
 }
 
-// puts the statements of each trainset whose consist stands with no driver into the first region of its vehicles, binding the others
-// to it: a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded. a trainset
-// whose statements hold anything else than its own stays with the whole package. returns: the number of consists placed
+// places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the
+// first region of its vehicles, binding the others to it; those of every other trainset go with the whole package, all of them.
+// returns: the number of consists placed
 std::size_t
 place_trainsets( deserializer_state &State ) {
 
-    auto &statements { State.statements.statements };
     std::size_t placed { 0 };
-    for( auto const &trainset : State.trainsets ) {
-        if( trainset.keeps || trainset.regions.empty() || trainset.last >= statements.size() || trainset.first > trainset.last ) {
+    for( auto const &trainset : State.trainsets.Trainsets() ) {
+        auto const regions { world_logic_cache::PlaceTrainset( State.statements, trainset ) };
+        if( true == regions.empty() ) {
             continue;
         }
-        auto const others { std::ranges::any_of(
-            std::span { statements }.subspan( trainset.first, trainset.last - trainset.first + 1 ),
-            []( world_logic_cache::statement const &Item ) { return Item.region != 0; } ) };
-        if( others ) {
-            continue;
-        }
-        auto const region { std::ranges::min( trainset.regions ) };
-        for( auto const other : trainset.regions ) {
+        auto const region { regions.front() };
+        for( auto const other : regions ) {
             bind_noted( State, region, other, "a standing consist", "" );
-        }
-        for( auto index { trainset.first }; index <= trainset.last; ++index ) {
-            statements[ index ].region = region;
-            statements[ index ].vehicles = true;
-        }
-        for( auto const &vehicle : trainset.vehicles ) {
-            State.statements.parked_vehicles.emplace_back( vehicle, region );
         }
         ++placed;
     }
     std::ranges::sort( State.statements.parked_vehicles );
     return placed;
+}
+
+// a trainset whose statements are split across regions, or across the vehicles flag, once the statements are placed is a fault of the
+// placement: a load by regions would make its vehicles with no trainset open. it is logged, and the trainset goes with the whole package
+// (world_logic_cache::CheckTrainsets(), defensive: the ranges recorded for the trainsets don't overlap)
+void
+checkTrainsets( deserializer_state &state ) {
+
+    for( auto const &vehicle : world_logic_cache::CheckTrainsets( state.statements, state.trainsets.Trainsets() ) ) {
+        ErrorLog( std::format( R"(Bad logic cache: the statements of the trainset of vehicle "{}" were split across regions, it goes with the whole package)", vehicle ) );
+    }
 }
 
 // the regions a load by regions starts with: those around the vehicles which keep regions loaded, those of the parked vehicles the
@@ -2140,6 +2138,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
         auto const placedisolated { bind_references( *state ) };
+        checkTrainsets( *state );
         state->statements.start_regions = starting_regions( *state );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
@@ -2786,6 +2785,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
 
+        if( m_recording != nullptr && true == Scratchpad.trainset.is_open ) {
+            // the statement being read is the next one of the table
+            m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
+        }
         auto *vehicle { [ this, &Input, &Scratchpad, &nodedata ]() {
             own_load_draws const draws { nodedata.name, 5 };
             return deserialize_dynamic( Input, Scratchpad, nodedata ); }() };
@@ -3479,11 +3482,12 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 		}
 	}
 
+    auto const leftopen { Scratchpad.trainset.is_open };
+	open_trainset( Input, Scratchpad );
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
-        m_recording->trainsetstart = m_recording->statements.statements.size();
+        m_recording->trainsets.Open( m_recording->statements.statements.size(), leftopen );
     }
-	open_trainset( Input, Scratchpad );
 }
 
 void
@@ -3926,16 +3930,14 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     }
     if( m_recording != nullptr ) {
         // where the consist stands, for a load by regions (world.regions)
-        deserializer_state::recorded_trainset record;
-        record.first = m_recording->trainsetstart;
-        record.last = m_recording->statements.statements.size();
+        world_logic_cache::RecordedTrainset record;
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
             record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
             add_track_regions( record.regions, *vehicle );
             record.vehicles.push_back( vehicle->name() );
             record.keeps = record.keeps || keeps_regions( *vehicle );
         }
-        m_recording->trainsets.push_back( std::move( record ) );
+        m_recording->trainsets.Close( m_recording->statements.statements.size(), std::move( record ) );
     }
     // all done
     Scratchpad.trainset.is_open = false;
