@@ -2988,6 +2988,28 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     return true;
 }
 
+namespace {
+
+// the names gfx.postfx.motionblur.format, gfx.format.color and gfx.format.depth are read by, of the formats they're kept as
+std::string format_name( GLenum const Format ) {
+
+    switch( Format ) {
+        case GL_RG16F: { return "rg16f"; }
+        case GL_RG32F: { return "rg32f"; }
+        case GL_RGB8: { return "rgb8"; }
+        case GL_RGB16F: { return "rgb16f"; }
+        case GL_RGB32F: { return "rgb32f"; }
+        case GL_R11F_G11F_B10F: { return "r11f_g11f_b10f"; }
+        case GL_DEPTH_COMPONENT16: { return "z16"; }
+        case GL_DEPTH_COMPONENT24: { return "z24"; }
+        case GL_DEPTH_COMPONENT32: { return "z32"; }
+        case GL_DEPTH_COMPONENT32F: { return "z32f"; }
+        default: { return {}; }
+    }
+}
+
+} // namespace
+
 void
 global_settings::export_as_text( std::ostream &Output ) const {
 
@@ -3319,7 +3341,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
 
     export_as_text( Output, "compresstex", compress_tex );
     export_as_text( Output, "gfx.shadowmap.enabled", gfx_shadowmap_enabled );
-    // TODO: export fpslimit
+    if( minframetime.count() > 0.f ) {
+        // the settings keep the frame time the limit makes: back to frames per second, rounded off the float error
+        export_as_text( Output, "fpslimit", std::round( 1.f / minframetime.count() * 1000.f ) / 1000.f );
+    }
     export_as_text( Output, "randomseed", Global.random_seed );
     export_as_text( Output, "test.timeout", test.timeout );
     if( test.wall_timeout.has_value() ) {
@@ -3380,10 +3405,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
     export_as_text( Output, "gfx.postfx.motionblur.enabled", gfx_postfx_motionblur_enabled );
     export_as_text( Output, "gfx.postfx.motionblur.shutter", gfx_postfx_motionblur_shutter );
-    // TODO: export gfx_postfx_motionblur_format
+    export_as_text( Output, "gfx.postfx.motionblur.format", format_name( gfx_postfx_motionblur_format ) );
     export_as_text( Output, "gfx.postfx.chromaticaberration.enabled", gfx_postfx_chromaticaberration_enabled );
-    // TODO: export gfx_format_color
-    // TODO: export gfx_format_depth
+    export_as_text( Output, "gfx.format.color", format_name( gfx_format_color ) );
+    export_as_text( Output, "gfx.format.depth", format_name( gfx_format_depth ) );
     export_as_text( Output, "gfx.skiprendering", gfx_skiprendering );
     export_as_text( Output, "gfx.skippipeline", gfx_skippipeline );
     export_as_text( Output, "gfx.extraeffects", gfx_extraeffects );
