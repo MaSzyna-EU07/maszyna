@@ -10,6 +10,14 @@
 #include <format>
 #include <system_error>
 
+namespace {
+ScreenshotWriters &writers()
+{
+	static ScreenshotWriters instance;
+	return instance;
+}
+}
+
 void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 {
 	png_image png;
@@ -50,11 +58,27 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 	}
 
 	delete[] img;
+	writers().End();
 }
 
 void screenshot_manager::save(char *Image, int Width, int Height)
 {
-    std::jthread t(screenshot_save_thread, Image, Width, Height);
-	t.detach();
+	writers().Begin();
+	try
+	{
+		std::jthread t(screenshot_save_thread, Image, Width, Height);
+		t.detach();
+	}
+	catch (...)
+	{
+		// a thread that couldn't be started never ends its writer
+		writers().End();
+		throw;
+	}
+}
+
+void screenshot_manager::WaitForWriters()
+{
+	writers().Wait();
 }
 

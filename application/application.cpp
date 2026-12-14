@@ -1038,6 +1038,10 @@ void eu07_application::exit()
 	GfxRenderer->Shutdown();
 	m_network.reset();
 
+	step("the screenshots being written");
+	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
+	screenshot_manager::WaitForWriters();
+
 	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();

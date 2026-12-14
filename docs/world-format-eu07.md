@@ -37,7 +37,7 @@ Assumptions:
 Out of scope: the formats of models, textures and vehicles. `.eu07` refers to models by name. One thing streaming has to know
 about the models: with EU07M (`docs/eu07m-format.md` on `feat/eu07m-gref`, the drafts #535–#545, which go in instead of #521's
 E3D1), a model is no longer always one self-contained file. Its `GREF` section can name geometry blocks kept in the store of its
-family, `geometry.eu07mpack` in the folder of the models, which other models share. Preloading a tile's models therefore includes
+family, `geometry.ng3p` in the folder of the models, which other models share. Preloading a tile's models therefore includes
 the stores they read (section 11).
 
 ## 2. Current state
@@ -986,7 +986,7 @@ instancing, as models are today.
 
 | Element | Today | In `.eu07` |
 | --- | --- | --- |
-| A model (tree, mast, signal) | one copy of the model, instances in buckets per model (`instance_record`, GPU culling) | unchanged by `.eu07`: an `INST` chunk, 32 B per instance. An EU07M model may read part of its geometry from the store of its family (`GREF`, `geometry.eu07mpack`), so preloading a model includes its store |
+| A model (tree, mast, signal) | one copy of the model, instances in buckets per model (`instance_record`, GPU culling) | unchanged by `.eu07`: an `INST` chunk, 32 B per instance. An EU07M model may read part of its geometry from the store of its family (`GREF`, `geometry.ng3p`), so preloading a model includes its store |
 | Triangles from an `.inc` template (platform, crossing, fence) | go into the section separately for each instance (`basic_region::insert`) | a prefab: geometry once, instances as models |
 | The same geometry without a template | duplicated | detected by the hash of the local geometry and turned into a prefab |
 | The logic of a template (events, memcells) | a full copy per instance | the definition once, with places for parameters; an instance keeps only the parameter values |
@@ -1000,7 +1000,7 @@ keeps it. Two stores of the same design would mean two hashes, two loaders and t
 
 - **A prefab is an EU07M model** made by the compiler: nodes, materials and LODs, its primitives in the compact vertex of section 8.
   `INST` refers to a model id either way, whether the model was made by hand or by the compiler.
-- **The geometry of the prefabs sits in an EU07M store** (`geometry.eu07mpack`) in the folder of the generated models, one per
+- **The geometry of the prefabs sits in an EU07M store** (`geometry.ng3p`) in the folder of the generated models, one per
   scenery, or one shared by many sceneries with its hash in their dependencies. Shared elements then go into the package once.
 - **One loader.** The game opens the store the way it opens a family's, and the renderer's sharing of a block's range between models
   (the next step of EU07M) is what puts a prefab in VRAM once, with a reference count: loaded with the first tile that uses it, gone
@@ -1028,6 +1028,22 @@ The same for traction wires from the geometry of a span. It is a separate step a
 largest part of the unique geometry from the tiles.
 
 How much it gives has to be measured on real sceneries in step 2: the compiler can count the repeats before prefabs go into the format.
+
+**Measured (December 2026, the sceneries of pctga).** The compiler counts the repeats now: a load which writes the cache of the shapes
+(`world.terrain`) logs the template instances, their distinct geometries and the bytes of both layouts (`Prefab census:` in the log).
+What the counts settle:
+
+- The geometry of the prefabs goes into the scenery's own cache of the shapes, encoded as EU07M primitive blocks (their id and byte
+  check, read with `eu07m::read(span)`), not into generated model files nor a store shared by sceneries. On calkowo_v2 the template
+  instances are 97 % of the triangle corners, 187 thousand instances of 542 geometries; those geometries take 0.5 MB, so a shared
+  store would save little, and model files would need names on disk and `modelformat ng3d`.
+- "The logic once, the parameters per instance" doesn't pay in file size. The vegetation templates have no logic node, and their
+  parameter values alone pack to about what their instances take on the packed tape; for templates with real logic (signals, switch
+  drives) it saves tens of kB per template kind. What it could gain is load time.
+- There are no random sets in pctga: no scenery uses `include [ … ]`, and the parser allows random includes only in cab files, so the
+  variant groups are needed for traction alone.
+- The loader turns and moves the triangles of a scenery but doesn't scale them (`scale` reaches the models and the positions of
+  nodes), so an `INST` carries the placement of every template instance's shapes.
 
 ## 12. Backward compatibility
 
