@@ -38,3 +38,11 @@
 | vr/ | Virtual Reality Support |
 | widgets/ | HUD Elements |
 | world/ | Tracks, traction, events, memory cells, stations |
+
+# Named threads
+The threads the application keeps in `Global.threads` (started in application/application.cpp, joined at exit):
+
+| Name | Description |
+|--|--|
+| DiscordRPC | Refreshes the Discord rich presence |
+| LogService | Writes the log to the files and the console |
