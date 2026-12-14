@@ -1093,9 +1093,6 @@ msgstr "Obok jest inna prosta: romb przyciąga do rozstawu 4.00 / 4.50 / 4.75 m"
 msgid "close: %.2f m  %.1f°"
 msgstr "blisko: %.2f m  %.1f°"
 
-msgid "Drag: shift the straight sideways — close: parallel snap at %.2f m"
-msgstr "Przeciągnij: przesuwa prostą w bok, blisko innej przylega równolegle na %.2f m"
-
 msgid "Drag: shift the straight sideways — close: %.2f m  %.1f°"
 msgstr "Przeciągnij: przesuń prostą w bok — blisko: %.2f m  %.1f°"
 
@@ -3918,9 +3915,6 @@ msgstr "LPM podnosi teren pod pędzlem, Shift+LPM go obniża"
 msgid "LMB evens the terrain out under the brush"
 msgstr "LPM wyrównuje teren pod pędzlem"
 
-msgid "LMB adds a chunk next to the clicked one, Shift+LMB deletes it"
-msgstr "LPM dodaje kafel obok klikniętego, Shift+LPM go usuwa"
-
 msgid "A trainset on the selected track: written to the scenery on save, and to drive at once"
 msgstr "Stawia skład na zaznaczonym torze. Możesz nim od razu jechać, a przy zapisie trafia do scenerii"
 
@@ -6458,9 +6452,6 @@ msgstr "Kafle w pamięci: %zu%s"
 msgid ", changes not saved yet"
 msgstr ", zmiany jeszcze niezapisane"
 
-msgid "LMB selects the clicked chunk, Ctrl+LMB adds it to the selection or takes it away;\nthe point spacing of the selected chunks is converted in \"Chunk resolution\" below"
-msgstr "LPM zaznacza kliknięty kafel, Ctrl+LPM dodaje go do zaznaczenia albo z niego zdejmuje;\nodstęp punktów zaznaczonych kafli zmienia się w \"Rozdzielczość kafli\" poniżej"
-
 msgid "Water"
 msgstr "Woda"
 
@@ -8930,9 +8921,6 @@ msgstr "Wierzchołek %zu: krzywe przejściowe skrócone do %.1f / %.1f m, żeby 
 msgid "Vertex %zu: R reduced from %.1f to %.1f m, transitions to %.1f / %.1f m, to fit between the ends"
 msgstr "Wierzchołek %zu: R zmniejszony z %.1f do %.1f m, przejściowe do %.1f / %.1f m, żeby zmieścić się między końcami"
 
-msgid "Vertex %zu: transition curves shortened to %.1f / %.1f m, the circular arc keeps %.0f m"
-msgstr "Wierzchołek %zu: krzywe przejściowe skrócone do %.1f / %.1f m, łuk kołowy zachowuje %.0f m"
-
 msgid "Vertex %zu: cant lowered to %.0f mm, the shortened transition curves can't ramp more"
 msgstr "Wierzchołek %zu: przechyłka obniżona do %.0f mm, na skróconych krzywych przejściowych więcej nie narośnie"
 
@@ -9728,9 +9716,6 @@ msgstr "Kategoria"
 msgid "Description"
 msgstr "Opis"
 
-msgid "Description saved in \"%s\""
-msgstr "Opis zapisany w \"%s\""
-
 msgid "Describe a template to add it to the node bank"
 msgstr "Opisz szablon, żeby dodać go do Banku obiektów"
 
@@ -9838,9 +9823,6 @@ msgstr ". Kopia zapasowa sprzed usunięcia gruntu: %s"
 
 msgid "Changed nodes left unsaved (their files are included with parameters or more than once): %zu, %s"
 msgstr "Niezapisane zmienione obiekty (ich pliki są dołączane z parametrami albo więcej niż raz): %zu, %s"
-
-msgid "can't open file \"%s\""
-msgstr "nie da się otworzyć pliku \"%s\""
 
 msgid "the description isn't a list of named values"
 msgstr "opis nie jest listą nazwanych wartości"
@@ -11705,9 +11687,6 @@ msgstr "Wierzchołek %zu"
 msgid "No curve follows the points clicked along it"
 msgstr "Żaden łuk nie przechodzi przez punkty kliknięte wzdłuż niego"
 
-msgid "Curve: click points along the middle of the track, the last two on the straight after the curve. Tab: back to the straights"
-msgstr "Łuk: klikaj punkty po środku toru, dwa ostatnie na prostej za łukiem. Tab: z powrotem proste"
-
 msgid "Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo"
 msgstr "Proste: każdy kliknięty punkt to załamanie prostych, wyokrąglone dużym łukiem. Tab: łuk odrysowany ze zdjęcia"
 
@@ -11740,9 +11719,6 @@ msgstr "Dwa łuki z prostą między nimi, gdy punkty ją pokazują"
 
 msgid "The points along the curve may make two curves, turning the same way or not, with a straight between them, where these follow the points much closer than one curve"
 msgstr "Punkty wzdłuż łuku mogą dać dwa łuki, w tę samą stronę albo przeciwne, z prostą między nimi, gdy trzymają się punktów dużo lepiej niż jeden łuk"
-
-msgid "Click points along the middle of the track on the photo, the last two on the straight after the curve"
-msgstr "Klikaj punkty po środku toru na zdjęciu, dwa ostatnie na prostej za łukiem"
 
 msgid "Curves of the track laid"
 msgstr "Łuki kładzionego toru"
@@ -12392,9 +12368,6 @@ msgstr "Tor przecinający rozjazdu krzyżowego jest dalej połączony: rozjazd z
 
 msgid "Slip %s moved %.2f m along its track, its crossing track with it"
 msgstr "Rozjazd krzyżowy %s przesunięty o %.2f m wzdłuż toru, razem z torem przecinającym"
-
-msgid "The straights cross at 1:%.2f, %s is made for 1:%.2f and no slip template is made for that"
-msgstr "Proste krzyżują się pod 1:%.2f, %s jest na 1:%.2f i żaden szablon rozjazdu krzyżowego nie jest na taki skos"
 
 msgid "Base layers, under the scenery"
 msgstr "Podkłady, pod scenerią"
@@ -15291,9 +15264,6 @@ msgstr ", przechyłka %.0f mm"
 msgid "Click: select the anchor"
 msgstr "Klik: zaznacz kotwienie"
 
-msgid "Anchor %s selected: its settings are below, Del removes it"
-msgstr "Zaznaczone kotwienie %s: ustawienia poniżej, Del je usuwa"
-
 msgid "Anchor %s isn't at the end of any chain"
 msgstr "Kotwienie %s nie kończy żadnego łańcucha"
 
@@ -15497,9 +15467,6 @@ msgstr "Lina kotwienia przy linie nośnej"
 
 msgid "This track is on the same side of the pole as its cantilever: the second cantilever of an umbrella goes to a track on the other side"
 msgstr "Ten tor jest po tej samej stronie słupa co jego wysięgnik: drugi wysięgnik parasola idzie do toru po drugiej stronie"
-
-msgid "Umbrella %s separated: two cantilevers on their own mounts"
-msgstr "Parasol %s rozdzielony: dwa wysięgniki na własnych mocowaniach"
 
 msgid "Umbrella: %s"
 msgstr "Parasol: %s"
@@ -18883,9 +18850,6 @@ msgstr "Kliknięcie wybiera pojazd i przenosi do niego kamerę"
 msgid "(driven)"
 msgstr "(prowadzony)"
 
-msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."
-msgstr "Nie ma modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy po lewej."
-
 msgid "Takes the last change of the model back (Ctrl+Z)"
 msgstr "Cofa ostatnią zmianę modelu (Ctrl+Z)"
 
@@ -18919,9 +18883,6 @@ msgstr "żarówka"
 msgid "The model has no light sources yet."
 msgstr "Model nie ma jeszcze źródeł światła."
 
-msgid "The parts of a vehicle are held on its body: pick the body on the left."
-msgstr "Części pojazdu ustawia się na nadwoziu: wybierz nadwozie po lewej."
-
 msgid "The vehicle keeps a part as set here until As the vehicle has it is chosen. Nothing of it goes into the file."
 msgstr "Pojazd trzyma część tak, jak ją tu ustawisz, dopóki nie wybierzesz Jak w pojeździe. Nic z tego nie trafia do pliku."
 
@@ -18930,9 +18891,6 @@ msgstr "Wszystkie części modelu, tak jak jedna wisi na drugiej. Kliknięcie wy
 
 msgid "Search by name"
 msgstr "Szukaj po nazwie"
-
-msgid "Click a part of the model in the view, or pick one in the tool options, to change it here."
-msgstr "Kliknij część modelu w widoku albo wybierz ją w opcjach narzędzia, żeby ją tu zmienić."
 
 msgid "A light source"
 msgstr "Źródło światła"
@@ -19149,9 +19107,6 @@ msgstr "Ten model nie ma pliku .t3d, tylko gotowy plik (.e3d lub .ng3d). Na razi
 
 msgid "Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"
 msgstr "Zapisuje zmiany w pliku .t3d modelu; do tego czasu nic nie zmienia się na dysku"
-
-msgid "a part taken out isn't written in the .t3d itself"
-msgstr "usuniętej części nie ma w samym pliku .t3d"
 
 msgid "the changes overlap in the file"
 msgstr "zmiany nachodzą na siebie w pliku"
