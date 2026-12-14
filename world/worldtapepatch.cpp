@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
 #include <optional>
 
 #include "utilities/parser.h"
@@ -61,8 +62,7 @@ bool isNumber(std::string_view const Text) {
 	auto const mantissa{magnitude.substr(0, exponent)};
 	auto const point{mantissa.find('.')};
 	auto const whole{mantissa.substr(0, point)};
-	auto const fraction{point == std::string_view::npos ? std::string_view{} : mantissa.substr(point + 1)};
-	if ((whole.empty() && fraction.empty()) || (!whole.empty() && !allDigits(whole)) || (!fraction.empty() && !allDigits(fraction)))
+	if (auto const fraction{point == std::string_view::npos ? std::string_view{} : mantissa.substr(point + 1)}; (whole.empty() && fraction.empty()) || (!whole.empty() && !allDigits(whole)) || (!fraction.empty() && !allDigits(fraction)))
 		return false;
 	return exponent == std::string_view::npos || allDigits(withoutSign(magnitude.substr(exponent + 1)));
 }
@@ -71,27 +71,125 @@ std::int64_t lineCount(std::string_view const Text) {
 	return static_cast<std::int64_t>(std::ranges::count(Text, '\n'));
 }
 
-// the tokens which stand at the place of a name: the name of a node, three tokens after its keyword, and the token after each keyword
-// of a track which names an event or the isolated circuit
-std::vector<bool> namePlaces(std::vector<StatementToken> const &Tokens) {
-	static constexpr std::array<std::string_view, 4> naming{"event0", "event1", "event2", "isolated"};
-	std::vector<bool> result(Tokens.size(), false);
-	for (std::size_t index = 0; index < Tokens.size(); ++index) {
-		auto const keyword{lowered(Tokens[index].text)};
-		std::size_t place{0};
-		if (keyword == "node")
-			place = index + 3;
-		else if (std::ranges::find(naming, std::string_view{keyword}) != naming.end() || keyword.starts_with("eventall"))
-			place = index + 1;
-		if (place != 0 && place < result.size())
-			result[place] = true;
-	}
-	return result;
+// how a number may change at the place of a token of an edited text
+enum class Place {
+	// a value: of a node of a model, a track or a shape, of a transformation, of the camera, the fog, the light or the time, which
+	// nothing goes by but the place of what the statement makes
+	value,
+	// a name: of a node, an event or a trainset, or the event, the isolated circuit, the model of a fouling point or the memory cell of
+	// the friction a track names, which the statement table and the bindings of the regions go by
+	name,
+	// anything else, which may be a name: the other statements and kinds of nodes, and the tokens after one of them
+	other
+};
+
+template <std::size_t Size_>
+bool oneOf(std::array<std::string_view, Size_> const &Words, std::string_view const Word) {
+	return std::ranges::find(Words, Word) != Words.end();
 }
 
-// why the new token can't stand in the place of the old one, or the empty string when it can. Name: the old token stands at the
-// place of a name
-std::string tokenChange(StatementToken const &Old, StatementToken const &New, bool const Name) {
+// the keyword which ends a node of the type, of a type whose numbers are all values but its name; empty for another type
+std::string valueNodeEnd(std::string_view const Type) {
+	if (Type == "model" || Type == "track")
+		return std::format("end{}", Type);
+	if (Type.starts_with("triangle"))
+		return "endtri";
+	if (Type.starts_with("line"))
+		return "endline";
+	return {};
+}
+
+// the places of the tokens of an edited text, statement by statement from its first token, as the editor writes a span from the
+// beginning of a statement. a statement whose end can't be told, or a token which begins none of those known, leaves the rest of the
+// text other
+class PlaceWalk {
+public:
+	explicit PlaceWalk(std::vector<StatementToken> const &Tokens) : tokens{Tokens}, places(Tokens.size(), Place::other) {}
+
+	std::vector<Place> Walk() {
+		std::size_t index{0};
+		while (index < tokens.size())
+			index = statement(index);
+		return places;
+	}
+
+private:
+	// the places of the statement at the index; returns the index after it, the count of the tokens for one whose end isn't known
+	std::size_t statement(std::size_t Index);
+	std::size_t node(std::size_t Index);
+	std::string word(std::size_t const Index) const { return Index < tokens.size() ? lowered(tokens[Index].text) : std::string{}; }
+	// the index after the first token from the index which is the keyword, the count of the tokens if none is
+	std::size_t after(std::size_t Index, std::string_view Keyword) const;
+	void name(std::size_t const Index) {
+		if (Index < places.size())
+			places[Index] = Place::name;
+	}
+	// the tokens from First up to Last are values, but for the names among them
+	void values(std::size_t First, std::size_t Last);
+
+	std::vector<StatementToken> const &tokens;
+	std::vector<Place> places;
+};
+
+std::size_t PlaceWalk::statement(std::size_t const Index) {
+	// the statements of numbers only: by the count of their numbers, up to their end keyword, and with nothing after their keyword
+	static constexpr std::array<std::string_view, 3> transformations{"origin", "rotate", "scale"};
+	static constexpr std::array<std::string_view, 4> settings{"camera", "atmo", "light", "time"};
+	static constexpr std::array<std::string_view, 5> bare{"endorigin", "endscale", "group", "endgroup", "firstinit"};
+	auto const keyword{word(Index)};
+	if (keyword == "node")
+		return node(Index);
+	if (keyword == "event" || keyword == "trainset") {
+		name(Index + 1);
+		return after(Index + 1, std::format("end{}", keyword));
+	}
+	if (oneOf(transformations, keyword)) {
+		values(Index + 1, Index + 4);
+		return std::min(Index + 4, tokens.size());
+	}
+	if (oneOf(settings, keyword)) {
+		auto const end{after(Index + 1, std::format("end{}", keyword))};
+		values(Index + 1, end);
+		return end;
+	}
+	return oneOf(bare, keyword) ? Index + 1 : tokens.size();
+}
+
+std::size_t PlaceWalk::node(std::size_t const Index) {
+	// the keywords of a track followed by the name of its event, isolated circuit, model of a fouling point or memory cell of the friction
+	static constexpr std::array<std::string_view, 10> trackNames{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2", "isolated", "fouling1", "fouling2", "friction"};
+	name(Index + 3);
+	auto const type{word(Index + 4)};
+	auto const endmark{valueNodeEnd(type)};
+	if (endmark.empty())
+		return tokens.size();
+	auto const end{after(Index + 5, endmark)};
+	if (type == "track") {
+		for (auto index{Index + 5}; index < end; ++index) {
+			if (oneOf(trackNames, word(index)))
+				name(index + 1);
+		}
+	}
+	values(Index + 1, Index + 3);
+	values(Index + 5, end);
+	return end;
+}
+
+std::size_t PlaceWalk::after(std::size_t const Index, std::string_view const Keyword) const {
+	auto const from{tokens.begin() + static_cast<std::ptrdiff_t>(std::min(Index, tokens.size()))};
+	auto const found{std::ranges::find_if(from, tokens.end(), [Keyword](StatementToken const &Token) { return equalNoCase(Token.text, Keyword); })};
+	return found == tokens.end() ? tokens.size() : static_cast<std::size_t>(found - tokens.begin()) + 1;
+}
+
+void PlaceWalk::values(std::size_t const First, std::size_t const Last) {
+	for (auto index{First}; index < std::min(Last, places.size()); ++index) {
+		if (places[index] == Place::other)
+			places[index] = Place::value;
+	}
+}
+
+// why the new token can't stand in the place of the old one, or the empty string when it can. Where: the place of the old token
+std::string tokenChange(StatementToken const &Old, StatementToken const &New, Place const Where) {
 	if (Old.included != New.included || Old.file != New.file)
 		return std::format(R"("{}" comes from another file than "{}")", New.text, Old.text);
 	if (Old.included && (Old.line != New.line || Old.begin != New.begin || Old.end != New.end))
@@ -102,8 +200,10 @@ std::string tokenChange(StatementToken const &Old, StatementToken const &New, bo
 		return std::format(R"("{}" becomes "{}", the case changed)", Old.text, New.text);
 	if (!isNumber(Old.text) || !isNumber(New.text))
 		return std::format(R"("{}" becomes "{}", only numbers may change)", Old.text, New.text);
-	if (Name)
+	if (Where == Place::name)
 		return std::format(R"(the name "{}" becomes "{}")", Old.text, New.text);
+	if (Where == Place::other)
+		return std::format(R"("{}" becomes "{}" in a statement whose numbers may be names)", Old.text, New.text);
 	if (hasLetter(New.text) && !hasLetter(Old.text))
 		return std::format(R"("{}" becomes "{}", a number with an exponent the reader may lower)", Old.text, New.text);
 	return {};
@@ -113,9 +213,9 @@ std::string tokenChange(StatementToken const &Old, StatementToken const &New, bo
 std::string tokensChange(PreparedEdit const &Edit) {
 	if (Edit.oldTokens.size() != Edit.newTokens.size() || Edit.oldWords.size() != Edit.newWords.size())
 		return std::format("{} tokens become {}", Edit.oldTokens.size(), Edit.newTokens.size());
-	auto const names{namePlaces(Edit.oldTokens)};
+	auto const places{PlaceWalk{Edit.oldTokens}.Walk()};
 	for (std::size_t index = 0; index < Edit.oldTokens.size(); ++index) {
-		if (auto const reason{tokenChange(Edit.oldTokens[index], Edit.newTokens[index], names[index])}; !reason.empty())
+		if (auto const reason{tokenChange(Edit.oldTokens[index], Edit.newTokens[index], places[index])}; !reason.empty())
 			return reason;
 	}
 	// the words of the directives: the files and the parameters of the includes, which give no token of their own
@@ -128,6 +228,15 @@ std::string tokensChange(PreparedEdit const &Edit) {
 	return {};
 }
 
+// whether the text read by itself leaves a comment or a quote open at its end: then the comment or the quote goes on past the span in
+// the file, and what follows the span reads otherwise than the tokens of the span say
+bool leavesOpen(std::string const &Text, std::string const &Sceneryfolder, bool const Loadtraction) {
+	// a word put after the text, read as a word of its own only once every comment and quote of the text is closed
+	constexpr std::string_view mark{"\x01"};
+	auto const words{Tokens(std::format("{} {}", Text, mark), Sceneryfolder, Loadtraction, false)};
+	return words.empty() || words.back().text != mark;
+}
+
 // the edit of the span checked and tokenised. returns the empty string when it can be patched, the reason otherwise
 std::string prepareEdit(FileEdits const &File, SpanEdit const &Edit, std::string const &Sceneryfolder, bool const Loadtraction, PreparedEdit &Result) {
 	auto const begin{static_cast<std::size_t>(Edit.begin)};
@@ -137,6 +246,10 @@ std::string prepareEdit(FileEdits const &File, SpanEdit const &Edit, std::string
 	auto const separator{separated ? File.before.substr(end, 1) : std::string{}};
 	Result.before = File.before.substr(begin, end - begin) + separator;
 	Result.after = Edit.text + separator;
+	if (leavesOpen(Result.before, Sceneryfolder, Loadtraction))
+		return "the old text leaves a comment or a quote open at the end of its span";
+	if (leavesOpen(Result.after, Sceneryfolder, Loadtraction))
+		return "the new text leaves a comment or a quote open at the end of its span";
 	Result.oldTokens = Tokens(Result.before, Sceneryfolder, Loadtraction, true);
 	Result.newTokens = Tokens(Result.after, Sceneryfolder, Loadtraction, true);
 	Result.oldWords = Tokens(Result.before, Sceneryfolder, Loadtraction, false);
@@ -331,7 +444,7 @@ std::string SegmentPatch::begin() {
 
 void SegmentPatch::noteFile(std::string_view const Name) {
 	auto const found{std::ranges::find_if(edits, [Name](PreparedFile const &File) { return File.file == Name; })};
-	fileEdits.push_back(found != edits.end() ? &*found : nullptr);
+	fileEdits.push_back(found != edits.end() ? std::to_address(found) : nullptr);
 	fileIndices.push_back(static_cast<std::size_t>(found - edits.begin()));
 	scenario.push_back(Name == scenarioFile);
 }
@@ -477,8 +590,7 @@ std::string SegmentPatch::text(std::string_view const Text) {
 	auto const words{wordCount(Text)};
 	auto const &next{edit.newTokens[run.token - 1]};
 	for (std::size_t const skip : {std::size_t{1}, std::size_t{0}}) {
-		auto const from{static_cast<std::size_t>(old.end) + skip};
-		if (from >= edit.before.size() || headerOf(std::string_view{edit.before}.substr(from), words) != Text || from + Text.size() >= edit.before.size())
+		if (auto const from{static_cast<std::size_t>(old.end) + skip}; from >= edit.before.size() || headerOf(std::string_view{edit.before}.substr(from), words) != Text || from + Text.size() >= edit.before.size())
 			continue;
 		auto const to{static_cast<std::size_t>(next.end) + skip};
 		auto const header{to < edit.after.size() ? headerOf(std::string_view{edit.after}.substr(to), words) : std::string_view{}};
@@ -543,7 +655,8 @@ std::vector<StatementToken> Tokens(std::string const &Text, std::string const &S
 	std::vector<StatementToken> result;
 	cParser input{Text, cParser::buffer_TEXT, Sceneryfolder, Loadtraction};
 	input.expandIncludes = Includes;
-	for (auto token{input.getToken<std::string>(false)}; !token.empty(); token = input.getToken<std::string>(false)) {
+	auto token{input.getToken<std::string>(false)};
+	while (!token.empty()) {
 		auto &item{result.emplace_back()};
 		item.included = input.LineMain() < 0;
 		if (item.included)
@@ -552,6 +665,7 @@ std::vector<StatementToken> Tokens(std::string const &Text, std::string const &S
 		item.line = input.Line();
 		item.begin = static_cast<std::int64_t>(input.TokenBegin());
 		item.end = static_cast<std::int64_t>(input.TokenEnd());
+		token = input.getToken<std::string>(false);
 	}
 	return result;
 }
@@ -566,8 +680,7 @@ std::string PrepareEdits(std::vector<FileEdits> const &Edits, std::string const 
 		std::size_t line{1};
 		std::size_t counted{0};
 		for (auto const &edit : file.edits) {
-			auto const size{static_cast<std::int64_t>(file.before.size())};
-			if (edit.begin < 0 || edit.end < edit.begin || edit.end > size || (!prepared.edits.empty() && edit.begin < prepared.edits.back().end))
+			if (auto const size{static_cast<std::int64_t>(file.before.size())}; edit.begin < 0 || edit.end < edit.begin || edit.end > size || (!prepared.edits.empty() && edit.begin < prepared.edits.back().end))
 				return std::format(R"(an edit of "{}" outside the file or out of order)", file.file);
 			auto const begin{static_cast<std::size_t>(edit.begin)};
 			line += static_cast<std::size_t>(lineCount(std::string_view{file.before}.substr(counted, begin - counted)));

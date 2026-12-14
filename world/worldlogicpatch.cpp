@@ -282,6 +282,7 @@ public:
 private:
 	std::string read();
 	std::string prepare();
+	std::string wholeIncludes() const;
 	std::string patchSegments();
 	void patchOne(PatchedPart &Part) const;
 	std::string placeEdits();
@@ -381,6 +382,8 @@ std::string CachePatch::prepare() {
 	}
 	if (auto const failure{world_tape_patch::PrepareEdits(edits, request.sceneryFolder, request.loadTraction, prepared)}; !failure.empty())
 		return failure;
+	if (auto const failure{wholeIncludes()}; !failure.empty())
+		return failure;
 	if (!settings.terrain)
 		return {};
 	// world.terrain: the shapes are in the cache of the shapes, which the patch doesn't make
@@ -389,6 +392,22 @@ std::string CachePatch::prepare() {
 			if (anyToken(edit, isShape))
 				return std::format(R"("{}":{}: a shape of the cache of the shapes)", file.file, edit.line);
 		}
+	}
+	return {};
+}
+
+// the includes of the scenario file a shared segment holds whole are named by their directives and the transformations in force at them
+// (include_key()), which an include or a directive edited in the scenario file would change
+std::string CachePatch::wholeIncludes() const {
+	if (std::ranges::none_of(blocks.segments, [](split_blocks::listed const &Item) { return Item.include != 0; }))
+		return {};
+	for (std::size_t index = 0; index < request.files.size(); ++index) {
+		if (indices[index] != 0)
+			continue;
+		auto const &file{request.files[index]};
+		auto const directive{std::ranges::any_of(prepared[index].edits, [](world_tape_patch::PreparedEdit const &Edit) { return anyToken(Edit, isDirective); })};
+		if (directive || std::ranges::any_of(file.edits, [](Edit const &Item) { return Item.kind == EditKind::include; }))
+			return std::format(R"("{}": an include or a directive of the scenario file, before an include a segment holds whole)", file.file);
 	}
 	return {};
 }
@@ -567,6 +586,7 @@ std::string CachePatch::buildSegments(std::vector<world_logic_cache::segment> &S
 		for (auto const file : listed.files)
 			part.files.push_back(nameOf(blocks, file));
 		part.key = listed.key;
+		part.include = listed.include;
 		part.shared = listed.shared;
 		if (listed.shared != 0)
 			part.taken = static_cast<std::size_t>(listed.size);
@@ -602,7 +622,7 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 		stamps[indices[index]] = stamp;
 	}
 	outcome.source = world_logic_cache::source_hash(blocks.files, stamps, settings);
-	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, blocks.files, stamps, request.engine, outcome.source, table);
+	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, blocks.files, stamps, request.engine, settings, table);
 }
 
 } // namespace

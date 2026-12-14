@@ -86,9 +86,13 @@ struct PreparedFile {
 std::vector<StatementToken> Tokens(std::string const &Text, std::string const &Sceneryfolder, bool Loadtraction, bool Includes);
 
 // tokenises the old and the new text of each edited statement and checks they differ only in numbers: the same count of tokens, the
-// same files and places of the tokens of the includes, and no token but a number changed, nor one at the place of a name (of a node,
-// of the events of a track, of its isolated circuit). returns the empty string when the edits can be patched, the reason why not
-// otherwise. the edits of a comment hold no token, and only move what comes after them
+// same files and places of the tokens of the includes, and no token but a number changed. a number only where it is a value, as the
+// statement table and the bindings of the regions go by the names, and a number elsewhere may be one: in a node of a model, a track or
+// a shape but its name and the names a track gives (its events, isolated circuit, fouling points, the memory cell of its friction), in
+// a transformation (origin, rotate, scale), the camera, the fog (atmo), the light and the time, the statements read from the first
+// token of the span on. nor may the old or the new text leave a comment or a quote open at the end of its span, which would change
+// how what follows the span reads. returns the empty string when the edits can be patched, the reason why not otherwise. the edits of
+// a comment hold no token, and only move what comes after them
 std::string PrepareEdits(std::vector<FileEdits> const &Edits, std::string const &Sceneryfolder, bool Loadtraction, std::vector<PreparedFile> &Prepared);
 
 struct PatchedSegment {

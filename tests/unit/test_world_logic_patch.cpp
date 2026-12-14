@@ -150,16 +150,16 @@ std::string const scenarioFile{"//$c 1.000 2.000 3.000 0.10000 0.20000\n"
                                "node 100 0 M_c model 4001.0 0.0 4002.0 0 Dom.t3d none endmodel\n"};
 
 // the map: an instance of a template with an origin, and enough models for a segment of its own; all in the middle of a region
-std::string mapFile() {
-	std::string map{"include tree.inc 4010.0 0.0 4020.0 45 end\n"};
+std::string mapFile(std::string_view const Rotation = "45") {
+	auto map{std::format("include tree.inc 4010.0 0.0 4020.0 {} end\n", Rotation)};
 	for (std::size_t index = 0; index < 3000; ++index)
 		map += std::format("node {} 0 m{} model {} 0 4000 0 Dom.t3d none endmodel\n", index, index, index + 1000);
 	return map;
 }
 
-void writeScenario(test::scratch_folder const &Folder) {
+void writeScenario(test::scratch_folder const &Folder, std::string_view const Rotation = "45") {
 	Folder.write("tree.inc", treeTemplate);
-	Folder.write("map.scm", mapFile());
+	Folder.write("map.scm", mapFile(Rotation));
 	Folder.write("a.scn", scenarioFile);
 }
 
@@ -226,7 +226,7 @@ std::vector<world_logic_patch::FileEdits> editNumbers(test::scratch_folder const
 	model.location = std::array{2500.25, 3996.5};
 	auto scenario{change(scenarioFile, "node 100 0 M_a model 4010.0 0.0 4020.0 0", "node 100 0 M_a model 4012.5 0.0 4021.0 90", node)};
 	scenario.location = std::array{4012.5, 4021.0};
-	return {edited(Folder, "a.scn", scenarioFile, {change(scenarioFile, "//$c 1.000 2.000 3.000", "//$c 11.500 2.000 -3.250", mark), scenario}),
+	return {edited(Folder, "a.scn", scenarioFile, {change(scenarioFile, "//$c 1.000 2.000 3.000 0.10000 0.20000\n", "//$c 11.500 2.000 -3.250 0.10000 0.20000\n", mark), scenario}),
 	        edited(Folder, "map.scm", map, {change(map, "include tree.inc 4010.0 0.0 4020.0 45 end", "include tree.inc 4010.25 0.0 4021.0 135 end", include), model})};
 }
 
@@ -269,6 +269,30 @@ TEST_CASE("the logic cache patched after edits of numbers is the one a full buil
 	}
 	// the transformations of the statements of the tree moved follow it
 	CHECK(patched.statements.contexts != before.statements.contexts);
+}
+
+TEST_CASE("an include turned from no rotation adds transformations, and the statements after it take the indices of the full build") {
+	test::scratch_folder const folder{"logic_patch_contexts"};
+	writeScenario(folder, "0");
+	build(folder);
+	auto const before{blocksOf(folder)};
+	auto const map{mapFile("0")};
+	using enum world_logic_patch::EditKind;
+	auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, "include tree.inc 4010.0 0.0 4020.0 0 end", "include tree.inc 4010.0 0.0 4020.0 30 end", include)})})};
+	world_logic_patch::Outcome outcome;
+	auto const failure{world_logic_patch::Patch(asked, outcome)};
+	INFO(failure);
+	REQUIRE(failure.empty());
+	auto const patched{blocksOf(folder)};
+	std::filesystem::remove(folder.path("a.logic.eu07"));
+	std::filesystem::remove_all(folder.path("logic"));
+	build(folder);
+	auto const full{blocksOf(folder)};
+	// the rotation of 30 differs from the transformations around it, which no longer fold into those before
+	CHECK(full.statements.contexts.size() == before.statements.contexts.size() + 2);
+	CHECK(patched.statements.contexts == full.statements.contexts);
+	CHECK(patched.statements == full.statements);
+	CHECK(patched.source == full.source);
 }
 
 TEST_CASE("the segments an edit patches are those which hold the edited file") {
