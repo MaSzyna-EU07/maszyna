@@ -127,6 +127,7 @@ else()
 endif()
 option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
+option(WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
 option(ENABLE_MCC "Enable multicore compilation" ON)
@@ -1146,6 +1147,11 @@ set_target_properties( ${PROJECT_NAME}
 check_cxx_symbol_exists(__GNUC__ "" COMPILER_HAVE_GNUC)
 if (COMPILER_HAVE_GNUC)
 	target_compile_options(eu07_settings INTERFACE -fvisibility=hidden)
+endif()
+
+# only the targets of the project link eu07_settings: the libraries of ref/ keep building with their own settings
+if (WARNINGS_AS_ERRORS)
+	target_compile_options(eu07_settings INTERFACE $<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>)
 endif()
 
 if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
