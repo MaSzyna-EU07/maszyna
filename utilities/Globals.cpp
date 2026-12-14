@@ -2371,6 +2371,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_generate;
     }
+    else if (Token == "treegenx.classic")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_classic;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -3376,6 +3381,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
+    export_as_text( Output, "treegenx.classic", treegenx_classic );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );

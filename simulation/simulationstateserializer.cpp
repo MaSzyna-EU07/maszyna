@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TreeGenXModels.h"
+#include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
@@ -823,6 +824,7 @@ current_load_settings( bool const Binaryterrain ) {
     settings.binary_terrain = Binaryterrain;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.classicTrees = Global.treegenx_classic;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -1253,6 +1255,17 @@ deserializer_state::~deserializer_state() {
 
 namespace {
 
+// treegenx.classic: the classic trees are read as trees of TreeGenX, the include files opened as they were
+void
+read_classic_trees( cParser &Parser ) {
+
+    if( false == Global.treegenx_classic ) {
+        return;
+    }
+    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
+        return trees::classic_tree_text( File, Parameters, trees::pool_settings{} ); } );
+}
+
 // the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
 void
 remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) {
@@ -1330,6 +1343,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
 
 	state->scratchpad.name = Scenariofile;
+    read_classic_trees( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
     // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
     state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
@@ -4714,6 +4728,8 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
+	// a classic tree edited stays the tree of TreeGenX it was loaded as
+	read_classic_trees(parser);
 	// the template is processed with the placement its directive is going to be loaded with
 	scene::scratch_data scratch;
 	scratch.location.offset.emplace(Context.offset);

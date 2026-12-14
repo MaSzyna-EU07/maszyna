@@ -3,6 +3,7 @@
 #include "doctest.h"
 
 #include "scratch.h"
+#include "world/trees/treeclassic.h"
 #include "world/trees/treeexport.h"
 #include "world/trees/treehabitat.h"
 #include "world/trees/treemath.h"
@@ -942,4 +943,56 @@ TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on 
 	CHECK(trees::lerp(3.f, 3.f, 0.9f) == 3.f);
 	CHECK(trees::lerp(-2.f, 6.f, 0.f) == -2.f);
 	CHECK(trees::lerp(-2.f, 6.f, 1.f) == 6.f);
+}
+
+TEST_CASE("treegenx: a classic tree is grown as the species its texture shows, a texture of no tree stays as it is")
+{
+	CHECK(trees::classic_species("l61_plants/drzewo1024a") == "brzoza_brodawkowata");
+	// as the sceneries write it: another case, backslashes, the extension
+	CHECK(trees::classic_species("L61_Plants\\Drzewo1024K.dds") == "sosna_zwyczajna");
+	CHECK(trees::classic_species("plants/rozi_krzew_4") == "mirabelka");
+	CHECK(trees::classic_species("zima/plants/buk1") == "buk_zwyczajny");
+	// one not in the table: by the words of its name
+	CHECK(trees::classic_species("zima/plants/jesion2") == "klon_zwyczajny");
+	auto const shrub{trees::classic_species("moje/krzaczek7")};
+	REQUIRE(shrub.has_value());
+	CHECK((*shrub == "tarnina" || *shrub == "mirabelka"));
+	CHECK(trees::classic_species("moje/drzewko7").has_value());
+	// grass, reeds and crops on the quads of tree.inc
+	CHECK_FALSE(trees::classic_species("grass_l61/@18").has_value());
+	CHECK_FALSE(trees::classic_species("rzepak").has_value());
+	CHECK_FALSE(trees::classic_species("plants/nawloc").has_value());
+	CHECK_FALSE(trees::classic_species("plants/trava3").has_value());
+}
+
+TEST_CASE("treegenx: the include of a classic tree reads a model node of the pool at its place, the same in every load")
+{
+	trees::pool_settings const settings;
+	std::vector<std::string> const birch{"l61_plants/drzewo1024a", "120.5", "3.0", "-40.25", "30", "14", "4"};
+	auto const text{trees::classic_tree_text("tree.inc", birch, settings)};
+	REQUIRE(text.has_value());
+	CHECK(text->starts_with("origin 120.5 3.0 -40.25\n"));
+	CHECK(text->find("node -1 0 none model 0 0 0 ") != std::string::npos);
+	CHECK(text->find(" treegenx/brzoza_brodawkowata_h") != std::string::npos);
+	// the state after the template as the template leaves it
+	CHECK(text->ends_with("rotate 0 0 0\nendorigin\n"));
+	CHECK(trees::classic_tree_text("tree.inc", birch, settings) == text);
+	// the variant named is one the pool makes
+	auto const model{text->substr(text->find("treegenx/"), text->find(" none scale") - text->find("treegenx/"))};
+	auto const variant{trees::parse_variant(model)};
+	REQUIRE(variant.has_value());
+	CHECK(variant->height == trees::class_height(14.f, settings));
+	// treesmall.inc is seen up to 300 m, as its quads; the folder of the file and its case don't matter
+	auto const nearby{trees::classic_tree_text("SCENERY/TreeSmall.inc", birch, settings)};
+	REQUIRE(nearby.has_value());
+	CHECK(nearby->find("node 300 0 none model") != std::string::npos);
+	// another template, a texture of no tree, too few parameters and a tree of no height stay as they are
+	CHECK_FALSE(trees::classic_tree_text("grass.inc", birch, settings).has_value());
+	std::vector<std::string> grass{birch};
+	grass[0] = "grass_l61/@18";
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", grass, settings).has_value());
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", std::vector<std::string>{birch.begin(), birch.begin() + 5}, settings).has_value());
+	std::vector<std::string> flat{birch};
+	flat[5] = "0";
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", flat, settings).has_value());
 }

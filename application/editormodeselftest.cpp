@@ -87,6 +87,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        middle, point), height (origin, bottom, top, edge, point), point=<x>,<y>,<z>,
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
+//   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it

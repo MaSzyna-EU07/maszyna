@@ -674,6 +674,9 @@ struct global_settings {
     // their textures and their binary copies, whatever convertmodels says). no: it writes nothing there, the trees whose
     // models are there are drawn and the others left out; for a run which mustn't change the game data
     bool treegenx_generate = true;
+    // treegenx.classic: the classic trees of the sceneries (tree.inc, treesmall.inc, treebig.inc) are drawn as trees of TreeGenX of
+    // the species their texture shows (world/trees/treeclassic.h); off, they're the crossed quads they were
+    bool treegenx_classic = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
