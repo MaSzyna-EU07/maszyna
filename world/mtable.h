@@ -18,8 +18,6 @@ http://mozilla.org/MPL/2.0/.
 namespace Mtable
 {
 
-static char const *const hrsd = ".";
-
 // Ra: pozycja zerowa rozkładu chyba nie ma sensu
 // Ra: numeracja przystanków jest 1..StationCount
 
@@ -112,7 +110,3 @@ class TMTableTime
 };
 
 }
-
-#if !defined(NO_IMPLICIT_NAMESPACE_USE)
-using namespace Mtable;
-#endif
