@@ -2403,7 +2403,7 @@ void editor_mode::render_route_result()
 	}
 	else
 	{
-		ImGui::TextDisabled(STR_C("Correct the errors to apply the design"));
+		ImGui::TextDisabled("%s", STR_C("Correct the errors to apply the design"));
 	}
 	if (false == route.status.empty())
 		ImGui::TextUnformatted(route.status.c_str());

@@ -442,9 +442,9 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::Columns(3, "gaugeoutline", false);
 	ImGui::SetColumnWidth(0, 110.0f);
 	ImGui::SetColumnWidth(1, 110.0f);
-	ImGui::TextDisabled(STR_C("Half-width"));
+	ImGui::TextDisabled("%s", STR_C("Half-width"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("Height"));
+	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
 	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
@@ -466,7 +466,7 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 			inserted = edited = true;
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Insert a point after this one"));
+			ImGui::SetTooltip("%s", STR_C("Insert a point after this one"));
 		ImGui::SameLine();
 		if (Points.size() > 2 && ImGui::SmallButton("x"))
 			remove = i;
@@ -800,16 +800,16 @@ void gauge_tool::render_windows()
 	if (ImGui::Checkbox(STR_C("Show along the selected path"), &m_gauge.enabled))
 		m_gauge.pending = true;
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
+		ImGui::SetTooltip("%s", STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
 	gauge_load();
 	bool changed{render_gauge_choice("Railway", m_gauge.profile, false)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("GPL: unified structure gauge, widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges, widened by 3750/R in all curves."));
+		ImGui::SetTooltip("%s", STR_C("GPL: unified structure gauge, widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges, widened by 3750/R in all curves."));
 	if (m_gauge.profile >= 0)
 		gauge_sketch(m_gauge.profiles[m_gauge.profile]);
 	changed |= render_gauge_choice("Road", m_gauge.road, true);
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+		ImGui::SetTooltip("%s", STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
 
 	if (m_gauge.scan)
 	{
@@ -819,12 +819,12 @@ void gauge_tool::render_windows()
 		if (ImGui::SmallButton(STR_C("Cancel")))
 			finish_gauge_map();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Stops the scan and keeps the models found so far"));
+			ImGui::SetTooltip("%s", STR_C("Stops the scan and keeps the models found so far"));
 	}
 	else if (ImGui::Button(STR_C("Find the violations in the whole scenery")))
 		scan_gauge_map();
 	else if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
+		ImGui::SetTooltip("%s", STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
 	if (m_gauge.map.scanned && false == static_cast<bool>(m_gauge.scan))
 	{
 		ImGui::SameLine();
@@ -906,7 +906,7 @@ bool gauge_tool::render_gauge_outline(int const Index)
 	auto &profile{m_gauge.profiles[Index]};
 	if (false == ImGui::TreeNode(&profile, STR_C("Outline of %s (right half)"), profile.name.c_str()))
 		return false;
-	ImGui::TextDisabled(profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
+	ImGui::TextDisabled("%s", profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
 	                                                      : STR_C("PKP PLK standard, volume II; below 1170 mm the limit installation gauge.\nMetres from the track axis and above the rail top, bottom up."));
 	bool edited{edit_points(profile.outline)};
 	if (ImGui::SmallButton(STR_C("Restore the starting outlines")))

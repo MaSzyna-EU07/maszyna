@@ -1106,14 +1106,14 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 	switch (Mode)
 	{
 	case nodebank_panel::MODIFY:
-		ImGui::TextDisabled(STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
+		ImGui::TextDisabled("%s", STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
 		break;
 	case nodebank_panel::COPY:
-		ImGui::TextDisabled(STR_C("LMB: copy the clicked model to the node bank"));
+		ImGui::TextDisabled("%s", STR_C("LMB: copy the clicked model to the node bank"));
 		break;
 	case nodebank_panel::ADD:
 	{
-		ImGui::TextDisabled(STR_C("LMB: insert a model at the cursor"));
+		ImGui::TextDisabled("%s", STR_C("LMB: insert a model at the cursor"));
 		ImGui::Checkbox(STR_C("Random model from set"), &m_insertrandom);
 		if (m_insertrandom)
 		{
@@ -1123,7 +1123,7 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 		}
 		else
 		{
-			ImGui::TextDisabled(STR_C("Inserts the template selected in the node bank"));
+			ImGui::TextDisabled("%s", STR_C("Inserts the template selected in the node bank"));
 		}
 		m_functionspanel.render_controls();
 		break;
