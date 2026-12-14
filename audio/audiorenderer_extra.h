@@ -1,5 +1,7 @@
 // separate file because of include dependecies mess
 
+#pragma once
+
 namespace audio {
 template <class Iterator_>
 openal_source &
