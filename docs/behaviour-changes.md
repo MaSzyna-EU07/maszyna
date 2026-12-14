@@ -298,6 +298,40 @@ existing data.
   - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
     with the log line `Logic cache not recorded`.
   - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **With `world.terrain yes` an included `.sbt` that gives the geometry of the scenery is used** (#766): where the load without the key takes the file of a `terrain x.sbt` directive (line 107), the key gives
+  way to it, and the load goes on as without the key from there, with the default `.sbt` of the scenario where there is
+  one; the log says `Included SBT file: ...: world.terrain gives way to it`. Such a scenery gets no cache of the shapes,
+  and so no height layer (`world.terrain.heights`) and no far terrain (`gfx.terrain.far`). Two cases decide apart from
+  the load without the key, and the key doesn't give way there: text shapes ahead of the directive while the scenario
+  has its own `.sbt` (without the key they're skipped for it), and `FirstInit` ahead of the directive with no `.sbt` of
+  the scenario. The only sceneries of the SVN with such a directive, the two of line 107, have neither. Needs: nothing.
+- **`world.terrain` is on by default** (`world.terrain no` brings the shapes on the tape of the logic and the binary
+  terrain files back): with `world.binary`, the triangles of the scenery are kept in a cache of the shapes beside the
+  cache of the logic, `<scenario>.shapes.eu07`, and each section gets its shapes from it when it is drawn first. The
+  `.sbt` and `.btf` files are neither read nor written then, except an included `.sbt` that gives the geometry of the
+  scenery (line 107), which is used as before, with no cache of the shapes (#766). Notices:
+  - The first start after an update of the exe records the cache of the shapes with the cache of the logic. Turning the
+    key on or off records the cache of the logic once more (the key is part of its source hash).
+  - Large sceneries start faster with less memory: calkowo_v2 (Vulkan, Steam data) 13 s and 8.1 GB peak on a cached
+    start instead of 44 s and 9.7 GB, 86 s instead of 160 s on the start that records. The cache of the shapes takes
+    77 MB there, 5-7 MB on Glinojeck and wrzosy_roj34800.
+  - The sceneries look the same: Vulkan screenshots of td, Glinojeck, wrzosy_roj34800, line 107 and calkowo_v2 from the
+    cab and from 30 to 1000 m above differ from those without the key no more than two runs without it differ from each
+    other. The frame times of a drive on calkowo_v2 are the same. These were measured with a build that had a local
+    patch for the measuring (camera places with the simulation paused, a frame log, the AI driving), which isn't a part
+    of the change.
+  - The ground under a vehicle that left the track (`vehicle/dynamic/offtrack.cpp`) and under the deer
+    (`world/deer.cpp`) comes from the cache of the shapes with the key, from the shapes of the scenery without it. The
+    off-track and buckle cases of the scenario tests run with the key on and off (`*_terrain_on`, `*_terrain_off`).
+  - `file.binary.terrain no` no longer keeps a cache of the geometry from being written: with the key the cache of the
+    shapes is written whatever it says; it still turns the `.sbt` and `.btf` files off, which the key doesn't use.
+  - The `.sbt` and `.btf` files of earlier starts stay on the disk, unused while the key is on, and are used again with
+    `world.terrain no`.
+  - Where the folder of the sceneries can't be written, the load goes as without the key (#765): with the binary
+    terrain files, and with a logic cache recorded without the key where one is current, as a release package built
+    without the key or the player's starts before the update leave there.
+  - The caches of the release packages match a start with the key only when `--build-caches` keeps it (#770); without
+    that, every player records both caches of each scenery on the first start after an update.
 - **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
   regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
   emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).

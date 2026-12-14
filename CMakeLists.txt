@@ -958,6 +958,8 @@ set(CORE_SOURCES
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+# which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
+"simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"

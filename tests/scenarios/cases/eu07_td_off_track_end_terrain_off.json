@@ -1,0 +1,8 @@
+{
+  "like": "eu07_td_off_track_end",
+  "description": "the train off the end of a track, onto the ground (eu07_td_off_track_end), with world.binary yes and world.terrain no set explicitly, so that the path is tested whatever the default of world.terrain",
+  "ini": [
+    "world.binary yes",
+    "world.terrain no"
+  ]
+}

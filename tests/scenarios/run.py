@@ -1378,7 +1378,17 @@ WALL_TIMES: dict[str, float] = {}
 
 
 def load_case(name: str) -> dict:
-    return json.loads((CASES_DIR / f"{name}.json").read_text(encoding="utf-8"))
+    """The case of the name: with `like`, the case it names with this one's keys over its own, and this one's `ini` lines after
+    those of that case."""
+    case = json.loads((CASES_DIR / f"{name}.json").read_text(encoding="utf-8"))
+    if "like" not in case:
+        return case
+    base = load_case(case.pop("like"))
+    ini = [*base.get("ini", []), *case.pop("ini", [])]
+    base.update(case)
+    if ini:
+        base["ini"] = ini
+    return base
 
 
 def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None,
