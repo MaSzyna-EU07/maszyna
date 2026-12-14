@@ -948,6 +948,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "seasons.editorsummer")
+    {
+        ParseOne(Parser, EditorSummerTextures, 1, false);
+        return true;
+    }
+
     if (token == "weather.mode")
     {
         std::string mode;
@@ -3243,6 +3249,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "scenario.date", ScenarioDate );
     }
     export_as_text( Output, "seasons.wintertextures", WinterTextures );
+    export_as_text( Output, "seasons.editorsummer", EditorSummerTextures );
     {
         std::array<char const *, 5> const weathermodes { "scenery", "manual", "auto", "preset", "live" };
         export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
