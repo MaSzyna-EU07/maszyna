@@ -120,7 +120,7 @@ With `Exciter:` the circuit needs `GovernorDroop` with `DieselFillSteps:`, and f
 groups with `ByBogie=Yes`; without one of them the log says which
 (`MainGenerator: the main circuit needs ..., the vehicle runs without it ...`) and the vehicle runs without the circuit,
 its current and force by `WWList` as before. The keys of the engine's governor are the engine's and act on their own,
-with the circuit or without it: `GovernorDroop` with `DieselFillSteps:` replaces the PI governor and sets the revolutions
+with the circuit or without it, but only with `DieselTorqueModel=Yes`: `GovernorDroop` with `DieselFillSteps:` replaces the PI governor and sets the revolutions
 of the positions and the stops of the rack, `DieselPartLoad:` gives the moment and the fuel, `CompressorShaftPower`,
 `AuxiliaryCubicPower` and `AuxiliaryQuadraticPower` load the shaft. A partial SM41 is therefore not the vehicle as it was
 before these keys, only one without its main circuit; the log line says so.

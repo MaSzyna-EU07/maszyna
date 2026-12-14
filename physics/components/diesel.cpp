@@ -443,8 +443,9 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		// it takes over at the revolutions the engine has, the revolutions set going on from where they are
 		dieselGovernor.Engage(enrot, load, cranking ? setRevolutions : -1.0);
 	}
-	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower)
-	load += dieselCompressorLoad();
+	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower); the governor divides
+	// the load by the efficiency of the generator, which the compressor isn't behind
+	load += dieselCompressorLoad() * dieselGovernor.config.generatorEfficiency;
 	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0) : 1.0};
 	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack

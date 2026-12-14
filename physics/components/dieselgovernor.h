@@ -160,7 +160,8 @@ class DieselGovernor
 	// the rack holding the revolutions given [1/s] with the load given [kW]
 	double SteadyRack(double Revolutions, double Load) const;
 	// the governor has a droop and steps of the fill
-	bool HasFillSteps() const { return config.droop > 0.0 && false == config.fillSteps.empty(); }
+	// steps of the fill, which act only with the governor itself (DieselTorqueModel=Yes)
+	bool HasFillSteps() const { return config.enabled && config.droop > 0.0 && false == config.fillSteps.empty(); }
 	// what the position of the controller sets; past the last one, that
 	FillStep const &StepOf(int Position) const;
 	// the net moment of the engine at the rack and the revolutions given, the boost settled [N m]

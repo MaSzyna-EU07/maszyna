@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -133,7 +134,8 @@ class FieldShuntSequence
 			return;
 		}
 		auto const load{in.generatorCurrent / standing};
-		heat += (load * load - heat) * in.dt / config.thermalTime;
+		// no further than the heat the load leads to, however long the step against ThermalTime
+		heat += (load * load - heat) * std::min(in.dt / config.thermalTime, 1.0);
 		if (heat >= 1.0)
 		{
 			tripped = true;

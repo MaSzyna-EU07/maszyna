@@ -378,6 +378,31 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 	CHECK(tripped == doctest::Approx(10.0).epsilon(0.02));
 }
 
+TEST_CASE("sm41 circuit: the thermal relay heats no further than its load leads to, however long the step against ThermalTime") {
+	physics::sm41::FieldShuntSequence shunting;
+	shunting.config.pickupCurrent = 16.0;
+	shunting.config.tripCurrent = 1550.0;
+	shunting.config.tripCurrentOneGroup = 900.0;
+	shunting.config.thermalTime = 0.01;
+	physics::sm41::FieldShuntSequence::Inputs in;
+	in.excited = true;
+	in.dt = 0.1;
+	// half the current it stands for ever: the heat goes to a quarter of what trips it, and no further
+	in.generatorCurrent = 0.5 * shunting.StandingCurrent(false);
+	for (int i = 0; i < 10; ++i) {
+		shunting.Update(in);
+		CHECK(shunting.Heat() == doctest::Approx(0.25));
+	}
+	CHECK_FALSE(shunting.IsTripped());
+}
+
+TEST_CASE("sm41: without DieselTorqueModel the steps of the fill don't act") {
+	test::scratch_folder folder{"sm41_no_torque_model"};
+	vehicle loco{definition::source(sm41_changed(folder, {{"DieselTorqueModel=Yes", "DieselTorqueModel=No"}})), 0.0, "sm41", 1};
+	CHECK_FALSE(loco->Governor().config.fillSteps.empty());
+	CHECK_FALSE(loco->Governor().HasFillSteps());
+}
+
 TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the time relay starts anew") {
 	physics::sm41::FieldShuntSequence shunting;
 	shunting.config.pickupCurrent = 16.0;
