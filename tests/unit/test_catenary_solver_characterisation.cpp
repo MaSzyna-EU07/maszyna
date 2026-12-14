@@ -118,16 +118,16 @@ catenary::network_type twoRopes() {
 
 std::vector<Case> plainCases() {
 	std::vector<Case> cases;
-	cases.push_back({"an even span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0})});
+	cases.emplace_back("an even span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}));
 	auto uneven{span(60.0, {4.0, 9.0, 11.5, 12.5, 10.0, 8.0, 5.0})};
 	uneven.height_start = 1.2;
 	uneven.height_end = 1.9;
-	cases.push_back({"uneven gaps between supports of two heights, sampled every 5 m", plain(), uneven, 5.0});
-	cases.push_back({"a short span sampled as densely as it goes", plain(), span(4.0, {2.0, 2.0}), 0.01});
-	cases.push_back({"one hanger, sampled past the span", plain(), span(60.0, {30.0, 30.0}), 100.0});
+	cases.emplace_back("uneven gaps between supports of two heights, sampled every 5 m", plain(), uneven, 5.0);
+	cases.emplace_back("a short span sampled as densely as it goes", plain(), span(4.0, {2.0, 2.0}), 0.01);
+	cases.emplace_back("one hanger, sampled past the span", plain(), span(60.0, {30.0, 30.0}), 100.0);
 	auto ground{span(40.0, {5.0, 15.0, 15.0, 5.0})};
 	ground.height_start = 0.0;
-	cases.push_back({"a height of zero is a height, a negative one is the one of the type", plain(), ground, 8.0});
+	cases.emplace_back("a height of zero is a height, a negative one is the one of the type", plain(), ground, 8.0);
 	auto heavy{plain()};
 	heavy.contact_count = 1;
 	heavy.contact_mass = 1.335;
@@ -135,74 +135,74 @@ std::vector<Case> plainCases() {
 	heavy.messenger_mass = 0.85;
 	heavy.hanger_mass = 0.0;
 	heavy.messenger_stack = 0.2;
-	cases.push_back({"one contact wire under two messenger wires", heavy, span(50.0, {5.0, 13.0, 14.0, 13.0, 5.0}), 10.0});
-	cases.push_back({"two hangers in one place", plain(), span(30.0, {6.0, 9.0, 0.0, 9.0, 6.0}), 6.0});
-	cases.push_back({"gaps which add up within a centimetre", plain(), span(30.0, {7.0, 8.0, 8.0, 7.005}), 15.0});
+	cases.emplace_back("one contact wire under two messenger wires", heavy, span(50.0, {5.0, 13.0, 14.0, 13.0, 5.0}), 10.0);
+	cases.emplace_back("two hangers in one place", plain(), span(30.0, {6.0, 9.0, 0.0, 9.0, 6.0}), 6.0);
+	cases.emplace_back("gaps which add up within a centimetre", plain(), span(30.0, {7.0, 8.0, 8.0, 7.005}), 15.0);
 	auto unused{withY()};
-	cases.push_back({"a span shorter than those with a Y rope", unused, span(40.0, {5.0, 15.0, 15.0, 5.0}), 10.0});
+	cases.emplace_back("a span shorter than those with a Y rope", unused, span(40.0, {5.0, 15.0, 15.0, 5.0}), 10.0);
 	unused.y_length_by_span = {{0.0, 100.0}};
-	cases.push_back({"a Y rope longer than the span", unused, span(40.0, {5.0, 15.0, 15.0, 5.0}), 10.0});
+	cases.emplace_back("a Y rope longer than the span", unused, span(40.0, {5.0, 15.0, 15.0, 5.0}), 10.0);
 	unused = withY();
 	unused.y_tension = 0.0;
-	cases.push_back({"a Y rope without a tension", unused, span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}), 10.0});
+	cases.emplace_back("a Y rope without a tension", unused, span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}), 10.0);
 	return cases;
 }
 
 std::vector<Case> yCases() {
 	std::vector<Case> cases;
-	std::vector<double> const gaps{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
-	cases.push_back({"a Y rope at both supports", withY(), span(60.0, gaps), 4.0});
+	std::vector const gaps{3.0, 3.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 3.0, 3.0};
+	cases.emplace_back("a Y rope at both supports", withY(), span(60.0, gaps), 4.0);
 	auto one{span(60.0, gaps)};
 	one.y_at_start = false;
-	cases.push_back({"a Y rope at the second support only", withY(), one, 4.0});
+	cases.emplace_back("a Y rope at the second support only", withY(), one, 4.0);
 	one = span(60.0, gaps);
 	one.y_at_end = false;
 	one.height_start = 1.5;
 	one.height_end = 2.0;
-	cases.push_back({"a Y rope at the first support only, the supports of two heights", withY(), one, 4.0});
+	cases.emplace_back("a Y rope at the first support only, the supports of two heights", withY(), one, 4.0);
 	one.y_at_start = false;
-	cases.push_back({"a net with Y ropes, the span without them", withY(), one, 4.0});
-	cases.push_back({"a hanger where the Y rope meets the messenger wire", withY(), span(60.0, {3.0, 4.0, 9.0, 9.0, 10.0, 9.0, 9.0, 4.0, 3.0}), 6.0});
-	cases.push_back({"no hanger on the Y ropes", withY(), span(60.0, {8.0, 11.0, 11.0, 11.0, 11.0, 8.0}), 6.0});
-	cases.push_back({"two hangers in one place on a Y rope", withY(), span(60.0, {2.0, 3.0, 0.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}), 6.0});
-	cases.push_back({"the longer Y rope of the longer span", withY(), span(70.0, {2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5}), 7.0});
+	cases.emplace_back("a net with Y ropes, the span without them", withY(), one, 4.0);
+	cases.emplace_back("a hanger where the Y rope meets the messenger wire", withY(), span(60.0, {3.0, 4.0, 9.0, 9.0, 10.0, 9.0, 9.0, 4.0, 3.0}), 6.0);
+	cases.emplace_back("no hanger on the Y ropes", withY(), span(60.0, {8.0, 11.0, 11.0, 11.0, 11.0, 8.0}), 6.0);
+	cases.emplace_back("two hangers in one place on a Y rope", withY(), span(60.0, {2.0, 3.0, 0.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0}), 6.0);
+	cases.emplace_back("the longer Y rope of the longer span", withY(), span(70.0, {2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5}), 7.0);
 	auto light{withY()};
 	light.y_mass = 0.0;
 	light.hanger_mass = 0.0;
-	cases.push_back({"a Y rope and hangers with no weight", light, span(60.0, gaps), 12.0});
-	cases.push_back({"two messenger wires", twoRopes(), span(70.0, {2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5}), 7.0});
+	cases.emplace_back("a Y rope and hangers with no weight", light, span(60.0, gaps), 12.0);
+	cases.emplace_back("two messenger wires", twoRopes(), span(70.0, {2.5, 3.0, 3.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 3.0, 2.0, 2.5}), 7.0);
 	auto tilted{span(58.0, {3.0, 3.5, 7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 3.5, 3.0})};
 	tilted.height_start = 1.1;
 	tilted.height_end = 1.7;
 	tilted.y_at_end = false;
-	cases.push_back({"two messenger wires between supports of two heights, the lower one let go at the second", twoRopes(), tilted, 5.8});
+	cases.emplace_back("two messenger wires between supports of two heights, the lower one let go at the second", twoRopes(), tilted, 5.8);
 	return cases;
 }
 
 std::vector<Case> refusedCases() {
 	std::vector<Case> cases;
-	std::vector<double> const gaps{5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0};
-	cases.push_back({"no length", plain(), span(0.0, gaps)});
-	cases.push_back({"a negative length and no hangers", plain(), span(-60.0, {})});
-	cases.push_back({"no hangers", plain(), span(60.0, {})});
-	cases.push_back({"one gap", plain(), span(60.0, {60.0})});
-	cases.push_back({"gaps longer than the span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.02})});
-	cases.push_back({"gaps shorter than the span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 4.98})});
+	std::vector const gaps{5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0};
+	cases.emplace_back("no length", plain(), span(0.0, gaps));
+	cases.emplace_back("a negative length and no hangers", plain(), span(-60.0, {}));
+	cases.emplace_back("no hangers", plain(), span(60.0, {}));
+	cases.emplace_back("one gap", plain(), span(60.0, {60.0}));
+	cases.emplace_back("gaps longer than the span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.02}));
+	cases.emplace_back("gaps shorter than the span", plain(), span(60.0, {5.0, 10.0, 10.0, 10.0, 10.0, 10.0, 4.98}));
 	auto slack{plain()};
 	slack.messenger_tension = 0.0;
-	cases.push_back({"no tension of the messenger wire", slack, span(60.0, gaps)});
+	cases.emplace_back("no tension of the messenger wire", slack, span(60.0, gaps));
 	slack.messenger_tension = -1.0;
-	cases.push_back({"a negative tension and gaps which don't add up", slack, span(60.0, {30.0, 20.0})});
+	cases.emplace_back("a negative tension and gaps which don't add up", slack, span(60.0, {30.0, 20.0}));
 	auto tight{withY()};
 	tight.y_tension = tight.messenger_tension;
-	cases.push_back({"a Y rope as tight as the messenger wire", tight, span(60.0, gaps)});
+	cases.emplace_back("a Y rope as tight as the messenger wire", tight, span(60.0, gaps));
 	tight.y_tension = tight.messenger_tension + 100.0;
-	cases.push_back({"a Y rope tighter than the messenger wire", tight, span(60.0, gaps)});
+	cases.emplace_back("a Y rope tighter than the messenger wire", tight, span(60.0, gaps));
 	auto without{span(60.0, gaps)};
 	without.y_at_start = false;
 	without.y_at_end = false;
-	cases.push_back({"a Y rope tighter than the messenger wire in a span without it", tight, without, 30.0});
-	cases.push_back({"a Y rope tighter than the messenger wire in a span too short for it", tight, span(40.0, {5.0, 15.0, 15.0, 5.0}), 20.0});
+	cases.emplace_back("a Y rope tighter than the messenger wire in a span without it", tight, without, 30.0);
+	cases.emplace_back("a Y rope tighter than the messenger wire in a span too short for it", tight, span(40.0, {5.0, 15.0, 15.0, 5.0}), 20.0);
 	return cases;
 }
 

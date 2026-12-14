@@ -275,6 +275,7 @@ bool physics::Vehicle::IsMotorOverloadRelayHighThresholdOn() const
 
 double physics::Vehicle::ShowEngineRotation(int VehN) const
 { // Zwraca wartość prędkości obrotowej silnika wybranego pojazdu. Do 3 pojazdów (3×SN61).
+	using enum Coupling;
 	int b;
 	switch (VehN)
 	{ // numer obrotomierza
@@ -282,12 +283,12 @@ double physics::Vehicle::ShowEngineRotation(int VehN) const
 		return std::abs(enrot);
 	case 2:
 		for (b = 0; b <= 1; ++b)
-			if (Couplers[b].CouplingFlag.HasAll(Coupling::control) && Couplers[b].Connected->Power > 0.01)
+			if (Couplers[b].CouplingFlag.HasAll(control) && Couplers[b].Connected->Power > 0.01)
 				return fabs(Couplers[b].Connected->enrot);
 		break;
 	case 3: // to nie uwzględnia ewentualnego odwrócenia pojazdu w środku
 		for (b = 0; b <= 1; ++b)
-			if (Couplers[b].CouplingFlag.HasAll(Coupling::control) && Couplers[b].Connected->Power > 0.01 && Couplers[b].Connected->Couplers[b].CouplingFlag.HasAll(Coupling::control) && Couplers[b].Connected->Couplers[b].Connected->Power > 0.01)
+			if (Couplers[b].CouplingFlag.HasAll(control) && Couplers[b].Connected->Power > 0.01 && Couplers[b].Connected->Couplers[b].CouplingFlag.HasAll(control) && Couplers[b].Connected->Couplers[b].Connected->Power > 0.01)
 				return fabs(Couplers[b].Connected->Couplers[b].Connected->enrot);
 		break;
 	default:
@@ -395,6 +396,7 @@ double physics::Vehicle::ShowCurrent(int AmpN) const
 
 bool physics::Vehicle::MotorBlowersSwitch(bool State, VehicleEnd const Side, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto &fan{MotorBlowers[Side]};
 
@@ -411,7 +413,7 @@ bool physics::Vehicle::MotorBlowersSwitch(bool State, VehicleEnd const Side, ran
 	if (Notify != range_t::local)
 	{
 		SendCtrlToNext(Side == VehicleEnd::front ? VehicleCommand::motorBlowersFrontSwitch : VehicleCommand::motorBlowersRearSwitch, fan.is_enabled ? 1 : 0, CabActive,
-		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return fan.is_enabled != initialstate;
@@ -419,6 +421,7 @@ bool physics::Vehicle::MotorBlowersSwitch(bool State, VehicleEnd const Side, ran
 
 bool physics::Vehicle::MotorBlowersSwitchOff(bool State, VehicleEnd const Side, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto &fan{MotorBlowers[Side]};
 
@@ -435,7 +438,7 @@ bool physics::Vehicle::MotorBlowersSwitchOff(bool State, VehicleEnd const Side, 
 	if (Notify != range_t::local)
 	{
 		SendCtrlToNext(Side == VehicleEnd::front ? VehicleCommand::motorBlowersFrontSwitchOff : VehicleCommand::motorBlowersRearSwitchOff, fan.is_disabled ? 1 : 0, CabActive,
-		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return fan.is_disabled != initialstate;
@@ -444,6 +447,7 @@ bool physics::Vehicle::MotorBlowersSwitchOff(bool State, VehicleEnd const Side, 
 // the traction selector of a dual-mode vehicle: moves only with the line breaker open, and only where a genset is
 bool physics::Vehicle::TractionModeSwitch(traction_mode const Mode, range_t const Notify)
 {
+	using enum Coupling;
 	auto const initialstate{tractionModeSetting};
 	// refused with the line breaker closed, and then not passed on either, so the train stays on one source
 	auto const accepted{false == lineBreaker.IsClosed()};
@@ -455,7 +459,7 @@ bool physics::Vehicle::TractionModeSwitch(traction_mode const Mode, range_t cons
 
 	if (Notify != range_t::local && accepted)
 	{
-		SendCtrlToNext(VehicleCommand::tractionMode, Mode == traction_mode::genset ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::tractionMode, Mode == traction_mode::genset ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return tractionModeSetting != initialstate;
@@ -666,7 +670,7 @@ void physics::Vehicle::DumbTractionForce(double const PosRatio)
 		{
 			ft = Ftmax * PosRatio;
 		}
-		ft = ft * DirAbsolute; // DirActive*CabActive;
+		ft = ft * DirAbsolute;
 	}
 	else
 	{
@@ -782,7 +786,7 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 
 // the shunt field relays of a diesel-electric, each kind its own conditions on the current, the speed or the
 // power (tmp, the power the engine gives)
-void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp)
+void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp, double const dt)
 {
 	auto const shuntfieldstate{scndCtrlPos};
 
@@ -804,7 +808,12 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	case 1:
 	{
-
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			// with the current relay of ShuntCurrentBlock the relays of type 3: an older build, without it, shunts by the speed
+			ShuntFieldRelaysType3(tmpV, dt);
+			break;
+		}
 		if (scndCtrlPos < scndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
 			++scndCtrlPos;
@@ -819,6 +828,15 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 
 		ShuntFieldRelaysType2(tmp);
+		break;
+	}
+	case 3:
+	{
+		// without the current relay of ShuntCurrentBlock, nothing, as before the relays of type 3
+		if (shuntRelay.config.currentBlock > 0.0)
+		{
+			ShuntFieldRelaysType3(tmpV, dt);
+		}
 		break;
 	}
 	case 41:
@@ -846,6 +864,23 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	{
 		SetFlag(soundFlag, sound::relay | sound::shuntfield);
 	}
+}
+
+// the relays of type 3 (physics/components/shuntcurrentrelay.h): up by the speed, with a delay, while the current relay
+// of a motor is released, down by the speed or at once to the full field when it picks up
+void physics::Vehicle::ShuntFieldRelaysType3(double const tmpV, double const dt)
+{
+	ShuntCurrentRelay::Inputs const inputs{
+	    .motorCurrent = std::abs(Im) / std::max(1, nPoweredAxles),
+	    // the speed contacts are those of the speedometer, driven from a wheelset, as the overspeed relay
+	    .speed = std::abs(tmpV) * 3.6,
+	    .stage = scndCtrlPos,
+	    .stages = scndCtrlPosNo,
+	    .upSpeed = MPTRelay[scndCtrlPos].Iup,
+	    .downSpeed = MPTRelay[scndCtrlPos].Idown,
+	    .dt = dt,
+	};
+	scndCtrlPos = shuntRelay.Update(inputs);
 }
 
 // the relays of type 2: up by the speed while the engine has power to spare (tmp, the power it gives), down by the current
@@ -1067,7 +1102,6 @@ void physics::Vehicle::SpeedControlByPosition(double dt)
 			if (NewSCAP != SpeedCtrlValue)
 			{
 				SpeedCtrlValue = NewSCAP;
-				//								SendCtrlToNext(VehicleCommand::speedControl, SpeedCtrlValue, CabActive);
 			}
 		}
 	}
@@ -1151,14 +1185,15 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 // brake or its own controller; off without them
 void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 {
+	using enum VehicleSide;
 	double const edBCP = brakes.distributor->GetEDBCP();
 	auto const localbrakeactive{cabOccupied != 0 && brakes.independentValve->GetCP() > 0.25};
 	// gdy SplitEDPneumaticBrake jest aktywne, hamulec pomocniczy (LocalBrake) NIE wymusza
 	// zalaczenia hamulca elektrodynamicznego - ED jest sterowany wlasnym nastawnikiem
 	auto const dynbrakectrlactive{brakes.electrodynamic.splitFromPneumatic && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
 	auto const localbrakeforED{brakes.electrodynamic.splitFromPneumatic ? false : localbrakeactive};
-	if (false == Doors.instances[VehicleSide::left].is_closed || false == Doors.instances[VehicleSide::right].is_closed ||
-	    (Doors.permit_needed && (Doors.instances[VehicleSide::left].open_permit || Doors.instances[VehicleSide::right].open_permit)))
+	if (false == Doors.instances[left].is_closed || false == Doors.instances[right].is_closed ||
+	    (Doors.permit_needed && (Doors.instances[left].open_permit || Doors.instances[right].open_permit)))
 	{
 		brakes.electrodynamic.on = true;
 	}
@@ -1433,6 +1468,7 @@ bool physics::Vehicle::UniversalResetButton(int const Button, range_t const Noti
 // resets state of specified relays
 bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
 	bool reset{false};
@@ -1471,7 +1507,7 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::relayReset, Relays, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::relayReset, Relays, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return reset;
@@ -1545,19 +1581,88 @@ bool physics::Vehicle::CutOffEngine(void)
 	return COE;
 }
 
+// the switch of running on part of the motors (PoweredAxlesEmergency, WWListEmergency), as the motor disconnector OS of the
+// SM31: only with the master controller at 0. the positions take the rows of WWListEmergency meanwhile, the field isn't
+// shunted
+bool physics::Vehicle::EmergencyMotorsSwitch(bool const State)
+{
+	if (false == motorDisconnector.IsAvailable() || State == motorDisconnector.IsOn() || false == IsMainCtrlNoPowerPos())
+	{
+		return false;
+	}
+	motorDisconnector.Switch(State);
+	nPoweredAxles = motorDisconnector.PoweredAxles();
+	PutDEListRows();
+	return true;
+}
+
+// the rows of WWList or of WWListEmergency into DElist, as the motor disconnector is set
+void physics::Vehicle::PutDEListRows()
+{
+	if (false == motorDisconnector.HasRows())
+	{
+		return;
+	}
+	for (int position = 0; position <= MainCtrlPosNo && position < static_cast<int>(MotorDisconnector::positions); ++position)
+	{
+		auto const &row{motorDisconnector.RowOf(position)};
+		DElist[position].RPM = row.rpm;
+		DElist[position].GenPower = row.genPower;
+		DElist[position].Umax = row.umax;
+		DElist[position].Imax = row.imax;
+	}
+}
+
+// what a diesel-electric's definition gives only once it's read whole: WWList kept for the motor disconnector, with the rows
+// WWListEmergency lacks taken from it; and the keys which do nothing without others, told in the log
+void physics::Vehicle::CompleteDieselElectricDefinition()
+{
+	if (EngineType != TEngineType::DieselElectric)
+	{
+		return;
+	}
+	if (motorDisconnector.IsAvailable() || motorDisconnector.HasRows())
+	{
+		std::array<MotorDisconnector::Row, MotorDisconnector::positions> normal{};
+		for (std::size_t position = 0; position < normal.size(); ++position)
+		{
+			normal[position] = {DElist[position].RPM, DElist[position].GenPower, DElist[position].Umax, DElist[position].Imax};
+		}
+		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
+		{
+			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
+		}
+	}
+	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)
+	{
+		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
+	}
+}
+
+int physics::Vehicle::GeneratorPosition() const
+{
+	// with DEGenUIEmergency the positions running on part of the motors have characteristics of their own
+	if (dieselGenerator.HasEmergencyTables())
+	{
+		return mainCtrlPos;
+	}
+	return motorDisconnector.GeneratorPosition(mainCtrlPos);
+}
+
 // *************************************************************************************************
 // Q: 20160713
 // Przełączenie wysoki / niski prąd rozruchu
 // *************************************************************************************************
 bool physics::Vehicle::MaxCurrentSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	auto const initialstate{motorOverloadRelayHighThreshold};
 
 	motorOverloadRelayHighThreshold = State;
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::maxCurrentSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::maxCurrentSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return State != initialstate;

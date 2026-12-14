@@ -182,7 +182,7 @@ void store::write(std::ostream &Output) const {
 	Output << "# the states after a line \"" << stamp_prefix << "<yyyy-mm-dd>\" were last updated on that day (UTC)\n";
 	Output << std::fixed << std::setprecision(4);
 	// by the day, then by the name as the map has them
-	std::vector<std::map<std::string, state>::value_type const *> entries;
+	std::vector<std::map<std::string, state, std::less<>>::value_type const *> entries;
 	entries.reserve(m_states.size());
 	for (auto const &entry : m_states)
 		entries.push_back(&entry);
@@ -277,7 +277,7 @@ std::size_t store::expire(day const Today, std::chrono::days const Period) {
 }
 
 bool store::holds(store const &Other) const {
-	return std::all_of(Other.m_states.begin(), Other.m_states.end(), [this](auto const &Entry) {
+	return std::ranges::all_of(Other.m_states, [this](auto const &Entry) {
 		auto const lookup{m_states.find(Entry.first)};
 		return lookup != m_states.end() && false == newer(Entry.second, lookup->second);
 	});
@@ -395,6 +395,33 @@ store as_written(store const &States, day const Today) {
 	return result;
 }
 
+// the states written to the file aside of File, Temporary. the error names File: the name of the file aside holds the
+// number of the process, which would make the error differ from run to run
+bool write_aside(store const &States, std::filesystem::path const &Temporary, std::filesystem::path const &File) {
+	std::ofstream output{Temporary, std::ios::binary | std::ios::trunc};
+	if (output.is_open()) {
+		States.write(output);
+		if (output.good())
+			return true;
+		output.close();
+		std::error_code ignored;
+		std::filesystem::remove(Temporary, ignored);
+	}
+	ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": they can't be written to the temporary file beside it");
+	return false;
+}
+
+// the file aside put in place of File. it can't be replaced while another simulation is reading it, that takes a moment
+std::error_code put_in_place(std::filesystem::path const &Temporary, std::filesystem::path const &File) {
+	std::error_code error;
+	for (auto attempt{0};; ++attempt) {
+		std::filesystem::rename(Temporary, File, error);
+		if (false == static_cast<bool>(error) || attempt == 4)
+			return error;
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+}
+
 } // namespace
 
 bool save(store &States, std::filesystem::path const &File, day const Today, std::chrono::days const Period) {
@@ -408,8 +435,7 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// saved since this one read it is merged in, not overwritten
 	{
 		store saved;
-		std::ifstream input{File, std::ios::binary};
-		if (input.is_open())
+		if (std::ifstream input{File, std::ios::binary}; input.is_open())
 			saved.read(input, Today);
 		States.merge(saved);
 		// the vehicles not run for long, of this simulation and of the others alike, so the file doesn't keep every
@@ -430,29 +456,10 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// own, the other simulations write theirs
 	auto temporary{File};
 	temporary += "." + std::to_string(process_id()) + ".tmp";
-	{
-		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
-		if (false == output.is_open()) {
-			ErrorLog("Failed to save the odometer states to \"" + temporary.string() + "\"");
-			return false;
-		}
-		States.write(output);
-		if (false == output.good()) {
-			output.close();
-			std::filesystem::remove(temporary, error);
-			ErrorLog("Failed to save the odometer states to \"" + temporary.string() + "\"");
-			return false;
-		}
-	}
-	// the file can't be replaced while another simulation is reading it, that takes a moment
-	for (auto attempt{0};; ++attempt) {
-		std::filesystem::rename(temporary, File, error);
-		if (false == static_cast<bool>(error) || attempt == 4)
-			break;
-		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-	}
-	if (error) {
-		ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": " + error.message());
+	if (false == write_aside(States, temporary, File))
+		return false;
+	if (auto const placed{put_in_place(temporary, File)}; placed) {
+		ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": " + placed.message());
 		std::error_code ignored;
 		std::filesystem::remove(temporary, ignored);
 		return false;

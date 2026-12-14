@@ -84,15 +84,16 @@ std::vector<std::string_view> words_of(std::string_view const Text)
 
 cover cover_of(std::string_view const Lower)
 {
+	using enum cover;
 	if (has(Lower, "zagajnik"))
-		return cover::young;
+		return young;
 	if (has(Lower, "zadrzewien"))
-		return cover::trees;
+		return trees;
 	if (has(Lower, "krzew") || has(Lower, "zarośl") || has(Lower, "zarosl"))
-		return cover::bushes;
+		return bushes;
 	if (has(Lower, "las") || has(Lower, "leśn") || has(Lower, "lesn") || has(Lower, "drzewost") || has(Lower, "wydziel"))
-		return cover::forest;
-	return cover::none;
+		return forest;
+	return none;
 }
 
 leaf_kind leaves_of(std::string_view const Lower)
@@ -110,23 +111,24 @@ leaf_kind leaves_of(std::string_view const Lower)
 
 setting forest_setting(forest_record const &Forest)
 {
+	using enum setting;
 	auto const &habitat{Forest.habitat};
 	if (habitat.starts_with("Ol") || habitat.starts_with("Lł"))
-		return setting::forest_wet;
+		return forest_wet;
 	if (habitat.starts_with("BM") || habitat.starts_with("LM"))
-		return setting::forest_mixed;
+		return forest_mixed;
 	if (habitat.starts_with("B"))
-		return setting::forest_conifer;
+		return forest_conifer;
 	if (habitat.starts_with("L"))
-		return setting::forest_broadleaf;
+		return forest_broadleaf;
 	switch (Forest.leaves)
 	{
 	case leaf_kind::conifer:
-		return setting::forest_conifer;
+		return forest_conifer;
 	case leaf_kind::broadleaf:
-		return setting::forest_broadleaf;
+		return forest_broadleaf;
 	default:
-		return setting::forest_mixed;
+		return forest_mixed;
 	}
 }
 
@@ -272,25 +274,27 @@ std::optional<setting> setting_of_name(std::string_view const Name)
 
 setting setting_of(context const &Place, nearness const &Near)
 {
+	using enum cover;
+	using enum setting;
 	switch (Place.forest.kind)
 	{
-	case cover::forest:
-	case cover::young:
+	case forest:
+	case young:
 		return forest_setting(Place.forest);
-	case cover::trees:
-	case cover::bushes:
-		return Place.water <= Near.water ? setting::waterside : setting::thicket;
-	case cover::none:
+	case trees:
+	case bushes:
+		return Place.water <= Near.water ? waterside : thicket;
+	case none:
 	default:
 		break;
 	}
 	if (Place.water <= Near.water)
-		return setting::waterside;
+		return waterside;
 	if (Place.track <= Near.track)
-		return setting::trackside;
+		return trackside;
 	if (Place.road <= Near.road)
-		return setting::roadside;
-	return setting::open;
+		return roadside;
+	return open;
 }
 
 mixes mixes::defaults()

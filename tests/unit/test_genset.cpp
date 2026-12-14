@@ -553,12 +553,13 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 }
 
 TEST_CASE("genset: the selector command travels along the train") {
+	using enum Coupling;
 	// two locomotives in multiple: the control line, no permanent coupling
-	auto const coupling{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
+	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
 	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
-	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control));
+	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(control));
 	wake(first);
 	train.run(1.0, no_wire);
 	CHECK(first.TractionModeSwitch(traction_mode::genset, range_t::consist));
@@ -576,7 +577,8 @@ TEST_CASE("genset: the selector command travels along the train") {
 }
 
 TEST_CASE("genset: a selector command refused with the line breaker closed isn't passed on") {
-	auto const coupling{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
+	using enum Coupling;
+	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
 	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
@@ -596,7 +598,8 @@ TEST_CASE("genset: a selector command refused with the line breaker closed isn't
 }
 
 TEST_CASE("genset: a lead which starts its genset on its own passes the start switch on") {
-	auto const coupling{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
+	using enum Coupling;
+	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47).set("Cntrl", "GensetStart", "Automatic"), 1).physics()};
 	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};

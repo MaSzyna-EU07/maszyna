@@ -86,8 +86,8 @@ class cab_probe_maps : public gfx::cab_probe
 	bool gpu_allocate(int const Size) override;
 	void gpu_release() override;
 	// the drawing is recorded by the renderer
-	void gpu_begin() override {}
-	void gpu_end() override {}
+	void gpu_begin() override { /* the renderer records the drawing */ }
+	void gpu_end() override { /* the renderer records the drawing */ }
 
   private:
 	void let_go();

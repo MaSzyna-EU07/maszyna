@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include <string_view>
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -574,6 +575,10 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
 		else
 			m_highbeam22.TurnOff();
     }
+    // the parts the editor holds, over what the vehicle has set
+    if( apply_held_parts() ) {
+        btnOn = true;
+    }
     // interior light levels
     auto sectionlightcolor { glm::vec4( 1.f ) };
     bool cabsection{ true };
@@ -622,6 +627,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
             simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
     }
+    // the parts the editor shows moving, over what the vehicle has set
+    editorPoses.Apply();
 }
 
 void
@@ -777,4 +784,150 @@ TDynamicObject::shake_between( double const Fraction ) const {
     return {
         between( ShakeStateBefore.velocity, ShakeState.velocity, part ),
         between( ShakeStateBefore.offset, ShakeState.offset, part ) };
+}
+
+std::array<TDynamicObject::held_part_entry, TDynamicObject::held_part_total> const &TDynamicObject::held_part_table() {
+    static std::array<held_part_entry, held_part_total> const table { {
+        { "coupler1", &TDynamicObject::btCoupler1 },
+        { "coupler2", &TDynamicObject::btCoupler2 },
+        { "cpneumatic1", &TDynamicObject::btCPneumatic1 },
+        { "cpneumatic1r", &TDynamicObject::btCPneumatic1r },
+        { "cpneumatic2", &TDynamicObject::btCPneumatic2 },
+        { "cpneumatic2r", &TDynamicObject::btCPneumatic2r },
+        { "pneumatic1", &TDynamicObject::btPneumatic1 },
+        { "pneumatic1r", &TDynamicObject::btPneumatic1r },
+        { "pneumatic2", &TDynamicObject::btPneumatic2 },
+        { "pneumatic2r", &TDynamicObject::btPneumatic2r },
+        { "headlamp11", &TDynamicObject::m_headlamp11 },
+        { "headlamp12", &TDynamicObject::m_headlamp12 },
+        { "headlamp13", &TDynamicObject::m_headlamp13 },
+        { "highbeam12", &TDynamicObject::m_highbeam12 },
+        { "highbeam13", &TDynamicObject::m_highbeam13 },
+        { "headsignal12", &TDynamicObject::m_headsignal12 },
+        { "headsignal13", &TDynamicObject::m_headsignal13 },
+        { "headlamp21", &TDynamicObject::m_headlamp21 },
+        { "headlamp22", &TDynamicObject::m_headlamp22 },
+        { "headlamp23", &TDynamicObject::m_headlamp23 },
+        { "highbeam22", &TDynamicObject::m_highbeam22 },
+        { "highbeam23", &TDynamicObject::m_highbeam23 },
+        { "headsignal22", &TDynamicObject::m_headsignal22 },
+        { "headsignal23", &TDynamicObject::m_headsignal23 } } };
+    return table;
+}
+
+char const *TDynamicObject::held_part_name( std::size_t const Part ) {
+    return held_part_table()[ Part ].name;
+}
+
+bool TDynamicObject::held_part_present( std::size_t const Part ) const {
+    return ( this->*( held_part_table()[ Part ].part ) ).Active();
+}
+
+void TDynamicObject::LampParts( std::vector<TSubModel const *> &Parts ) const {
+    for( auto const &entry : held_part_table() ) {
+        if( std::string_view const name { entry.name }; name.starts_with( "head" ) || name.starts_with( "high" ) ) {
+            if( auto const *part { ( this->*( entry.part ) ).PartOn() }; part != nullptr ) {
+                Parts.emplace_back( part );
+            }
+        }
+    }
+    for( auto const *signal : { &m_endsignal12, &m_endsignal13, &m_endsignal22, &m_endsignal23, &m_endsignals1, &m_endsignals2 } ) {
+        if( signal->ModelOn() != nullptr ) {
+            Parts.emplace_back( signal->ModelOn() );
+        }
+    }
+}
+
+std::size_t TDynamicObject::part_of( TSubModel const *Submodel ) const {
+    auto const &table { held_part_table() };
+    for( auto const *submodel { Submodel }; submodel != nullptr; submodel = submodel->Parent ) {
+        auto const found { std::ranges::find_if( table, [ this, submodel ]( held_part_entry const &Entry ) { return ( this->*( Entry.part ) ).is_part( submodel ); } ) };
+        if( found != table.end() ) {
+            return static_cast<std::size_t>( std::distance( table.begin(), found ) );
+        }
+    }
+    return held_part_total;
+}
+
+bool TDynamicObject::apply_held_parts() {
+    auto held { false };
+    auto const &table { held_part_table() };
+    for( std::size_t idx = 0; idx < table.size(); ++idx ) {
+        auto &part { this->*( table[ idx ].part ) };
+        switch( m_heldparts[ idx ] ) {
+            case part_hold::off: { part.TurnOff(); break; }
+            case part_hold::on: { part.TurnOn(); break; }
+            case part_hold::xon: { part.TurnxOn(); break; }
+            default: { continue; }
+        }
+        held = true;
+    }
+    return held;
+}
+
+int TDynamicObject::pantograph_count() const {
+    return std::min( iAnimType[ ANIM_PANTS ], static_cast<int>( m_heldpantographs.size() ) );
+}
+
+void TDynamicObject::hold_pantograph( int const Pantograph, pantograph_hold const Hold ) {
+    if( ( Pantograph < 0 ) || ( Pantograph >= pantograph_count() ) ) {
+        return;
+    }
+    m_heldpantographs[ Pantograph ] = Hold;
+}
+
+void TDynamicObject::step_held_pantographs( double const Timedelta ) {
+    if( pants == nullptr ) {
+        return;
+    }
+    for( int idx = 0; idx < pantograph_count(); ++idx ) {
+        if( ( m_heldpantographs[ idx ] != pantograph_hold::none ) && ( pants[ idx ].fParamPants != nullptr ) ) {
+            move_pantograph( *pants[ idx ].fParamPants, m_heldpantographs[ idx ] == pantograph_hold::up, Timedelta );
+        }
+    }
+}
+
+int TDynamicObject::pantograph_of( TSubModel const *Submodel ) const {
+    if( pants == nullptr ) {
+        return -1;
+    }
+    for( auto const *submodel { Submodel }; submodel != nullptr; submodel = submodel->Parent ) {
+        for( int idx = 0; idx < pantograph_count(); ++idx ) {
+            auto const *arms { pants[ idx ].smElement };
+            if( ( arms != nullptr ) && std::ranges::find( arms, arms + 5, submodel ) != arms + 5 ) {
+                return idx;
+            }
+        }
+    }
+    return -1;
+}
+
+void TDynamicObject::move_pantograph( TAnimPant &Pantograph, bool const Up, double const Timedelta ) {
+    // the upper arm follows the lower one, and the height follows both, as the pantograph moves in Update()
+    auto const upper = [ &Pantograph ]( double const Lower ) {
+        return std::acos( std::clamp( ( Pantograph.fLenL1 * std::cos( Lower ) + Pantograph.fHoriz ) / Pantograph.fLenU1, -1.0, 1.0 ) ); };
+    auto const height = [ &Pantograph, &upper ]( double const Lower ) {
+        return Pantograph.fLenL1 * std::sin( Lower ) + Pantograph.fLenU1 * std::sin( upper( Lower ) ) + Pantograph.fHeight; };
+    // the angle of the lower arm it goes to: down at rest, up at the wire it has, or without one 1.6 m over its rest, and no
+    // further than the arms reach
+    auto target { Pantograph.fAngleL0 };
+    if( Up ) {
+        auto const top { Pantograph.hvPowerWire != nullptr ? Pantograph.PantTraction : height( target ) + 1.6 };
+        constexpr double step { 0.002 };
+        while( ( height( target ) < top ) && ( target + step + upper( target + step ) < std::numbers::pi ) ) {
+            target += step;
+        }
+    }
+    // a few seconds from the rest to the wire, a little slower down, as the air moves it
+    auto const pace { ( Up ? 0.3 : 0.2 ) * std::max( 0.0, Timedelta ) };
+    auto lower { Pantograph.fAngleL };
+    lower = lower < target ? std::min( lower + pace, target ) : std::max( lower - pace, target );
+    Pantograph.fAngleL = lower;
+    Pantograph.fAngleU = upper( lower );
+    Pantograph.PantWys = height( lower );
+}
+
+void TDynamicObject::release_holds() {
+    m_heldparts.fill( part_hold::none );
+    m_heldpantographs.fill( pantograph_hold::none );
 }

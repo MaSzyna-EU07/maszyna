@@ -674,7 +674,7 @@ void TTrain::OnCommand_secondcontrollerset(TTrain *Train, command_data const &Co
 	// HACK: potentially animate push or pushtoggle control
 	if (Train->ggScndCtrl.is_push())
 	{
-		auto const activeposition{[Train, targetposition]() -> float {
+		auto const activeposition{[Train, targetposition]() {
 			if (false == Train->ggScndCtrl.is_toggle())
 			{
 				return targetposition == 0 ? 0.f : 1.f;

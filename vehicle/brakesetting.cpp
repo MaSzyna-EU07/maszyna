@@ -185,7 +185,8 @@ bool runs_as_train(DriverOrders const Orders) {
 }
 
 bool inspects_train(DriverOrders const Orders, bool const Coupled) {
-	return Orders.HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) || (Orders.HasAny(DriverOrder::connect) && false == Coupled);
+	using enum DriverOrder;
+	return Orders.HasAny(shunt | looseShunt | obeyTrain | bank) || (Orders.HasAny(connect) && false == Coupled);
 }
 
 bool at_standstill(double const Velocity) {

@@ -969,6 +969,43 @@ TEST_CASE("collisions: road vehicles keep the legacy rule") {
 	}
 }
 
+TEST_CASE("collisions: road vehicles on a lane with physics.collisions.road: a bump, a hit past 15 km/h makes wrecks of both") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	// the rear one runs into the one ahead, 2 m away, at the velocity [km/h]
+	consist road;
+	road.add(definition::fiz("road/man/nl293"));
+	SUBCASE("10 km/h: they bump and stay on the road") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 10.0, 2.0);
+		road.run(5.0);
+		CHECK_FALSE(derailed(road[0].physics()));
+		CHECK_FALSE(derailed(road[1].physics()));
+	}
+	SUBCASE("30 km/h: both are wrecks, whatever their masses") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(road[0]->RoadWreck());
+		CHECK(road[1]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::road_collision);
+	}
+	SUBCASE("a queue standing touching: nothing") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.run(5.0);
+		for (std::size_t index = 0; index < 3; ++index) {
+			CHECK_FALSE(derailed(road[index].physics()));
+		}
+	}
+	SUBCASE("physics.collisions.road no: the legacy rule") {
+		flag_setting const off{Global.collisionsRoad, false};
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(derailed(road[0].physics()));
+		CHECK_FALSE(road[0]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::collision);
+	}
+}
+
 TEST_CASE("collisions: a vehicle off the rails by the new model stays in the chain of forces") {
 	model_setting const physical{global_settings::collision_model::physical};
 	flag_setting const crashdamage{Global.crash_damage, true};

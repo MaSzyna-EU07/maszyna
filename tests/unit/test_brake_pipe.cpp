@@ -175,8 +175,7 @@ TEST_CASE("brake pipe: the trains of the hose exchange kept from one step to the
 			both([&slope](test::consist &Train) { Train.step(slope); });
 			for (std::size_t i = 0; i < kept.size(); ++i) {
 				auto const &a{kept[i].physics()};
-				auto const &b{fresh[i].physics()};
-				if (a.brakePipe.Pressure() != b.brakePipe.Pressure() || a.brakePipe.reservoir->P() != b.brakePipe.reservoir->P() ||
+				if (auto const &b{fresh[i].physics()}; a.brakePipe.Pressure() != b.brakePipe.Pressure() || a.brakePipe.reservoir->P() != b.brakePipe.reservoir->P() ||
 				    a.mainPipe.Pressure() != b.mainPipe.Pressure() || a.mainPipe.reservoir->P() != b.mainPipe.reservoir->P() ||
 				    a.brakes.cylinderPressure != b.brakes.cylinderPressure) {
 					++differing;

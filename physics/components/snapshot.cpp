@@ -21,8 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -180,6 +182,7 @@ struct physics::Vehicle::snapshot_members
 		PantographAir::Snapshot pantographAir;
 		AirCompressor::Snapshot compressor;
 		AirSupply::Snapshot air;
+		Wipers::Snapshot wipers;
 		double brakePipePressure{0.0};
 		double mainPipePressure{0.0};
 		int handlePosition{0};
@@ -211,6 +214,7 @@ struct physics::Vehicle::snapshot_members
 		P.pantographAir = V.pantographAir.TakeSnapshot();
 		P.compressor = V.air.compressor.TakeSnapshot();
 		P.air = V.air.TakeSnapshot();
+		P.wipers = V.wipers.TakeSnapshot();
 		P.brakePipePressure = V.brakePipe.Pressure();
 		P.mainPipePressure = V.mainPipe.Pressure();
 		P.handlePosition = V.brakes.HandlePosition();
@@ -241,6 +245,7 @@ struct physics::Vehicle::snapshot_members
 		V.pantographAir.RestoreSnapshot(P.pantographAir);
 		V.air.compressor.RestoreSnapshot(P.compressor);
 		V.air.RestoreSnapshot(P.air);
+		V.wipers.RestoreSnapshot(P.wipers);
 		V.brakePipe.SetPressure(P.brakePipePressure);
 		V.mainPipe.SetPressure(P.mainPipePressure);
 		V.brakes.SetHandlePosition(P.handlePosition);
@@ -330,7 +335,12 @@ struct physics::Vehicle::snapshot_members
 		Visit("caboccupied", V.cabOccupied);
 		Visit("lightspos", V.lightsPos);
 		Visit("compressorlistpos", P.compressor.listPosition);
-		Visit("wiperswitchpos", V.wiperSwitchPos);
+		Visit("wiperswitchpos", P.wipers.selector);
+		// the switches of the wipers that have their own
+		for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+		{
+			Visit(std::format("wiperswitchpos{}", wiper + 1), P.wipers.selectors[wiper]);
+		}
 		Visit("pulseforcecount", V.PulseForceCount);
 		Visit("loadstatus", V.loadStatus);
 		Visit("brakectrl", P.handlePosition);
@@ -407,6 +417,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("compressor", P.compressor.running);
 		Visit("compressorlock", P.compressor.governorLock);
 		Visit("pantcompressor", P.pantographAir.compressorRunning);
+		for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+		{
+			Visit(std::format("wipercutoff{}", wiper + 1), P.wipers.cutOff[wiper]);
+		}
 		Visit("heatingallow", P.heatingAllow);
 		Visit("heating", P.heating);
 		Visit("cabmaster", V.cabMaster);
@@ -499,8 +513,8 @@ struct physics::Vehicle::snapshot_members
 			return {0, std::clamp(V.LightsPosNo, 0, static_cast<int>(std::size(V.Lights[0])))};
 		if (Key == "compressorlistpos")
 			return {0, std::clamp(V.air.compressor.config.listPositions, 0, static_cast<int>(std::size(V.air.compressor.config.list[0])) - 1)};
-		if (Key == "wiperswitchpos")
-			return {0, static_cast<int>(std::size(V.WiperList)) - 1};
+		if (Key.starts_with("wiperswitchpos"))
+			return {0, static_cast<int>(std::size(V.wipers.config.schemes)) - 1};
 		if (Key == "brakectrl")
 			return {-2, std::max(V.brakes.config.handlePositions, 0)};
 		if (Key == "manualbrake")
@@ -512,6 +526,187 @@ struct physics::Vehicle::snapshot_members
 
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
 	// from what the one before left there
+	// the parts of a diesel-electric's physics of the SM31 (DieselTorqueModel, DEGenUI, the relays of RelayType 3, the motor
+	// disconnector, AdhesionModel=Polach): kept only for a vehicle which has them, so others' snapshots stay as they were
+	static void capture_dieselelectric(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.dieselGovernor.config.enabled)
+		{
+			auto const governor{V.dieselGovernor.Save()};
+			Entry.set("governor", snap::numbers_text(std::vector<double>{governor.engaged ? 1.0 : 0.0, governor.integral, governor.rack, governor.setRevolutions, governor.boost}));
+		}
+		if (V.dieselGenerator.HasTables())
+		{
+			auto const generator{V.dieselGenerator.Save()};
+			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
+			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
+		}
+		if (V.shuntRelay.config.currentBlock > 0.0)
+		{
+			auto const relay{V.shuntRelay.Save()};
+			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
+		}
+		if (V.motorDisconnector.IsAvailable())
+		{
+			auto const disconnector{V.motorDisconnector.Save()};
+			Entry.set("motordisconnector", snap::numbers_text(std::vector<double>{disconnector.on ? 1.0 : 0.0, static_cast<double>(disconnector.normalAxles)}));
+		}
+		if (V.excitationProtection.config.overspeed > 0.0)
+		{
+			// the cut of the overspeed relay, held until the master controller is back at 0
+			Entry.set("overspeedtripped", snap::numbers_text(std::vector<double>{V.excitationProtection.SaveOverspeedTripped() ? 1.0 : 0.0}));
+		}
+		if (V.wheelsetAdhesion.config.enabled)
+		{
+			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
+			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+		}
+		if (V.dieselCircuit.IsDefined())
+		{
+			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V)));
+		}
+	}
+
+	// the protections which made the emergency contactor of the main circuit act, as the bits of a number
+	static double protections_number(DieselElectricCircuit::Protections const &Protections)
+	{
+		auto bits{0u};
+		bits |= Protections.overcurrent ? 1u : 0u;
+		bits |= Protections.waterTemperature ? 2u : 0u;
+		bits |= Protections.oilTemperature ? 4u : 0u;
+		bits |= Protections.pipePressure ? 8u : 0u;
+		bits |= Protections.security ? 16u : 0u;
+		return static_cast<double>(bits);
+	}
+
+	static DieselElectricCircuit::Protections protections_of(double const Number)
+	{
+		auto const bits{static_cast<unsigned>(Number)};
+		return {
+		    .overcurrent = (bits & 1u) != 0,
+		    .waterTemperature = (bits & 2u) != 0,
+		    .oilTemperature = (bits & 4u) != 0,
+		    .pipePressure = (bits & 8u) != 0,
+		    .security = (bits & 16u) != 0,
+		};
+	}
+
+	// the two latches of the relays of the field shunting as one number: 1 no stage gone out yet, 2 a stage held out by the
+	// current. a snapshot of an earlier build of this branch has only the first
+	static double weakening_flags(FieldWeakeningRelays::State const &State)
+	{
+		return (State.firstDrop ? 1.0 : 0.0) + (State.held ? 2.0 : 0.0);
+	}
+	static FieldWeakeningRelays::State weakening_of(double const Stage, double const Timer, double const Flags)
+	{
+		auto const flags{static_cast<int>(Flags)};
+		return {.stage = static_cast<int>(Stage), .timer = Timer, .firstDrop = (flags % 2) != 0, .held = flags >= 2};
+	}
+
+	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
+	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors;
+	// then what its last step gave: the current and the voltage of the generator, the power it took from the shaft, the
+	// moments of the motors and the shares of the tractive force of the wheelsets
+	static std::vector<double> dieselcircuit_numbers(Vehicle const &V)
+	{
+		auto const state{V.dieselCircuit.Save()};
+		std::vector numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
+		                            static_cast<double>(state.weakening.stage), state.weakening.timer, weakening_flags(state.weakening),
+		                            protections_number(state.idleCauses), state.groups.voltage};
+		numbers.insert(numbers.end(), state.groups.currents.begin(), state.groups.currents.end());
+		std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
+		numbers.insert(numbers.end(), state.groups.temperatures.begin(), state.groups.temperatures.end());
+		numbers.insert(numbers.end(), {state.last.current, state.last.voltage, state.shaftPower});
+		numbers.insert(numbers.end(), state.last.moments.begin(), state.last.moments.end());
+		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
+		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
+		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
+		return numbers;
+	}
+
+	// the main circuit back from its numbers; those of the outcome of the last step are left out by a snapshot of an
+	// earlier build of this branch
+	static void restore_dieselcircuit(Vehicle &V, std::span<double const> const Numbers)
+	{
+		DieselElectricCircuit::State state;
+		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
+		state.regulator = Numbers[3];
+		state.weakening = weakening_of(Numbers[4], Numbers[5], Numbers[6]);
+		state.idleCauses = protections_of(Numbers[7]);
+		state.groups.voltage = Numbers[8];
+		auto rest{Numbers.subspan(dieselcircuit_scalars)};
+		std::ranges::copy(rest.first(MotorGroups::maxGroups), state.groups.currents.begin());
+		rest = rest.subspan(MotorGroups::maxGroups);
+		std::ranges::transform(rest.first(MotorGroups::maxGroups), state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
+		rest = rest.subspan(MotorGroups::maxGroups);
+		std::ranges::copy(rest.first(MotorGroups::maxMotors), state.groups.temperatures.begin());
+		rest = rest.subspan(MotorGroups::maxMotors);
+		if (rest.size() >= dieselcircuit_outcome)
+		{
+			state.last.current = rest[0];
+			state.last.voltage = rest[1];
+			state.shaftPower = rest[2];
+			rest = rest.subspan(3);
+			std::ranges::copy(rest.first(MotorGroups::maxMotors), state.last.moments.begin());
+			rest = rest.subspan(MotorGroups::maxMotors);
+			V.wheelsetForceShared = rest[0] != 0.0;
+			std::ranges::copy(rest.subspan(1, MotorGroups::maxMotors), V.wheelsetForceShares.begin());
+			rest = rest.subspan(1 + MotorGroups::maxMotors);
+		}
+		// whether the fuse is the overcurrent relays' own; an earlier build of this branch didn't keep it, and a fuse blown
+		// with a relay tripped was then theirs
+		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && std::ranges::any_of(state.groups.tripped, std::identity{}) : rest[0] != 0.0;
+		V.dieselCircuit.Restore(state);
+	}
+	static constexpr std::size_t dieselcircuit_scalars{9};
+	static constexpr std::size_t dieselcircuit_size{dieselcircuit_scalars + 2 * MotorGroups::maxGroups + MotorGroups::maxMotors};
+	static constexpr std::size_t dieselcircuit_outcome{3 + 2 * MotorGroups::maxMotors + 1};
+
+	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const values{snap::text_numbers(Entry.text("governor"))}; values.size() == 5 && V.dieselGovernor.config.enabled)
+		{
+			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
+		}
+		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
+		{
+			// -1, no position yet
+			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+			else
+				Entry.refuse("generator", "its position isn't one of the controller");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntrelay"))}; values.size() == 3)
+		{
+			if (auto const pending{snap::whole_number(values[1], -1, 1)}; pending.has_value())
+				V.shuntRelay.Restore({values[0] != 0.0, *pending, values[2]});
+			else
+				Entry.refuse("shuntrelay", "its change waiting isn't -1, 0 or 1");
+		}
+		if (auto const values{snap::text_numbers(Entry.text("motordisconnector"))}; values.size() == 2 && V.motorDisconnector.IsAvailable())
+		{
+			// the disconnector as it was, with the powered axles and the rows of the positions it gives; the powered axles
+			// with all the motors are the vehicle's own
+			V.motorDisconnector.Restore({values[0] != 0.0});
+			V.nPoweredAxles = V.motorDisconnector.PoweredAxles();
+			V.PutDEListRows();
+		}
+		if (auto const values{snap::text_numbers(Entry.text("overspeedtripped"))}; values.size() == 1 && V.excitationProtection.config.overspeed > 0.0)
+		{
+			V.excitationProtection.RestoreOverspeedTripped(values[0] != 0.0);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
+		{
+			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))};
+		    (values.size() == dieselcircuit_size || values.size() == dieselcircuit_size + dieselcircuit_outcome || values.size() == dieselcircuit_size + dieselcircuit_outcome + 1) &&
+		    V.dieselCircuit.IsDefined())
+		{
+			restore_dieselcircuit(V, values);
+		}
+	}
+
 	static void capture_power(snap::record &Entry, Vehicle const &V)
 	{
 		std::vector<double> circuits;
@@ -1031,10 +1226,10 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("derailmentdistance", V.derailmentDistance);
 		if (auto outcome{0}; Entry.get("derailed", outcome, 0, static_cast<int>(derailment::outcome::overturned)))
 			V.derailOutcome = static_cast<derailment::outcome>(outcome);
-		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::flank_collision)))
+		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::road_collision)))
 			V.derailedBy = static_cast<derailment::reason>(reason);
 		Entry.get("derailvelocity", V.derailVelocity);
-		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::collision)))
+		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::road)))
 			V.derailCause = static_cast<derail_motion::cause>(cause);
 		Entry.get("derailacceleration", V.derailAcceleration);
 		Entry.get("derailside", V.derailSide, -1, 1);
@@ -1138,6 +1333,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::air(*this, parts, save);
 	members::capture_brake(Entry, *this);
 	members::capture_power(Entry, *this);
+	members::capture_dieselelectric(Entry, *this);
 	members::capture_running(Entry, *this);
 	members::capture_couplers(Entry, *this);
 	members::capture_derailment(Entry, *this);
@@ -1167,6 +1363,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::put(*this, parts);
 	members::apply_brake(*this, Entry);
 	members::apply_power(*this, Entry);
+	members::apply_dieselelectric(*this, Entry);
 	members::apply_running(*this, Entry);
 	members::apply_couplers(*this, Entry);
 	members::apply_derailment(*this, Entry);

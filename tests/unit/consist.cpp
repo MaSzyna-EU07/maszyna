@@ -9,6 +9,7 @@ consist::consist() = default;
 consist::~consist() = default;
 
 vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const couplings, double Velocity, double Gap) {
+	using enum VehicleEnd;
 	auto added{std::make_unique<vehicle>(Definition, Velocity, std::format("test{}", m_vehicles.size()), Cab)};
 	auto &physics{added->physics()};
 
@@ -21,8 +22,8 @@ vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const c
 		position = m_positions.back() - 0.5 * (last.Dim.L + physics.Dim.L) - Gap;
 		physics.SetLoc(TLocation{position, 0.0, 0.0});
 		if (false == couplings.Empty()) {
-			last.Attach(VehicleEnd::rear, VehicleEnd::front, &physics, couplings, true, false);
-			physics.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
+			last.Attach(rear, front, &physics, couplings, true, false);
+			physics.Attach(front, rear, &last, couplings, true, false);
 		}
 	}
 	else {

@@ -29,8 +29,21 @@ contact span_contact(glm::dvec3 const &Point1, glm::dvec3 const &Parametric, glm
 	auto const crossing = Point1 + parameter * Parametric;
 	auto const offset = crossing - Point;
 	result.within = true;
+	result.parameter = parameter;
+	result.offset = offset;
 	result.vertical = glm::dot(offset, Up);
 	result.horizontal = std::abs(glm::dot(offset, Left)) - Halfwidth;
+	return result;
+}
+
+contact moved(contact const &Contact, glm::dvec3 const &Shift, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth) {
+	if ((false == Contact.within) || (Shift == glm::dvec3{0.0})) {
+		return Contact;
+	}
+	auto result{Contact};
+	result.offset = Contact.offset + Shift;
+	result.vertical = glm::dot(result.offset, Up);
+	result.horizontal = std::abs(glm::dot(result.offset, Left)) - Halfwidth;
 	return result;
 }
 

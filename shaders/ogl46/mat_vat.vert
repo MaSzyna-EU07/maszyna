@@ -23,9 +23,13 @@
 // moves (its place changes the whole time, the moment taken from it would jump); -1 the game picks the clip and the moment, by the
 // fraction of ten times the turn of the model about the vertical in degrees: (clip + 0.25 + 0.5 * moment) / clips (world/deer.cpp)
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
+#endif
 layout(location = 2) in vec2 v_coord;
+#ifndef COMPACT_VERTEX
 layout(location = 3) in vec4 v_tangent;
+#endif
 layout(location = 4) in vec4 v_userdata;
 
 #include "common.glsl"
@@ -126,11 +130,11 @@ vec3 vat_normal(ivec2 texel)
 	return texelFetch(vatnormal, texel, 0).rgb * 2.0 - 1.0;
 }
 
-// the place and the normal of the vertex now (the rest pose of the model where the textures don't fit it)
-void vat_animate(mat4 mv, out vec3 position, out vec3 normal)
+// the place and the normal of the vertex now (the rest pose of the model where the textures don't fit it, rest_normal its normal)
+void vat_animate(mat4 mv, vec3 rest_normal, out vec3 position, out vec3 normal)
 {
 	position = v_vert;
-	normal = v_normal;
+	normal = rest_normal;
 	vat_header h = vat_read_header();
 	int vertex = int(v_userdata.x + 0.5);
 	if ((false == h.valid) || (vertex < 0) || (vertex >= h.vertices))
@@ -170,15 +174,24 @@ void vat_animate(mat4 mv, out vec3 position, out vec3 normal)
 	ivec2 t1 = vat_texel(h, vertex, f1, width);
 	position = mix(vat_position(h, t0), vat_position(h, t1), a);
 	vec3 n = mix(vat_normal(t0), vat_normal(t1), a);
-	normal = (dot(n, n) > 1e-6) ? normalize(n) : v_normal;
+	normal = (dot(n, n) > 1e-6) ? normalize(n) : rest_normal;
 }
 
 void main()
 {
 	mat4 mv = effective_modelview();
+#ifdef COMPACT_VERTEX
+	// the compact layout has the normal and the tangent in the tangent frame
+	vec3 vertex_normal;
+	vec4 vertex_tangent;
+	compact_frame(vertex_normal, vertex_tangent);
+#else
+	vec3 vertex_normal = v_normal;
+	vec4 vertex_tangent = v_tangent;
+#endif
 	vec3 position;
 	vec3 normal;
-	vat_animate(mv, position, normal);
+	vat_animate(mv, vertex_normal, position, normal);
 #ifdef MATERIAL_SHADOW
 	gl_Position = (projection * mv) * vec4(position, 1.0);
 	f_coord = v_coord;
@@ -196,9 +209,9 @@ void main()
 	gl_PointSize = param[1].x;
 
 	vec3 N = f_normal;
-	vec3 T = mvn * v_tangent.xyz;
+	vec3 T = mvn * vertex_tangent.xyz;
 	T = normalize(T - N * dot(N, T));
-	vec3 B = cross(N, T) * (v_tangent.w < 0.0 ? -1.0 : 1.0);
+	vec3 B = cross(N, T) * (vertex_tangent.w < 0.0 ? -1.0 : 1.0);
 	f_tbn = mat3(T, B, N);
 	TangentFragPos = transpose(f_tbn) * f_pos.xyz;
 	UserData = v_userdata;

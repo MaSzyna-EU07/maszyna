@@ -43,12 +43,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/station.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
+#include <array>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
 
 
-std::string StopReasonTable[] = {
+std::array<std::string, 13> StopReasonTable = {
     // przyczyny zatrzymania ruchu AI
     "", // stopNone, //nie ma powodu - powinien jechać
     "Off", // stopSleep, //nie został odpalony, to nie pojedzie
@@ -67,27 +68,28 @@ std::string StopReasonTable[] = {
 
 // zamiana kodu rozkazu na opis
 std::string TController::Order2Str(DriverOrders Order) const {
+    using enum DriverOrder;
 
-    if( Order.HasAny(DriverOrder::changeDirection)
-     && Order != DriverOrder::changeDirection ) {
+    if( Order.HasAny(changeDirection)
+     && Order != changeDirection ) {
         // może być nałożona na inną i wtedy ma priorytet
         return
-            Order2Str( DriverOrder::changeDirection )
+            Order2Str( changeDirection )
             + " + "
-            + Order2Str( Order.Without(DriverOrder::changeDirection) );
+            + Order2Str( Order.Without(changeDirection) );
     }
     switch( SingleOrder( Order ) ) {
-        case DriverOrder::waitForOrders:     return "Wait_for_orders";
-        case DriverOrder::prepareEngine:      return "Prepare_engine";
-        case DriverOrder::releaseEngine:      return "Release_engine";
-        case DriverOrder::changeDirection:    return "Change_direction";
-        case DriverOrder::connect:             return "Connect";
-        case DriverOrder::disconnect:          return "Disconnect";
-        case DriverOrder::shunt:               return "Shunt";
-        case DriverOrder::looseShunt:         return "Loose_shunt";
-        case DriverOrder::obeyTrain:          return "Obey_train";
-        case DriverOrder::bank:                return "Bank";
-        case DriverOrder::jumpToFirstOrder: return "Jump_to_first_order";
+        case waitForOrders:     return "Wait_for_orders";
+        case prepareEngine:      return "Prepare_engine";
+        case releaseEngine:      return "Release_engine";
+        case changeDirection:    return "Change_direction";
+        case connect:             return "Connect";
+        case disconnect:          return "Disconnect";
+        case shunt:               return "Shunt";
+        case looseShunt:         return "Loose_shunt";
+        case obeyTrain:          return "Obey_train";
+        case bank:                return "Bank";
+        case jumpToFirstOrder: return "Jump_to_first_order";
         default:                  return "Undefined";
     }
 }
@@ -96,20 +98,21 @@ std::array<char, 64> orderbuffer;
 
 std::string TController::OrderCurrent() const
 { // pobranie aktualnego rozkazu celem wyświetlenia
+    using enum DriverOrder;
     auto const order { OrderCurrentGet() };
     // generally prioritize direction change...
-    if( order & DriverOrder::changeDirection && false == drivingFlags.connect ) {
+    if( order & changeDirection && false == drivingFlags.connect ) {
         // ...but not in the middle of coupling operation
 		return STR("Change direction");
 	}
 
-    switch( SingleOrder( order.Without(DriverOrder::changeDirection) ) ) {
-        case DriverOrder::waitForOrders: { return STR("Wait for orders"); }
-        case DriverOrder::prepareEngine: { return STR("Start the engine"); }
-        case DriverOrder::releaseEngine: { return STR("Shut down the engine"); }
-        case DriverOrder::changeDirection: { return STR("Change direction"); }
-        case DriverOrder::connect: { return STR("Couple to consist ahead"); }
-        case DriverOrder::disconnect: {
+    switch( SingleOrder( order.Without(changeDirection) ) ) {
+        case waitForOrders: { return STR("Wait for orders"); }
+        case prepareEngine: { return STR("Start the engine"); }
+        case releaseEngine: { return STR("Shut down the engine"); }
+        case changeDirection: { return STR("Change direction"); }
+        case connect: { return STR("Couple to consist ahead"); }
+        case disconnect: {
             if( iVehicleCount < 0 ) {
                 // done with uncoupling, order should update shortly
 				return STR("Wait for orders");
@@ -141,10 +144,10 @@ std::string TController::OrderCurrent() const
                 countstring.c_str() );
             return orderbuffer.data();
         }
-	    case DriverOrder::shunt: { return STR("Shunt according to signals"); }
-	    case DriverOrder::looseShunt: { return STR("Loose shunt according to signals"); }
-	    case DriverOrder::obeyTrain: { return STR("Drive according to signals and timetable"); }
-	    case DriverOrder::bank: { return STR("Bank consist ahead"); }
+	    case shunt: { return STR("Shunt according to signals"); }
+	    case looseShunt: { return STR("Loose shunt according to signals"); }
+	    case obeyTrain: { return STR("Drive according to signals and timetable"); }
+	    case bank: { return STR("Bank consist ahead"); }
         default: { return{}; }
     }
 };
@@ -153,8 +156,7 @@ void TController::OrdersClear()
 { // czyszczenie tabeli rozkazów na starcie albo po dojściu do końca
     OrderPos = 0;
     OrderTop = 1; // szczyt stosu rozkazów
-    for (int b = 0; b < maxorders; b++)
-        OrderList[b] = DriverOrder::waitForOrders;
+    std::ranges::fill(OrderList, DriverOrder::waitForOrders);
 #if LOGORDERS
     OrdersDump("OrdersClear", false);
 #endif
@@ -179,18 +181,19 @@ void TController::PutCommand(std::string NewCommand, double NewValue1, double Ne
 
 // the first stop of a timetable just loaded, and the guard's departure signal of the train
 void TController::startTimetable( std::string &newCommand ) {
+    using enum VehicleSide;
     // HACK: clear the potentially set door state flag to ensure door get opened if applicable
     if( true == aiControlled ) {
         // simplified door closing procedure, to sync actual door state with the door state flag
         // NOTE: this may result in visually ugly quick switch between closing and opening the doors, but eh
         if( pVehicle->physics->Doors.close_control == control_t::driver
          || pVehicle->physics->Doors.close_control == control_t::mixed ) {
-            pVehicle->physics->OperateDoors( VehicleSide::right, false );
-            pVehicle->physics->OperateDoors( VehicleSide::left, false );
+            pVehicle->physics->OperateDoors( right, false );
+            pVehicle->physics->OperateDoors( left, false );
         }
         if( pVehicle->physics->Doors.permit_needed ) {
-            pVehicle->physics->PermitDoors( VehicleSide::right, false );
-            pVehicle->physics->PermitDoors( VehicleSide::left, false );
+            pVehicle->physics->PermitDoors( right, false );
+            pVehicle->physics->PermitDoors( left, false );
         }
     }
     drivingFlags.doorOpened = false;
@@ -204,11 +207,10 @@ void TController::startTimetable( std::string &newCommand ) {
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
 //                NewCommand = Global.asCurrentSceneryPath + NewCommand;
-    auto lookup =
+    if( auto lookup =
         FileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
-            { ".ogg", ".flac", ".wav" } );
-    if( false == lookup.first.empty() ) {
+            { ".ogg", ".flac", ".wav" } ); false == lookup.first.empty() ) {
         //  wczytanie dźwięku odjazdu podawanego bezpośrenido
         tsGuardSignal = sound_source( sound_placement::external, 75.f ).deserialize( lookup.first + lookup.second, sound_type::single );
         iGuardRadio = 0; // nie przez radio
@@ -241,13 +243,12 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     if (newCommand != "none")
     {
         if (false == TrainParams.LoadTTfile(
-                std::string(Global.asCurrentSceneryPath.c_str()), floor(newValue2 + 0.5),
+                std::string(Global.asCurrentSceneryPath.c_str()), static_cast<int>(floor(newValue2 + 0.5)),
                 newValue1)) // pierwszy parametr to przesunięcie rozkładu w czasie
         {
             if (ConversionError == -8)
                 ErrorLog("Missed timetable: " + newCommand);
-            WriteLog("Cannot load timetable file " + newCommand + "\r\nError " +
-                     std::to_string(ConversionError) + " in position " + std::to_string(TrainParams.StationCount));
+            WriteLog(std::format("Cannot load timetable file {}\r\nError {} in position {}", newCommand, ConversionError, TrainParams.StationCount));
             newCommand = ""; // puste, dla wymiennej tekstury
         }
         else
@@ -373,40 +374,42 @@ void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 
 
 // commands Shunt and Loose_shunt with a coupling given: the orders to couple, and to uncouple afterwards
 void TController::putCommandShuntCouple( std::string_view const newCommand, double const newValue1, double const newValue2 ) {
+    using enum DriverOrder;
     iCoupler = CouplingSet::FromBits( static_cast<int>( std::floor( std::abs( newValue2 ) ) ) ); // jakim sprzęgiem
-    OrderNext(DriverOrder::connect); // najpierw połącz pojazdy
+    OrderNext(connect); // najpierw połącz pojazdy
     if (newValue1 >= 0.0) // jeśli ilość wagonów inna niż wszystkie
     { // to po podpięciu należy się odczepić
         iDirectionOrder = -iDirection; // zmiana na ciągnięcie
-        OrderPush(DriverOrder::changeDirection); // najpierw zmień kierunek, bo odczepiamy z tyłu
-        OrderPush(DriverOrder::disconnect); // a odczep już po zmianie kierunku
+        OrderPush(changeDirection); // najpierw zmień kierunek, bo odczepiamy z tyłu
+        OrderPush(disconnect); // a odczep już po zmianie kierunku
         if( newValue2 > 0.0
          && newCommand == "Loose_shunt" ) {
             // after decoupling continue pushing in the original direction
             // NOTE: for backward compatibility this option isn't supported for basic shunting mode
             iDirectionOrder = iDirection; // back to pushing
-            OrderPush( DriverOrder::changeDirection );
+            OrderPush( changeDirection );
         }
     }
     else if (newValue2 < 0.0) // jeśli wszystkie, a sprzęg ujemny, to tylko zmiana kierunku po podczepieniu
     { // np. Shunt -1 -3
         iDirectionOrder = -iDirection; // jak się podczepi, to jazda w przeciwną stronę
-        OrderNext(DriverOrder::changeDirection);
+        OrderNext(changeDirection);
     }
     WaitingTime = 0.0; // nie ma co dalej czekać, można zatrąbić i jechać, chyba że już jedzie
 }
 
 // commands Shunt and Loose_shunt with no coupling and a number of vehicles given: the orders to uncouple
 void TController::putCommandShuntUncouple() {
+    using enum VehicleEnd;
     // jeśli ilość wagonów inna niż wszystkie będzie odczepianie,
     // ale jeśli wagony są z przodu, to trzeba najpierw zmienić kierunek
-    if( occupied->Couplers[occupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front].Connected == nullptr // z tyłu nic
-     && occupied->Couplers[occupied->DirAbsolute > 0 ? VehicleEnd::front : VehicleEnd::rear].Connected != nullptr ) { // a z przodu skład
+    if( occupied->Couplers[occupied->DirAbsolute > 0 ? rear : front].Connected == nullptr // z tyłu nic
+     && occupied->Couplers[occupied->DirAbsolute > 0 ? front : rear].Connected != nullptr ) { // a z przodu skład
         iDirectionOrder = -iDirection; // zmiana na ciągnięcie
         OrderNext( DriverOrder::changeDirection ); // najpierw zmień kierunek (zastąpi Disconnect)
         OrderPush( DriverOrder::disconnect ); // a odczep już po zmianie kierunku
     }
-    else if( occupied->Couplers[ occupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front ].Connected != nullptr ) { // z tyłu coś
+    else if( occupied->Couplers[ occupied->DirAbsolute > 0 ? rear : front ].Connected != nullptr ) { // z tyłu coś
         OrderNext( DriverOrder::disconnect ); // jak ciągnie, to tylko odczep (NewValue1) wagonów
     }
     else {
@@ -448,7 +451,7 @@ void TController::putCommandShunt( std::string_view const newCommand, double con
         OrderNext( newCommand == "Shunt" ? DriverOrder::shunt : DriverOrder::looseShunt );
     }
     CheckVehicles(); // sprawdzić światła
-    iVehicleCount = std::floor( newValue1 );
+    iVehicleCount = static_cast<int>( std::floor( newValue1 ) );
 }
 
 // command Jump_to_order
@@ -458,7 +461,7 @@ void TController::putCommandJumpToOrder( double const newValue1 ) {
     }
     else if (newValue1 >= 0 && newValue1 < maxorders)
     {
-        OrderPos = floor(newValue1);
+        OrderPos = static_cast<int>(floor(newValue1));
         if( !OrderPos ) {
             // zgodność wstecz: dopiero pierwsza uruchamia
             OrderPos = 1;
@@ -473,7 +476,7 @@ void TController::putCommandJumpToOrder( double const newValue1 ) {
 void TController::putCommandWarningSignal( double const newValue1, double const newValue2, glm::dvec3 const *newLocation ) {
     if( newValue1 > 0 && newValue2 > 0 ) {
         fWarningDuration = newValue1; // czas trąbienia
-        cue_action( driver_hint::hornon, newValue2 ); // horn combination flag
+        cue_action( driver_hint::hornon, static_cast<float>( newValue2 ) ); // horn combination flag
         simulation::Blackbox.horn_requested(
             pVehicles[ VehicleEnd::front ], newValue1, newValue2, newLocation != nullptr ? *newLocation : pVehicles[ VehicleEnd::front ]->GetPosition() );
     }
@@ -485,11 +488,11 @@ void TController::putCommandRadioChannel( double const newValue1 ) {
     if (newValue1 >= 0) {
         // wartości ujemne są zarezerwowane, -1 = nie zmieniać kanału
         if( aiControlled ) {
-            iRadioChannel = newValue1;
+            iRadioChannel = static_cast<int>(newValue1);
         }
         if( iGuardRadio ) {
             // kierownikowi też zmienić
-            iGuardRadio = newValue1;
+            iGuardRadio = static_cast<int>(newValue1);
         }
     }
     // NewValue2 może zawierać dodatkowo oczekiwany kod odpowiedzi, np. dla W29 "nawiązać
@@ -530,7 +533,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
             OrderNext( DriverOrder::prepareEngine ); // trzeba odpalić silnik najpierw
         }
         OrderNext( DriverOrder::bank );
-        // if (NewValue1>0) TrainNumber=floor(NewValue1); //i co potem ???
         OrderCheck(); // jeśli jazda pociągowa teraz, to wykonać niezbędne operacje
 
         return true;
@@ -676,13 +678,14 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
 
 void TController::JumpToNextOrder( bool const Ignoremergedchangedirection )
 { // wykonanie kolejnej komendy z tablicy rozkazów
-    if (auto const currentorder { OrderCurrentGet() }; currentorder != DriverOrder::waitForOrders)
+    using enum DriverOrder;
+    if (auto const currentorder { OrderCurrentGet() }; currentorder != waitForOrders)
     {
-        if( currentorder.HasAny(DriverOrder::changeDirection) // jeśli zmiana kierunku
-		    && currentorder != DriverOrder::changeDirection && false == Ignoremergedchangedirection ) { // ale nałożona na coś
+        if( currentorder.HasAny(changeDirection) // jeśli zmiana kierunku
+		    && currentorder != changeDirection && false == Ignoremergedchangedirection ) { // ale nałożona na coś
 
 			// usunięcie zmiany kierunku z innej komendy
-			OrderCurrentSet( currentorder.Without(DriverOrder::changeDirection) );
+			OrderCurrentSet( currentorder.Without(changeDirection) );
 			OrderCheck();
 			return;
 		}
@@ -710,28 +713,30 @@ void TController::JumpToFirstOrder()
 
 void TController::OrderCheck()
 { // reakcja na zmianę rozkazu
+    using enum DriverOrder;
 
-    if( OrderCurrentGet() != DriverOrder::obeyTrain ) {
+    if( OrderCurrentGet() != obeyTrain ) {
         // reset light hints
-        m_lighthints[ VehicleEnd::front ] = m_lighthints[ VehicleEnd::rear ] = -1;
+        m_lighthints[ VehicleEnd::rear ] = -1;
+        m_lighthints[ VehicleEnd::front ] = -1;
     }
-    if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect | DriverOrder::obeyTrain | DriverOrder::bank ) ) {
+    if( OrderCurrentGet() & ( shunt | looseShunt | connect | obeyTrain | bank ) ) {
         CheckVehicles(); // sprawdzić światła
     }
-    if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect ) ) {
+    if( OrderCurrentGet() & ( shunt | looseShunt | connect ) ) {
         // HACK: ensure consist doors will be closed on departure
         drivingFlags.doorOpened = true;
     }
     auto const currentorder { OrderCurrentGet() };
-    if (currentorder & DriverOrder::changeDirection) // może być nałożona na inną i wtedy ma priorytet
+    if (currentorder & changeDirection) // może być nałożona na inną i wtedy ma priorytet
         iDirectionOrder = -iDirection; // trzeba zmienić jawnie, bo się nie domyśli
-    else if (currentorder == DriverOrder::obeyTrain)
+    else if (currentorder == obeyTrain)
         drivingFlags.stopPoint = true; // W4 są widziane
-    else if (currentorder == DriverOrder::disconnect)
+    else if (currentorder == disconnect)
         iVehicleCount = iVehicleCount < 0 ? 0 : iVehicleCount; // odczepianie lokomotywy
-    else if (currentorder == DriverOrder::connect)
+    else if (currentorder == connect)
         drivingFlags.stopPoint = false; // podczas jazdy na połączenie nie zwracać uwagi na W4
-    else if (currentorder == DriverOrder::waitForOrders)
+    else if (currentorder == waitForOrders)
         OrdersClear(); // czyszczenie rozkazów i przeskok do zerowej pozycji
 }
 
@@ -789,7 +794,7 @@ void TController::OrdersDump( std::string const Neworder, bool const Verbose )
     if( false == Verbose ) { return; }
     for (int b = 0; b < maxorders; ++b)
     {
-        WriteLog( ( OrderPos == b ? ">" : " " ) + (std::to_string(b) + ": " + Order2Str(OrderList[b])));
+        WriteLog( std::format( "{}{}: {}", OrderPos == b ? ">" : " ", b, Order2Str(OrderList[b]) ) );
         if (b && OrderList[b] == DriverOrder::waitForOrders) // z wyjątkiem pierwszej pozycji
 		                                          // jeśli końcowa komenda
 			break;
@@ -799,46 +804,42 @@ void TController::OrdersDump( std::string const Neworder, bool const Verbose )
 
 // the order a train with a timetable starts with
 void TController::ordersInitTimetableStart( double const velocity ) {
+    using enum DriverOrder;
     if (velocity > 0.0 && velocity < 0.02)
-        OrderPush(DriverOrder::shunt); // dla prędkości 0.01 włączamy jazdę manewrową
-    else if (TrainParams.DirectionChange() ? //  jeśli obrót na pierwszym przystanku
-                (drivingFlags.pushPull ? // SZT również! SN61 zależnie od wagonów...
-                    TrainParams.TimeTable[1].StationName == TrainParams.Relation1 :
-                    false) :
-                false)
-        OrderPush(DriverOrder::shunt); // a teraz start będzie w manewrowym, a tryb pociągowy włączy W4
+        OrderPush(shunt); // dla prędkości 0.01 włączamy jazdę manewrową
+    else if (TrainParams.DirectionChange() //  jeśli obrót na pierwszym przystanku
+             && drivingFlags.pushPull // SZT również! SN61 zależnie od wagonów...
+             && TrainParams.TimeTable[1].StationName == TrainParams.Relation1)
+        OrderPush(shunt); // a teraz start będzie w manewrowym, a tryb pociągowy włączy W4
     else
         // jeśli start z pierwszej stacji i jednocześnie jest na niej zmiana kierunku, to EZT ma mieć Shunt
-        OrderPush(DriverOrder::obeyTrain); // dla starych scenerii start w trybie pociagowym
+        OrderPush(obeyTrain); // dla starych scenerii start w trybie pociagowym
 }
 
 // the orders for the stations of the timetable where the train changes its direction
 void TController::ordersInitTimetableStops() {
-    TMTableLine *t;
+    using enum DriverOrder;
+    TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
         t = TrainParams.TimeTable + i;
         if (DebugModeFlag) {
             // normalnie nie ma po co tego wypisywa?
-            WriteLog(
-                t->StationName
-                + " " + std::to_string(t->Ah) + ":" + std::to_string(t->Am)
-                + ", " + std::to_string(t->Dh) + ":" + std::to_string(t->Dm)
-                + " " + t->StationWare);
+            WriteLog( std::format( "{} {}:{:f}, {}:{:f} {}", t->StationName, t->Ah, t->Am, t->Dh, t->Dm, t->StationWare ) );
         }
         if ( contains( t->StationWare, '@' ) )
         { // zmiana kierunku i dalsza jazda wg rozk?adu
             if (drivingFlags.pushPull) // SZT również! SN61 zależnie od wagonów...
             { // jeśli skład zespolony, wystarczy zmienić kierunek jazdy
-                OrderPush(DriverOrder::changeDirection); // zmiana kierunku
+                OrderPush(changeDirection); // zmiana kierunku
             }
             else
             { // dla zwykłego składu wagonowego odczepiamy lokomotywę
-                OrderPush(DriverOrder::disconnect); // odczepienie lokomotywy
-                OrderPush(DriverOrder::shunt); // a dalej manewry
+                OrderPush(disconnect); // odczepienie lokomotywy
+                OrderPush(shunt); // a dalej manewry
             }
             if (i < TrainParams.StationCount) // jak nie ostatnia stacja
-                OrderPush(DriverOrder::obeyTrain); // to dalej wg rozkładu
+                OrderPush(obeyTrain); // to dalej wg rozkładu
         }
     }
 }
@@ -943,8 +944,9 @@ bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distan
 
 void
 TController::UpdateChangeDirection() {
+    using enum DriverOrder;
     // TODO: rework into driver mode independent routine
-    if( false == OrderCurrentGet().HasAll(DriverOrder::changeDirection) ) { return; }
+    if( false == OrderCurrentGet().HasAll(changeDirection) ) { return; }
 
     if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
         // sprobuj zmienic kierunek (może być zmieszane z jeszcze jakąś komendą)
@@ -961,7 +963,7 @@ TController::UpdateChangeDirection() {
         VelSignalNext = -1;
         PrepareEngine();
         JumpToNextOrder(); // następnie robimy, co jest do zrobienia (Shunt albo Obey_train)
-        if( OrderCurrentGet() & (DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect) && false == drivingFlags.stopHere ) {
+        if( OrderCurrentGet() & (shunt | looseShunt | connect) && false == drivingFlags.stopHere ) {
             // jeśli dalej mamy manewry
 			// o ile nie ma stać w miejscu,
 			// jechać od razu w przeciwną stronę i nie trąbić z tego tytułu:
@@ -973,6 +975,7 @@ TController::UpdateChangeDirection() {
 
 void
 TController::UpdateLooseShunt() {
+    using enum VehicleEnd;
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
     // TODO: run also for potential settings-based virtual assistant
     auto const autobrakerelease { ( true == aiControlled ) };
@@ -983,7 +986,7 @@ TController::UpdateLooseShunt() {
      && occupied->Vel < 1.0 ) {
 
         auto *vehicle { Obstacle.vehicle };
-        auto const direction { ( vehicle->Prev() != nullptr ? VehicleEnd::front : VehicleEnd::rear ) };
+        auto const direction { ( vehicle->Prev() != nullptr ? front : rear ) };
         while( vehicle != nullptr ) {
             if( vehicle->physics->brakes.cylinderPressure > 0.2 ) {
                 vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
@@ -991,7 +994,7 @@ TController::UpdateLooseShunt() {
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, TODO: traversal direction validation?
-            vehicle = direction == VehicleEnd::front ? vehicle->Prev() : vehicle->Next();
+            vehicle = direction == front ? vehicle->Prev() : vehicle->Next();
         }
     }
 }
@@ -1038,14 +1041,13 @@ void TController::updateConnectAttach( physics::Vehicle *vehicleParameters, int 
     if( neighbour.vehicle != nullptr && neighbour.distance < 10 ) {
         // check whether we need to attach coupler adapter
         auto coupleriscompatible{true};
-        auto const &coupler{vehicleParameters->Couplers[couplingEnd]};
-        if (coupler.type() != TCouplerType::Automatic)
+        if (auto const &coupler{vehicleParameters->Couplers[couplingEnd]}; coupler.type() != TCouplerType::Automatic)
         {
-            auto const &othercoupler = neighbour.vehicle->physics->Couplers[(neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr)];
+            auto const &othercoupler = neighbour.vehicle->physics->Couplers[neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr];
             if (othercoupler.type() == TCouplerType::Automatic)
             {
                 coupleriscompatible = false;
-                cue_action(driver_hint::couplingadapterattach, couplingEnd);
+                cue_action(driver_hint::couplingadapterattach, static_cast<float>(couplingEnd));
             }
         }
         // próba podczepienia
@@ -1058,6 +1060,7 @@ void TController::updateConnectAttach( physics::Vehicle *vehicleParameters, int 
 
 void
 TController::UpdateConnect() {
+    using enum VehicleEnd;
     // podłączanie do składu
     if (drivingFlags.connect) {
         // sprzęgi sprawdzamy w pierwszej kolejności, bo jak połączony, to koniec
@@ -1090,7 +1093,7 @@ TController::UpdateConnect() {
         if( Obstacle.distance <= 20.0 && !iCouplingVehicle ) {
 			// write down which vehicle should be coupled with the target consist,
 			// so we don't lose track of it if the user does something unexpected
-			iCouplingVehicle = {pVehicles[VehicleEnd::front], NumberOf(pVehicles[VehicleEnd::front]->DirectionGet() > 0 ? VehicleEnd::front : VehicleEnd::rear)};
+			iCouplingVehicle = {pVehicles[front], NumberOf(pVehicles[front]->DirectionGet() > 0 ? front : rear)};
 			drivingFlags.connect = true;
 		}
     }
@@ -1159,7 +1162,7 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
         CheckVehicles( DriverOrder::disconnect );
         // potentially remove coupler adapter
         if( pVehicles[ VehicleEnd::front ]->physics->Couplers[ decoupledEnd ].has_adapter() ) {
-            cue_action( driver_hint::couplingadapterremove, decoupledEnd );
+            cue_action( driver_hint::couplingadapterremove, static_cast<float>( decoupledEnd ) );
         }
     }
 }
@@ -1189,7 +1192,7 @@ void TController::updateDisconnectUncouple() {
 // 2nd stage of the uncoupling: the consist braked, then its direction changed
 void TController::updateDisconnectBrake() {
     // store initial consist direction
-    if( !iDirectionBackup ) {
+    if( !iDirectionBackup.has_value() ) {
         iDirectionBackup = iDirection;
     }
     if( false == IsConsistBraked ) {
@@ -1208,7 +1211,7 @@ void TController::updateDisconnectBrake() {
 // 4th and 5th stage of the uncoupling: the direction from before it restored, then the next order
 void TController::updateDisconnectFinish() {
     // 4th stage: restore initial direction
-    if( iDirectionBackup ) {
+    if( iDirectionBackup.has_value() ) {
         iDirectionOrder = iDirectionBackup.value();
         iDirectionBackup.reset();
     }
@@ -1246,7 +1249,7 @@ TController::UpdateDisconnect() {
             updateDisconnectUncouple();
         }
         // 2nd stage: apply consist brakes and change direction
-        if( ( false == drivingFlags.press ) ) {
+        if( false == drivingFlags.press ) {
             updateDisconnectBrake();
         }
     } // odczepianie
@@ -1257,19 +1260,20 @@ TController::UpdateDisconnect() {
 
 void
 TController::handle_engine() {
+    using enum DriverOrder;
     // HACK: activate route scanning if an idling vehicle is activated by a human user
-    if( OrderCurrentGet() == DriverOrder::waitForOrders
+    if( OrderCurrentGet() == waitForOrders
      && false == iEngineActive
      && true == occupied->lowVoltage.Is24vAvailable() ) {
-        OrderNext( DriverOrder::prepareEngine );
+        OrderNext( prepareEngine );
     }
     // basic engine preparation
-    if( OrderCurrentGet() == DriverOrder::prepareEngine && PrepareEngine() ) {
+    if( OrderCurrentGet() == prepareEngine && PrepareEngine() ) {
 		// gotowy do drogi?
 		JumpToNextOrder();
 	}
     // engine state can potentially deteriorate in one of usual driving modes
-    if( OrderCurrentGet() & (DriverOrder::changeDirection | DriverOrder::connect | DriverOrder::disconnect | DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank)
+    if( OrderCurrentGet() & (changeDirection | connect | disconnect | shunt | looseShunt | obeyTrain | bank)
      && false == iEngineActive ) {
         // jeśli coś ma robić to niech odpala do skutku
         PrepareEngine();

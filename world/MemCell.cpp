@@ -250,8 +250,14 @@ TMemCell::export_as_text_( std::ostream &Output ) const {
 // legacy method, initializes traction after deserialization from scenario file
 void
 memory_table::InitCells() const {
+    InitCells( 0 );
+}
 
-    for( auto *cell : m_items ) {
+void
+memory_table::InitCells( std::size_t const First ) const {
+
+    for( auto index { First }; index < m_items.size(); ++index ) {
+        auto *cell { m_items[ index ] };
         // Ra: eventy komórek pamięci, wykonywane po wysłaniu komendy do zatrzymanego pojazdu
         cell->AssignEvents( simulation::Events.FindEvent( cell->name() + ":sent" ) );
         // bind specified path with the memory cell

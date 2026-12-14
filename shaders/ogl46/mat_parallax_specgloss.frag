@@ -44,11 +44,12 @@ void main()
 	vec3 viewDir = normalize(vec3(0.0f, 0.0f, 0.0f) - TangentFragPos); //tangent view pos - tangent frag pos
 	vec2 f_coord_p = ParallaxMapping(f_coord, viewDir);
 
-	vec4 tex_color = texture(diffuse, f_coord_p);
+	vec4 tex_color = surface_texture(diffuse, f_coord_p);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
 		discard;
+	snow_foliage_from(diffuse, f_coord);
 //	if (tex_color.a < opacity)
 //		discard;
 

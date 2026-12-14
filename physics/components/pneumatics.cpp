@@ -990,6 +990,9 @@ double physics::Vehicle::MainValveHandlePosition() const
 		if (SpeedCtrlUnit.BrakeInterventionUnbraking)
 			pos = brakes.driverValve->GetPos(bh_RP);
 	}
+	// the service brake of the train protection: a full service application, unless the driver brakes harder
+	if (atp.Demand().serviceBrake && pos < brakes.driverValve->GetPos(bh_FB))
+		pos = brakes.driverValve->GetPos(bh_FB);
 	return pos;
 }
 
@@ -1004,7 +1007,7 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
+	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	if (brakes.alarmChain || (ownemergency && false == pulleeMode))
@@ -1256,11 +1259,13 @@ double physics::Vehicle::GetDVc(double dt)
 
 	dv1 = 0;
 	dv2 = 0;
+	// the cross-section of the pipe between the vehicles, the same towards both of them
+	double const pipesection{brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L)};
 	// sprzeg 1
 	if (Couplers[0].Connected != nullptr && Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose))
 	{ //*0.85
 		c = Couplers[0].Connected; // skrot           //0.08           //e/D * L/D = e/D^2 * L
-		dv1 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
+		dv1 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), pipesection);
 		c->brakePipe.reservoir->Flow(-dv1);
 		if (pipe_wakes(dv1, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
@@ -1269,7 +1274,7 @@ double physics::Vehicle::GetDVc(double dt)
 	if (Couplers[1].Connected != nullptr && Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose))
 	{
 		c = Couplers[1].Connected; // skrot
-		dv2 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
+		dv2 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), pipesection);
 		c->brakePipe.reservoir->Flow(-dv2);
 		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);

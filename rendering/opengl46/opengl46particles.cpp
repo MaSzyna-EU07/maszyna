@@ -122,8 +122,7 @@ opengl46_particles::render() {
 	if (!m_shader) {
 		gl::shader vert("smoke.vert");
 		gl::shader frag("smoke.frag");
-		auto prog = new gl::program({vert, frag});
-		m_shader = std::unique_ptr<gl::program>(prog);
+		m_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	}
 
 	m_buffer->bind(gl::buffer::ARRAY_BUFFER);

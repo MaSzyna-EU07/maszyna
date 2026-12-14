@@ -299,8 +299,7 @@ flue_run run_flues(boiler_parameters const &Boiler, superheater_parameters const
 		auto const given{capacity * (run.temperature - next)};
 		auto const mean{0.5 * (run.temperature + next)};
 		auto const towall{wallconductance * (mean - Wall)};
-		auto const tometal{metalconductance * (mean - MetalTemperature)};
-		if (std::abs(towall + tometal) > 1.0e-9)
+		if (auto const tometal{metalconductance * (mean - MetalTemperature)}; std::abs(towall + tometal) > 1.0e-9)
 		{
 			run.heat_to_water += given * towall / (towall + tometal);
 			run.heat_to_superheater += given * tometal / (towall + tometal);

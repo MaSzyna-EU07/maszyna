@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#include <format>
+
 namespace vk14
 {
 
@@ -28,13 +30,23 @@ std::uint64_t checkpoint_marker(std::uint64_t const Number, bool const Async, st
 // the average time of the pass of the name, a new one at the end if the pass wasn't timed before
 double &timeOf(std::vector<std::pair<std::string, double>> &Times, std::string const &Name)
 {
-	auto lookup{std::find_if(Times.begin(), Times.end(), [&](auto const &Entry) { return Entry.first == Name; })};
+	auto lookup{std::ranges::find_if(Times, [&](auto const &Entry) { return Entry.first == Name; })};
 	if (lookup == Times.end())
 	{
 		Times.emplace_back(Name, 0.0);
 		lookup = std::prev(Times.end());
 	}
 	return lookup->second;
+}
+
+// what a checkpoint says of the stages it was reached in
+std::string stageText(VkPipelineStageFlags2 const stage)
+{
+	if (stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT)
+		return "taken in at the top of the pipe";
+	if (stage == VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT)
+		return "done at the bottom of the pipe";
+	return std::format("reached in the stages {}", stage);
 }
 
 } // namespace
@@ -134,9 +146,9 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 	std::vector<VkQueueFamilyProperties> families(count);
 	vkGetPhysicalDeviceQueueFamilyProperties(Device.physical(), &count, families.data());
 	auto const bits{(Device.families().graphics < count) ? families[Device.families().graphics].timestampValidBits : 64u};
-	m_mask = (bits >= 64 ? ~0ull : ((1ull << bits) - 1));
+	m_mask = (bits >= 64 ? ~0ULL : ((1ULL << bits) - 1));
 	auto const asyncbits{(Device.families().compute < count) ? families[Device.families().compute].timestampValidBits : 64u};
-	m_asyncmask = (asyncbits >= 64 ? ~0ull : ((1ull << asyncbits) - 1));
+	m_asyncmask = (asyncbits >= 64 ? ~0ULL : ((1ULL << asyncbits) - 1));
 
 	m_frames.resize(Frames);
 	for (std::uint32_t i = 0; i < Frames; ++i)
@@ -153,7 +165,7 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 		}
 		// the queries are reset from the host before their first use (hostQueryReset)
 		vkResetQueryPool(m_device, m_frames[i].pool, 0, info.queryCount);
-		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].pool), "pass times " + std::to_string(i));
+		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].pool), std::format("pass times {}", i));
 		info.queryCount = max_async * 2;
 		if (!VK14_VERIFY(vkCreateQueryPool(m_device, &info, nullptr, &m_frames[i].async_pool)))
 		{
@@ -162,7 +174,7 @@ bool pass_list::create(device const &Device, std::uint32_t Frames, std::string &
 			return false;
 		}
 		vkResetQueryPool(m_device, m_frames[i].async_pool, 0, info.queryCount);
-		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].async_pool), "async pass times " + std::to_string(i));
+		name_object(m_device, VK_OBJECT_TYPE_QUERY_POOL, handle_value(m_frames[i].async_pool), std::format("async pass times {}", i));
 	}
 	return true;
 }
@@ -327,8 +339,7 @@ void pass_list::collect(std::uint32_t Frame)
 		}
 	}
 	std::vector<std::uint64_t> stamps(frame.used * 2);
-	auto const result{vkGetQueryPoolResults(m_device, frame.pool, 0, frame.used * 2, stamps.size() * sizeof(std::uint64_t), stamps.data(), sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkGetQueryPoolResults(m_device, frame.pool, 0, frame.used * 2, stamps.size() * sizeof(std::uint64_t), stamps.data(), sizeof(std::uint64_t), VK_QUERY_RESULT_64_BIT)}; result != VK_SUCCESS)
 	{
 		return;
 	}
@@ -338,7 +349,7 @@ void pass_list::collect(std::uint32_t Frame)
 		auto const ticks{((stamps[i * 2 + 1] & m_mask) - (stamps[i * 2] & m_mask)) & m_mask};
 		auto const ms{static_cast<double>(ticks) * m_period / 1000000.0};
 		total += ms;
-		auto lookup{std::find_if(m_times.begin(), m_times.end(), [&](auto const &Entry) { return Entry.first == frame.names[i]; })};
+		auto lookup{std::ranges::find_if(m_times, [&](auto const &Entry) { return Entry.first == frame.names[i]; })};
 		if (lookup == m_times.end())
 		{
 			m_times.emplace_back(frame.names[i], 0.0);
@@ -371,7 +382,7 @@ std::string pass_list::describe_checkpoint(std::uint64_t const Marker) const
 	auto const number{Marker >> 16};
 	auto const async{(Marker & 0x8000u) != 0};
 	auto const index{static_cast<std::size_t>((Marker >> 1) & 0x3fff)};
-	std::string name{"pass " + std::to_string(index)};
+	auto name{std::format("pass {}", index)};
 	for (auto const &frame : m_frames)
 	{
 		auto const &names{async ? frame.async_names : frame.names};
@@ -380,7 +391,7 @@ std::string pass_list::describe_checkpoint(std::uint64_t const Marker) const
 			name = names[index];
 		}
 	}
-	return std::string((Marker & 1u) ? "the end of " : "the start of ") + name + (async ? " (async)" : "") + " of frame " + std::to_string(number);
+	return std::format("{}{}{} of frame {}", (Marker & 1u) ? "the end of " : "the start of ", name, async ? " (async)" : "", number);
 }
 
 std::string pass_list::checkpoints(VkQueue const Queue) const
@@ -402,9 +413,7 @@ std::string pass_list::checkpoints(VkQueue const Queue) const
 	for (auto const &entry : data)
 	{
 		auto const marker{static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(entry.pCheckpointMarker))};
-		auto const stage{(entry.stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT)      ? std::string("taken in at the top of the pipe")
-		                 : (entry.stage == VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT) ? std::string("done at the bottom of the pipe")
-		                                                                           : "reached in the stages " + std::to_string(entry.stage)};
+		auto const stage{stageText(entry.stage)};
 		result += (result.empty() ? "" : ", ") + stage + ": " + describe_checkpoint(marker);
 	}
 	return (result.empty() ? std::string("(no checkpoint reached)") : result);
@@ -413,18 +422,14 @@ std::string pass_list::checkpoints(VkQueue const Queue) const
 std::string pass_list::info() const
 {
 	std::string text;
-	char buffer[64] = {};
 	for (auto const &[name, ms] : m_times)
 	{
-		std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", name.c_str(), ms);
-		text += buffer;
+		text += std::format("  {:<14} {:7.3f} ms\n", name, ms);
 	}
-	std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", "total", m_framems);
-	text += buffer;
+	text += std::format("  {:<14} {:7.3f} ms\n", "total", m_framems);
 	for (auto const &[name, ms] : m_asynctimes)
 	{
-		std::snprintf(buffer, sizeof(buffer), "  %-14s %7.3f ms\n", name.c_str(), ms);
-		text += buffer;
+		text += std::format("  {:<14} {:7.3f} ms\n", name, ms);
 	}
 	return text;
 }

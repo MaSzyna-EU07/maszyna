@@ -242,6 +242,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	// other controls
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
+	vehicle_cab::InsertEtcsState(*dict, occupied->atp);
 	dict->insert("distance_counter", m_distancecounter);
 	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.Pressure()));
 	dict->insert("universal3", InstrumentLightActive);
@@ -632,6 +633,35 @@ void TTrain::add_distance(double const Distance)
 	{
 		m_distancecounter = -1.f;
 	}
+}
+
+std::array<bool, 3> TTrain::DefinedCabs() const
+{
+	return cab_definitions::Find(occupied->TypeName + ".mmd", DynamicObject->asBaseDir).defined;
+}
+
+bool TTrain::TakeCab(int const Index)
+{
+	if ((Index < 0) || (Index > 2) || (false == DefinedCabs()[static_cast<std::size_t>(Index)]))
+	{
+		return false;
+	}
+	if (Index == iCabn)
+	{
+		return true;
+	}
+	// setting up the cab puts the dimmer of the instruments to its default: the player's setting stays
+	auto const dimmer{occupied->DimmerPosition()};
+	if (false == InitializeCab(cab_definitions::CabNumber(Index), occupied->TypeName + ".mmd"))
+	{
+		return false;
+	}
+	occupied->SetDimmerPosition(dimmer);
+	if (ggModernLightDimSw.SubModel != nullptr)
+	{
+		ggModernLightDimSw.PutValue(static_cast<float>(dimmer));
+	}
+	return true;
 }
 
 bool TTrain::CabChange(int iDirection)

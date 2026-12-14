@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iosfwd>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -120,8 +122,12 @@ struct directory_entry {
 struct package_block {
 	std::uint32_t tag{0};
 	std::vector<std::byte> data;
+	// bytes kept elsewhere which the block stands for when its data is empty: a part of a tape of gigabytes, packed where it lies
+	// rather than copied. they have to outlive the writing of the file
+	std::span<std::byte const> view;
 
-	friend bool operator==(package_block const &, package_block const &) = default;
+	// the bytes of the block
+	std::span<std::byte const> bytes() const { return data.empty() ? view : std::span<std::byte const>{data}; }
 };
 
 // a package block as the file holds it; the blocks of one tag follow each other in the order they were given
@@ -150,8 +156,28 @@ inline constexpr int compression_level{6};
 // of the failure otherwise (a tile repeated or not valid, a level of detail beyond the header's count, a chunk too large)
 std::string write(std::ostream &Output, file_contents const &Contents);
 
+// a tile block packed for the file, its directory entry without the offset: for a writer that makes many tiles and holds them only
+// packed
+struct PackedTile {
+	directory_entry entry;
+	std::vector<std::byte> bytes;
+};
+// packs the tile for a file of the count of levels of detail. returns the empty string on success, the reason of the failure
+// otherwise, as write() above
+std::string PackTile(tile_block const &Tile, std::uint8_t LodCount, PackedTile &Packed);
+// writes the file as write() above, with its tiles packed ahead (PackTile()); the tiles of the contents aren't read
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles);
+// packs the tile Index of a file in the order of the file, for write() below. returns the empty string on success, the reason of the
+// failure otherwise
+using tile_packer = std::function<std::string(std::size_t Index, PackedTile &Packed)>;
+// writes the file as write() above, of Count tiles packed by Pack one at a time as they are written, in the order of the file (by
+// tile and level of detail, each once), each let go of once written: a writer of many tiles holds only one of them packed. the tiles
+// of the contents aren't read. returns the empty string on success, the reason of the failure otherwise (that of Pack, or a tile out
+// of the order of the file)
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t Count, tile_packer const &Pack);
+
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
-std::uint32_t crc32(std::byte const *Data, std::size_t Size);
+std::uint32_t crc32(std::span<std::byte const> Data);
 
 // reads the header, the name table and the directory, and checks how the file is laid out; the blocks are read one by one later
 class reader {

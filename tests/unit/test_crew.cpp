@@ -23,22 +23,22 @@ track const line{0.15, 0.0, test::catenary_3kv};
 // the train started up by its driver, brakes released, then under power for Seconds: a notch a second up to the
 // given position of the main controller
 void get_under_way(consist &Train, int const Position, double const Seconds) {
-	auto driver{test::driving(Train)};
-	REQUIRE(test::start_up(driver, line));
-	test::release_brakes(driver.cab);
-	for (int i = 0; i < 3 && driver.cab.DirActive <= 0; ++i) {
-		driver.cab.DirectionForward();
+	auto driven{test::driving(Train)};
+	REQUIRE(test::start_up(driven, line));
+	test::release_brakes(driven.cab);
+	for (int i = 0; i < 3 && driven.cab.DirActive <= 0; ++i) {
+		driven.cab.DirectionForward();
 	}
-	test::drive(driver, line, 20.0);
-	driver.controlling.IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == driver.controlling.lineContactors.IsClosed(); ++i) {
-		test::drive(driver, line, 1.0);
+	test::drive(driven, line, 20.0);
+	driven.controlling.IncMainCtrl(1);
+	for (int i = 0; i < 90 && false == driven.controlling.lineContactors.IsClosed(); ++i) {
+		test::drive(driven, line, 1.0);
 	}
-	for (int i = 0; i < 60 && driver.controlling.MainCtrlPos() < Position; ++i) {
-		driver.controlling.IncMainCtrl(1);
-		test::drive(driver, line, 1.0);
+	for (int i = 0; i < 60 && driven.controlling.MainCtrlPos() < Position; ++i) {
+		driven.controlling.IncMainCtrl(1);
+		test::drive(driven, line, 1.0);
 	}
-	test::drive(driver, line, Seconds);
+	test::drive(driven, line, Seconds);
 }
 
 // seconds until the train stands, up to Limit. nobody attends to it: the driver is gone
@@ -260,13 +260,13 @@ TEST_CASE("crew: a standing locomotive left by its driver is braked too") {
 	test::reseed_random();
 	consist train;
 	train.add(definition::fiz("4e_v1/4e"), 1);
-	auto driver{test::driving(train)};
-	REQUIRE(test::start_up(driver, line));
-	test::release_brakes(driver.cab);
+	auto driven{test::driving(train)};
+	REQUIRE(test::start_up(driven, line));
+	test::release_brakes(driven.cab);
 	auto &eu07{train[0].physics()};
 	// the cylinders of a locomotive started up cold take their time to empty
 	for (int i = 0; i < 180 && eu07.brakes.cylinderPressure >= 0.1; ++i) {
-		test::drive(driver, line, 1.0);
+		test::drive(driven, line, 1.0);
 	}
 	REQUIRE(eu07.brakes.cylinderPressure < 0.1);
 

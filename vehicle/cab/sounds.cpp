@@ -343,6 +343,8 @@ void TTrain::update_sounds(double const Deltatime)
 	if (occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable())
 	{
 
+		updateEtcsSounds();
+
 		// buzzer shp
 		if (occupied->SecuritySystem.is_cabsignal_beeping())
 		{
@@ -415,6 +417,10 @@ void TTrain::update_sounds(double const Deltatime)
 		{
 			dsbBuzzerShp->stop();
 		}
+		if (etcsWarningSound && etcsWarningSound->is_playing())
+		{
+			etcsWarningSound->stop();
+		}
 
 		if (m_distancecounterclear)
 		{
@@ -424,6 +430,47 @@ void TTrain::update_sounds(double const Deltatime)
 
 	update_sounds_radio();
 	update_sounds_fmradio(Deltatime);
+}
+
+namespace
+{
+
+void playOnce(std::optional<sound_source> &Sound, int const Flags)
+{
+	if (false == Sound.has_value())
+		return;
+	Sound->pitch(Sound->m_frequencyoffset + Sound->m_frequencyfactor);
+	Sound->gain(Sound->m_amplitudeoffset + Sound->m_amplitudefactor);
+	Sound->play(Flags);
+}
+
+} // namespace
+
+void TTrain::updateEtcsSounds()
+{
+	auto const &atp{occupied->atp};
+	if (false == atp.EtcsEquipped())
+		return;
+	auto const &etcs{atp.Etcs()};
+	// S_info once for each new message or refused request
+	auto const information{etcs.InformationSound()};
+	if (etcsInformation >= 0 && information != etcsInformation)
+		playOnce(etcsInfoSound, sound_flags::exclusive);
+	etcsInformation = information;
+	// S1 once as the speed goes over the permitted one braking to a target, not over the ceiling speed (ERA_ERTMS_015560 14.3.2)
+	auto const &supervision{etcs.Supervision()};
+	auto const overspeed{supervision.status >= physics::EtcsSupervisionStatus::overspeed && supervision.monitoring == physics::EtcsMonitoring::target};
+	if (overspeed && false == etcsOverspeed)
+		playOnce(etcsOverspeedSound, sound_flags::exclusive);
+	etcsOverspeed = overspeed;
+	// S2 as long as the warning status lasts (14.3.3)
+	if (false == etcsWarningSound.has_value())
+		return;
+	auto const warning{supervision.status == physics::EtcsSupervisionStatus::warning};
+	if (warning && false == etcsWarningSound->is_playing())
+		playOnce(etcsWarningSound, sound_flags::exclusive | sound_flags::looping);
+	else if (false == warning && etcsWarningSound->is_playing())
+		etcsWarningSound->stop();
 }
 
 void TTrain::update_sounds_resonancenoise(sound_source &Sound) const

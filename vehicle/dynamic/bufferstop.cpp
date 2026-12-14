@@ -51,7 +51,7 @@ TTrack const *nextOnRoute(TTrack const *track, int &direction) {
 // axle, as find_vehicle() takes it, up to the free end with a stop
 found_stop findStop(TDynamicObject const &vehicle, VehicleEnd const end) {
 	// the range of the scan of the neighbours
-	auto const range{std::max(10.0, std::abs(vehicle.physics->V())) + 40.0};
+	auto const scanRange{std::max(10.0, std::abs(vehicle.physics->V())) + 40.0};
 	auto direction{end == VehicleEnd::front ? 1 : -1};
 	auto const *track{vehicle.RaTrackGet()};
 	if (vehicle.RaDirectionGet() < 0) {
@@ -63,7 +63,7 @@ found_stop findStop(TDynamicObject const &vehicle, VehicleEnd const end) {
 		if (auto const &stop{track->bufferstop(trackend)}; stop != nullptr) {
 			return {track, trackend, stop};
 		}
-		if (distance > range) {
+		if (distance > scanRange) {
 			return {};
 		}
 		auto const *next{nextOnRoute(track, direction)};
@@ -111,8 +111,7 @@ void TDynamicObject::update_track_ends() {
 		auto const outward{bufferstops::outward(*found.track, found.end)};
 		auto const face{bufferstops::face(*found.track, found.end, found.stop->stop.setback)};
 		auto const gap{glm::dot(face - vCoulpler[end], outward) - coupler.adapter_length};
-		auto const &neighbour{physics->Neighbours[end]};
-		if (neighbour.vehicle != nullptr && neighbour.distance < gap) {
+		if (auto const &neighbour{physics->Neighbours[end]}; neighbour.vehicle != nullptr && neighbour.distance < gap) {
 			// a vehicle in between is the obstacle
 			continue;
 		}

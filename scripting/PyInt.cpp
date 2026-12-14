@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/dictionary.h"
 
 #ifdef __GNUC__
@@ -21,8 +22,32 @@ http://mozilla.org/MPL/2.0/.
 #include <simulation/simulation.h>
 #include "vehicle/Train.h"
 
+#include <mutex>
+#include <vector>
+
 namespace
 {
+
+// the commands the screens sent, from the workers of python, waiting for the main thread (python_taskqueue::update()): the queue of
+// the commands of the simulation isn't to be touched from another thread
+std::mutex &pendingCommandsMutex()
+{
+	static std::mutex mutex;
+	return mutex;
+}
+
+// a command of a screen, with the name it was sent by, for the log
+struct PendingCommand
+{
+	command_data data;
+	std::string name;
+};
+
+std::vector<PendingCommand> &pendingCommands()
+{
+	static std::vector<PendingCommand> commands;
+	return commands;
+}
 
 // the folders site.addsitepackages() puts on sys.path (python64 and python64\Lib\site-packages on Windows,
 // lib/python3.x/site-packages elsewhere), the same way, but without running the .pth files in them. importing site
@@ -107,6 +132,13 @@ void share_screen_names(PyObject *Globals, PyObject *Main, PyObject *Builtins)
 		}
 	}
 	Py_DECREF(pythonbuiltinsmodule);
+}
+
+// a parameter of a command a screen sends, "name;param1;param2": one which isn't a number is logged and taken as 0,
+// instead of std::stoi throwing out of the screen renderer and ending the game
+int command_parameter(std::string const &Command, std::size_t const First, std::size_t const Count = std::string::npos)
+{
+	return data_number::read_or(Command.substr(First, Count), 0, "parameter", std::format(R"(command "{}" of a python screen)", Command), logtype::generic);
 }
 
 } // namespace
@@ -289,28 +321,27 @@ void render_task::run()
 					size_t pos2 = cmd.find(';', pos1 + 1);
 					if (pos2 == std::string::npos)
 					{
-						p1 = std::stoi(cmd.substr(pos1 + 1));
+						p1 = command_parameter(cmd, pos1 + 1);
 					}
 					else
 					{
-						p1 = std::stoi(cmd.substr(pos1 + 1, pos2 - pos1 - 1));
-						p2 = std::stoi(cmd.substr(pos2 + 1));
+						p1 = command_parameter(cmd, pos1 + 1, pos2 - pos1 - 1);
+						p2 = command_parameter(cmd, pos2 + 1);
 					}
 				}
 
 				auto it = simulation::commandMap.find(baseCmd);
 				if (it != simulation::commandMap.end())
 				{
-					command_data cd;
+					command_data cd{};
 					cd.command = it->second;
 					cd.action = GLFW_PRESS;
 					cd.param1 = p1;
 					cd.param2 = p2;
+					cd.location = glm::vec3{0.0f};
 
-					WriteLog("Python: Executing command [" + baseCmd + "] with params: P1=" + std::to_string(p1) + " P2=" + std::to_string(p2) +
-					         " Target ID=" + std::to_string(simulation::Train->id()));
-
-					simulation::Commands.push(cd, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+					std::scoped_lock lock(pendingCommandsMutex());
+					pendingCommands().emplace_back(cd, baseCmd);
 				}
 				else
 				{
@@ -799,6 +830,22 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 
 void python_taskqueue::update()
 {
+	{
+		// the commands of the screens go to the train driven now
+		std::vector<PendingCommand> commands;
+		{
+			std::scoped_lock lock(pendingCommandsMutex());
+			commands.swap(pendingCommands());
+		}
+		for (auto const &command : commands)
+		{
+			if (simulation::Train == nullptr)
+				continue;
+			WriteLog("Python: Executing command [" + command.name + "] with params: P1=" + std::to_string(static_cast<int>(command.data.param1)) +
+			         " P2=" + std::to_string(static_cast<int>(command.data.param2)) + " Target ID=" + std::to_string(simulation::Train->id()));
+			simulation::Commands.push(command.data, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
+		}
+	}
 	std::scoped_lock lock(m_uploadtasks.mutex);
 
 	// a task whose image a worker uploaded stays until the gpu has the image

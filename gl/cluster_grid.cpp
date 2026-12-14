@@ -5,11 +5,6 @@
 #include <cstring>
 
 gl::cluster_grid::cluster_grid()
-    : m_aabbs(sizeof(cluster_aabb) * CLUSTER_COUNT, CLUSTER_AABB_SSBO_BINDING)
-    , m_ranges(sizeof(cluster_range) * CLUSTER_COUNT, CLUSTER_RANGE_SSBO_BINDING)
-    , m_indices(sizeof(uint32_t) * CLUSTER_COUNT * MAX_LIGHTS_PER_CLUSTER, CLUSTER_INDEX_SSBO_BINDING)
-    , m_counters(sizeof(cluster_counters), CLUSTER_COUNTER_SSBO_BINDING)
-    , m_params_buffer(sizeof(cluster_ubs), CLUSTER_UBO_BINDING)
 {
 	// no light is assigned to any cluster until the culling pass runs
 	std::vector<uint8_t> const empty(sizeof(cluster_range) * CLUSTER_COUNT, 0);

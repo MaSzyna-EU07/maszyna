@@ -98,8 +98,8 @@ class pass_list
 
 	VkDevice m_device{VK_NULL_HANDLE};
 	float m_period{1.f}; // ns per tick
-	std::uint64_t m_mask{~0ull}; // the valid bits of the timestamps
-	std::uint64_t m_asyncmask{~0ull}; // those of the compute queue
+	std::uint64_t m_mask{~0ULL}; // the valid bits of the timestamps
+	std::uint64_t m_asyncmask{~0ULL}; // those of the compute queue
 	std::vector<frame_queries> m_frames;
 	command_stream *m_commands{nullptr};
 	command_stream *m_graphics{nullptr}; // the stream of the graphics queue, while the passes go to the compute one

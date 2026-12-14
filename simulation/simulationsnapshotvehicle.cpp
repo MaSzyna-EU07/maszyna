@@ -129,11 +129,14 @@ bool put_axles(TDynamicObject &Vehicle, std::array<axle_place, 2> const &Places)
 	// Move() does that, and takes an axle standing at the very end of a track over to the next one
 	if (constexpr double inset{1e-6}; false == Places[0].put(Vehicle.Axle0, inset) || false == Places[1].put(Vehicle.Axle1, inset))
 		return false;
+	// the antennas of the train protection follow the axles
+	Vehicle.ReplaceAtpAntennas();
 	// too short a way for the axles to move at all
 	Vehicle.Move(1e-300);
 	// then exactly where they were
 	Places[0].put(Vehicle.Axle0, 0.0);
 	Places[1].put(Vehicle.Axle1, 0.0);
+	Vehicle.ReplaceAtpAntennas();
 	return true;
 }
 
@@ -340,7 +343,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	Entry.get("headlightsboff", HeadlightsBoff);
 	brakeBlending.RestoreLastElectrodynamicDemand(Entry.value("medoldfed", 0.0, -1e9, 1e9));
 	m_derailment.reset();
-	if (auto why{0}; Entry.get("derailtold", why, 1, static_cast<int>(derailment::reason::flank_collision)))
+	if (auto why{0}; Entry.get("derailtold", why, 1, static_cast<int>(derailment::reason::road_collision)))
 	{
 		std::string track;
 		Entry.get("derailtoldtrack", track);

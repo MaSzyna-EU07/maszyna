@@ -53,6 +53,8 @@ namespace vehicle_cab
 {
 
 bool is_hold_coil_lever(TGauge const &Button);
+// the state of the ETCS on board for the screens of the cab (etcs_* keys), vehicle/cab/etcsstate.cpp
+void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp);
 
 } // namespace vehicle_cab
 

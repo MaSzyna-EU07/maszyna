@@ -263,7 +263,7 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	et42.add(definition::fiz("et42_v2/112e-b").set("Cntrl", "LineContactorsInterlock", "Converter"));
 	auto driven{test::driving(et42)};
 	REQUIRE(test::start_up(driven, line));
-	auto &front{et42[0].physics()};
+	auto const &front{et42[0].physics()};
 	auto &rear{et42[1].physics()};
 	REQUIRE(front.converter.IsRunning());
 	REQUIRE(rear.converter.IsRunning());
