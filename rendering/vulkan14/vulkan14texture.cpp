@@ -311,6 +311,13 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
 		return limits;
 	}
+#ifdef __APPLE__
+	// moltenvk copies the contents of mapped memory into the texture when an image is bound to it, with a row of the image's level
+	// size over its height in texels, which is too short for the rows of blocks of a compressed format (the AGX driver asserts
+	// bytes_per_row >= used_bytes_per_row for each level). The images of the host copy are in such memory
+	log_info(std::format("the textures of format {} are filled through staging buffers: moltenvk reads the memory of images filled by the host with a row too short", static_cast<int>(Format)));
+	return limits;
+#endif
 	log_info(std::format("the textures of format {} are filled by the host (memory type {})", static_cast<int>(Format), memorytype));
 	limits.usable = true;
 	limits.maxExtent = formatlimits.maxExtent;
