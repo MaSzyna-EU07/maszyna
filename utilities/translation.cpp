@@ -270,6 +270,7 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "brakeprofiler_sw:", STRN("brake acting speed: rapid") },
 	    { "brakeopmode_sw", STRN("brake operation mode") },
 	    { "maxcurrent_sw:", STRN("motor overload relay threshold") },
+	    { "emergencymotors_sw:", STRN("running on part of the motors") },
 	    { "waterpump_sw:", STRN("water pump") },
 	    { "waterpumpbreaker_sw:", STRN("water pump breaker") },
 	    { "waterheater_sw:", STRN("water heater") },
