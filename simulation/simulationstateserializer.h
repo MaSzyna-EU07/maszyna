@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "scene/prefabcensus.h"
 
 #include <chrono>
 #include <cstdint>
@@ -95,6 +96,9 @@ struct deserializer_state {
 	// world.terrain: the cache of the shapes, current with the logic cache replayed; none while the tape is recorded, until the
 	// shapes read with it are written there
 	std::shared_ptr<scene::shape_blocks::Reader> shapes;
+	// world.terrain, while the tape is recorded: the census of the prefabs of the shapes read, logged when the cache of the shapes is
+	// written (scene/prefabcensus.h)
+	std::optional<scene::prefab_census::Census> census;
 	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
@@ -286,6 +290,8 @@ private:
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
+    // the census of the prefabs of that load (deserializer_state::census), while deserialize_continue() runs; nullptr otherwise
+    scene::prefab_census::Census *prefabCensus { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
     // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
