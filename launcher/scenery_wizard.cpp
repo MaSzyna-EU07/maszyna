@@ -323,7 +323,7 @@ void ui::scenerywizard_panel::render_town_search()
 	ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.f - ImGui::GetStyle().ItemSpacing.x));
 	auto const entered{ImGui::InputTextWithHint("##town", STR_C("or find a town or village by name"), m_town.data(), m_town.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"));
+		ImGui::SetTooltip("%s", STR_C("The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"));
 	ImGui::SameLine();
 	ImGui::BeginDisabled(m_towns.busy());
 	if (ImGui::Button(button.c_str()) || entered)
@@ -337,12 +337,12 @@ void ui::scenerywizard_panel::render_town_search()
 	if (m_towns.busy())
 		ImGui::TextDisabled("%s", STR_C("Searching..."));
 	else if (m_towns.failed())
-		wrapped(warning_colour, STR("The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"));
+		wrapped(warning_colour, STR("The search isn't available now: the geocoding service of GUGiK didn't answer. The coordinates can be typed as before"));
 	else if (m_towns.found().empty() && false == m_towns.query().empty())
-		ImGui::TextDisabled("%s", STR_C("No town or village of that name"));
+		wrapped_disabled(STR("No town or village of that name. The name must be written in full, with its Polish letters"));
 	else
 		render_town_list();
-	wrapped_disabled(STR("Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"));
+	wrapped_disabled(STR("Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"));
 }
 
 void ui::scenerywizard_panel::render_town_list()
@@ -357,12 +357,15 @@ void ui::scenerywizard_panel::render_town_list()
 	for (std::size_t i = 0; i < found.size(); ++i)
 	{
 		auto const &place{found[i]};
-		auto const label{std::format("{}{}  {}##town{}", place.name, place.town ? STR(" (town)") : std::string{}, place.where, i)};
+		auto const label{std::format("{}  {}##town{}", place.name, place.where, i)};
 		if (ImGui::Selectable(label.c_str(), false))
 			clicked = i;
 		// where it is, as the centre will be put
-		if (auto const degrees{editor_places::degrees(place)}; degrees && ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("%.4f N, %.4f E"), degrees->x, degrees->y);
+		if (auto const point{editor_places::position(place)}; point && ImGui::IsItemHovered())
+		{
+			auto const degrees{editor_geo::to_degrees(*point)};
+			ImGui::SetTooltip(STR_C("%.4f N, %.4f E"), degrees.x, degrees.y);
+		}
 	}
 	ImGui::EndListBox();
 	if (clicked)
@@ -371,18 +374,16 @@ void ui::scenerywizard_panel::render_town_list()
 
 void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 {
-	auto const degrees{editor_places::degrees(Place)};
-	glm::dvec2 point{0.0};
-	if (degrees)
-		point = editor_geo::to_puwg(degrees->x, degrees->y);
-	// a position which isn't a number or lies outside Poland doesn't move the centre
-	if (false == degrees.has_value() || false == std::isfinite(point.x) || false == std::isfinite(point.y) || false == editor_geo::in_poland(point))
+	// the service gives the place in PUWG 1992; one which isn't a number or lies outside Poland doesn't move the centre
+	auto const point{editor_places::position(Place)};
+	if (false == point.has_value() || false == editor_geo::in_poland(*point))
 	{
 		m_status = STR("The position of this place can't be used");
 		return;
 	}
-	centre_on(point);
-	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees->x, degrees->y)};
+	centre_on(*point);
+	auto const degrees{editor_geo::to_degrees(*point)};
+	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
 	*typed.out = '\0';
 	// the name stays in the field, the list goes away until the next search
 	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};

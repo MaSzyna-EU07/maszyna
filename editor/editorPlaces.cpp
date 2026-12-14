@@ -16,15 +16,12 @@ http://mozilla.org/MPL/2.0/.
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <format>
-#include <fstream>
 #include <functional>
-#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <string_view>
@@ -37,16 +34,13 @@ namespace editor_places
 namespace
 {
 
-// the box of Poland the degrees of a place must lie in, with a margin
-double constexpr kLatitudeLow{48.9};
-double constexpr kLatitudeHigh{55.0};
-double constexpr kLongitudeLow{14.0};
-double constexpr kLongitudeHigh{24.2};
+// the box of Poland in PUWG 1992 a place must lie in, with a margin: the same as editor_geo::in_poland
+double constexpr kEastLow{140000.0};
+double constexpr kEastHigh{890000.0};
+double constexpr kNorthLow{120000.0};
+double constexpr kNorthHigh{800000.0};
 
-// the kinds of result which are areas of the administration, not settlements
-std::array<std::string_view, 5> const kAreas{"state", "region", "province", "county", "municipality"};
-
-// the requests of the whole program at least this far apart: a little over the second the usage policy of Nominatim allows
+// the requests of the whole program at least this far apart, so a service shared by everyone isn't flooded
 std::chrono::milliseconds constexpr kSpacing{1100};
 
 // what the searches of all the windows share: the answers kept for the session, and when the last request went
@@ -76,28 +70,7 @@ bool unreserved(unsigned char const Byte)
 	return Byte == '-' || Byte == '.' || Byte == '_' || Byte == '~';
 }
 
-// the address of the search: the one the game data names, else Nominatim of OpenStreetMap
-std::string const &server()
-{
-	static std::string const address{[] {
-		std::ifstream input{std::string{server_file}};
-		std::string line;
-		while (std::getline(input, line))
-		{
-			auto const text{trimmed(line)};
-			if (text.empty() || text.front() == '#')
-				continue;
-			if (text.starts_with("https://"))
-				return text;
-			WriteLog(std::format("Editor: {} doesn't name an https address, {} is asked", server_file, default_server));
-			break;
-		}
-		return std::string{default_server};
-	}()};
-	return address;
-}
-
-// a number of the answer, which Nominatim gives as text
+// a number of the answer, which the service gives as text
 std::optional<double> number_of(nlohmann::json const &Value)
 {
 	if (Value.is_number())
@@ -128,21 +101,35 @@ std::optional<double> number_at(nlohmann::json const &Object, char const *Key)
 	return number_of(*found);
 }
 
-// the county and the province of the address of a result
+// the name of a result: the town or village, and the street and the number when the query was an address
+std::string name_of(nlohmann::json const &Result)
+{
+	auto result{text_of(Result, "city")};
+	if (result.empty())
+		return result;
+	if (auto const street{text_of(Result, "street")}; false == street.empty())
+	{
+		result += ", " + street;
+		if (auto const number{text_of(Result, "number")}; false == number.empty())
+			result += " " + number;
+	}
+	return result;
+}
+
+// the commune, the county and the province of a result, a name given twice in a row (Krakow, Krakow) once
 std::string where_of(nlohmann::json const &Result)
 {
-	auto const address{Result.find("address")};
-	if (address == Result.end() || false == address->is_object())
-		return {};
 	std::string result;
-	for (auto const *key : {"county", "state"})
+	std::string last;
+	for (auto const *key : {"commune", "county", "voivodeship"})
 	{
-		auto const part{text_of(*address, key)};
-		if (part.empty())
+		auto const part{text_of(Result, key)};
+		if (part.empty() || part == last)
 			continue;
 		if (false == result.empty())
 			result += ", ";
 		result += part;
+		last = part;
 	}
 	return result;
 }
@@ -153,25 +140,26 @@ std::optional<place> place_of(nlohmann::json const &Result)
 	if (false == Result.is_object())
 		return std::nullopt;
 	place result;
-	result.name = text_of(Result, "name");
-	if (result.name.empty())
-	{
-		auto const shown{text_of(Result, "display_name")};
-		result.name = shown.substr(0, shown.find(','));
-	}
-	auto const latitude{number_at(Result, "lat")};
-	auto const longitude{number_at(Result, "lon")};
-	if (result.name.empty() || false == latitude.has_value() || false == longitude.has_value())
+	result.name = name_of(Result);
+	// x is the east and y the north, as the service's own geometry_wkt POINT(x y) gives them
+	auto const east{number_at(Result, "x")};
+	auto const north{number_at(Result, "y")};
+	if (result.name.empty() || false == east.has_value() || false == north.has_value())
 		return std::nullopt;
-	result.latitude = *latitude;
-	result.longitude = *longitude;
+	result.east = *east;
+	result.north = *north;
 	result.where = where_of(Result);
-	auto const kind{text_of(Result, "addresstype")};
-	// a settlement is asked for, but a county or a province comes with it: not a place to put a scenery on
-	if (std::ranges::find(kAreas, kind) != kAreas.end())
+	if (false == position(result).has_value())
 		return std::nullopt;
-	result.town = kind == "city" || kind == "town";
-	if (false == degrees(result).has_value())
+	return result;
+}
+
+// the number of a key of the results, which the service numbers "1", "2", ...; none for another key
+std::optional<unsigned> number_of_key(std::string const &Key)
+{
+	unsigned result{0};
+	auto const [end, error]{std::from_chars(Key.data(), Key.data() + Key.size(), result)};
+	if (Key.empty() || error != std::errc{} || end != Key.data() + Key.size())
 		return std::nullopt;
 	return result;
 }
@@ -203,15 +191,20 @@ std::optional<std::vector<place>> fetch(std::string const Query, std::shared_ptr
 	editor_http::client client;
 	std::vector<std::uint8_t> body;
 	std::string error;
-	if (false == client.get(search_url(server(), Query), body, error, [&Stop]() { return Stop->load(); }))
+	if (false == client.get(search_url(server, Query), body, error, [&Stop]() { return Stop->load(); }))
 	{
 		WriteLog(std::format("Editor: the towns and villages couldn't be searched for: {}", error));
 		return std::nullopt;
 	}
 	auto found{read_answer(std::string{body.begin(), body.end()})};
+	if (false == found.has_value())
+	{
+		WriteLog("Editor: the towns and villages couldn't be searched for: the geocoding service of GUGiK gave no answer of its form");
+		return std::nullopt;
+	}
 	auto &state{shared()};
 	std::scoped_lock const lock{state.mutex};
-	state.kept.insert_or_assign(Query, found);
+	state.kept.insert_or_assign(Query, *found);
 	return found;
 }
 
@@ -239,7 +232,7 @@ std::string trimmed(std::string_view const Query)
 std::string search_url(std::string_view const Server, std::string_view const Query)
 {
 	std::string result{Server};
-	result += "?format=jsonv2&addressdetails=1&countrycodes=pl&accept-language=pl&featureType=settlement&limit=20&q=";
+	result += "?request=GetAddress&srid=2180&address=";
 	for (auto const letter : trimmed(Query))
 	{
 		auto const byte{static_cast<unsigned char>(letter)};
@@ -251,28 +244,45 @@ std::string search_url(std::string_view const Server, std::string_view const Que
 	return result;
 }
 
-std::vector<place> read_answer(std::string_view const Answer)
+std::optional<std::vector<place>> read_answer(std::string_view const Answer)
 {
-	std::vector<place> result;
 	// = and not braces: a json in braces is an array holding it on GCC (the initializer list constructor), not a copy
 	auto const answer = nlohmann::json::parse(Answer.begin(), Answer.end(), nullptr, false);
-	if (false == answer.is_array())
+	if (false == answer.is_object())
+		return std::nullopt;
+	auto const results{answer.find("results")};
+	if (results == answer.end())
+		return std::nullopt;
+	std::vector<place> result;
+	// nothing found: the results are null
+	if (results->is_null())
 		return result;
-	for (auto const &entry : answer)
+	if (false == results->is_object())
+		return std::nullopt;
+	// the keys are numbers as text, which the json keeps in the order of text ("1", "10", "2"): put back in the server's order
+	std::vector<std::pair<unsigned, place>> numbered;
+	for (auto const &[key, entry] : results->items())
 	{
+		auto const number{number_of_key(key)};
+		if (false == number.has_value())
+			continue;
 		if (auto found{place_of(entry)})
-			result.push_back(std::move(*found));
+			numbered.emplace_back(*number, std::move(*found));
 	}
+	std::ranges::sort(numbered, {}, &std::pair<unsigned, place>::first);
+	result.reserve(numbered.size());
+	for (auto &entry : numbered)
+		result.push_back(std::move(entry.second));
 	return result;
 }
 
-std::optional<glm::dvec2> degrees(place const &Place)
+std::optional<glm::dvec2> position(place const &Place)
 {
-	if (false == std::isfinite(Place.latitude) || false == std::isfinite(Place.longitude))
+	if (false == std::isfinite(Place.east) || false == std::isfinite(Place.north))
 		return std::nullopt;
-	if (Place.latitude < kLatitudeLow || Place.latitude > kLatitudeHigh || Place.longitude < kLongitudeLow || Place.longitude > kLongitudeHigh)
+	if (Place.east < kEastLow || Place.east > kEastHigh || Place.north < kNorthLow || Place.north > kNorthHigh)
 		return std::nullopt;
-	return glm::dvec2{Place.latitude, Place.longitude};
+	return glm::dvec2{Place.east, Place.north};
 }
 
 search::~search()

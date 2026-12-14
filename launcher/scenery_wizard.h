@@ -67,7 +67,7 @@ class scenerywizard_panel : public ui_panel
 	char m_title[128]{};
 	char m_place[64]{};
 	std::array<char, 64> m_town{};   // the name typed in the search
-	editor_places::search m_towns;   // the places found for it, asked of OpenStreetMap
+	editor_places::search m_towns;   // the places found for it, asked of the geocoding service of GUGiK
 	bool m_town_listed{false};       // the list is shown: from a search until a place is gone to
 	std::string m_status;
 	range_shape m_shape{range_shape::square};

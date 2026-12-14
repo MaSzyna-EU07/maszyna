@@ -21383,20 +21383,17 @@ msgstr "albo znajdź miasto lub wieś po nazwie"
 msgid "Search##town"
 msgstr "Szukaj##town"
 
-msgid "Searched in OpenStreetMap on Enter or with the button, as its rules want: not as the name is typed"
-msgstr "Szukane w OpenStreetMap po Enterze albo przyciskiem, jak chcą jego zasady: nie w trakcie pisania"
+msgid "The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"
+msgstr "Pełna nazwa, z polskimi literami, szukana po Enterze albo przyciskiem: nie w trakcie pisania"
 
 msgid "Searching..."
 msgstr "Szukam..."
 
-msgid "The search isn't available now: OpenStreetMap didn't answer. The coordinates can be typed as before"
-msgstr "Wyszukiwanie jest teraz niedostępne: OpenStreetMap nie odpowiada. Współrzędne można wpisać jak dotąd"
+msgid "The search isn't available now: the geocoding service of GUGiK didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: usługa geokodowania GUGiK nie odpowiada. Współrzędne można wpisać jak dotąd"
 
-msgid "No town or village of that name"
-msgstr "Nie ma miasta ani wsi o takiej nazwie"
-
-msgid " (town)"
-msgstr " (miasto)"
+msgid "No town or village of that name. The name must be written in full, with its Polish letters"
+msgstr "Nie ma miasta ani wsi o takiej nazwie. Nazwę trzeba wpisać w całości, z polskimi literami"
 
 msgid "%.4f N, %.4f E"
 msgstr "%.4f N, %.4f E"
@@ -21404,8 +21401,8 @@ msgstr "%.4f N, %.4f E"
 msgid "The position of this place can't be used"
 msgstr "Położenia tej miejscowości nie da się użyć"
 
-msgid "Towns and villages: © OpenStreetMap contributors, ODbL, searched with Nominatim"
-msgstr "Miasta i wsie: © współtwórcy OpenStreetMap, ODbL, wyszukiwane przez Nominatim"
+msgid "Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"
+msgstr "Miasta i wsie: GUGiK, Uniwersalna Usługa Geokodowania"
 
 msgid "The source and the caches of the scenery are made anew"
 msgstr "Źródło i cache scenerii są zrobione na nowo"
