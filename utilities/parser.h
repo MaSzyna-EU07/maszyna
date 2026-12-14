@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <charconv>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <type_traits>
 
@@ -40,6 +41,9 @@ struct include_substitute
 // asked at each include directive of the file: given the name of the file it includes and the text of the file from the directive
 // on, the text to read instead, or none
 using include_substitution = std::function<std::optional<include_substitute>(std::string const &File, std::string_view Text)>;
+// asked at each include directive of the file which opens a file: given the name of the file, relative to the folder of the file, and
+// the parameters of the include, a tape to replay in place of the file (the tape of that include recorded before), or none
+using include_tape = std::function<std::shared_ptr<parser_tape::reader>(std::string const &File, std::vector<std::string> const &Parameters)>;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // cParser -- generic class for parsing text data, either from file or provided string
@@ -63,6 +67,11 @@ class cParser //: public std::stringstream
     // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
     // place of the run of includes from there on
     void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }
+    // asks the hook at each include directive of this file (not of the files it includes) whether to replay a tape in place of the
+    // file it opens. a tape being recorded gets nothing of what such a tape gives, as if the include weren't there
+    void tapeIncludes( include_tape Tapes ) { mTapes = std::move( Tapes ); }
+    // the token read last came from a tape the hook of tapeIncludes() gave
+    bool tapeIncluded() const { return mIncludeTape != nullptr; }
     // destructor:
     virtual ~cParser();
     // methods:
@@ -215,7 +224,8 @@ class cParser //: public std::stringstream
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
-	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
+	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
+	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
 	// reads the text the substitution gives in place of the run of includes from the directive on, if it gives one
 	bool substituteInclude(std::string includefile);
 	// methods:
@@ -223,6 +233,8 @@ class cParser //: public std::stringstream
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
 	void recordToken(std::string const &Token);
+	// Name() without a copy: the tape gets it for every token it records
+	std::string const &fullName() const;
 	void replayToken(std::string &out);
 	// remainingText() as the text gives it, with or without a tape
 	std::string_view remainingTextSource(std::vector<std::string const *> *Parameters = nullptr) const;
@@ -254,6 +266,7 @@ class cParser //: public std::stringstream
     bool mCharClassesValid { false };
     std::string mFile; // name of the open file, if any
     std::string mPath; // path to open stream, for relative path lookups.
+    std::string mName; // mPath + mFile, what Name() gives
     std::streamoff mSize { 0 }; // size of open stream, for progress report.
     std::size_t mLine { 0 }; // currently processed line
     bool mIncFile { false }; // the parser is processing an *.inc file
@@ -270,6 +283,8 @@ class cParser //: public std::stringstream
     commentmap mComments {
         commentmap::value_type( "/*", "*/" ),
         commentmap::value_type( "//", "\n" ) };
+    include_tape mTapes; // asked at each include directive of the file, see tapeIncludes()
+    std::shared_ptr<parser_tape::reader> mIncludeTape; // the tape the include parser replays, given by mTapes; outlives that parser
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
     std::vector<std::string> parameters; // parameter list for included file.
     token_queue tokens;

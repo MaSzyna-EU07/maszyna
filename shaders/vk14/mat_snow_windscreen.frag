@@ -91,7 +91,7 @@ void main()
     Tgl *= invmax;
     Bgl *= invmax;
 
-    vec4 tex_color = texture(diffuse, f_coord);   // no discard: clean glass between faint dirt must still get snow and blur
+    vec4 tex_color = surface_texture(diffuse, f_coord);   // no discard: clean glass between faint dirt must still get snow and blur
     // the snow laid together from the sprites (listed by water_snowlayer.comp, a band of its rows every step and wherever a blade
     // goes)
     vec3  snowRGB = vec3(0.0);

@@ -843,6 +843,7 @@ void editor_mode::render_track_tool_options()
 	default:
 		render_track_set_ui();
 		render_track_spread_ui();
+		render_track_filter_ui();
 		break;
 	}
 	ImGui::PopTextWrapPos();
@@ -888,6 +889,7 @@ void editor_mode::render_track_selection()
 		if (false == sheet)
 			return;
 		render_track_select_tools(tracks);
+		render_track_geometry(tracks);
 		render_track_terrain(tracks);
 		render_track_properties(tracks);
 		render_track_style(tracks);
@@ -1581,6 +1583,7 @@ void editor_mode::render_path_ui()
 		render_switch_template(*track, true);
 	std::vector<TTrack *> const tracks{track};
 	render_track_select_tools(tracks);
+	render_track_geometry(tracks);
 	render_track_terrain(tracks);
 	render_track_properties(tracks);
 	render_track_style(tracks);

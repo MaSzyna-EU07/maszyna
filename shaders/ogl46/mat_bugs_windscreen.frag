@@ -389,7 +389,7 @@ void main()
     Tgl *= invmax;
     Bgl *= invmax;
 
-    vec4 tex_color = texture(diffuse, f_coord);
+    vec4 tex_color = surface_texture(diffuse, f_coord);
     // No discard on a (nearly) clear glass texture: clean glass between patches of faint dirt would
     // otherwise be "bald" - no bugs, no halo.
 
