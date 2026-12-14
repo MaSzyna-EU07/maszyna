@@ -552,7 +552,6 @@ struct catenary_editor
 	bool catenary_find_target(place_target &Target) const;
 	// the anchor selected in the view moved with the cursor, along the track at the distance its pole has from it
 	void catenary_anchor_drag();
-	bool catenary_on_gantry(catenary_spot &Spot);
 	void catenary_drag_update();
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
 	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square);
