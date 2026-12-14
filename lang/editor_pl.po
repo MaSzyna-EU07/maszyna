@@ -20771,3 +20771,314 @@ msgstr "Źródło i cache scenerii są zrobione na nowo"
 
 msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
 msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"
+
+# scenery editor: fields, waves of the ground, natural slopes and the texts added since the last translation
+
+msgid "Fields"
+msgstr "Pola"
+
+msgid "The connection doesn't fit with the crossover there"
+msgstr "Połączenie nie pasuje do tamtejszego rozjazdu krzyżowego"
+
+msgid "The crossover there can't be taken out"
+msgstr "Tamtejszego rozjazdu krzyżowego nie da się usunąć"
+
+msgid "The tracks of the crossover there aren't straights"
+msgstr "Tory tamtejszego rozjazdu krzyżowego nie są prostymi"
+
+msgid "LMB adds a point of the outline, Shift+LMB takes the last one back. The field gets the material chosen in the palette and is kept in the list below, where its material can be changed later"
+msgstr "LPM dodaje punkt obrysu, Shift+LPM cofa ostatni. Pole dostaje materiał wybrany w palecie i trafia na listę poniżej, gdzie jego materiał można później zmienić"
+
+msgid "Painted into the terrain##fields"
+msgstr "Wmalowane w teren##fields"
+
+msgid "A surface of its own##fields"
+msgstr "Osobna powierzchnia##fields"
+
+msgid "Edge"
+msgstr "Krawędź"
+
+msgid "Transition (m)##fields"
+msgstr "Przejście (m)##fields"
+
+msgid "Noise of the edge (m)##fields"
+msgstr "Poszarpanie krawędzi (m)##fields"
+
+msgid "Waves of the noise (m)##fields"
+msgstr "Długość fal poszarpania (m)##fields"
+
+msgid "3D grass under it##fields"
+msgstr "Trawa 3D pod spodem##fields"
+
+msgid "Texture turned by (deg)##fields"
+msgstr "Obrót tekstury (°)##fields"
+
+msgid "Cut out the field"
+msgstr "Wytnij pole"
+
+msgid "Clear the outline##fields"
+msgstr "Wyczyść obrys##fields"
+
+msgid "Natural slopes"
+msgstr "Naturalne skarpy"
+
+msgid "The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed stay as designed, the slopes and their foot wander, get gentler here and there and meet the ground softly"
+msgstr "Nasypy i wykopy modyfikatorów podtorza nie jak spod linijki: korona i krawędzie podsypki zostają jak zaprojektowane, a skarpy i ich podnóże falują, miejscami łagodnieją i miękko schodzą do gruntu"
+
+msgid "Foot wanders by (m)"
+msgstr "Falowanie podnóża (m)"
+
+msgid "How far the foot of the slope goes in and out of the line of the slope"
+msgstr "Jak daleko podnóże skarpy wychodzi przed linię skarpy i cofa się za nią"
+
+msgid "Waves along the line (m)"
+msgstr "Fale wzdłuż linii (m)"
+
+msgid "About how long the waves of the foot are along the line"
+msgstr "Mniej więcej jak długie są fale podnóża wzdłuż linii"
+
+msgid "Gentler by up to"
+msgstr "Łagodniej o najwyżej"
+
+msgid "0.2: the slope 1:1.5 gets as gentle as 1:1.8 here and there, never steeper than designed"
+msgstr "0.2: skarpa 1:1,5 miejscami łagodnieje do 1:1,8, nigdy nie jest bardziej stroma niż w projekcie"
+
+msgid "Soft foot (m/m)"
+msgstr "Miękkie podnóże (m/m)"
+
+msgid "Metres the foot is rounded off over, for a metre of the height of the slope: high embankments meet the ground softer"
+msgstr "Na ilu metrach podnóże się zaokrągla, na metr wysokości skarpy: wysokie nasypy schodzą do gruntu łagodniej"
+
+msgid "Bumps on the face (m)"
+msgstr "Nierówności zbocza (m)"
+
+msgid "Metres the face of the slope is uneven by, as earth settled for years"
+msgstr "O ile metrów zbocze skarpy jest nierówne, jak ziemia osiadająca latami"
+
+msgid "Around the camera##natural"
+msgstr "Wokół kamery##natural"
+
+msgid "The whole scenery##natural"
+msgstr "Cała sceneria##natural"
+
+msgid "m##natural"
+msgstr "m##natural"
+
+msgid "Make the slopes natural"
+msgstr "Nadaj skarpom naturalny kształt"
+
+msgid "Back to the slopes as designed"
+msgstr "Przywróć skarpy z projektu"
+
+msgid "%s outlined again, Ctrl+Z puts it back"
+msgstr "%s obrysowane na nowo, Ctrl+Z przywraca"
+
+msgid "field %d"
+msgstr "pole %d"
+
+msgid "Cut out as %s with %s, Ctrl+Z puts it back"
+msgstr "Wycięte jako %s z %s, Ctrl+Z przywraca"
+
+msgid "Rolling hills"
+msgstr "Łagodne pagórki"
+
+msgid "Furrows of a field"
+msgstr "Bruzdy pola"
+
+msgid "Bumps and molehills"
+msgstr "Garby i kretowiska"
+
+msgid "Long waves"
+msgstr "Długie fale"
+
+msgid "A hollow or a mound"
+msgstr "Zagłębienie albo kopiec"
+
+msgid "A grid of hummocks"
+msgstr "Siatka kęp"
+
+msgid "Strips of fields"
+msgstr "Pasy pól"
+
+msgid "Gentle hills of all sizes, as a meadow or a pasture has them"
+msgstr "Łagodne wzniesienia różnej wielkości, jak na łące albo pastwisku"
+
+msgid "Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"
+msgstr "Grzbiety i bruzdy obok siebie, wzdłuż kierunku poniżej, jak na zaoranym polu albo grządkach ogrodu"
+
+msgid "Small mounds scattered about, as molehills or tussocks"
+msgstr "Rozrzucone małe kopczyki, jak kretowiska albo kępy trawy"
+
+msgid "Long even waves across the angle below, as a field rolling over a hill or dunes"
+msgstr "Długie równe fale w poprzek kierunku poniżej, jak pole przewijające się przez wzgórze albo wydmy"
+
+msgid "The middle lowered (a negative height raises it): a hollow by a pond, a dip in a field, or a mound"
+msgstr "Środek obniżony (ujemna wysokość go podnosi): zagłębienie przy stawie, niecka w polu albo kopiec"
+
+msgid "Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"
+msgstr "Fale jednocześnie wzdłuż kierunku i w poprzek: kępy w rzędach, jak na osuszonej łące albo w sadzie na zagonach"
+
+msgid "Long strips along the angle, each a little higher or lower than the next, with banks between them: the fields of a village cut up between farms"
+msgstr "Długie pasy wzdłuż kierunku, każdy trochę wyżej albo niżej od sąsiedniego, z miedzami pomiędzy: pola wsi podzielone między gospodarstwa"
+
+msgid "Kind##waves"
+msgstr "Rodzaj##waves"
+
+msgid "Rounded"
+msgstr "Zaokrąglone"
+
+msgid "Sharp ridges"
+msgstr "Ostre grzbiety"
+
+msgid "Sharp valleys"
+msgstr "Ostre doliny"
+
+msgid "Terraces"
+msgstr "Tarasy"
+
+msgid "Flat tops"
+msgstr "Płaskie wierzchołki"
+
+msgid "Every wave a gentle curve, as before"
+msgstr "Każda fala łagodnym łukiem, jak dotąd"
+
+msgid "Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"
+msgstr "Ostre wierzchołki, proste zbocza: zaorane grzbiety, grzbiet wydmy, miedza między polami"
+
+msgid "Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"
+msgstr "Ostre dna: rowy melioracyjne, żleby wyżłobione przez wodę, bruzda zostawiona przez pług"
+
+msgid "The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"
+msgstr "Zbocza połamane na płaskie stopnie: tarasowe pola na stoku, kamieniołom, półki winnicy"
+
+msgid "Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus"
+msgstr "Wierzchołki i dna ścięte płasko, ze stromymi zboczami pomiędzy: grządki ogrodu, pola na podniesionych zagonach, płaskowyże"
+
+msgid "Profile##waves"
+msgstr "Profil##waves"
+
+msgid "Sharpness##waves"
+msgstr "Ostrość##waves"
+
+msgid "Steps##waves"
+msgstr "Stopnie##waves"
+
+msgid "Waves of the ground"
+msgstr "Falowanie gruntu"
+
+msgid "Make the ground under the surface wavy"
+msgstr "Pofaluj grunt pod powierzchnią"
+
+msgid "Height (m)##waves"
+msgstr "Wysokość (m)##waves"
+
+msgid "Length of a wave (m)##waves"
+msgstr "Długość fali (m)##waves"
+
+msgid "Direction (deg)##waves"
+msgstr "Kierunek (°)##waves"
+
+msgid "as the texture"
+msgstr "jak tekstura"
+
+msgid "Roughness##waves"
+msgstr "Chropowatość##waves"
+
+msgid "Differences between them##waves"
+msgstr "Różnice między nimi##waves"
+
+msgid "Fading in from the edge (m)##waves"
+msgstr "Narastanie od krawędzi (m)##waves"
+
+msgid "left as it grows"
+msgstr "zostawiona jak rośnie"
+
+msgid "taken away"
+msgstr "usunięta"
+
+msgid "grown: %s"
+msgstr "posadzona: %s"
+
+msgid "The 3D grass under the surface: left as it grows, taken away (gravel, a yard), or another kind of the grass palette grown there instead"
+msgstr "Trawa 3D pod powierzchnią: zostawiona jak rośnie, usunięta (żwir, podwórze) albo zastąpiona innym rodzajem z palety traw"
+
+msgid "%s, %zu points, %s"
+msgstr "%s, punktów: %zu, %s"
+
+msgid "Material##patch"
+msgstr "Materiał##patch"
+
+msgid "From the palette##patch"
+msgstr "Z palety##patch"
+
+msgid "Repeat (m)##patch"
+msgstr "Powtarzanie (m)##patch"
+
+msgid "of the material"
+msgstr "materiału"
+
+msgid "Turned by (deg)##patch"
+msgstr "Obrót (°)##patch"
+
+msgid "Transition (m)##patch"
+msgstr "Przejście (m)##patch"
+
+msgid "Noise of the edge (m)##patch"
+msgstr "Poszarpanie krawędzi (m)##patch"
+
+msgid "Waves of the noise (m)##patch"
+msgstr "Długość fal poszarpania (m)##patch"
+
+msgid "Lift (m)##patch"
+msgstr "Uniesienie (m)##patch"
+
+msgid "Metres the surface lies over the heights taken from the terrain"
+msgstr "Na ilu metrach ponad wysokościami wziętymi z terenu leży powierzchnia"
+
+msgid "Outline it again##patch"
+msgstr "Obrysuj na nowo##patch"
+
+msgid "Fields: %zu"
+msgstr "Pola: %zu"
+
+msgid "Filter by name, words apart by spaces..."
+msgstr "Filtr po nazwie, słowa oddzielone spacjami..."
+
+msgid "%zu shown"
+msgstr "widocznych: %zu"
+
+msgid "Material of the palette to all shown"
+msgstr "Materiał z palety dla wszystkich widocznych"
+
+msgid "%s given to %zu surfaces, Ctrl+Z takes it back"
+msgstr "%s nadany powierzchniom: %zu, Ctrl+Z cofa"
+
+msgid "The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"
+msgstr "Materiał wybrany w palecie, z jego powtarzaniem i obrotem, dla wszystkich powierzchni pokazanych przez filtr"
+
+msgid "3D grass under it##patch"
+msgstr "Trawa 3D pod spodem##patch"
+
+msgid "Give back to the terrain##patch"
+msgstr "Oddaj terenowi##patch"
+
+msgid "Surface removed, the ground under it has the first material of the palette again"
+msgstr "Powierzchnia usunięta, grunt pod nią ma znowu pierwszy materiał palety"
+
+msgid "Surface removed, the hole under it closed"
+msgstr "Powierzchnia usunięta, dziura pod nią zamknięta"
+
+msgid "No formation modifier there"
+msgstr "Nie ma tam modyfikatora podtorza"
+
+msgid "The slopes of %zu modifiers made natural, the terrain shaped anew. Ctrl+Z takes it back"
+msgstr "Skarpy modyfikatorów z naturalnym kształtem: %zu, teren ukształtowany na nowo. Ctrl+Z cofa"
+
+msgid "The slopes of %zu modifiers as designed again. Ctrl+Z takes it back"
+msgstr "Skarpy modyfikatorów przywrócone do projektu: %zu. Ctrl+Z cofa"
+
+msgid "LMB: select a point (under the terrain too), drag it to move it   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo"
+msgstr "LPM: zaznacz punkt (także pod terenem), przeciągnij, żeby go przesunąć   Shift+LPM: dodaj punkt albo go odznacz   Alt+LPM przeciąganie: wysokość   Del: usuń punkty   Ctrl+Z: cofnij"
+
+msgid "LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; Shift+LMB takes the last one back"
+msgstr "LPM dodaje punkt obrysu pola: powierzchni wyciętej z terenu, z własnym materiałem i, jeśli trzeba, pofalowanym gruntem pod spodem; Shift+LPM cofa ostatni"
