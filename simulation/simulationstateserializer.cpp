@@ -1014,7 +1014,7 @@ std::size_t
 place_trainsets( deserializer_state &State ) {
 
     std::size_t placed { 0 };
-    for( auto const &trainset : State.trainsets ) {
+    for( auto const &trainset : State.trainsets.Trainsets() ) {
         auto const regions { world_logic_cache::PlaceTrainset( State.statements, trainset ) };
         if( true == regions.empty() ) {
             continue;
@@ -1022,9 +1022,6 @@ place_trainsets( deserializer_state &State ) {
         auto const region { regions.front() };
         for( auto const other : regions ) {
             bind_noted( State, region, other, "a standing consist", "" );
-        }
-        for( auto const &vehicle : trainset.vehicles ) {
-            State.statements.parked_vehicles.emplace_back( vehicle, region );
         }
         ++placed;
     }
@@ -1038,7 +1035,7 @@ place_trainsets( deserializer_state &State ) {
 void
 checkTrainsets( deserializer_state &state ) {
 
-    for( auto const &vehicle : world_logic_cache::CheckTrainsets( state.statements, state.trainsets ) ) {
+    for( auto const &vehicle : world_logic_cache::CheckTrainsets( state.statements, state.trainsets.Trainsets() ) ) {
         ErrorLog( std::format( R"(Bad logic cache: the statements of the trainset of vehicle "{}" were split across regions, it goes with the whole package)", vehicle ) );
     }
 }
@@ -2753,6 +2750,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
 
+        if( m_recording != nullptr && true == Scratchpad.trainset.is_open ) {
+            // the statement being read is the next one of the table
+            m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
+        }
         auto *vehicle { [ this, &Input, &Scratchpad, &nodedata ]() {
             own_load_draws const draws { nodedata.name, 5 };
             return deserialize_dynamic( Input, Scratchpad, nodedata ); }() };
@@ -3450,12 +3451,7 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 	open_trainset( Input, Scratchpad );
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
-        auto const index { m_recording->statements.statements.size() };
-        if( true == leftopen && false == m_recording->trainsets.empty() && m_recording->trainsets.back().last == index ) {
-            // the trainset before, with no endtrainset, closed as this one opened: it ends with the statement ahead of this one
-            m_recording->trainsets.back().last = index - 1;
-        }
-        m_recording->trainsetstart = index;
+        m_recording->trainsets.Open( m_recording->statements.statements.size(), leftopen );
     }
 }
 
@@ -3857,15 +3853,13 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     if( m_recording != nullptr ) {
         // where the consist stands, for a load by regions (world.regions)
         world_logic_cache::RecordedTrainset record;
-        record.first = m_recording->trainsetstart;
-        record.last = m_recording->statements.statements.size();
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
             record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
             add_track_regions( record.regions, *vehicle );
             record.vehicles.push_back( vehicle->name() );
             record.keeps = record.keeps || keeps_regions( *vehicle );
         }
-        m_recording->trainsets.push_back( std::move( record ) );
+        m_recording->trainsets.Close( m_recording->statements.statements.size(), std::move( record ) );
     }
     // all done
     Scratchpad.trainset.is_open = false;

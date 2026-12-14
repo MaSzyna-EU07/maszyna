@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <fstream>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -362,13 +363,34 @@ bool KeepTogether(statement_table &table, std::size_t const first, std::size_t c
 	return true;
 }
 
+void TrainsetRecording::Open(std::size_t const index, bool const leftOpen) {
+	if (leftOpen && !trainsets.empty() && trainsets.back().last == index)
+		trainsets.back().last = index - 1;
+	first = index;
+	vehicleStatements.clear();
+}
+
+void TrainsetRecording::AddVehicle(std::size_t const index) {
+	vehicleStatements.push_back(index);
+}
+
+void TrainsetRecording::Close(std::size_t const index, RecordedTrainset record) {
+	record.first = first;
+	record.last = index;
+	record.vehicleStatements = std::move(vehicleStatements);
+	vehicleStatements.clear();
+	trainsets.push_back(std::move(record));
+}
+
 std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset) {
 	if (trainset.last >= table.statements.size() || trainset.first > trainset.last)
 		return {};
 	auto const range{std::span{table.statements}.subspan(trainset.first, trainset.last - trainset.first + 1)};
-	// trainset, a statement for each of its vehicles and endtrainset: a region among them is that of a vehicle
-	auto const own{range.size() == trainset.vehicles.size() + 2};
-	auto const others{!own && std::ranges::any_of(range, [](statement const &item) { return item.region != 0; })};
+	// a region on the statement of one of its vehicles is that of a track the vehicle made (TTrack::NullCreate()); a region on any other
+	// statement of the range is foreign, as trainset, reversed, assignment and endtrainset make nothing
+	auto const others{std::ranges::any_of(std::views::iota(trainset.first, trainset.last + 1), [&table, &trainset](std::size_t const index) {
+		return table.statements[index].region != 0 && std::ranges::find(trainset.vehicleStatements, index) == trainset.vehicleStatements.end();
+	})};
 	if (trainset.keeps || trainset.regions.empty() || others) {
 		KeepTogether(table, trainset.first, trainset.last);
 		return {};
@@ -385,6 +407,8 @@ std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainse
 		item.region = regions.front();
 		item.vehicles = true;
 	}
+	for (auto const &vehicle : trainset.vehicles)
+		table.parked_vehicles.emplace_back(vehicle, regions.front());
 	return regions;
 }
 

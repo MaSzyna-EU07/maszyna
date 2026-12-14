@@ -271,13 +271,16 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
-- **`world.regions yes`: every consist is made, with all of its trainset** (#767; `world.regions` is off by default). The
-  statements of a trainset (`trainset`, its vehicles, `endtrainset`) now load together: those of a consist standing with no
-  driver in the region of its tracks, all the others with the whole package. Before, a vehicle that made a track at the free end
-  of its own (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made
-  and the log got `placed on nonexistent path` and `Bad trainset: empty trainset`. Notices: on wrzosy_roj34800 the road car
-  `auto_155` is there and drives, as with `world.regions no`, so it gets a physicslog, and in longer runs the road cars near it
-  can drive otherwise than before. A trainset left open (no `endtrainset` before the next `trainset`) ends with the statement ahead of the next one.
+- **`world.regions yes`: the statements of a trainset load together** (#767; `world.regions` is off by default). The statements
+  of a trainset (`trainset`, `reversed`, `assignment`, its vehicles, `endtrainset`) now load together: those of a consist standing
+  with no driver in the region of its tracks, unless the trainset holds a statement of a region other than those of its vehicles;
+  every other trainset with the whole package. Before, a vehicle that made a track at the free end of its own
+  (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made and the log
+  got `placed on nonexistent path` and `Bad trainset: empty trainset`. A consist with no driver whose trainset holds a statement of
+  another region still loads with the whole package, and is made only when the region of its track is loaded at the start.
+  Notices: on wrzosy_roj34800 the road car `auto_155` is there and drives, as with `world.regions no`, so it gets a
+  physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
+  before the next `trainset`) ends with the statement ahead of the next one.
   Needs: nothing.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in

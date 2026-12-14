@@ -1675,8 +1675,10 @@ world_logic_cache::RecordedTrainset trainset_of(std::size_t const First, std::si
 	trainset.first = First;
 	trainset.last = Last;
 	trainset.regions = std::move(Regions);
-	for (auto index{First + 1}; index < Last; ++index)
+	for (auto index{First + 1}; index < Last; ++index) {
+		trainset.vehicleStatements.push_back(index);
 		trainset.vehicles.push_back(std::format("vehicle{}", index));
+	}
 	trainset.keeps = Keeps;
 	return trainset;
 }
@@ -1784,7 +1786,7 @@ TEST_CASE("a trainset is placed with all its statements: in the region of a cons
 		CHECK(world_logic_cache::region_of_statement(table, 2) == 0);
 		CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 1, 2, 3});
 	}
-	SUBCASE("no driver: all of it in the first of its regions, bound to the others, and not replayed at the start") {
+	SUBCASE("no driver: all of it in the first of its regions, its vehicles parked there, its regions returned to be bound to it, and not replayed at the start") {
 		auto const regions{world_logic_cache::PlaceTrainset(table, trainset_of(1, 3, {east, east}, false))};
 		auto expected{std::vector<std::uint64_t>{east, north}};
 		std::ranges::sort(expected);
@@ -1793,6 +1795,7 @@ TEST_CASE("a trainset is placed with all its statements: in the region of a cons
 			CHECK(table.statements[index].region == expected.front());
 			CHECK(table.statements[index].vehicles);
 		}
+		CHECK(table.parked_vehicles == std::vector<std::pair<std::string, std::uint64_t>>{{"vehicle2", expected.front()}});
 		CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0});
 	}
 	SUBCASE("no driver, a statement of another region among its own: all of it with the whole package") {
@@ -1800,9 +1803,40 @@ TEST_CASE("a trainset is placed with all its statements: in the region of a cons
 		table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
 		auto trainset{trainset_of(1, 4, {east}, false)};
 		trainset.vehicles.pop_back();
+		trainset.vehicleStatements.pop_back();
 		CHECK(world_logic_cache::PlaceTrainset(table, trainset).empty());
 		CHECK(world_logic_cache::StatementsTogether(table, 1, 4));
 		CHECK(world_logic_cache::region_of_statement(table, 3) == 0);
+	}
+	SUBCASE("no driver, statements of its own besides its vehicles: all of it in the first of its regions") {
+		auto expected{std::vector<std::uint64_t>{east, north}};
+		std::ranges::sort(expected);
+		auto trainset{trainset_of(1, 3, {east}, false)};
+		std::vector<std::size_t> started{0};
+		SUBCASE("reversed ahead of its vehicles") {
+			// 1-4: trainset, reversed, the vehicle, endtrainset
+			table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
+			trainset.last = 4;
+			trainset.vehicleStatements = {3};
+		}
+		SUBCASE("left open: no endtrainset ahead of the next trainset") {
+			// 1-2: trainset, the vehicle; 3: the trainset statement of the next one
+			trainset.last = 2;
+			started = {0, 3};
+		}
+		SUBCASE("a vehicle read but not made, as of a missing .fiz") {
+			// 1-4: trainset, the vehicle not made, the vehicle, endtrainset
+			table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
+			trainset.last = 4;
+			trainset.vehicleStatements = {2, 3};
+			trainset.vehicles = {"vehicle3"};
+		}
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset) == expected);
+		for (auto index{trainset.first}; index <= trainset.last; ++index) {
+			CHECK(table.statements[index].region == expected.front());
+			CHECK(table.statements[index].vehicles);
+		}
+		CHECK(world_logic_cache::start_statements(table) == started);
 	}
 	SUBCASE("no regions recorded: with the whole package") {
 		CHECK(world_logic_cache::PlaceTrainset(table, trainset_of(1, 3, {}, false)).empty());
@@ -1814,6 +1848,47 @@ TEST_CASE("a trainset is placed with all its statements: in the region of a cons
 		CHECK(world_logic_cache::PlaceTrainset(table, trainset_of(2, 4, {east}, false)).empty());
 		CHECK(table.statements == before);
 	}
+}
+
+TEST_CASE("the recording of the trainsets: one left open ends with the statement ahead of the next, each with the statements of its vehicles") {
+	world_logic_cache::TrainsetRecording recording;
+	// 0: trainset, 1-2: its vehicles, no endtrainset; 3: trainset, which closes the one before as it opens (open_trainset()); 4: its
+	// vehicle; 5: endtrainset
+	recording.Open(0, false);
+	recording.AddVehicle(1);
+	recording.AddVehicle(2);
+	recording.Close(3, {});
+	recording.Open(3, true);
+	recording.AddVehicle(4);
+	recording.Close(5, {});
+	auto const &trainsets{recording.Trainsets()};
+	REQUIRE(trainsets.size() == 2);
+	CHECK(trainsets[0].first == 0);
+	CHECK(trainsets[0].last == 2);
+	CHECK(trainsets[0].vehicleStatements == std::vector<std::size_t>{1, 2});
+	CHECK(trainsets[1].first == 3);
+	CHECK(trainsets[1].last == 5);
+	CHECK(trainsets[1].vehicleStatements == std::vector<std::size_t>{4});
+}
+
+TEST_CASE("the recording of the trainsets: one left open with no vehicles isn't recorded, and the record ahead of it stays as it was") {
+	world_logic_cache::TrainsetRecording recording;
+	// 0-2: trainset, a vehicle, endtrainset; 3: trainset with no vehicles, left open (its endtrainset finds it empty and records
+	// nothing); 4: trainset; 5: a vehicle; 6: endtrainset
+	recording.Open(0, false);
+	recording.AddVehicle(1);
+	recording.Close(2, {});
+	recording.Open(3, false);
+	recording.Open(4, true);
+	recording.AddVehicle(5);
+	recording.Close(6, {});
+	auto const &trainsets{recording.Trainsets()};
+	REQUIRE(trainsets.size() == 2);
+	CHECK(trainsets[0].first == 0);
+	CHECK(trainsets[0].last == 2);
+	CHECK(trainsets[1].first == 4);
+	CHECK(trainsets[1].last == 6);
+	CHECK(trainsets[1].vehicleStatements == std::vector<std::size_t>{5});
 }
 
 TEST_CASE("the check of the trainsets puts one split by the placement with the whole package, and leaves those together alone") {
