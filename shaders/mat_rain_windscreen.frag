@@ -47,7 +47,7 @@ vec4 getDropTex(float choice, vec2 uv) {
 float GetMixFactor(in vec2 co, out float side);
 
 void main() {
-    vec4 tex_color = texture(diffuse, f_coord);
+    vec4 tex_color = surface_texture(diffuse, f_coord);
     if (tex_color.a < 0.01) discard;
 
     vec2 rainCoord = f_coord;

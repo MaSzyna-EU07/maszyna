@@ -39,6 +39,9 @@ vec3 apply_lights_sunless(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, fl
     // diffuse colour applied once, to the albedo (see material_diffuse() in light_common.glsl)
     vec3 highlight_tint = texturecolor;
     texturecolor *= material_diffuse();
+    // a lit script screen drawn as a display shows the image of its script, whatever light falls on it
+    if (display_surface)
+        return screen_display_color(texturecolor * emission);
     // Cab interior: dim ambient less than the exterior path - ambient
     // is the dominant indoor illumination, but it was still too bright.
     fragcolor *= 0.80;
@@ -115,7 +118,7 @@ vec3 apply_lights_sunless(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, fl
 
 void main()
 {
-	vec4 tex_color = texture(diffuse, f_coord);
+	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	float alphacoverage = alpha_coverage(tex_color.a);
 	bool alphatestfail = alpha_test_fail(tex_color.a, alphacoverage);

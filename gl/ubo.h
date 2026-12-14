@@ -76,6 +76,8 @@ namespace gl
 
         glm::mat4 future;
         float opacity;
+        // the light of a lit submodel, 0 for the rest. negative for the surface of a script screen drawn as a display (screens.display):
+        // the shaders take the same light from it (abs), and show the image of the script as it is on the monitor
         float emission;
         float fog_density;
         float alpha_mult;
