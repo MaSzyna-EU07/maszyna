@@ -602,7 +602,7 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 		stamps[indices[index]] = stamp;
 	}
 	outcome.source = world_logic_cache::source_hash(blocks.files, stamps, settings);
-	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, blocks.files, stamps, request.engine, outcome.source, table);
+	return world_logic_cache::write_split(request.cacheFile, segmentFolder, Segments, blocks.files, stamps, request.engine, settings, table);
 }
 
 } // namespace

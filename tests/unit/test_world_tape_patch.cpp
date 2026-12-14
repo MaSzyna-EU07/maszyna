@@ -27,7 +27,7 @@ struct Recorded {
 };
 
 // reads the tokens up to the end mark, as the loader passes over the rest of an entry
-void readUntil(cParser &Input, std::string const &Endmark) {
+void readUntil(cParser &Input, std::string_view const Endmark) {
 	auto token{Input.getToken<std::string>()};
 	while (!token.empty() && token != Endmark)
 		token = Input.getToken<std::string>();
@@ -81,10 +81,10 @@ Recorded record(test::scratch_folder const &Folder, std::string const &File) {
 }
 
 // the span of the one place the text has the old text at, replaced by the new one
-world_tape_patch::SpanEdit change(std::string const &Text, std::string const &Old, std::string const &New) {
+world_tape_patch::SpanEdit change(std::string_view const Text, std::string_view const Old, std::string const &New) {
 	auto const begin{Text.find(Old)};
-	REQUIRE(begin != std::string::npos);
-	REQUIRE(Text.find(Old, begin + 1) == std::string::npos);
+	REQUIRE(begin != std::string_view::npos);
+	REQUIRE(Text.find(Old, begin + 1) == std::string_view::npos);
 	return {static_cast<std::int64_t>(begin), static_cast<std::int64_t>(begin + Old.size()), New};
 }
 
@@ -142,6 +142,9 @@ void writeScenario(test::scratch_folder const &Folder) {
 std::vector<world_tape_patch::FileEdits> editScenario(test::scratch_folder const &Folder) {
 	std::vector<world_tape_patch::FileEdits> result;
 	auto const map{mapFile()};
+	// a node of the map after the cut of its run
+	auto const late{world_logic_cache::shared_run_statements + 1000};
+	auto const lateNode{std::format("node {} 0 m{} model {}0 0 0 0", late, late, late)};
 	result.push_back(edited(Folder, "a.scn", scenarioFile,
 	                        {change(scenarioFile, "//$c 1.000 2.000 3.000 0.10000 0.20000", "//$c 11.500 2.000 -3.250 0.10000 0.20000"),
 	                         insertion(scenarioFile, "include map.scm end", "//$o 5.000 6.000\n"),
@@ -152,7 +155,7 @@ std::vector<world_tape_patch::FileEdits> editScenario(test::scratch_folder const
 	                        {change(map, "node -1 0 map_t track normal 50 1.435", "node -1 0 map_t track normal 55 1.435"),
 	                         change(map, "include tree.inc 10.0 0.0 20.0 45 end", "include tree.inc 10.25 0.0 21.0 135 end"),
 	                         change(map, "node 1000 0 m1000 model 10000 0 0 0 Dom.t3d none endmodel", "node 1000 0 m1000 model 10000.125 0 -7 0 Dom.t3d none endmodel"),
-                         change(map, "node 34000 0 m34000 model 340000 0 0 0", "node 34000 0 m34000 model 340000 0.5 0 0")}));
+	                         change(map, lateNode, std::format("node {} 0 m{} model {}0 0.5 0 0", late, late, late))}));
 	result.push_back(edited(Folder, "inner.scm", innerFile, {change(innerFile, "node 500 0 inner_m model 5.0 0.0 6.0 30", "node 500 0 inner_m model 5.5 0.0 -6.0 30")}));
 	return result;
 }
@@ -212,6 +215,9 @@ TEST_CASE("a tape patched with the edits of numbers is the tape recorded from th
 		REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.includes, b.table, segmentsb).empty());
 		REQUIRE(segmentsa.size() == segmentsb.size());
 		REQUIRE(std::ranges::count_if(segmentsa, [](world_logic_cache::segment const &Part) { return Part.shared != 0; }) == 2);
+		// the map, cut in two, is held whole by neither of its runs, so that neither is taken over for the whole include by a load of
+		// another version of the scenario file (world_logic_cache::segment::opening)
+		CHECK(std::ranges::none_of(segmentsa, [](world_logic_cache::segment const &Part) { return Part.opening != static_cast<std::size_t>(-1); }));
 		patched_edits found;
 		for (std::uint32_t index = 0; index < segmentsa.size(); ++index) {
 			INFO(index);
