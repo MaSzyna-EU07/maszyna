@@ -1,4 +1,4 @@
-// separate file because of include dependecies mess
+// separate file because of include dependencies mess
 
 namespace audio {
 template <class Iterator_>
