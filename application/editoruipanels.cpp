@@ -1415,7 +1415,7 @@ std::vector<std::string const *> nodebank_panel::set_entries(model_set_ref const
 	}
 	else if (Ref.kind == model_set_ref::source::nodebank && Ref.id >= 0)
 	{
-		// same grouping as group_templates(), without copying the templates
+		// the templates grouped as group_names() lists the groups: a header opens the next group
 		int group{0};
 		bool started{false};
 		for (auto const &entry : m_nodebank)
@@ -1712,30 +1712,6 @@ std::vector<std::string> nodebank_panel::group_names() const
 			names.emplace_back(STR_C("(ungrouped)")); // templates listed before the first header
 	}
 	return names;
-}
-
-std::vector<std::string> nodebank_panel::group_templates(std::size_t const Group) const
-{
-	std::vector<std::string> templates;
-	std::size_t group{0};
-	bool started{false};
-	for (auto const &entry : m_nodebank)
-	{
-		if (entry.second->empty())
-		{
-			// header: opens the next group, unless it's the very first entry
-			if (started)
-				++group;
-			started = true;
-			continue;
-		}
-		started = true;
-		if (group == Group)
-			templates.emplace_back(*entry.second);
-		else if (group > Group)
-			break;
-	}
-	return templates;
 }
 
 std::string nodebank_panel::generate_node_label(std::string Input) const

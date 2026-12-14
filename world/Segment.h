@@ -230,10 +230,6 @@ public:
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
         uneven_bend( double const Distance ) const;
-    // the curvature the buckle of the track adds to the path at the distance, 1/m, positive bending towards its right; averaged over Base
-    // around it, as a bogie or a body takes it
-    double
-        buckle_bend( double const Distance, double const Base = 0.0 ) const;
     // the unit vector across the path at the distance, towards its right
     glm::dvec3
         across_at( double const Distance ) const;
