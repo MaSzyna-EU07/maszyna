@@ -1669,15 +1669,6 @@ texture_event::export_as_text_( std::ostream &Output ) const {
 
 
 
-// destructor
-animation_event::~animation_event() {
-
-    if( m_animationtype == 4 ) {
-        // jeśli z pliku VMD
-        SafeDeleteArray( m_animationfiledata ); // zwolnić obszar
-    }
-}
-
 // prepares event for use
 void
 animation_event::init() {
@@ -1808,8 +1799,8 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             // animation size, previously held in param 7
             m_animationfilesize = size;
             // animation data, previously held in param 8
-            m_animationfiledata = new char[ size ];
-            file.read( m_animationfiledata, size ); // wczytanie pliku
+            m_animationfiledata = std::make_unique<char[]>( static_cast<std::size_t>( size ) );
+            file.read( m_animationfiledata.get(), size ); // wczytanie pliku
         }
         Input.getTokens();
         // animation submodel, previously held in param 9
