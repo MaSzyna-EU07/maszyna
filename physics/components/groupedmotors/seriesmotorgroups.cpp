@@ -8,13 +8,15 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/st43/motorgroups.h"
+#include "physics/components/groupedmotors/seriesmotorgroups.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace
 {
+
+using physics::SeriesMotorGroups;
 
 constexpr int iterations{40};
 constexpr double currentTolerance{1e-6}; // of the balance of a group [V]
@@ -46,12 +48,12 @@ struct GroupBalance
 	// the current the group takes at the voltage [A], looked for from Start
 	double current(double const target, double const start) const
 	{
-		if (voltage(physics::st43::MotorGroups::leastCurrent) >= target)
+		if (voltage(SeriesMotorGroups::leastCurrent) >= target)
 		{
-			return physics::st43::MotorGroups::leastCurrent;
+			return SeriesMotorGroups::leastCurrent;
 		}
-		auto low{physics::st43::MotorGroups::leastCurrent};
-		auto high{physics::st43::MotorGroups::mostCurrent};
+		auto low{SeriesMotorGroups::leastCurrent};
+		auto high{SeriesMotorGroups::mostCurrent};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -76,12 +78,11 @@ struct GroupBalance
 // the groups on the generator at a step
 struct CircuitBalance
 {
-	std::array<GroupBalance, physics::st43::MotorGroups::maxGroups> groups{};
-	std::array<bool, physics::st43::MotorGroups::maxGroups> closed{};
-	std::array<double, physics::st43::MotorGroups::maxGroups> currents{};
+	std::array<GroupBalance, SeriesMotorGroups::maxGroups> groups{};
+	std::array<bool, SeriesMotorGroups::maxGroups> closed{};
+	std::array<double, SeriesMotorGroups::maxGroups> currents{};
 	std::size_t count{0};
-	physics::st43::CompoundGenerator const *generator{nullptr};
-	double generatorRpm{0.0};
+	physics::VoltageSource const *source{nullptr};
 
 	int closedCount() const { return static_cast<int>(std::ranges::count(closed.begin(), closed.begin() + count, true)); }
 	// the currents of the groups at the voltage; their sum [A] and the slope of the sum by the voltage [1/ohm]
@@ -98,7 +99,7 @@ struct CircuitBalance
 			}
 			currents[g] = groups[g].current(voltage, currents[g]);
 			sum += currents[g];
-			if (currents[g] > physics::st43::MotorGroups::leastCurrent)
+			if (currents[g] > SeriesMotorGroups::leastCurrent)
 			{
 				conductance += 1.0 / std::max(groups[g].slope(currents[g]), 1e-9);
 			}
@@ -109,21 +110,21 @@ struct CircuitBalance
 	double solve(double const start)
 	{
 		auto const carried{closedCount()};
-		auto low{generator->TerminalVoltage(generatorRpm, physics::st43::MotorGroups::mostCurrent * carried)};
-		auto high{generator->TerminalVoltage(generatorRpm, physics::st43::MotorGroups::leastCurrent * carried)};
+		auto low{source->Voltage(SeriesMotorGroups::mostCurrent * carried)};
+		auto high{source->Voltage(SeriesMotorGroups::leastCurrent * carried)};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
 			auto conductance{0.0};
 			auto const sum{take(x, conductance)};
-			auto const error{x - generator->TerminalVoltage(generatorRpm, sum)};
+			auto const error{x - source->Voltage(sum)};
 			if (std::abs(error) < voltageTolerance)
 			{
 				return x;
 			}
 			(error > 0.0 ? high : low) = x;
 			// the generator's voltage falls with the current, the groups' currents rise with the voltage
-			auto const gradient{1.0 - (generator->EmfSlope(generatorRpm, sum) - generator->ArmatureResistance()) * conductance};
+			auto const gradient{1.0 - source->Slope(sum) * conductance};
 			auto next{x - error / gradient};
 			if (next <= low || next >= high)
 			{
@@ -139,7 +140,7 @@ struct CircuitBalance
 
 } // namespace
 
-double physics::st43::MotorGroups::FieldShare(int const stage) const
+double physics::SeriesMotorGroups::FieldShare(int const stage) const
 {
 	if (config.fieldShares.empty())
 	{
@@ -148,17 +149,17 @@ double physics::st43::MotorGroups::FieldShare(int const stage) const
 	return config.fieldShares[static_cast<std::size_t>(std::clamp(stage, 0, Stages()))];
 }
 
-double physics::st43::MotorGroups::GreatestCurrent() const
+double physics::SeriesMotorGroups::GreatestCurrent() const
 {
 	return *std::ranges::max_element(currents);
 }
 
-bool physics::st43::MotorGroups::IsAnyTripped() const
+bool physics::SeriesMotorGroups::IsAnyTripped() const
 {
 	return std::ranges::any_of(tripped, [](bool const Tripped) { return Tripped; });
 }
 
-void physics::st43::MotorGroups::Restore(State const &saved)
+void physics::SeriesMotorGroups::Restore(State const &saved)
 {
 	currents = saved.currents;
 	temperatures = saved.temperatures;
@@ -166,7 +167,7 @@ void physics::st43::MotorGroups::Restore(State const &saved)
 	lastVoltage = saved.voltage;
 }
 
-physics::st43::MotorGroups::Result physics::st43::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
+physics::SeriesMotorGroups::Result physics::SeriesMotorGroups::Update(Inputs const &in, VoltageSource const &source, SeriesMotor const &tractionMotor)
 {
 	Result result;
 	if (false == IsDefined() || in.dt <= 0.0)
@@ -178,8 +179,7 @@ physics::st43::MotorGroups::Result physics::st43::MotorGroups::Update(Inputs con
 	auto const fieldShare{FieldShare(in.stage)};
 	CircuitBalance balance;
 	balance.count = groupCount;
-	balance.generator = &mainGenerator;
-	balance.generatorRpm = in.generatorRpm;
+	balance.source = &source;
 	for (std::size_t g = 0; g < groupCount; ++g)
 	{
 		auto &group{balance.groups[g]};
@@ -203,9 +203,9 @@ physics::st43::MotorGroups::Result physics::st43::MotorGroups::Update(Inputs con
 	}
 	else
 	{
-		// nothing on the generator: its voltage is its electromotive force
+		// nothing on the generator: the voltage it gives with no current
 		balance.currents.fill(0.0);
-		result.voltage = mainGenerator.Emf(in.generatorRpm, 0.0);
+		result.voltage = source.OpenVoltage();
 	}
 	lastVoltage = result.voltage;
 	slipping = false;

@@ -323,6 +323,27 @@ existing data.
   group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
   on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
   `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
+- **The main circuit of a diesel-electric can stand on an alternator with a rectifier** (branch `feat/sp32-de-physics`,
+  #780, a model of its own in `physics/components/sp32/` on top of #787): `Alternator:` with `AlternatorLimit:` in place of
+  `MainGenerator:`, a field
+  regulator of plates without resistances which also watches the revolutions of the engine and the current
+  (`Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`), and stages of field shunting by the voltage of the
+  alternator (`OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` of `FieldWeakening:`), see `docs/sp32-physics.md`.
+  Without the new sections and keys a vehicle runs as before, the ST43 included. The `.fiz` gives `LoPP=3.5` rather
+  than the 0.34 MPa of the pipe at the full service braking, so that the LSt of MaSzyna, whose impulse chamber stops at
+  1.5 bar, fills the cylinders to the 0.42 / 0.60 MPa of the manual (with 3.4 they stop at 3.94 / 5.63 bar).
+  Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`.
+- **With the train heating raising the revolutions, the field regulator holds the load of the raised revolutions**
+  (#780). On a vehicle with the SP32's main circuit (`Alternator:`), `HeatingRPM` and `HeatingP`, a position whose
+  revolutions are under `HeatingRPM` now takes the power `LoadSchedule:` gives the first position that has them;
+  before, the engine turned at `HeatingRPM` with the power of the lower position. Notices: no vehicle of the SVN (the
+  ST43 has no `HeatingRPM`). Needs: nothing.
+- **The train heating fed by a generator of the engine loads it by the voltage of that generator** (#780). With
+  `DieselTorqueModel=Yes`, `Heating=Generator` and `HGeneratorMaxVoltage`, the heating takes `HeatingP` times the square
+  of the generator's voltage to `HGeneratorMaxVoltage`, so less under `HGeneratorMaxRPM` wherever the voltage is lower
+  there (on the SP32, whose two voltages are the same, only under `HGeneratorMinRPM`). Before it took
+  the whole `HeatingP` at any revolutions, which stalled the SP32's engine when the heating was switched on at idling.
+  Notices: no vehicle of the SVN (none has both). Needs: nothing.
 - **The main circuit of a diesel-electric can be excited by an exciter with a carbon-pile regulator, and its engine can
   have a centrifugal governor with steps of the fill** (#773, on #768): the exciter with its three
   windings, the regulator and its tachogenerator, two groups of motors with their fields ahead of their armatures, a
@@ -411,5 +432,6 @@ All optional; without the key everything is as before. The data files are in the
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
+| `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |
 | `.fiz` Engine `GovernorDroop`, `GovernorDeadBand`, `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare`; `DieselFillSteps:` ... `END-DFS`, `DieselPartLoad: Fill1=...` ... `END-DPL` | With `DieselTorqueModel=Yes`: a centrifugal governor with a droop in place of the PI one, for each position the revolutions it holds with no load and the stop of its rack; the moment and the fuel of the engine at its part fills; the fans, gears and compressor the engine drives. | The SM41. | #773 |
 | `.fiz` `Exciter:`, `ExciterMagnetisation:` ... `END-EXM`, `PileRegulator:`, `TachoGenerator:` ... `END-TG`, `ExcitationSteps:` ... `END-EXS`, `FieldShunting:`, `GeneratorMagnetisation:` ... `END-GM`, `GeneratorIronLoss:` ... `END-GIL`; `MainGenerator:` `ArmatureReactionSq`, `WindingsFollowArmature`, `ShuntWindingRes`, `ShuntOpenRes`, `SeriesWindingRes`, `HeatRes`; `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise`; `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | The main circuit of a diesel-electric excited by an exciter with a carbon-pile regulator, see Physics and scenery and `docs/sm41-physics.md`. | `dynamic/pkp/sm41_v1/sm41-111.fiz`, `sm41-126.fiz`, `sm41-164.fiz` take `docs/sm41_v1/sm41.fiz`; their `.mmd` take its `hvcurrent:`. | #773 |

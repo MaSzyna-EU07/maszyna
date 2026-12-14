@@ -7,15 +7,16 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the traction motors of a diesel-electric in groups of motors in series, the groups in parallel on the generator
-// (MotorGroups:), as the three groups of two GDTM 533F of the ST43 (J. Gronowicz, H. Obremski, "Lokomotywy spalinowe
-// serii ST43", ch. 9.2, fig. 9-1): motors 1+4, 2+5 and 3+6. the current of each group comes from its own balance: the
+// the traction motors of a diesel-electric in groups of motors in series, the groups in parallel on the main generator
+// (MotorGroups:), as the three groups of two GDTM 533F of the ST43 (J. Gronowicz, H. Obremski, "Lokomotywy spalinowe serii
+// ST43", ch. 9.2, fig. 9-1) or the two groups of two of the SP32. the current of each group comes from its own balance: the
 // voltage of the generator against the electromotive forces of its motors, each at the speed of its own wheelset, the drop
-// on their circuits and the inductance of the group; the voltage from the generator carrying the groups together
-// (compoundgenerator.h). each group has an overcurrent relay, which opens its contactor until the controller is back at 0,
-// and a wheel-slip relay on the difference of the voltages of its motors.
-// held by physics::st43::DieselElectricCircuit as `groups`. as the parts of the main circuit (maincircuit.h): the definition in
-// `config`, the state behind queries and operations
+// on their circuits and the inductance of the group; the voltage from the generator carrying the groups together, whatever
+// the generator is (VoltageSource: a generator by its windings, an alternator with a rectifier). each group has an
+// overcurrent relay, which opens its contactor until the controller is back at 0, and a wheel-slip relay on the difference
+// of the voltages of its motors.
+// held by the circuit of each model (groupedcircuit.h) as `groups`. as the parts of the main circuit (maincircuit.h): the
+// definition in `config`, the state behind queries and operations
 
 #pragma once
 
@@ -23,17 +24,31 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <vector>
 
-#include "physics/components/st43/compoundgenerator.h"
 #include "physics/components/seriesmotor.h"
 
-namespace physics::st43
+namespace physics
 {
 
-class MotorGroups
+// what the groups of motors are on at a step: the voltage it gives at the current they take together
+class VoltageSource
+{
+  public:
+	virtual ~VoltageSource() = default;
+	// the voltage at the current [V], the current in [A]
+	virtual double Voltage(double current) const = 0;
+	// its slope by the current [ohm]
+	virtual double Slope(double current) const = 0;
+	// the voltage with nothing on it [V]
+	virtual double OpenVoltage() const = 0;
+};
+
+class SeriesMotorGroups
 {
   public:
 	static constexpr std::size_t maxGroups{4};
 	static constexpr std::size_t maxMotors{8};
+	// the stages of field shunting FieldShare may give
+	static constexpr std::size_t maxStages{4};
 
 	struct Config
 	{
@@ -66,7 +81,6 @@ class MotorGroups
 		std::array<double, maxMotors> omega{};
 		std::array<bool, maxGroups> closed{}; // the contactor of each group
 		int stage{0}; // of the field shunting
-		double generatorRpm{0.0};
 		double ambient{20.0}; // the temperature of the cooling air [deg C]
 		bool blowers{true}; // the blowers of the motors running
 		double dt{0.0}; // [s]
@@ -78,7 +92,7 @@ class MotorGroups
 		std::array<double, maxMotors> moments{}; // of each motor [N m], in the direction it drives in
 	};
 	// a step of the circuit
-	Result Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor);
+	Result Update(Inputs const &in, VoltageSource const &source, SeriesMotor const &tractionMotor);
 
 	// the current of a group [A]
 	double Current(std::size_t const group) const { return currents[group]; }
@@ -114,4 +128,4 @@ class MotorGroups
 	double lastVoltage{0.0}; // of the generator in the last step [V], where the next one looks for it first
 };
 
-} // namespace physics::st43
+} // namespace physics

@@ -35,14 +35,15 @@ constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
 constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
 constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
 constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
+constexpr unsigned alternator_limit{1 << 23}; // startALTERNATORLIMIT
 // the lists of the SM41's main circuit (startCIRCUITLIST) and the tables of its governor (governorTable), one read at a time
-constexpr unsigned exciter_magnetisation{1 << 23};
-constexpr unsigned tacho_generator{1 << 24};
-constexpr unsigned excitation_steps{1 << 25};
-constexpr unsigned generator_magnetisation{1 << 26};
-constexpr unsigned generator_iron_loss{1 << 27};
-constexpr unsigned diesel_part_load{1 << 28};
-constexpr unsigned diesel_fill_steps{1 << 29};
+constexpr unsigned exciter_magnetisation{1 << 24};
+constexpr unsigned tacho_generator{1 << 25};
+constexpr unsigned excitation_steps{1 << 26};
+constexpr unsigned generator_magnetisation{1 << 27};
+constexpr unsigned generator_iron_loss{1 << 28};
+constexpr unsigned diesel_part_load{1 << 29};
+constexpr unsigned diesel_fill_steps{1 << 30};
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -52,6 +53,7 @@ std::array const sections{
     section{"Wheels", ':'},
     section{"Polach", ':'},
     section{"MainGenerator", ':'},
+    section{"Alternator", ':'},
     section{"TractionMotor", ':'},
     section{"MotorGroups", ':'},
     section{"FieldRegulator", ':'},
@@ -98,6 +100,7 @@ std::array const sections{
     section{"DieselFullLoad", ':', diesel_full_load, "END-DFL"},
     section{"FieldRheostat", ':', field_rheostat, "END-FRH"},
     section{"LoadSchedule", ':', load_schedule, "END-LSCH"},
+    section{"AlternatorLimit", ':', alternator_limit, "END-ALT"},
     section{"ExciterMagnetisation", ':', exciter_magnetisation, "END-EXM"},
     section{"TachoGenerator", ':', tacho_generator, "END-TG"},
     section{"ExcitationSteps", ':', excitation_steps, "END-EXS"},
@@ -135,6 +138,7 @@ std::array const closings{
     closing{"END-DFL", diesel_full_load},
     closing{"END-FRH", field_rheostat},
     closing{"END-LSCH", load_schedule},
+    closing{"END-ALT", alternator_limit},
     closing{"END-EXM", exciter_magnetisation},
     closing{"END-TG", tacho_generator},
     closing{"END-EXS", excitation_steps},
