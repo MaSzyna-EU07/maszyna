@@ -530,7 +530,6 @@ void uart_input::poll()
 
 	if (!data_pending && sp_output_waiting(port) == 0)
 	{
-	    // TODO: ugly! move it into structure like input_bits
         auto const trainstate = t->get_state();
 
 		SYSTEMTIME time = simulation::Time.data();
