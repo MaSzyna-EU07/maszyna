@@ -16,7 +16,8 @@ FAMILIES = [
     (re.compile(r'^ss[dow]?\d'), 'main'),
     (re.compile(r'^sk(\d|-un)'), 'main'),
     (re.compile(r'^sbl\d'), 'block'),
-    (re.compile(r'^(ts\d|tk\d|top|tsosp)'), 'warning'),
+    (re.compile(r'^(tsosp|top)'), 'crossing'),
+    (re.compile(r'^(ts\d|tk\d)'), 'warning'),
     (re.compile(r'^(ps\d|sp3)'), 'repeater'),
     (re.compile(r'^(ms\d|zs2nb)'), 'shunt'),
     (re.compile(r'^(zs1c|zs2cb|tzm|z1)'), 'stop'),
@@ -122,10 +123,17 @@ def examine(path, file):
             cells[n[3]] = n[8]
     read = ''
     for e in statements(words, 'event'):
-        velocity = (len(e) > 4 and e[2] == 'getvalues' and cells.get(e[4]) in ('setvelocity', 'shuntvelocity')) or (len(e) > 8 and e[2] == 'putvalues' and e[8] in ('setvelocity', 'shuntvelocity'))
+        # the commands a train reads: of a signal, and of a crossing warning disc, its speed at the crossing
+        commands = ('setvelocity', 'shuntvelocity', 'setproximityvelocity', 'pointvelocity')
+        velocity = (len(e) > 4 and e[2] == 'getvalues' and cells.get(e[4]) in commands) or (len(e) > 8 and e[2] == 'putvalues' and e[8] in commands)
         if velocity and e[1].startswith('(p1)'):
             if not read or e[1].endswith('_sem_info'):
                 read = e[1]
+    # the older crossing warning discs (top.inc, tsosp.inc) set off the getvalues of their cell from a multiple event, which is
+    # the one on the track
+    if read and not read.endswith('_sem_info'):
+        wrapper = next((e[1] for e in statements(words, 'event') if len(e) > 3 and e[2] == 'multiple' and read in e[3:] and e[1].endswith('_sem_info')), '')
+        read = wrapper or read
 
     kind = next((k for pattern, k in FAMILIES if pattern.search(file)), None)
     if kind is None:

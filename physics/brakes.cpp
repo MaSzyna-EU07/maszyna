@@ -368,6 +368,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	switch (i_mat)
+	{
+	case bp_FR513:
+	case bp_FR510:
+	case bp_Cosid:
+		Material = weather_physics::brake_material::composite;
+		break;
+	case bp_D1:
+	case bp_D2:
+		Material = weather_physics::brake_material::disc;
+		break;
+	default:
+		Material = weather_physics::brake_material::cast_iron;
+	}
 }
 
 /// <summary>
@@ -396,7 +410,7 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 // pobranie wspolczynnika tarcia materialu
 double TBrake::GetFC(double const Vel, double const N)
 {
-	return FM->GetFC(N, Vel);
+	return FM->GetFC(N, Vel) * WeatherFactor;
 }
 
 /// <summary>Returns the gauge pressure inside the brake cylinder.</summary>
@@ -522,6 +536,12 @@ std::vector<double> TLSt::latches() const
 	auto state{TESt4R::latches()};
 	state.emplace_back(LBP);
 	state.emplace_back(EDFlag);
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// the rapid step held between RapidOffSpeed and RapidOnSpeed; only with them, so that the latches of the valves
+		// without them stay as they were
+		state.emplace_back(rapidStage ? 1.0 : 0.0);
+	}
 	return state;
 }
 
@@ -533,6 +553,10 @@ void TLSt::latches(std::vector<double> const &State)
 	TESt4R::latches(State);
 	LBP = State[first + 0];
 	EDFlag = State[first + 1];
+	if (rapidOffSpeed < rapidOnSpeed && State.size() > first + 2)
+	{
+		rapidStage = State[first + 2] != 0.0;
+	}
 }
 
 std::vector<double> TEStED::latches() const
@@ -1969,7 +1993,14 @@ void TLSt::CylinderFlowLSt(double const BCP, double const BVP, double const CVP,
 {
 	double dV;
 	double temp;
-	RapidTemp = RapidTemp + (RM * int(Vel > 55 && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
+	auto rapid{Vel > rapidOnSpeed && (BrakeDelayFlag & bdelay_R) == bdelay_R};
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// RapidOnSpeed, RapidOffSpeed: once in, the rapid step stays until the speed falls under the lower one
+		rapidStage = (BrakeDelayFlag & bdelay_R) == bdelay_R && (Vel > rapidOnSpeed || (rapidStage && Vel > rapidOffSpeed));
+		rapid = rapidStage;
+	}
+	RapidTemp = RapidTemp + (RM * int(rapid) - RapidTemp) * dt / 2;
 	temp = 1 - RapidTemp;
 	if (EDFlag > 0.2)
 		temp = 10000;
@@ -2925,8 +2956,7 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 	double dv;
 	double temp;
 	// rapid
-	auto const &frictionmaterial{*FM};
-	if (auto const &frictionmaterialtype{typeid(frictionmaterial)}; !(frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2))) // jesli zeliwo to schodz
+	if (false == DiscFriction) // jesli zeliwo to schodz
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R && (RV < 0 || (Vel > RV && RapidStatus) || Vel > RV + 20);
 	else // jesli tarczowki, to zostan
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R;
@@ -2987,6 +3017,11 @@ void TKE::Init(double const PP, double const HPP, double const LPP, double const
 	BVM = 1.0 / (HPP - LPP) * MaxBP;
 
 	BrakeDelayFlag = BDF;
+
+	// the friction material doesn't change after the brake is made, so its kind is checked once here rather than on every step
+	auto const &frictionmaterial{*FM};
+	auto const &frictionmaterialtype{typeid(frictionmaterial)};
+	DiscFriction = (frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2));
 }
 
 /// <summary>Returns the control reservoir (ZS) pressure.</summary>

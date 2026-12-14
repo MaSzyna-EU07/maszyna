@@ -13,9 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14memory.h"
 #include "utilities/Globals.h"
 
-#include <cinttypes>
-#include <cstdio>
 #include <cstring>
+#include <format>
+#include <string_view>
 
 namespace vk14
 {
@@ -26,7 +26,7 @@ namespace
 // "1" -> 1; anything which isn't a plain number -> -1
 int index_of(std::string const &Text)
 {
-	if (Text.empty() || (Text.size() > 3) || (false == std::all_of(Text.begin(), Text.end(), [](char const Char) { return std::isdigit(static_cast<unsigned char>(Char)) != 0; })))
+	if (Text.empty() || (Text.size() > 3) || (false == std::ranges::all_of(Text, [](char const Char) { return std::isdigit(static_cast<unsigned char>(Char)) != 0; })))
 	{
 		return -1;
 	}
@@ -35,15 +35,13 @@ int index_of(std::string const &Text)
 
 std::string lowercase(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Char) { return static_cast<char>(std::tolower(Char)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Char) { return static_cast<char>(std::tolower(Char)); });
 	return Text;
 }
 
 std::string hex(std::uint64_t const Value)
 {
-	char text[24];
-	std::snprintf(text, sizeof(text), "0x%" PRIx64, Value);
-	return text;
+	return std::format("0x{:x}", Value);
 }
 
 char const *fault_address_type(VkDeviceFaultAddressTypeEXT const Type)
@@ -172,16 +170,16 @@ void noteMissingQueues(capabilities &caps, queue_families const &families, std::
 {
 	if (families.graphics == queue_families::invalid)
 	{
-		caps.missing.push_back("no queue family both draws and shows images in a window");
+		caps.missing.emplace_back("no queue family both draws and shows images in a window");
 	}
 	else if (timestampbits == 0)
 	{
-		caps.missing.push_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
+		caps.missing.emplace_back("the graphics queue has no timestamps (needed for the gpu times of the passes)");
 	}
 }
 
 // whether the device i is the one asked for (gfx.vulkan.device): by its index, or by a part of its name
-bool isWantedDevice(std::string const &wanted, int const wantedindex, std::string const &wantedname, std::uint32_t const i, capabilities const &caps)
+bool isWantedDevice(std::string_view const wanted, int const wantedindex, std::string_view const wantedname, std::uint32_t const i, capabilities const &caps)
 {
 	return (false == wanted.empty()) && ((wantedindex >= 0) ? (wantedindex == static_cast<int>(i)) : (lowercase(caps.device_name).find(wantedname) != std::string::npos));
 }
@@ -232,7 +230,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 	auto const wantedname{lowercase(Wanted)};
 	if (Verbose)
 	{
-		log_info(std::to_string(count) + " device(s)");
+		log_info(std::format("{} device(s)", count));
 	}
 
 	VkPhysicalDevice best{VK_NULL_HANDLE};
@@ -250,7 +248,7 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 		auto const families{find_queue_families(Instance, devices[i], Surface, timestampbits)};
 		noteMissingQueues(caps, families, timestampbits);
 
-		auto const label{"device " + std::to_string(i) + " \"" + caps.device_name + "\" (" + device_type_string(caps.device_type) + ", vulkan " + version_string(caps.api_version) + ")"};
+		auto const label{std::format("device {} \"{}\" ({}, vulkan {})", i, caps.device_name, device_type_string(caps.device_type), version_string(caps.api_version))};
 		auto const iswanted{isWantedDevice(Wanted, wantedindex, wantedname, i, caps)};
 		wantedfound |= iswanted;
 
@@ -303,7 +301,7 @@ void device::addExtensions(std::vector<std::string> const &Wanted, std::vector<c
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
 	std::vector<VkExtensionProperties> available(count);
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-	m_portability_subset = std::any_of(available.begin(), available.end(), [](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, "VK_KHR_portability_subset") == 0; });
+	m_portability_subset = std::ranges::any_of(available, [](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, "VK_KHR_portability_subset") == 0; });
 	if (m_portability_subset)
 	{
 		extensions.push_back("VK_KHR_portability_subset");
@@ -322,16 +320,16 @@ void device::addExtensions(std::vector<std::string> const &Wanted, std::vector<c
 		{
 			name = VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME;
 		}
-		if (std::any_of(extensions.begin(), extensions.end(), [&](char const *Entry) { return name == Entry; }))
+		if (std::ranges::any_of(extensions, [&](char const *Entry) { return name == Entry; }))
 		{
 			continue;
 		}
-		if (std::none_of(available.begin(), available.end(), [&](VkExtensionProperties const &Entry) { return name == Entry.extensionName; }))
+		if (std::ranges::none_of(available, [&](VkExtensionProperties const &Entry) { return name == Entry.extensionName; }))
 		{
 			log_warning("the device extension " + name + " asked for isn't available");
 			continue;
 		}
-		if (std::find(wantednames.begin(), wantednames.end(), name) == wantednames.end())
+		if (std::ranges::find(wantednames, name) == wantednames.end())
 		{
 			wantednames.push_back(name);
 		}
@@ -354,7 +352,7 @@ void device::addLowLatency(std::vector<char const *> &extensions, VkPhysicalDevi
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
 	std::vector<VkExtensionProperties> available(count);
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-	auto const has = [&](char const *Name) { return std::any_of(available.begin(), available.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
+	auto const has = [&](char const *Name) { return std::ranges::any_of(available, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
 	VkPhysicalDeviceFeatures2 features{};
 	features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 	features.pNext = &presentid;
@@ -365,7 +363,7 @@ void device::addLowLatency(std::vector<char const *> &extensions, VkPhysicalDevi
 	{
 		for (auto const *name : {VK_NV_LOW_LATENCY_2_EXTENSION_NAME, VK_KHR_PRESENT_ID_EXTENSION_NAME})
 		{
-			if (std::none_of(extensions.begin(), extensions.end(), [name](char const *Entry) { return std::strcmp(Entry, name) == 0; }))
+			if (std::ranges::none_of(extensions, [name](char const *Entry) { return std::strcmp(Entry, name) == 0; }))
 			{
 				extensions.push_back(name);
 			}
@@ -383,9 +381,9 @@ void device::addFaultReport(std::vector<char const *> &extensions, VkPhysicalDev
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, nullptr);
 	std::vector<VkExtensionProperties> available(count);
 	vkEnumerateDeviceExtensionProperties(m_physical, nullptr, &count, available.data());
-	auto const has = [&](char const *Name) { return std::any_of(available.begin(), available.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
+	auto const has = [&](char const *Name) { return std::ranges::any_of(available, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; }); };
 	auto const add = [&](char const *Name) {
-		if (std::none_of(extensions.begin(), extensions.end(), [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; }))
+		if (std::ranges::none_of(extensions, [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; }))
 		{
 			extensions.push_back(Name);
 		}
@@ -414,8 +412,8 @@ void device::addFaultReport(std::vector<char const *> &extensions, VkPhysicalDev
 
 void device::logCreated() const
 {
-	log_info("using " + m_capabilities.device_name + ", queue families: graphics " + std::to_string(m_families.graphics) + ", compute " + std::to_string(m_families.compute) + (m_families.dedicated_compute ? " (own)" : " (shared)") + ", transfer " +
-	         std::to_string(m_families.transfer) + (m_families.dedicated_transfer ? " (own)" : " (shared)"));
+	log_info(std::format("using {}, queue families: graphics {}, compute {}{}, transfer {}{}", m_capabilities.device_name, m_families.graphics, m_families.compute,
+	                     m_families.dedicated_compute ? " (own)" : " (shared)", m_families.transfer, m_families.dedicated_transfer ? " (own)" : " (shared)"));
 	if (m_raytracing)
 	{
 		log_info("ray queries on, for the ray traced reflections (gfx.raytracing)");
@@ -449,7 +447,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	std::vector families{m_families.graphics};
 	for (auto const family : {m_families.compute, m_families.transfer})
 	{
-		if (std::find(families.begin(), families.end(), family) == families.end())
+		if (std::ranges::find(families, family) == families.end())
 		{
 			families.push_back(family);
 		}
@@ -536,8 +534,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	create.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
 	create.ppEnabledExtensionNames = extensions.data();
 
-	auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateDevice(m_physical, &create, nullptr, &m_device)}; result != VK_SUCCESS)
 	{
 		m_device = VK_NULL_HANDLE;
 		Reason = std::string("vkCreateDevice failed with ") + result_string(result);

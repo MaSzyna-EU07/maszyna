@@ -73,27 +73,29 @@ double crush_curve::energy(double const From, double const To) const {
 }
 
 crush_curve default_crush(vehicle_kind const Kind) {
+	using enum vehicle_kind;
 	constexpr auto unlimited{std::numeric_limits<double>::infinity()};
 	switch (Kind) {
-	case vehicle_kind::locomotive:
+	case locomotive:
 		return {4.0e6, 3.0e6, 0.05, 0.6, 2.0, 6.0e6, 4.0};
-	case vehicle_kind::crash_zone:
+	case crash_zone:
 		return {2.0e6, 2.0e6, 0.0, 0.8, 2.5, unlimited, 1.2};
-	case vehicle_kind::wagon:
-	case vehicle_kind::coach:
+	case wagon:
+	case coach:
 	default:
 		return {3.0e6, 2.0e6, 0.05, 0.8, 2.0, 4.0e6, 4.0};
 	}
 }
 
 vehicle_kind kind_of(bool const Powered, bool const Passenger, bool const CrashZone) {
+	using enum vehicle_kind;
 	if (CrashZone) {
-		return vehicle_kind::crash_zone;
+		return crash_zone;
 	}
 	if (Passenger) {
-		return vehicle_kind::coach;
+		return coach;
 	}
-	return Powered ? vehicle_kind::locomotive : vehicle_kind::wagon;
+	return Powered ? locomotive : wagon;
 }
 
 crush_curve crush_of(end_definition const &Definition, vehicle_kind const Kind) {
@@ -131,16 +133,17 @@ double buffer_height(end_definition const &Definition, vehicle_kind const Kind, 
 }
 
 buffer_rating rating(buffer_category const Category) {
+	using enum buffer_category;
 	switch (Category) {
-	case buffer_category::B:
+	case B:
 		return {0.105, 50.0e3};
-	case buffer_category::C:
+	case C:
 		return {0.105, 70.0e3};
-	case buffer_category::L:
+	case L:
 		return {0.150, 70.0e3};
-	case buffer_category::passenger:
+	case passenger:
 		return {0.110, 30.0e3};
-	case buffer_category::A:
+	case A:
 	default:
 		return {0.105, 30.0e3};
 	}
@@ -155,22 +158,23 @@ coupler_physics::spring_curve buffer_curve(buffer_category const Category, doubl
 }
 
 std::optional<buffer_category> buffer_category_of(char const Name) {
+	using enum buffer_category;
 	switch (Name) {
 	case 'A':
 	case 'a':
-		return buffer_category::A;
+		return A;
 	case 'B':
 	case 'b':
-		return buffer_category::B;
+		return B;
 	case 'C':
 	case 'c':
-		return buffer_category::C;
+		return C;
 	case 'L':
 	case 'l':
-		return buffer_category::L;
+		return L;
 	case 'P':
 	case 'p':
-		return buffer_category::passenger;
+		return passenger;
 	default:
 		return std::nullopt;
 	}

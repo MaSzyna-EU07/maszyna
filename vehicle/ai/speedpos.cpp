@@ -53,9 +53,9 @@ TSpeedPos::TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag)
     Set(track, dist, flag);
 };
 
-TSpeedPos::TSpeedPos(basic_event *event, double dist, double length, DriverOrders order)
+TSpeedPos::TSpeedPos(basic_event *sourceEvent, double dist, double length, DriverOrders order)
 {
-    Set(event, dist, length, order);
+    Set(sourceEvent, dist, length, order);
 };
 
 void TSpeedPos::Clear()
@@ -66,13 +66,16 @@ void TSpeedPos::Clear()
     fPointDist = 0.0;
     fDist = 0.0;
     bSeenAhead = false;
+    curveLimit = -1.0;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
-    using enum SpeedPointFlag;
+    using SpeedPointFlag::passengerStop, SpeedPointFlag::stopOnAutomaticBlock, SpeedPointFlag::shuntSignal,
+        SpeedPointFlag::outsideStation, SpeedPointFlag::signal, SpeedPointFlag::roadSpeed, SpeedPointFlag::sectionSpeed,
+        SpeedPointFlag::proximitySpeed, SpeedPointFlag::pointSpeed, SpeedPointFlag::signalAreaEnd;
     TCommandType command = evEvent->input_command();
     double value1 = evEvent->input_value(1);
     double value2 = evEvent->input_value(2);
@@ -173,9 +176,12 @@ updateTrackPoint( TSpeedPos &point ) {
     // może być NULL, jeśli koniec toru (???)
     if( point.trTrack == nullptr ) { return false; }
     point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+    if( point.fVelNext < 0.0 && point.curveLimit >= 0.0 ) {
+        point.fVelNext = point.curveLimit;
+    }
 
     if( point.trTrack->iCategoryFlag & 1 ) {
-        using enum SpeedPointFlag;
+        using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
         // railways
         if( point.flags & switchTrack && (point.trTrack->GetSwitchState() & 1) != 0 != (point.flags.HasAny(switchState)) ) {
             // jeśli odcinek zmienny
@@ -208,16 +214,17 @@ updateTrackPoint( TSpeedPos &point ) {
 
 bool TSpeedPos::Update()
 {
+    using enum SpeedPointFlag;
     if( fDist < 0.0 ) {
         // trzeba zazanaczyć, że minięty
-        flags |= SpeedPointFlag::elapsed;
+        flags |= elapsed;
     }
     bSeenAhead = signal_passing::seen_ahead_on_update( fDist, bSeenAhead );
-    if (flags & SpeedPointFlag::track) {
+    if (flags & track) {
         // road/track
         return updateTrackPoint( *this );
     }
-    else if (flags & SpeedPointFlag::event && (false == flags.HasAny(SpeedPointFlag::elapsed) || fVelNext == 0.0)) {
+    else if (flags & event && (false == flags.HasAny(elapsed) || fVelNext == 0.0)) {
         // jeśli event
 		// ignore already passed signals, but keep an eye on overrun stops
 		// (a PointVelocity cell is latched when the head passes it, except at 0, which has to be released by the cell)
@@ -233,11 +240,7 @@ std::string TSpeedPos::GetName() const
     if( flags & SpeedPointFlag::track ) // jeśli tor
         return trTrack->name();
     else if( flags & SpeedPointFlag::event ) // jeśli event
-        return
-            evEvent->m_name
-            + " [" + std::to_string( static_cast<int>( evEvent->input_value( 1 ) ) )
-            + ", " + std::to_string( static_cast<int>( evEvent->input_value( 2 ) ) )
-            + "]";
+        return std::format( "{} [{}, {}]", evEvent->m_name, static_cast<int>( evEvent->input_value( 1 ) ), static_cast<int>( evEvent->input_value( 2 ) ) );
     else
         return "";
 }
@@ -254,7 +257,7 @@ std::string TSpeedPos::TableText() const
 
 bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
-	using enum SpeedPointFlag;
+	using SpeedPointFlag::shuntSignal, SpeedPointFlag::outsideStation, SpeedPointFlag::signal;
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (signal | shuntSignal))
@@ -269,7 +272,7 @@ bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 	return false; // true gdy zatrzymanie, wtedy nie ma po co skanować dalej
 }
 
-bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders order, bool const Standing)
+bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, DriverOrders order, bool const Standing)
 { // zapamiętanie zdarzenia
     fDist = dist;
     // an event already behind the head when found (under a train set across a signal) wasn't passed by it. a moving
@@ -279,11 +282,11 @@ bool TSpeedPos::Set(basic_event *event, double dist, double length, DriverOrders
     bSeenAhead = signal_passing::seen_ahead_when_found( dist, Standing );
     flags = SpeedPointFlag::event;
     crossRoute = 0;
-    evEvent = event;
-    vPos = event->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
+    evEvent = sourceEvent;
+    vPos = sourceEvent->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
     // ignore events located behind the consist, but with exception of stop points which may be needed to update freshly received timetable
     if( dist + length < 0
-     && event->input_command() != TCommandType::cm_PassengerStopPoint ) {
+     && sourceEvent->input_command() != TCommandType::cm_PassengerStopPoint ) {
         return false;
     }
     flags |= SpeedPointFlag::enabled;
@@ -309,6 +312,7 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
     trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    curveLimit = -1.0;
     if (trTrack)
     {
         crossRoute = 0;
@@ -328,3 +332,11 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::LimitCurve( double const Limit ) {
+    curveLimit = Limit;
+    // a point the scan only marks its place by isn't driven by, nor updated
+    if( flags.HasAll( SpeedPointFlag::enabled ) && fVelNext < 0.0 && curveLimit >= 0.0 ) {
+        fVelNext = curveLimit;
+    }
+}

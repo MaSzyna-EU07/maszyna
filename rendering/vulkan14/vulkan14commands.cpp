@@ -230,7 +230,7 @@ struct query_call
 };
 struct label_call
 {
-	float colour[4];
+	std::array<float, 4> colour;
 	std::size_t name;
 };
 
@@ -371,14 +371,7 @@ bool command_stream::empty() const
 	{
 		return false;
 	}
-	for (auto const &piece : m_pieces)
-	{
-		if ((piece.stream != this) && (false == piece.stream->empty()))
-		{
-			return false;
-		}
-	}
-	return true;
+	return std::ranges::none_of(m_pieces, [this](auto const &part) { return (part.stream != this) && (false == part.stream->empty()); });
 }
 
 std::size_t command_stream::calls() const
@@ -412,13 +405,11 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	for (auto const push : pushes)
 	{
 		auto const &info{stream->payload<constants_call>(push).info};
-		State.pushes.erase(std::remove_if(State.pushes.begin(), State.pushes.end(),
-		                                  [&](state_ref const &Other) {
-			                                  auto const &other{Other.stream->payload<constants_call>(Other.call).info};
-			                                  return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
-		                                  }),
-		                   State.pushes.end());
-		State.pushes.push_back(state_ref{stream, push, Piece});
+		std::erase_if(State.pushes, [&](state_ref const &Other) {
+			auto const &other{Other.stream->payload<constants_call>(Other.call).info};
+			return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
+		});
+		State.pushes.emplace_back(stream, push, Piece);
 	}
 }
 
@@ -480,8 +471,8 @@ void command_stream::cut()
 		}
 	}
 	next.state.insert(next.state.end(), m_pushes.begin(), m_pushes.end());
-	std::sort(next.state.begin(), next.state.end());
-	next.state.erase(std::unique(next.state.begin(), next.state.end()), next.state.end());
+	std::ranges::sort(next.state);
+	next.state.erase(std::ranges::unique(next.state).begin(), next.state.end());
 	m_chunks.push_back(std::move(next));
 	m_work = 0;
 }
@@ -500,7 +491,7 @@ void command_stream::inheritState(piece &part, merged_state const &state)
 	refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
 	// in the order they were made: by the part, then by the place in its stream
 	std::sort(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
-	refs.erase(std::unique(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }), refs.end());
+	refs.erase(std::ranges::unique(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }).begin(), refs.end());
 	for (auto const &ref : refs)
 	{
 		part.inherited.emplace_back(ref.stream, ref.call);
@@ -515,8 +506,7 @@ void command_stream::findSplitChunk()
 	}
 	for (std::size_t index = 0; index < m_pieces.size(); ++index)
 	{
-		auto const &piece{m_pieces[index]};
-		if ((piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
+		if (auto const &piece{m_pieces[index]}; (piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
 		{
 			continue;
 		}
@@ -574,8 +564,7 @@ void command_stream::finish()
 		inheritState(piece, state);
 		for (auto chunk = piece.first; chunk < piece.end; ++chunk)
 		{
-			auto const &source{piece.stream->m_chunks[chunk]};
-			if ((source.first == source.end) && (source.resumed == no_call))
+			if (auto const &source{piece.stream->m_chunks[chunk]}; (source.first == source.end) && (source.resumed == no_call))
 			{
 				// nothing in it: no command buffer
 				continue;
@@ -714,12 +703,10 @@ void command_stream::push_constants2(VkPushConstantsInfo const *Info)
 	close(call);
 	// a push of a part of the constants leaves the rest as the pushes before it made them: the last push of each range and stages
 	// is kept, the pushes are made again in their order
-	m_pushes.erase(std::remove_if(m_pushes.begin(), m_pushes.end(),
-	                              [&](std::size_t const Push) {
-		                              auto const &info{payload<constants_call>(Push).info};
-		                              return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
-	                              }),
-	               m_pushes.end());
+	std::erase_if(m_pushes, [&](std::size_t const Push) {
+		auto const &info{payload<constants_call>(Push).info};
+		return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
+	});
 	m_pushes.push_back(call);
 }
 
@@ -980,7 +967,7 @@ void command_stream::begin_debug_utils_label(VkDebugUtilsLabelEXT const *Label)
 	auto const call{add(call_begin_label, sizeof(label_call))};
 	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::string_view(Label->pLabelName).size() + 1 : 0)};
 	auto &data{payload<label_call>(call)};
-	std::copy(std::begin(Label->color), std::end(Label->color), data.colour);
+	std::ranges::copy(Label->color, data.colour.begin());
 	data.name = name;
 	close(call);
 }
@@ -1070,7 +1057,7 @@ void command_stream::executeBeginLabel(std::size_t const Call, VkCommandBuffer c
 		VkDebugUtilsLabelEXT label{};
 		label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
 		label.pLabelName = (data.name != no_data ? at<char>(data.name) : "");
-		std::copy(std::begin(data.colour), std::end(data.colour), label.color);
+		std::ranges::copy(data.colour, label.color);
 		vkCmdBeginDebugUtilsLabelEXT(Buffer, &label);
 	}
 }

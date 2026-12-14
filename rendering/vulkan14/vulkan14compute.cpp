@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14compute.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 
+#include <format>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -258,9 +259,9 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 		}
 	}
 	std::vector<VkDescriptorSetLayoutBinding> bindings;
-	for (auto const &entry : result)
+	for (auto const &[number, layoutbinding] : result)
 	{
-		bindings.push_back(entry.second);
+		bindings.push_back(layoutbinding);
 	}
 	return bindings;
 }
@@ -398,7 +399,7 @@ bool readback_ring::create(allocator const &Allocator, VkDeviceSize const Size, 
 	m_slots.resize(Frames);
 	for (std::uint32_t i = 0; i < Frames; ++i)
 	{
-		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, Name + " " + std::to_string(i), Shared))
+		if (false == m_slots[i].data.create(Allocator, Size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memory_kind::readback, std::format("{} {}", Name, i), Shared))
 		{
 			return false;
 		}
@@ -440,7 +441,7 @@ void readback_ring::push(command_stream *Commands, std::uint32_t const Slot, std
 bool readback_ring::pop(std::uint64_t const Completed, void *Data, VkDeviceSize const Size)
 {
 	slot const *newest{nullptr};
-	for (auto &slot : m_slots)
+	for (auto const &slot : m_slots)
 	{
 		if (slot.pending && (slot.value <= Completed) && ((newest == nullptr) || (slot.value > newest->value)))
 		{

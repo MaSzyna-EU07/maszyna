@@ -176,6 +176,55 @@ TEST_CASE("ai wire: the span test gives the very numbers of the code the vehicle
 	CHECK(within < 1800);
 }
 
+TEST_CASE("ai wire: a wire with no sway is met with the very numbers of the span test, a swayed one where it's blown to") {
+	// the crossing and its parameter (ai_wire::contact) are there for the sway of the wire in the wind: moved by nothing, the
+	// contact the vehicles and the AI take is the one of the span test, bit for bit; moved, it is the wire at its new place
+	std::uint32_t seed{54321};
+	auto const next{[&seed](double const Low, double const High) {
+		seed = seed * 1664525u + 1013904223u;
+		return Low + (High - Low) * (seed >> 8) / double(1u << 24);
+	}};
+	int within{0};
+	for (int sample = 0; sample < 2000; ++sample) {
+		auto const heading{next(0.0, 6.283185307179586)};
+		auto const cant{next(-0.1, 0.1)};
+		glm::dvec3 const vFront{std::sin(heading), next(-0.03, 0.03), std::cos(heading)};
+		glm::dvec3 const vUp{std::sin(cant) * std::cos(heading), std::cos(cant), -std::sin(cant) * std::sin(heading)};
+		auto const vLeft{glm::cross(vUp, vFront)};
+		glm::dvec3 const position{next(-20000.0, 20000.0), next(100.0, 300.0), next(-20000.0, 20000.0)};
+		auto const pantographposition{position + vUp * 4.2};
+		auto const spanheading{heading + next(-0.05, 0.05)};
+		glm::dvec3 const vParametric{60.0 * std::sin(spanheading), next(-0.5, 0.5), 60.0 * std::cos(spanheading)};
+		auto const pPoint1{position + glm::dvec3{next(-1.0, 1.0), next(5.0, 7.0), next(-1.0, 1.0)} - vParametric * next(-0.2, 1.2)};
+		auto const fWidth{next(0.4, 0.7)};
+
+		auto const contact{ai_wire::span_contact(pPoint1, vParametric, pantographposition, vFront, vUp, vLeft, fWidth)};
+		auto const still{ai_wire::moved(contact, glm::dvec3{0.0}, vUp, vLeft, fWidth)};
+		CAPTURE(sample);
+		REQUIRE(still.within == contact.within);
+		if (false == contact.within) {
+			continue;
+		}
+		++within;
+		// bit for bit
+		REQUIRE(still.vertical == contact.vertical);
+		REQUIRE(still.horizontal == contact.horizontal);
+		REQUIRE(still.parameter == contact.parameter);
+		REQUIRE(still.offset == contact.offset);
+		// the crossing is the point of the span at the parameter, against the pantograph
+		REQUIRE(contact.offset == (pPoint1 + contact.parameter * vParametric) - pantographposition);
+		REQUIRE(contact.parameter >= -0.001);
+		REQUIRE(contact.parameter <= 1.001);
+		// blown aside along the left vector, the wire goes that far across the slide and stays at its height
+		auto const shift{next(-1.5, 1.5)};
+		auto const blown{ai_wire::moved(contact, vLeft * shift, vUp, vLeft, fWidth)};
+		REQUIRE(blown.within);
+		CHECK(blown.vertical == doctest::Approx(contact.vertical).epsilon(1e-9));
+		CHECK(blown.horizontal == doctest::Approx(std::abs(glm::dot(contact.offset, vLeft) + shift * glm::dot(vLeft, vLeft)) - fWidth).epsilon(1e-9));
+	}
+	CHECK(within > 200);
+}
+
 TEST_CASE("ai wire: a stop with the wire over the pantograph stays where it is") {
 	auto const everywhere{[](double) { return true; }};
 	CHECK(ai_wire::wire_shortfall(everywhere, 20.0, 130.0) == 0.0);

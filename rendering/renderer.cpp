@@ -35,8 +35,7 @@ gfx_backend_desc const *gfx_renderer_factory::backend(const std::string &name) c
 
 std::unique_ptr<gfx_renderer> gfx_renderer_factory::create(const std::string &backend)
 {
-    auto it = backends.find(backend);
-    if ((it != backends.end()) && (it->second.create != nullptr))
+    if (auto it = backends.find(backend); (it != backends.end()) && (it->second.create != nullptr))
         return it->second.create();
 
     ErrorLog("renderer \"" + backend + "\" not found!");

@@ -11,7 +11,7 @@
 #include "physics/steam/properties.h"
 #include "physics/steam/valve_gear.h"
 
-// the detailed (crank angle resolved) model of a steam locomotive, physics/steam/*. it stands apart from the vehicle (nothing
+// the detailed (crank angle resolved) model of a steam locomotive, physics/steam/. it stands apart from the vehicle (nothing
 // of it is in the vehicle physics), so it is tested on its own. the reference figures come from the Python model of the Pt31
 // (fizyka/model) that the C++ code is a port of. the figures of that model in fifteen steady states are in
 // docs/steam_detailed_reference.json: the boiler is checked against the first of them (20 km/h, 50% cutoff)

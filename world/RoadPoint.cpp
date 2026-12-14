@@ -29,6 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 namespace
 {
 
@@ -345,116 +347,14 @@ void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "end" + type)
 	{
-		if (token == "clearance")
+		if (token == "node")
 		{
-			Input.getTokens();
-			Input >> m_state.clearance;
-		}
-		else if (token == "warning")
-		{
-			Input.getTokens();
-			Input >> m_state.warning;
-		}
-		else if (token == "stoplines")
-		{
-			m_state.stoplines = (Input.getToken<std::string>() != "no");
-		}
-		else if (token == "memcell")
-		{
-			m_state.memcell = Input.getToken<std::string>();
-			if (m_state.memcell == "none")
+			if (importVehicle(Input, type, label))
 			{
-				m_state.memcell.clear();
+				break;
 			}
 		}
-		else if (token == "interval")
-		{
-			Input.getTokens();
-			Input >> m_state.interval;
-		}
-		else if (token == "variation")
-		{
-			Input.getTokens();
-			Input >> m_state.variation;
-		}
-		else if (token == "velocity")
-		{
-			Input.getTokens();
-			Input >> m_state.velocity;
-		}
-		else if (token == "count")
-		{
-			Input.getTokens();
-			Input >> m_state.count;
-			counted = true;
-		}
-		else if (token == "copies")
-		{
-			Input.getTokens();
-			Input >> copies;
-		}
-		else if (token == "length")
-		{
-			Input.getTokens();
-			Input >> m_state.length;
-		}
-		else if (token == "radius")
-		{
-			Input.getTokens();
-			Input >> m_state.radius;
-		}
-		else if (token == "node")
-		{
-			// a vehicle, given the way vehicles are put in a scenery:
-			// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
-			std::string discard;
-			std::string nodetype;
-			Input.getTokens(4);
-			Input >> discard >> discard >> discard >> nodetype;
-			vehicle_data vehicle;
-			if (nodetype == "dynamic")
-			{
-				vehicle.folder = Input.getToken<std::string>();
-				vehicle.skin = Input.getToken<std::string>();
-				vehicle.type = Input.getToken<std::string>();
-				replace_slashes(vehicle.folder);
-				replace_slashes(vehicle.skin);
-				replace_slashes(vehicle.type);
-			}
-			else
-			{
-				ErrorLog("Bad road point: " + label + " lists a \"" + nodetype + "\" where it takes vehicles only");
-			}
-			// where the vehicle is put and how it's driven is up to the point, what's left to take is its load
-			std::vector<std::string> rest;
-			auto part{Input.getToken<std::string>()};
-			while (false == part.empty() && part != "enddynamic" && part != "end" + type)
-			{
-				rest.emplace_back(part);
-				part = Input.getToken<std::string>();
-			}
-			if (rest.size() > 4)
-			{
-				vehicle.load = std::atoi(rest[4].c_str());
-			}
-			if (rest.size() > 5 && vehicle.load > 0)
-			{
-				vehicle.loadtype = rest[5];
-			}
-			if (false == vehicle.type.empty())
-			{
-				m_state.vehicles.emplace_back(vehicle);
-			}
-			if (part != "enddynamic")
-			{
-				ErrorLog("Bad road point: a vehicle of " + label + " isn't closed with \"enddynamic\"");
-				if (part == "end" + type)
-				{
-					break;
-				}
-			}
-		}
-		else
+		else if (false == importProperty(token, Input, copies, counted))
 		{
 			ErrorLog("Bad road point: unknown property: \"" + token + "\" defined for " + label);
 		}
@@ -466,6 +366,126 @@ void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	}
 	m_state.normalize();
 	location(m_state.position);
+}
+
+bool roadpoint_node::importProperty(std::string const &Token, cParser &Input, int &Copies, bool &Counted)
+{
+	if (Token == "clearance")
+	{
+		Input.getTokens();
+		Input >> m_state.clearance;
+	}
+	else if (Token == "warning")
+	{
+		Input.getTokens();
+		Input >> m_state.warning;
+	}
+	else if (Token == "stoplines")
+	{
+		m_state.stoplines = (Input.getToken<std::string>() != "no");
+	}
+	else if (Token == "memcell")
+	{
+		m_state.memcell = Input.getToken<std::string>();
+		if (m_state.memcell == "none")
+		{
+			m_state.memcell.clear();
+		}
+	}
+	else if (Token == "interval")
+	{
+		Input.getTokens();
+		Input >> m_state.interval;
+	}
+	else if (Token == "variation")
+	{
+		Input.getTokens();
+		Input >> m_state.variation;
+	}
+	else if (Token == "velocity")
+	{
+		Input.getTokens();
+		Input >> m_state.velocity;
+	}
+	else if (Token == "count")
+	{
+		Input.getTokens();
+		Input >> m_state.count;
+		Counted = true;
+	}
+	else if (Token == "copies")
+	{
+		Input.getTokens();
+		Input >> Copies;
+	}
+	else if (Token == "length")
+	{
+		Input.getTokens();
+		Input >> m_state.length;
+	}
+	else if (Token == "radius")
+	{
+		Input.getTokens();
+		Input >> m_state.radius;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+bool roadpoint_node::importVehicle(cParser &Input, std::string const &Type, std::string const &Label)
+{
+	// a vehicle, given the way vehicles are put in a scenery:
+	// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
+	std::string discard;
+	std::string nodetype;
+	Input.getTokens(4);
+	Input >> discard >> discard >> discard >> nodetype;
+	vehicle_data vehicle;
+	if (nodetype == "dynamic")
+	{
+		vehicle.folder = Input.getToken<std::string>();
+		vehicle.skin = Input.getToken<std::string>();
+		vehicle.type = Input.getToken<std::string>();
+		replace_slashes(vehicle.folder);
+		replace_slashes(vehicle.skin);
+		replace_slashes(vehicle.type);
+	}
+	else
+	{
+		ErrorLog("Bad road point: " + Label + " lists a \"" + nodetype + "\" where it takes vehicles only");
+	}
+	// where the vehicle is put and how it's driven is up to the point, what's left to take is its load
+	std::vector<std::string> rest;
+	auto part{Input.getToken<std::string>()};
+	while (false == part.empty() && part != "enddynamic" && part != "end" + Type)
+	{
+		rest.emplace_back(part);
+		part = Input.getToken<std::string>();
+	}
+	if (rest.size() > 4)
+	{
+		vehicle.load = std::atoi(rest[4].c_str());
+	}
+	if (rest.size() > 5 && vehicle.load > 0)
+	{
+		vehicle.loadtype = rest[5];
+	}
+	if (false == vehicle.type.empty())
+	{
+		m_state.vehicles.emplace_back(vehicle);
+	}
+	if (part != "enddynamic")
+	{
+		ErrorLog("Bad road point: a vehicle of " + Label + " isn't closed with \"enddynamic\"");
+		if (part == "end" + Type)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 // replaces what the node knows about itself
@@ -702,7 +722,7 @@ void roadpoint_node::bind_crossing()
 		std::array<double, 2> ends; // for a track of the crossing: to each of its ends, Point1 and Point2; negative for a track led to
 	};
 	std::vector<rail_reach> reached;
-	auto const known = [&reached](TTrack const *Track) { return std::any_of(reached.begin(), reached.end(), [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
+	auto const known = [&reached](TTrack const *Track) { return std::ranges::any_of(reached, [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
@@ -731,7 +751,7 @@ void roadpoint_node::bind_crossing()
 	{
 		auto *track{reached[idx].track};
 		auto const ends{reached[idx].ends};
-		auto const crossed{ends[0] >= 0.0};
+		auto const ofCrossing{ends[0] >= 0.0};
 		double length{0.0};
 		for (auto const &path : track->m_paths)
 		{
@@ -739,7 +759,7 @@ void roadpoint_node::bind_crossing()
 		}
 		// distance from the crossing to the tracks joined at Point1 and at Point2 of this one
 		auto const travelled{reached[idx].distance + length};
-		std::array<double, 2> const onwards{crossed ? ends[0] : travelled, crossed ? ends[1] : travelled};
+		std::array<double, 2> const onwards{ofCrossing ? ends[0] : travelled, ofCrossing ? ends[1] : travelled};
 		std::vector<std::pair<TTrack *, int>> neighbours{{track->trPrev, 0}, {track->trNext, 1}};
 		if (track->SwitchExtension != nullptr)
 		{
@@ -931,6 +951,32 @@ void roadpoint_node::update(double const Deltatime)
 }
 
 // closes the crossing while there's a rail vehicle coming, or standing right at it
+// the rail vehicles near the crossing, looked at anew: one on its way here keeps the crossing closed for a while
+void roadpoint_node::scanRails()
+{
+	std::map<TDynamicObject const *, double> seen;
+	for (auto const *track : m_rails)
+	{
+		for (auto const *vehicle : track->Dynamics)
+		{
+			if (vehicle == nullptr)
+			{
+				continue;
+			}
+			auto const distance{planar_distance(vehicle->GetPosition(), m_state.position)};
+			seen.emplace(vehicle, distance);
+			auto const before{m_seen.find(vehicle)};
+			// a vehicle getting closer is on its way here; one which stands still or goes away isn't, unless it's at the crossing itself.
+			// a watched track can reach further than the warning distance, what's beyond it doesn't count yet
+			if (distance < m_state.clearance + near_zone || (before != m_seen.end() && distance < before->second - 0.01 && distance <= m_state.warning))
+			{
+				m_hold = hold_time;
+			}
+		}
+	}
+	m_seen.swap(seen);
+}
+
 void roadpoint_node::update_crossing(double const Deltatime)
 {
 	m_scan -= Deltatime;
@@ -938,35 +984,15 @@ void roadpoint_node::update_crossing(double const Deltatime)
 	if (m_scan <= 0.0)
 	{
 		m_scan = scan_period;
-		std::map<TDynamicObject const *, double> seen;
-		for (auto const *track : m_rails)
-		{
-			for (auto const *vehicle : track->Dynamics)
-			{
-				if (vehicle == nullptr)
-				{
-					continue;
-				}
-				auto const distance{planar_distance(vehicle->GetPosition(), m_state.position)};
-				seen.emplace(vehicle, distance);
-				auto const before{m_seen.find(vehicle)};
-				// a vehicle getting closer is on its way here; one which stands still or goes away isn't, unless it's at the crossing itself.
-				// a watched track can reach further than the warning distance, what's beyond it doesn't count yet
-				if (distance < m_state.clearance + near_zone || (before != m_seen.end() && distance < before->second - 0.01 && distance <= m_state.warning))
-				{
-					m_hold = hold_time;
-				}
-			}
-		}
-		m_seen.swap(seen);
+		scanRails();
 	}
 	// the scenery can close the entry, or keep it open, whatever the trains do
 	auto const control{m_memcell != nullptr ? m_memcell->Value1() : 0.0};
 	auto const closed{control > 0.0 || (control == 0.0 && m_hold > 0.0)};
 	if (closed != m_closed)
 	{
-		WriteLog("Level crossing \"" + m_name + "\" " + (closed ? "closed" : "opened") + (control != 0.0 && m_memcell != nullptr ? " by memory cell \"" + m_memcell->name() + "\"" : " by the trains") + ", stops: " +
-		         std::to_string(m_stops.size()));
+		WriteLog(std::format("Level crossing \"{}\" {}{}, stops: {}", m_name, closed ? "closed" : "opened",
+		                     control != 0.0 && m_memcell != nullptr ? std::format(" by memory cell \"{}\"", m_memcell->name()) : std::string{" by the trains"}, m_stops.size()));
 		close(closed);
 	}
 }

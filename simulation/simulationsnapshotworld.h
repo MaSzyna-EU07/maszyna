@@ -59,6 +59,12 @@ void request(command_line const &Requests);
 std::optional<std::uint32_t> requested_seed();
 // the vehicle the player was in when the snapshot to be loaded was taken, if it tells
 std::string requested_player_vehicle();
+// whether the snapshot to be loaded was taken in a session which loaded the logic of the scenery whole, so this one has to as well
+// (world.regions): its header names no regions. false when there's no snapshot to load
+bool requested_whole_logic();
+// the groups of regions of the logic the session the snapshot to be loaded was taken in loaded after its start, in the order it
+// loaded them (world.regions, region_groups_text()); none when there's no snapshot to load or it was taken in a session loaded whole
+std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
 // called at the end of each frame of the simulation: writes the snapshots due

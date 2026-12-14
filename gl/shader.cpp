@@ -4,6 +4,9 @@
 #include "glsl_common.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <format>
+
 // the values of the components are those of opengl (material textures take them as the hint of their format)
 static_assert(static_cast<GLint>(gfx::shader_components::R) == GL_RED);
 static_assert(static_cast<GLint>(gfx::shader_components::RG) == GL_RG);
@@ -249,6 +252,69 @@ void gl::program::attach(const gl::shader &s)
     for (auto [paramname, paramentry] : s.param_conf)
         param_conf.try_emplace(paramname, std::move(paramentry));
     m_attached.push_back(&s);
+    m_sources.emplace_back(s.name, s.defines(), s.is_vertex());
+}
+
+bool gl::program::ReadsCompactLayout() const
+{
+    // the locations opengl46_vaogeometrybank gives the compact layout: the position, the texture coordinates, the user data and
+    // the tangent frame as a quaternion. the built-in inputs have no location (-1)
+    constexpr std::array<GLint, 4> compactlocations{0, 2, 4, 5};
+    GLint count{0};
+    glGetProgramInterfaceiv(*this, GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
+    for (GLint index = 0; index < count; ++index)
+    {
+        GLenum const property{GL_LOCATION};
+        GLint location{-1};
+        glGetProgramResourceiv(*this, GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
+        if ((location >= 0) && (std::ranges::find(compactlocations, location) == compactlocations.end()))
+            return false;
+    }
+    return true;
+}
+
+gl::program *gl::program::CompactLayout(std::string &Reason)
+{
+    if (m_fulllayout != nullptr)
+        return this;
+    if (m_compacttried)
+    {
+        if (m_compactlayout == nullptr)
+            Reason = "can't be made";
+        return m_compactlayout;
+    }
+    m_compacttried = true;
+    if (ReadsCompactLayout())
+    {
+        m_compactlayout = this;
+        return m_compactlayout;
+    }
+    // the shaders again, the vertex one with the definition; the uniforms of the programs are in blocks and given by init()
+    try
+    {
+        std::vector<std::unique_ptr<shader>> shaders;
+        std::vector<std::reference_wrapper<const shader>> stages;
+        for (auto const &source : m_sources)
+        {
+            stages.emplace_back(*shaders.emplace_back(std::make_unique<shader>(source.name, source.defines + (source.vertex ? "#define COMPACT_VERTEX 1\n" : ""))));
+        }
+        auto variant{std::make_unique<program>(stages)};
+        if (false == variant->ReadsCompactLayout())
+        {
+            auto const vertex{std::ranges::find_if(m_sources, [](source_entry const &Source) { return Source.vertex; })};
+            Reason = std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give",
+                                 (vertex != m_sources.end() ? vertex->name : std::string{}));
+            return nullptr;
+        }
+        variant->m_fulllayout = this;
+        m_compactvariant = std::move(variant);
+        m_compactlayout = m_compactvariant.get();
+    }
+    catch (shader_exception const &Exception)
+    {
+        Reason = std::string("didn't compile: ") + Exception.what();
+    }
+    return m_compactlayout;
 }
 
 void gl::program::link()

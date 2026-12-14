@@ -6,13 +6,17 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the text of the scenery files as the editor saves them (scene/scenerytext.h, scene/scenelayerssave.cpp): the files
 // are patched, not written anew. a file whose nodes weren't changed comes out byte for byte as it went in, and a node
 // changed has only the values of its placement written anew, the comments, the spacing, the line ends and the case of
 // the keywords around them kept. the fixture is data/scenery/patch.scm
+// the save also gives the edits it made (save_result::edits), worked out from the pieces it put the new text together
+// from (EditTrail): made to the old text, they give the new text byte for byte
 
 using namespace scene::scenery_text;
 
@@ -26,7 +30,7 @@ std::string fixture() {
 }
 
 // the fixture with the line ends given, whichever the checkout gave it
-std::string with_line_ends(std::string const &Text, std::string const &Eol) {
+std::string with_line_ends(std::string_view const Text, std::string_view const Eol) {
 	std::string result;
 	for (auto const character : Text) {
 		if (character == '\r')
@@ -39,12 +43,12 @@ std::string with_line_ends(std::string const &Text, std::string const &Eol) {
 	return result;
 }
 
-std::string text_of(std::string const &Text, scene::source_span const &Span) {
-	return Text.substr(static_cast<std::size_t>(Span.begin), static_cast<std::size_t>(Span.end - Span.begin));
+std::string text_of(std::string_view const Text, scene::source_span const &Span) {
+	return std::string{Text.substr(static_cast<std::size_t>(Span.begin), static_cast<std::size_t>(Span.end - Span.begin))};
 }
 
 // the definition in the text which holds the piece given
-std::string definition(std::string const &Text, std::string const &Piece) {
+std::string definition(std::string const &Text, std::string_view const Piece) {
 	for (auto const &span : node_definitions(Text, {"model", "memcell", "eventlauncher"})) {
 		auto const node{text_of(Text, span)};
 		if (node.find(Piece) != std::string::npos)
@@ -58,10 +62,51 @@ std::string definition(std::string const &Text, std::string const &Piece) {
 	return Text.substr(start, end - start);
 }
 
+// a new text put together as the save does it, from the old text and the text it writes
+struct Composed {
+	std::string text;
+	EditTrail trail;
+
+	void copy(std::string_view const Old, std::size_t const Begin, std::size_t const End) {
+		text += Old.substr(Begin, End - Begin);
+		trail.Copy(static_cast<std::streamoff>(Begin), End - Begin);
+	}
+	void write(std::string_view const Text, scene::SaveEditKind const Kind, std::size_t const Begin, std::size_t const End, scene::instance_handle const Instance = 0) {
+		text += Text;
+		trail.Write(Text.size(), Kind, {static_cast<std::streamoff>(Begin), static_cast<std::streamoff>(End)}, nullptr, Instance);
+	}
+	void add(std::string_view const Text, scene::SaveEditKind const Kind) {
+		text += Text;
+		trail.Write(Text.size(), Kind);
+	}
+	void newline(std::string_view const Eol) {
+		auto const size{text.size()};
+		ensure_newline(text, Eol);
+		trail.Pad(text.size() - size);
+	}
+	void insert(std::size_t const Location, Composed const &Other) {
+		text.insert(Location, Other.text);
+		trail.Insert(Location, Other.trail);
+	}
+	std::vector<scene::SaveEdit> edits() const {
+		return trail.Edits("a.scm", text);
+	}
+};
+
+// the old text with the edits of the new one made to it: the new text, byte for byte
+void checkEdits(std::string_view const Old, Composed const &New) {
+	auto const edits{New.edits()};
+	CHECK(scene::ApplyEdits(Old, edits) == New.text);
+	for (auto const &edit : edits)
+		CHECK(edit.file == "a.scm");
+}
+
 // the file saved with every node definition of the kinds given put through the patch of its kind with nothing to
 // change, as the save does it with the nodes which weren't changed
 std::string saved_unchanged(std::string const &Text) {
 	std::vector<text_change> changes;
+	Composed composed;
+	std::size_t cursor{0};
 	for (auto const &span : node_definitions(Text, {"model", "memcell"})) {
 		auto node{text_of(Text, span)};
 		std::string error;
@@ -69,9 +114,15 @@ std::string saved_unchanged(std::string const &Text) {
 		CHECK(patched);
 		CHECK(error.empty());
 		changes.emplace_back(static_cast<std::size_t>(span.begin), static_cast<std::size_t>(span.end), node);
+		composed.copy(Text, cursor, static_cast<std::size_t>(span.begin));
+		composed.write(node, scene::SaveEditKind::node, static_cast<std::size_t>(span.begin), static_cast<std::size_t>(span.end));
+		cursor = static_cast<std::size_t>(span.end);
 	}
+	composed.copy(Text, cursor, Text.size());
 	auto result{Text};
 	apply(result, changes);
+	CHECK(composed.text == result);
+	checkEdits(Text, composed);
 	return result;
 }
 
@@ -247,6 +298,12 @@ TEST_CASE("scenery text: a node changed in a file with CRLF line ends leaves the
 	expected.replace(expected.find("120.500"), 7, "121.000");
 	CHECK(saved == expected);
 	CHECK(detect_eol(saved, "\n") == "\r\n");
+	Composed composed;
+	composed.copy(text, 0, static_cast<std::size_t>(spans[0].begin));
+	composed.write(node, scene::SaveEditKind::node, static_cast<std::size_t>(spans[0].begin), static_cast<std::size_t>(spans[0].end));
+	composed.copy(text, static_cast<std::size_t>(spans[0].end), text.size());
+	CHECK(composed.text == expected);
+	checkEdits(text, composed);
 }
 
 TEST_CASE("scenery text: the line end of a file is taken from its first line, a line end added only where one is missing") {
@@ -291,4 +348,140 @@ TEST_CASE("scenery text: changes made from the end of the text, given in any ord
 	std::string text{"abc def ghi"};
 	apply(text, {{0, 3, "x"}, {8, 11, "zzzz"}, {4, 7, "yy"}});
 	CHECK(text == "x yy zzzz");
+}
+
+TEST_CASE("scenery text: the edits of a moved model are its definition written in place of the old one") {
+	auto const text{with_line_ends(fixture(), "\r\n")};
+	auto const spans{node_definitions(text, {"model"})};
+	REQUIRE(spans.size() == 3);
+	auto node{text_of(text, spans[1])};
+	std::string error;
+	model_placement placement;
+	placement.location = glm::dvec3{1.5, 2.0, 3.25};
+	REQUIRE(patch_model(node, placement, error));
+	Composed composed;
+	composed.copy(text, 0, static_cast<std::size_t>(spans[1].begin));
+	composed.write(node, scene::SaveEditKind::node, static_cast<std::size_t>(spans[1].begin), static_cast<std::size_t>(spans[1].end));
+	composed.copy(text, static_cast<std::size_t>(spans[1].end), text.size());
+	checkEdits(text, composed);
+	auto const edits{composed.edits()};
+	REQUIRE(edits.size() == 1);
+	CHECK(edits[0].begin == spans[1].begin);
+	CHECK(edits[0].end == spans[1].end);
+	CHECK(edits[0].text == node);
+	CHECK(edits[0].kind == scene::SaveEditKind::node);
+}
+
+TEST_CASE("scenery text: the edits of a //$c mark are its old line taken out and the new one put ahead of the initialization") {
+	std::string const old{"// scenario\r\n//$c 1.000 2.000 3.000 0.10000 0.20000\r\nnode -1 0 a model 0 0 0 0 a.t3d none endmodel\r\nFirstInit\r\ntrainset none a 0 0\r\n"};
+	// the line goes whole, its line end too
+	auto const line{old.find("//$c")};
+	auto const lineend{old.find('\n', line) + 1};
+	Composed composed;
+	composed.copy(old, 0, line);
+	composed.write("", scene::SaveEditKind::mark, line, lineend);
+	composed.copy(old, lineend, old.size());
+	Composed added;
+	added.newline("\r\n");
+	added.add("//$c 4.000 5.000 6.000 0.30000 0.40000\r\n", scene::SaveEditKind::mark);
+	composed.insert(composed.text.find("FirstInit"), added);
+	CHECK(composed.text == "// scenario\r\nnode -1 0 a model 0 0 0 0 a.t3d none endmodel\r\n//$c 4.000 5.000 6.000 0.30000 0.40000\r\nFirstInit\r\ntrainset none a 0 0\r\n");
+	checkEdits(old, composed);
+	auto const edits{composed.edits()};
+	REQUIRE(edits.size() == 2);
+	CHECK(edits[0].begin == static_cast<std::streamoff>(line));
+	CHECK(edits[0].end == static_cast<std::streamoff>(lineend));
+	CHECK(edits[0].text.empty());
+	CHECK(edits[0].kind == scene::SaveEditKind::mark);
+	// the new line goes in where the initialization was in the old text
+	CHECK(edits[1].begin == static_cast<std::streamoff>(old.find("FirstInit")));
+	CHECK(edits[1].end == edits[1].begin);
+	CHECK(edits[1].text == "//$c 4.000 5.000 6.000 0.30000 0.40000\r\n");
+	CHECK(edits[1].kind == scene::SaveEditKind::mark);
+}
+
+TEST_CASE("scenery text: the edit of a node added is its definition at the end, with the line end the file lacked") {
+	for (std::string const old : {"node -1 0 a model 0 0 0 0 a.t3d none endmodel", "node -1 0 a model 0 0 0 0 a.t3d none endmodel\n"}) {
+		CAPTURE(old);
+		Composed composed;
+		composed.copy(old, 0, old.size());
+		Composed added;
+		added.newline("\n");
+		added.add("node -1 0 b model 1 0 1 0 b.t3d none endmodel\n", scene::SaveEditKind::node);
+		composed.newline("\n");
+		composed.insert(composed.text.size(), added);
+		CHECK(composed.text == "node -1 0 a model 0 0 0 0 a.t3d none endmodel\nnode -1 0 b model 1 0 1 0 b.t3d none endmodel\n");
+		checkEdits(old, composed);
+		auto const edits{composed.edits()};
+		// the line end added goes with the definition
+		REQUIRE(edits.size() == 1);
+		CHECK(edits[0].begin == static_cast<std::streamoff>(old.size()));
+		CHECK(edits[0].end == edits[0].begin);
+		CHECK(edits[0].kind == scene::SaveEditKind::node);
+		CHECK(edits[0].text.ends_with("endmodel\n"));
+	}
+}
+
+TEST_CASE("scenery text: the edits of include changes are the directives and the text of a merged layer in place of its own") {
+	std::string const old{"x\r\ninclude b.scm end\r\ninclude szablon.inc 1 2 3 end\r\ny\r\n"};
+	auto const site{old.find("include b.scm")};
+	auto const siteend{old.find(" end", site) + 4};
+	auto const instance{old.find("include szablon")};
+	auto const instanceend{old.find(" end", instance) + 4};
+	Composed composed;
+	composed.copy(old, 0, site);
+	// the merged layer holds the initialization: what the save adds goes ahead of it, inside the text of that layer
+	Composed merged;
+	merged.text = "m\r\nFirstInit";
+	merged.trail.Write(merged.text.size(), scene::SaveEditKind::include, {static_cast<std::streamoff>(site), static_cast<std::streamoff>(siteend)});
+	composed.insert(composed.text.size(), merged);
+	composed.copy(old, siteend, instance);
+	// a template included with other parameters
+	composed.write("include szablon.inc 4 5 6 end", scene::SaveEditKind::include, instance, instanceend, 3);
+	composed.copy(old, instanceend, old.size());
+	Composed added;
+	added.add("node -1 0 b model 1 0 1 0 b.t3d none endmodel\r\n", scene::SaveEditKind::node);
+	composed.insert(composed.text.find("FirstInit"), added);
+	CHECK(composed.text == "x\r\nm\r\nnode -1 0 b model 1 0 1 0 b.t3d none endmodel\r\nFirstInit\r\ninclude szablon.inc 4 5 6 end\r\ny\r\n");
+	checkEdits(old, composed);
+	auto const edits{composed.edits()};
+	REQUIRE(edits.size() == 4);
+	CHECK(edits[0].begin == static_cast<std::streamoff>(site));
+	CHECK(edits[0].end == static_cast<std::streamoff>(siteend));
+	CHECK(edits[0].text == "m\r\n");
+	CHECK(edits[0].kind == scene::SaveEditKind::include);
+	CHECK(edits[1].kind == scene::SaveEditKind::node);
+	CHECK(edits[2].text == "FirstInit");
+	CHECK(edits[2].kind == scene::SaveEditKind::include);
+	CHECK(edits[3].begin == static_cast<std::streamoff>(instance));
+	CHECK(edits[3].instance == scene::instance_handle{3});
+}
+
+TEST_CASE("scenery text: the edits of the shapes taken out and of a new file") {
+	std::string const old{"node -1 0 a triangles grass.mat\n0 0 0 0 0 0 0 0\nendtri\nnode -1 0 b model 0 0 0 0 a.t3d none endmodel\n"};
+	auto const shapeend{old.find("endtri") + 7};
+	Composed composed;
+	composed.write("", scene::SaveEditKind::shape, 0, shapeend);
+	composed.copy(old, shapeend, old.size());
+	checkEdits(old, composed);
+	auto const edits{composed.edits()};
+	REQUIRE(edits.size() == 1);
+	CHECK(edits[0].kind == scene::SaveEditKind::shape);
+	CHECK(edits[0].end == static_cast<std::streamoff>(shapeend));
+	// a file made by the save: everything is written in addition to the empty text
+	Composed created;
+	created.add("// scenery layer created in the editor\n", scene::SaveEditKind::addition);
+	created.add("node -1 0 c model 0 0 0 0 a.t3d none endmodel\n", scene::SaveEditKind::node);
+	checkEdits("", created);
+	CHECK(created.edits().size() == 2);
+}
+
+TEST_CASE("scenery text: edits out of order or past the text aren't made") {
+	std::string const old{"abcdef"};
+	std::vector<scene::SaveEdit> edits{{"a.scm", 3, 4, "x"}, {"a.scm", 1, 2, "y"}};
+	CHECK_FALSE(scene::ApplyEdits(old, edits).has_value());
+	std::vector<scene::SaveEdit> past{{"a.scm", 5, 7, "x"}};
+	CHECK_FALSE(scene::ApplyEdits(old, past).has_value());
+	std::vector<scene::SaveEdit> inserts{{"a.scm", 1, 1, "x"}, {"a.scm", 1, 1, "y"}, {"a.scm", 1, 3, "z"}};
+	CHECK(scene::ApplyEdits(old, inserts) == "axyzdef");
 }

@@ -15,7 +15,7 @@ namespace tc = track_check;
 namespace {
 
 bool has(tc::findings const &Found, tc::kind const Kind) {
-	return std::find(Found.kinds.begin(), Found.kinds.end(), Kind) != Found.kinds.end();
+	return std::ranges::find(Found.kinds, Kind) != Found.kinds.end();
 }
 
 tc::track curve(double const Radius, double const Velocity, double const Cant = 0.0) {

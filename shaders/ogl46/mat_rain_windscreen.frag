@@ -625,7 +625,7 @@ void main()
     float uvPerPx = max(length(duv1), length(duv2));
     vec3  Ngl     = normalize(f_normal);
 
-    vec4 tex_color = texture(diffuse, f_coord);
+    vec4 tex_color = surface_texture(diffuse, f_coord);
     float glassA   = tex_color.a * alpha_mult;
 
     float gridSize = ceil(param[2].x);
@@ -1074,6 +1074,8 @@ void main()
             float reflectivity = param[1].z;
             float specularity = (tex_color.r + tex_color.g + tex_color.b) * 0.5;
             legacy_gloss();
+            // the snow lying on the scenery doesn't lie on the glass
+            snow_receiver = false;
             fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, reflectivity, specularity, shadow_tone);
         }
         vec4 color = vec4(fragcolor, glassA);

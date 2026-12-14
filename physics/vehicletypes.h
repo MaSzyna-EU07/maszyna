@@ -635,6 +635,8 @@ struct TTrackParam
 	double Width = 0.0;
 	/// <summary>Static friction coefficient on this segment.</summary>
 	double friction = 0.0;
+	/// <summary>The friction of the segment with a dry clean rail, what the weather took friction down from (the sand gives back a share of it); 0 where not known.</summary>
+	double friction_dry = 0.0;
 	/// <summary>Track category bit flags.</summary>
 	int CategoryFlag = 0;
 	/// <summary>Track-quality bit flags.</summary>
@@ -643,8 +645,27 @@ struct TTrackParam
 	int DamageFlag = 0;
 	/// <summary>Maximum allowed velocity on this segment (used by AI driver).</summary>
 	double Velmax; /*dla uzytku maszynisty w ai_driver*/
+	/// <summary>Snow lying on the track where the vehicle meets it [m over the ground] (TTrack::snow_at()), and its density [kg/m3].</summary>
+	double snow = 0.0;
+	double snow_density = 0.0;
 	/// <summary>Name of the track, for the log; nullptr where there is none.</summary>
 	std::string const *Name = nullptr;
+};
+
+/// <summary>The weather the vehicle runs in (physics/weatherphysics.h), set by its TDynamicObject every step; calm, dry and 15 degrees by default.</summary>
+struct TWeatherParam
+{
+	/// <summary>The rain falling on the vehicle, 0..1 (none in a tunnel).</summary>
+	double rain = 0.0;
+	/// <summary>The snow around the running gear: falling, blown along the ground or thrown up from the track, 0..1.</summary>
+	double snow = 0.0;
+	/// <summary>Air temperature [degrees C].</summary>
+	double temperature = 15.0;
+	/// <summary>The wind towards the front of the vehicle, and across it [m/s].</summary>
+	double wind_along = 0.0;
+	double wind_across = 0.0;
+	/// <summary>Density of the air, a share of the one at 15 degrees C.</summary>
+	double air_density = 1.0;
 };
 
 /// <summary>Traction-supply parameters at the vehicle's current location.</summary>

@@ -8,7 +8,13 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
+#include "rendering/common/debugwindows.h"
+#include "rendering/common/exposure.h"
+#include "world/catenary_arcing.h"
+#include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
 #include "rendering/common/shadersource.h"
 #include "utilities/color.h"
@@ -33,7 +39,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
+#include "rendering/common/snowwakeview.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -203,6 +211,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		m_line_shader = make_shader("traction.vert", "traction.frag");
 		m_freespot_shader = make_shader("freespot.vert", "freespot.frag");
 		m_shadow_shader = make_shader("simpleuv.vert", "shadowmap.frag");
+		m_wire_shadow_shader = make_shader("wireshadow.vert", "shadowmap.frag");
 		m_alpha_shadow_shader = make_shader("simpleuv.vert", "alphashadowmap.frag");
         m_pick_shader = make_shader("vertexonly.vert", "pick.frag");
         m_pick_surface_shader = make_shader("simpleuv.vert", "pick_surface.frag");
@@ -298,6 +307,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	m_localshadows.init();
 	m_cabprobe.init();
 	m_skyocclusion.init();
+	m_snowwake.Init();
+	m_snow.init(); // switches itself off when its shaders fail, the snow then lies evenly
 
 	// better initialize with 0 to not crash driver/whole system
 	// when we forget
@@ -509,6 +520,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 void opengl46_renderer::Shutdown()
 {
+    // the loads of the streamed geometry end before the banks they're for go
+    gfx::geometry_streamer::instance().stop();
     vr.reset();
 }
 
@@ -744,6 +757,9 @@ bool opengl46_renderer::Render()
 		m_sunlight = Global.DayLight;
 		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
 		setup_tree_wind();
+		// what the tonemapping makes of the image, which the script screens drawn as displays undo
+		scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+		scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
@@ -755,7 +771,19 @@ bool opengl46_renderer::Render()
 		m_sky.update(m_sunlight, m_fogcolor, simulation::Environment.skydome(), simulation::Environment.sun().getDirection(), simulation::Environment.sun().getAngle());
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
+		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+		}
 		// the sky and the weather above take the sun in the local axes of the body at the camera; its light shades the world, whose
 		// axes those are only on the plane
 		if (auto const &body{world_geometry::current_body()}; body.curved())
@@ -765,13 +793,22 @@ bool opengl46_renderer::Render()
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
 		// the occlusion of the sky by the scenery around the camera: the tiles which came in, what the background worked out
 		if (false == Global.gfx_skiprendering)
+		{
 			m_skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
+			// the drifts of the snow, from the maps as they are now and the weather block of the frame
+			m_snow.update(m_skyocclusion, Global.pCamera.Pos);
+		}
 	}
 	else
 	{
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
+		// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
+		insectPlaces.Reset();
+		butterflyAtlasTried = false;
 		m_skyocclusion.clear();
+		m_snowwake.Clear();
+		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		m_localshadows.reset_lamps();
 		m_localshadows.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -790,6 +827,8 @@ bool opengl46_renderer::Render()
 		++m_instancerecordsversion;
 		m_nodestateversion = scene::node_state_version;
 	}
+	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
+	gfx::skin_cache::instance().flush(m_framestamp);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1141,7 +1180,9 @@ void opengl46_renderer::SwapBuffers()
                     ", off in this view\n" ) :
             std::string{} )
         + ( Global.gfx_cabprobe > 0 ? " " + m_cabprobe.info() + "\n" : std::string{} )
+        + ( SnowWakeLevel() > 0 ? " " + m_snowwake.Info() + "\n" : std::string{} )
         + ( Global.gfx_skyvisibility > 0 ? " " + m_skyocclusion.info() + "\n" : std::string{} )
+        + ( Global.gfx_snow > 0 ? " " + m_snow.info() + "\n" : std::string{} )
         + shadowcascadestext
         + " instance buffer: " + std::to_string( m_instancestream->used() / static_cast<GLsizeiptr>( sizeof( glm::mat4 ) ) ) + " matrices, "
         + std::to_string( m_instancestream->size() / 1024 ) + " KiB\n"
@@ -1363,181 +1404,202 @@ std::optional<float> opengl46_renderer::cpu_timeline::time( char const *Name ) c
 
 void opengl46_renderer::draw_debug_ui()
 {
-	if (!debug_ui_active)
+	if (false == gfx::debug_windows_any())
 		return;
 
-    if (ImGui::Begin("Headlight config", &debug_ui_active))
-	{
-		ImGui::SetWindowSize(ImVec2(0, 0));
-
-		headlight_config_s &conf = headlight_config;
-		ImGui::SliderFloat("in_cutoff", &conf.in_cutoff, 0.9f, 1.1f);
-		ImGui::SliderFloat("out_cutoff", &conf.out_cutoff, 0.9f, 1.1f);
-
-		ImGui::SliderFloat("falloff_linear", &conf.falloff_linear, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-		ImGui::SliderFloat("falloff_quadratic", &conf.falloff_quadratic, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-
-		ImGui::SliderFloat("ambient", &conf.ambient, 0.0f, 3.0f);
-		ImGui::SliderFloat("intensity", &conf.intensity, 0.0f, 10.0f);
-	}
-	ImGui::End();
-
-    if (ImGui::Begin("Light clusters"))
+    if (gfx::debug_window("Headlight config"))
     {
-        ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);
-        ImGui::Checkbox("heatmap", &Global.gfx_lights_clusterheatmap);
-        ImGui::Checkbox("beams of vehicle headlights (gfx.lights.headlights)", &Global.gfx_lights_headlights);
-        if (auto const &clusters{m_viewports.front()->clusters})
-        {
-            auto const &params{clusters->params()};
-            ImGui::Text("grid %u x %u x %u, %s", gl::CLUSTER_GRID_X, gl::CLUSTER_GRID_Y, gl::CLUSTER_GRID_Z, params.valid ? "built" : "none (orthographic view)");
-            ImGui::Text("near %.3f m, far %.1f m", params.znear, params.zfar);
-            ImGui::Text("headlights %u, %u over capacity of %u", m_lights_lit, m_lights_dropped, static_cast<unsigned>(gl::MAX_LIGHTS - 1));
-            if (auto const cullstats = clusters->stats())
-            {
-                ImGui::Text("index list %u of %u", cullstats->index_count, gl::CLUSTER_COUNT * gl::MAX_LIGHTS_PER_CLUSTER);
-                ImGui::Text("overflow: %u lights dropped from full clusters (limit %u each), peak %u", cullstats->overflow_count, gl::MAX_LIGHTS_PER_CLUSTER, cullstats->overflow_peak);
-            }
-        }
-        ImGui::Separator();
-        m_locallights.draw_debug_ui();
-        ImGui::Separator();
-        m_localshadows.draw_debug_ui();
-        ImGui::Separator();
-        char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-        ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
-        ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
-        ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
-    }
-    ImGui::End();
+    	if (ImGui::Begin("Headlight config", &gfx::debug_window("Headlight config")))
+		{
+			ImGui::SetWindowSize(ImVec2(0, 0));
 
-    if (ImGui::Begin("Sun shadows"))
+			headlight_config_s &conf = headlight_config;
+			ImGui::SliderFloat("in_cutoff", &conf.in_cutoff, 0.9f, 1.1f);
+			ImGui::SliderFloat("out_cutoff", &conf.out_cutoff, 0.9f, 1.1f);
+
+			ImGui::SliderFloat("falloff_linear", &conf.falloff_linear, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+			ImGui::SliderFloat("falloff_quadratic", &conf.falloff_quadratic, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+
+			ImGui::SliderFloat("ambient", &conf.ambient, 0.0f, 3.0f);
+			ImGui::SliderFloat("intensity", &conf.intensity, 0.0f, 10.0f);
+		}
+		ImGui::End();
+    }
+
+    if (gfx::debug_window("Light clusters"))
     {
-        ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-        ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
-        auto const &fit{m_shadowfitstate};
-        if (Global.gfx_shadow_sdsm)
-        {
-            if (fit.fitted)
-                ImGui::Text("fitted to pixels %.2f - %.1f m, measured %u frames ago, view turned %.1f deg since", fit.depthmin, fit.depthmax, fit.age, fit.turn);
-            else
-                ImGui::Text("fixed cascades: %s", fit.reason != nullptr ? fit.reason : "");
-        }
-        if (m_shadowbuffersize > 0)
-        {
-            for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
-                ImGui::Text("cascade %d: to %.1f m, map %.1f m across (whole slice %.1f m), texel %.1f cm", static_cast<int>(cascade + 1), fit.splits[cascade + 1],
-                            fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / m_shadowbuffersize);
-        }
+    	if (ImGui::Begin("Light clusters", &gfx::debug_window("Light clusters")))
+    	{
+    	    ImGui::Checkbox("clustered lights (off: the first dynamiclights headlights)", &Global.gfx_lights_clustered);
+    	    ImGui::Checkbox("heatmap", &Global.gfx_lights_clusterheatmap);
+    	    ImGui::Checkbox("beams of vehicle headlights (gfx.lights.headlights)", &Global.gfx_lights_headlights);
+    	    if (auto const &clusters{m_viewports.front()->clusters})
+    	    {
+    	        auto const &params{clusters->params()};
+    	        ImGui::Text("grid %u x %u x %u, %s", gl::CLUSTER_GRID_X, gl::CLUSTER_GRID_Y, gl::CLUSTER_GRID_Z, params.valid ? "built" : "none (orthographic view)");
+    	        ImGui::Text("near %.3f m, far %.1f m", params.znear, params.zfar);
+    	        ImGui::Text("headlights %u, %u over capacity of %u", m_lights_lit, m_lights_dropped, static_cast<unsigned>(gl::MAX_LIGHTS - 1));
+    	        if (auto const cullstats = clusters->stats())
+    	        {
+    	            ImGui::Text("index list %u of %u", cullstats->index_count, gl::CLUSTER_COUNT * gl::MAX_LIGHTS_PER_CLUSTER);
+    	            ImGui::Text("overflow: %u lights dropped from full clusters (limit %u each), peak %u", cullstats->overflow_count, gl::MAX_LIGHTS_PER_CLUSTER, cullstats->overflow_peak);
+    	        }
+    	    }
+    	    ImGui::Separator();
+    	    m_locallights.draw_debug_ui();
+    	    ImGui::Separator();
+    	    m_localshadows.draw_debug_ui();
+    	    ImGui::Separator();
+    	    char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
+    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
+    	    ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
+    	    ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
 
-    if (ImGui::Begin("Weather"))
+    if (gfx::debug_window("Sun shadows"))
     {
-        m_weather.draw_debug_ui();
+    	if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
+    	{
+    	    ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
+    	    ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
+    	    auto const &fit{m_shadowfitstate};
+    	    if (Global.gfx_shadow_sdsm)
+    	    {
+    	        if (fit.fitted)
+    	            ImGui::Text("fitted to pixels %.2f - %.1f m, measured %u frames ago, view turned %.1f deg since", fit.depthmin, fit.depthmax, fit.age, fit.turn);
+    	        else
+    	            ImGui::Text("fixed cascades: %s", fit.reason != nullptr ? fit.reason : "");
+    	    }
+    	    if (m_shadowbuffersize > 0)
+    	    {
+    	        for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
+    	            ImGui::Text("cascade %d: to %.1f m, map %.1f m across (whole slice %.1f m), texel %.1f cm", static_cast<int>(cascade + 1), fit.splits[cascade + 1],
+    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / m_shadowbuffersize);
+    	    }
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
 
-    if (ImGui::Begin("Particles"))
+    if (gfx::debug_window("Weather"))
     {
-        ImGui::Checkbox("smoke simulated and drawn on the gpu (gfx.smoke.gpu)", &Global.gfx_smoke_gpu);
-        if (Global.gfx_smoke_gpu)
-            ImGui::Checkbox("smoke lit by the sun, the sky and the lamps (gfx.smoke.lighting)", &Global.gfx_smoke_lighting);
-        ImGui::Checkbox("rain and snow as particles of the gpu (gfx.precipitation.gpu)", &Global.gfx_precipitation_gpu);
-        if (Global.gfx_precipitation_gpu)
-            ImGui::SliderInt("particles of the heaviest rain or snow (gfx.precipitation.particles)", &Global.gfx_precipitation_particles, 0, 262144);
-        ImGui::SliderFloat("soft particles, share of their size, 0: off (gfx.particles.soft)", &Global.gfx_particles_soft, 0.f, 4.f, "%.2f");
-        auto const info{m_gpuparticles.info()};
-        if (!info.empty())
-            ImGui::TextUnformatted(info.c_str() + 1);
+    	if (ImGui::Begin("Weather", &gfx::debug_window("Weather")))
+    	{
+    	    m_weather.draw_debug_ui();
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
 
-    if (ImGui::Begin("Sky and exposure"))
+    if (gfx::debug_window("Particles"))
     {
-        m_sky.draw_debug_ui();
-        ImGui::SliderFloat("sun disc, 1 = physical (gfx.sun.disc)", &Global.gfx_sun_disc, 0.f, 2.f);
-        ImGui::SliderFloat("moon disc (gfx.moon.disc)", &Global.gfx_moon_disc, 0.f, 8.f);
-        ImGui::SliderFloat("moonlight on the scenery (gfx.moonlight)", &Global.gfx_moonlight, 0.f, 10.f);
-        {
-            // where the sun and the moon are: azimuth from the north to the east (the sky has x to the west, z to the north)
-            auto const azimuth = [](glm::vec3 const &Direction) { return glm::degrees(std::atan2(-Direction.x, Direction.z)) + (Direction.x > 0.f ? 360.f : 0.f); };
-            auto const &sun{simulation::Environment.sun()};
-            auto const &moon{simulation::Environment.moon()};
-            ImGui::Text("sun: elevation %.1f, azimuth %.1f", sun.getAngle(), azimuth(sun.getDirection()));
-            ImGui::Text("moon: elevation %.1f, azimuth %.1f, lit %.0f%%, age %.1f d", moon.getAngle(), azimuth(moon.getDirection()), 100.f * moon.getIllumination(), moon.getPhase());
-        }
-        ImGui::Separator();
-        m_exposure.draw_debug_ui();
-        ImGui::Separator();
-        m_ao.draw_debug_ui(!m_viewports.empty() && m_viewports.front()->ssao_tex != nullptr);
-        m_cabprobe.draw_debug_ui();
-        ImGui::Separator();
-        m_skyocclusion.draw_debug_ui();
-        ImGui::Separator();
-        m_ssr.draw_debug_ui(nullptr);
+    	if (ImGui::Begin("Particles", &gfx::debug_window("Particles")))
+    	{
+    	    ImGui::Checkbox("smoke simulated and drawn on the gpu (gfx.smoke.gpu)", &Global.gfx_smoke_gpu);
+    	    if (Global.gfx_smoke_gpu)
+    	        ImGui::Checkbox("smoke lit by the sun, the sky and the lamps (gfx.smoke.lighting)", &Global.gfx_smoke_lighting);
+    	    ImGui::Checkbox("rain and snow as particles of the gpu (gfx.precipitation.gpu)", &Global.gfx_precipitation_gpu);
+    	    if (Global.gfx_precipitation_gpu)
+    	        ImGui::SliderInt("particles of the heaviest rain or snow (gfx.precipitation.particles)", &Global.gfx_precipitation_particles, 0, 262144);
+    	    ImGui::SliderFloat("soft particles, share of their size, 0: off (gfx.particles.soft)", &Global.gfx_particles_soft, 0.f, 4.f, "%.2f");
+    	    auto const info{m_gpuparticles.info()};
+    	    if (!info.empty())
+    	        ImGui::TextUnformatted(info.c_str() + 1);
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
 
-    if (ImGui::Begin("Instance culling"))
+    if (gfx::debug_window("Sky and exposure"))
     {
-        char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-        if (m_instancecull.available())
-            ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
-        else
-            ImGui::TextUnformatted("(instance culling on the gpu not available, see the log)");
-        if (Global.gfx_gpucull == 1)
-        {
-            ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
-            if (Global.gfx_gpucull_occlusion)
-                ImGui::Checkbox("draw the instances seen in the last frame first, to hide the others (gfx.gpucull.occlusion.instances)", &Global.gfx_gpucull_occlusion_instances);
-            ImGui::Checkbox("draw the depth of the instances before their colour (gfx.depthprepass)", &Global.gfx_depthprepass);
-            if (m_drawblockstream)
-                ImGui::Checkbox("draw the instances of the same material and model with one multi draw (gfx.gpucull.multidraw)", &Global.gfx_gpucull_multidraw);
-            else
-                ImGui::TextUnformatted("(multi draws not available, see the log)");
-        }
-        if (Global.gfx_gpucull != 0)
-        {
-            ImGui::Checkbox("the same for the cascades of the sun shadows (gfx.gpucull.shadows)", &Global.gfx_gpucull_shadows);
-            ImGui::Checkbox("the same for the shadow maps of headlights (gfx.gpucull.shadows.headlights)", &Global.gfx_gpucull_shadows_headlights);
-            ImGui::Checkbox("the same for the scenery of the shadow maps of lamps, when it's drawn next (gfx.gpucull.shadows.lamps)", &Global.gfx_gpucull_shadows_lamps);
-            ImGui::Checkbox("the same for the sleepers of the tracks of the view (gfx.gpucull.sleepers)", &Global.gfx_gpucull_sleepers);
-            ImGui::Checkbox("the same for the models drawn on their own, with lights, animations or skins of their own (gfx.gpucull.models)", &Global.gfx_gpucull_models);
-            ImGui::Checkbox("leave out the models of a cell lying wholly out of view, beyond their range or too small before the culling (gfx.gpucull.bucketrange)", &Global.gfx_gpucull_bucketrange);
-            ImGui::Checkbox("keep the walks of the submodel trees of the instances from frame to frame (gfx.gpucull.walkcache)", &Global.gfx_gpucull_walkcache);
-        }
-        ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
-        if (Global.gfx_contactshadows > 0)
-            ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");
-        ImGui::Checkbox("walk the scene once for its depth and colour, drawing both from a record (gfx.depthprepass.replay)", &Global.gfx_depthprepass_replay);
-        ImGui::Checkbox("grass of the heightmap terrain (gfx.grass)", &Global.gfx_grass);
-        if (Global.gfx_grass)
-        {
-            ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
-            ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
-            ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
-        }
-        auto info{m_instancecull.info()};
-        if (Global.gfx_gpucull_shadows)
-        {
-            for (std::size_t cascade = 0; cascade < m_shadowcull.size(); ++cascade)
-            {
-                if (m_shadowcull[cascade].ran())
-                    info += m_shadowcull[cascade].info("gpu cull shadows " + std::to_string(cascade + 1), false);
-            }
-        }
-        info += Light_Shadow_Cull_Info(false);
-        if (!info.empty())
-            ImGui::TextUnformatted(info.c_str() + 1);
+    	if (ImGui::Begin("Sky and exposure", &gfx::debug_window("Sky and exposure")))
+    	{
+    	    m_sky.draw_debug_ui();
+    	    ImGui::SliderFloat("sun disc, 1 = physical (gfx.sun.disc)", &Global.gfx_sun_disc, 0.f, 2.f);
+    	    ImGui::SliderFloat("moon disc (gfx.moon.disc)", &Global.gfx_moon_disc, 0.f, 8.f);
+    	    ImGui::SliderFloat("moonlight on the scenery (gfx.moonlight)", &Global.gfx_moonlight, 0.f, 10.f);
+    	    {
+    	        // where the sun and the moon are: azimuth from the north to the east (the sky has x to the west, z to the north)
+    	        auto const azimuth = [](glm::vec3 const &Direction) { return glm::degrees(std::atan2(-Direction.x, Direction.z)) + (Direction.x > 0.f ? 360.f : 0.f); };
+    	        auto const &sun{simulation::Environment.sun()};
+    	        auto const &moon{simulation::Environment.moon()};
+    	        ImGui::Text("sun: elevation %.1f, azimuth %.1f", sun.getAngle(), azimuth(sun.getDirection()));
+    	        ImGui::Text("moon: elevation %.1f, azimuth %.1f, lit %.0f%%, age %.1f d", moon.getAngle(), azimuth(moon.getDirection()), 100.f * moon.getIllumination(), moon.getPhase());
+    	    }
+    	    ImGui::Separator();
+    	    m_exposure.draw_debug_ui();
+    	    ImGui::Separator();
+    	    m_ao.draw_debug_ui(!m_viewports.empty() && m_viewports.front()->ssao_tex != nullptr);
+    	    m_cabprobe.draw_debug_ui();
+    	    ImGui::Separator();
+    	    m_skyocclusion.draw_debug_ui();
+    	    ImGui::Separator();
+    	    m_ssr.draw_debug_ui(nullptr);
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
 
-    ImGui::SetNextWindowSize(ImVec2S(400, 400));
-    if (ImGui::Begin("Pickbuffer") && m_pick_tex) {
-		ImGui::Image((ImTextureID)(intptr_t)(m_pick_tex->id), ImGui::GetContentRegionAvail(), ImVec2(0, 1.0), ImVec2(1.0, 0));
+    if (gfx::debug_window("Instance culling"))
+    {
+    	if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
+    	{
+    	    char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
+    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
+    	    if (Global.gfx_gpucull == 1)
+    	    {
+    	        ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
+    	        if (Global.gfx_gpucull_occlusion)
+    	            ImGui::Checkbox("draw the instances seen in the last frame first, to hide the others (gfx.gpucull.occlusion.instances)", &Global.gfx_gpucull_occlusion_instances);
+    	        ImGui::Checkbox("draw the depth of the instances before their colour (gfx.depthprepass)", &Global.gfx_depthprepass);
+    	        if (m_drawblockstream)
+    	            ImGui::Checkbox("draw the instances of the same material and model with one multi draw (gfx.gpucull.multidraw)", &Global.gfx_gpucull_multidraw);
+    	        else
+    	            ImGui::TextUnformatted("(multi draws not available, see the log)");
+    	    }
+    	    if (Global.gfx_gpucull != 0)
+    	    {
+    	        ImGui::Checkbox("the same for the cascades of the sun shadows (gfx.gpucull.shadows)", &Global.gfx_gpucull_shadows);
+    	        ImGui::Checkbox("the same for the shadow maps of headlights (gfx.gpucull.shadows.headlights)", &Global.gfx_gpucull_shadows_headlights);
+    	        ImGui::Checkbox("the same for the scenery of the shadow maps of lamps, when it's drawn next (gfx.gpucull.shadows.lamps)", &Global.gfx_gpucull_shadows_lamps);
+    	        ImGui::Checkbox("the same for the sleepers of the tracks of the view (gfx.gpucull.sleepers)", &Global.gfx_gpucull_sleepers);
+    	        ImGui::Checkbox("the same for the models drawn on their own, with lights, animations or skins of their own (gfx.gpucull.models)", &Global.gfx_gpucull_models);
+    	        ImGui::Checkbox("leave out the models of a cell lying wholly out of view, beyond their range or too small before the culling (gfx.gpucull.bucketrange)", &Global.gfx_gpucull_bucketrange);
+    	        ImGui::Checkbox("keep the walks of the submodel trees of the instances from frame to frame (gfx.gpucull.walkcache)", &Global.gfx_gpucull_walkcache);
+    	    }
+    	    ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
+    	    if (Global.gfx_contactshadows > 0)
+    	        ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");
+    	    ImGui::Checkbox("walk the scene once for its depth and colour, drawing both from a record (gfx.depthprepass.replay)", &Global.gfx_depthprepass_replay);
+    	    ImGui::Checkbox("grass of the heightmap terrain (gfx.grass)", &Global.gfx_grass);
+    	    if (Global.gfx_grass)
+    	    {
+    	        ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
+    	        ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
+    	        ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+    	    }
+    	    auto info{m_instancecull.info()};
+    	    if (Global.gfx_gpucull_shadows)
+    	    {
+    	        for (std::size_t cascade = 0; cascade < m_shadowcull.size(); ++cascade)
+    	        {
+    	            if (m_shadowcull[cascade].ran())
+    	                info += m_shadowcull[cascade].info("gpu cull shadows " + std::to_string(cascade + 1), false);
+    	        }
+    	    }
+    	    info += Light_Shadow_Cull_Info(false);
+    	    if (!info.empty())
+    	        ImGui::TextUnformatted(info.c_str() + 1);
+    	}
+    	ImGui::End();
     }
-    ImGui::End();
+
+    if (gfx::debug_window("Pickbuffer"))
+    {
+    	ImGui::SetNextWindowSize(ImVec2S(400, 400));
+    	if (ImGui::Begin("Pickbuffer", &gfx::debug_window("Pickbuffer")) && m_pick_tex) {
+			ImGui::Image((ImTextureID)(intptr_t)(m_pick_tex->id), ImGui::GetContentRegionAvail(), ImVec2(0, 1.0), ImVec2(1.0, 0));
+    	}
+    	ImGui::End();
+    }
 
 }
 
@@ -1679,43 +1741,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			}
 			if (owner != nullptr)
 			{
-				auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
-				for (int i = 0; i < 4; ++i)
-				{
-					if (i < owner->dWiperPos.size())
-					{
-						int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
-						// the places of its sweep the blade went over since the last frame get the rain fallen now
-						auto const position{owner->dWiperPos[index]};
-						gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
-						m_wiperlastpos[i] = position;
-						scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
-						if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
-						{
-							scene_ubs.wiper_pos[i] += 1.;
-						}
-						if (owner->dWiperPos[index] < .025)
-						{
-							scene_ubs.wiper_timer_out[i] = scene_ubs.time;
-							scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
-						}
-						if (owner->dWiperPos[index] > .975)
-						{
-							scene_ubs.wiper_timer_return[i] = scene_ubs.time;
-							scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
-						}
-					}
-					else
-					{
-						scene_ubs.wiper_pos[i] = 0.;
-						scene_ubs.wiper_timer_out[i] = -1000.;
-						scene_ubs.wiper_timer_return[i] = -1000.;
-						scene_ubs.wiper_bugs_out[i] = -1.;
-						scene_ubs.wiper_bugs_return[i] = -1.;
-						gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
-						m_wiperlastpos[i] = -1.0;
-					}
-				}
+				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+				gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
 			}
 			else
 			{
@@ -1728,6 +1755,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		gfx::screen_reflections::clear(scene_ubs);
 		// the occlusion of the sky by the scenery, seen from the camera of the view
 		m_skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
+		// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
+		catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
         scene_ubs.inv_view = glm::inverse( glm::mat4{ glm::mat3{ m_colorpass.pass_camera.modelview() } } );
         scene_camera_place( scene_ubs, m_colorpass.pass_camera.position() );
@@ -1764,6 +1793,9 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		m_cabprobe.bind();
 		// the maps of the occlusion of the sky, or the stand-ins
 		m_skyocclusion.bind();
+		m_snowwake.Bind();
+		// the cells of the snow, or the stand-in
+		m_snow.bind();
 
 		if (Global.gfx_shadowmap_enabled && vp.main)
 		{
@@ -2021,7 +2053,14 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		{
 			gpupart("grass");
 			Render_grass(future);
+			gpupart("snow");
+			Render_snow(future);
+			gpupart("insects");
+			renderInsectPlaces(future);
 		}
+		// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
+		gpupart("moths");
+		renderMoths(future);
 
         Render_vr_models();
 
@@ -2040,6 +2079,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		// particles
 		Render_particles();
+		Render_catenary_arcing();
 
 		// precipitation; done at end, only before cab render
 		Render_precipitation();
@@ -3237,6 +3277,49 @@ gfx::geometry_handle opengl46_renderer::Insert(gfx::vertex_array &Vertices, gfx:
 	return m_geometry.create_chunk(Vertices, Userdata, Geometry, Type);
 }
 
+gfx::geometry_handle opengl46_renderer::Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
+{
+	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
+}
+
+bool opengl46_renderer::Keeps_Compact() const
+{
+	return gfx::opengl46_vaogeometrybank::CompactUsable();
+}
+
+// the streaming of the geometry (modelstreaming): the banks of the streamed models get their data as basic_vertex, made by the threads
+// of the streamer
+std::vector<std::string> opengl46_renderer::Memory_Lines()
+{
+	return gfx::memory_report( &m_textures, m_geometry );
+}
+
+bool opengl46_renderer::Streams_Geometry() const
+{
+	// only the models of the .ng3d files are streamed: with modelformat legacy there's nothing to stream
+	return Global.modelformat_eu07m && Global.modelstreaming;
+}
+
+void opengl46_renderer::Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source )
+{
+	m_geometry.stream( Bank, std::move( Source ) );
+}
+
+gfx::geometry_handle opengl46_renderer::Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type )
+{
+	return m_geometry.create_chunk_streamed( Bank, Type );
+}
+
+void opengl46_renderer::Pin_Bank( gfx::geometrybank_handle const &Bank )
+{
+	m_geometry.pin( Bank );
+}
+
+void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	m_geometry.touch( Bank, Priority );
+}
+
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 bool opengl46_renderer::Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset)
 {
@@ -3267,6 +3350,11 @@ void opengl46_renderer::Erase(gfx::geometry_handle const &Geometry)
 {
 	m_chunkspheres.erase(static_cast<std::uint64_t>(Geometry));
 	m_geometry.erase(Geometry);
+}
+
+void opengl46_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	m_geometry.clear(Bank);
 }
 
 // provides direct access to index data of specfied chunk
@@ -5171,6 +5259,12 @@ void opengl46_renderer::walk_program(walk_shader const Program)
 	case line:
 		m_line_shader->bind();
 		break;
+	case line_shadow:
+		if (m_cubeshadows)
+			m_localshadows.wire_program().bind();
+		else
+			m_wire_shadow_shader->bind();
+		break;
 	case billboard:
 		m_billboard_shader->bind();
 		break;
@@ -5304,6 +5398,15 @@ void opengl46_renderer::walk_glare(bool const Enabled)
 		glEnable(GL_DEPTH_TEST);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	}
+}
+
+void opengl46_renderer::walk_additive(bool const Enabled)
+{
+	// the blending of the glare, the depth test left as it is
+	if (Enabled)
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	else
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 // the frames a result of the glare queries is good for: a point not drawn for longer may have something else in front of it now
@@ -5518,7 +5621,119 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
-	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, [this](glm::mat4 const &Modelview) {
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, modelview)};
+	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
+	// the butterflies and the flies over the grass drawn (none when no grass was)
+	auto const insects{gfx::FieldInsects::Now()};
+	if ((triangles > 0) && insects.Any())
+	{
+		auto const atlas{butterflyAtlas()};
+		if (atlas != null_handle)
+		{
+			m_textures.bind(4, atlas);
+		}
+		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsects(view, modelview, insects, atlas != null_handle));
+	}
+}
+
+// the atlas of the butterflies and the moths, fetched the first time; null_handle without it (looked up quietly, only the flies are
+// drawn then)
+texture_handle opengl46_renderer::butterflyAtlas()
+{
+	if (false == butterflyAtlasTried)
+	{
+		butterflyAtlasTried = true;
+		butterflyAtlasHandle = gfx::ButterflyAtlasThere() ? Fetch_Texture("fx/butterflies") : null_handle;
+	}
+	return butterflyAtlasHandle;
+}
+
+// hands a modelview to the model block of the draws which follow
+void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
+{
+	model_ubs.set_modelview(modelview);
+	model_ubo->update(model_ubs);
+}
+
+// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
+void opengl46_renderer::renderMoths(glm::mat4 const &future)
+{
+	auto const &swarms{gfx::Moths.Swarms()};
+	if (swarms.empty())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	if (atlas == null_handle)
+	{
+		return;
+	}
+	glDebug("render moths");
+	// as a model of a plain material (Diffuse 255, Specular 0)
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	// the atlas at unit 4 (insects.frag)
+	m_textures.bind(4, atlas);
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderMoths(view, m_renderpass.pass_camera.position(), modelview, swarms));
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
+{
+	auto const insects{gfx::FieldInsects::Now()};
+	if (false == insects.Any())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	auto const &places{insectPlaces.Gather(m_renderpass.pass_camera.position(), insects, atlas != null_handle)};
+	if (places.empty())
+	{
+		return;
+	}
+	glDebug("render insects");
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (atlas != null_handle)
+	{
+		m_textures.bind(4, atlas);
+	}
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsectPlaces(view, modelview, places, insects));
+}
+
+void opengl46_renderer::Render_snow(glm::mat4 const &Future)
+{
+	if (false == m_snow.drawn())
+		return;
+	glDebug("render snow");
+	// the snow brings its colour, the lights do the rest
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	model_ubs.cab_interior = 0.f;
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// the projection of the scene block, the one the surface is drawn with: the blocks out of the view are left out
+	auto const triangles{m_snow.render(view, scene_ubs.projection, [this](glm::mat4 const &Modelview) {
 		model_ubs.set_modelview(Modelview);
 		model_ubo->update(model_ubs);
 	})};
@@ -5701,6 +5916,9 @@ void opengl46_renderer::Render_editor_overlay()
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
 	m_line_shader->bind();
+	// the program of the wires reads the sway and the ice from param[1] and param[2]: none for the lines of the overlay
+	model_ubs.param[1] = glm::vec4(0.f);
+	model_ubs.param[2] = glm::vec4(0.f);
 	auto const &batches{EditorOverlay.batches};
 	for (std::size_t i = 0; i < batches.size() && i < m_editor_overlay_geometry.size(); ++i)
 	{
@@ -5716,12 +5934,92 @@ void opengl46_renderer::Render_editor_overlay()
 }
 
 
+void opengl46_renderer::Render_catenary_arcing()
+{
+	auto const &sparks{catenary_arcing::sparks()};
+	auto const &arcs{catenary_arcing::arcs()};
+	if (sparks.empty() && arcs.empty())
+		return;
+	glDebug("Render_catenary_arcing");
+	// iskry wg temperatury: od biało-żółtych do czerwonych; ostatnia grupa to rdzenie łuków
+	constexpr int kHeats{4};
+	auto const camera{m_renderpass.pass_camera.position()};
+	if (m_arcing_revision != catenary_arcing::revision())
+	{
+		m_arcing_revision = catenary_arcing::revision();
+		if (m_arcing_bank == null_handle)
+			m_arcing_bank = Create_Bank();
+		std::vector<gfx::vertex_array> groups(kHeats + 1);
+		for (auto const &spark : sparks)
+		{
+			// smuga za iskrą: droga z ostatniego kroku, co najmniej 3 cm, żeby wolne iskry też było widać
+			auto const head{glm::vec3{spark.position - camera}};
+			auto tail{glm::vec3{spark.previous - camera}};
+			if (glm::length(head - tail) < 0.03f)
+				tail = head - (glm::length(spark.velocity) > 1e-3f ? glm::normalize(spark.velocity) : glm::vec3{0.f, 1.f, 0.f}) * 0.03f;
+			auto const group{std::clamp(static_cast<int>((1.f - spark.heat) * kHeats), 0, kHeats - 1)};
+			groups[group].emplace_back(tail, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
+			groups[group].emplace_back(head, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
+		}
+		// łuk: kilka krótkich zygzaków od punktu styku, co klatkę inaczej
+		for (auto const &arc : arcs)
+		{
+			auto const centre{glm::vec3{arc.position - camera}};
+			auto const reach{catenary_arcing::parameters().arc_core_size[0] + catenary_arcing::parameters().arc_core_size[1] * arc.intensity};
+			for (int strand = 0; strand < 5; ++strand)
+			{
+				auto point{centre};
+				for (int step = 0; step < 4; ++step)
+				{
+					auto const next{point + glm::vec3{glm::dvec3{LocalRandom(-1.0, 1.0), LocalRandom(-1.0, 1.0), LocalRandom(-1.0, 1.0)}} * reach * 0.5f};
+					groups[kHeats].emplace_back(point, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
+					groups[kHeats].emplace_back(next, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
+					point = next;
+				}
+			}
+		}
+		m_arcing_geometry.resize(groups.size());
+		gfx::userdata_array userdata;
+		for (std::size_t group = 0; group < groups.size(); ++group)
+		{
+			auto &geometry{m_arcing_geometry[group]};
+			if (groups[group].empty())
+				groups[group].emplace_back(glm::vec3{0.f}, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{}), groups[group].emplace_back(glm::vec3{0.f}, glm::vec3{0.f, 1.f, 0.f}, glm::vec2{});
+			if (geometry != null_handle)
+				m_geometry.replace(groups[group], userdata, geometry);
+			else
+				geometry = m_geometry.create_chunk(groups[group], userdata, m_arcing_bank, GL_LINES);
+		}
+	}
+	// kolory z ustawień (data/traction_arcing.txt); w shaderze pow 2.2, ponad 1: jaśniej niż biel, do blooma
+	auto const &settings{catenary_arcing::parameters()};
+	glm::vec4 const colours[kHeats + 1]{settings.spark_color[0], settings.spark_color[1], settings.spark_color[2], settings.spark_color[3], settings.core_color};
+	::glPushMatrix();
+	::glDisable(GL_CULL_FACE);
+	::glDepthMask(GL_FALSE);
+	::glEnable(GL_BLEND);
+	::glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+	m_line_shader->bind();
+	for (std::size_t group = 0; group < m_arcing_geometry.size(); ++group)
+	{
+		if (m_arcing_geometry[group] == null_handle)
+			continue;
+		model_ubs.param[0] = colours[std::min<std::size_t>(group, kHeats)];
+		draw(m_arcing_geometry[group]);
+		++m_renderpass.draw_stats.drawcalls;
+	}
+	::glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	::glEnable(GL_CULL_FACE);
+	::glPopMatrix();
+}
+
 bool opengl46_renderer::Debug_Ui_State(std::optional<bool> param)
 {
+    // all the debug windows at once; each also has its own item in Windows > Renderer
     if (param) {
-        debug_ui_active = *param;
+        gfx::debug_windows_all(*param);
     }
-
+    debug_ui_active = gfx::debug_windows_any();
     return debug_ui_active;
 }
 

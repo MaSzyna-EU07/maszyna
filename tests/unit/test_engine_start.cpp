@@ -261,7 +261,7 @@ TEST_CASE("engine start: an engine stopped from its own switch doesn't stop the 
 	// goes on away from the cab, so it's the third one that would stop
 	auto &first{train.add(sn61(false), 1).physics()};
 	auto &second{train.add(sn61()).physics()};
-	auto &third{train.add(sn61(false)).physics()};
+	auto const &third{train.add(sn61(false)).physics()};
 	prepare(train);
 	engine_start::remote_switch switchb;
 	engine_start::remote_switch switchc;
@@ -285,7 +285,7 @@ TEST_CASE("engine start: the stopped engine of the cab's vehicle doesn't stop th
 	consist train;
 	// the cab's railcar keeps the joint start, its engine stopped
 	auto &first{train.add(sn61(), 1).physics()};
-	auto &second{train.add(sn61(false)).physics()};
+	auto const &second{train.add(sn61(false)).physics()};
 	prepare(train);
 	REQUIRE_FALSE(first.lineBreaker.IsClosed());
 	// mainb_on

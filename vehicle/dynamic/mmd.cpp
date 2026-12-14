@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
+#include "audio/audiorenderer.h"
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
@@ -31,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <random>
+#include <ranges>
 #include <iterator>
 #include <numbers>
 #include <optional>
@@ -111,6 +113,39 @@ void read_driver_position(cParser &Parser, std::string_view const Token, std::ar
 
 // McZapkie-250202
 // wczytywanie pliku z danymi multimedialnymi (dzwieki)
+namespace {
+
+// the crackle of an arc struck between the strip of a pantograph and an iced wire, made where the data has no sound for it: a hiss
+// fluttering with the burning arc, with sharp cracks, coming on at once and dying away in a few tenths of a second
+std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
+
+    std::mt19937 random { 0x5ea7u }; // NOSONAR(cpp:S2245) the noise of a sound made the same every time, not security
+    std::uniform_real_distribution<double> signed_unit { -1.0, 1.0 };
+    std::uniform_real_distribution<double> unit { 0.0, 1.0 };
+    auto const count { static_cast<std::size_t>( 0.35 * Rate ) };
+    std::vector<std::int16_t> samples( count );
+    auto const crackdecay { std::exp( -1.0 / ( 0.0015 * Rate ) ) };
+    auto crack { 0.0 };
+    auto hiss { 0.0 };
+    for( std::size_t i = 0; i < count; ++i ) {
+        auto const t { static_cast<double>( i ) / Rate };
+        auto const envelope { t < 0.004 ? t / 0.004 : std::exp( -( t - 0.004 ) / 0.12 ) };
+        // the hiss, a little brighter than white noise
+        auto const noise { signed_unit( random ) };
+        hiss = noise - 0.35 * hiss;
+        if( unit( random ) < 0.004 ) {
+            crack = ( signed_unit( random ) > 0.0 ? 1.0 : -1.0 ) * ( 0.6 + 0.4 * unit( random ) );
+        }
+        crack *= crackdecay;
+        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * M_PI * 97.0 * t ) };
+        auto const value { envelope * ( 0.45 * hiss * flutter + 0.8 * crack ) };
+        samples[ i ] = static_cast<std::int16_t>( std::clamp( value, -1.0, 1.0 ) * 0.8 * 32767.0 );
+    }
+    return samples;
+}
+
+} // namespace
+
 void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string const &ReplacableSkin ) {
 	rTypeName = TypeName;
 	rReplacableSkin = ReplacableSkin;
@@ -217,6 +252,27 @@ void TDynamicObject::loadModelsSection( cParser &parser, std::string &token, std
                 Global.asCurrentTexturePath = std::string( paths::textures );
             }
 }
+
+namespace
+{
+
+// the names of the parts of a wiper in animwipers:, `arm|arm2|blade` with the later ones left out where it has none
+std::array<std::string, 3> wiperArmNames(std::string_view const token)
+{
+	std::array<std::string, 3> names;
+	auto part{0};
+	for (auto const name : std::views::split(token, '|'))
+	{
+		if (part < std::ssize(names))
+		{
+			names[part] = std::string(std::string_view(name.begin(), name.end()));
+		}
+		++part;
+	}
+	return names;
+}
+
+} // namespace
 
 // a keyword of the models: section, read by the first group of keywords that knows it
 void TDynamicObject::loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
@@ -943,57 +999,68 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
 
                 else if (token == "animwiperprefix:")
                 {
-					parser.getTokens(1, false);
-					parser >> token;
-					TSubModel *sm;
-                    if (wipers)
-                    {
-
-						for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++) // zebranie wszystkich submodeli wycieraczek
-						{
-							dWiperPos.emplace_back(0.0); // dodajemy na koniec zeby sie miejsce tam zrobilo i nie bylo invalid addressow potem
-							if (wiperOutTimer.size() < dWiperPos.size())
-							{
-								// more wipers than the state of the wipers has room for at the start
-								wiperOutTimer.resize(dWiperPos.size(), 0.0);
-								wiperParkTimer.resize(dWiperPos.size(), 0.0);
-								workingSwitchPos.resize(dWiperPos.size(), 0);
-								wiperDirection.resize(dWiperPos.size(), false);
-							}
-
-							asAnimName = token + std::to_string(i + 1);
-                            // element wycieraczki nr 1
-							sm = GetSubmodelFromName(mdModel, asAnimName + "_p1");
-							wipers[i].smElement[0] = sm;
-							if (sm)
-							{
-								wipers[i].smElement[0]->WillBeAnimated();
-								// auto const offset{wipers[i].smElement[0]->offset()};
-							}
-
-                            // element wycieraczki nr 2
-							sm = GetSubmodelFromName(mdModel, asAnimName + "_p2");
-							wipers[i].smElement[1] = sm;
-							if (sm)
-							{
-								wipers[i].smElement[1]->WillBeAnimated();
-								// auto const offset{wipers[i].smElement[0]->offset()};
-							}
-
-                            // element wycieraczki nr 3
-							sm = GetSubmodelFromName(mdModel, asAnimName + "_p3");
-							wipers[i].smElement[2] = sm;
-							if (sm)
-							{
-								wipers[i].smElement[2]->WillBeAnimated();
-								// auto const offset{wipers[i].smElement[0]->offset()};
-							}
-							wipers[i].yUpdate = std::bind(&TDynamicObject::UpdateWiper, this, std::placeholders::_1);
-							wipers[i].fMaxDist = 150 * 150;
-							wipers[i].iNumber = i;
-						}
-                    }
+                    loadWiperPrefix(parser, token, asAnimName);
                 }
+                else if (token == "animwipers:")
+                {
+                    loadWiperNames(parser, token);
+                }
+}
+
+// animwiperprefix: <prefix>, the parts of wiper N named <prefix>N_p1, _p2 (arms) and _p3 (blade)
+void TDynamicObject::loadWiperPrefix(cParser &parser, std::string &token, std::string &asAnimName)
+{
+	parser.getTokens(1, false);
+	parser >> token;
+	if (wipers)
+	{
+		fitWipers();
+		for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++) // zebranie wszystkich submodeli wycieraczek
+		{
+			asAnimName = token + std::to_string(i + 1);
+			bindWiperArm(i, {asAnimName + "_p1", asAnimName + "_p2", asAnimName + "_p3"});
+		}
+	}
+}
+
+// animwipers: the parts of each wiper named as they are in the model, `arm`, `arm|arm2` or `arm|arm2|blade` a wiper
+void TDynamicObject::loadWiperNames(cParser &parser, std::string &token)
+{
+	fitWipers();
+	for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++)
+	{
+		parser.getTokens(1, false);
+		parser >> token;
+		if (wipers)
+		{
+			bindWiperArm(i, wiperArmNames(token));
+		}
+	}
+}
+
+// the wipers of the vehicle as many as the model animates, parked
+void TDynamicObject::fitWipers()
+{
+	physics->wipers.Fit(iAnimType[ANIM_WIPERS]);
+	dWiperPos.assign(physics->wipers.Count(), 0.0);
+	wiperDirection.assign(physics->wipers.Count(), false);
+}
+
+// the parts of the arm of a wiper, by their names in the model: two arms turned by its angle, the blade turned back
+void TDynamicObject::bindWiperArm(int const wiper, std::array<std::string, 3> const &names)
+{
+	for (auto element{0}; element < std::ssize(names); ++element)
+	{
+		auto *submodel{names[element].empty() ? nullptr : GetSubmodelFromName(mdModel, names[element])};
+		wipers[wiper].smElement[element] = submodel;
+		if (submodel)
+		{
+			submodel->WillBeAnimated();
+		}
+	}
+	wipers[wiper].yUpdate = std::bind(&TDynamicObject::UpdateWiper, this, std::placeholders::_1);
+	wipers[wiper].fMaxDist = 150 * 150;
+	wipers[wiper].iNumber = wiper;
 }
 
 // the sounds: section of the .mmd file: the sounds of the vehicle
@@ -1369,6 +1436,16 @@ bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view 
                     pantographup.owner( this );
                     for( auto &pantograph : m_pantographsounds ) {
                         pantograph.sPantUp = pantographup;
+                    }
+                }
+
+				else if( token == "pantographarc:" ) {
+					// the crackle of an arc at a break of the contact (physics.weather.arcs)
+                    sound_source pantographarc { sound_placement::external, 250.f };
+                    pantographarc.deserialize( parser, sound_type::single );
+                    pantographarc.owner( this );
+                    for( auto &pantograph : m_pantographsounds ) {
+                        pantograph.arc = pantographarc;
                     }
                 }
 
@@ -1878,6 +1955,11 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
 					sWiperToPark.deserialize(parser, sound_type::single);
 					sWiperToPark.owner(this);  
 				}
+				else if (token == "wiperair:")
+				{
+					wiperAirSound.deserialize(parser, sound_type::single);
+					wiperAirSound.owner(this);
+				}
 
 				else if (token == "retarder:") {
 					m_powertrainsounds.retarder.deserialize(parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency);
@@ -2341,6 +2423,17 @@ void TDynamicObject::positionMMediaSoundEmitters() {
                     -pants[ pantographindex ].fParamPants->vPos.x ) };
             pantographsounds.sPantUp.offset( pantographoffset );
             pantographsounds.sPantDown.offset( pantographoffset );
+            if( pantographsounds.arc.empty() ) {
+                // no sound of the arc in the .mmd: the one the simulator makes (or sounds/pantograph_arc of the data)
+                // the samples are worked out once for all the pantographs of all the vehicles. the buffer is made here, while the
+                // vehicle loads, not at the first arc: the weather in the physics can be turned on while driving
+                unsigned int constexpr rate { 22050 };
+                static std::vector<std::int16_t> const crackle { arc_crackle( rate ) };
+                audio::renderer.generated_buffer( "pantograph_arc", crackle, rate );
+                pantographsounds.arc.deserialize( std::string { "pantograph_arc" }, sound_type::single );
+                pantographsounds.arc.owner( this );
+            }
+            pantographsounds.arc.offset( pantographoffset );
             ++pantographindex;
         }
     }

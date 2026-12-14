@@ -156,31 +156,36 @@ bool write_tree(trees::species const &Species, trees::instance const &Tree, tree
 	return true;
 }
 
+// the trees of a species: the first in every season, two more of other sizes in the summer; returns how many couldn't be written
+int writeSpecies(std::filesystem::path const &Folder, std::string const &Id)
+{
+	using enum trees::season;
+	constexpr std::array seasons{std::pair{spring, "wiosna"}, std::pair{summer, "lato"}, std::pair{autumn, "jesien"}, std::pair{winter, "zima"}};
+	auto failed{0};
+	auto const species{*trees::builtin_species(Id)};
+	for (int tree = 0; tree < 3; ++tree)
+	{
+		trees::instance made;
+		made.seed = static_cast<std::uint32_t>(101 + tree * 7919);
+		made.height = species.height_min + (species.height_max - species.height_min) * (0.25f + 0.3f * static_cast<float>(tree));
+		for (auto const &[time, name] : seasons)
+		{
+			if (tree > 0 && time != summer)
+				continue;
+			if (false == write_tree(species, made, time, Folder / std::format("{}_{}_{}.t3d", Id, tree + 1, name)))
+				++failed;
+		}
+	}
+	return failed;
+}
+
 // every species the game knows: three trees of different sizes, in every season
 int write_gallery(std::filesystem::path const &Folder)
 {
-	constexpr std::array seasons{std::pair{trees::season::spring, "wiosna"}, std::pair{trees::season::summer, "lato"}, std::pair{trees::season::autumn, "jesien"},
-	                             std::pair{trees::season::winter, "zima"}};
 	std::filesystem::create_directories(Folder);
 	auto failed{0};
 	for (auto const &id : trees::builtin_species())
-	{
-		auto const species{*trees::builtin_species(id)};
-		// the first tree in every season, two more of other sizes in the summer
-		for (int tree = 0; tree < 3; ++tree)
-		{
-			trees::instance made;
-			made.seed = static_cast<std::uint32_t>(101 + tree * 7919);
-			made.height = species.height_min + (species.height_max - species.height_min) * (0.25f + 0.3f * static_cast<float>(tree));
-			for (auto const &[time, name] : seasons)
-			{
-				if (tree > 0 && time != trees::season::summer)
-					continue;
-				if (false == write_tree(species, made, time, Folder / std::format("{}_{}_{}.t3d", id, tree + 1, name)))
-					++failed;
-			}
-		}
-	}
+		failed += writeSpecies(Folder, id);
 	return failed == 0 ? 0 : 1;
 }
 

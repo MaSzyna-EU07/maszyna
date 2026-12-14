@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -122,9 +123,7 @@ std::string vendor_string(std::uint32_t VendorId)
 	default:
 		break;
 	}
-	char buffer[16] = {};
-	std::snprintf(buffer, sizeof(buffer), "0x%04X", VendorId);
-	return std::string(buffer);
+	return std::format("0x{:04X}", VendorId);
 }
 
 feature_chain::feature_chain()
@@ -173,7 +172,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 		}
 	}
 	auto const hasextension = [&extensions](char const *Name) {
-		return std::any_of(extensions.begin(), extensions.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
+		return std::ranges::any_of(extensions, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
 	};
 
 	Caps.ext_swapchain = hasextension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
@@ -199,7 +198,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	Caps.driver_info = properties12.driverInfo;
 	Caps.timestamp_period = properties.properties.limits.timestampPeriod;
 	Caps.limits = properties.properties.limits;
-	std::copy(std::begin(properties.properties.pipelineCacheUUID), std::end(properties.properties.pipelineCacheUUID), Caps.pipeline_cache_uuid.begin());
+	std::ranges::copy(properties.properties.pipelineCacheUUID, Caps.pipeline_cache_uuid.begin());
 
 	VkPhysicalDeviceMemoryProperties memory{};
 	vkGetPhysicalDeviceMemoryProperties(Physical, &memory);
@@ -236,7 +235,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 			properties14.pCopySrcLayouts = nullptr;
 			vkGetPhysicalDeviceProperties2(Physical, &properties2);
 			copylayouts.resize(properties14.copyDstLayoutCount);
-			Caps.host_copy_sampled = (std::find(copylayouts.begin(), copylayouts.end(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) != copylayouts.end());
+			Caps.host_copy_sampled = (std::ranges::find(copylayouts, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) != copylayouts.end());
 		}
 	}
 
@@ -330,7 +329,10 @@ std::string capability_report(capabilities const &Caps)
 	line("driver            " + Caps.driver_name + " " + Caps.driver_info);
 	line("device memory     " + memory_size_string(Caps.device_local_memory));
 	line(std::string("draw indirect count     ") + flag(Caps.draw_indirect_count));
-	line(std::string("host image copy         ") + flag(Caps.host_image_copy) + (Caps.host_image_copy ? (Caps.host_copy_sampled ? " (to the sampled layout)" : " (not to the sampled layout)") : ""));
+	char const *hostcopylayout{""};
+	if (Caps.host_image_copy)
+		hostcopylayout = (Caps.host_copy_sampled ? " (to the sampled layout)" : " (not to the sampled layout)");
+	line(std::string("host image copy         ") + flag(Caps.host_image_copy) + hostcopylayout);
 	line(std::string("extended dynamic state3 ") + flag(Caps.ext_extended_dynamic_state3));
 	line(std::string("memory budget           ") + flag(Caps.ext_memory_budget));
 	line(std::string("swapchain maintenance1  ") + flag(Caps.ext_swapchain_maintenance1));

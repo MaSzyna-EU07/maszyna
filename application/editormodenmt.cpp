@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeometry.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
+#include "editor/editorForeign.hpp"
 #include "model/AnimModel.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -55,6 +56,11 @@ std::pair<int, int> anchor_cell_of(double const X, double const Z)
 {
 	return {static_cast<int>(std::floor(X / anchor_cell)), static_cast<int>(std::floor(Z / anchor_cell))};
 }
+
+// a place of a track lying this much over or under the model, beyond the offset of the scenery, is an error of the scenery
+// (a track left at height zero, a point typed wrong) or a structure the model doesn't know: the terrain neither follows it
+// nor is dug or heaped to it, it stays as the model has it there (Jan 2026-10-31)
+double constexpr off_model{10.0};
 
 // a path whose ends lie this far apart is an error of the scenery, as a point typed wrong: no grade line, no formation and no
 // terrain along it
@@ -376,6 +382,8 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 			depths.push_back(profile_ballast(*track).first);
 	std::nth_element(depths.begin(), depths.begin() + depths.size() / 2, depths.end());
 	auto const usual{depths.empty() ? 0.0 : depths[depths.size() / 2]};
+	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
+	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track))
@@ -401,7 +409,12 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 			for (int i = 0; i <= count; ++i)
 			{
 				auto const at{curve.point(static_cast<double>(i) / count)};
-				result.push_back({at, at.y - ballast.first, at.y - rails, ballast.second, track, static_cast<int>(path), shapes_ground(*track)});
+				// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
+				auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
+				// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
+				// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
+				// and the ground between them sinks under the foot by a few centimetres up to a dozen
+				result.push_back({at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
 			}
 		}
 	}
@@ -481,10 +494,34 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 	return result;
 }
 
+// the scenery file without its folder and extension, as the settings kept per scenery are named
+static std::string sheets_scenery()
+{
+	std::string scenery{Global.SceneryFile};
+	if (auto const slash{scenery.find_last_of("/\\")}; slash != std::string::npos)
+		scenery = scenery.substr(slash + 1);
+	if (auto const dot{scenery.find_last_of('.')}; dot != std::string::npos)
+		scenery = scenery.substr(0, dot);
+	return scenery.empty() ? "default" : scenery;
+}
+
 void editor_mode::nmt_locate()
 {
 	auto const &config{m_orthophoto.settings()};
 	m_nmt.place(config.north, config.east);
+	// the sheets of the scenery
+	auto &state{m_nmt_state};
+	if (auto const scenery{sheets_scenery()}; scenery != state.sheetscenery)
+	{
+		state.sheetscenery = scenery;
+		auto const stored{EditorSettings.sheets(scenery)};
+		state.sheets = stored.on;
+		std::snprintf(state.sheetfolder, sizeof(state.sheetfolder), "%s", stored.folder.c_str());
+		state.correction = static_cast<float>(stored.correction);
+	}
+	// as stored, not as being typed
+	auto const applied{EditorSettings.sheets(state.sheetscenery)};
+	m_nmt.local(applied.on ? applied.folder : std::string{}, applied.correction);
 }
 
 void editor_mode::nmt_fit()
@@ -548,9 +585,19 @@ void editor_mode::nmt_under_anchors()
 		int path;
 	};
 	std::vector<found> places;
+	std::size_t off{0};
 	for (auto const &place : state.fit)
 		if (double height; m_nmt.height(place.position.x, place.position.z, height))
+		{
+			if (std::abs(place.crown - height - state.offset) > off_model)
+			{
+				++off;
+				continue;
+			}
 			places.push_back({{place.position.x, place.position.z}, place.crown - height, place.track, place.path});
+		}
+	if (off > 0)
+		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, the terrain doesn't follow them", off, off_model), logtype::generic);
 	state.anchors.clear();
 	state.anchor_cells.clear();
 	for (std::size_t i = 0; i < places.size(); ++i)
@@ -629,7 +676,9 @@ void editor_mode::nmt_finish_fit()
 	// the terrain under the tracks: drawn to them place by place, then made along them
 	nmt_under_anchors();
 	auto const status{state.status};
-	nmt_make(nmt_keys_along_tracks(), true);
+	auto const keys{state.local ? nmt_keys_around() : nmt_keys_along_tracks()};
+	state.local = false;
+	nmt_make(keys, true);
 	state.status = status + "\n" + state.status;
 }
 
@@ -973,6 +1022,8 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	double constexpr step{5.0};
 	std::pair<TTrack *, int> previous{nullptr, -1};
 	bool broken{false};
+	std::size_t off{0};
+	std::set<std::string> offnames;
 	std::vector<nmt_place> over;
 	for (auto const &place : nmt_track_places(step))
 	{
@@ -986,6 +1037,14 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 		{
 			broken = true;
 			over.push_back(place);
+			continue;
+		}
+		// far over or under the model the track gets no formation: it would dig a pit or heap a mound of the whole difference
+		if (double height; m_nmt.height(place.position.x, place.position.z, height) && std::abs(place.crown - height - nmt_offset_at(place.position.x, place.position.z)) > off_model)
+		{
+			++off;
+			offnames.insert(place.track->name().empty() ? std::string{"(no name)"} : place.track->name());
+			broken = true;
 			continue;
 		}
 		auto &piece{pieces[path]};
@@ -1002,6 +1061,22 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 			modifier.reach = state.reach;
 		}
 		modifier.points.push_back({{place.position.x, place.position.z}, place.formation, place.half_width});
+	}
+	if (off > 0)
+	{
+		// the tracks to look at: likely left at height zero or typed wrong
+		std::string names;
+		std::size_t listed{0};
+		for (auto const &name : offnames)
+		{
+			if (++listed > 30)
+			{
+				names += ", ...";
+				break;
+			}
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, no formation there; tracks: %s", off, off_model, names.c_str()), logtype::generic);
 	}
 	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
 	auto const walled = [&](heightmap::corridor_point const &End) {
@@ -1271,12 +1346,23 @@ void editor_mode::nmt_update()
 		m_streamer.end_change();
 	}
 	int made{0};
+	// the region of the scenery reaches 250 km from its point (0,0,0) each way: there's no place for terrain beyond it
+	double constexpr reach{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
+	std::size_t outside{0};
+	double farthest{0.0};
 	std::vector<heightmap::chunk_key> changed;
 	for (auto it{state.pending.begin()}; it != state.pending.end() && made < 4;)
 	{
 		auto const refilled{state.refill.contains(*it)};
 		if (false == refilled && m_streamer.exists(*it))
 		{
+			it = state.pending.erase(it);
+			continue;
+		}
+		if (auto const centre{heightmap::chunk_corner(*it) + glm::dvec2{heightmap::chunk_size * 0.5}}; std::abs(centre.x) >= reach || std::abs(centre.y) >= reach)
+		{
+			farthest = std::max(farthest, std::max(std::abs(centre.x), std::abs(centre.y)));
+			++outside;
 			it = state.pending.erase(it);
 			continue;
 		}
@@ -1306,6 +1392,11 @@ void editor_mode::nmt_update()
 			++state.made;
 		else
 			++state.empty;
+	}
+	if (outside > 0)
+	{
+		state.error = format(STR_C("The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"), farthest / 1000.0, reach / 1000.0);
+		WriteLog("Editor: NMT - " + state.error, logtype::generic);
 	}
 	// the last ones may have got here as chunks the streamer has read in meanwhile, nothing made: all waited for is there all the same,
 	// the formations of the tracks led into it
@@ -2293,6 +2384,9 @@ void editor_mode::render_empty_scenery_hint()
 	auto const &tracks{simulation::Paths.sequence()};
 	if (std::any_of(tracks.begin(), tracks.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
 		return;
+	// a scenery of models alone, such as one put up to look at a model, isn't empty either
+	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
+		return;
 	auto const low{editor_ui::view_min()};
 	auto const high{editor_ui::view_max()};
 	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
@@ -2339,10 +2433,7 @@ void editor_mode::render_outside_area_hint()
 			if (orthophoto_settings_open())
 				area_start();
 			else
-			{
-				ui()->show_layers();
 				m_orthophoto_window = true;
-			}
 		}
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The range is the download area in Map > Orthophoto settings...; drawn again it can take this place in"));
@@ -2539,6 +2630,33 @@ void editor_mode::render_nmt_ui()
 			EditorSettings.terrain_while_laying(state.grow);
 			EditorSettings.save();
 		}
+		// the older model, downloaded by hand: for the sceneries of what's gone since the newer one was scanned
+		bool changed{ImGui::Checkbox(STR_C("Terrain from the sheets in a folder"), &state.sheets)};
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\n"
+			                              "where they don't reach it's fetched from the service as usual. PUWG 1992 and PUWG 2000 are both read, told apart by themselves.\n"
+			                              "Where sheets overlap, the one first by the name of the file is taken. Kept for this scenery.\n"
+			                              "The terrain already made doesn't change until it's made anew"));
+		if (state.sheets)
+		{
+			ImGui::SetNextItemWidth(-1.0f);
+			ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder, sizeof(state.sheetfolder));
+			changed |= ImGui::IsItemDeactivatedAfterEdit();
+			ImGui::SetNextItemWidth(120.0f);
+			ImGui::InputFloat(STR_C("Height correction (m)"), &state.correction, 0.0f, 0.0f, "%.2f");
+			changed |= ImGui::IsItemDeactivatedAfterEdit();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("Added to the heights of the sheets, as between Kronsztadt 86 of the older ones and EVRF2007 of the service (some 0.1-0.2 m).\n"
+				                              "Only the edges where the sheets meet the terrain from the service show it: the terrain is fitted to the tracks anyway"));
+			if (auto const status{m_nmt.local_status()}; false == status.empty())
+				ImGui::TextDisabled("%s", status.c_str());
+		}
+		if (changed)
+		{
+			EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder, static_cast<double>(state.correction)});
+			EditorSettings.save();
+			nmt_locate();
+		}
 		// with tracks the model as it is is a card of step 2, the band of it and the square around the camera are here
 		if (tracks && begin_fields("##nmtoffset", 0.5f))
 		{
@@ -2564,6 +2682,43 @@ void editor_mode::render_nmt_ui()
 				nmt_make(nmt_keys_around());
 			item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
 			ImGui::EndDisabled();
+		}
+		if (tracks && m_streamer.resident() > 0)
+		{
+			ImGui::BeginDisabled(busy);
+			if (ImGui::Button(STR_C("Make the terrain under the tracks anew around the camera"), ImVec2(-FLT_MIN, 0.0f)))
+			{
+				nmt_under_start();
+				state.local = state.under;
+			}
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", format(STR_C("Only the chunks around the camera (%d along a side, as set on the Chunks page) are made anew from the model and drawn to the tracks, their painting too; the rest of the terrain stays as it is.\n"
+				                                     "Places where a track lies more than 10 m over or under the model, as a track left at height zero, don't pull the terrain"), m_terrain_add_count).c_str());
+		}
+		if (tracks && begin_fields("##nmtshallow", 0.5f))
+		{
+			field_row("Formation shallower by (m)");
+			if (double shallower{EditorSettings.nmt_shallower()}; ImGui::InputDouble("##nmtshallower", &shallower, 0.05, 0.1, "%.2f"))
+			{
+				EditorSettings.nmt_shallower(std::clamp(shallower, 0.0, 2.0));
+				EditorSettings.save();
+			}
+			item_tooltip("The terrain under the tracks is dug this much less deep than the foot of their ballast: where the texture of the ballast doesn't reach down to its foot, the terrain covers the part of it left bare");
+			ImGui::EndTable();
+		}
+		if (tracks)
+		{
+			ImGui::BeginDisabled(busy || m_streamer.resident() == 0);
+			if (ImGui::Button(STR_C("Shape the formation anew"), ImVec2(-FLT_MIN, 0.0f)))
+			{
+				// the modifiers aren't baked into the chunks: made anew they replace the old ones over the heights of the chunks
+				m_streamer.drop_modifiers("nmt ");
+				auto const shaped{nmt_shape_tracks()};
+				state.status = format(STR_P("The formation of %zu path shaped", "The formation of %zu paths shaped", shaped), shaped);
+			}
+			ImGui::EndDisabled();
+			item_tooltip("The formation and the slopes of all the tracks made anew with the settings above, over the terrain there is; the chunks aren't made anew");
 		}
 		ImGui::TreePop();
 	}
@@ -2594,6 +2749,9 @@ void editor_mode::render_nmt_ui()
 			item_tooltip("The squares of the model the service didn't give are asked for again; it happens by itself every 15 s too");
 	}
 	ImGui::TextDisabled("%s", STR_C("Terrain model: GUGiK, geoportal.gov.pl"));
+	// outside Poland: the sources of editor/foreign_sources.txt the model came from
+	if (auto const credits{editor_foreign::credits(editor_foreign::kind::terrain)}; false == credits.empty())
+		ImGui::TextDisabled("%s %s", STR_C("Outside Poland:"), credits.c_str());
 }
 
 void editor_mode::nmt_place_scenery(glm::dvec2 const &Point)

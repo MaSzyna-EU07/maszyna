@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -163,7 +164,7 @@ std::optional<std::string> output_limits::take_log(std::string_view Text)
 	}
 	// cut on the start of a UTF-8 character
 	auto end{max_log_line};
-	while (end > 0 && (static_cast<std::uint8_t>(Text[end]) & 0xC0) == 0x80)
+	while (end > 0 && (static_cast<std::byte>(Text[end]) & std::byte{0xC0}) == std::byte{0x80})
 	{
 		--end;
 	}

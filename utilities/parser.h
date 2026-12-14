@@ -19,12 +19,31 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <array>
 #include <charconv>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <type_traits>
 
 namespace scene
 {
 struct include_site;
 }
+
+// a text read in place of a run of includes of a scenery file: how much of the file it stands for, from the include directive on,
+// the text itself (the package of a map of the world format, world/worldsource.h), and the name the parser gives the text, relative to
+// the folder of the file, for the messages about what it holds
+struct include_substitute
+{
+	std::size_t length{0};
+	std::string text;
+	std::string name;
+};
+// asked at each include directive of the file: given the name of the file it includes and the text of the file from the directive
+// on, the text to read instead, or none
+using include_substitution = std::function<std::optional<include_substitute>(std::string const &File, std::string_view Text)>;
+// asked at each include directive of the file which opens a file: given the name of the file, relative to the folder of the file, and
+// the parameters of the include, a tape to replay in place of the file (the tape of that include recorded before), or none
+using include_tape = std::function<std::shared_ptr<parser_tape::reader>(std::string const &File, std::vector<std::string> const &Parameters)>;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // cParser -- generic class for parsing text data, either from file or provided string
@@ -45,6 +64,14 @@ class cParser //: public std::stringstream
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
+    // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
+    // place of the run of includes from there on
+    void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }
+    // asks the hook at each include directive of this file (not of the files it includes) whether to replay a tape in place of the
+    // file it opens. a tape being recorded gets nothing of what such a tape gives, as if the include weren't there
+    void tapeIncludes( include_tape Tapes ) { mTapes = std::move( Tapes ); }
+    // the token read last came from a tape the hook of tapeIncludes() gave
+    bool tapeIncluded() const { return mIncludeTape != nullptr; }
     // destructor:
     virtual ~cParser();
     // methods:
@@ -135,9 +162,28 @@ class cParser //: public std::stringstream
 	// puts the file into the list of files of the tape being recorded, if one is: a file the scenery depends on without a token from
 	// it, as the terrain files of a terrain directive
 	void recordFile( std::string const &Name );
+	// moves past the next token equal to Endmark, reading the tokens up to it as getToken() does. a tape being recorded gets only that
+	// last token: for a span the loader passes over whatever it holds (the geometry the binary terrain file stands in for), so that
+	// its replay passes over it in one read
+	void SkipUntil( std::string_view Endmark );
+	// lets Read take the tokens of a span up to its end mark Endmark, Read's last token, as the readers do; a tape being recorded
+	// gets only the end mark, as from SkipUntil(): for the geometry the loader reads while recording and keeps in a cache of its own
+	// rather than on the tape (world.terrain), so that its replay passes over it with SkipUntil()
+	template <typename Reader_>
+	void ReadUnrecorded( std::string_view const Endmark, Reader_ const &Read ) {
+		auto const recording { m_recorder != nullptr && m_recordDepth == 0 };
+		if( recording ) { ++m_recordDepth; }
+		Read();
+		if( recording ) {
+			--m_recordDepth;
+			recordToken( std::string { Endmark } );
+		} }
 	// the parser records or replays a tape: its readers take every token from it, none straight from the text
 	bool taped() const {
 		return m_recorder != nullptr || m_replay != nullptr; }
+	// the parser replays a tape
+	bool replaying() const {
+		return m_replay != nullptr; }
 	// the beginning of the text which follows the most recently read token, as far as it holds the given number of words
 	// (separated as the default token breaks separate them); as remainingText(), and recorded and replayed as a tape entry
 	std::string_view headerText( std::size_t Words );
@@ -178,12 +224,17 @@ class cParser //: public std::stringstream
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
-	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
+	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
+	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
+	// reads the text the substitution gives in place of the run of includes from the directive on, if it gives one
+	bool substituteInclude(std::string includefile);
 	// methods:
     void readToken(std::string& out, bool ToLower = true, const char *Break = "\n\r\t ;");
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
 	void recordToken(std::string const &Token);
+	// Name() without a copy: the tape gets it for every token it records
+	std::string const &fullName() const;
 	void replayToken(std::string &out);
 	// remainingText() as the text gives it, with or without a tape
 	std::string_view remainingTextSource(std::vector<std::string const *> *Parameters = nullptr) const;
@@ -215,11 +266,14 @@ class cParser //: public std::stringstream
     bool mCharClassesValid { false };
     std::string mFile; // name of the open file, if any
     std::string mPath; // path to open stream, for relative path lookups.
+    std::string mName; // mPath + mFile, what Name() gives
     std::streamoff mSize { 0 }; // size of open stream, for progress report.
     std::size_t mLine { 0 }; // currently processed line
     bool mIncFile { false }; // the parser is processing an *.inc file
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
+    bool mRecordedInclude { false }; // the include which opened the file is on the tape being recorded, its end goes there too
+    include_substitution mSubstitution; // asked at each include directive of the file, see substituteIncludes()
     std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far
     std::streamoff mTokenBegin { 0 }; // location of the most recently read token
     std::streamoff mTokenEnd { 0 };
@@ -229,6 +283,8 @@ class cParser //: public std::stringstream
     commentmap mComments {
         commentmap::value_type( "/*", "*/" ),
         commentmap::value_type( "//", "\n" ) };
+    include_tape mTapes; // asked at each include directive of the file, see tapeIncludes()
+    std::shared_ptr<parser_tape::reader> mIncludeTape; // the tape the include parser replays, given by mTapes; outlives that parser
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
     std::vector<std::string> parameters; // parameter list for included file.
     token_queue tokens;

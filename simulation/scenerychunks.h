@@ -18,9 +18,17 @@ namespace simulation {
 // the chunks of the scenery with world.chunks (scene/scenerychunks.h): the model instances nothing can refer to are kept in the tiles
 // of the layer of the surroundings, and made only while the camera is within their range
 
+// whether the instance is one of the surroundings, which a record of a tile keeps whole: a model nothing can refer to, with no name,
+// lights, smoke, nor a platform. whatever world.chunks is set to: the source of the world format puts these apart (world/worldsource.h).
+// a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then
+// (EU07_WORLD_SOURCE=write) has all of its instances in logic/. --build-caches loads the assets whatever test.noassets says
+bool surroundings_instance( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads. returns: true if it went into one, and then the caller
 // deletes the instance; false if it stays as it is (world.chunks off, the editor, a curved body, a name, lights, smoke, a platform)
 bool chunk_instance( TAnimModel const &Instance );
+// whether the instance is of the kind chunk_instance() takes into a tile while the scenery loads, the tiles written or not: for a region of
+// the logic loaded with the scenery and let go of, whose plain instances stay in the tiles when it loads anew (world.regions)
+bool chunk_candidate( TAnimModel const &Instance );
 // once the scenery has loaded and its binary file is written: the tiles go to the cache file of the surroundings, and the ones around
 // the camera are made at once, except in the test mode, which makes none
 void finish_chunks( std::string const &File );

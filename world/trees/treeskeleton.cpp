@@ -37,7 +37,8 @@ float square(float const Value)
 // the space the crown grows into
 struct envelope
 {
-	crown shape{crown::ellipsoid};
+	using enum crown;
+	crown shape{ellipsoid};
 	float bottom{0.f};
 	float top{1.f};
 	float radius{1.f};
@@ -51,16 +52,16 @@ struct envelope
 		auto const u{2.f * T - 1.f};
 		switch (shape)
 		{
-		case crown::round:
+		case round:
 			return std::sqrt(std::max(0.f, 1.f - u * u * u * u));
-		case crown::cone:
+		case cone:
 			return std::max(0.f, 1.f - T) * std::min(1.f, T * 12.f + 0.3f);
-		case crown::column:
+		case column:
 			return T < 0.8f ? std::sqrt(std::min(1.f, T * 8.f + 0.2f)) : std::sqrt(std::max(0.f, (1.f - T) / 0.2f));
-		case crown::umbrella:
+		case umbrella:
 			return T < 0.55f ? 0.35f + 0.65f * T / 0.55f : std::sqrt(std::max(0.f, 1.f - square((T - 0.55f) / 0.45f)));
-		case crown::ellipsoid:
-		case crown::weeping:
+		case ellipsoid:
+		case weeping:
 		default:
 			return std::sqrt(std::max(0.f, 1.f - u * u));
 		}
@@ -154,6 +155,7 @@ struct plan
 
 plan plan_of(species const &Species, instance const &Tree)
 {
+	using enum form;
 	plan result;
 	result.height = std::max(0.5f, Tree.height);
 	result.segment = std::clamp(result.height / 55.f, 0.06f, 0.45f);
@@ -161,15 +163,15 @@ plan plan_of(species const &Species, instance const &Tree)
 	auto width{Species.crown_width};
 	switch (Tree.grown)
 	{
-	case form::forest:
+	case forest:
 		base += (0.85f - base) * 0.4f;
 		width *= 0.7f;
 		break;
-	case form::edge:
+	case edge:
 		base += (0.85f - base) * 0.15f;
 		width *= 0.85f;
 		break;
-	case form::open:
+	case open:
 	default:
 		break;
 	}
@@ -363,13 +365,15 @@ class grower
 		// the reach widens while no branch feels any point: a crown of clumps far from the stems still gets its branches
 		auto reach{influence};
 		auto const farthest{std::max(influence, 2.5f * (m_plan.crown_radius + m_plan.height))};
-		for (int round = 0; round < 500 && false == Attractors.empty() && nodes().size() < nodes_most; ++round)
+		int round = 0;
+		while (round < 500 && false == Attractors.empty() && nodes().size() < nodes_most)
 		{
+			++round;
 			pull.assign(nodes().size(), glm::vec3{0.f});
 			pulled.assign(nodes().size(), 0);
 			auto felt{false};
 			std::erase_if(Attractors,
-			              [&](glm::vec3 const &Attractor)
+			              [this, &points, &reach, &felt, &kill, &pull, &pulled](glm::vec3 const &Attractor)
 			              {
 				              auto const nearest{points.nearest(Attractor, reach, nodes())};
 				              if (nearest < 0)
@@ -524,7 +528,7 @@ class grower
 	{
 		auto random{m_random.fork(0x7319U)};
 		auto const count{nodes().size()};
-		std::vector<int> children(count, 0);
+		std::vector children(count, 0);
 		for (auto const &point : nodes())
 			if (point.parent >= 0)
 				++children[point.parent];
@@ -581,8 +585,8 @@ class grower
 	void smooth()
 	{
 		auto const count{nodes().size()};
-		std::vector<int> children(count, 0);
-		std::vector<int> child(count, -1);
+		std::vector children(count, 0);
+		std::vector child(count, -1);
 		for (std::size_t index = 0; index < count; ++index)
 		{
 			if (auto const parent{nodes()[index].parent}; parent >= 0)
@@ -612,7 +616,7 @@ class grower
 	{
 		constexpr float tip{0.0035f};
 		auto const count{nodes().size()};
-		std::vector<float> area(count, 0.f);
+		std::vector area(count, 0.f);
 		for (std::size_t index = count; index-- > 0;)
 		{
 			auto &point{nodes()[index]};
@@ -638,7 +642,7 @@ class grower
 	{
 		auto &points{nodes()};
 		auto const count{points.size()};
-		std::vector<int> next(count, -1);
+		std::vector next(count, -1);
 		for (std::size_t index = 0; index < count; ++index)
 		{
 			auto const parent{points[index].parent};
@@ -703,10 +707,12 @@ class grower
 		auto const per_stem{stems.size() == 1 ? 3 : 2};
 		for (auto const stem : stems)
 		{
-			for (int piece = 0; piece < per_stem && bones.size() < bones_most; ++piece)
+			int piece = 0;
+			while (piece < per_stem && bones.size() < bones_most)
 			{
 				pieces[stem].push_back(static_cast<int>(bones.size()));
 				bones.emplace_back();
+				++piece;
 			}
 		}
 		for (auto const branch : branches)

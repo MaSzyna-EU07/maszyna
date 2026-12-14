@@ -35,6 +35,10 @@ public:
     void AssignBool(bool const *bValue);
     // returns offset of submodel associated with the button from the model centre
     glm::vec3 model_offset() const;
+    // the submodel shown when the lamp is lit; none when it has none
+    TSubModel const *ModelOn() const { return pModelOn; }
+    // whether the lamp follows the state (AssignBool())
+    bool Follows( bool const *State ) const { return ( State != nullptr ) && ( bData == State ); }
 	void gain(float new_volume);
 	inline uint8_t b() const { return m_state ? 1 : 0; };
 

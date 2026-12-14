@@ -160,7 +160,7 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     return OK; /*czy jest nastepna stacja*/
 }
 
-bool Mtable::TTrainParameters::RewindTimeTable(std::string actualStationName) {
+bool Mtable::TTrainParameters::RewindTimeTable(std::string const &actualStationName) {
 
     // the text of a W4 or a plain name, spelled the way its file has it: with or without the polish letters, in any case
     auto const isstoppoint { actualStationName.starts_with( timetable::stop_point_prefix ) };

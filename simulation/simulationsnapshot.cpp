@@ -606,7 +606,7 @@ int option_value_count(std::string_view const Option)
 	if (Option == "--snapshot-at")
 		return 2;
 	if (Option == "-s" || Option == "-v" || Option == "-seed" || Option == "-ini" || Option == "--test-timeout" || Option == "--test-wall-timeout" ||
-	    Option == "--load-snapshot")
+	    Option == "--load-snapshot" || Option == "--build-caches")
 		return 1;
 	return 0;
 }
@@ -737,6 +737,258 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 			changed += std::format("{}{} {} (snapshot {})", changed.empty() ? "" : ", ", key, value, shortened(saved));
 	}
 	return changed;
+}
+
+namespace {
+
+// the regions of a group of the header, in hexadecimal parted by ",". returns: nullopt where it isn't one, or holds none
+std::optional<std::vector<std::uint64_t>> region_group(std::string_view Text)
+{
+	std::vector<std::uint64_t> group;
+	while (true)
+	{
+		auto const end{std::min(Text.find(','), Text.size())};
+		std::uint64_t region{0};
+		auto const *const first{Text.data()};
+		auto const *const last{Text.data() + end};
+		if (auto const [stop, error]{std::from_chars(first, last, region, 16)}; end == 0 || error != std::errc{} || stop != last)
+			return std::nullopt;
+		group.push_back(region);
+		if (end == Text.size())
+			return group;
+		Text.remove_prefix(end + 1);
+	}
+}
+
+} // namespace
+
+namespace {
+
+// flags as a text of 0 and 1, after a letter so that it's never empty
+std::string flags_text(std::vector<bool> const &Flags)
+{
+	std::string text{"f"};
+	for (auto const flag : Flags)
+		text += flag ? '1' : '0';
+	return text;
+}
+
+std::optional<std::vector<bool>> text_flags(std::string_view const Text)
+{
+	if (false == Text.starts_with('f') || Text.find_first_not_of("01", 1) != std::string_view::npos)
+		return std::nullopt;
+	std::vector<bool> flags;
+	for (auto const character : Text.substr(1))
+		flags.push_back(character == '1');
+	return flags;
+}
+
+// the numbers of the key, which has to hold Count of them
+std::optional<std::vector<double>> counted_numbers(record const &Entry, std::string_view const Key, std::size_t const Count)
+{
+	auto numbers{text_numbers(Entry.text(Key))};
+	if (numbers.size() != Count)
+		return std::nullopt;
+	return numbers;
+}
+
+std::optional<region_release::region_state::track> read_track(record const &Entry, std::size_t const Index)
+{
+	auto const numbers{counted_numbers(Entry, std::format("track{}", Index), 7)};
+	if (false == numbers.has_value())
+		return std::nullopt;
+	auto const &value{*numbers};
+	region_release::region_state::track track;
+	track.switchstate = static_cast<int>(value[0]);
+	track.velocity = value[1];
+	track.damage = static_cast<int>(value[2]);
+	track.runthrough = value[3] != 0.0;
+	track.refusaltold = value[4] != 0.0;
+	track.splittold = value[5] != 0.0;
+	track.visible = value[6] != 0.0;
+	return track;
+}
+
+std::optional<region_release::region_state::cell> read_cell(record const &Entry, std::size_t const Index)
+{
+	auto const numbers{counted_numbers(Entry, std::format("cell{}", Index), 4)};
+	if (false == numbers.has_value())
+		return std::nullopt;
+	auto const &value{*numbers};
+	return region_release::region_state::cell{Entry.text(std::format("cell{}text", Index)), value[0], value[1], value[2] != 0.0, value[3] != 0.0};
+}
+
+void write_model(record &Entry, std::size_t const Index, region_release::region_state::model const &Model, std::function<std::string(int)> const &Skinname)
+{
+	std::vector<double> lights;
+	std::vector<bool> lit;
+	for (auto const &light : Model.lights)
+	{
+		lit.push_back(light.has_value());
+		lights.push_back(light.has_value() ? static_cast<double>(*light) : 0.0);
+	}
+	Entry.set(std::format("model{}", Index), Model.visible ? 1 : 0);
+	Entry.set(std::format("model{}lights", Index), numbers_text(lights));
+	Entry.set(std::format("model{}lit", Index), flags_text(lit));
+	Entry.set(std::format("model{}poses", Index), Model.poses.size());
+	for (std::size_t pose = 0; pose < Model.poses.size(); ++pose)
+	{
+		auto const &kept{Model.poses[pose]};
+		std::array const numbers{static_cast<double>(kept.kinds), static_cast<double>(kept.angles.x), static_cast<double>(kept.angles.y),
+		                         static_cast<double>(kept.angles.z), kept.shift.x, kept.shift.y, kept.shift.z};
+		Entry.set(std::format("model{}pose{}part", Index, pose), kept.part);
+		Entry.set(std::format("model{}pose{}", Index, pose), numbers_text(numbers));
+	}
+	for (std::size_t skin = 0; skin < Model.skins.size(); ++skin)
+	{
+		if (auto const name{Skinname(Model.skins[skin])}; false == name.empty())
+			Entry.set(std::format("model{}skin{}", Index, skin), name);
+	}
+}
+
+std::optional<region_release::region_state::pose> read_pose(record const &Entry, std::size_t const Index, std::size_t const Pose)
+{
+	auto const numbers{counted_numbers(Entry, std::format("model{}pose{}", Index, Pose), 7)};
+	if (false == numbers.has_value())
+		return std::nullopt;
+	auto const &value{*numbers};
+	return region_release::region_state::pose{Entry.text(std::format("model{}pose{}part", Index, Pose)), static_cast<int>(value[0]),
+	                                           glm::vec3{static_cast<float>(value[1]), static_cast<float>(value[2]), static_cast<float>(value[3])},
+	                                           glm::dvec3{value[4], value[5], value[6]}};
+}
+
+std::optional<region_release::region_state::model> read_model(record const &Entry, std::size_t const Index, std::function<int(std::string const &)> const &Skinhandle)
+{
+	region_release::region_state::model model;
+	auto const lit{text_flags(Entry.text(std::format("model{}lit", Index)))};
+	auto const lights{text_numbers(Entry.text(std::format("model{}lights", Index)))};
+	auto const poses{read_count(Entry, std::format("model{}poses", Index))};
+	if (false == Entry.has(std::format("model{}", Index)) || false == lit.has_value() || lit->size() != lights.size() || false == poses.has_value())
+		return std::nullopt;
+	model.visible = Entry.value(std::format("model{}", Index), 1) != 0;
+	for (std::size_t light = 0; light < lights.size(); ++light)
+		model.lights.push_back((*lit)[light] ? std::optional<float>{static_cast<float>(lights[light])} : std::nullopt);
+	for (std::size_t pose = 0; pose < *poses; ++pose)
+	{
+		auto kept{read_pose(Entry, Index, pose)};
+		if (false == kept.has_value())
+			return std::nullopt;
+		model.poses.push_back(std::move(*kept));
+	}
+	for (std::size_t skin = 0; skin < model.skins.size(); ++skin)
+	{
+		if (auto const key{std::format("model{}skin{}", Index, skin)}; Entry.has(key))
+			model.skins[skin] = Skinhandle(Entry.text(key));
+	}
+	return model;
+}
+
+} // namespace
+
+void write_region_state(record &Entry, region_release::region_state const &State, std::function<std::string(int)> const &Skinname)
+{
+	Entry.set("tracks", State.tracks.size());
+	for (std::size_t index = 0; index < State.tracks.size(); ++index)
+	{
+		auto const &track{State.tracks[index]};
+		std::array const numbers{static_cast<double>(track.switchstate),
+		                         track.velocity,
+		                         static_cast<double>(track.damage),
+		                         track.runthrough ? 1.0 : 0.0,
+		                         track.refusaltold ? 1.0 : 0.0,
+		                         track.splittold ? 1.0 : 0.0,
+		                         track.visible ? 1.0 : 0.0};
+		Entry.set(std::format("track{}", index), numbers_text(numbers));
+	}
+	Entry.set("traction", flags_text(State.traction));
+	Entry.set("cells", State.cells.size());
+	for (std::size_t index = 0; index < State.cells.size(); ++index)
+	{
+		auto const &cell{State.cells[index]};
+		std::array const numbers{cell.value1, cell.value2, cell.sent ? 1.0 : 0.0, cell.visible ? 1.0 : 0.0};
+		Entry.set(std::format("cell{}text", index), cell.text);
+		Entry.set(std::format("cell{}", index), numbers_text(numbers));
+	}
+	Entry.set("models", State.models.size());
+	for (std::size_t index = 0; index < State.models.size(); ++index)
+		write_model(Entry, index, State.models[index], Skinname);
+	Entry.set("launchers", numbers_text(State.launchers));
+}
+
+std::optional<region_release::region_state> read_region_state(record const &Entry, std::function<int(std::string const &)> const &Skinhandle)
+{
+	region_release::region_state state;
+	auto const tracks{read_count(Entry, "tracks")};
+	auto const cells{read_count(Entry, "cells")};
+	auto const models{read_count(Entry, "models")};
+	auto const traction{text_flags(Entry.text("traction"))};
+	auto const refused = [&Entry](std::string_view const Why) {
+		Entry.refuse("tracks", Why);
+		return std::nullopt;
+	};
+	if (false == tracks.has_value() || false == cells.has_value() || false == models.has_value() || false == traction.has_value())
+		return refused("the counts of the region let go of don't match what it lists");
+	for (std::size_t index = 0; index < *tracks; ++index)
+	{
+		auto track{read_track(Entry, index)};
+		if (false == track.has_value())
+			return refused(std::format("its track {} can't be read", index));
+		state.tracks.push_back(*track);
+	}
+	state.traction = *traction;
+	for (std::size_t index = 0; index < *cells; ++index)
+	{
+		auto cell{read_cell(Entry, index)};
+		if (false == cell.has_value())
+			return refused(std::format("its memory cell {} can't be read", index));
+		state.cells.push_back(std::move(*cell));
+	}
+	for (std::size_t index = 0; index < *models; ++index)
+	{
+		auto model{read_model(Entry, index, Skinhandle)};
+		if (false == model.has_value())
+			return refused(std::format("its model {} can't be read", index));
+		state.models.push_back(std::move(*model));
+	}
+	state.launchers = text_numbers(Entry.text("launchers"));
+	return state;
+}
+
+std::string region_groups_text(std::vector<std::vector<std::uint64_t>> const &Groups)
+{
+	std::string text{"start"};
+	for (auto const &group : Groups)
+	{
+		auto separator{'|'};
+		for (auto const region : group)
+		{
+			text += std::format("{}{:x}", separator, region);
+			separator = ',';
+		}
+	}
+	return text;
+}
+
+std::optional<std::vector<std::vector<std::uint64_t>>> region_groups(std::string_view Text)
+{
+	constexpr std::string_view start{"start"};
+	if (false == Text.starts_with(start))
+		return std::nullopt;
+	Text.remove_prefix(start.size());
+	std::vector<std::vector<std::uint64_t>> groups;
+	while (false == Text.empty())
+	{
+		if (Text.front() != '|')
+			return std::nullopt;
+		Text.remove_prefix(1);
+		auto const end{std::min(Text.find('|'), Text.size())};
+		auto group{region_group(Text.substr(0, end))};
+		if (false == group.has_value())
+			return std::nullopt;
+		groups.push_back(std::move(*group));
+		Text.remove_prefix(end);
+	}
+	return groups;
 }
 
 namespace

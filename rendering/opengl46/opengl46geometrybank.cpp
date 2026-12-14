@@ -12,7 +12,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
+#include "gl/shader.h"
 
+#include <algorithm>
+#include <atomic>
+#include <format>
 #include <map>
 
 namespace gfx {
@@ -50,8 +54,12 @@ bool take_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Coun
         Offset = 0;
         return true;
     }
-    for( auto part { Free.begin() }; part != Free.end(); ++part ) {
-        if( part->second < Count ) { continue; }
+    auto part { Free.begin() };
+    while( part != Free.end() ) {
+        if( part->second < Count ) {
+            ++part;
+            continue;
+        }
         Offset = part->first;
         auto const rest { part->second - Count };
         Free.erase( part );
@@ -68,8 +76,7 @@ void give_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Offs
 
     if( Count == 0 ) { return; }
     auto part { Free.emplace( Offset, Count ).first };
-    auto const next { std::next( part ) };
-    if( ( next != Free.end() ) && ( part->first + part->second == next->first ) ) {
+    if( auto const next { std::next( part ) }; ( next != Free.end() ) && ( part->first + part->second == next->first ) ) {
         part->second += next->second;
         Free.erase( next );
     }
@@ -80,6 +87,18 @@ void give_part( std::map<std::size_t, std::size_t> &Free, std::size_t const Offs
             Free.erase( part );
         }
     }
+}
+
+// set when a program couldn't be had in its variant for the compact layout (opengl46_vaogeometrybank::CompactUsable()): on the render
+// thread, read by the workers of the geometry streamer too
+std::atomic<bool> &compactFailed() {
+    static std::atomic<bool> failed { false };
+    return failed;
+}
+
+// the vertices of a chunk, in either layout
+std::size_t vertexCount( std::vector<glm::vec3> const &positions, std::vector<basic_vertex> const &vertices ) {
+    return ( positions.empty() ? vertices.size() : positions.size() );
 }
 
 std::uint32_t next_page_id() {
@@ -143,7 +162,7 @@ void
 opengl46_vaogeometrybank::create_( gfx::geometry_handle const &Geometry ) {
     // adding a chunk means we'll be (re)building the buffer, which will fill the chunk records, amongst other things.
     // thus we don't need to initialize the values here
-    m_chunkrecords.emplace_back( chunk_record() );
+    m_chunkrecords.emplace_back();
     // kiss the existing buffer goodbye, new overall data size means we'll be making a new one
     delete_buffer();
 }
@@ -154,6 +173,11 @@ opengl46_vaogeometrybank::replace_( gfx::geometry_handle const &Geometry ) {
 
     auto &chunkrecord = m_chunkrecords[ Geometry.chunk - 1 ];
     chunkrecord.is_good = false;
+    // a bank of the compact layout is made anew: the chunk was turned into basic_vertex before it was changed
+    if( m_compact ) {
+        delete_buffer();
+        return;
+    }
     // if the overall length of the chunk didn't change we can get away with reusing the old buffer...
     if( ( geometry_bank::chunk( Geometry ).vertices.size() != chunkrecord.vertex_count )
      || ( geometry_bank::chunk( Geometry ).userdata.empty() == chunkrecord.has_userdata ) ) {
@@ -172,6 +196,15 @@ void opengl46_vaogeometrybank::setup_buffer()
     // may be better to initiate upload earlier (during update phase) and trust this effort won't go to waste
     if( true == m_chunks.empty() ) { return; }
 
+    // the compact layout when every chunk of the bank is of it (an EU07M model, the shapes of a section); otherwise its chunks go as
+    // basic_vertex
+    m_compact = CompactUsable() && std::ranges::all_of( m_chunks, []( geometry_chunk const &Chunk ) { return Chunk.compact(); } );
+    if( false == m_compact ) {
+        for( auto &chunk : m_chunks ) {
+            make_plain( chunk );
+        }
+    }
+
     std::size_t vertexcount{ 0 };
     std::size_t indexcount{ 0 };
     auto chunkiterator = m_chunks.cbegin();
@@ -180,7 +213,7 @@ void opengl46_vaogeometrybank::setup_buffer()
         // fill records for all chunks, based on the chunk data
         chunkrecord.is_good = false; // if we're re-creating buffer, chunks might've been uploaded in the old one
         chunkrecord.vertex_offset = vertexcount;
-        chunkrecord.vertex_count = chunkiterator->vertices.size();
+        chunkrecord.vertex_count = vertexCount( chunkiterator->positions, chunkiterator->vertices );
         vertexcount += chunkrecord.vertex_count;
         chunkrecord.index_offset = indexcount;
         chunkrecord.index_count = chunkiterator->indices.size();
@@ -192,7 +225,7 @@ void opengl46_vaogeometrybank::setup_buffer()
     // the odds for all created chunks to get replaced with empty ones are quite low, but the possibility does exist
     if( vertexcount == 0 ) { return; }
 
-    if( Global.gfx_geometry_shared && ( false == has_userdata ) ) {
+    if( Global.gfx_geometry_shared && ( false == has_userdata ) && ( false == m_compact ) ) {
         // a part of the shared buffers: of a page with room for it, or of a new one
         auto &pages { geometry_pages() };
         std::size_t vertexoffset { 0 };
@@ -238,7 +271,7 @@ void opengl46_vaogeometrybank::setup_buffer()
 	m_vertexbuffer.emplace();
     // NOTE: we're using static_draw since it's generally true for all we have implemented at the moment
     // TODO: allow to specify usage hint at the object creation, and pass it here
-	const int vertex_size = has_userdata ? sizeof( gfx::basic_vertex ) + sizeof(gfx::vertex_userdata) : sizeof(gfx::basic_vertex);
+	auto const vertex_size { vertex_stride() + ( has_userdata ? sizeof( gfx::vertex_userdata ) : 0 ) };
     m_vertexbuffer->allocate( gl::buffer::ARRAY_BUFFER, static_cast<int>(vertexcount * vertex_size), GL_STATIC_DRAW );
     if( ::glGetError() == GL_OUT_OF_MEMORY ) {
         ErrorLog( "openGL error: out of memory; failed to create a geometry buffer" );
@@ -251,14 +284,29 @@ void opengl46_vaogeometrybank::setup_buffer()
 		setup_userdata();
 }
 
+std::size_t
+opengl46_vaogeometrybank::vertex_stride() const {
+
+    return ( m_compact ? sizeof( glm::vec3 ) + sizeof( compact_attributes ) : sizeof( basic_vertex ) );
+}
+
 void
 opengl46_vaogeometrybank::setup_attrib(size_t offset)
 {
-    m_vao->setup_attrib( *m_vertexbuffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, position) + offset * sizeof( basic_vertex ) );
+    if( m_compact ) {
+        // the positions, then the attributes: the texture coordinates where basic_vertex has them, the tangent frame as a quaternion
+        // of normalised shorts at a location of its own (5), which the COMPACT_VERTEX variants of the shaders read
+        auto const attributes { m_vertex_count * sizeof( glm::vec3 ) + offset * sizeof( compact_attributes ) };
+        m_vao->setup_attrib( *m_vertexbuffer, 0, 3, GL_FLOAT, sizeof( glm::vec3 ), static_cast<int>( offset * sizeof( glm::vec3 ) ) );
+        m_vao->setup_attrib( *m_vertexbuffer, 2, 2, GL_FLOAT, sizeof( compact_attributes ), static_cast<int>( attributes + offsetof( compact_attributes, texture ) ) );
+        m_vao->setup_attrib( *m_vertexbuffer, 5, 4, GL_SHORT, sizeof( compact_attributes ), static_cast<int>( attributes + offsetof( compact_attributes, qtangent ) ), true );
+        return;
+    }
+    m_vao->setup_attrib( *m_vertexbuffer, 0, 3, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, position) + offset * sizeof( basic_vertex ) ) );
     // NOTE: normal and color streams share the data
-    m_vao->setup_attrib( *m_vertexbuffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, normal) + offset * sizeof( basic_vertex ) );
-    m_vao->setup_attrib( *m_vertexbuffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, texture) + offset * sizeof( basic_vertex ) );
-	m_vao->setup_attrib( *m_vertexbuffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), offsetof(basic_vertex, tangent) + offset * sizeof( basic_vertex ) );
+    m_vao->setup_attrib( *m_vertexbuffer, 1, 3, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, normal) + offset * sizeof( basic_vertex ) ) );
+    m_vao->setup_attrib( *m_vertexbuffer, 2, 2, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, texture) + offset * sizeof( basic_vertex ) ) );
+	m_vao->setup_attrib( *m_vertexbuffer, 3, 4, GL_FLOAT, sizeof( basic_vertex ), static_cast<int>( offsetof(basic_vertex, tangent) + offset * sizeof( basic_vertex ) ) );
 }
 
 // a line for the debug panel: the pages of the shared buffers and how much of them the banks take
@@ -279,15 +327,15 @@ opengl46_vaogeometrybank::shared_info() {
         indexcapacity += page->indexcapacity;
         vertices += page->vertexcapacity;
         indices += page->indexcapacity;
-        for( auto const &part : page->freevertices ) { vertices -= part.second; }
-        for( auto const &part : page->freeindices ) { indices -= part.second; }
+        for( auto const &[partoffset, partsize] : page->freevertices ) { vertices -= partsize; }
+        for( auto const &[partoffset, partsize] : page->freeindices ) { indices -= partsize; }
         parts += page->freevertices.size();
     }
-    auto const mib = []( std::size_t const Bytes ) { return std::to_string( ( Bytes + ( 1u << 19 ) ) >> 20 ) + " MiB"; };
-    return
-        " shared geometry buffers: " + std::to_string( pages.size() ) + " pages, " + std::to_string( users ) + " banks, vertices "
-        + mib( vertices * sizeof( basic_vertex ) ) + " of " + mib( vertexcapacity * sizeof( basic_vertex ) ) + ", indices "
-        + mib( indices * sizeof( basic_index ) ) + " of " + mib( indexcapacity * sizeof( basic_index ) ) + ", " + std::to_string( parts ) + " free parts\n";
+    auto const mib = []( std::size_t const Bytes ) { return std::format( "{} MiB", ( Bytes + ( 1u << 19 ) ) >> 20 ); };
+    return std::format(
+        " shared geometry buffers: {} pages, {} banks, vertices {} of {}, indices {} of {}, {} free parts\n",
+        pages.size(), users, mib( vertices * sizeof( basic_vertex ) ), mib( vertexcapacity * sizeof( basic_vertex ) ),
+        mib( indices * sizeof( basic_index ) ), mib( indexcapacity * sizeof( basic_index ) ), parts );
 }
 
 // binds the vao the bank is drawn with: the one of its page of the shared buffers, or its own
@@ -315,12 +363,20 @@ opengl46_vaogeometrybank::upload_chunk( chunk_record &Record, geometry_chunk con
     m_vao->bind();
     // we may potentially need to upload new buffer data before we can draw it
     if( Record.index_count > 0 ) {
-        m_indexbuffer->upload( gl::buffer::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), Record.index_offset * sizeof( gfx::basic_index ), Record.index_count * sizeof( gfx::basic_index ) );
+        m_indexbuffer->upload( gl::buffer::ELEMENT_ARRAY_BUFFER, Chunk.indices.data(), static_cast<int>( Record.index_offset * sizeof( gfx::basic_index ) ), Record.index_count * sizeof( gfx::basic_index ) );
     }
-    m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.vertices.data(), Record.vertex_offset * sizeof( gfx::basic_vertex ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
+    if( m_compact ) {
+        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.positions.data(), static_cast<int>( Record.vertex_offset * sizeof( glm::vec3 ) ), static_cast<int>( Record.vertex_count * sizeof( glm::vec3 ) ) );
+        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.attributes.data(),
+            static_cast<int>( m_vertex_count * sizeof( glm::vec3 ) + Record.vertex_offset * sizeof( gfx::compact_attributes ) ),
+            static_cast<int>( Record.vertex_count * sizeof( gfx::compact_attributes ) ) );
+    }
+    else {
+        m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.vertices.data(), static_cast<int>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), Record.vertex_count * sizeof( gfx::basic_vertex ) );
+    }
     if( Record.has_userdata ) {
         m_vertexbuffer->upload( gl::buffer::ARRAY_BUFFER, Chunk.userdata.data(),
-            static_cast<int>( m_vertex_count * sizeof( gfx::basic_vertex ) + Record.vertex_offset * sizeof( gfx::vertex_userdata ) ),
+            static_cast<int>( m_vertex_count * vertex_stride() + Record.vertex_offset * sizeof( gfx::vertex_userdata ) ),
             static_cast<int>( Record.vertex_count * sizeof( gfx::vertex_userdata ) ) );
     }
     Record.is_good = true;
@@ -334,8 +390,39 @@ opengl46_vaogeometrybank::draw_group_() const {
 }
 
 void opengl46_vaogeometrybank::setup_userdata(size_t offset) {
-	const size_t offset_evaluated = m_vertex_count * sizeof(basic_vertex) + offset * sizeof( vertex_userdata );
-	m_vao->setup_attrib( *m_vertexbuffer, 4, 4, GL_FLOAT, sizeof( vertex_userdata ), offsetof(vertex_userdata, data) + offset_evaluated );}
+	const size_t offset_evaluated = m_vertex_count * vertex_stride() + offset * sizeof( vertex_userdata );
+	m_vao->setup_attrib( *m_vertexbuffer, 4, 4, GL_FLOAT, sizeof( vertex_userdata ), static_cast<int>( offsetof(vertex_userdata, data) + offset_evaluated ) );}
+
+bool
+opengl46_vaogeometrybank::CompactUsable() {
+
+    return false == compactFailed().load();
+}
+
+void
+opengl46_vaogeometrybank::bindLayoutProgram() {
+
+    auto *const bound { gl::program::bound() };
+    if( bound == nullptr ) { return; }
+    if( false == m_compact ) {
+        if( auto *const full { bound->FullLayout() }; full != nullptr ) {
+            full->bind();
+        }
+        return;
+    }
+    std::string reason;
+    if( auto *const compact { bound->CompactLayout( reason ) }; compact != nullptr ) {
+        compact->bind();
+        return;
+    }
+    // without the variant the bank would be left out for good: the banks of the compact layout go back to basic_vertex, this one now
+    if( false == compactFailed().exchange( true ) ) {
+        ErrorLog( std::format( "the compact vertex variant of a program {}; EU07M models and the shapes of the scenery are drawn from basic_vertex from now on", reason ) );
+    }
+    delete_buffer();
+    setup_buffer();
+    bound->bind();
+}
 
 // draw() subclass details
 // NOTE: units and stream parameters are unused, but they're part of (legacy) interface
@@ -344,6 +431,7 @@ std::size_t
 opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stream_units const &Units, unsigned int const Streams )
 {
     setup_buffer();
+    bindLayoutProgram();
 
     auto &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
 	// sanity check; shouldn't be needed but, eh
@@ -357,13 +445,13 @@ opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stre
         bind_vao();
         ::glDrawRangeElementsBaseVertex(
             chunk.type,
-            0, chunkrecord.vertex_count,
-            chunkrecord.index_count, GL_UNSIGNED_INT, reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
-            chunkrecord.vertex_offset );
+            0, static_cast<GLuint>( chunkrecord.vertex_count ),
+            static_cast<GLsizei>( chunkrecord.index_count ), GL_UNSIGNED_INT, reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
+            static_cast<GLint>( chunkrecord.vertex_offset ) );
     }
     else {
         bind_vao();
-        ::glDrawArrays( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count );
+        ::glDrawArrays( chunk.type, static_cast<GLint>( chunkrecord.vertex_offset ), static_cast<GLsizei>( chunkrecord.vertex_count ) );
     }
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
     switch( chunk.type ) {
@@ -379,6 +467,7 @@ std::size_t
 opengl46_vaogeometrybank::draw_instanced_( gfx::geometry_handle const &Geometry, gfx::stream_units const &Units, std::size_t const InstanceCount, std::uint32_t const BaseInstance, unsigned int const Streams )
 {
     setup_buffer();
+    bindLayoutProgram();
 
     auto &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
     if( chunkrecord.vertex_count == 0 ) { return 0; }
@@ -386,21 +475,21 @@ opengl46_vaogeometrybank::draw_instanced_( gfx::geometry_handle const &Geometry,
     auto const &chunk = gfx::geometry_bank::chunk( Geometry );
     upload_chunk( chunkrecord, chunk );
 
-    GLsizei const inst_count = static_cast<GLsizei>(InstanceCount);
+    auto const inst_count = static_cast<GLsizei>(InstanceCount);
 
     if( chunkrecord.index_count > 0 ) {
         bind_vao();
         ::glDrawElementsInstancedBaseVertexBaseInstance(
             chunk.type,
-            chunkrecord.index_count, GL_UNSIGNED_INT,
+            static_cast<GLsizei>( chunkrecord.index_count ), GL_UNSIGNED_INT,
             reinterpret_cast<void const *>( chunkrecord.index_offset * sizeof( gfx::basic_index ) ),
             inst_count,
-            chunkrecord.vertex_offset,
+            static_cast<GLint>( chunkrecord.vertex_offset ),
             BaseInstance );
     }
     else {
         bind_vao();
-        ::glDrawArraysInstancedBaseInstance( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count, inst_count, BaseInstance );
+        ::glDrawArraysInstancedBaseInstance( chunk.type, static_cast<GLint>( chunkrecord.vertex_offset ), static_cast<GLsizei>( chunkrecord.vertex_count ), inst_count, BaseInstance );
     }
 
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
@@ -439,6 +528,7 @@ void
 opengl46_vaogeometrybank::draw_indirect_( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, unsigned int const /*Streams*/ )
 {
     setup_buffer();
+    bindLayoutProgram();
 
     auto const &chunkrecord = m_chunkrecords.at(Geometry.chunk - 1);
     if( chunkrecord.vertex_count == 0 ) { return; }
@@ -459,6 +549,7 @@ bool
 opengl46_vaogeometrybank::draw_indirect_multi_( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, std::uint32_t const Count, std::uint32_t const Stride )
 {
     setup_buffer();
+    bindLayoutProgram();
 
     // the counts of the chunks are in the commands, which may be for chunks other than this one
     if( ( false == has_buffer() ) || ( Count == 0 ) ) { return true; }
@@ -483,6 +574,7 @@ opengl46_vaogeometrybank::draw_batch_( gfx::geometry_handle const *First, gfx::g
     std::size_t count { 0 };
 
     setup_buffer();
+    bindLayoutProgram();
 
     std::array<GLint, 64> offsets;
     std::array<GLsizei, 64> sizes;
@@ -536,6 +628,14 @@ opengl46_vaogeometrybank::release_() {
     delete_buffer();
 }
 
+// clear() subclass details
+void
+opengl46_vaogeometrybank::clear_() {
+
+    m_chunkrecords.clear();
+    delete_buffer();
+}
+
 void
 opengl46_vaogeometrybank::delete_buffer() {
 
@@ -549,7 +649,10 @@ opengl46_vaogeometrybank::delete_buffer() {
             std::erase_if( pages, [ emptied ]( std::unique_ptr<opengl46_geometry_page> const &Page ) { return Page.get() == emptied; } );
         }
         m_page = nullptr;
-        m_pagevertexoffset = m_pagevertexcount = m_pageindexoffset = m_pageindexcount = 0;
+        m_pagevertexoffset = 0;
+        m_pagevertexcount = 0;
+        m_pageindexoffset = 0;
+        m_pageindexcount = 0;
     }
 	m_vao.reset();
 	m_vertexbuffer.reset();

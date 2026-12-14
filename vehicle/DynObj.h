@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <functional>
 
 #include "utilities/Classes.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
+#include "model/partposes.h"
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
@@ -33,14 +35,19 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <limits>
+#include <map>
 #include <vector>
 #include <memory>
+
+// the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
+namespace snow_wake { class Haze; }
 
 class script_screen; // scripting/scriptscreens.h
 namespace simulation::snapshot {
 class record; // simulation/simulationsnapshot.h
 }
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
+namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -122,8 +129,20 @@ class TAnimPant
     double fAngleU; // Ra: aktualny kąt ramienia górnego
     double NoVoltTime; // czas od utraty kontaktu z drutem
     TTraction *hvPowerWire; // aktualnie podczepione druty, na razie tu
+    // iskrzenie (catenary_arcing): ślizg był w styku pod prądem w poprzednim kroku, i ten prąd
+    bool ArcContact { false };
+    bool ArcKnown { false }; // stan styku już znany (pierwszy krok po wczytaniu nie daje błysku dotknięcia)
+    double ArcCurrent { 0.0 };
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
     float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
+    // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
+    // since the contact last held (the contact coming back after it isn't the pantograph coming up to the wire)
+    double contact_break{0.0};
+    bool contact_broken{false};
+    // the arc a break under a current strikes (physics.weather.arcs): how strong it is now, 0..1, and where, world space (the head of
+    // the pantograph at the wire)
+    float arc{0.f};
+    glm::dvec3 arc_position{0.0};
     // double fHorizontal; //Ra 2015-01: położenie drutu względem osi pantografu
 
     // factory ktore mozna nadpisac z fiza
@@ -133,6 +152,12 @@ class TAnimPant
 	float rg2rf{1.f}; // mnoznik obrotu ramienia gornego 2
 	float slizgrf{1.f}; // mnoznik obrotu slizgacza
 	void common_pantograph_settings();
+	// the lower arm at the Angle, the upper one and the height of the strip (PantWys) following it, unless the arms would go past
+	// the most they open
+	void SetLowerArm(double Angle);
+	// the arms moved till the strip touches the wire at PantTraction, as the air brings them to over the steps of their motion
+	// (TDynamicObject::updatePantographMotion()), or as far as they open
+	void ReachWire();
 	void AKP_4E();
 	void WBL85();
 	void DSAx();
@@ -196,6 +221,21 @@ enum class announcement_t : int {
     chime,
     end
 };
+
+// physics.lod: whether the brakes of a running consist let it go kinematically: released, the most applied brake cylinder at most
+// MostApplied [bar] as its driver counts it (TController::BrakesReleaseLevel()), and settled. the kinematic step keeps the brakes
+// as they are, so a consist going kinematically with its brakes still applied (releasing after a running brake test, say) would run
+// braked the whole way and hand its driver back a brake it took for released
+inline bool KinematicBrakesReleased( double const MostApplied, bool const Settled ) {
+    return Settled && ( MostApplied <= 0.4 );
+}
+
+// physics.lod: whether a consist going kinematically brakes for the stop Distance [m] ahead kinematically: nearer than it would brake
+// to it late (LateDistance), or braking so since its last tick (Latched) with the stop still nearer than it would go by its forces
+// again for (StopDistance). a stop farther, as when a signal ahead clears and another at stop lies beyond it, isn't braked for so
+inline bool KinematicLateStop( bool const Latched, double const Distance, double const LateDistance, double const StopDistance ) {
+    return ( Latched && ( Distance < StopDistance ) ) || ( Distance <= LateDistance );
+}
 
 // parameters for the material object, as currently used by various simulator models
 class TDynamicObject { // klasa pojazdu
@@ -358,13 +398,10 @@ private:
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
-	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
-	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
-	std::vector<int> workingSwitchPos = std::vector<int>(8, 0); // working switch position (to not break wipers when switching modes)
-	std::vector<double> dWiperPos; // timing na osi czasu animacji wycieraczki
-	std::vector<bool> wiperDirection = std::vector<bool>(8, false); // false - return direction; true - out direction
-	std::vector<bool> wiper_playSoundFromStart = std::vector<bool>(8, false);
-	std::vector<bool> wiper_playSoundToStart = std::vector<bool>(8, false); 
+	// the wipers of the vehicle (physics/components/wipers.h) as their last step left them, for the renderers: where each is
+	// (0 parked .. 1 at the far end) and whether it goes back
+	std::vector<double> dWiperPos;
+	std::vector<bool> wiperDirection;
     double NoVoltTime; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
@@ -413,6 +450,8 @@ private:
         // TODO: split pantograph sound into one for contact of arm with the wire, and electric arc sound
         sound_source sPantUp { sound_placement::external };
         sound_source sPantDown { sound_placement::external };
+        // the crackle of an arc at a break of the contact ("pantographarc:" of the .mmd, else made by the simulator)
+        sound_source arc { sound_placement::external, 250.f };
     };
 
     struct door_sounds {
@@ -625,10 +664,15 @@ private:
 	bool sWiperToParkPlayed{false};
     sound_source sWiperFromPark { sound_placement::internal };
 	bool sWiperFromParkPlayed{false};
+	sound_source wiperAirSound { sound_placement::internal }; // wiperair: the air of pneumatic wipers, while it moves them
 
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
+    double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
+    float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
@@ -673,6 +717,7 @@ private:
   public:
     int iHornWarning; // numer syreny do użycia po otrzymaniu sygnału do jazdy
     bool bEnabled; // Ra: wyjechał na portal i ma być usunięty
+    int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
   protected:
     int iNumAxles; // ilość osi
     std::string asModel;
@@ -684,6 +729,28 @@ private:
     // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
     int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
+    // the snow on the track under the axles into Track (the more of the two: the leading one meets it), the places the moving
+    // vehicle goes over pushed clear of it (TTrack::snow_at(), physics.snow)
+    void snow_on_track( TTrackParam &Track );
+    // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
+    // them left them; the wheels of a moving vehicle go over them now
+    void rails_on_track( TTrackParam &Track );
+    // the weather the vehicle runs in (physics::Vehicle::RunningWeather()): what falls, the snow around, the wind, the air; worked
+    // out from the scenery around the vehicle and handed to its physics
+    void weather_on_vehicle( TTrackParam const &Track );
+    TWeatherParam weather_around( TTrackParam const &Track ) const;
+    // whether the ice on the wire breaks the contact of a pantograph in this step (physics.weather.pantographs)
+    bool wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime );
+  public:
+    // where the strip of a pantograph meets the wire, world space
+    glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
+    // how much snow it throws up now, 0..1 (snow_wake::Strength()): none without the snow on the tracks in the physics
+    float snow_thrown() const {
+        return m_snowthrown; }
+    // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
+    // from buffer to buffer, take what it throws up (snow_wake::Haze, gfx.snow.wake)
+    void stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const;
+  private:
     // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
     // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
     // and the vehicle coupled there. none while they run on one way
@@ -773,6 +840,8 @@ private:
     TDynamicObject();
     ~TDynamicObject();
 	void place_on_track(TTrack *Track, double fDist, bool Reversed);
+	// the axles were put somewhere else: the antennas of the train protection are placed by them anew with the next move
+	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
         std::string Name, std::string BaseDir, std::string asReplacableSkin, std::string Type_Name,
@@ -815,6 +884,20 @@ private:
     UpdateStage UpdateBeforeMovement( double dt1 );
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
+    // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
+    // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
+    void UpdateKinematic(double Deltatime);
+    // physics.lod: the vehicle placed by its axles after its kinematic step: its position, its axes and its matrix, which depend
+    // on nothing but the vehicle, so the vehicles of the ticks are placed on many threads at once. true if it runs onto a switch
+    // forked, which UpdateKinematicForks() then looks at, on the main thread
+    bool PlaceKinematic();
+    void UpdateKinematicForks() { update_forks(); }
+    // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
+    bool IsKinematic() const { return kinematic.active; }
+    // physics.lod: its consist goes by its forces again (vehicle_table::updateKinematicConsists())
+    void EndKinematic();
+    double KinematicTickTime() const { return kinematic.time; }
 private:
     // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
     // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
@@ -839,6 +922,29 @@ private:
     // the move along the tracks made ahead (moveAhead()), and where the vehicle was before it, for moveByPhysics()
     bool movedAhead { false };
     glm::dvec3 aheadFrom { 0.0 };
+    // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
+    // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
+    struct KinematicState {
+        bool active { false };
+        int phase { -1 }; // of the steps between the ticks, the one of the ticks of its consist (head)
+        std::uint64_t ticked { 0 }; // the step of the table of its last tick
+        std::size_t vehicles { 0 }; // in its consist at the last tick (head)
+        double pending { 0.0 }; // the time its consist has gone since the last tick [s] (head)
+        double time { 0.0 }; // the time the vehicle goes in the tick [s]
+        double standingsince { -1.0 }; // the time its consist stands by its forces with its driver not wanting to go since, or -1 (head)
+        bool waiting { false }; // its consist went kinematically standing (head)
+        double braking { 0.0 }; // what its brakes slow its consist down with [m/s2], 0 or negative, as they release (head)
+        bool stopping { false }; // its consist brakes kinematically for a stop which came up too near, till it stands (head)
+        bool stood { false }; // its consist stood so, and its driver's valve still brakes (head)
+        double handle { 0.0 }; // the position of the driver's brake valve its consist went kinematically standing with (head)
+        double independent { 0.0 }; // and of the independent brake (head)
+        bool resumed { false }; // its consist went by its forces again, and Update() has yet to bring its pantographs to the wire
+    };
+    KinematicState kinematic;
+    // physics.lod: the raised pantographs brought to the wire over them, when the consist goes by its forces again
+    void resumePantographs();
+    // whether the air raises the arms of the pantographs and the low voltage lets it
+    bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
@@ -851,8 +957,8 @@ private:
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
-    void updatePantograph( int i, double fPantCurrent, double &fCurrent, double dt1 );
-    void updatePantographVoltage( int i, TAnimPant const *p, double PantDiff, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
     void playPantographDropSounds();
     void updateWipers( double dt1 );
@@ -889,6 +995,24 @@ private:
     void move_axles( double Distance );
     // the axle which sets off the events, the second one in the way of the vehicle, picked again while both are on one track
     void pickEventAxle();
+    // the antennas of the train protection moved with the axles. they're kept while the scenery has points of the train
+    // protection and the vehicle carries a system of it, placed by the front axle; the one of the cab driven from reads them
+    void moveAtpAntennas( double const Distance );
+    void placeAtpAntennas();
+    void readAtpPoints();
+    // the point handed to the train protection of the vehicle. returns: true if it read it
+    bool readAtpPoint( TrackPoint const &Point, bool const Along );
+    // the radio block centre of the ETCS sends the train what the route ahead allows, every few seconds of a session; in level 1
+    // the infill ahead of a signal does, as the train comes to its end of authority
+    void updateEtcsRadio();
+    // the route ahead of the antenna of the cab driven from, for the track side of the ETCS
+    etcstrackside::RouteRequest etcsRouteRequest() const;
+    // at the place of the magnet (MagnetLocation) from the ends of the vehicle: by the front (coupler 0), by the rear
+    std::array<TTrackFollower, 2> atpAntennas;
+    std::array<std::vector<TTrackFollower::Passage>, 2> atpPassages;
+    bool atpPlaced { false };
+    double etcsRadioNext { 0.0 }; // [s] the time of the simulation of the next message of the radio block centre
+    std::string etcsLogged; // the mode and the level of the ETCS the log told of last
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it
@@ -933,6 +1057,11 @@ private:
     // the most triangles of terrain taken around the vehicle off the track
     static constexpr std::size_t off_track_triangles { 400000 };
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
+    // physics.lod: the kinematic step moved the axles, and PlaceKinematic() has yet to place the vehicle by them; where it was
+    // before and the time of the step, for its movement
+    bool m_placedue { false };
+    glm::dvec3 m_placefrom {};
+    double m_placetime { 0.0 };
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
     std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
@@ -1011,6 +1140,7 @@ public:
     TDimension const &Dimensions() const;
     double Speed() const; // along the vehicle, signed [m/s]
     int ActiveCab() const; // the cab the vehicle is driven from: 1 the front one, -1 the rear one, 0 none
+    int OccupiedCab() const; // the cab the crew is in: 1 the front one, -1 the rear one, 0 none
     float CompartmentLightIntensity() const;
     double CouplerAdapterHeight( VehicleEnd End ) const;
     double CouplerAdapterLength( VehicleEnd End ) const;
@@ -1043,6 +1173,10 @@ private:
     bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadWiperPrefix( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadWiperNames( cParser &parser, std::string &token );
+    void fitWipers();
+    void bindWiperArm( int wiper, std::array<std::string, 3> const &names );
     void loadSoundsSection( cParser &parser, std::string &token );
     void loadSoundsKeyword( cParser &parser, std::string &token );
     bool loadSoundsEngineKeyword( cParser &parser, std::string &token );
@@ -1096,6 +1230,51 @@ public:
     void SetLightDimmings();
     void RaLightsSet(int head, int rear);
     int LightList( VehicleEnd const Side ) const { return iInventory[ Side ]; }
+    // the hold of the editor on parts of the vehicle (the EU07M model window): the lamps, the coupler hooks and the hoses shown in
+    // a state of its choice, and the pantographs held up or down, whatever the vehicle does with them. nothing is held at first
+    enum class part_hold : std::uint8_t { none, off, on, xon };
+    enum class pantograph_hold : std::uint8_t { none, down, up };
+    static constexpr std::size_t held_part_total{ 24 };
+    // the name of the part, as its submodels are named in the model (headlamp11 for headlamp11_on and the like)
+    static char const *held_part_name( std::size_t Part );
+    // whether the model of the vehicle has the part
+    bool held_part_present( std::size_t Part ) const;
+    part_hold held_part( std::size_t Part ) const { return m_heldparts[ Part ]; }
+    void hold_part( std::size_t Part, part_hold Hold ) { m_heldparts[ Part ] = Hold; }
+    // the part the submodel is, or is in; held_part_total when it's none of them
+    std::size_t part_of( TSubModel const *Submodel ) const;
+    // the parts of the body its lamps show when lit: the head lamps, the high beams, the head signals and the end signals (the editor
+    // hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
+    int pantograph_count() const;
+    pantograph_hold held_pantograph( int Pantograph ) const { return m_heldpantographs[ Pantograph ]; }
+    // held up or down, the pantograph goes there at its own pace, to the wire above it if there's one
+    void hold_pantograph( int Pantograph, pantograph_hold Hold );
+    // moves the held pantographs on by the time, where the simulation stands still (the editor)
+    void step_held_pantographs( double Timedelta );
+    // the pantograph the submodel is an arm of, or is in; -1 when it's none
+    int pantograph_of( TSubModel const *Submodel ) const;
+    // every hold let go of: the parts and the pantographs are the vehicle's own again (the editor closed, another vehicle picked)
+    void release_holds();
+    // the parts of the models of the vehicle (its body, its cab) the editor shows moving, set after the animations of the vehicle
+    // each time it's drawn (ABuLittleUpdate())
+    part_poses &EditorPoses() { return editorPoses; }
+    // the same set on the cab model when it's drawn (Render_cab()): the cab is drawn apart from the vehicle, after the gauges of the
+    // cab have set its levers
+    void ApplyEditorPoses() const { editorPoses.Apply(); }
+  private:
+    mutable part_poses editorPoses; // see EditorPoses(); changed by the drawing, which sees the vehicle const // NOSONAR: set and read on the thread drawing alone, as the animations of the vehicle are
+    struct held_part_entry {
+        char const *name;
+        AirCoupler TDynamicObject::*part;
+    };
+    static std::array<held_part_entry, held_part_total> const &held_part_table();
+    // the parts held by the editor shown as it holds them, after the vehicle has set them; true when any is held
+    bool apply_held_parts();
+    static void move_pantograph( TAnimPant &Pantograph, bool Up, double Timedelta );
+    std::array<part_hold, held_part_total> m_heldparts {};
+    std::array<pantograph_hold, 2> m_heldpantographs {};
+  public:
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
     bool has_signal_pc5_on() const;
@@ -1151,6 +1330,9 @@ public:
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
+    // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
+    // movement the velocities of the frame take, for the motion blur and the temporal anti-aliasing
+    void SetDrawnMovement(glm::dvec3 const &Movement);
 	void move_set(double distance);
     // playes specified announcement, potentially preceding it with a chime
     void announce( announcement_t const Announcement, bool const Chime = true );
@@ -1167,6 +1349,8 @@ public:
 // TBD, TODO: make an object out of it
 public:
 // methods
+    // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
+    void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
     void update_shake( double const Timedelta );
     std::pair<double, double> shake_angles() const;
 // members
@@ -1207,6 +1391,10 @@ public:
 
 
 class flank_zones; // vehicle/dynamic/flankzones.h
+class RoadZones; // vehicle/dynamic/roadzones.h
+namespace roadcontact {
+struct Share; // vehicle/roadcontact.h
+}
 
 class vehicle_table : public basic_table<TDynamicObject> {
 
@@ -1236,6 +1424,10 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // the positions of the vehicles by their places in the table, as the last update left them: for what picks the vehicles by
+    // where they are without reading each of them. a vehicle moved outside the update is seen there after the next update
+    std::vector<glm::dvec3> const &
+        positions() const { return m_positions; }
     // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
     // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
     // const makes them, without the zones, which the next update builds
@@ -1244,7 +1436,7 @@ public:
     flank_zones &
         flank_state();
     // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
-    // contacts are made anew at the next update
+    // contacts and the crossing zones of the road collisions are made anew at the next update
     void
         tracks_changed();
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
@@ -1268,16 +1460,16 @@ private:
         erase_disabled();
     // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
     void
-        update_neighbours_and_facts();
+        update_neighbours_and_facts( std::vector<std::uint8_t> const &Coarse );
     // the facts of the vehicle at Index in the table, once the places of all of them are set
     void
         take_facts( std::size_t const Index );
-    // the facts of all the vehicles, on the threads of worker_pool
+    // the facts of all the vehicles but those left alone in Coarse (physics.lod), on the threads of worker_pool
     void
-        take_all_facts();
+        take_all_facts( std::vector<std::uint8_t> const &Coarse );
     // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
     bool
-        make_groups();
+        make_groups( std::vector<std::uint8_t> const &Coarse );
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
@@ -1306,9 +1498,71 @@ private:
     // the trains it closes in on
     void
         update_coupler_physics() const;
-    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
+    // physics.lod: marks in Coarse the vehicles of the consists far from everyone, which go kinematically: 2 those of the consists
+    // which have their tick in this update, and get their speed for the time since the last one; 3 the others, left alone
     void
-        update_brake_pipes( double const Deltatime );
+        updateKinematicConsists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
+    // what the tick of a consist decides, worked out on the threads of worker_pool (decideKinematicConsist(), which changes
+    // nothing) and done after all of them, in the order of the drivers (updateKinematicConsist())
+    struct KinematicDecision {
+        TDynamicObject *head { nullptr };
+        TController const *controller { nullptr };
+        std::vector<TDynamicObject *> train;
+        physics::Vehicle *occupied { nullptr }; // the vehicle the driver sits in
+        double standingsince { -1.0 };
+        bool ending { false }; // the driver no longer leads the consist kinematically: its last tick
+        bool stopping { false }; // braking kinematically for a stop which came up too near, till the consist stands
+        bool stood { false }; // standing after it, the driver's valve still braking
+        bool eligible { false };
+        double time { 0.0 }; // the time the consist goes in the tick [s]
+        double braking { 0.0 };
+        double speed { 0.0 };
+        double acceleration { 0.0 };
+        // the places of the vehicles of the train, and whether its couplings join none but them, so that the ticks applied at
+        // once touch none of the vehicles of each other
+        std::vector<std::uint32_t> places;
+        bool separate { false };
+    };
+    KinematicDecision
+        decideKinematicConsist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
+    void
+        updateKinematicConsist( KinematicDecision const &Decision );
+    void
+        findKinematicDrivers();
+    void
+        queueKinematicTick( TDynamicObject &Vehicle, bool Enabled, double Deltatime );
+    void
+        markKinematicVehicles( std::vector<std::uint8_t> &Coarse );
+    std::vector<KinematicDecision> m_kinematicdecisions; // of the ticks of a step, kept for the memory
+    // the vehicles of the ticks of the update placed by their axles after the steps of all of them, see
+    // TDynamicObject::PlaceKinematic()
+    void
+        placeKinematicVehicles();
+    std::vector<std::uint32_t> m_placed; // the places of the vehicles of the ticks of the update
+    std::vector<std::uint8_t> m_forked; // of each of them, whether it runs onto a switch forked
+    std::uint64_t m_kinematicstep { 0 }; // the steps of updateKinematicConsists()
+    int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
+    unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
+    // gives the vehicles added to the table since the last update their places (TDynamicObject::m_tableindex) and room in the
+    // arrays kept by the places. the table only grows, a vehicle keeps its place
+    void
+        indexNewVehicles();
+    std::size_t m_indexed { 0 }; // the vehicles given their places
+    // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
+    // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them
+    std::vector<std::uint64_t> m_kinematicticked;
+    std::vector<std::uint8_t> m_kinematicactive;
+    std::vector<std::uint64_t> m_kinematicapplied; // the step whose tick touched each vehicle, to find the trains which share one
+    // whether the ticks of the step touch none of the vehicles of each other, so that they are applied at once
+    bool
+        kinematicTicksSeparate();
+    // the places of the vehicles with a driver, gathered anew every kinematic period and when vehicles come
+    std::vector<std::uint32_t> m_kinematicdrivers;
+    int m_kinematicdriversdue { 0 }; // the steps till they are gathered anew
+    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did.
+    // Coarse: as in update()
+    void
+        update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse );
     // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
     void
         collect_brake_pipes( TDynamicObject const *Vehicle );
@@ -1317,7 +1571,8 @@ private:
         exchange_brake_pipes( double const Deltatime );
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
-        report_derailments();
+        report_derailments( std::vector<std::uint8_t> const &Coarse );
+    std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second
@@ -1343,6 +1598,26 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
+    // physics.collisions.road: the road vehicles and the trains meet at the level crossings, the road vehicles at the junctions
+    // (vehicle/roadcontact.h): looked at only for a vehicle moving with an axle on a track of a crossing zone
+    // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
+    void
+        updateRoadContacts( double const deltaTime );
+    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    void
+        gatherRoadPairs( TDynamicObject *vehicle );
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
+    void
+        roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
+    // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane
+    // (vehicle_dynamic::RoadWreckMeets()), the footprints in the plan: the hit by the rules of the road collisions, not by those
+    // of a vehicle on the rails, the road vehicle a wreck as it would be on its lane; then the one off the track moved out
+    static void
+        roadWreckContact( TDynamicObject &loose, derail_motion::footprint const &loosePrint, TDynamicObject &car, derail_motion::footprint const &carPrint, derail_motion::contact const &hit );
+    // the share of a road hit the vehicle takes; a wreck leaves its lane thrown by the hit, which the motion off the track
+    // (vehicle/derailmotion.h) takes on
+    static void
+        takeRoadShare( TDynamicObject &vehicle, roadcontact::Share const &share, std::string_view const why );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1352,8 +1627,9 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
-    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
-    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    // a test run without the assets (test.noassets), and world.regions (global_settings::own_draws()): each vehicle, or group of the
+    // steps of the physics, draws from an engine seeded by the frame and its name, not by the run's engine, so the trains draw the same
+    // whatever else the scenery has (the road vehicles, the vehicles of the regions not loaded)
     bool m_owndraws { false };
     std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
@@ -1363,6 +1639,17 @@ private:
     std::shared_ptr<flank_zones> m_flankzones;
     std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
     bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
+    // the crossing zones of updateRoadContacts(); the pairs of an update
+    std::shared_ptr<RoadZones> roadZones;
+    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> roadPairs;
+    // two vehicles in a road contact: what the log tells when they part
+    struct RoadMeeting {
+        std::string names; // "<first> and <second>"
+        double depth { 0.0 }; // the most they overlapped by [m]
+        bool seen { false }; // in the contact in this update
+    };
+    // by the pair, the places of the vehicles in the table, the earlier first: told in the same order in every run
+    std::map<std::pair<std::uint32_t, std::uint32_t>, RoadMeeting> roadMeetings;
 };
 
 

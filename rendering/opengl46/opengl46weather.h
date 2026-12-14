@@ -73,6 +73,11 @@ class opengl46_weather
 	{
 		return m_state.cloud_shadows();
 	}
+	// the map of the haze of the snow the vehicles throw up, for the fog volume (gfx::weather_state::snow_wake())
+	void snow_wake(glm::vec4 const &Origin, glm::vec4 const &Params, glm::mat4 const &Clear)
+	{
+		m_state.snow_wake(Origin, Params, Clear);
+	}
 	// fog density of a regular draw (model_ubs.fog_density): 1 / the fog range
 	float fog_density() const
 	{

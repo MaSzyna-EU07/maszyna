@@ -99,6 +99,23 @@ def variant_jobs(sources, name, deps, variants, onlyused):
     return jobs + [(v, ['-D%s=1' % v]) for v in variants if (not onlyused) or (v in text)]
 
 
+def compile_binary(glslc, env, defines, source, target):
+    # compiles one binary with glslc, its messages passed on; returns whether it was made
+    command = [glslc, '--target-env=' + env] + defines + [source, '-o', target]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.stderr.strip():
+        sys.stderr.write(result.stderr)
+    return result.returncode == 0
+
+
+def remove_stale(binaries, binarydir, binary):
+    # the binary of an earlier run would stay beside a source it no longer matches
+    stale = os.path.join(binaries, binary)
+    if os.path.isfile(stale):
+        os.remove(stale)
+        print('removed the stale %s/%s' % (binarydir, binary), file=sys.stderr)
+
+
 def compile_tree(glslc, shaders, tree, failed):
     # compiles one tree of TREES into its directory of binaries with its manifest.txt; returns how many binaries were made
     sourcedir, binarydir, env, variants, onlyused = tree
@@ -117,17 +134,9 @@ def compile_tree(glslc, shaders, tree, failed):
             continue
         for variant, defines in variant_jobs(sources, name, deps, variants, onlyused):
             binary = name + ('.' + variant if variant else '') + '.spv'
-            command = [glslc, '--target-env=' + env] + defines + [os.path.join(sources, name), '-o', os.path.join(binaries, binary)]
-            result = subprocess.run(command, capture_output=True, text=True)
-            if result.stderr.strip():
-                sys.stderr.write(result.stderr)
-            if result.returncode != 0:
+            if not compile_binary(glslc, env, defines, os.path.join(sources, name), os.path.join(binaries, binary)):
                 failed.append('%s/%s' % (binarydir, binary))
-                # the binary of an earlier run would stay beside a source it no longer matches
-                stale = os.path.join(binaries, binary)
-                if os.path.isfile(stale):
-                    os.remove(stale)
-                    print('removed the stale %s/%s' % (binarydir, binary), file=sys.stderr)
+                remove_stale(binaries, binarydir, binary)
                 continue
             count += 1
             manifest += ['%s %s %s' % (binary, dep, file_hash(os.path.join(sources, dep))) for dep in deps]
