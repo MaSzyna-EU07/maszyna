@@ -45,17 +45,8 @@ struct deserializer_state {
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
-	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
-	// tracks under them, the names of the vehicles, and whether any of those keeps regions loaded (simulation::keeps_regions)
-	struct recorded_trainset {
-		std::size_t first { 0 };
-		std::size_t last { 0 };
-		std::vector<std::uint64_t> regions;
-		std::vector<std::string> vehicles;
-		bool keeps { false };
-	};
-	std::vector<recorded_trainset> trainsets;
-	std::size_t trainsetstart { 0 };
+	// the trainsets recorded
+	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
 	struct binding_source {
 		std::string_view reason;
@@ -84,6 +75,9 @@ struct deserializer_state {
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
+	// with world.regions, once the start is loaded: the statements the regions loaded later and let go of can still replay, cut out of
+	// the table, whose statements and contexts go (state_serializer::trimRegions())
+	world_logic_cache::KeptStatements kept;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
 	std::size_t ordercursor { 0 };
@@ -202,6 +196,10 @@ private:
     void replay_statement( deserializer_state &State, std::size_t Index );
     // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
     void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // with world.regions, once the start is loaded: what is kept for the regions loaded later and let go of, and only that. the state of
+    // the load goes when nothing is left to load later; otherwise the statements no region can replay any more and their tapes go, and
+    // the tapes kept in memory are mapped from temporary files (world_logic_cache::KeepStatements(), KeepSegments())
+    void trimRegions();
     // replays the statements of the regions, in the order of the tape, and initializes what they made
     void load_regions( std::vector<std::uint64_t> const &Regions );
     // with world.regions: lets go of the regions of the logic no vehicle has needed for a while (simulation/regionrelease.h)
