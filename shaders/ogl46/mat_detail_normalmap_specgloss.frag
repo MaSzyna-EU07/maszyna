@@ -40,7 +40,7 @@ layout(binding = 3) uniform sampler2D specgloss;
 
 void main()
 {
-	vec4 tex_color = texture(diffuse, f_coord);
+	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
