@@ -27,7 +27,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #ifndef _WIN32
 #include <spawn.h>
 #include <unistd.h>
@@ -55,7 +54,6 @@ extern char **environ;
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
-#include "vehicle/DynObj.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"

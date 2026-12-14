@@ -47,7 +47,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/renderposes.h"
 
 #include <algorithm>
-#include <format>
 
 /*
 namespace input {

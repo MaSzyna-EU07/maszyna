@@ -34,12 +34,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "rendering/screenshot.h"
 #include "utilities/translation.h"
-#include "vehicle/Train.h"
 #include "utilities/Timer.h"
 #include "utilities/memorystats.h"
 #include "utilities/framepacer.h"
 #include "utilities/hardwareprobe.h"
-#include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
@@ -52,16 +50,12 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <vector>
-#include "utilities/translation.h"
 #include "physics/vehicle.h"
 
 #if WITH_DISCORD_RPC
 #include "ref/discord-rpc/include/discord_rpc.h"
 #include <discord_rpc.h>
 #endif
-
-#include <chrono>
-#include "utilities/translation.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")

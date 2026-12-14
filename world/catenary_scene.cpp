@@ -44,7 +44,6 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <iterator>
 #include <locale>
-#include <set>
 #include <sstream>
 #include <tuple>
 #include <unordered_map>
