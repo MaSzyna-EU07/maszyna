@@ -1,8 +1,8 @@
 # The singing of the rails
 
 The rails sing as a train comes and passes: a high ringing heard from the rail next to the listener well before the train
-arrives, and from under its wheels as it runs past. The sound came in #584 and was adjusted in #655, #661, #685 and in the
-pull request that added this note. This note says where every number of the model comes from, as issue #692 asks:
+arrives, and from under its wheels as it runs past. The sound came in #584 and was adjusted in #655, #661, #685 and in
+#786. This note says where every number of the model comes from, as issue #692 asks:
 from a standard, from the literature, or "by ear" when it was set by listening to one recording.
 
 The code is in `audio/railsingingmodel.*` (the model, no simulation in it, unit tested in
@@ -22,8 +22,11 @@ Two kinds of point sources are played for each of the two lines of rails nearest
   listener: the front of a train coming, the rear of one going, and the point beside the listener while the train runs past.
   It moves with the train, so the audio gives it the Doppler shift of OpenAL (the same as every moving sound, its strength
   set by `sound.doppler`, default 0.25), and it is spatialised and falls with the distance as every positional sound does
-  (OpenAL's inverse distance law, from `pointReference` out). While the train runs past, the point stays beside the
-  listener and the pitch doesn't shift; it shifts as the train comes and goes.
+  (OpenAL's clamped inverse distance law with the rolloff factor of 1.75 every source of the game has, from
+  `pointReference` out: ref / (ref + 1.75 (d - ref))). While the train runs past, the point stays beside the listener and
+  the pitch doesn't shift; it shifts as the train comes and goes. A slot that takes another train lets the wheels of the
+  one it played fade out first, so the point doesn't jump (which the audio would take for a fast move and shift the pitch
+  for), and beyond 150 m, where the audio gives a source of their range nothing, the wheels take no source.
 
 So a listener standing by the track hears the rail sing as a train comes, then its wheels come, pass with a drop of pitch,
 and go, and the rail sings after them. A camera moving with a train hears what a listener riding along does: the wheels at
@@ -86,8 +89,9 @@ The axles add up as sound powers, the 10 lg(N_a) of (2.3.8):
   nearest the listener, and losing on that way what the rail takes (`EffectiveAxles`). A volume of 1 is for
   `axlesReference` axles (4, a locomotive), so 16 axles near the listener give twice the volume.
 - The wheels are played from one point, but every bogie (half the axles of a vehicle) is counted at its own distance from
-  the listener, with the inverse distance law the audio applies, so that heard from the point the sum is that of every
-  bogie heard from where it is (`PointShare`).
+  the listener, with the distance law the audio applies (`InverseDistance`), so that heard from the point the sum is that
+  of every bogie heard from where it is (`PointShare`).
+- A vehicle whose data tells no axles is taken as of 4, as the collisions take it.
 - Both are capped at `axlesCap` (2.5, by ear).
 
 The load of the axles is the mean of the consist (`TotalMass / NAxles`).
@@ -166,20 +170,21 @@ A modern cab:
 Every sound from the outside comes into a cab through the soundproofing of the vehicle for outside sounds,
 `EU07_SOUNDPROOFING_STRONG` = sqrt(0.2), unless its `.mmd` sets its own:
 
-- `openal_source::sync_with` multiplies the gain by it, and the reference distance too, which the inverse distance law
-  of OpenAL keeps the gain full within. Beyond the reference distance it is taken twice, 0.2: **-14 dB**. Within the
-  reference distance times the soundproofing it is taken once: **-7 dB**. A sound of the wheels under the cab, a few metres
-  from the listener, is in that range.
+- `openal_source::sync_with` multiplies the gain by it, and the reference distance too, which the distance law of OpenAL
+  keeps the gain full within (clamped inverse distance, rolloff 1.75). Within the reference distance times the
+  soundproofing it is taken once: **-7 dB**. A sound of the wheels under the cab, a few metres from the listener, is in
+  that range. At the reference distance the rolloff makes it **-17 dB**, and far beyond it comes to the soundproofing
+  taken twice, 0.2: **-14 dB**.
 - The low-pass filter of `sound.efx.lowpass` sets the gain at the 5 kHz of the EFX to the same 0.447. OpenAL Soft makes
   it a high shelf at 5 kHz, which takes only about 0.03 dB at 1250 Hz. It muffles the voice of the rail at 5-6 kHz
   (-3.5 dB) and the ring at 7.84 kHz, not the singing.
 
-That is 6-13 dB short of the 20 dB measured, the most for the near sounds. So the singing takes the rest itself
+That is 3-13 dB short of the 20 dB measured, the most for the near sounds. So the singing takes the rest itself
 (`CabShare`): in a closed cab (the listener in a vehicle, neither the outside view nor an open window) it is lowered so
 that what the audio applies and what it applies itself make `cabLoss`, at the distance of each source.
 
 The same holds for every sound from the outside, and most for the near ones, which lose only 7 dB in a cab: the wheels,
-the brakes, the couplers of the train the listener rides in. This pull request doesn't change them, as they are set for
+the brakes, the couplers of the train the listener rides in. #786 doesn't change them, as they are set for
 each vehicle in its `.mmd`. A proposal for later: soundproofing for outside sounds made of a loss in dB at 1 kHz and a
 slope over the frequency, not one factor taken once or twice depending on the distance.
 

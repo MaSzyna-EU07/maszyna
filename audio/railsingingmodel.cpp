@@ -839,21 +839,30 @@ double CabShare( double const soundproofing, double const distance, double const
         // nothing is heard anyway
         return 1.0;
     }
-    // the inverse distance law of the audio, from the reference distance taken down by the soundproofing, against it in full
+    // the distance law of the audio, from the reference distance taken down by the soundproofing, against it in full
     auto const applied {
-        soundproofing * std::max( distance, reference ) / std::max( distance, reference * soundproofing ) * soundproofing };
+        soundproofing * InverseDistance( distance, reference * soundproofing, settings.rolloff )
+        / InverseDistance( distance, reference, settings.rolloff ) };
     return std::min( 1.0, decibels( -settings.cabLoss ) / applied );
+}
+
+double InverseDistance( double const distance, double const reference, double const rolloff ) {
+
+    if( reference <= 0.0 ) {
+        return 1.0;
+    }
+    return reference / ( reference + rolloff * ( std::max( distance, reference ) - reference ) );
 }
 
 double PointShare( std::span<AxleGroup const> groups, double const pointDistance, tuning const &settings ) {
 
-    // within pointReference the audio doesn't take the volume down, so neither does this
-    auto const point { std::max( pointDistance, settings.pointReference ) };
+    // what the audio leaves of the point, and of every group were it played from where it is
+    auto const point { InverseDistance( pointDistance, settings.pointReference, settings.rolloff ) };
     auto const power {
         std::accumulate(
             std::begin( groups ), std::end( groups ), 0.0,
             [ point, &settings ]( double const sum, AxleGroup const &group ) {
-                auto const ratio { point / std::max( group.distance, settings.pointReference ) };
+                auto const ratio { InverseDistance( group.distance, settings.pointReference, settings.rolloff ) / point };
                 return sum + group.axles * ratio * ratio; } ) };
     return std::min( settings.axlesCap, std::sqrt( power / settings.axlesReference ) );
 }

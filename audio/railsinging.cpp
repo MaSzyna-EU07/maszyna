@@ -44,6 +44,7 @@ double constexpr easing_rate { 4.0 }; // 1/s, how fast the played volume follows
 float constexpr emitter_range { 200.f }; // m, the range of the sound of the rail
 double constexpr referenceShare { 16.0 }; // the audio takes the volume of a source down from this share of its range out
                                            // (openal_source::sync_with), so the range of the wheels is this many pointReference
+double constexpr silentShare { 1.25 }; // and from this share of its range on the audio gives it nothing (sync_with)
 unsigned int constexpr sound_rate { 44100 };
 std::uint32_t constexpr sound_seed { 0x5EED5EEDu };
 
@@ -139,6 +140,13 @@ std::vector<rail_point> nearest_rails( glm::dvec3 const &Listener ) {
     return rails;
 }
 
+// the axles of the vehicle; one whose data tells none is taken as of 4, as the collisions take it
+int vehicleAxles( TDynamicObject const &vehicle ) {
+
+    auto const axles { vehicle.physics->NAxles() };
+    return ( axles > 0 ? axles : 4 );
+}
+
 // the axles of the consist of the vehicle, the vehicle being the one of it nearest the listener, the rail taking the given
 // loss along the consist, dB/m. each vehicle is taken at its distance from that one
 ConsistAxles axlesOf( TDynamicObject &vehicle, double const lossPerMetre ) {
@@ -151,8 +159,8 @@ ConsistAxles axlesOf( TDynamicObject &vehicle, double const lossPerMetre ) {
         CouplingSet::All(),
         [ &mass, &axles, &groups, &origin ]( TDynamicObject const *coupled ) {
             mass += coupled->physics->TotalMass();
-            axles += coupled->physics->NAxles();
-            groups.emplace_back( glm::distance( coupled->GetPosition(), origin ), static_cast<double>( coupled->physics->NAxles() ) ); } );
+            axles += vehicleAxles( *coupled );
+            groups.emplace_back( glm::distance( coupled->GetPosition(), origin ), static_cast<double>( vehicleAxles( *coupled ) ) ); } );
     return { ( axles > 0 ? mass * 0.001 / axles : 0.0 ), rail_singing::EffectiveAxles( groups, lossPerMetre ) };
 }
 
@@ -165,7 +173,7 @@ std::vector<Bogie> trainBogies( TDynamicObject const &start ) {
     }
     std::vector<Bogie> bogies;
     while( vehicle != nullptr ) {
-        auto const axles { 0.5 * vehicle->physics->NAxles() };
+        auto const axles { 0.5 * vehicleAxles( *vehicle ) };
         auto first { vehicle->Axle0.pPosition };
         auto second { vehicle->Axle1.pPosition };
         // the one nearer the bogie before it comes first, whichever way the vehicle stands in the train
@@ -203,6 +211,15 @@ glm::dvec3 nearestOnTrain( std::vector<Bogie> const &bogies, glm::dvec3 const &l
         }
     }
     return nearest;
+}
+
+// whether a slot playing the wheels of the given train lets them fade out before it takes those of the found one: their point
+// would jump to the other train, which the audio takes for a fast move and shifts the pitch for
+bool keepsFading( TDynamicObject const *current, TDynamicObject const *found, rail_singing::heard const &played ) {
+
+    return current != nullptr
+        && current != found
+        && std::ranges::any_of( played, []( double const volume ) { return volume > 0.0; } );
 }
 
 // whether the listener sits in a closed cab, where the walls and windows muffle what comes from the outside
@@ -421,8 +438,13 @@ rail_singing_effect::scan() {
             auto const environment { environment_factor( *Line.rail.track ) };
             auto const louder { [ environment ]( double const Gain ) { return Gain * environment; } };
             std::ranges::transform( Line.sound, std::begin( slot.target ), louder );
-            std::ranges::transform( Line.wheels, std::begin( slot.wheelTarget ), louder );
-            slot.train = Line.train;
+            if( keepsFading( slot.train, Line.train, slot.wheelPlayed ) ) {
+                slot.wheelTarget = {};
+            }
+            else {
+                std::ranges::transform( Line.wheels, std::begin( slot.wheelTarget ), louder );
+                slot.train = Line.train;
+            }
             taken[ Index ] = true; } };
     // an emitter already playing one of the lines keeps it, so the sound doesn't jump from rail to rail
     for( auto const &line : lines ) {
@@ -446,12 +468,11 @@ rail_singing_effect::scan() {
             assign( static_cast<std::size_t>( std::distance( std::begin( taken ), vacant ) ), *line );
         }
     }
-    // the emitters left without a line fade out where they are
+    // the emitters left without a line fade out where they are, their wheels with the train they were of
     for( std::size_t idx = 0; idx < m_emitters.size(); ++idx ) {
         if( false == taken[ idx ] ) {
             m_emitters[ idx ].track = nullptr;
             m_emitters[ idx ].target = {};
-            m_emitters[ idx ].train = nullptr;
             m_emitters[ idx ].wheelTarget = {};
         }
     }
@@ -466,6 +487,11 @@ rail_singing_effect::play( emitter &Emitter, double const Deltatime ) const {
     auto const share { std::clamp( Deltatime * easing_rate, 0.0, 1.0 ) };
     ease( Emitter.played, Emitter.target, share, m_tuning.audible );
     ease( Emitter.wheelPlayed, Emitter.wheelTarget, share, m_tuning.audible );
+    if( std::ranges::all_of( Emitter.wheelPlayed, []( double const volume ) { return volume <= 0.0; } )
+     && std::ranges::all_of( Emitter.wheelTarget, []( double const volume ) { return volume <= 0.0; } ) ) {
+        // the wheels faded out, the slot is free to take those of another train
+        Emitter.train = nullptr;
+    }
     if( Emitter.track != nullptr ) {
         // the sound comes from the rail where it's nearest the listener, moving with them
         glm::vec3 const point { nearest_on( *Emitter.track, Global.pCamera.Pos ).point };
@@ -495,7 +521,6 @@ void
 rail_singing_effect::placeWheels( emitter &slot ) const {
 
     if( slot.train == nullptr ) {
-        // the wheels of a train no longer heard fade out where they were
         return;
     }
     auto const bogies { trainBogies( *slot.train ) };
@@ -509,7 +534,12 @@ rail_singing_effect::placeWheels( emitter &slot ) const {
     std::ranges::transform(
         bogies, std::back_inserter( groups ),
         [ &listener ]( Bogie const &item ) { return rail_singing::AxleGroup { glm::distance( item.position, listener ), item.axles }; } );
-    slot.wheelShare = rail_singing::PointShare( groups, glm::distance( point, listener ), m_tuning );
+    auto const distance { glm::distance( point, listener ) };
+    // beyond where the audio gives them nothing the wheels don't take a source
+    slot.wheelShare = (
+        distance < silentShare * referenceShare * m_tuning.pointReference ?
+            rail_singing::PointShare( groups, distance, m_tuning ) :
+            0.0 );
     glm::vec3 const offset { point };
     for( auto const &source : slot.wheels ) {
         source->offset( offset );

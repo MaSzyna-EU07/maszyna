@@ -59,7 +59,8 @@ struct tuning {
     double near_boost { 6.0 }; // dB, the wheels heard from pointReference louder than the rail by the listener a train in
                                // full gives
     double pointReference { 7.5 }; // m, the distance the wheels are heard at in full, that of a pass-by measurement (EN ISO
-                                   // 3095). farther the sound falls with the distance, inversely, as the audio does it
+                                   // 3095). farther the sound falls with the distance as the audio has it (InverseDistance())
+    double rolloff { 1.75 }; // the rolloff factor the audio gives every source (openal_source::range)
     double cabLoss { 20.0 }; // dB, how much the walls and windows of a closed cab take of the rolling noise outside in the band
                              // of the singing: the measured cab levels of the EU07 and the ET22 against their pass-by levels
                              // (docs/rail-singing.md)
@@ -99,10 +100,14 @@ struct AxleGroup {
 // from the end of the train nearest the listener, taking the given loss on the way, dB/m
 double EffectiveAxles( std::span<AxleGroup const> groups, double lossPerMetre );
 
+// the share of its volume a source of the given reference distance is heard with from the given distance, as the audio has it:
+// the inverse distance law of OpenAL, clamped (AL_INVERSE_DISTANCE_CLAMPED), with the given rolloff factor
+double InverseDistance( double distance, double reference, double rolloff );
+
 // the volume of the sound of the wheels of a train, of the given groups each at its distance from the listener, played from
-// a point at the given distance: with the audio taking the volume down inversely with the distance from pointReference out,
-// the sound is heard as that of every group heard from where it is, added up as sound powers. 1 for axlesReference axles at
-// the point
+// a point at the given distance: with the audio taking the volume down with the distance from pointReference out
+// (InverseDistance()), the sound is heard as that of every group heard from where it is, added up as sound powers. 1 for
+// axlesReference axles at the point
 double PointShare( std::span<AxleGroup const> groups, double pointDistance, tuning const &settings );
 
 // the volume a source of the singing takes in a closed cab on top of what the audio applies to every sound from the outside,

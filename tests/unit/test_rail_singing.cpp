@@ -157,19 +157,31 @@ TEST_CASE("rail singing: every axle of a train adds to the sound as a sound powe
 	CHECK(rs::EffectiveAxles( std::span<rs::AxleGroup const> {}, 0.04 ) == 0.0);
 }
 
-TEST_CASE("rail singing: the wheels played from one point are heard as every axle heard from where it is") {
-	// the audio takes the volume down inversely with the distance from pointReference out: 4 axles at the point give 1
+TEST_CASE("rail singing: the distance takes the volume down as OpenAL does, clamped, with the rolloff of every source") {
 	auto const reference { tuning.pointReference };
+	CHECK(tuning.rolloff == doctest::Approx( 1.75 ));
+	// in full within the reference distance
+	CHECK(rs::InverseDistance( 0.5 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 ));
+	CHECK(rs::InverseDistance( reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 ));
+	// AL_INVERSE_DISTANCE_CLAMPED: reference / ( reference + rolloff * ( distance - reference ) )
+	CHECK(rs::InverseDistance( 2.0 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 / 2.75 ));
+	CHECK(rs::InverseDistance( 4.0 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 / 6.25 ));
+	// with a rolloff of 1 it is reference / distance
+	CHECK(rs::InverseDistance( 4.0 * reference, reference, 1.0 ) == doctest::Approx( 0.25 ));
+}
+
+TEST_CASE("rail singing: the wheels played from one point are heard as every axle heard from where it is") {
+	auto const reference { tuning.pointReference };
+	auto const heardFrom { [ reference ]( double const Distance ) { return rs::InverseDistance( Distance, reference, tuning.rolloff ); } };
+	// 4 axles at the point give 1
 	std::array const atpoint { rs::AxleGroup { 2.0 * reference, 4.0 } };
 	CHECK(rs::PointShare( atpoint, 2.0 * reference, tuning ) == doctest::Approx( 1.0 ));
-	// a bogie twice as far as the point gives half the volume, so two bogies of 2 axles, one at the point and one twice as
-	// far, give sqrt( ( 2 + 2 / 4 ) / 4 )
+	// two bogies of 2 axles, one at the point and one twice as far: the far one is heard with 2.75 / 6.25 of the volume
 	std::array const spread { rs::AxleGroup { 2.0 * reference, 2.0 }, rs::AxleGroup { 4.0 * reference, 2.0 } };
-	CHECK(rs::PointShare( spread, 2.0 * reference, tuning ) == doctest::Approx( std::sqrt( 2.5 / 4.0 ) ));
-	// heard as from where they are: the point played at its distance with the inverse distance law gives the sum of the
-	// bogies each at its own distance
-	auto const heard { rs::PointShare( spread, 2.0 * reference, tuning ) * reference / ( 2.0 * reference ) };
-	auto const bogies { std::sqrt( ( 2.0 * std::pow( reference / ( 2.0 * reference ), 2 ) + 2.0 * std::pow( reference / ( 4.0 * reference ), 2 ) ) / 4.0 ) };
+	CHECK(rs::PointShare( spread, 2.0 * reference, tuning ) == doctest::Approx( std::sqrt( ( 2.0 + 2.0 * std::pow( 2.75 / 6.25, 2 ) ) / 4.0 ) ));
+	// heard as from where they are: the point played at its distance gives the sum of the bogies each at its own distance
+	auto const heard { rs::PointShare( spread, 2.0 * reference, tuning ) * heardFrom( 2.0 * reference ) };
+	auto const bogies { std::sqrt( ( 2.0 * std::pow( heardFrom( 2.0 * reference ), 2 ) + 2.0 * std::pow( heardFrom( 4.0 * reference ), 2 ) ) / 4.0 ) };
 	CHECK(heard == doctest::Approx( bogies ));
 	// within pointReference the audio doesn't take the volume down, nor does the sum
 	std::array const close { rs::AxleGroup { 0.5 * reference, 4.0 } };
@@ -184,16 +196,19 @@ TEST_CASE("rail singing: a closed cab takes cabLoss of the singing, the soundpro
 	auto const strong { std::sqrt( 0.2 ) };
 	auto const reference { tuning.pointReference };
 	auto const total { std::pow( 10.0, -tuning.cabLoss / 20.0 ) };
-	// beyond the reference distance the audio takes the soundproofing twice, as the gain and as the reference distance: -14 dB
-	auto const farShare { rs::CabShare( strong, 4.0 * reference, reference, tuning ) };
-	CHECK(farShare * strong * strong == doctest::Approx( total ));
-	CHECK(20.0 * std::log10( farShare ) == doctest::Approx( -6.0 ).epsilon( 0.01 ));
-	// within the reference distance taken down by it, once: -7 dB
-	auto const nearShare { rs::CabShare( strong, 0.25 * reference, reference, tuning ) };
-	CHECK(nearShare * strong == doctest::Approx( total ));
-	// between the two, as the inverse distance law of the audio has it
-	auto const betweenShare { rs::CabShare( strong, 0.6 * reference, reference, tuning ) };
-	CHECK(betweenShare * strong * ( strong * reference / ( 0.6 * reference ) ) == doctest::Approx( total ));
+	// the audio takes the soundproofing as the gain and as the share of the reference distance it plays the source in full within
+	auto const applied { [ strong, reference ]( double const Distance ) {
+		return strong * rs::InverseDistance( Distance, strong * reference, tuning.rolloff ) / rs::InverseDistance( Distance, reference, tuning.rolloff ); } };
+	for( auto const distance : { 0.25 * reference, 0.6 * reference, reference, 2.0 * reference, 100.0 * reference } ) {
+		CAPTURE(distance);
+		CHECK(rs::CabShare( strong, distance, reference, tuning ) * applied( distance ) == doctest::Approx( total ));
+	}
+	// within the reference distance taken down by the soundproofing the audio takes it once, -7 dB, so the rest is -13 dB
+	CHECK(20.0 * std::log10( rs::CabShare( strong, 0.25 * reference, reference, tuning ) ) == doctest::Approx( -13.0 ).epsilon( 0.01 ));
+	// at the reference distance the rolloff takes the most, about -17 dB, so the rest is about -3 dB
+	CHECK(20.0 * std::log10( rs::CabShare( strong, reference, reference, tuning ) ) == doctest::Approx( -3.0 ).epsilon( 0.02 ));
+	// far away it is the soundproofing twice, -14 dB, so the rest is -6 dB
+	CHECK(20.0 * std::log10( rs::CabShare( strong, 1000.0 * reference, reference, tuning ) ) == doctest::Approx( -6.0 ).epsilon( 0.02 ));
 	// never louder than the audio plays it, however weak the soundproofing a vehicle sets
 	CHECK(rs::CabShare( 0.01, 4.0 * reference, reference, tuning ) == doctest::Approx( 1.0 ));
 	// a sound the audio silences stays as it is
