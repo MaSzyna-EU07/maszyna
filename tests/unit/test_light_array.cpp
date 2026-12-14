@@ -23,6 +23,6 @@ TEST_CASE("light array: the lamps of a light set lit by its lights") {
 	         lit{light::redmarker_left | light::redmarker_right | light::auxiliary_left | light::auxiliary_right | light::headlight_upper, {0.f, 1.f, 0.f}},
 	     }) {
 		CAPTURE(lights);
-		CHECK(light_array::lamps_lit(lights) == lamps);
+		CHECK(light_array::LampsLit(lights) == lamps);
 	}
 }

@@ -656,7 +656,7 @@ void takeBends(line &Result, TrackSamples const &Track, std::size_t const First,
 void insertBends(line &Result, std::vector<pvi> const &Bends)
 {
 	Result.points.insert(Result.points.end() - 1, Bends.begin(), Bends.end());
-	std::stable_sort(Result.points.begin(), Result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
+	std::ranges::stable_sort(Result.points, {}, &pvi::chainage);
 	std::vector<pvi> points;
 	for (auto const &point : Result.points)
 		if (points.empty() || point.chainage - points.back().chainage >= 0.5 || &point == &Result.points.back())
@@ -1148,7 +1148,7 @@ void GroundFit::holdHeights()
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::stable_sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
+	std::ranges::stable_sort(bounds, {}, [](Held const &Bound) { return static_cast<double>(Bound.cell) + Bound.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
@@ -1777,7 +1777,7 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	{
 		auto candidates{simpler()};
 		// stable: of the candidates which depart alike the first one, with every standard library
-		std::stable_sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+		std::ranges::stable_sort(candidates, {}, &std::pair<double, line>::first);
 		auto const chosen{std::ranges::find_if(candidates, [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;

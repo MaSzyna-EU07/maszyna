@@ -77,7 +77,7 @@ void lightPowered( light_array::light_record &light ) {
 			light.intensity = 0.0f;
 
         // TBD, TODO: intensity can be affected further by other factors
-        light.state = light_array::lamps_lit( lights );
+        light.state = light_array::LampsLit( lights );
 
         light.color = light.owner->HeadlightsColor();
 
