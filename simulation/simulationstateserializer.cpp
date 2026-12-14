@@ -1818,13 +1818,13 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
 
     auto const &paths { simulation::Paths.sequence() };
     for( auto index { Firstpath }; index < paths.size(); ++index ) {
-        if( auto &section { simulation::Region->section( paths[ index ]->location() ) }; section.m_geometrycreated ) {
+        if( auto &section { simulation::Region->section( paths[ index ]->location() ) }; section.GeometryMadeAt( paths[ index ]->location() ) ) {
             paths[ index ]->create_geometry( section.m_geometrybank );
         }
     }
     auto const &traction { simulation::Traction.sequence() };
     for( auto index { Firsttraction }; index < traction.size(); ++index ) {
-        if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.m_geometrycreated ) {
+        if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.GeometryMadeAt( traction[ index ]->location() ) ) {
             traction[ index ]->create_geometry( section.m_geometrybank );
         }
     }
