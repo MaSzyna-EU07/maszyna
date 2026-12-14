@@ -1262,6 +1262,7 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .dt = dt,
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,
+	    .forceShares = circuitForceShares(),
 	    .shares = motorForces,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};

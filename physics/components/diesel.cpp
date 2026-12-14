@@ -350,7 +350,7 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
-		tmp = DElist[(protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+		tmp = DElist[(protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling()) ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -447,6 +447,11 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	{
 		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
 	}
+	if (DieselCircuitInCharge())
+	{
+		// the main circuit knows what its generator takes from the shaft; the governor divides by the efficiency again
+		load = 0.001 * dieselMainCircuit->ShaftPower() * dieselGovernor.config.generatorEfficiency;
+	}
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
 	{
@@ -482,6 +487,12 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	excitationProtection.Update(std::abs(tmpV) * 3.6, SecuritySystem.is_braking(), false == (MainCtrlPowerPos() > 0));
 	if (excitationProtection.IsOverspeedTripped())
 		lineContactors.Open();
+	// the current, the voltage and the force by the main circuit of the vehicle's own parts, MainGenerator: and the rest
+	if (DieselCircuitInCharge())
+	{
+		DieselElectricCircuitStep(dt);
+		return;
+	}
 	// the current by the amplistat and the main circuit of each motor, DEExcitation and DEMotors:
 	auto const selective{isSelectiveDrive()};
 	// the current by the characteristic of the generator, DEGenUI:
@@ -629,6 +640,120 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
 	EnginePower = EngineVoltage * Im / 1000.0;
+}
+
+// the angular speed of each traction motor [rad/s] in the direction it drives in: with AdhesionModel=Polach that of its own
+// wheelset, else that of the wheels together
+void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const
+{
+	// rolling against the reverser the motors turn backwards; with the reverser in neutral they take no current anyway
+	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
+	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
+	// the motors the disconnector takes out turn with their wheelsets as well
+	auto const motors{std::min(dieselMainCircuit->Motors(), DieselElectricMainCircuit::maxMotors)};
+	for (std::size_t k = 0; k < motors; ++k)
+	{
+		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * M_PI * wheelDiameter};
+		omega[k] = rim * 2.0 / wheelDiameter * Transmision.Ratio * direction;
+	}
+}
+
+void physics::Vehicle::completeDieselCircuitDefinition()
+{
+	if (dieselMainCircuit)
+	{
+		dieselMainCircuit->Complete({
+		    .dieselElectric = EngineType == TEngineType::DieselElectric,
+		    .governor = dieselGovernor.config.enabled,
+		    .poweredAxles = nPoweredAxles,
+		});
+	}
+}
+
+bool physics::Vehicle::DieselCircuitInCharge() const
+{
+	return EIMCtrlType == 0 && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
+}
+
+std::span<double const> physics::Vehicle::circuitForceShares() const
+{
+	if (false == wheelsetForceShared || false == DieselCircuitInCharge())
+	{
+		return {};
+	}
+	return std::span<double const>{wheelsetForceShares}.first(static_cast<std::size_t>(std::clamp(nAxles, 0, static_cast<int>(wheelsetForceShares.size()))));
+}
+
+// the current, the voltage and the force of a diesel-electric by its main circuit put together of its own parts
+// (physics/components/dieselelectricmaincircuit.h): the circuit takes the vehicle's engine, controller and protections
+// and the speeds of its motors, and gives the currents and the moment of each motor; the force is that of the moments of
+// the motors through the transmission
+void physics::Vehicle::DieselElectricCircuitStep(double const dt)
+{
+	auto &circuit{*dieselMainCircuit.Get()};
+	DieselElectricMainCircuit::Inputs inputs{
+	    .position = std::max(MainCtrlPowerPos(), 0),
+	    .contactors = lineContactors.IsClosed() && lineBreaker.IsClosed() && DirAbsolute != 0,
+	    .engineRevolutions = enrot,
+	    .governor = &dieselGovernor,
+	    .poweredAxles = nPoweredAxles,
+	    .waterHot = diesel.heat.water.is_hot,
+	    .oilHot = diesel.heat.oil.is_hot,
+	    .brakePipePressure = brakePipe.Pressure(),
+	    .securityBraking = SecuritySystem.is_braking(),
+	    .excitationCut = excitationProtection.IsCut(),
+	    // without blowers of its own in the definition the motors count as cooled
+	    .blowers = MotorBlowers[VehicleEnd::front].speed == 0.f || MotorBlowers[VehicleEnd::front].is_active || MotorBlowers[VehicleEnd::rear].is_active,
+	    // all the stages of SCPN: the driver's switch of the third stage has no cab control yet
+	    .stages = scndCtrlPosNo,
+	    .ambient = Global.AirTemperature,
+	    .dt = dt,
+	};
+	dieselCircuitMotorSpeeds(inputs.motorOmega);
+	auto const wasTripped{circuit.IsOvercurrentTripped()};
+	circuit.Update(inputs);
+
+	// the current of a traction motor: that of the one which carries the most
+	Im = circuit.GreatestMotorCurrent();
+	EngineVoltage = circuit.Voltage();
+	EnginePower = 0.001 * circuit.Voltage() * circuit.Current();
+	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
+	scndCtrlPos = circuit.Stage();
+	// an overcurrent relay of the circuit shows as the fuse; it drops out with the controller back at 0, and takes the fuse
+	// with it only when it was the one that blew it
+	if (circuit.IsOvercurrentTripped())
+	{
+		circuitBlewFuse = circuitBlewFuse || false == FuseFlag;
+		FuseOff();
+	}
+	else if (wasTripped && circuitBlewFuse)
+	{
+		FuseFlag = false;
+		circuitBlewFuse = false;
+	}
+
+	// the force at the rims of each wheelset, the losses of the transmission against the way the moment goes
+	auto const motors{std::min<std::size_t>(circuit.Motors(), wheelsetForceShares.size())};
+	auto force{0.0};
+	auto magnitude{0.0};
+	wheelsetForceShares.fill(0.0);
+	for (std::size_t k = 0; k < motors; ++k)
+	{
+		auto const moment{circuit.MotorMoment(k)};
+		auto const driving{moment * inputs.motorOmega[k] >= 0.0};
+		wheelsetForceShares[k] = moment * Transmision.Ratio * (driving ? Transmision.Efficiency : 1.0 / Transmision.Efficiency) * 2.0 / wheelDiameter;
+		force += wheelsetForceShares[k];
+		magnitude += std::abs(wheelsetForceShares[k]);
+	}
+	wheelsetForceShared = std::abs(force) > DieselElectricMainCircuit::leastSharedForce && std::abs(force) > 0.5 * magnitude;
+	if (wheelsetForceShared)
+	{
+		std::ranges::for_each(wheelsetForceShares, [force](double &Share) { Share /= force; });
+	}
+	ft = force * DirAbsolute;
+	Fw = ft / nPoweredAxles;
+	Mw = Fw * wheelDiameter / 2.0;
+	motorMoment = Mw / Transmision.Ratio;
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;

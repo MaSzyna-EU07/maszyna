@@ -220,7 +220,11 @@ double physics::WheelsetAdhesion::Update(Inputs const &In)
 	for (std::size_t k = 0; k < count; ++k)
 	{
 		auto moment{k < powered ? In.tractiveForce / In.powered * In.radius : 0.0};
-		if (k < powered && std::abs(shared) > 1e-9)
+		if (In.forceShares.size() == count)
+		{
+			moment = In.tractiveForce * In.forceShares[k] * In.radius;
+		}
+		else if (k < powered && std::abs(shared) > 1e-9)
 		{
 			moment = In.tractiveForce * In.shares[k] / shared * In.radius;
 		}

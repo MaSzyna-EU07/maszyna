@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 
 #include "scene/regionfile.h"
 #include "utilities/mappedfile.h"
@@ -47,10 +48,14 @@ std::array<char, 8> bytes_of(std::uint64_t const Value) {
 	return bytes;
 }
 
+} // namespace
+
 std::uint64_t mix(std::uint64_t const Hash, std::uint64_t const Value) {
 	auto const bytes{bytes_of(Value)};
 	return fnv1a(std::string_view{bytes.data(), bytes.size()}, Hash);
 }
+
+namespace {
 
 // the value of each field of the stamp of a file that isn't there
 constexpr std::uint64_t missing{~std::uint64_t{0}};
@@ -472,7 +477,7 @@ std::string encode_statements(statement_table const &Table) {
 	put_varint(bytes, Table.start_regions.size());
 	for (auto const region : Table.start_regions)
 		put_varint(bytes, region);
-	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles}) {
+	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles, &Table.repeated_events}) {
 		put_varint(bytes, named->size());
 		for (auto const &[name, region] : *named) {
 			put_varint(bytes, name.size());
@@ -502,7 +507,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
 	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
-	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles))
+	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles)
+	    || !get_deferred(Bytes, position, result.repeated_events))
 		return false;
 	if (position != Bytes.size())
 		return false;
@@ -918,6 +924,20 @@ void keep_last_of_shapes(std::span<statement> const Run) {
 		Run.back().cachedShapes = false;
 }
 
+// the statements of the repeated events as they are once the statements of the shapes of the cache before them are left out of the
+// table; the statement of an event is never one of those
+void renumber_repeated_events(statement_table &Table) {
+	if (Table.repeated_events.empty())
+		return;
+	std::vector<std::uint64_t> leftout;
+	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
+		if (Table.statements[index].cachedShapes)
+			leftout.push_back(index);
+	}
+	for (auto &event : Table.repeated_events)
+		event.second -= static_cast<std::uint64_t>(std::ranges::lower_bound(leftout, event.second) - leftout.begin());
+}
+
 void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {
 	for (std::size_t start = 0; start < Bytes.size(); start += tape_part_size) {
 		auto const length{std::min(tape_part_size, Bytes.size() - start)};
@@ -1131,9 +1151,194 @@ std::string finish_segment(parser_tape::writer &Writer, bool const Shared, spill
 	return error;
 }
 
+// a run of statements split_tape() makes a segment of, and its bounds on the whole tape
+struct run_span {
+	std::size_t first{0};
+	std::size_t last{0};
+	// where its first statement is copied from, if not from its beginning, and whether its leading entries went with the run before
+	std::optional<std::size_t> from;
+	bool skipleading{false};
+	// the entries of the statement after it which go with it: those up to the opening of the include the next run begins with, or
+	// those ahead of the first token of a statement of the scenario file after a run of the included files
+	std::optional<std::size_t> opening;
+	bool leading{false};
+};
+
+// copies the statements of the run, and the entries of the statement after it which go with it, onto the tape of its segment
+void copy_run(parser_tape::reader &Reader, parser_tape::writer &Writer, statement_table &Table, std::vector<std::string> const &Files, run_span const &Run, std::uint32_t const Segment) {
+	auto &statements{Table.statements};
+	auto const tapesize{Reader.size()};
+	std::optional<std::size_t> leftout;
+	for (auto index{Run.first}; index < Run.last; ++index) {
+		auto &item{statements[index]};
+		auto const begin{(index == Run.first && Run.from.has_value()) ? *Run.from : static_cast<std::size_t>(item.offset)};
+		Reader.seek(begin, statement_end(Table, index, tapesize), item.start, Files);
+		if (index == Run.first && Run.skipleading)
+			skip_leading(Reader);
+		copy_statement(Reader, Writer, item, Segment, leftout);
+	}
+	if (Run.opening.has_value()) {
+		Reader.seek(static_cast<std::size_t>(statements[Run.last].offset), *Run.opening, statements[Run.last].start, Files);
+		copy_entries(Reader, Writer);
+	}
+	else if (Run.leading) {
+		Reader.seek(static_cast<std::size_t>(statements[Run.last].offset), statement_end(Table, Run.last, tapesize), statements[Run.last].start, Files);
+		copy_entries(Reader, Writer, true);
+	}
+}
+
 } // namespace
 
-std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles) {
+std::uint64_t quick_hash(std::string_view const Bytes, std::uint64_t Hash) {
+	constexpr std::uint64_t multiplier{0x9E3779B97F4A7C15u};
+	auto const step{[](std::uint64_t const Value, std::uint64_t const Word) { return std::rotl((Value ^ Word) * multiplier, 29); }};
+	std::size_t position{0};
+	for (; position + sizeof(std::uint64_t) <= Bytes.size(); position += sizeof(std::uint64_t)) {
+		std::uint64_t word{0};
+		std::memcpy(&word, Bytes.data() + position, sizeof(word));
+		Hash = step(Hash, word);
+	}
+	std::uint64_t tail{0};
+	if (position < Bytes.size())
+		std::memcpy(&tail, Bytes.data() + position, Bytes.size() - position);
+	Hash = step(step(Hash, tail), Bytes.size());
+	// the last steps spread over all the bits
+	Hash ^= Hash >> 33;
+	Hash *= 0xFF51AFD7ED558CCDu;
+	Hash ^= Hash >> 33;
+	return Hash;
+}
+
+std::uint64_t mix_state(std::uint64_t Hash, parser_tape::state const &State) {
+	Hash = mix(Hash, State.file);
+	Hash = mix(Hash, State.line);
+	Hash = mix(Hash, static_cast<std::uint64_t>(static_cast<std::int64_t>(State.line_main)));
+	Hash = mix(Hash, static_cast<std::uint64_t>(State.begin));
+	Hash = mix(Hash, static_cast<std::uint64_t>(State.end));
+	return mix(Hash, State.layer_file ? 1 : 0);
+}
+
+std::uint64_t files_hash(std::vector<std::string> const &Files) {
+	auto hash{mix(fnv1a(std::string_view{}), Files.size())};
+	for (auto const &name : Files)
+		hash = mix(fnv1a(name, hash), name.size());
+	return hash;
+}
+
+namespace {
+
+// the key of a run of statements: what its segment is copied from. those are its entries up to its first token, the first token as
+// it is read, then the bytes of the whole tape from there to the end of the entries after the run which go with it, read from the
+// places and with the states of its statements, and how it begins and ends. the state of the first token is taken as it is read, as
+// on the tape it is told from that of the token before, which may be one of the scenario file, whose places an edit moves. the same
+// key stands for the same segment and the same places of its statements on it. 0 for a run with statements left out.
+// Fileshash: files_hash() of the files
+std::uint64_t run_key(parser_tape::reader &Reader, std::string_view const Tape, statement_table const &Table, std::vector<std::string> const &Files, run_span const &Run, std::uint64_t const Fileshash) {
+	auto const &statements{Table.statements};
+	auto const run{std::span{statements}.subspan(Run.first, Run.last - Run.first)};
+	if (std::ranges::any_of(run, &statement::cachedShapes))
+		return 0;
+	auto hash{Fileshash};
+	Reader.seek(Run.from.value_or(static_cast<std::size_t>(run.front().offset)), statement_end(Table, Run.first, Tape.size()), run.front().start, Files);
+	if (Run.skipleading)
+		skip_leading(Reader);
+	for (; Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end; Reader.pop())
+		hash = mix(fnv1a(Reader.next_text(), hash), static_cast<std::uint64_t>(Reader.next_kind()));
+	if (Reader.next_kind() != parser_tape::entry_kind::token)
+		return 0;
+	// the bytes after the first token
+	auto const begin{Reader.consumed()};
+	hash = fnv1a(Reader.next_text(), hash);
+	Reader.pop();
+	hash = mix_state(hash, Reader.current());
+	auto end{statement_end(Table, Run.last - 1, Tape.size())};
+	if (Run.opening.has_value())
+		end = *Run.opening;
+	else if (Run.leading) {
+		Reader.seek(end, statement_end(Table, Run.last, Tape.size()), statements[Run.last].start, Files);
+		skip_leading(Reader);
+		end = Reader.next_offset();
+	}
+	if (end < begin)
+		return 0;
+	hash = quick_hash(Tape.substr(begin, end - begin), hash);
+	hash = mix(hash, Run.from.has_value() ? 1 : 0);
+	hash = mix(hash, Run.skipleading ? 1 : 0);
+	hash = mix(hash, Run.opening.has_value() ? 1 : 0);
+	hash = mix(hash, Run.leading ? 1 : 0);
+	hash = mix(hash, run.size());
+	for (auto const &item : run.subspan(1))
+		hash = mix_state(mix(hash, item.offset - begin), item.start);
+	return hash | 1u;
+}
+
+// what split_tape() copies the statements of a run from onto the tape of its segment
+struct run_source {
+	parser_tape::reader &reader;
+	statement_table &table;
+	std::vector<std::string> const &files;
+	// the Spillfiles of split_tape()
+	std::string const &spillfiles;
+};
+
+// sets the end of the run which begins at Run.first, and how the entries of the statement after it go with it. Opened: the place
+// the include which the statement of the index begins opens at, if any
+template <typename Opened>
+void end_run(std::vector<statement_origin> const &Origins, Opened const &opened, run_span &Run) {
+	auto const shared{Origins[Run.first].included};
+	Run.last = Run.first + 1;
+	while (Run.last < Origins.size() && Origins[Run.last].included == shared && !(shared && opened(Run.last).has_value()))
+		++Run.last;
+	Run.opening.reset();
+	Run.leading = false;
+	if (Run.last == Origins.size())
+		return;
+	if (auto const opening{opened(Run.last)}; Origins[Run.last].included && opening.has_value())
+		Run.opening = opening;
+	else
+		Run.leading = shared;
+}
+
+// makes the tape of the segment of the run, the segment of the index: a shared one, which starts in the file of the run's first token
+// (Sharedfile), or one of the scenario. returns the empty string on success, the reason of the failure otherwise
+std::string make_segment(run_source const &Source, run_span const &Run, std::optional<std::uint32_t> const Sharedfile, std::uint32_t const Index, segment &Part) {
+	auto const &first{Source.table.statements[Run.first]};
+	parser_tape::writer writer;
+	// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
+	// read from an include know no line of the scenario file (cParser::LineMain() is -1 for them)
+	if (Sharedfile.has_value())
+		writer.begin(Source.files[*Sharedfile], parser_tape::state{});
+	else
+		writer.begin(first.start.file < Source.files.size() ? Source.files[first.start.file] : std::string{}, first.start);
+	spilled_segment spilled;
+	if (auto const error{(Sharedfile.has_value() && !Source.spillfiles.empty()) ? start_spill(std::format("{}{}", Source.spillfiles, Index), writer, spilled) : std::string{}}; !error.empty())
+		return error;
+	copy_run(Source.reader, writer, Source.table, Source.files, Run, Index);
+	if (auto const error{finish_segment(writer, Sharedfile.has_value(), spilled, Part)}; !error.empty())
+		return error;
+	if (Part.shared == 0)
+		Part.key = 0;
+	return {};
+}
+
+// takes the segment of the key over from the cache written before, if it has one of the run's statements: they move to the places
+// they have on it
+void take_earlier(earlier_cache const &Earlier, std::span<statement> const Run, std::uint32_t const Segment, segment &Part) {
+	auto const found{Earlier.segments.find(Part.key)};
+	if (Part.key == 0 || found == Earlier.segments.end() || found->second.statements.size() != Run.size())
+		return;
+	for (std::size_t index = 0; index < Run.size(); ++index) {
+		Run[index].offset = found->second.statements[index].first;
+		Run[index].start = found->second.statements[index].second;
+		Run[index].segment = Segment;
+	}
+	Part.shared = found->second.shared;
+	Part.taken = found->second.size;
+}
+
+} // namespace
+
+std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles, earlier_cache const *Earlier) {
 	Segments.clear();
 	auto &statements{Table.statements};
 	if (statements.empty() || Tape.empty())
@@ -1151,62 +1356,35 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 	auto const opened{[&statements, &Table, &Includes, tapesize](std::size_t const Index) {
 		return include_opened(Includes, static_cast<std::size_t>(statements[Index].offset), statement_end(Table, Index, tapesize)); // NOSONAR: statements isn't empty here (the early return above), so the element exists
 	}};
+	auto const fileshash{files_hash(Files)};
 	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
 	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
 	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
 	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
 	// the same whatever the scenario has around it. each statement moves to its segment in place once it was copied: what the
 	// copying and opened() read of the statements after it is still their place on the whole tape
-	std::size_t first{0};
-	// where the first statement of the run is copied from, if not from its beginning, and whether its leading entries went before
-	std::optional<std::size_t> from;
-	auto skipleading{false};
-	while (first < statements.size()) {
-		auto const shared{origins[first].included};
-		auto last{first + 1};
-		while (last < statements.size() && origins[last].included == shared && !(shared && opened(last).has_value()))
-			++last;
-		parser_tape::writer writer;
-		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
-		// read from an include know no line of the scenario file (cParser::LineMain() is -1 for them)
-		if (shared)
-			writer.begin(Files[origins[first].file], parser_tape::state{});
-		else
-			writer.begin(statements[first].start.file < Files.size() ? Files[statements[first].start.file] : std::string{}, statements[first].start);
-		spilled_segment spilled;
-		if (auto const error{(shared && !Spillfiles.empty()) ? start_spill(std::format("{}{}", Spillfiles, Segments.size()), writer, spilled) : std::string{}}; !error.empty())
-			return error;
-		keep_last_of_shapes(std::span{statements}.subspan(first, last - first));
-		std::optional<std::size_t> leftout;
-		for (auto index{first}; index < last; ++index) {
-			auto &item{statements[index]};
-			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(item.offset)};
-			reader.seek(begin, statement_end(Table, index, Tape.size()), item.start, Files);
-			if (index == first && skipleading)
-				skip_leading(reader);
-			copy_statement(reader, writer, item, static_cast<std::uint32_t>(Segments.size()), leftout);
-		}
-		from.reset();
-		skipleading = false;
-		if (last < statements.size()) {
-			reader.seek(static_cast<std::size_t>(statements[last].offset), statement_end(Table, last, Tape.size()), statements[last].start, Files);
-			if (auto const opening{opened(last)}; origins[last].included && opening.has_value()) {
-				// up to the opening of the include the next run begins with
-				reader.seek(static_cast<std::size_t>(statements[last].offset), *opening, statements[last].start, Files);
-				copy_entries(reader, writer);
-				from = opening;
-			}
-			else if (shared) {
-				copy_entries(reader, writer, true);
-				skipleading = true;
-			}
-		}
+	run_source const source{reader, Table, Files, Spillfiles};
+	run_span run;
+	while (run.first < statements.size()) {
+		auto const shared{origins[run.first].included};
+		end_run(origins, opened, run);
+		keep_last_of_shapes(std::span{statements}.subspan(run.first, run.last - run.first));
+		auto const index{static_cast<std::uint32_t>(Segments.size())};
 		segment part;
-		if (auto const error{finish_segment(writer, shared, spilled, part)}; !error.empty())
-			return error;
+		if (shared)
+			part.key = run_key(reader, Tape, Table, Files, run, fileshash);
+		if (Earlier != nullptr)
+			take_earlier(*Earlier, std::span{statements}.subspan(run.first, run.last - run.first), index, part);
+		if (part.taken == 0) {
+			if (auto const error{make_segment(source, run, shared ? std::optional{origins[run.first].file} : std::nullopt, index, part)}; !error.empty())
+				return error;
+		}
 		Segments.push_back(std::move(part));
-		first = last;
+		run.from = run.opening;
+		run.skipleading = run.leading;
+		run.first = run.last;
 	}
+	renumber_repeated_events(Table);
 	// the table of a tape of millions of statements gives back the memory of those left out
 	if (std::erase_if(statements, [](statement const &Item) { return Item.cachedShapes; }) > 0)
 		statements.shrink_to_fit();
@@ -1347,9 +1525,20 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	std::string list;
+	std::string keys;
 	std::string inline_tapes;
 	put_varint(list, Segments.size());
+	put_varint(keys, Segments.size());
 	for (auto const &part : Segments) {
+		put_varint(keys, part.key);
+		if (part.taken != 0) {
+			// taken over from the cache written before: its file holds it already
+			put_varint(list, part.shared);
+			put_varint(list, part.taken);
+			if (auto const name{segment_file_name(Sceneryfolder, part.shared)}; !segment_is_current(name, Engine, part.shared))
+				return std::format("the shared segment \"{}\" taken over is gone", name);
+			continue;
+		}
 		// the tape of a segment split_tape() wrote out to a file is read from there, a part at a time as the file is written
 		std::optional<MappedFile> spilled;
 		std::string_view tape{part.tape};
@@ -1386,11 +1575,52 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 	put_blocks(contents, files_tag, names);
 	put_blocks(contents, stamps_tag, encode_stamps(stamps));
 	put_blocks(contents, segments_tag, list);
+	put_blocks(contents, keys_tag, keys);
 	refer_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
 	if (auto const failure{write_contents(Filename, contents)}; !failure.empty())
 		return failure;
 	remove_unlisted_segments(Sceneryfolder, Engine);
+	return {};
+}
+
+std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, earlier_cache &Earlier) {
+	Earlier.segments.clear();
+	std::map<std::uint32_t, std::string> blocks{{segments_tag, {}}, {keys_tag, {}}, {statements_tag, {}}};
+	std::uint64_t source{0};
+	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
+		return error;
+	std::string_view const list{blocks[segments_tag]};
+	std::string_view const keys{blocks[keys_tag]};
+	std::size_t listposition{0};
+	std::size_t keyposition{0};
+	std::uint64_t count{0};
+	if (std::uint64_t keycount{0}; !get_varint(list, listposition, count) || !get_varint(keys, keyposition, keycount) || count != keycount || count > list.size())
+		return "no keys of the segments";
+	statement_table table;
+	if (!decode_statements(blocks[statements_tag], table))
+		return "the statement table doesn't read";
+	// the key of each segment which can be taken over, 0 for the others
+	std::vector<std::uint64_t> taken(static_cast<std::size_t>(count), 0);
+	std::unordered_map<std::uint64_t, earlier_segment> segments;
+	for (auto &key : taken) {
+		std::uint64_t shared{0};
+		std::uint64_t size{0};
+		if (!get_varint(list, listposition, shared) || !get_varint(list, listposition, size) || !get_varint(keys, keyposition, key))
+			return "the list of segments doesn't read";
+		// a key met before stands for the same segment, whose statements that one gets. a segment of no bytes is a damaged list
+		if (shared == 0 || key == 0 || size == 0 || !segment_is_current(segment_file_name(Sceneryfolder, shared), Engine, shared) || !segments.try_emplace(key, earlier_segment{shared, static_cast<std::size_t>(size), {}}).second)
+			key = 0;
+	}
+	for (auto const &item : table.statements) {
+		if (item.segment < taken.size() && taken[item.segment] != 0)
+			segments[taken[item.segment]].statements.emplace_back(item.offset, item.start);
+	}
+	// a statement past the end of its segment is a damaged table: that segment isn't taken over
+	std::erase_if(segments, [](std::pair<std::uint64_t const, earlier_segment> const &Item) {
+		return std::ranges::any_of(Item.second.statements, [size = Item.second.size](std::pair<std::uint64_t, parser_tape::state> const &Statement) { return Statement.first >= size; });
+	});
+	Earlier.segments = std::move(segments);
 	return {};
 }
 

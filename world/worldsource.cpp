@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsource.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <filesystem>
 #include <format>
@@ -51,6 +52,46 @@ bool is_transformation(std::string_view const Token) {
 
 world_logic_cache::context context_of(world_logic_cache::statement_table const &Table, std::uint32_t const Index) {
 	return Index < Table.contexts.size() ? Table.contexts[Index] : world_logic_cache::context{};
+}
+
+// moves the reader past the entries ahead of the first token
+void skip_leading(parser_tape::reader &Tape) {
+	while (Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end)
+		Tape.pop();
+}
+
+// moves the reader to the entries of the statement of the index
+void seek_statement(parser_tape::reader &Tape, std::string_view const Bytes, world_logic_cache::statement_table const &Table, std::vector<std::string> const &Files, std::size_t const Index) {
+	auto const &statement{Table.statements[Index]};
+	auto const end{Index + 1 < Table.statements.size() ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : Bytes.size() - 1};
+	Tape.seek(static_cast<std::size_t>(statement.offset), end, statement.start, Files);
+}
+
+// whether the token popped last is of an included file: index 0 is the scenario file, and a file with no name a text the program made
+bool of_included_file(parser_tape::reader const &Tape) {
+	auto const file{Tape.current().file};
+	return file != 0 && false == Tape.file_name(file).empty();
+}
+
+std::uint64_t mix_context(std::uint64_t Hash, world_logic_cache::context const &Context) {
+	using world_logic_cache::mix;
+	Hash = mix(mix(Hash, Context.has_offset ? 1 : 0), Context.has_scale ? 1 : 0);
+	for (auto const value : {Context.offset_x, Context.offset_y, Context.offset_z})
+		Hash = mix(Hash, std::bit_cast<std::uint64_t>(value));
+	for (auto const value : {Context.scale_x, Context.scale_y, Context.scale_z, Context.rotation_x, Context.rotation_y, Context.rotation_z})
+		Hash = mix(Hash, std::bit_cast<std::uint32_t>(value));
+	return Hash;
+}
+
+// an include of a run. the place of a directive of the scenario file isn't part of it: an edit of the scenario ahead of it moves it,
+// and the text it stands for is compared whole (splitter::stands_for())
+std::uint64_t mix_include(std::uint64_t Hash, parser_tape::include_entry const &Entry) {
+	using world_logic_cache::mix;
+	Hash = mix(mix(Hash, Entry.parent), Entry.file);
+	if (Entry.parent != 0)
+		Hash = mix(mix(Hash, static_cast<std::uint64_t>(Entry.begin)), static_cast<std::uint64_t>(Entry.end));
+	Hash = mix(mix(Hash, Entry.placed ? 1 : 0), Entry.templated ? 1 : 0);
+	return mix(mix(Hash, Entry.parameters ? 1 : 0), Entry.empty ? 1 : 0);
 }
 
 // a file being copied: its bytes and how far the copying got
@@ -106,6 +147,25 @@ struct map_run {
 	std::optional<std::uint32_t> next_context;
 	// why it can't be a package, if it can't
 	std::string invalid;
+	// the key of the run (splitter::take_over()), and the statement it was made to end at; the key goes if the run ends elsewhere
+	std::uint64_t key{0};
+	std::size_t keyend{none};
+	// the package written before, taken over for the run: none of its statements were read
+	std::optional<package> earlier;
+};
+
+// the key of a run of statements about to be read, made at the statement it begins in, and the statement after it
+struct run_key {
+	std::size_t first{none};
+	std::size_t end{none};
+	std::uint64_t key{0};
+};
+
+// the statement a run of statements of a map ends at: the first one whose first token isn't of an included file, the count of the
+// statements at the end of the tape; and where its first token begins on the tape, the end mark there
+struct run_end {
+	std::size_t statement{0};
+	std::size_t offset{0};
 };
 
 // what a statement read off the tape came to
@@ -124,9 +184,14 @@ struct statement_read {
 
 class splitter {
 public:
-	splitter(std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, std::vector<statement_surroundings> const &Surroundings, file_reader const &Read)
-	    : m_files{Files}, m_table{Table}, m_surroundings{Surroundings}, m_read{Read}, m_sources(Files.size()) {}
+	splitter(std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, std::vector<statement_surroundings> const &Surroundings, file_reader const &Read,
+	         earlier_packages const *Earlier)
+	    : m_files{Files}, m_table{Table}, m_surroundings{Surroundings}, m_read{Read}, m_earlier{Earlier}, m_sources(Files.size()) {}
 
+	// with the packages written before: the key of the run of statements of a map which begins in the statement of the index, if one
+	// does, and its package written before taken over if it was made of the same run. returns the statement to read next: the one
+	// after the run taken over, the index itself otherwise
+	std::size_t take_over(parser_tape::reader &Tape, std::string_view Bytes, std::size_t Index);
 	// the statement of the index, the reader moved to its entries
 	std::string statement(parser_tape::reader &Tape, std::size_t Index);
 	// the packages of the runs, once the whole tape is gone through
@@ -140,7 +205,14 @@ private:
 	std::string close();
 	void copy(statement_read const &Read, std::size_t Index);
 	void start_run(parser_tape::include_entry const &Entry);
-	void end_run();
+	// Next: the statement whose first token ends the run, none if something else does
+	void end_run(std::size_t Next);
+	std::optional<run_end> find_run_end(parser_tape::reader &Tape, std::string_view Bytes, std::size_t From) const;
+	// the bytes of the tape from Begin to End, the include entries the outermost parser wrote there (earlier_packages::includes)
+	// through mix_include(), which leaves their places in the scenario file out
+	std::uint64_t bytes_hash(std::uint64_t Hash, parser_tape::reader &Tape, std::string_view Bytes, std::size_t Begin, std::size_t End) const;
+	std::uint64_t statements_hash(std::uint64_t Hash, std::size_t Index, run_end const &End, std::size_t Begin) const;
+	bool stands_for(parser_tape::include_entry const &First, std::string_view Text);
 	void fail_run(std::string Reason);
 	void add_item(item Item);
 	void make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result);
@@ -165,6 +237,7 @@ private:
 	world_logic_cache::statement_table const &m_table;
 	std::vector<statement_surroundings> const &m_surroundings;
 	file_reader const &m_read;
+	earlier_packages const *m_earlier;
 	std::vector<source_file> m_sources;
 	std::vector<open_include> m_open;
 	// the directive of the kept include open, with the comments ahead of it
@@ -173,6 +246,11 @@ private:
 	// the run being read, and the one which waits for the transformations of the first statement after it
 	std::size_t m_run{none};
 	std::size_t m_awaiting{none};
+	// the statement being read, and the key of the run which begins in it, if one does
+	std::size_t m_index{none};
+	run_key m_key;
+	// the entries ahead of the first token of the statement are of the run taken over before it
+	bool m_skipleading{false};
 };
 
 source_file *splitter::source(std::uint32_t const Index) {
@@ -213,6 +291,10 @@ void splitter::start_run(parser_tape::include_entry const &Entry) {
 		m_run = m_runs.size() - 1;
 		m_runs[m_run].begin = Entry.begin;
 		m_runs[m_run].file = name(Entry.file);
+		if (m_key.key != 0 && m_key.first == m_index) {
+			m_runs[m_run].key = m_key.key;
+			m_runs[m_run].keyend = m_key.end;
+		}
 		if (auto *scenario{source(Entry.parent)}; scenario != nullptr && Entry.placed) {
 			// what the scenario has ahead of the run stays there
 			scenario->copied = static_cast<std::size_t>(Entry.begin);
@@ -224,9 +306,12 @@ void splitter::start_run(parser_tape::include_entry const &Entry) {
 		fail_run("an include of the run has no place known in the scenario");
 }
 
-void splitter::end_run() {
+void splitter::end_run(std::size_t const Next) {
 	if (m_run == none)
 		return;
+	// the run was made a key for up to another statement: it may not stand for what was read
+	if (m_runs[m_run].keyend != Next)
+		m_runs[m_run].key = 0;
 	m_awaiting = m_run;
 	m_run = none;
 }
@@ -286,7 +371,7 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 	Read.started = true;
 	auto const &statement{m_table.statements[Index]};
 	if (m_open.empty())
-		end_run();
+		end_run(Index);
 	if (m_awaiting != none) {
 		m_runs[m_awaiting].next_context = statement.context;
 		m_awaiting = none;
@@ -363,7 +448,7 @@ std::string splitter::entry(parser_tape::reader &Tape, std::size_t const Index, 
 	case parser_tape::entry_kind::terrain_skipped:
 		// the directive of a terrain file left out stays in the scenario, so a run doesn't go past it
 		if (m_open.empty())
-			end_run();
+			end_run(none);
 		Tape.pop();
 		return {};
 	default:
@@ -400,6 +485,11 @@ void splitter::copy(statement_read const &Read, std::size_t const Index) {
 
 std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Index) {
 	statement_read read;
+	m_index = Index;
+	if (m_skipleading) {
+		m_skipleading = false;
+		skip_leading(Tape);
+	}
 	while (Tape.next_kind() != parser_tape::entry_kind::end) {
 		if (auto const failure{entry(Tape, Index, read)}; false == failure.empty())
 			return failure;
@@ -407,6 +497,118 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 	if (read.started && false == read.member && false == read.scenario)
 		copy(read, Index);
 	return {};
+}
+
+std::optional<run_end> splitter::find_run_end(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const From) const {
+	for (auto index{From}; index < m_table.statements.size(); ++index) {
+		seek_statement(Tape, Bytes, m_table, m_files, index);
+		while (Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end) {
+			// a terrain file left out ends a run at an include, without a statement of the scenario
+			if (Tape.next_kind() == parser_tape::entry_kind::terrain_skipped)
+				return std::nullopt;
+			Tape.pop();
+		}
+		if (Tape.next_kind() != parser_tape::entry_kind::token)
+			return std::nullopt;
+		auto const offset{Tape.next_offset()};
+		Tape.pop();
+		if (false == of_included_file(Tape))
+			return run_end{index, offset};
+	}
+	return run_end{m_table.statements.size(), Bytes.size() - 1};
+}
+
+std::uint64_t splitter::bytes_hash(std::uint64_t Hash, parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const Begin, std::size_t const End) const {
+	auto from{Begin};
+	auto const &marks{m_earlier->includes};
+	for (auto mark{std::ranges::lower_bound(marks, Begin)}; mark != marks.end() && *mark < End; ++mark) {
+		// the group a template opens, and the file entry of a name met for the first time, may come between the mark and its include
+		Tape.seek(*mark, End, parser_tape::state{}, m_files);
+		while (Tape.next_kind() == parser_tape::entry_kind::group_create)
+			Tape.pop();
+		if (Tape.next_kind() != parser_tape::entry_kind::include || Tape.next_offset() < from)
+			continue;
+		Hash = mix_include(world_logic_cache::quick_hash(Bytes.substr(from, Tape.next_offset() - from), Hash), Tape.next_include());
+		from = Tape.consumed();
+	}
+	return world_logic_cache::quick_hash(Bytes.substr(from, End - from), Hash);
+}
+
+// the statements of the run from the index, and the one after it, which gives the rotation the map leaves to the scenario: their
+// places on the tape from Begin on and their start states, their regions, transformations and what they made of the surroundings
+std::uint64_t splitter::statements_hash(std::uint64_t Hash, std::size_t const Index, run_end const &End, std::size_t const Begin) const {
+	using world_logic_cache::mix;
+	auto const &statements{m_table.statements};
+	for (auto index{Index}; index < std::min(End.statement + 1, statements.size()); ++index) {
+		auto const &item{statements[index]};
+		Hash = mix_context(Hash, context_of(m_table, item.context));
+		if (index > Index)
+			Hash = world_logic_cache::mix_state(mix(Hash, item.offset - Begin), item.start);
+		if (index < End.statement)
+			Hash = mix(mix(mix(Hash, item.region), static_cast<std::uint64_t>(made(index).part)), made(index).tile);
+	}
+	return mix(Hash, End.statement - Index);
+}
+
+bool splitter::stands_for(parser_tape::include_entry const &First, std::string_view const Text) {
+	auto const *scenario{source(0)};
+	return scenario != nullptr && First.parent == 0 && First.placed && First.begin >= 0 && static_cast<std::size_t>(First.begin) + Text.size() <= scenario->bytes.size()
+	    && std::string_view{scenario->bytes}.substr(static_cast<std::size_t>(First.begin), Text.size()) == Text;
+}
+
+std::size_t splitter::take_over(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const Index) {
+	using world_logic_cache::mix;
+	m_key = {};
+	// a run begins only with nothing open and no run before it waiting for the statement after it
+	if (m_earlier == nullptr || false == m_open.empty() || m_run != none || m_awaiting != none)
+		return Index;
+	seek_statement(Tape, Bytes, m_table, m_files, Index);
+	// the entries ahead of the first token, as they are read: the first token comes after the last of the scenario file, whose places
+	// an edit moves
+	auto hash{mix(world_logic_cache::files_hash(m_files), m_earlier->engine)};
+	std::optional<parser_tape::include_entry> first;
+	for (; Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end; Tape.pop()) {
+		auto const kind{Tape.next_kind()};
+		if (kind == parser_tape::entry_kind::terrain_skipped || kind == parser_tape::entry_kind::include_end)
+			return Index;
+		hash = mix(hash, static_cast<std::uint64_t>(kind));
+		if (kind == parser_tape::entry_kind::include) {
+			if (false == first.has_value())
+				first = Tape.next_include();
+			hash = mix_include(hash, Tape.next_include());
+		}
+		else
+			hash = world_logic_cache::fnv1a(Tape.next_text(), hash);
+	}
+	if (false == first.has_value() || Tape.next_kind() != parser_tape::entry_kind::token)
+		return Index;
+	hash = world_logic_cache::fnv1a(Tape.next_text(), hash);
+	auto const begin{Tape.consumed()};
+	Tape.pop();
+	if (false == of_included_file(Tape))
+		return Index;
+	hash = world_logic_cache::mix_state(hash, Tape.current());
+	// the bytes after the first token, to the first token of the statement after the run
+	auto const end{find_run_end(Tape, Bytes, Index + 1)};
+	if (false == end.has_value() || end->offset < begin)
+		return Index;
+	hash = bytes_hash(hash, Tape, Bytes, begin, end->offset);
+	m_key = {Index, end->statement, statements_hash(hash, Index, *end, begin) | 1u};
+	if (false == static_cast<bool>(m_earlier->read))
+		return Index;
+	auto earlier{m_earlier->read(name(first->file))};
+	if (false == earlier.has_value() || earlier->key != m_key.key || false == stands_for(*first, earlier->stands_for))
+		return Index;
+	map_run run;
+	run.file = name(first->file);
+	earlier->file = run.file;
+	earlier->taken = true;
+	run.earlier = std::move(earlier);
+	m_runs.push_back(std::move(run));
+	// the entries ahead of the first token of the statement after it went with the run
+	m_skipleading = true;
+	m_key = {};
+	return end->statement;
 }
 
 // the directives which set the transformations of a run, and those which end them
@@ -459,6 +661,13 @@ bool moved(world_logic_cache::context const &Context) {
 
 void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result) {
 	auto const skip{[&Result, &Run](std::string_view const Reason) { Result.skipped.emplace_back(Run.file, Reason); }};
+	if (Run.earlier.has_value()) {
+		// made of the same run, the package passed what follows when it was written
+		if (false == Folders.insert(Run.file).second)
+			return skip("an earlier run of includes of the scenario opens the same file first");
+		Result.packages.push_back(std::move(*Run.earlier));
+		return;
+	}
 	if (false == Run.content)
 		return skip("the run of includes brings only templates, whose directives the scenario has itself");
 	if (false == Run.invalid.empty())
@@ -478,6 +687,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 		return skip("an earlier run of includes of the scenario opens the same file first");
 	package result;
 	result.file = Run.file;
+	result.key = Run.key;
 	auto const &first{context_of(m_table, *Run.first_context)};
 	result.rotation = {first.rotation_x, first.rotation_y, first.rotation_z};
 	result.stands_for = scenario->bytes.substr(static_cast<std::size_t>(Run.begin), static_cast<std::size_t>(Run.end - Run.begin));
@@ -493,7 +703,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 void splitter::finish(split_result &Result) {
 	while (false == m_open.empty())
 		close();
-	end_run();
+	end_run(m_table.statements.size());
 	std::set<std::string> folders;
 	for (auto &run : m_runs)
 		make_package(run, folders, Result);
@@ -595,6 +805,7 @@ struct package_lines {
 	std::vector<world_logic_cache::file_stamp> stamps;
 	std::vector<std::string> regions;
 	std::optional<std::array<float, 3>> rotation;
+	std::uint64_t key{0};
 };
 
 // the rotation line: three numbers, each the shortest decimal which reads back as the same float
@@ -650,6 +861,8 @@ void read_package_line(std::string_view const Line, package_lines &Lines) {
 		Lines.regions.emplace_back(value);
 	else if (key == "rotation")
 		read_rotation(value, Lines.rotation);
+	else if (key == "key")
+		std::from_chars(value.data(), value.data() + value.size(), Lines.key, 16);
 }
 
 bool read_package_file(std::string const &Folder, package_lines &Lines) {
@@ -670,23 +883,42 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 	return Lines.version == package_version && Lines.rotation.has_value();
 }
 
+// the header of the package in the folder, from its package file (whose lines go to Lines) and the text it stands for
+bool read_header_lines(std::string const &Folder, package &Header, package_lines &Lines) {
+	if (false == read_package_file(Folder, Lines))
+		return false;
+	if (false == read_file(std::filesystem::path{Folder} / stands_for_file, Header.stands_for))
+		return false;
+	Header.files = Lines.files;
+	Header.stamps = Lines.stamps;
+	Header.source = Lines.source;
+	Header.rotation = *Lines.rotation;
+	Header.key = Lines.key;
+	return true;
+}
+
 } // namespace
 
-std::string split(std::string_view const Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings) {
+std::string split(std::string_view const Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings,
+                  earlier_packages const *Earlier) {
 	if (Table.statements.empty())
 		return "the scenery has no statements";
 	parser_tape::reader tape{Tape, true};
 	if (tape.broken() || Tape.empty())
 		return "the tape is broken";
-	splitter splitting{Files, Table, Surroundings, Read};
-	for (std::size_t index = 0; index < Table.statements.size(); ++index) {
-		auto const &statement{Table.statements[index]};
-		auto const end{index + 1 < Table.statements.size() ? static_cast<std::size_t>(Table.statements[index + 1].offset) : Tape.size() - 1};
-		tape.seek(static_cast<std::size_t>(statement.offset), end, statement.start, Files);
+	splitter splitting{Files, Table, Surroundings, Read, Earlier};
+	std::size_t index{0};
+	while (index < Table.statements.size()) {
+		if (auto const next{splitting.take_over(tape, Tape, index)}; next != index) {
+			index = next;
+			continue;
+		}
+		seek_statement(tape, Tape, Table, Files, index);
 		if (auto const failure{splitting.statement(tape, index)}; false == failure.empty())
 			return failure;
 		if (tape.broken())
 			return "the tape is broken";
+		++index;
 	}
 	splitting.finish(Result);
 	return {};
@@ -787,6 +1019,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	                      "// read in place of the includes of {}\n"
 	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
 	                      stands_for_file, package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1], Package.rotation[2])};
+	if (Package.key != 0)
+		text += std::format("key {:016x}\n", Package.key);
 	for (auto const &file : Package.files)
 		text += std::format("file {}\n", file);
 	for (auto const &[surroundings, region] : regions) {
@@ -811,15 +1045,20 @@ std::string write(std::string const &Folder, package const &Package, write_count
 
 bool read_header(std::string const &Folder, package &Header) {
 	package_lines lines;
-	if (false == read_package_file(Folder, lines))
-		return false;
-	if (false == read_file(std::filesystem::path{Folder} / stands_for_file, Header.stands_for))
-		return false;
-	Header.files = std::move(lines.files);
-	Header.stamps = std::move(lines.stamps);
-	Header.source = lines.source;
-	Header.rotation = *lines.rotation;
-	return true;
+	return read_header_lines(Folder, Header, lines);
+}
+
+std::optional<package> earlier_package(std::string const &Folder, world_logic_cache::load_settings const &Settings) {
+	package header;
+	package_lines lines;
+	if (false == read_header_lines(Folder, header, lines) || header.key == 0)
+		return std::nullopt;
+	std::error_code error;
+	if (false == std::ranges::all_of(lines.regions, [&Folder, &error](std::string const &Region) { return std::filesystem::is_regular_file(std::filesystem::path{Folder} / Region, error); }))
+		return std::nullopt;
+	if (world_logic_cache::stamp_files(header.files) != header.stamps || world_logic_cache::source_hash(header.files, header.stamps, Settings) != header.source)
+		return std::nullopt;
+	return header;
 }
 
 std::string read(std::string const &Folder, std::string &Text) {

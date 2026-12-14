@@ -21,8 +21,10 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -560,7 +562,52 @@ struct physics::Vehicle::snapshot_members
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
 			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
 		}
+		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
+		{
+			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
+		}
 		capture_selective(Entry, V);
+	}
+
+	// the main circuit of a diesel-electric's own parts as numbers: its own (DieselElectricMainCircuit::SaveNumbers()), then
+	// the shares of the tractive force of the wheelsets and whether the fuse is the overcurrent relays' own
+	static std::vector<double> dieselcircuit_numbers(Vehicle const &V)
+	{
+		auto numbers{V.dieselMainCircuit->SaveNumbers()};
+		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
+		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
+		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
+		return numbers;
+	}
+	// the vehicle's numbers after the whole of those of the circuit: whether the shares are those of the last step, and the
+	// shares; then the fuse, which a snapshot of an earlier build of the ST43 doesn't have
+	static constexpr std::size_t dieselcircuit_shares{1 + DieselElectricMainCircuit::maxMotors};
+
+	// the main circuit back from its numbers, if they are a state of it; a snapshot of an earlier build of the ST43 may have
+	// the state of the circuit only
+	static void restore_dieselcircuit(Vehicle &V, std::span<double const> const Numbers)
+	{
+		auto &circuit{*V.dieselMainCircuit.Get()};
+		auto const own{circuit.NumbersOf(Numbers)};
+		if (own.count == 0)
+		{
+			return;
+		}
+		auto rest{Numbers.subspan(own.count)};
+		if (own.whole ? rest.size() != dieselcircuit_shares && rest.size() != dieselcircuit_shares + 1 : false == rest.empty())
+		{
+			return;
+		}
+		circuit.RestoreNumbers(Numbers.first(own.count));
+		if (own.whole)
+		{
+			V.wheelsetForceShared = rest[0] != 0.0;
+			std::ranges::copy(rest.subspan(1, DieselElectricMainCircuit::maxMotors), V.wheelsetForceShares.begin());
+			rest = rest.subspan(dieselcircuit_shares);
+		}
+		// whether the fuse is the overcurrent relays' own; an earlier build of the ST43 didn't keep it, and a fuse blown with
+		// a relay tripped was then theirs
+		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && circuit.IsOvercurrentTripped() : rest[0] != 0.0;
 	}
 
 	// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance, the
@@ -638,6 +685,10 @@ struct physics::Vehicle::snapshot_members
 		if (auto const values{snap::text_numbers(Entry.text("wheelsetslip"))}; false == values.empty() && V.wheelsetAdhesion.config.enabled)
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
+		}
+		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
+		{
+			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
 		}
 		apply_selective(V, Entry);
 	}

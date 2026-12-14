@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/motordisconnector.h"
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
+#include "physics/components/dieselelectricmaincircuit.h"
 #include "physics/components/selectiveexcitation.h"
 #include "physics/components/tractioncircuit.h"
 #include "physics/components/shuntresistancerelay.h"
@@ -810,6 +811,12 @@ class Vehicle
 	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
 	// (physics/components/dieselgovernor.h)
 	DieselGovernor const &Governor() const { return dieselGovernor; }
+	// the main circuit of a diesel-electric by its own parts, that of the model whose sections the .fiz has
+	// (physics/components/dieselelectricmaincircuit.h); none without them
+	DieselElectricMainCircuit const *DieselCircuit() const { return dieselMainCircuit.Get(); }
+	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
+	// controller (EIMCtrlType) takes them
+	bool DieselCircuitInCharge() const;
 	// the excitation of the generator by an amplistat and its selective node, DEExcitation (physics/components/selectiveexcitation.h)
 	SelectiveExcitation const &Excitation() const { return selectiveExcitation; }
 	// the main circuit with a branch and a current for each motor, DEMotors (physics/components/tractioncircuit.h)
@@ -1328,6 +1335,8 @@ class Vehicle
 	void derail(derailment::verdict const &Verdict, derailment::vehicle_state const &Vehicle, derailment::track_state const &Track, std::string const *TrackName = nullptr);
 	// height of the centre of gravity above the rail with the load [m]
 	double centre_of_gravity() const;
+	// the vehicle as the criteria of derailment.h see it, without the forces of its couplings
+	derailment::vehicle_state DerailmentState() const;
 	// the vehicle is back on the rails (resetconsist, SetDamage taking VehicleDamage::derailed off): not derailed any more, and the
 	// criteria of derailment start from scratch, so a later derailment goes the way its model has it
 	void rerail();
@@ -1671,6 +1680,7 @@ class Vehicle
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
 	void DieselElectricBalance(double dt);
+	void DieselElectricCircuitStep(double dt);
 	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
 	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
@@ -2041,6 +2051,10 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// the parts of DieselElectricCircuitStep()
+	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
+	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
+	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2181,6 +2195,10 @@ class Vehicle
 	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
 	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
 	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
+	DieselElectricCircuitSlot dieselMainCircuit; // the main circuit of a diesel-electric by its own parts, if it has one
+	std::array<double, DieselElectricMainCircuit::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselMainCircuit
+	bool wheelsetForceShared{false}; // the shares are those of the last step
+	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselMainCircuit, which the relay mends dropping out
 	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
 	void dieselElectricSelective(double dt);
 	// whether the step goes by dieselElectricSelective(): DEExcitation and DEMotors, driven by the master controller
@@ -2276,6 +2294,9 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool loadFizCircuitSection(std::string const &inputline);
+	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
+	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	void LoadFIZ_TableRow(std::string const &inputline);
 	void LoadFIZ_Param(std::string const &line);
@@ -2358,6 +2379,8 @@ class Vehicle
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together
 	void CompleteDieselElectricDefinition();
+	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
+	void completeDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

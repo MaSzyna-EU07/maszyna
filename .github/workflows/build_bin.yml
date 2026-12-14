@@ -19,6 +19,7 @@ permissions:
 env:
   CONFIG_WIN: RelWithDebInfo
   CONFIG_LINUX: Release
+  CONFIG_MACOS: Release
 
 
 jobs:
@@ -53,6 +54,7 @@ jobs:
       build: ${{ steps.decide.outputs.build }}
       variants: ${{ steps.decide.outputs.variants }}
       noavx2: ${{ steps.decide.outputs.noavx2 }}
+      macos: ${{ steps.decide.outputs.macos }}
     steps:
       - name: Decide from the event and the changed files
         id: decide
@@ -77,6 +79,15 @@ jobs:
           else
             echo "variants=[$avx2]" >> "$GITHUB_OUTPUT"
             echo "noavx2=false" >> "$GITHUB_OUTPUT"
+          fi
+          # macOS runners are few per organisation: the macos job builds staging, master, pull requests into master and
+          # from forks (whose pushes don't run here), and manual runs
+          if [ "$EVENT_NAME" = workflow_dispatch ] \
+            || { [ "$EVENT_NAME" = push ] && { [ "$REF" = refs/heads/staging ] || [ "$REF" = refs/heads/master ]; }; } \
+            || { [ "$EVENT_NAME" = pull_request ] && { [ "$BASE_REF" = master ] || [ "$PR_HEAD_REPO" != "$REPO" ]; }; }; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
           build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
           case "$EVENT_NAME" in
@@ -719,6 +730,72 @@ jobs:
           retention-days: 14
 
 
+  # macOS on Apple silicon draws with the Vulkan renderer through MoltenVK (no OpenGL 4.6 there), so it builds without the
+  # OpenGL one (WITH_OPENGL_MODERN is off on APPLE). The libraries are Homebrew's; the package (CMake_modules/package_macos.cmake)
+  # puts them into MaSzyna.app, so it runs on the macOS of the runner and newer. One variant: arm64 has no AVX2.
+  # macOS 26 at least: older libc++ (Xcode 16) has no std::from_chars for float.
+  macos:
+    name: macOS arm64 / Clang
+    needs: changes
+    if: needs.changes.outputs.build == 'true' && needs.changes.outputs.macos == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    concurrency:
+      group: ${{ github.workflow }}-macos-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      # openal-soft rather than the OpenAL of the system, which has none of the SOFT extensions the game uses; rapidjson
+      # for discord-rpc; vulkan-loader and molten-vk are loaded at run time and go into MaSzyna.app
+      - name: Install macOS dependencies
+        run: brew install ninja libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
+
+      - name: Configure
+        run: |
+          PYTHON="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14"
+          cmake \
+            -S . \
+            -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE="${CONFIG_MACOS}" \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
+            -DWITH_ZMQ=OFF \
+            -DWITH_OPENVR=OFF \
+            -DWITH_CRASHPAD=OFF \
+            -DUSE_LTO=OFF \
+            -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
+            -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
+            -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
+
+      - name: Test the GOG install script
+        run: python3 -m unittest discover -s tools/macos
+
+      # the unit tests run at the end of the build
+      - name: Build
+        run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+
+      - name: Make MaSzyna.app
+        run: cmake --build build --target macos_package
+
+      # ditto keeps what MaSzyna.app needs (the links, the executable bits, the signatures), which the artifact itself doesn't
+      - name: Pack
+        run: ditto -c -k --norsrc build/package-macos maszyna-macos-arm64.zip
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: maszyna-macos-arm64-${{ env.CONFIG_MACOS }}
+          path: maszyna-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+
   # a cache can't be written over, so every save of the linux job is a new key of up to 0.5 GB. the older ones of the
   # branch and variant (of any GCC) go right after it, or they'd fill the 10 GB of the repository and push out the
   # small caches (audio-dlls-*, apt-*). only the caches created before the one saved go: when two runs of a branch end
@@ -761,8 +838,9 @@ jobs:
 
   publish:
     name: Publish public download
-    needs: [changes, windows, linux]
-    if: github.event_name != 'pull_request'
+    needs: [changes, windows, linux, macos]
+    # a failed or skipped macos job leaves out only the macOS download
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -797,6 +875,13 @@ jobs:
         with:
           name: maszyna-linux-x64-noavx2-${{ env.CONFIG_LINUX }}
           path: dist/maszyna-linux-x64-noavx2
+
+      - name: Download macOS build
+        if: needs.macos.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-macos-arm64-${{ env.CONFIG_MACOS }}
+          path: dist
 
       - name: Pack
         run: |
@@ -834,6 +919,10 @@ jobs:
 
           assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz)
           links=("- Windows: $base/maszyna-windows-x64.zip" "- Linux: $base/maszyna-linux-x64.tar.gz")
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            assets+=(dist/maszyna-macos-arm64.zip)
+            links+=("- macOS (Apple silicon): $base/maszyna-macos-arm64.zip")
+          fi
           if [ -f dist/maszyna-windows-x64-noavx2.zip ]; then
             assets+=(dist/maszyna-windows-x64-noavx2.zip dist/maszyna-linux-x64-noavx2.tar.gz)
             links+=("- Windows, CPUs without AVX2 (older than Haswell, 2013): $base/maszyna-windows-x64-noavx2.zip"
@@ -847,7 +936,9 @@ jobs:
             "Download without a GitHub account:" \
             "${links[@]}" \
             "" \
-            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL")"
+            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
+            "" \
+            "On macOS the game is installed from the GOG installer: ${{ github.server_url }}/${{ github.repository }}/blob/$SHA/docs/macos.md")"
 
           gh release delete "$tag" --yes --cleanup-tag || true
           gh release create "$tag" \
@@ -863,3 +954,6 @@ jobs:
           echo "- Windows, no AVX2: $base/maszyna-windows-x64-noavx2.zip" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux: $base/maszyna-linux-x64.tar.gz" >> "$GITHUB_STEP_SUMMARY"
           echo "- Linux, no AVX2: $base/maszyna-linux-x64-noavx2.tar.gz" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f dist/maszyna-macos-arm64.zip ]; then
+            echo "- macOS (Apple silicon): $base/maszyna-macos-arm64.zip" >> "$GITHUB_STEP_SUMMARY"
+          fi

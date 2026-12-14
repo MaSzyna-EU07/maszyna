@@ -447,6 +447,12 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		{
+			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
+			// its current and the load of the engine falling away
+			vehicle.DieselElectricCircuitStep(dt);
+		}
 	}
 	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
@@ -493,7 +499,7 @@ public:
 	{
 		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
 		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
-		if (false == vehicle.Generator().HasTables())
+		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
 		{
 			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 		}
@@ -512,8 +518,12 @@ public:
 		}
 		updateRadiatorFans(vehicle, dt);
 	}
-	double ShowCurrent(physics::Vehicle const &vehicle, int const /*ammeter*/) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
+		if (vehicle.DieselCircuitInCharge())
+		{
+			return vehicle.DieselCircuit()->AmmeterCurrent(ammeter);
+		}
 		return std::fabs(vehicle.Im);
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
