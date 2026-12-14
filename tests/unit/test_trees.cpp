@@ -784,9 +784,9 @@ TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer b
 	CHECK(trees::variant_distances(static_cast<int>(trees::lod_reference_height)) == trees::pool_distances);
 	CHECK(trees::variant_distances(37) == trees::pool_distances);
 	// a smaller one leaves the nearest two at the same size on the screen, no nearer than a quarter of them
-	auto const small{trees::variant_distances(6)};
-	CHECK(small[0] == doctest::Approx(trees::pool_distances[0] * 6.f / trees::lod_reference_height));
-	CHECK(small[1] == doctest::Approx(trees::pool_distances[1] * 6.f / trees::lod_reference_height));
+	auto const shorter{trees::variant_distances(6)};
+	CHECK(shorter[0] == doctest::Approx(trees::pool_distances[0] * 6.f / trees::lod_reference_height));
+	CHECK(shorter[1] == doctest::Approx(trees::pool_distances[1] * 6.f / trees::lod_reference_height));
 	CHECK(trees::variant_distances(1)[0] == doctest::Approx(trees::pool_distances[0] * 0.25f));
 	// the far two stay, so the sky occlusion finds its level at the distance it asks with, whatever the height
 	for (auto const height : {1, 2, 6, 14, 20, 37})
