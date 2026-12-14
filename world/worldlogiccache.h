@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -38,6 +39,9 @@ inline constexpr std::uint32_t segments_tag{world_cache::four_cc('S', 'E', 'G', 
 inline constexpr std::uint32_t files_tag{world_cache::four_cc('F', 'I', 'L', 'E')};
 // the keys of the runs of statements of the segments of a split cache (segment::key), for the next split to take over those as they were
 inline constexpr std::uint32_t keys_tag{world_cache::four_cc('S', 'K', 'E', 'Y')};
+// the files of each segment of a split cache, by their indices among the files of the whole tape: what the patch of the cache after an
+// edit (world/worldlogicpatch.h) finds the segments of an edited file by, without unpacking the shared ones
+inline constexpr std::uint32_t segment_files_tag{world_cache::four_cc('S', 'F', 'I', 'L')};
 
 // a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
 // the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
@@ -222,6 +226,8 @@ struct earlier_segment {
 	std::uint64_t shared{0};
 	std::size_t size{0};
 	std::vector<std::pair<std::uint64_t, parser_tape::state>> statements;
+	// the names of the files of its tape (segment::files)
+	std::vector<std::string> files;
 };
 // the shared segments of the cache of the scenario written before which a split can take over, by their keys: a run of statements
 // of the included files as it was then, after an edit of another part of the scenery (docs/world-format-eu07.md, section 10, E2)
@@ -229,7 +235,7 @@ struct earlier_cache {
 	std::unordered_map<std::uint64_t, earlier_segment> segments;
 };
 // reads the shared segments of the cache which a split can take over: those with a key, whose file is there and was made by this
-// build, of some bytes and with every statement within them. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
+// build, of some bytes and with every statement within them, and with the files of their tapes listed. the cache needn't be current. returns the empty string when it was read, the reason why nothing can be taken otherwise
 std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, earlier_cache &Earlier);
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. the statements of the shapes of the cache (statement::cachedShapes) are left out: of the table,
@@ -253,6 +259,9 @@ std::string TapeFileName(std::string const &Cachefile);
 // removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
 // ended during. on Windows a file another game is still writing is open, and stays
 void RemoveStaleTapeFiles(std::string const &Cachefile);
+// opens a new file for the tape of the cache (TapeFileName()), after removing the stale ones (RemoveStaleTapeFiles()). returns its
+// name, or an empty path when it can't be written: then the folder of the cache can't be written, and the cache neither
+std::filesystem::path OpenTapeFile(std::string const &Cachefile, std::ofstream &Output);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 
@@ -280,8 +289,11 @@ struct load_settings {
 };
 
 // the cache of the scenario file: its name without the extension, in the folder of the sceneries, with .logic.eu07 after it. the $
-// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile);
+// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without.
+// Chosentrainsets: the trainsets chosen in the launcher stand in for those of the scenario (load_settings::trainset_overrides); the
+// cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
+// as it comes
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
@@ -338,6 +350,35 @@ std::string read(std::string const &Filename, std::uint64_t Engine, load_setting
 // writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
 // of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// as above, with the stamps of the files and the source hash given rather than made by reading the files: for the patch of the cache
+// after an edit (world/worldlogicpatch.h), which knows them
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, std::uint64_t Engine, std::uint64_t Source, statement_table const &Statements);
+// the hash of the bytes of a shared segment, its name; never 0, which stands for a segment of the scenario
+std::uint64_t segment_hash(std::string_view Tape);
+
+// the blocks of a split cache as they are, for the patch of the cache after an edit (world/worldlogicpatch.h): of this build and read
+// whole, but not checked against the files
+struct split_blocks {
+	// a segment of the list: its hash (0 for one of the scenario, whose tape is among the inline tapes), the size of its tape, its key
+	// and the indices of its files among those of the whole tape
+	struct listed {
+		std::uint64_t shared{0};
+		std::uint64_t size{0};
+		std::uint64_t key{0};
+		std::vector<std::uint32_t> files;
+	};
+	std::uint64_t source{0};
+	std::vector<std::string> files;
+	std::vector<file_stamp> stamps;
+	std::vector<listed> segments;
+	// the tapes of the segments of the scenario, one after another
+	std::string inline_tapes;
+	statement_table statements;
+};
+// returns the empty string when the blocks were read, the reason why not otherwise
+std::string read_split_blocks(std::string const &Filename, std::uint64_t Engine, split_blocks &Blocks);
+// reads the tape of the shared segment of the hash from its file, of this build and checked against the hash and the size
+std::string read_shared_segment(std::string const &Sceneryfolder, std::uint64_t Engine, std::uint64_t Shared, std::uint64_t Size, std::string &Tape);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
 // string when the statements can be replayed, the reason why not otherwise
