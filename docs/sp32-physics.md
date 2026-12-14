@@ -5,8 +5,11 @@ The ST43's branch (`feat/st43-de-physics`, PR #768) gave a diesel-electric a mai
 regulator, but a synchronous alternator with a rectifier in place of the generator, two groups of two motors, stages of
 field shunting switched by the voltage, and a train heating alternator on the same engine. Its circuit is a model of its own
 in `physics/components/sp32/` (`sp32::MainCircuit` behind `DieselElectricMainCircuit`, `dieselelectricmaincircuit.h`):
-`Alternator:` makes a vehicle's circuit the SP32's, as `MainGenerator:` makes it the ST43's. It takes the parts of the ST43
-it needs as copies of its own and shares only the traction motor (`seriesmotor.h`) with it, so neither changes the other.
+`Alternator:` makes a vehicle's circuit the SP32's, as `MainGenerator:` makes it the ST43's. What the two have alike is
+shared, once, in `physics/components/groupedmotors/`: the traction motor, the groups of motors on a source of voltage (the
+ST43's generator or the SP32's alternator, behind `VoltageSource`), the emergency contactor, `LoadSchedule:`, the readers
+of these sections and the part of the record of a snapshot both write. The generator, the field regulator and the relays
+of the field shunting are each model's own.
 
 The source of the numbers is the maker's manual *Obsługa i utrzymanie lokomotywy spalinowej serii SP32* (vol. 1A, 1B, 2) and
 the physics model built from it in Python (`D:\dev\sp32\fizyka`, with its register of the manual's errors R-01 to R-20, its
@@ -20,7 +23,7 @@ assumptions Z-01 to Z-22 and gaps B-01 to B-10). `docs/sp32_v1/sp32.fiz` is writ
 | `Alternator:`, `AlternatorLimit:` | the alternator with its rectifier by its limiting characteristic: the rectified voltage at the full excitation and the rated revolutions for each current, scaled by the revolutions and by the share of the excitation, never over `MaxVoltage`; no current back through the rectifier | `rectifiedalternator.h` |
 | `FieldRegulator:` with `Plates` | the regulator of plates without resistances: its position is the share of the excitation. It holds the fuel rack at the fill of the position as the ST43's does, and also sees the revolutions of the engine fall under those set (`SpeedBand`) and the current of the alternator near its limit (`CurrentLimit`) | `fieldregulator.h/.cpp` |
 | `FieldWeakening:` with `OnVoltage` | the stages of field shunting by the voltage of the alternator: one in at `OnVoltage`, the next no sooner than `StageDelay` later, one out after `OffDelay` under `OffVoltage` | `fieldvoltagerelays.h` |
-| `MotorGroups:` | as the ST43's, the groups on the rectifier of the alternator | `motorgroups.h/.cpp` |
+| `MotorGroups:` | as the ST43's, the groups on the rectifier of the alternator | `groupedmotors/seriesmotorgroups.h/.cpp`, the same code as the ST43's |
 | all of them | the circuit, and its sections, step and record of a snapshot as the vehicle takes them | `dieselcircuit.h/.cpp`, `maincircuit.h/.cpp` |
 
 A section of the ST43's circuit in a file with `Alternator:` (`MainGenerator:`, `FieldRheostat:`) is left out with a line

@@ -121,13 +121,12 @@ TEST_CASE("st43 circuit: the groups of motors on the generator, against the phys
 		circuit.groups.Restore(state);
 		physics::st43::MotorGroups::Inputs in;
 		in.stage = at.stage;
-		in.generatorRpm = 1080.0;
 		in.dt = 1e9; // steady: no inductance
 		in.closed = {true, true, true, false};
 		for (std::size_t k = 0; k < 6; ++k) {
 			in.omega[k] = at.speed / 3.6 / (1.055 / 2.0) * 4.6 * (1.0 + 0.01 * static_cast<double>(k));
 		}
-		auto const result{circuit.groups.Update(in, circuit.generator, circuit.motor)};
+		auto const result{circuit.groups.Update(in, physics::st43::GeneratorSource{circuit.generator, 1080.0}, circuit.motor)};
 		CHECK(circuit.groups.Current(0) == doctest::Approx(at.current).epsilon(0.001));
 		CHECK(result.voltage == doctest::Approx(at.voltage).epsilon(0.001));
 		CHECK(result.moments[0] == doctest::Approx(at.moment).epsilon(0.002));
@@ -143,18 +142,18 @@ TEST_CASE("st43 circuit: a wheelset spinning picks its wheel-slip relay up") {
 	define(circuit, loco);
 	circuit.generator.Restore({20.0, 2.0, 75.0});
 	physics::st43::MotorGroups::Inputs in;
-	in.generatorRpm = 1080.0;
+	physics::st43::GeneratorSource const source{circuit.generator, 1080.0};
 	in.dt = 0.01;
 	in.closed = {true, true, true, false};
 	in.omega.fill(20.0 / 3.6 / (1.055 / 2.0) * 4.6);
 	for (int i = 0; i < 300; ++i) {
-		circuit.groups.Update(in, circuit.generator, circuit.motor);
+		circuit.groups.Update(in, source, circuit.motor);
 	}
 	REQUIRE_FALSE(circuit.groups.IsSlipping());
 	// the first wheelset runs away: its motor, in series with the fourth one, takes the voltage of the group
 	in.omega[0] *= 1.6;
 	for (int i = 0; i < 100; ++i) {
-		circuit.groups.Update(in, circuit.generator, circuit.motor);
+		circuit.groups.Update(in, source, circuit.motor);
 	}
 	CHECK(circuit.groups.SlipVoltage(0) > 45.0);
 	CHECK(circuit.groups.IsSlipping());

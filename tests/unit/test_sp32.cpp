@@ -175,9 +175,7 @@ TEST_CASE("sp32 circuit: the groups of motors on the alternator, against the phy
 		in.closed = {true, true, false, false};
 		in.ambient = 135.0;
 		in.omega.fill(at.speed / 3.6 / (1.1 / 2.0) * 4.6);
-		in.alternatorRpm = at.rpm;
-		in.excitation = at.excitation;
-		auto const result{groups.Update(in, circuit.alternator, circuit.motor)};
+		auto const result{groups.Update(in, physics::sp32::AlternatorSource{circuit.alternator, at.rpm, at.excitation}, circuit.motor)};
 		MESSAGE(at.speed, " km/h, stage ", at.stage, ": ", groups.Current(0), " A (model ", at.current, "), ", result.voltage, " V (", at.voltage, "), ", result.moments[0], " N m (", at.moment, ")");
 		CHECK(groups.Current(0) == doctest::Approx(at.current).epsilon(0.005));
 		CHECK(groups.Current(1) == doctest::Approx(groups.Current(0)));

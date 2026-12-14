@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 // bearings and commutation taken off the moment. the temperature of the windings follows the heat of the current.
 // shared by the main circuits of diesel-electrics of each model (dieselelectricmaincircuit.h), held by the ST43's as `motor`
 // (st43/dieselcircuit.h). as the parts of the main circuit (maincircuit.h): the definition in `config`, no state of its
-// own: the motors keep theirs in the circuit (st43/motorgroups.h)
+// own: the motors keep theirs in the circuit (groupedmotors/seriesmotorgroups.h)
 
 #pragma once
 

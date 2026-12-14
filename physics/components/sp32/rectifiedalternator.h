@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <vector>
 
+#include "physics/components/groupedmotors/seriesmotorgroups.h"
+
 namespace physics::sp32
 {
 
@@ -111,6 +113,22 @@ class RectifiedAlternator
 	// with the revolutions
 	double scale(double const alternatorRpm, double const excitation) const { return std::clamp(excitation, 0.0, 1.0) * std::max(alternatorRpm, 0.0) / config.ratedSpeed; }
 	bool isCapped(double const voltage) const { return config.maxVoltage > 0.0 && voltage > config.maxVoltage; }
+};
+
+// the alternator at its revolutions and excitation, as the groups of motors take it from its rectifier
+// (seriesmotorgroups.h)
+class AlternatorSource final : public VoltageSource
+{
+  public:
+	AlternatorSource(RectifiedAlternator const &source, double const rpm, double const share) : alternator{&source}, alternatorRpm{rpm}, excitation{share} {}
+	double Voltage(double const current) const override { return alternator->Voltage(alternatorRpm, excitation, current); }
+	double Slope(double const current) const override { return alternator->Slope(alternatorRpm, excitation, current); }
+	double OpenVoltage() const override { return alternator->Voltage(alternatorRpm, excitation, 0.0); }
+
+  private:
+	RectifiedAlternator const *alternator;
+	double alternatorRpm;
+	double excitation;
 };
 
 } // namespace physics::sp32
