@@ -93,7 +93,7 @@ void editor_ui::build_default_layout(unsigned int const Dockspace)
 {
 	auto *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
-	ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 	ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 	// widths in pixels the windows need, as parts of the room there is
@@ -294,7 +294,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_autohideshown = 0;
 		auto *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
-		ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 		ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 		ImGui::DockBuilderFinish(Dockspace);
