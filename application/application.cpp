@@ -708,12 +708,6 @@ void eu07_application::queue_quit(bool direct)
 	relay.post(user_command::quitsimulation, 0.0, 0.0, GLFW_PRESS, 0);
 }
 
-bool eu07_application::is_server() const
-{
-
-	return m_network && m_network->servers;
-}
-
 bool eu07_application::is_client() const
 {
 
@@ -985,20 +979,6 @@ bool eu07_application::request(python_taskqueue::task_request const &Task)
 		// clean up allocated resources since the worker won't
 	}
 	return result;
-}
-
-// ensures the main thread holds the python gil and can safely execute python calls
-void eu07_application::acquire_python_lock()
-{
-
-	m_taskqueue.acquire_lock();
-}
-
-// frees the python gil and swaps out the main thread
-void eu07_application::release_python_lock()
-{
-
-	m_taskqueue.release_lock();
 }
 
 void eu07_application::exit()

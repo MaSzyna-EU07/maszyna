@@ -48,12 +48,6 @@ public:
     #endif
     bool
         request( python_taskqueue::task_request const &Task );
-    // ensures the main thread holds the python gil and can safely execute python calls
-    void
-        acquire_python_lock();
-    // frees the python gil and swaps out the main thread
-    void
-        release_python_lock();
     // the screens drawn by scripts (Lua, WebAssembly)
     script_screen_queue &
         screens() {
@@ -103,8 +97,6 @@ public:
 	    generate_sync();
 	void
         queue_quit(bool direct);
-    bool
-        is_server() const;
     bool
         is_client() const;
 
