@@ -24,7 +24,9 @@ With `--test` the simulator:
   so a test runs the same for whoever runs it,
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
   data) and reads the materials and what the files of their textures say of them, with no
-  texture made, and the window stays hidden; with `--test-no-assets` it loads even less, see
+  texture made, and the window stays hidden; it takes the materials' programs from the
+  shaders of the Vulkan renderer, so the game folder needs `shaders/vk14` (the build puts it
+  there); with `--test-no-assets` it loads even less and needs no shaders, see
   [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
   no crash dialog,
