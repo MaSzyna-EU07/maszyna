@@ -120,6 +120,51 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
 }
 
+TEST_CASE("with world.terrain a cache recorded where an included SBT file gave the geometry reads only as such") {
+	test::scratch_folder const folder{"logic_cache_sbt"};
+	folder.write("main.scn", "terrain part.sbt endterrain\nnode 1 0 a model 0 0 0 none 1 endmodel\n");
+	auto const included{folder.write("part.unbounded.sbt", "the geometry")};
+	parser_tape::writer recorder;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(recorder);
+		// the load watches the file the terrain directive names, as deserialize_terrain() does
+		input.recordFile(included);
+		while (!input.getToken<std::string>().empty()) {
+			// the tokens only go onto the tape
+		}
+	}
+	auto const files{recorder.files()};
+	auto const tape{recorder.finish()};
+	world_logic_cache::load_settings terrain;
+	terrain.terrain = true;
+	auto sbt{terrain};
+	sbt.includedSbt = true;
+	auto const cachefile{folder.path("main.logic.eu07")};
+	constexpr std::uint64_t engine{0x1234};
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, engine, sbt).empty());
+
+	std::string back;
+	CHECK(world_logic_cache::read(cachefile, engine, sbt, back).empty());
+	CHECK(back == tape);
+	// the load of world.terrain, which wants a cache of the shapes with it, and the one without the key don't take it
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, terrain, back).empty());
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, world_logic_cache::load_settings{}, back).empty());
+	// without world.terrain the mark changes nothing
+	world_logic_cache::load_settings plain;
+	auto marked{plain};
+	marked.includedSbt = true;
+	CHECK(world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), marked) == world_logic_cache::source_hash(files, world_logic_cache::stamp_files(files), plain));
+	// the load went on as without the key: whether the default binary terrain file of the scenario was there is a part of what the
+	// cache stands for, as it is without the key
+	auto withdefault{sbt};
+	withdefault.binary_terrain = true;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, withdefault, back).empty());
+	// the included file changed: the cache is out of date
+	folder.write("part.unbounded.sbt", "the geometry, changed");
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, sbt, back).empty());
+}
+
 TEST_CASE("the logic cache checks its files by their bytes when their times are others, as in a release package installed") {
 	test::scratch_folder const folder{"logic_cache_stamps"};
 	folder.write("main.scn", "include part.inc end\n");

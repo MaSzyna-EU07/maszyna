@@ -377,6 +377,10 @@ class node_layers
 	void stat(layer_handle const Layer);
 	// finds the marked lines in the layer file
 	void scan(layer_handle const Layer);
+	// finds them in the text the layer file holds, as the save wrote it
+	void scan(layer_handle const Layer, std::string_view const content);
+	// drops the directives read of the includes in the layer files, which are read again when asked for
+	void forgetDirectives(std::vector<layer_handle> const &layers);
 	bool compose(save_state &State, layer_handle const Layer, composition &Output, int const Depth) const;
 	// members
 	std::vector<basic_layer> m_layers; // layer handle is index in the vector + 1

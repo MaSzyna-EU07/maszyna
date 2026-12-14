@@ -561,106 +561,52 @@ struct physics::Vehicle::snapshot_members
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
 			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
 		}
-		if (V.dieselCircuit.IsDefined())
+		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			Entry.set("dieselcircuit", snap::numbers_text(dieselcircuit_numbers(V)));
+			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
 		}
 	}
 
-	// the protections which made the emergency contactor of the main circuit act, as the bits of a number
-	static double protections_number(DieselElectricCircuit::Protections const &Protections)
-	{
-		auto bits{0u};
-		bits |= Protections.overcurrent ? 1u : 0u;
-		bits |= Protections.waterTemperature ? 2u : 0u;
-		bits |= Protections.oilTemperature ? 4u : 0u;
-		bits |= Protections.pipePressure ? 8u : 0u;
-		bits |= Protections.security ? 16u : 0u;
-		return static_cast<double>(bits);
-	}
-
-	static DieselElectricCircuit::Protections protections_of(double const Number)
-	{
-		auto const bits{static_cast<unsigned>(Number)};
-		return {
-		    .overcurrent = (bits & 1u) != 0,
-		    .waterTemperature = (bits & 2u) != 0,
-		    .oilTemperature = (bits & 4u) != 0,
-		    .pipePressure = (bits & 8u) != 0,
-		    .security = (bits & 16u) != 0,
-		};
-	}
-
-	// the two latches of the relays of the field shunting as one number: 1 no stage gone out yet, 2 a stage held out by the
-	// current. a snapshot of an earlier build of this branch has only the first
-	static double weakening_flags(FieldWeakeningRelays::State const &State)
-	{
-		return (State.firstDrop ? 1.0 : 0.0) + (State.held ? 2.0 : 0.0);
-	}
-	static FieldWeakeningRelays::State weakening_of(double const Stage, double const Timer, double const Flags)
-	{
-		auto const flags{static_cast<int>(Flags)};
-		return {.stage = static_cast<int>(Stage), .timer = Timer, .firstDrop = (flags % 2) != 0, .held = flags >= 2};
-	}
-
-	// the main circuit of a diesel-electric's own parts as numbers: the generator, the regulator, the relays of the field
-	// shunting, the emergency contactor, then the currents and the relays of the groups and the temperatures of the motors;
-	// then what its last step gave: the current and the voltage of the generator, the power it took from the shaft, the
-	// moments of the motors and the shares of the tractive force of the wheelsets
+	// the main circuit of a diesel-electric's own parts as numbers: its own (DieselElectricMainCircuit::SaveNumbers()), then
+	// the shares of the tractive force of the wheelsets and whether the fuse is the overcurrent relays' own
 	static std::vector<double> dieselcircuit_numbers(Vehicle const &V)
 	{
-		auto const state{V.dieselCircuit.Save()};
-		std::vector numbers{state.generator.fieldCurrent, state.generator.shuntCurrent, state.generator.temperature, state.regulator,
-		                            static_cast<double>(state.weakening.stage), state.weakening.timer, weakening_flags(state.weakening),
-		                            protections_number(state.idleCauses), state.groups.voltage};
-		numbers.insert(numbers.end(), state.groups.currents.begin(), state.groups.currents.end());
-		std::ranges::transform(state.groups.tripped, std::back_inserter(numbers), [](bool const Tripped) { return Tripped ? 1.0 : 0.0; });
-		numbers.insert(numbers.end(), state.groups.temperatures.begin(), state.groups.temperatures.end());
-		numbers.insert(numbers.end(), {state.last.current, state.last.voltage, state.shaftPower});
-		numbers.insert(numbers.end(), state.last.moments.begin(), state.last.moments.end());
+		auto numbers{V.dieselMainCircuit->SaveNumbers()};
 		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
 		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
 		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
 		return numbers;
 	}
+	// the vehicle's numbers after the whole of those of the circuit: whether the shares are those of the last step, and the
+	// shares; then the fuse, which a snapshot of an earlier build of the ST43 doesn't have
+	static constexpr std::size_t dieselcircuit_shares{1 + DieselElectricMainCircuit::maxMotors};
 
-	// the main circuit back from its numbers; those of the outcome of the last step are left out by a snapshot of an
-	// earlier build of this branch
+	// the main circuit back from its numbers, if they are a state of it; a snapshot of an earlier build of the ST43 may have
+	// the state of the circuit only
 	static void restore_dieselcircuit(Vehicle &V, std::span<double const> const Numbers)
 	{
-		DieselElectricCircuit::State state;
-		state.generator = {Numbers[0], Numbers[1], Numbers[2]};
-		state.regulator = Numbers[3];
-		state.weakening = weakening_of(Numbers[4], Numbers[5], Numbers[6]);
-		state.idleCauses = protections_of(Numbers[7]);
-		state.groups.voltage = Numbers[8];
-		auto rest{Numbers.subspan(dieselcircuit_scalars)};
-		std::ranges::copy(rest.first(MotorGroups::maxGroups), state.groups.currents.begin());
-		rest = rest.subspan(MotorGroups::maxGroups);
-		std::ranges::transform(rest.first(MotorGroups::maxGroups), state.groups.tripped.begin(), [](double const Tripped) { return Tripped != 0.0; });
-		rest = rest.subspan(MotorGroups::maxGroups);
-		std::ranges::copy(rest.first(MotorGroups::maxMotors), state.groups.temperatures.begin());
-		rest = rest.subspan(MotorGroups::maxMotors);
-		if (rest.size() >= dieselcircuit_outcome)
+		auto &circuit{*V.dieselMainCircuit.Get()};
+		auto const own{circuit.NumbersOf(Numbers)};
+		if (own.count == 0)
 		{
-			state.last.current = rest[0];
-			state.last.voltage = rest[1];
-			state.shaftPower = rest[2];
-			rest = rest.subspan(3);
-			std::ranges::copy(rest.first(MotorGroups::maxMotors), state.last.moments.begin());
-			rest = rest.subspan(MotorGroups::maxMotors);
-			V.wheelsetForceShared = rest[0] != 0.0;
-			std::ranges::copy(rest.subspan(1, MotorGroups::maxMotors), V.wheelsetForceShares.begin());
-			rest = rest.subspan(1 + MotorGroups::maxMotors);
+			return;
 		}
-		// whether the fuse is the overcurrent relays' own; an earlier build of this branch didn't keep it, and a fuse blown
-		// with a relay tripped was then theirs
-		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && std::ranges::any_of(state.groups.tripped, std::identity{}) : rest[0] != 0.0;
-		V.dieselCircuit.Restore(state);
+		auto rest{Numbers.subspan(own.count)};
+		if (own.whole ? rest.size() != dieselcircuit_shares && rest.size() != dieselcircuit_shares + 1 : false == rest.empty())
+		{
+			return;
+		}
+		circuit.RestoreNumbers(Numbers.first(own.count));
+		if (own.whole)
+		{
+			V.wheelsetForceShared = rest[0] != 0.0;
+			std::ranges::copy(rest.subspan(1, DieselElectricMainCircuit::maxMotors), V.wheelsetForceShares.begin());
+			rest = rest.subspan(dieselcircuit_shares);
+		}
+		// whether the fuse is the overcurrent relays' own; an earlier build of the ST43 didn't keep it, and a fuse blown with
+		// a relay tripped was then theirs
+		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && circuit.IsOvercurrentTripped() : rest[0] != 0.0;
 	}
-	static constexpr std::size_t dieselcircuit_scalars{9};
-	static constexpr std::size_t dieselcircuit_size{dieselcircuit_scalars + 2 * MotorGroups::maxGroups + MotorGroups::maxMotors};
-	static constexpr std::size_t dieselcircuit_outcome{3 + 2 * MotorGroups::maxMotors + 1};
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
 	{
@@ -699,11 +645,9 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetAdhesion.RestoreSlips(values);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("dieselcircuit"))};
-		    (values.size() == dieselcircuit_size || values.size() == dieselcircuit_size + dieselcircuit_outcome || values.size() == dieselcircuit_size + dieselcircuit_outcome + 1) &&
-		    V.dieselCircuit.IsDefined())
+		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			restore_dieselcircuit(V, values);
+			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
 		}
 	}
 

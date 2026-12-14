@@ -798,7 +798,9 @@ void editor_mode::infra_store()
 {
 	if (false == m_bindings_loaded || scene::Layers.empty())
 		return;
-	Live.refresh();
+	// the nodes of the scene are gathered only for bindings to check: in a big scenery that takes a tenth of a second
+	if (false == m_bindings.empty())
+		Live.refresh();
 	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == alive(Binding); }), m_bindings.end());
 
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
