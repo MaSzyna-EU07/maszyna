@@ -1083,7 +1083,7 @@ private:
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
     BySide<float> m_doorpermittimers = { -1.f, -1.f };
-	float trainLenghtMeasureTimer = { -1.f };
+	float trainLengthMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };

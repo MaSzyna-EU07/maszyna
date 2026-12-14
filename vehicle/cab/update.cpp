@@ -517,11 +517,11 @@ void TTrain::updateTimers(double const Deltatime)
 	}
 
 	// train measurement timer
-	if (trainLenghtMeasureTimer >= 0.f)
+	if (trainLengthMeasureTimer >= 0.f)
 	{
-		trainLenghtMeasureTimer -= static_cast<float>(Deltatime);
-		if (trainLenghtMeasureTimer < 0.f)
-			trainLenghtMeasureTimer = -1.f;
+		trainLengthMeasureTimer -= static_cast<float>(Deltatime);
+		if (trainLengthMeasureTimer < 0.f)
+			trainLengthMeasureTimer = -1.f;
 	}
 
 	// battery timer
