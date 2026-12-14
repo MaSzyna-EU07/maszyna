@@ -594,7 +594,10 @@ basic_cell::erase( TTrack *Path ) {
         }
     }
     Path->RaOwnerSet( nullptr );
-    // TODO: update cell bounding area
+    // NOTE: the bounding area of the cell isn't shrunk here, it only ever grows. too large an area costs some culling and nothing
+    // else, as what's still in the cell stays inside it. it can't be worked out again from the nodes the cell holds: the shapes
+    // let go of (basic_section::ReleaseShapes()), streamed or not made yet (the blocks of the cache of the shapes) stretched it too,
+    // and aren't there to be counted
 }
 
 void
@@ -648,7 +651,10 @@ basic_cell::erase( TAnimModel *Instance ) {
             }
         }
     }
-    // TODO: update cell bounding area
+    // NOTE: the bounding area of the cell isn't shrunk here, it only ever grows. too large an area costs some culling and nothing
+    // else, as what's still in the cell stays inside it. it can't be worked out again from the nodes the cell holds: the shapes
+    // let go of (basic_section::ReleaseShapes()), streamed or not made yet (the blocks of the cache of the shapes) stretched it too,
+    // and aren't there to be counted
 }
 
 // removes provided memory cell from the cell
