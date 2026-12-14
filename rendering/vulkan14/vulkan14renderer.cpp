@@ -148,8 +148,11 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 		}
 	}
 
-	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart
-	async_compute = Global.gfx_vulkan_asynccompute && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
+	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart.
+	// shortcut: off with metalfx, which takes the one split of the frame (command_stream::split()); moltenvk has no family of its own
+	// for compute unless MVK_CONFIG_SPECIALIZED_QUEUE_FAMILIES is set, so nothing is lost by default. give the stream two splits
+	// when both are wanted together
+	async_compute = Global.gfx_vulkan_asynccompute && (false == Global.GfxMetalfx()) && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
 	if (async_compute)
 	{
 		if (!VK14_VERIFY(vkCreateSemaphore(handle, &semaphoreinfo, nullptr, &compute_timeline)))
@@ -310,6 +313,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	{
 		return skip_frame(Job, false, "recording a frame", Failure);
 	}
+	std::vector<VkSemaphoreSubmitInfo> waits;
 	if (Job.async)
 	{
 		// the passes of the compute queue, once the graphics queue is done with the frame before, which read what they write
@@ -344,6 +348,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 			}
 			return skip_frame(Job, false, "submitting the async compute of a frame", Failure);
 		}
+		// what the graphics queue draws after the split waits for it
+		waits.push_back(signal);
 	}
 	// the uploads first, in the same submit: their barriers make them done before the frame uses what they copied
 	std::vector<VkCommandBufferSubmitInfo> commands;
@@ -370,20 +376,37 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	std::array<VkSubmitInfo2, 2> submits{};
 	std::uint32_t count{0};
 	auto first{commands.size()};
-	std::vector<VkSemaphoreSubmitInfo> waits;
-	if (Job.async)
+	// with metalfx the part before the split ends with the inputs of the scaler, which runs on the metal queue once it's done, and
+	// the rest waits for it (vulkan14metalfx.h): the values of its semaphore are two for each frame
+#ifdef __APPLE__
+	auto const metal{Job.metal};
+	VkSemaphoreSubmitInfo metalStart{};
+	VkSemaphoreSubmitInfo metalDone{};
+	if (metal)
+	{
+		metalStart.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		metalStart.semaphore = metalfx.Semaphore();
+		metalStart.value = 2 * Job.value - 1;
+		metalStart.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		metalDone = metalStart;
+		metalDone.value = 2 * Job.value;
+		waits.push_back(metalDone);
+	}
+	auto const split{Job.async || metal};
+#else
+	auto const split{Job.async};
+#endif
+	if (split)
 	{
 		first = (Job.uploaded ? 1 : 0) + std::min(frame.commands.split_chunk(), frame.chunks.size());
 		auto &before{submits[count++]};
 		before.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
 		before.commandBufferInfoCount = static_cast<std::uint32_t>(first);
 		before.pCommandBufferInfos = commands.data();
-		VkSemaphoreSubmitInfo compute{};
-		compute.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-		compute.semaphore = compute_timeline;
-		compute.value = Job.value;
-		compute.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		waits.push_back(compute);
+#ifdef __APPLE__
+		before.signalSemaphoreInfoCount = (metal ? 1 : 0);
+		before.pSignalSemaphoreInfos = &metalStart;
+#endif
 	}
 	waits.insert(waits.end(), Job.waits.begin(), Job.waits.end());
 	auto &submit{submits[count++]};
@@ -394,8 +417,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	}
 	submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
 	submit.pWaitSemaphoreInfos = waits.data();
-	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (Job.async ? first : 0));
-	submit.pCommandBufferInfos = commands.data() + (Job.async ? first : 0);
+	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (split ? first : 0));
+	submit.pCommandBufferInfos = commands.data() + (split ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
@@ -407,6 +430,12 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		}
 		return skip_frame(Job, Job.async, "submitting a frame", Failure);
 	}
+#ifdef __APPLE__
+	if (metal)
+	{
+		metalfx.Encode(Job.metalfx, metalStart.value, metalDone.value);
+	}
+#endif
 	if (lowlatency)
 	{
 		main->latency_marker(Job.present_id, VK_LATENCY_MARKER_RENDERSUBMIT_END_NV);
@@ -772,6 +801,9 @@ void vulkan14_renderer::context::destroy()
 	deletions.flush();
 	// the features of dlss released by the deletions above, ngx goes before the device
 	dlss.shutdown();
+#ifdef __APPLE__
+	metalfx.Shutdown();
+#endif
 	pipelines.shutdown();
 	shaders.shutdown();
 	passes.destroy();
@@ -922,6 +954,29 @@ void vulkan14_renderer::start_dlss()
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
+#ifdef __APPLE__
+// metalfx on the device made with VK_EXT_metal_objects, and the size the scene of the main window is drawn at; where it can't be
+// had, taa instead
+void vulkan14_renderer::startMetalfx()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.metalfx.Init(ctx.device.handle(), reason) && ctx.metalfx.Plan(output, Global.gfx_buffer_scale, render))
+	{
+		m_dlssrender = render;
+		m_dlssoutput = output;
+		ctx.lod_bias = ctx.metalfx.LodBias();
+		vk14::log_info(std::format("metalfx: the bias of the mipmaps of the scene {}, {} offsets of the jitter", ctx.lod_bias, ctx.metalfx.JitterPhases()));
+		return;
+	}
+	ctx.metalfx.Shutdown();
+	vk14::log_info(std::format("gfx.antialiasing metalfx: {}, using taa", reason));
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+#endif
+
 bool vulkan14_renderer::Init(GLFWwindow *Window)
 {
 	m_contextstore = std::make_unique<context>();
@@ -947,6 +1002,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
 	}
+	config.metalDevice = Global.GfxMetalfx();
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
@@ -955,11 +1011,23 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::dlss::device_extensions(ctx.instance.handle(), ctx.device.physical(), deviceextensions);
 	}
+#ifdef __APPLE__
+	if (Global.GfxMetalfx())
+	{
+		deviceextensions.emplace_back(vk14::MetalFx::DeviceExtension());
+	}
+#endif
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
 	if (ok && Global.gfx_dlss())
 	{
 		start_dlss();
 	}
+#ifdef __APPLE__
+	if (ok && Global.GfxMetalfx())
+	{
+		startMetalfx();
+	}
+#endif
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
 	if (ok)
 	{
@@ -1340,6 +1408,12 @@ void vulkan14_renderer::update_info()
 	{
 		auto const &main{m_viewports.front()};
 		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (dlss_active() ? ", " + ctx.dlss.info() : std::string{}) + "\n";
+#ifdef __APPLE__
+		if (metalfxActive())
+		{
+			m_infostats += std::format("{}\n", ctx.metalfx.Info());
+		}
+#endif
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();

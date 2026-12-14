@@ -1876,6 +1876,7 @@ bool editor_mode::update()
     render_outside_area_hint();
     render_switch_designer();
     render_environment_window();
+    render_go_to_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
     else
@@ -3500,6 +3501,7 @@ bool editor_mode::save()
         return false;
     }
     first_step_done(first_step::save);
+    auto const started{std::chrono::steady_clock::now()};
 
     // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
     // a save refused there leaves the files on the disk as they were
@@ -3657,6 +3659,7 @@ bool editor_mode::save()
     }
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
+    WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
     if (result.success && Global.world_source && false == Global.SceneryFile.empty())
         sourceCompile.Start(Global.SceneryFile);
     return result.success;
@@ -4478,6 +4481,9 @@ void editor_mode::render_map_menu()
     if (ImGui::MenuItem(STR_C("Minimap"), "Ctrl+M", m_minimap.is_open()))
         m_minimap.toggle();
     ui::rest_description(STR_C("A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."));
+    if (ImGui::MenuItem(STR_C("Go to..."), nullptr, m_goto_open))
+        m_goto_open = !m_goto_open;
+    ui::rest_description(STR_C("A window which takes the camera to a point clicked on the map of Poland, to a town or village found by name, or to a place of the camera kept next to the scenery."));
     ImGui::Separator();
     bool enabled = m_orthophoto.enabled();
     if (ImGui::MenuItem(STR_C("Orthophoto"), nullptr, enabled))
