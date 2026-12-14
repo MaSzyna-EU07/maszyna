@@ -370,7 +370,6 @@ class path_node {
 
 public:
 // types
-    // TODO: enable after track class refactoring
     struct pathnode_data {
         // placement and visibility
         bounding_area area; // bounding area, in world coordinates
@@ -389,11 +388,9 @@ public:
     };
 // methods
     // restores content of the node from provded input stream
-    // TODO: implement
     path_node &
         deserialize( cParser &Input, node_data const &Nodedata );
     // binds specified track to the node
-    // TODO: remove after track class refactoring
     void
         path( TTrack *Path ) {
             m_path = Path; }
@@ -404,7 +401,6 @@ public:
 private:
 // members
 
-//    // TODO: enable after track class refactoring
 //    pathnode_data m_data;
 
     TTrack * m_path;
