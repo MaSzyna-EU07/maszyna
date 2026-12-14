@@ -283,7 +283,7 @@ int main(int argc, char *argv[])
 		catch (std::runtime_error const &Error)
 		{
 			ErrorLog("Critical error: " + std::string(Error.what()));
-			std::string msg = "Simulator crash occured :(\n";
+			std::string msg = "Simulator crash occurred :(\n";
 			msg += Error.what();
 			// a test run has nobody to close it, as the crash report knows (utilities/crashdump.cpp)
 			if (false == Global.test.enabled)

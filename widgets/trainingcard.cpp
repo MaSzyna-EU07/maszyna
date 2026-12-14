@@ -104,7 +104,7 @@ void trainingcard_panel::render_contents()
 		if (s < 1)
 		{
 			if (s == 0)
-				ImGui::TextUnformatted("Error occured please contact with administrator!");
+				ImGui::TextUnformatted("An error occurred, please contact the administrator!");
 			if (s == -1)
 				ImGui::TextUnformatted("The recording of the training has not been archived, please do not start the next training before manually archiving the file!");
 
