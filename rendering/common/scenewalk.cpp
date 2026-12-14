@@ -99,16 +99,10 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 // adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
 void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
 {
-	glm::vec3 const cameraposition{Camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	auto const square{scene::WalkSquare(glm::vec3{Camera.position()}, Range, scene::EU07_SECTIONSIZE, scene::EU07_REGIONSIDESECTIONCOUNT)};
+	for (int row = square.rowFirst; row <= square.rowLast; ++row)
 	{
-		for (int column = originx; column <= originx + segmentcount; ++column)
+		for (int column = square.columnFirst; column <= square.columnLast; ++column)
 		{
 			if (false == scene::section_in_region(row, column))
 			{
@@ -436,6 +430,10 @@ void scene_walk::Render(scene::basic_region *Region)
 	case rendermode::color:
 	{
 		Render(std::begin(m_sectionqueue), std::end(m_sectionqueue));
+		if (walkMainView())
+		{
+			scene::basic_section::NoteWaiting(m_sectionswaiting.size());
+		}
 		// draw queue is filled while rendering sections
 		if (EditorModeFlag)
 		{
@@ -512,17 +510,18 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 
 		auto *section = *First;
 		gfx::walk_sync::yield();
-		{
-			// made by the first walk which needs it, one at a time (walk_sync)
-			gfx::walk_sync::change change{section->geometry_pending()};
-			section->create_geometry();
-		}
-		// world.streaming: a section whose shapes aren't there yet is drawn whole once they are, the far terrain stands in for it meanwhile
+		// world.streaming: a section whose shapes or geometry aren't there yet is drawn whole once they are, the far terrain stands in for
+		// it meanwhile
 		if (false == section->ShapesReady(static_cast<float>(std::max(0.0, glm::length(section->area().center - camera) - static_cast<double>(section->area().radius)))))
 		{
 			m_sectionswaiting.emplace_back(section);
 			++First;
 			continue;
+		}
+		{
+			// made by the first walk which needs it, one at a time (walk_sync)
+			gfx::walk_sync::change change{section->geometry_pending()};
+			section->create_geometry();
 		}
 
 		// render shapes held by the section

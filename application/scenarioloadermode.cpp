@@ -184,13 +184,17 @@ bool scenarioloader_mode::geometry_ready() {
 	if( scene::basic_section::StreamsShapes() ) {
 		// asked for at every frame of the loading screen, as the main loop asks for the ring: the sweep of the streamer, which goes on
 		// meanwhile, doesn't let go of what was made while the textures are made
-		simulation::Region->PrefetchShapes( start );
+		simulation::Region->PrefetchShapes( start, {}, {} );
 	}
 	if( first ) {
 		m_geometrytotal = geometry ? streamer.pending() : 0;
 	}
 	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu
 	auto left { ( geometry ? streamer.finish( std::chrono::milliseconds { 50 } ) : 0 ) + GfxRenderer->Textures_Being_Read() };
+	if( ( left == 0 ) && scene::basic_section::StreamsShapes() ) {
+		// the tracks and the traction of the sections around the start made with their shapes, all of them (world.streaming)
+		simulation::Region->PrefetchShapes( start, {}, std::chrono::minutes { 1 } );
+	}
 	if( left == 0 ) {
 		left = GfxRenderer->Make_Start_Textures();
 	}

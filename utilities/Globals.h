@@ -161,8 +161,9 @@ struct global_settings {
     // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
     // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. a load from the
     // cache, with the opengl 4.6 or the vulkan renderer: the shapes of a section are made of its block by the threads of the geometry
-    // streamer, in a ring around the camera, and their meshes are let go of after modelstreaming.evictafter seconds out of it. off by
-    // default: then nothing changes
+    // streamer, in a ring around the camera and along the route of the player's train ahead of it, and their meshes are let go of after
+    // modelstreaming.evictafter seconds out of it; the tracks and the traction of a section are made between frames before it's drawn. off
+    // by default: then nothing changes
     bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
