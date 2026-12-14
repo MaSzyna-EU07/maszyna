@@ -850,7 +850,7 @@ public: // reszta może by?publiczna
     TButton btLampkaPrzetw;
     TButton btLampkaPrzetwOff;
     TButton btLampkaPrzetwAOff; // the converter of this very unit off, where the trainset shares its 110 V (ET42 section fans)
-    TButton btLampkaPrzekRozn; // TODO: implement
+    TButton btLampkaPrzekRozn;
     TButton btLampkaPrzekRoznPom; // TODO: implement
     TButton btLampkaNadmSil;
     TButton btLampkaWylSzybki;
@@ -867,7 +867,7 @@ public: // reszta może by?publiczna
     TButton btLampkaNadmPrzetwB;
     TButton btLampkaPrzetwB;
     TButton btLampkaPrzetwBOff;
-    TButton btLampkaHVoltageB; // TODO: implement
+    TButton btLampkaHVoltageB;
     // KURS90 lampki jazdy bezoporowej dla EU04
     TButton btLampkaBezoporowaB;
     TButton btLampkaBezoporowa;

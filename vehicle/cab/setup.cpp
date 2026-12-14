@@ -385,7 +385,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				}
 				else
 				{
-					// TODO: fix leak
 					tex = ITexture::null_texture();
 					tex->make_stub();
 				}

@@ -1300,7 +1300,6 @@ void TDynamicObject::RadioStop()
          && physics->Radio()
          && physics->RadioFuse() ) {
             // jeśli pojazd ma RadioStop i jest on aktywny
-            // HACK cast until math types unification
 			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
             Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
             // add onscreen notification for human driver
