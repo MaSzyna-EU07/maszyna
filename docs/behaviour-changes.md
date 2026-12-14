@@ -314,6 +314,14 @@ existing data.
   - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
     with the log line `Logic cache not recorded`.
   - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **With `world.terrain yes` an included `.sbt` that gives the geometry of the scenery is used** (#766; off by default
+  until #772): where the load without the key takes the file of a `terrain x.sbt` directive (line 107), the key gives
+  way to it, and the load goes on as without the key from there, with the default `.sbt` of the scenario where there is
+  one; the log says `Included SBT file: ...: world.terrain gives way to it`. Such a scenery gets no cache of the shapes,
+  and so no height layer (`world.terrain.heights`) and no far terrain (`gfx.terrain.far`). Two cases decide apart from
+  the load without the key, and the key doesn't give way there: text shapes ahead of the directive while the scenario
+  has its own `.sbt` (without the key they're skipped for it), and `FirstInit` ahead of the directive with no `.sbt` of
+  the scenario. The only sceneries of the SVN with such a directive, the two of line 107, have neither. Needs: nothing.
 - **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
   regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
   emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).
