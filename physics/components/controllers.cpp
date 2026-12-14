@@ -282,12 +282,6 @@ int physics::Vehicle::MainCtrlNoPowerPos() const
 	}
 }
 
-int physics::Vehicle::MainCtrlActualPowerPos() const
-{
-
-	return MainCtrlActualPos - MainCtrlNoPowerPos();
-}
-
 int physics::Vehicle::MainCtrlPowerPos() const
 {
 

@@ -1335,7 +1335,6 @@ class Vehicle
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
 	bool IncBrakeLevel(); // wersja na użytek AI
-	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
@@ -1399,9 +1398,6 @@ class Vehicle
 	bool brakes_changed_asleep() const;
 	double LocalBrakeRatio(void) const;
 	double ManualBrakeRatio(void) const;
-	double PipeRatio(void) const; /*ile napelniac*/
-	double RealPipeRatio(void) const; /*jak szybko*/
-	double BrakeVP(void) const;
 	double EngineRPMRatio() const; // returns current engine revolutions as percentage of max engine revolutions, in range 0-1
 	double EngineIdleRPM() const;
 	double EngineMaxRPM() const;
@@ -1446,7 +1442,6 @@ class Vehicle
 	bool IsMainCtrlNoPowerPos() const; // whether the master controller is set to position which won't generate any extra power
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
-	int MainCtrlActualPowerPos() const; // current actual setting of master controller, relative to the highest setting not generating extra power
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
@@ -1523,8 +1518,6 @@ class Vehicle
 	bool AntiSlippingButton(void); /*! reczny wlacznik urzadzen antyposlizgowych*/
 
 	/*funkcje dla ukladow pneumatycznych*/
-	bool IncBrakePress(double &brake, double PressLimit, double dp);
-	bool DecBrakePress(double &brake, double PressLimit, double dp);
 	bool BrakeDelaySwitch(int BDS); /*! przelaczanie nastawy opoznienia*/
 	bool IncBrakeMult(void); /*przelaczanie prozny/ladowny*/
 	bool DecBrakeMult(void);
