@@ -115,6 +115,10 @@ struct scratch_data {
         bool prefabs{ false };
         // with prefabs, the shape being put in the region comes from a template instance
         bool templateShape{ false };
+        // the scenario has a usable binary terrain file of its own, which the load without world.terrain would read
+        bool terrainClassic{ false };
+        // world.terrain gave way to an included SBT file, and the load went on as without the key (include_binary_terrain())
+        bool terrainGaveWay{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -620,6 +624,10 @@ public:
     // lower Priority
     void
         PrefetchShapes( float Priority );
+    // whether the section has its shapes to make its geometry with: always when its shapes don't stream (no block of the cache holds
+    // them, or the section was drawn before the cache was attached), else once the geometry streamer made them
+    bool
+        ShapesMade() const;
     // the streaming shapes made at once by the thread which asks, unless they're made: for what reads them besides the walks (the sky
     // occlusion). their bank loads its data when it's read (geometry_bank::load_now())
     void
@@ -838,8 +846,8 @@ public:
     // of the grid around the section of Point, or the sections within the range on the tiles) asked for ahead of their drawing, the
     // nearest first, so they're made and their banks have their data before the walks draw them, whichever way the
     // camera looks (basic_section::StreamsShapes()); then those the Route meets beyond that ring, in the order it meets them
-    // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, the nearest first, while
-    // the Budget lasts (basic_section::MakeGeometry())
+    // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, those without streaming
+    // shapes among them, the nearest first, while the Budget lasts (basic_section::ShapesMade(), basic_section::MakeGeometry())
     void
         PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget );
     // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at
