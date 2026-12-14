@@ -11,6 +11,13 @@
 namespace
 {
 
+// what the null renderer is asked for and doesn't do
+class not_implemented : public std::runtime_error
+{
+  public:
+    using std::runtime_error::runtime_error;
+};
+
 // the null renderer draws nothing, but parts of the ui make textures with gl calls of their own. the window has no hints,
 // so any context will do for them: a machine without a graphics driver (a test runner) has only the basic one of the system
 bool null_after_window(GLFWwindow *Window)
@@ -73,7 +80,8 @@ bool null_renderer::Init( GLFWwindow *Window )
     // (they cap it at the device's limit too, which can't lower it: maxtexturesize is clamped to 8192 when it's parsed, and gl 4.6 and
     // vulkan 1.4 give at least that)
     Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
-    textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } );
+    // texture_bank owns the textures its factory makes, which it takes as raw pointers, as with the vulkan renderer
+    textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } ); // NOSONAR: texture_bank owns it
     materialBank.emplace();
     return true;
 }
@@ -104,13 +112,13 @@ IMaterial const *null_renderer::Material( material_handle const Material ) const
 std::shared_ptr<gfx::shader_program> null_renderer::Fetch_Shader( std::string const &name )
 {
     if( false == materialBank.has_value() ) {
-        throw std::runtime_error( "not impl" );
+        throw not_implemented( "not impl" );
     }
     if( auto const lookup { shaders.find( name ) }; lookup != shaders.end() ) {
         return lookup->second;
     }
     auto program { std::make_shared<gfx::shader_program>( gfx::MaterialShaderDirectives( gfx::shader_api::vulkan14, name ) ) };
-    shaders.emplace( name, program );
+    shaders.try_emplace( name, program );
     return program;
 }
 

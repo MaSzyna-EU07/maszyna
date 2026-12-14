@@ -153,8 +153,9 @@ TEST_CASE("controls: the doors of an electric unit, opened, locked, permitted an
 		scenario.get_going();
 		notch_up(scenario, 4, 2.0);
 		scenario.wait(20.0);
-		// the doors of a train ready to run close as the driver starts off. no CHECK of the speed: the Elf and
-		// the Impuls keep their steps out under the permit, which keeps them from moving (COVERAGE.md)
+		// the doors of a train ready to run close as the driver starts off. no CHECK of the speed: the permit
+		// given above stays on, and for the Elf and the Impuls it counts as an open door, which holds them
+		// braked (COVERAGE.md). their steps staying out under it is meant so, it isn't what holds them
 		CHECK(shut(cab, VehicleSide::left) == ready);
 		CHECK(shut(cab, VehicleSide::right) == ready);
 		CHECK(shut(last, VehicleSide::left) == ready);

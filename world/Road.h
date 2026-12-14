@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+
 #include <array>
 #include <string>
 #include <vector>
@@ -20,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "world/Segment.h"
 #include "world/RoadSurfaceType.h"
+#include "world/RoadBarrier.h"
 
 namespace scene
 {
@@ -61,7 +64,10 @@ class owned_shapes
 // kerbs <left|right|both> <width> <material>, bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>,
 // bankmaterial <material>, weight <value>, roundabout,
 // surfacetype <paved|dirt>: what the road is made of, which sets how tight the road editor lets it be laid out; paved unless told otherwise,
-// lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with
+// lanesto <along the axis> <against the axis>: lanes the piece has at the end of its axis, where these aren't the ones it starts with,
+// texangle <degrees>: the image of the surface laid flat over the world and turned by that much, not along the road (left out: along the road),
+// rough <metres up and down> <metres a wave>: an uneven road, such as a dirt one (left out: even),
+// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>: a safety barrier, see world/RoadBarrier.h; can be repeated
 class road_node : public scene::basic_node
 {
 
@@ -139,6 +145,9 @@ class road_node : public scene::basic_node
 		std::string surface{road_surface::default_material(road_surface_type::paved)};
 		road_surface_type surfacetype{road_surface_type::paved}; // what the road is made of, as far as laying it out goes
 		float texturelength{4.f};
+		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
+		// and junction so nothing shows where they meet; not set: the image goes along the road, as it always did
+		std::optional<float> textureangle;
 		std::array<side_data, 2> sides; // left, right
 		float kerbheight{0.12f};
 		glm::vec2 slope{1.f, 0.4f}; // width and drop of the bank which closes a shoulder
@@ -155,10 +164,16 @@ class road_node : public scene::basic_node
 		std::array<bank_data, 2> banks; // left, right
 		std::string bankmaterial{"none"}; // what a bank is covered with, other than one of a shoulder, which goes with the shoulder
 		bool roundabout{false}; // the piece is a part of a roundabout: traffic on it goes ahead of the traffic joining it
+		// rough <m> <m>: what's seen of the piece rises and falls by up to this much (m) in waves about roughscale m long, the same
+		// way at every piece over the same ground, so the pieces meet; the traffic goes by the axis. 0: even, as a road always was
+		float rough{0.f};
+		float roughscale{6.f};
 		// lanes the piece is short of at an end of its axis: [end][0: the ones going along the axis, 1: the ones going against it].
 		// these are the outermost lanes of the direction, which the road gains or loses along the piece;
 		// forward and backward say how many lanes there are where the piece has the most of them
 		std::array<std::array<int, 2>, 2> missing{};
+		// safety barriers standing along the piece. each piece has its own; where the barriers of two pieces meet they're one barrier
+		std::vector<road_barrier::entry> barriers;
 
 		// brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
 		void normalize();
@@ -318,7 +333,7 @@ class road_node : public scene::basic_node
 // gets a legacy crossroads path, which is what the vehicles and their drivers already know how to pick a way through.
 // scenery entry:
 // node <max> <min> <name> junction <centre> arm <position> <direction x z> <lanes in> <lanes out> <lane width> ... [<property> <values>]... endjunction
-// properties: surface <material>, texlength <m>, markings <white|orange|none>, side <none|shoulder|sidewalk> <width> <material>, kerb <height>,
+// properties: surface <material>, texlength <m>, texangle <degrees> (as on a road), markings <white|orange|none>, side <none|shoulder|sidewalk> <width> <material>, kerb <height>,
 // slope <width> <drop>, stopline <number of an arm, counted from 1>, velocity <km/h>, friction <value>, environment <name>,
 // priority <arm> <none|main|yield|stop>, turns <arm> <lane leading in, counted from the middle of the road> <letters out of l, s, r>,
 // armmedian <arm> <width of what keeps the two directions of the road apart there>, kerbs <width> <material>,
@@ -411,6 +426,9 @@ class junction_node : public scene::basic_node
 		std::vector<arm_data> arms;
 		std::string surface{"asphaltdark1"};
 		float texturelength{4.f};
+		// texangle: the image of the surface laid flat over the world, turned by this many degrees, the same way at every piece
+		// and junction so nothing shows where they meet; not set: the image goes along the road, as it always did
+		std::optional<float> textureangle;
 		road_node::marking_colour markings{road_node::marking_colour::white};
 		road_node::side_data side; // what the corners between the roads are lined with, the way the sides of a road are
 		bool kerbs{false}; // a kerb runs around the corners, the way it runs along the edges of a road

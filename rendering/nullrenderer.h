@@ -14,6 +14,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <functional>
 #include <unordered_map>
 
 class null_geometrybank : public gfx::geometry_bank {
@@ -195,5 +197,10 @@ public:
     // started for the game (Init()): the materials read from their files, their textures described, the programs of the materials
     std::optional<material_manager> materialBank;
     std::unique_ptr<texture_bank> textureBank;
-    std::unordered_map<std::string, std::shared_ptr<gfx::shader_program>> shaders;
+    // transparent hasher, so the names can be looked up without a temporary std::string
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view> {}( Text ); }
+    };
+    std::unordered_map<std::string, std::shared_ptr<gfx::shader_program>, StringHash, std::equal_to<>> shaders;
 };
