@@ -32,12 +32,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <array>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "rendering/common/fieldinsects.h"
 #include <format>
 #include <string_view>
+#include <utility>
 #include "utilities/color.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/snowwakeview.h"
@@ -289,8 +291,13 @@ void vulkan14_renderer::init_frame_data()
 		Global.gfx_framebuffer_width = size.x;
 		Global.gfx_framebuffer_height = size.y;
 	}
-	WriteLog("main window size: " + std::to_string(Global.fb_size.x) + "x" + std::to_string(Global.fb_size.y) + ", drawn at " + std::to_string(Global.gfx_framebuffer_width) + "x" + std::to_string(Global.gfx_framebuffer_height) +
-	         (m_dlssrender.x > 0 ? " for dlss" : ""));
+	// the upscaler the size was planned for, if any
+	char const *upscaler{""};
+	if (m_dlssrender.x > 0)
+	{
+		upscaler = Global.GfxMetalfx() ? " for metalfx" : " for dlss";
+	}
+	WriteLog(std::format("main window size: {}x{}, drawn at {}x{}{}", Global.fb_size.x, Global.fb_size.y, Global.gfx_framebuffer_width, Global.gfx_framebuffer_height, upscaler));
 
 	m_viewports.clear();
 	auto &main{m_viewports.emplace_back()};
@@ -374,12 +381,16 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	Targets.srgb = Srgb;
 	Targets.reflections = Reflections;
 
+	// metalfx takes the metal textures of the images it reads and writes, which are made for it
+	auto const metal{Dlss && Global.GfxMetalfx()};
+	std::array const scaled{&Targets.colour, &Targets.depth, &Targets.dlss_motion, &Targets.dlss_exposure, &Targets.dlss_output};
 	auto make = [&](std::shared_ptr<vk14::image> &Image, VkFormat Format, VkImageUsageFlags Usage, VkSampleCountFlagBits Samples, char const *Name, VkExtent2D const Size = VkExtent2D{0, 0}) {
 		vk14::image_desc desc;
 		desc.format = Format;
 		desc.extent = {Size.width > 0 ? Size.width : extent.width, Size.height > 0 ? Size.height : extent.height, 1};
 		desc.samples = Samples;
 		desc.usage = Usage;
+		desc.metal = metal && (std::ranges::find(scaled, &Image) != scaled.end());
 		Image = std::make_shared<vk14::image>();
 		if (false == Image->create(Memory, desc, Name))
 		{
@@ -444,7 +455,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	{
 		// what dlss takes besides the scene, and its output, which the post-processing reads (and the history of the reflections is
 		// copied from)
-		ok = ok && make(Targets.dlss_motion, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss velocity") && make(Targets.dlss_exposure, VK_FORMAT_R32_SFLOAT, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss exposure", VkExtent2D{1, 1}) &&
+		ok = ok && make(Targets.dlss_motion, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss velocity") && make(Targets.dlss_exposure, metal ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_R32_SFLOAT, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss exposure", VkExtent2D{1, 1}) &&
 		     make(Targets.dlss_output, hdr, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | historysource, VK_SAMPLE_COUNT_1_BIT, "dlss output", outputextent);
 	}
 	// the ambient occlusion, half the size, when it's on
@@ -625,6 +636,12 @@ bool vulkan14_renderer::Render()
 	{
 		vk14::log_error(error + (ctx.dlss.failed() ? "; dlss is off, the scene is stretched to the window without anti-aliasing" : "; the frame generation is off"));
 	}
+#ifdef __APPLE__
+	if (auto const error{ctx.metalfx.Sync()}; false == error.empty())
+	{
+		vk14::log_error(std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error));
+	}
+#endif
 
 	// the gpu has to be done with the frame which used the slot before
 	if (frame.done > 0)
@@ -781,6 +798,9 @@ bool vulkan14_renderer::Render()
 	// the passes of the sky and the weather go to the compute queue once the images of the scene are in their layouts (cleared by the
 	// graphics queue below the first time) and the noises of the clouds are made (their mipmaps are blitted, which the compute queue
 	// can't do)
+#ifdef __APPLE__
+	metalfxFrame = false;
+#endif
 	m_asyncframe = ctx.async_compute && scene.images_ready && scene.weather.noise_made && simulation::is_ready && (false == Global.gfx_skiprendering);
 
 	// the stand-ins put in place the first time: the empty maps cleared
@@ -1079,6 +1099,10 @@ bool vulkan14_renderer::Render()
 	job.uploaded = ctx.uploads.end_frame();
 	job.value = value;
 	job.async = m_asyncframe;
+#ifdef __APPLE__
+	job.metal = std::exchange(metalfxFrame, false);
+	job.metalfx = metalfxInputs;
+#endif
 	// the stream of the frame is the render thread's now: nothing records into it any more
 	ctx.commands = nullptr;
 	m_commands = nullptr;
@@ -1173,7 +1197,7 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 	auto const *history{targets.taa_history[0].get()};
 	auto const *upscaled{targets.dlss_output.get()};
 	auto const *reflections{targets.ssr_history.get()};
-	if (auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
+	if (auto const dlss{viewport.main && upscalerActive() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
 	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
 	                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
 	{
@@ -1597,7 +1621,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	setup_pass(vp, m_renderpass, rendermode::color);
 	// the temporal anti-aliasing or dlss: the projection of the frame moved by a part of a pixel, the velocities pointed to the last
 	// frame. dlss goes through more offsets the smaller the scene is drawn
-	auto const dlss{vp.main && targets.dlss && targets.dlss_output && dlss_active()};
+	auto const dlss{vp.main && targets.dlss && targets.dlss_output && upscalerActive()};
 	auto const taa{(vp.main && targets.taa && Global.gfx_taa()) || dlss};
 	m_motionhistory = taa;
 	m_cabfuture = glm::mat4{1.f};
@@ -1607,7 +1631,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		m_generationcamera.projection = m_renderpass.pass_camera.projection();
 		m_generationcamera.view = glm::mat3{glm::dmat3{m_renderpass.pass_camera.modelview()}};
 		m_generationcamera.position = glm::vec3{m_renderpass.pass_camera.position()};
-		m_taa.set_phases(dlss ? m_context->dlss.jitter_phases() : 8);
+		m_taa.set_phases(dlss ? upscalerJitterPhases() : 8);
 		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
 		m_renderpass.pass_camera.projection() = m_taa.begin_frame(
 		    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
@@ -3848,12 +3872,11 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	commands->end_rendering();
 }
 
-// dlss of the main viewport (gfx.antialiasing dlss): its inputs made (the velocities of the sky, which has none drawn, from the
-// motion of the camera; the exposure of the tonemapping in a texel), then its evaluation into the output of the size of the window
-void vulkan14_renderer::render_dlss(std::size_t const Index)
+// the inputs of dlss or metalfx of the main viewport: the velocities of the sky, which has none drawn, from the motion of the camera;
+// the exposure of the tonemapping in a texel, where it's asked for
+vk14::image *vulkan14_renderer::renderUpscalerInputs(std::size_t const index, bool const exposure)
 {
-	auto &ctx{*m_context};
-	auto const &targets{ctx.scene.targets[Index]};
+	auto const &targets{m_context->scene.targets[index]};
 	vk14::draw_constants motion;
 	auto const &reprojection{m_taa.reprojection()};
 	for (int column = 0; column < 4; ++column)
@@ -3861,14 +3884,22 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 		motion.data[2 + column] = reprojection[column];
 	}
 	post_pass("postfx_dlss_motion.frag", *targets.dlss_motion, {targets.motion_image.get(), targets.depth.get()}, motion, "dlss inputs");
-	vk14::image *exposure{nullptr};
-	if (false == Global.gfx_dlss_autoexposure)
+	if (false == exposure)
 	{
-		vk14::draw_constants constants;
-		constants.data[0] = gfx::exposure_settings::tonemap_params(0);
-		post_pass("postfx_dlss_exposure.frag", *targets.dlss_exposure, {targets.colour.get()}, constants);
-		exposure = targets.dlss_exposure.get();
+		return nullptr;
 	}
+	vk14::draw_constants constants;
+	constants.data[0] = gfx::exposure_settings::tonemap_params(0);
+	post_pass("postfx_dlss_exposure.frag", *targets.dlss_exposure, {targets.colour.get()}, constants);
+	return targets.dlss_exposure.get();
+}
+
+// dlss of the main viewport (gfx.antialiasing dlss): its inputs made, then its evaluation into the output of the size of the window
+void vulkan14_renderer::render_dlss(std::size_t const Index)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[Index]};
+	auto *const exposure{renderUpscalerInputs(Index, false == Global.gfx_dlss_autoexposure)};
 	// the inputs read and the output written by the passes of the library, whichever stages they are
 	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
 	std::vector uses{vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
@@ -3897,6 +3928,54 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 bool vulkan14_renderer::dlss_active() const
 {
 	return (m_dlssrender.x > 0) && Global.gfx_dlss() && m_context && m_context->dlss.available() && (false == m_context->dlss.failed());
+}
+
+#ifdef __APPLE__
+// metalfx of the main viewport (gfx.antialiasing metalfx): its inputs made and put in the states it reads and writes them in, then the
+// frame split: the scaler runs on the metal queue between the two submits (vulkan14metalfx.h)
+void vulkan14_renderer::renderMetalfx(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[index]};
+	auto *const exposure{renderUpscalerInputs(index, true)};
+	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+	ctx.passes.begin_pass("metalfx", {vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                                  vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                                  vk14::use_of(*targets.dlss_motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                                  vk14::use_of(*exposure, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                                  vk14::use_of(*targets.dlss_output, VK_IMAGE_LAYOUT_GENERAL, stage, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT)});
+	ctx.passes.end_pass();
+	m_commands->split();
+	metalfxInputs.colour = targets.colour->handle();
+	metalfxInputs.depth = targets.depth->handle();
+	metalfxInputs.motion = targets.dlss_motion->handle();
+	metalfxInputs.exposure = exposure->handle();
+	metalfxInputs.output = targets.dlss_output->handle();
+	metalfxInputs.jitter = m_taa.jitter();
+	metalfxInputs.reset = m_dlssreset || (false == m_taa.history_valid());
+	metalfxFrame = true;
+	m_dlssreset = false;
+}
+#endif
+
+std::uint32_t vulkan14_renderer::upscalerJitterPhases() const
+{
+#ifdef __APPLE__
+	if (metalfxActive())
+	{
+		return m_context->metalfx.JitterPhases();
+	}
+#endif
+	return m_context->dlss.jitter_phases();
+}
+
+bool vulkan14_renderer::metalfxActive() const
+{
+#ifdef __APPLE__
+	return (m_dlssrender.x > 0) && Global.GfxMetalfx() && m_context && m_context->metalfx.Available() && (false == m_context->metalfx.Failed());
+#else
+	return false;
+#endif
 }
 
 namespace
@@ -4221,10 +4300,19 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 		render_ao(Index, aomode);
 	}
 	auto *hdr{targets.colour.get()};
-	// dlss: the scene anti-aliased and upscaled to the window, into the images the rest of the post-processing reads
-	if (m_motionhistory && targets.dlss && targets.dlss_output && targets.dlss_motion && targets.motion_image && dlss_active())
+	// dlss or metalfx: the scene anti-aliased and upscaled to the window, into the images the rest of the post-processing reads
+	if (m_motionhistory && targets.dlss && targets.dlss_output && targets.dlss_motion && targets.motion_image && upscalerActive())
 	{
-		render_dlss(Index);
+#ifdef __APPLE__
+		if (metalfxActive())
+		{
+			renderMetalfx(Index);
+		}
+		else
+#endif
+		{
+			render_dlss(Index);
+		}
 		hdr = targets.dlss_output.get();
 		if ((m_generatedframe > 0) && m_viewports[Index].main)
 		{
