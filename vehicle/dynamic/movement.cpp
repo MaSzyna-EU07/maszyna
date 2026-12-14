@@ -84,7 +84,7 @@ void TDynamicObject::Move(double fDistance)
     }
 }
 
-void TDynamicObject::pick_event_axle()
+void TDynamicObject::pickEventAxle()
 {
     // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
     // drgań
@@ -105,7 +105,7 @@ void TDynamicObject::move_axles(double fDistance)
 { // przesuwanie pojazdu po
     // trajektorii polega na
     // przesuwaniu poszczególnych osi
-    pick_event_axle();
+    pickEventAxle();
     if (fDistance > 0.0)
     { // gdy ruch w stronę sprzęgu 0, doliczyć korektę do osi 1
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
@@ -123,22 +123,23 @@ void TDynamicObject::move_axles(double fDistance)
     }
 }
 
-TDynamicObject::TrackMove TDynamicObject::TrackMoveAhead( UpdateStage const Stage ) const
+TDynamicObject::TrackMove TDynamicObject::trackMoveAhead( UpdateStage const Stage ) const
 {
     using enum TrackMove;
-    if( Stage == UpdateStage::settling ) {
-        // Move( 0.0 ) of finishUpdate() off the track: move_off_track() meets the vehicles next to it and pulls them off the rails
-        return neighbours;
+    if( Stage == UpdateStage::settling
+     || physics->OffTrack.active()
+     || physics->leaves_track() ) {
+        // Move( 0.0 ) of finishUpdate() off the track, or Move() of moveByPhysics() off it or leaving it: move_off_track() meets
+        // the vehicles next to it and pulls them off the rails
+        return derailing;
     }
     if( Stage != UpdateStage::moving ) {
-        return none;
+        return still;
     }
     // what Move() of moveByPhysics() goes by, from the vehicle itself only
-    if( physics->OffTrack.active()
-     || physics->leaves_track()
-     || m_forkends[ VehicleEnd::front ].Switch != nullptr
+    if( m_forkends[ VehicleEnd::front ].Switch != nullptr
      || m_forkends[ VehicleEnd::rear ].Switch != nullptr ) {
-        // off the track, or watching the coupled vehicle for forked running (update_forks())
+        // watching the coupled vehicle for forked running (update_forks())
         return neighbours;
     }
     auto const distance { stagedMove };
@@ -155,13 +156,19 @@ TDynamicObject::TrackMove TDynamicObject::TrackMoveAhead( UpdateStage const Stag
     return alone;
 }
 
-void TDynamicObject::MoveAhead()
+// on the thread of the group of the vehicle (vehicle_table::move_ahead()): it writes nothing outside the vehicle only because the
+// values of the tracks it reads which are settled lazily are settled already. ComputatePosition() -> RaPositionGet() on an uneven
+// path reads uneven_at(), which can settle the stray of a switch group (settle_switch_stray()) or a rail run (settle_rail_run()).
+// today these are settled before the movement: the stage before it of the vehicle itself reads the same values (UnevenBend()),
+// and nothing in that stage changes the layout (s_layoutstamp: the instant events only add to memory cells or run Lua, which has
+// no call for the tracks). should that change, two groups could settle the same switch group or rail run at once
+void TDynamicObject::moveAhead()
 {
     // Move() of moveByPhysics(), on the track, for axles staying on their paths: move_axles() and place_by_axles(); what follows
     // them (the switches run onto, forked running) is left to moveByPhysics(), it may look at the vehicles next to this one
     aheadFrom = vPosition;
     auto const distance { stagedMove };
-    pick_event_axle();
+    pickEventAxle();
     Axle0.MoveOnPath( distance );
     Axle1.MoveOnPath( distance );
     if( distance != 0.0 ) {

@@ -1361,7 +1361,7 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     // the moves along the tracks made ahead need the vehicles next to each one in its group: not when they are groups of one vehicle
     // each. nor in a view (world_geometry::view_scope) of this thread, which the threads of worker_pool don't have
     auto const ahead { ( false == counts.movementSerial ) && ( world_geometry::current_view() == nullptr ) };
-    m_trackmoves.assign( itemcount, TDynamicObject::TrackMove::none );
+    m_trackmoves.assign( itemcount, TDynamicObject::TrackMove::still );
     auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed, ahead ]( std::size_t const Group ) {
         auto const &members { m_groups[ m_movinggroups[ Group ] ] };
         lazy_random_engine engine;
@@ -1400,25 +1400,26 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
 }
 
 // the moves along the tracks of the stage after the movement of update_staged() which touch the vehicle alone, made ahead of that
-// stage for the Members of a group, right after their movement and on its thread (TDynamicObject::MoveAhead()). the stage after
+// stage for the Members of a group, right after their movement and on its thread (TDynamicObject::moveAhead()). the stage after
 // the movement goes one vehicle after another in the order of the table; a vehicle whose part of it looks at the vehicles next to it
-// (TDynamicObject::TrackMove::neighbours) would see those moved ahead where it would see them unmoved, and could pull them off the
-// rails before their move: so the vehicles next to such a one are left to that stage. the vehicles next to each vehicle are in its
-// group (make_groups()), so the group decides alone. the results are those of the stage after the movement making all the moves,
-// whatever the threads
+// would see those moved ahead where it would see them unmoved (track_moves::LeaveNextToWatchers()): a vehicle watching for forked
+// running leaves the vehicles next to it to that stage, and a vehicle derailing leaves its whole group, the vehicles it pulls off
+// the rails looking at theirs in turn. the vehicles next to each vehicle are in its group (make_groups()), so the group decides
+// alone. the moves of the vehicles are then those of the stage after the movement making all of them, whatever the threads, but
+// for one thing: an instant event of that stage (an updatevalues add, Lua with no delay) run by a vehicle which isn't moved ahead
+// sees the vehicles after it in the table moved already
 void
 vehicle_table::move_ahead( std::vector<std::uint32_t> const &Members ) {
 
-    using enum TDynamicObject::TrackMove;
     for( auto const index : Members ) {
-        m_trackmoves[ index ] = m_items[ index ]->TrackMoveAhead( m_stages[ index ] );
+        m_trackmoves[ index ] = m_items[ index ]->trackMoveAhead( m_stages[ index ] );
     }
-    track_moves::leave_next_to_watchers( Members, m_trackmoves, [ this ]( std::uint32_t const Index ) {
+    track_moves::LeaveNextToWatchers( Members, m_trackmoves, [ this ]( std::uint32_t const Index ) {
         return m_facts[ Index ].neighbours; } );
     for( auto const index : Members ) {
-        if( m_trackmoves[ index ] == alone ) {
+        if( m_trackmoves[ index ] == TDynamicObject::TrackMove::alone ) {
             timed( update_time( index ), [ this, index ]() {
-                m_items[ index ]->MoveAhead(); } );
+                m_items[ index ]->moveAhead(); } );
         }
     }
 }

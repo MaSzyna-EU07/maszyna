@@ -815,16 +815,16 @@ private:
     UpdateStage UpdateBeforeMovement( double dt1 );
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+private:
     // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
     // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
     // of the group of the vehicle
-    using TrackMove = track_moves::kind;
-    TrackMove TrackMoveAhead( UpdateStage Stage ) const;
-    // the move along the tracks of the stage after the movement made now, for a vehicle whose TrackMoveAhead() is alone: the axles
+    using TrackMove = track_moves::Kind;
+    TrackMove trackMoveAhead( UpdateStage Stage ) const;
+    // the move along the tracks of the stage after the movement made now, for a vehicle whose trackMoveAhead() is alone: the axles
     // moved along their paths by the distance of the movement, the vehicle placed on them. the stage after the movement finds it
     // done (moveByPhysics()). the same as making it in that stage, as long as no other vehicle looks at this one before then
-    void MoveAhead();
-private:
+    void moveAhead();
     // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
     class off_track_watch;
     // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
@@ -836,7 +836,7 @@ private:
     bool finishUpdate( double dt, double dt1, UpdateStage Stage );
     // the distance of the movement of the physics, from UpdateMovement() to what follows it
     double stagedMove { 0.0 };
-    // the move along the tracks made ahead (MoveAhead()), and where the vehicle was before it, for moveByPhysics()
+    // the move along the tracks made ahead (moveAhead()), and where the vehicle was before it, for moveByPhysics()
     bool movedAhead { false };
     glm::dvec3 aheadFrom { 0.0 };
     // the steps of Update() (vehicle/dynamic/update.cpp)
@@ -888,7 +888,7 @@ private:
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
     // the axle which sets off the events, the second one in the way of the vehicle, picked again while both are on one track
-    void pick_event_axle();
+    void pickEventAxle();
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it

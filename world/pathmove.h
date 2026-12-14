@@ -16,20 +16,20 @@ namespace path_move {
 
 // the place along its path Move() gives an axle at Distance on it after a move by Move, the axle set along the path (Direction 1)
 // or against it (-1)
-[[nodiscard]] inline double end( double const Distance, double const Move, double const Direction ) {
+[[nodiscard]] inline double End( double const Distance, double const Move, double const Direction ) {
     return Distance + Move * Direction;
 }
 
 // the place along the path is on the path of the Length: neither of the two tests of Move() of running off it
-[[nodiscard]] inline bool on_path( double const Distance, double const Length ) {
+[[nodiscard]] inline bool OnPath( double const Distance, double const Length ) {
     return ( false == ( Distance < 0 ) ) && ( false == ( Distance > Length ) );
 }
 
 // what of the axle and its track the move looks at
-struct axle {
+struct Axle {
     bool track { false }; // the axle is on a track
     bool segment { false }; // the track has its path
-    bool facing_entry { false }; // a switch it ran onto from the points, for its vehicle to look at (TakeFacingEntry())
+    bool facingEntry { false }; // a switch it ran onto from the points, for its vehicle to look at (TakeFacingEntry())
     bool events { false }; // the track has events (TTrack::has_events())
     double distance { 0.0 }; // the place along the path
     double direction { 1.0 }; // along the path (1) or against it (-1)
@@ -38,25 +38,25 @@ struct axle {
 
 // the move by Move keeps the axle on its path, over a track with no events, with no switch to look at: it changes nothing but the
 // axle then
-[[nodiscard]] inline bool stays( axle const &Axle, double const Move ) {
-    if( ( false == Axle.track ) || ( false == Axle.segment ) || Axle.facing_entry || Axle.events ) {
+[[nodiscard]] inline bool Stays( Axle const &State, double const Move ) {
+    if( ( false == State.track ) || ( false == State.segment ) || State.facingEntry || State.events ) {
         return false;
     }
-    return on_path( end( Axle.distance, Move, Axle.direction ), Axle.length );
+    return OnPath( End( State.distance, Move, State.direction ), State.length );
 }
 
 // the move by Move takes the axle off its path, onto the next track, or there is a switch it ran onto from the points to look at
-[[nodiscard]] inline bool leaves( axle const &Axle, double const Move ) {
-    if( false == Axle.track ) {
+[[nodiscard]] inline bool Leaves( Axle const &State, double const Move ) {
+    if( false == State.track ) {
         return false;
     }
-    if( Axle.facing_entry ) {
+    if( State.facingEntry ) {
         return true;
     }
-    if( false == Axle.segment ) {
+    if( false == State.segment ) {
         return false;
     }
-    return ( false == on_path( end( Axle.distance, Move, Axle.direction ), Axle.length ) );
+    return ( false == OnPath( End( State.distance, Move, State.direction ), State.length ) );
 }
 
 } // namespace path_move

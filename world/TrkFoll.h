@@ -35,7 +35,7 @@ public:
     // points for its vehicle to look at (TakeFacingEntry())
     bool LeavesPath( double const Distance ) const;
     // what of the axle and its track the move looks at (world/pathmove.h), the events of the track only with Events
-    path_move::axle PathState( bool const Events ) const;
+    path_move::Axle PathState( bool const Events ) const;
     inline TTrack * GetTrack() const {
         return pCurrentTrack; };
     // przechyłka policzona przy ustalaniu pozycji
