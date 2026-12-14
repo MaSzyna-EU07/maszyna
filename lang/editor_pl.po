@@ -21363,6 +21363,35 @@ msgstr "Wybiera sygnalizator scenerii, od najbliższego, po fragmencie nazwy: te
 msgid "The name of the signal the point belongs to, typed or picked where the search for the signal ahead doesn't find it; a group of a crossing warning disc reads the cell <name>_sem_mem of the disc"
 msgstr "Nazwa sygnalizatora, do którego należy punkt, wpisana albo wybrana tam, gdzie szukanie sygnalizatora przed punktem go nie znajduje; grupa tarczy ostrzegawczej przejazdowej czyta komórkę <nazwa>_sem_mem tarczy"
 
+# the new scenery wizard: a town or a village found by name
+
+msgid "or find a town or village by name"
+msgstr "albo znajdź miasto lub wieś po nazwie"
+
+msgid "Search##town"
+msgstr "Szukaj##town"
+
+msgid "The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"
+msgstr "Pełna nazwa, z polskimi literami, szukana po Enterze albo przyciskiem: nie w trakcie pisania"
+
+msgid "Searching..."
+msgstr "Szukam..."
+
+msgid "The search isn't available now: the geocoding service of GUGiK didn't answer. The coordinates can be typed as before"
+msgstr "Wyszukiwanie jest teraz niedostępne: usługa geokodowania GUGiK nie odpowiada. Współrzędne można wpisać jak dotąd"
+
+msgid "No town or village of that name. The name must be written in full, with its Polish letters"
+msgstr "Nie ma miasta ani wsi o takiej nazwie. Nazwę trzeba wpisać w całości, z polskimi literami"
+
+msgid "%.4f N, %.4f E"
+msgstr "%.4f N, %.4f E"
+
+msgid "The position of this place can't be used"
+msgstr "Położenia tej miejscowości nie da się użyć"
+
+msgid "Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"
+msgstr "Miasta i wsie: GUGiK, Uniwersalna Usługa Geokodowania"
+
 # scenery editor: switch speeds, the selection filter, the track geometry, the level priority of ETCS
 
 msgid "Else level"
