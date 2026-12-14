@@ -110,6 +110,11 @@ struct scratch_data {
         bool terrainBlocks{ false };
         // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
+        // world.terrain.prefabs: with terrainBlocks, while the tape is recorded, the shapes of template instances are noted as they're
+        // placed, for the prefabs of the cache of the shapes (scene/prefabblocks.h)
+        bool prefabs{ false };
+        // with prefabs, the shape being put in the region comes from a template instance
+        bool templateShape{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -952,6 +957,8 @@ public:
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
+    // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()
+    prefab_blocks::Library prefabLibrary;
     // the way the vehicle RouteAhead() was asked for last moves
     route_prefetch::Heading<TDynamicObject> routeHeading;
 

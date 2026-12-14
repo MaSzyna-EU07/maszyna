@@ -522,6 +522,11 @@ shape_node::merge( shape_node &Shape ) {
         glm::mix(
             m_data.area.center, Shape.m_data.area.center,
             static_cast<double>( Shape.m_data.vertices.size() ) / ( Shape.m_data.vertices.size() + m_data.vertices.size() ) );
+    // the shapes of template instances it holds go along, after the vertices there are
+    for( auto piece : Shape.m_data.pieces ) {
+        piece.first += static_cast<std::uint32_t>( m_data.vertices.size() );
+        m_data.pieces.push_back( piece );
+    }
     m_data.vertices.insert(
         std::end( m_data.vertices ),
         std::begin( Shape.m_data.vertices ), std::end( Shape.m_data.vertices ) );

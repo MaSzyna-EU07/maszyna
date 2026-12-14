@@ -1024,6 +1024,8 @@ set(CORE_SOURCES
 "scene/shapeblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
+# and the prefabs those template instances make in that cache (world.terrain.prefabs)
+"scene/prefabblocks.cpp"
 # and the spill the shapes wait in while the first load writes that cache (world.streaming)
 "scene/shapespill.cpp"
 # the heightmap terrain: its chunks and packs, which the height layer below is made of too
