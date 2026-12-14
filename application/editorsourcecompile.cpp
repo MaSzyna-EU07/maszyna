@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editorsourcecompile.h"
 
+#include "application/selfprocess.h"
 #include "editor/editorFormat.hpp"
 #include "simulation/simulationtestrules.h"
 #include "utilities/Globals.h"
@@ -21,17 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <vector>
-
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <spawn.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
-// POSIX leaves the declaration of environ to the program: the <unistd.h> of macOS has none
-extern char **environ; // NOSONAR: declared as POSIX has it, the system writes it
-#endif
 
 namespace {
 
@@ -55,25 +45,12 @@ std::vector<std::string> settingsFiles() {
     return files;
 }
 
-#ifdef _WIN32
-// an argument of the command line of CreateProcessW, quoted when it holds a space
-std::wstring commandArgument(std::wstring const &Argument) {
-
-    if (Argument.find_first_of(L" \t") == std::wstring::npos) {
-        return Argument;
-    }
-    return L"\"" + Argument + L"\"";
-}
-#endif
-
 } // namespace
 
 EditorSourceCompile::~EditorSourceCompile() {
-#ifdef _WIN32
-    if (process != nullptr) {
-        CloseHandle(static_cast<HANDLE>(process));
+    if (Running()) {
+        ReleaseSelfProcess(process);
     }
-#endif
 }
 
 bool EditorSourceCompile::Running() const {
@@ -99,56 +76,13 @@ void EditorSourceCompile::Start(std::string const &Scenario) {
 bool EditorSourceCompile::launch(std::string const &Scenario, bool const Keepterrain) {
 
     auto const arguments{simulation::cache_build_arguments(Scenario, settingsFiles(), Keepterrain)};
-#ifdef _WIN32
-    std::wstring path(MAX_PATH, L'\0');
-    if (GetModuleFileNameW(nullptr, path.data(), MAX_PATH) == 0) {
+    std::string error;
+    auto const started{StartSelf(arguments, true, error)};
+    if (false == started.has_value()) {
+        ErrorLog(std::format(R"(Bad world source: the compiler couldn't be started for "{}"{})", Scenario, error.empty() ? std::string{} : ", " + error));
         return false;
     }
-    path.resize(wcslen(path.c_str()));
-    auto command{commandArgument(path)};
-    for (auto const &argument : arguments) {
-        command += L" " + commandArgument(std::filesystem::path(argument).wstring());
-    }
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION created{};
-    if (FALSE == CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW, nullptr, nullptr, &startup, &created)) {
-        ErrorLog(std::format("Bad world source: the compiler couldn't be started for \"{}\", error {}", Scenario, GetLastError()));
-        return false;
-    }
-    CloseHandle(created.hThread);
-    process = created.hProcess;
-#else
-    std::string path(4096, '\0');
-    auto const size{readlink("/proc/self/exe", path.data(), path.size() - 1)};
-    if (size <= 0) {
-        return false;
-    }
-    path.resize(static_cast<std::size_t>(size));
-    std::vector<std::string> strings{path};
-    strings.insert(strings.end(), arguments.begin(), arguments.end());
-    std::vector<char *> argv;
-    for (auto &text : strings) {
-        argv.push_back(text.data());
-    }
-    argv.push_back(nullptr);
-    // the descriptors of the editor (its log files, the sockets of the network) stay with it, as on Windows (bInheritHandles FALSE)
-    posix_spawn_file_actions_t actions;
-    posix_spawn_file_actions_init(&actions);
-#if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 34)
-    posix_spawn_file_actions_addclosefrom_np(&actions, 3);
-#endif
-    pid_t child{0};
-    auto const spawned{posix_spawn(&child, path.c_str(), &actions, nullptr, argv.data(), environ)};
-    posix_spawn_file_actions_destroy(&actions);
-    if (spawned != 0) {
-        ErrorLog(std::format("Bad world source: the compiler couldn't be started for \"{}\"", Scenario));
-        return false;
-    }
-    // at a low priority, as the editor goes on
-    setpriority(PRIO_PROCESS, static_cast<id_t>(child), 10);
-    process = child;
-#endif
+    process = *started;
     scenario = Scenario;
     keepterrain = Keepterrain;
     WriteLog(std::format("Editor: the source and the caches of \"{}\" are made anew in the background (--build-caches{})", Scenario, Keepterrain ? " --keep-binary-terrain" : ""));
@@ -156,24 +90,11 @@ bool EditorSourceCompile::launch(std::string const &Scenario, bool const Keepter
 }
 
 std::optional<int> EditorSourceCompile::finished() {
-#ifdef _WIN32
-    auto *const handle{static_cast<HANDLE>(process)};
-    if (WaitForSingleObject(handle, 0) != WAIT_OBJECT_0) {
-        return std::nullopt;
+    auto const code{SelfProcessEnded(process, false)};
+    if (code.has_value()) {
+        process = {};
     }
-    DWORD code{0};
-    auto const known{GetExitCodeProcess(handle, &code)};
-    CloseHandle(handle);
-    process = nullptr;
-    return known ? static_cast<int>(code) : -1;
-#else
-    int status{0};
-    if (waitpid(static_cast<pid_t>(process), &status, WNOHANG) != static_cast<pid_t>(process)) {
-        return std::nullopt;
-    }
-    process = 0;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
+    return code;
 }
 
 std::optional<EditorSourceCompile::Outcome> EditorSourceCompile::Poll() {

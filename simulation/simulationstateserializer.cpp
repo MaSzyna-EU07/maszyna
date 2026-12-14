@@ -2142,10 +2142,17 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         std::vector<world_logic_cache::segment> segments;
-        if( true == error.empty() && true == world_source_write_asked() ) {
+        if( true == error.empty() && true == world_source_write_asked() && false == state->scratchpad.binary.terrainBlocks ) {
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
             write_world_source( *state, tape, files, includes, logic_cache_engine() );
         }
+        else if( true == world_source_write_asked() && true == state->scratchpad.binary.terrainBlocks ) {
+            // the shapes kept off the tape leave the runs which hold them out of the packages, and the settings of the load aren't those
+            // of a world.source load, which reads them, made without world.terrain
+            WriteLog( "World source not written: the load keeps the shapes off its tape (world.terrain); --build-caches writes the packages in a pass without it" );
+        }
+        // the pass of --build-caches which writes the packages only: the logic cache is that of the run with world.terrain
+        auto const logiccache { false == Global.test.world_source_only };
         auto const spillfiles { spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} };
         // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
         // scenario file, as which of them the includes read isn't known
@@ -2163,14 +2170,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 }
             }
         }
-        else if( true == error.empty() ) {
+        else if( true == error.empty() && true == logiccache ) {
             // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
             // are taken over rather than made again, in the editor's compile
             auto const earlier { earlier_segments( writtenfile, logic_cache_engine() ) };
             error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spillfiles, &earlier );
         }
         world_logic_cache::name_includes( segments, state->includekeys );
-        if( true == error.empty() ) {
+        if( true == error.empty() && true == logiccache ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, sources, logic_cache_engine(), state->cachesettings, state->statements );
         }
         auto const tapesize { tape.size() };
@@ -2187,6 +2194,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
             state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
+        }
+        else if( false == logiccache ) {
+            WriteLog( "Logic cache not written: this pass of --build-caches writes the packages of the source only (--world-source-only)" );
         }
         else {
             // the source hash of the cache as it was written, which the cache of the shapes goes with

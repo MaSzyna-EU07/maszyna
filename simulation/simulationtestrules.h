@@ -64,6 +64,9 @@ struct test_command_line {
 	// --player-settings, with --build-caches: the player's eu07.ini is read in place of that of the game folder, as a start outside the
 	// test mode reads it, so that the editor's compiler loads with the settings the next game load has (they are in the hash of the caches)
 	bool player_settings{false};
+	// --world-source-only, with --build-caches: the pass of a run with world.terrain which writes the packages of the source only, from a
+	// load without world.terrain as a world.source load reads them (source_pass_arguments()); the run starts it itself
+	bool world_source_only{false};
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -148,5 +151,11 @@ std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::s
 // the settings of a run of --build-caches (test.build_caches), over those of the test mode (apply_test_mode_settings()): the caches of
 // world.binary, recorded from the files with the assets
 void apply_cache_build_settings(global_settings &Settings);
+// whether a run of --build-caches, its settings applied (apply_cache_build_settings()), writes the packages of the source in a pass of
+// their own: with world.terrain, whose tape keeps the shapes off it, the packages come from a load without it, as a world.source
+// load, which reads them, is made without it
+bool source_pass_wanted(global_settings const &Settings);
+// the arguments of that pass (after the program): those of the run (Arguments, after the program) and --world-source-only
+std::vector<std::string> source_pass_arguments(std::span<std::string const> Arguments);
 
 } // namespace simulation

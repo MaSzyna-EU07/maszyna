@@ -1127,7 +1127,11 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
    failed. With `world.terrain` it writes the cache of the shapes beside them, which its tape goes with: the null renderer of
    the run reads the materials and what the files of their textures say of them (alpha, clamping) as the renderers drawing them do,
-   with no texture made, so the cache is the one a player's start writes. A scenery the game would give an `.sbt` gets it first:
+   with no texture made, so the cache is the one a player's start writes. Its packages then come from a pass of their own, the
+   program started again with `--world-source-only` ahead of the load, which loads the scenario without `world.terrain`, as a
+   `world.source` load that reads them does, and writes only them: the tape with the shapes kept off it gives no package of the
+   maps holding shapes, and those it gives would carry the settings of another load. The pass logs to its own files in `logs/`,
+   and its `run again` ends the run. A scenery the game would give an `.sbt` gets it first:
    that run ends with 16, "run again", and the next records the
    caches for a load with it, then removes it; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
