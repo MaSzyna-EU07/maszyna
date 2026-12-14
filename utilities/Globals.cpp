@@ -1150,6 +1150,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_terrain, 1, false);
         return true;
     }
+    if (token == "world.streaming")
+    {
+        ParseOne(Parser, world_streaming, 1, false);
+        return true;
+    }
     if (token == "world.terrain.heights")
     {
         ParseOne(Parser, world_terrain_heights, 1, false);
@@ -1401,8 +1406,8 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "physics.derailment")
     {
-        // new: the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment from the speed,
-        // monitor: the legacy draw, and the criteria to the log
+        // new (the default): the physical criteria (physics/derailment.h), old: the legacy draw, off: no derailment
+        // from the speed, monitor: the legacy draw, and the criteria to the log
         std::string model;
         ParseOne(Parser, model, 1);
         derailment = derailment_model_of(model);
@@ -1570,6 +1575,12 @@ bool global_settings::ConfigParseScriptScreens(cParser& Parser, std::string_view
     if (token == "screens.gpupost")
     {
         ParseOne(Parser, screens_gpupost, 1);
+        return true;
+    }
+
+    if (token == "screens.display")
+    {
+        ParseOne(Parser, screensDisplay, 1);
         return true;
     }
 
@@ -2752,6 +2763,9 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "moths.share" ) { readvalue( moths_share, 0.f, 1.f ); }
     else if( Token == "moths.range" ) { readvalue( moths_range, 0.f, 500.f ); }
     else if( Token == "moths.temperature" ) { readvalue( moths_temperature, -50.f, 50.f ); }
+    else if( Token == "insects" ) { readswitch( insects ); }
+    else if( Token == "insects.density" ) { readvalue( insectsDensity, 0.f, 3.f ); }
+    else if( Token == "insects.range" ) { readvalue( insectsRange, 10.f, 100.f ); }
     else if( Token == "deer" ) { readswitch( deer ); }
     else if( Token == "deer.interval" ) { readvalue( deer_interval, 0.0f, 100000.0f ); }
     else if( Token == "deer.distance" ) { readvalue( deer_distance, 100.0f, 10000.0f ); }
@@ -3137,6 +3151,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.terrain", world_terrain );
+    export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
     export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
@@ -3431,6 +3446,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "moths.share", moths_share );
     export_as_text( Output, "moths.range", moths_range );
     export_as_text( Output, "moths.temperature", moths_temperature );
+    export_as_text( Output, "insects", insects );
+    export_as_text( Output, "insects.density", insectsDensity );
+    export_as_text( Output, "insects.range", insectsRange );
     export_as_text( Output, "deer", deer );
     export_as_text( Output, "deer.interval", deer_interval );
     export_as_text( Output, "deer.distance", deer_distance );
@@ -3483,6 +3501,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "screens.cabframes", screens_cabframes );
     export_as_text( Output, "screens.externalframes", screens_externalframes );
     export_as_text( Output, "screens.gpupost", screens_gpupost );
+    export_as_text( Output, "screens.display", screensDisplay );
     export_as_text( Output, "async.trainThreads", trainThreads );
     for( auto const &server : network_servers ) {
         Output

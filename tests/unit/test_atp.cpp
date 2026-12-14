@@ -201,3 +201,17 @@ TEST_CASE("atp: a point switched off by the text of its cell isn't read") {
 	shp.cellText = "none";
 	CHECK(eu07->AtpRead(shp));
 }
+
+TEST_CASE("atp: a point hidden by the text of its cell is switched off too") {
+	CHECK(physics::Atp::Hidden("hide"));
+	CHECK(physics::Atp::Hidden("HIDE"));
+	CHECK_FALSE(physics::Atp::Hidden("off"));
+	CHECK_FALSE(physics::Atp::Hidden("hidden"));
+	CHECK(physics::Atp::SwitchedOff("Hide"));
+	vehicle eu07{definition::fiz("4e_v1/4e")};
+	physics::AtpTelegram shp;
+	shp.system = physics::AtpSystem::shp;
+	shp.switched = true;
+	shp.cellText = "hide";
+	CHECK_FALSE(eu07->AtpRead(shp));
+}
