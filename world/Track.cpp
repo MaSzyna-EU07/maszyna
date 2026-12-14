@@ -160,7 +160,7 @@ TSwitchExtension::~TSwitchExtension()
 /*
 TIsolated::TIsolated()
 { // utworznie pustego
-    TIsolated("none", NULL);
+    TIsolated("none", nullptr);
 };
 */
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :

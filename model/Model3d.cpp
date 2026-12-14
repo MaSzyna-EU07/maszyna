@@ -839,7 +839,7 @@ basic_vertex *TSubModel::TrianglePtr(int tex, int pos, glm::vec3 const &Ambient,
             s = s->Next;
     }
     if (!s)
-        return NULL; // coś nie tak poszło
+        return nullptr; // coś nie tak poszło
     if (!s->Vertices)
     { // utworznie tabeli trójkątów
         s->Vertices = new basic_vertex[s->iNumVerts];
