@@ -129,6 +129,7 @@ void chain_switch_pieces( TTrack &Track, std::size_t const Index ) {
 TTrack::profiles_array TTrack::m_profiles;
 TTrack::profiles_map TTrack::m_profilesmap;
 int TTrack::s_layoutstamp { 0 };
+std::uint64_t TTrack::s_changestamp { 0 };
 
 TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
 { // na początku wszystko puste
@@ -2414,6 +2415,7 @@ bool TTrack::throw_refused( int const State ) {
 
 bool TTrack::SwitchForced(int i, TDynamicObject *o)
 { // rozprucie rozjazdu
+    ++s_changestamp;
     if (SwitchExtension)
         if (eType == tt_Switch)
         { //

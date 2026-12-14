@@ -883,6 +883,11 @@ private:
     UpdateStage UpdateBeforeMovement( double dt1 );
     void UpdateMovement( double dt, double dt1 );
     bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // physics.parallelupdate: the shape of the track under the vehicle (ts) of its stage before the movement, taken ahead of that
+    // stage on a thread of vehicle_table::update_staged(). it reads the vehicle's own axles and place and the tracks only, and
+    // writes nothing but what it keeps aside; the stage of the same update takes it in place of its own when the tracks didn't
+    // change since, see updateTrackParameters()
+    void TakeTrackShapeAhead();
     // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
     // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
     // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
@@ -898,6 +903,19 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // what changed the tracks, the switches and anything the events do: TTrack::layout_stamp(), TTrack::change_stamp(),
+    // basic_event::runs()
+    using tracks_stamp = std::array<std::uint64_t, 3>;
+    static tracks_stamp tracksStamp();
+    // the shape of the track under the vehicle, from its axles and its track
+    void computeTrackShape( TTrackShape &Shape );
+    // the shape taken by TakeTrackShapeAhead(), with the stamp of the tracks then, until the next UpdateBeforeMovement() takes it
+    struct track_shape_ahead {
+        TTrackShape shape;
+        tracks_stamp stamp {};
+        bool taken { false };
+    };
+    track_shape_ahead m_trackahead;
     // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
     class off_track_watch;
     // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
@@ -933,7 +951,8 @@ private:
     // whether the air raises the arms of the pantographs and the low voltage lets it
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    void updateTrackParameters();
+    // Ahead: the shape of the track taken ahead in this update, see TakeTrackShapeAhead()
+    void updateTrackParameters( bool Ahead );
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
@@ -1455,6 +1474,9 @@ private:
     // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
     bool
         make_groups( std::vector<std::uint8_t> const &Coarse );
+    // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
+    void
+        take_track_shapes_ahead();
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
