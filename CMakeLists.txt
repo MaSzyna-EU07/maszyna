@@ -1014,6 +1014,8 @@ set(CORE_SOURCES
 "world/worldtapepatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
