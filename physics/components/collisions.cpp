@@ -434,8 +434,7 @@ void physics::Vehicle::note_meeting(VehicleEnd const End, double const dt)
 	auto &thiscoupler{Couplers[End]};
 	auto *othervehicle{Neighbours[End].vehicle->physics};
 	auto &othercoupler{othervehicle->Couplers[Neighbours[End].FacingEnd()]};
-	auto const closing{std::max(0.0, thiscoupler.closing)};
-	if (-Neighbours[End].distance > buffer_stop_of(thiscoupler, othercoupler) + collision::inside_margin + closing * dt)
+	if (auto const closing{std::max(0.0, thiscoupler.closing)}; -Neighbours[End].distance > buffer_stop_of(thiscoupler, othercoupler) + collision::inside_margin + closing * dt)
 	{
 		return;
 	}
@@ -472,11 +471,11 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it. nor is
 	// a pair that met from outside put down, however far in it went after (note_meeting()): Szczekociny again, a knock
 	// of TLK coach 2 on coach 1 off the rails, left to the legacy collision, took them 0.5 m in in a frame, a second after
-	// their last crush
+	// their last crush. both ends keep it: a repair rebuilds the ends of the repaired vehicle alone, and a pair which one of
+	// them forgot is put down inside each other again, whichever of the two looks at it first
 	auto const overlap{-static_cast<double>(Neighbours[End].distance)};
 	auto const inhit{thiscoupler.since_crush < collision::hit_window || othercoupler.since_crush < collision::hit_window};
-	auto const met{thiscoupler.met == othervehicle};
-	if (false == inhit && false == met && overlap > stop + collision::inside_margin + closing * dt)
+	if (auto const met{thiscoupler.met == othervehicle && othercoupler.met == this}; false == inhit && false == met && overlap > stop + collision::inside_margin + closing * dt)
 	{
 		// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
 		thiscoupler.contact.inside();

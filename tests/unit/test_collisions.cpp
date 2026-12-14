@@ -1885,4 +1885,22 @@ TEST_CASE("collisions: vehicles which ran into each other aren't put down inside
 		train.run(0.1);
 		CHECK(inside(train));
 	}
+	SUBCASE("one of them repaired, then put down inside the other") {
+		// the repair rebuilds the ends of the repaired vehicle alone: the other one still remembers the pair meeting, and
+		// whichever of the two looked at the pair first decided whether it crushed or was put down inside each other
+		for (std::size_t const repaired : {0u, 1u}) {
+			CAPTURE(repaired);
+			consist train;
+			train.add(heated_coach(44.0e3));
+			train.add(heated_coach(44.0e3), 0, Coupling::none, 30.0, 1.5);
+			train.run(0.1);
+			REQUIRE(train.gap(0) > 0.0);
+			train[repaired]->repair_damage();
+			train.shift(1, 2.5);
+			train.run(0.1);
+			CHECK(inside(train));
+			CHECK(train[0]->Couplers[VehicleEnd::rear].crush == 0.0);
+			CHECK(train[1]->Couplers[VehicleEnd::front].crush == 0.0);
+		}
+	}
 }
