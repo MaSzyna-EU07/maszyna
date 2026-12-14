@@ -6685,6 +6685,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0xb48cff : 0x7447d1;
 	case work_area::power:
 		return Dark ? 0xf2c230 : 0xb08300;
+	case work_area::models:
+		return Dark ? 0xf06292 : 0xc2185b;
 	default:
 		break;
 	}
