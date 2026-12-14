@@ -100,7 +100,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             rear = light::rearendsignals; // tablice blaszane
             // trzeba to uzależnić od "załączenia baterii" w pojeździe
         }
-        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) // jeśli nadal obydwie możliwości
+        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) { // jeśli nadal obydwie możliwości
             if( iInventory[
                 iDirection ?
                     VehicleEnd::rear :
@@ -111,6 +111,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             else {
                 rear = light::rearendsignals; // tablice blaszane
             }
+        }
     }
     // w zależności od kierunku pojazdu w składzie
     if( head >= 0 ) {
