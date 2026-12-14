@@ -1243,7 +1243,8 @@ void editor_mode::undo_one()
         return;
     }
 
-    target->location(snap.position);
+    // back into the region at the place, so the cell there holds it
+    scene::basic_editor::place(target, snap.position);
 
     if (auto *model = dynamic_cast<TAnimModel *>(target))
     {
@@ -1450,8 +1451,8 @@ void editor_mode::redo_one()
     if (!target)
         return;
 
-    // apply redo position
-    target->location(snap.position);
+    // apply redo position: back into the region at the place, so the cell there holds it
+    scene::basic_editor::place(target, snap.position);
     if (auto *model = dynamic_cast<TAnimModel *>(target))
     {
         glm::vec3 cur = model->Angles();
@@ -5573,7 +5574,7 @@ std::size_t editor_mode::keep_fill_models(std::string const &Id, std::vector<Edi
         }
         ++kept;
         if (model->location() != stood->position)
-            model->location(stood->position);
+            scene::basic_editor::place(model, stood->position);
         if (model->Angles() != stood->rotation)
             m_editor.rotate(model, stood->rotation - model->Angles(), 0);
         model->Scale(stood->scale);

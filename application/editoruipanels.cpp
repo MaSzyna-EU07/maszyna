@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruipanels.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneeditor.h"
 
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
@@ -525,7 +526,8 @@ void itemproperties_panel::render_transform_editor()
 		double pos[3] = { location.x, location.y, location.z };
 		if (ImGui::DragScalarN(STR_C("position (m)"), ImGuiDataType_Double, pos, 3, 0.05f, nullptr, nullptr, "%.6f"))
 		{
-			picked->location(glm::dvec3(pos[0], pos[1], pos[2]));
+			// into the cell of the new place, as a move with the mouse puts it
+			scene::basic_editor::place(picked, glm::dvec3(pos[0], pos[1], pos[2]));
 		}
 	}
 
