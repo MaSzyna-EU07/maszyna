@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "doctest.h"
+#include "dieselelectric.h"
 #include "drive.h"
 #include "logcapture.h"
 #include "physics/components/sp32/maincircuit.h"
@@ -31,29 +30,9 @@ constexpr char const *sp32_fiz{"docs/sp32_v1/sp32.fiz"};
 constexpr double step_time{0.01};
 test::track const level{0.15, 0.0};
 
-// the vehicle's speed held, as on a roller rig, with the vigilance acknowledged once a second
-void hold_speed(test::driven const &Driven, double const Speed, double const Seconds, std::function<void(double)> const &Each = {}) {
-	auto const steps{static_cast<int>(std::lround(Seconds / step_time))};
-	auto const steps_a_second{static_cast<int>(std::lround(1.0 / step_time))};
-	for (int i = 0; i < steps; ++i) {
-		if (i % steps_a_second == 0 && Driven.cab.SecuritySystem.is_blinking()) {
-			Driven.cab.SecuritySystemReset();
-		}
-		Driven.controlling.SetSpeedForTest(Speed);
-		Driven.run(step_time, level);
-		if (Each) {
-			Each((i + 1) * step_time);
-		}
-	}
-}
-
 // started, the brakes released, forward
 void make_ready(test::driven const &Driven) {
-	REQUIRE(test::start_up(Driven, level));
-	test::release_brakes(Driven.cab);
-	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
-		Driven.controlling.DirectionForward();
-	}
+	test::MakeReady(Driven);
 	// the pressure switch lets the line contactors close only with the cylinders let off
 	for (int i = 0; i < 60 && Driven.controlling.brakes.cylinderPressure > 0.3; ++i) {
 		test::drive(Driven, level, 1.0);
@@ -61,62 +40,15 @@ void make_ready(test::driven const &Driven) {
 	REQUIRE(Driven.controlling.brakes.cylinderPressure <= 0.3);
 }
 
-// the controller up to the position, two positions a second, with the speed held
-void notch_up_held(test::driven const &Driven, int const Position, double const Speed) {
-	auto &loco{Driven.controlling};
-	for (int i = 0; i < 200 && loco.MainCtrlPowerPos() < Position; ++i) {
-		loco.IncMainCtrl(1);
-		hold_speed(Driven, Speed, 0.5);
-	}
-}
-
-// the mean of a value over the seconds of a run at the speed held
-double mean_held(test::driven const &Driven, double const Speed, double const Seconds, std::function<double()> const &Value) {
-	auto sum{0.0};
-	auto count{0};
-	hold_speed(Driven, Speed, Seconds, [&sum, &count, &Value](double) {
-		sum += Value();
-		++count;
-	});
-	return sum / count;
-}
-
-// docs/sp32_v1/sp32.fiz with each text of Changes found in it put the other way, written to the folder; the path of the copy.
-// the copy's lines end in \n whatever the checkout gave the file
+// docs/sp32_v1/sp32.fiz with each text of Changes found in it put the other way, written to the folder; the path of the copy
 std::string sp32_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
-	auto text{definition::source(sp32_fiz).text()};
-	std::erase(text, '\r');
-	for (auto const &[from, to] : Changes) {
-		auto const at{text.find(from)};
-		REQUIRE(at != std::string::npos);
-		text.replace(at, from.size(), to);
-	}
-	return Folder.write("sp32.fiz", text);
+	return test::FizChanged(Folder, sp32_fiz, "sp32.fiz", Changes);
 }
 
 // the file with the windings of the motors at the resistance of their continuous rating from the start, as the model has
 // them: the file gives it at 135 degrees, and a test begins with them at the temperature of the air
 std::string sp32_warm(test::scratch_folder const &Folder) {
 	return sp32_changed(Folder, {{"ResistanceTemp=135", "ResistanceTemp=20"}});
-}
-
-// the entry of the vehicle in a snapshot, as a reader of the file gets it
-simulation::snapshot::record snapshot_of(physics::Vehicle const &Vehicle) {
-	simulation::snapshot::record entry{"vehicle", Vehicle.Name};
-	simulation::snapshot::capture_mover(entry, Vehicle);
-	simulation::snapshot::document document;
-	document.add("snapshot", "1");
-	document.records.emplace_back(entry);
-	auto const read{simulation::snapshot::parse(simulation::snapshot::to_text(document))};
-	REQUIRE(read.problems.empty());
-	REQUIRE(read.records.size() == 2);
-	return read.records[1];
-}
-
-// whether a line logged has the text
-bool logged(test::log_capture const &Log, std::string_view const Text) {
-	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the SP32's circuit of the vehicle; one with nothing defined, without it
@@ -175,7 +107,7 @@ TEST_CASE("sp32: the file reads, with every part of its main circuit") {
 	CHECK(circuit.voltageRelays.config.offDelay == doctest::Approx(3.0));
 	CHECK(loco->Governor().config.enabled);
 	CHECK(loco->Wheelsets().config.enabled);
-	CHECK_FALSE(logged(log, "the vehicle runs without it"));
+	CHECK_FALSE(test::Logged(log, "the vehicle runs without it"));
 }
 
 TEST_CASE("sp32 alternator: the voltage goes by the limiting characteristic, the revolutions and the excitation") {
@@ -341,14 +273,14 @@ TEST_CASE("sp32: on the last position the tractive effort is the model's and the
 		make_ready(driven);
 		// through the stages of the field shunting as a train gathering speed goes: the last 20 km/h at 1 km/h a second
 		auto const from{std::max(point.speed - 20.0, 3.0)};
-		notch_up_held(driven, 16, from);
+		test::NotchUpHeld(driven, 16, from);
 		REQUIRE(loco->IsMainCtrlMaxPowerPos());
-		hold_speed(driven, from, 15.0);
+		test::HoldSpeed(driven, from, 15.0);
 		for (int step = 1; step <= 20; ++step) {
-			hold_speed(driven, std::lerp(from, point.speed, step / 20.0), (point.speed - from) / 20.0);
+			test::HoldSpeed(driven, std::lerp(from, point.speed, step / 20.0), (point.speed - from) / 20.0);
 		}
-		hold_speed(driven, point.speed, 25.0);
-		auto const force{0.001 * mean_held(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
+		test::HoldSpeed(driven, point.speed, 25.0);
+		auto const force{0.001 * test::MeanHeld(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
 		auto const &circuit{circuit_of(loco)};
 		auto const power{0.001 * circuit.Voltage() * circuit.Current()};
 		MESSAGE(point.speed, " km/h: ", force, " kN (model ", point.model, ", manual ", point.manual, "), ", circuit.Voltage(), " V, ", circuit.Current(), " A, ", power, " kW, stage ", circuit.Stage(),
@@ -390,13 +322,13 @@ TEST_CASE("sp32: with the train heating the tractive effort is the manual's, fig
 		CHECK(lowest > 600.0);
 		CHECK(60.0 * loco->enrot == doctest::Approx(850.0).epsilon(0.01));
 		auto const from{std::max(point.speed - 20.0, 3.0)};
-		notch_up_held(driven, 16, from);
-		hold_speed(driven, from, 15.0);
+		test::NotchUpHeld(driven, 16, from);
+		test::HoldSpeed(driven, from, 15.0);
 		for (int step = 1; step <= 20; ++step) {
-			hold_speed(driven, std::lerp(from, point.speed, step / 20.0), (point.speed - from) / 20.0);
+			test::HoldSpeed(driven, std::lerp(from, point.speed, step / 20.0), (point.speed - from) / 20.0);
 		}
-		hold_speed(driven, point.speed, 25.0);
-		auto const force{0.001 * mean_held(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
+		test::HoldSpeed(driven, point.speed, 25.0);
+		auto const force{0.001 * test::MeanHeld(driven, point.speed, 5.0, [&loco] { return loco->Ft(); })};
 		auto const &circuit{circuit_of(loco)};
 		MESSAGE(point.speed, " km/h with heating: ", force, " kN (model ", point.model, ", manual ", point.manual, "), ", circuit.Voltage(), " V, ", circuit.Current(), " A, stage ", circuit.Stage(), ", excitation ",
 		        circuit.regulator.Excitation(), ", ", 60.0 * loco->enrot, " rpm (the least after switching on ", lowest, "), rack ", loco->Governor().Rack());
@@ -412,16 +344,16 @@ TEST_CASE("sp32: each position has its revolutions and no more than its power") 
 		vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
 		auto const driven{test::driving(loco)};
 		make_ready(driven);
-		notch_up_held(driven, position, 30.0);
-		hold_speed(driven, 30.0, 40.0);
-		auto const shaft{mean_held(driven, 30.0, 5.0, [&loco] { return loco->Governor().ShaftPower(); })};
+		test::NotchUpHeld(driven, position, 30.0);
+		test::HoldSpeed(driven, 30.0, 40.0);
+		auto const shaft{test::MeanHeld(driven, 30.0, 5.0, [&loco] { return loco->Governor().ShaftPower(); })};
 		auto const &circuit{circuit_of(loco)};
 		MESSAGE("position ", position, ": ", 60.0 * loco->enrot, " rpm (set ", loco->DElist[position].RPM, "), engine ", shaft, " kW (schedule ", circuit.Schedule(position), "), ", circuit.Voltage(), " V, ",
 		        circuit.Current(), " A, excitation ", circuit.regulator.Excitation(), ", rack ", loco->Governor().Rack(), ", ", 0.001 * loco->Ft(), " kN");
 		// steady: the governor and the regulator don't hunt
 		auto low{1e9};
 		auto high{0.0};
-		hold_speed(driven, 30.0, 10.0, [&low, &high, &loco](double) {
+		test::HoldSpeed(driven, 30.0, 10.0, [&low, &high, &loco](double) {
 			low = std::min(low, 60.0 * loco->enrot);
 			high = std::max(high, 60.0 * loco->enrot);
 		});
@@ -441,15 +373,15 @@ TEST_CASE("sp32: the stages of field shunting come in near 49 and 71 km/h, as in
 	vehicle loco{definition::source(sp32_warm(folder)), 0.0, "sp32", 1};
 	auto const driven{test::driving(loco)};
 	make_ready(driven);
-	notch_up_held(driven, 16, 30.0);
-	hold_speed(driven, 30.0, 20.0);
+	test::NotchUpHeld(driven, 16, 30.0);
+	test::HoldSpeed(driven, 30.0, 20.0);
 	std::array<double, 3> in{};
 	auto changes{0};
 	auto stage{0};
 	// 0.5 km/h a second
 	for (auto step{0}; step <= 1300; ++step) {
 		auto const speed{30.0 + 0.05 * step};
-		hold_speed(driven, speed, 0.1);
+		test::HoldSpeed(driven, speed, 0.1);
 		if (circuit_of(loco).Stage() != stage) {
 			stage = circuit_of(loco).Stage();
 			++changes;
@@ -474,7 +406,7 @@ TEST_CASE("sp32: standing on the last position the current stays at the limit of
 		if (i % 2 == 0 && loco->MainCtrlPowerPos() < 16) {
 			loco->IncMainCtrl(1);
 		}
-		hold_speed(driven, 0.5, 0.25, [&greatest, &loco](double) { greatest = std::max(greatest, circuit_of(loco).Current()); });
+		test::HoldSpeed(driven, 0.5, 0.25, [&greatest, &loco](double) { greatest = std::max(greatest, circuit_of(loco).Current()); });
 	}
 	auto const &circuit{circuit_of(loco)};
 	MESSAGE("standing: ", circuit.Current(), " A (the most ", greatest, "), ", circuit.Voltage(), " V, ", 0.001 * loco->Ft(), " kN, excitation ", circuit.regulator.Excitation(), ", fuse ", loco->FuseFlag);
@@ -518,25 +450,13 @@ TEST_CASE("sp32: on R the second stage of the brake comes in over 60 km/h and st
 	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
 	auto const driven{test::driving(loco)};
 	make_ready(driven);
-	REQUIRE(loco->BrakeDelaySwitch(bdelay_R));
-	hold_speed(driven, 80.0, 10.0);
-	// the full service braking
-	for (int i = 0; i < 4; ++i) {
-		driven.cab.IncBrakeLevel();
-	}
-	hold_speed(driven, 80.0, 30.0);
-	auto const fast{loco->brakes.cylinderPressure};
-	hold_speed(driven, 55.0, 20.0);
-	auto const between{loco->brakes.cylinderPressure};
-	hold_speed(driven, 45.0, 30.0);
-	auto const slow{loco->brakes.cylinderPressure};
-	hold_speed(driven, 55.0, 20.0);
-	auto const rising{loco->brakes.cylinderPressure};
-	MESSAGE("cylinders at 80 km/h ", fast, " bar, at 55 km/h coming down ", between, ", at 45 km/h ", slow, ", at 55 km/h going up ", rising);
-	CHECK(fast == doctest::Approx(6.0).epsilon(0.06));
-	CHECK(between == doctest::Approx(6.0).epsilon(0.06));
-	CHECK(slow == doctest::Approx(4.2).epsilon(0.06));
-	CHECK(rising == doctest::Approx(4.2).epsilon(0.06));
+	auto const [fast, between, slow, rising]{test::BrakedOnR(driven)};
+	// the manual has 6.0 and 4.2 bar (p. 63); the physics gives about 6% less, 5.6 and 3.9 bar (docs/sp32-physics.md). held
+	// to 7% of the manual, without the absolute margin doctest adds by default
+	CHECK(fast == doctest::Approx(6.0).epsilon(0.07).scale(0.0));
+	CHECK(between == doctest::Approx(6.0).epsilon(0.07).scale(0.0));
+	CHECK(slow == doctest::Approx(4.2).epsilon(0.07).scale(0.0));
+	CHECK(rising == doctest::Approx(4.2).epsilon(0.07).scale(0.0));
 }
 
 TEST_CASE("sp32: the rheostatic brake gives the model's force") {
@@ -547,9 +467,9 @@ TEST_CASE("sp32: the rheostatic brake gives the model's force") {
 		vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
 		auto const driven{test::driving(loco)};
 		make_ready(driven);
-		hold_speed(driven, speed, 5.0);
+		test::HoldSpeed(driven, speed, 5.0);
 		REQUIRE(loco->DynamicBrakeLevelSet(1.0));
-		hold_speed(driven, speed, 10.0);
+		test::HoldSpeed(driven, speed, 10.0);
 		MESSAGE(speed, " km/h: the rheostatic brake ", 0.001 * loco->DEDynamicBrake.force, " kN (model ", model, "), cylinders ", loco->brakes.cylinderPressure, " bar");
 		CHECK(0.001 * loco->DEDynamicBrake.force == doctest::Approx(model).epsilon(0.03));
 	}
@@ -560,14 +480,14 @@ TEST_CASE("sp32: restored from a snapshot with a stage of field shunting in, it 
 	vehicle first{definition::source(sp32_fiz), 0.0, "sp32", 1};
 	auto const driving_first{test::driving(first)};
 	make_ready(driving_first);
-	notch_up_held(driving_first, 16, 40.0);
-	hold_speed(driving_first, 40.0, 15.0);
+	test::NotchUpHeld(driving_first, 16, 40.0);
+	test::HoldSpeed(driving_first, 40.0, 15.0);
 	for (auto step{0}; step <= 200; ++step) {
-		hold_speed(driving_first, 40.0 + 0.1 * step, 0.1);
+		test::HoldSpeed(driving_first, 40.0 + 0.1 * step, 0.1);
 	}
-	hold_speed(driving_first, 60.0, 4.0);
+	test::HoldSpeed(driving_first, 60.0, 4.0);
 	REQUIRE(circuit_of(first).Stage() == 1);
-	auto const saved{snapshot_of(first.physics())};
+	auto const saved{test::SnapshotOf(first.physics())};
 
 	test::reseed_random();
 	vehicle second{definition::source(sp32_fiz), 0.0, "sp32", 1};
@@ -581,8 +501,8 @@ TEST_CASE("sp32: restored from a snapshot with a stage of field shunting in, it 
 	CHECK(state_second.sinceChange == doctest::Approx(state_first.sinceChange));
 	auto const driving_second{test::driving(second)};
 	for (int i = 0; i < 10; ++i) {
-		hold_speed(driving_first, 60.0, step_time);
-		hold_speed(driving_second, 60.0, step_time);
+		test::HoldSpeed(driving_first, 60.0, step_time);
+		test::HoldSpeed(driving_second, 60.0, step_time);
 		CAPTURE(i);
 		CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(1e-6));
 		CHECK(second->enrot == doctest::Approx(first->enrot).epsilon(1e-6));
@@ -603,40 +523,40 @@ TEST_CASE("sp32: an alternator without what it needs is told in the log and left
 		test::log_capture log;
 		vehicle loco{definition::source(folder.write("one_row.fiz", text)), 0.0, "sp32", 1};
 		CHECK_FALSE(circuit_of(loco).IsDefined());
-		CHECK(logged(log, "AlternatorLimit:"));
+		CHECK(test::Logged(log, "AlternatorLimit:"));
 	}
 	{
 		// currents which don't rise
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"\nAlternatorLimit:\n", "\nAlternatorLimit:\n500 900\n"}})), 0.0, "sp32", 1};
-		CHECK(logged(log, "AlternatorLimit"));
+		CHECK(test::Logged(log, "AlternatorLimit"));
 	}
 	{
 		// the relays let go over the voltage they pick up at: no OffVoltage, a stage goes out with the excitation only
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"OffVoltage=600", "OffVoltage=900"}})), 0.0, "sp32", 1};
 		CHECK(circuit_of(loco).voltageRelays.config.offVoltage == 0.0);
-		CHECK(logged(log, "OffVoltage"));
+		CHECK(test::Logged(log, "OffVoltage"));
 	}
 	{
 		// an efficiency of nothing
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"Efficiency=0.955", "Efficiency=0"}})), 0.0, "sp32", 1};
 		CHECK(circuit_of(loco).alternator.config.efficiency == doctest::Approx(1.0));
-		CHECK(logged(log, "Efficiency"));
+		CHECK(test::Logged(log, "Efficiency"));
 	}
 	{
 		// stages of field shunting and no voltage for their relays
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_changed(folder, {{"OnVoltage=870 ", ""}})), 0.0, "sp32", 1};
 		CHECK(circuit_of(loco).IsDefined());
-		CHECK(logged(log, "need OnVoltage of FieldWeakening:"));
+		CHECK(test::Logged(log, "need OnVoltage of FieldWeakening:"));
 	}
 	{
 		// the file as it is says nothing of the relays
 		test::log_capture log;
 		vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
-		CHECK_FALSE(logged(log, "OnVoltage"));
+		CHECK_FALSE(test::Logged(log, "OnVoltage"));
 	}
 }
 
@@ -645,10 +565,10 @@ TEST_CASE("sp32: half an hour on the last position keeps the water and the oil w
 	auto const driven{test::driving(loco)};
 	auto const &heat{loco->diesel.heat};
 	make_ready(driven);
-	notch_up_held(driven, 16, 60.0);
-	hold_speed(driven, 60.0, 20.0 * 60.0);
+	test::NotchUpHeld(driven, 16, 60.0);
+	test::HoldSpeed(driven, 60.0, 20.0 * 60.0);
 	std::array<std::pair<float, float>, 3> ranges{{{1000.f, 0.f}, {1000.f, 0.f}, {1000.f, 0.f}}};
-	hold_speed(driven, 60.0, 10.0 * 60.0, [&heat, &ranges](double) {
+	test::HoldSpeed(driven, 60.0, 10.0 * 60.0, [&heat, &ranges](double) {
 		std::array const now{heat.temperatura1, heat.temperatura2, heat.To};
 		for (std::size_t i = 0; i < now.size(); ++i) {
 			ranges[i] = {std::min(ranges[i].first, now[i]), std::max(ranges[i].second, now[i])};
@@ -674,15 +594,15 @@ TEST_CASE("sp32: the water too hot picks the fault relay up: no drive, the engin
 	auto const driven{test::driving(loco)};
 	auto &heat{loco->diesel.heat};
 	make_ready(driven);
-	notch_up_held(driven, 16, 40.0);
-	hold_speed(driven, 40.0, 20.0);
+	test::NotchUpHeld(driven, 16, 40.0);
+	test::HoldSpeed(driven, 40.0, 20.0);
 	REQUIRE(loco->Ft() > 40000.0);
 	CHECK_FALSE(circuit_of(loco).IsIdleForced());
 	// over WaterMaxTemperature=90
 	heat.Twy = 93.f;
 	heat.Tsr = 93.f;
 	heat.temperatura1 = 93.f;
-	hold_speed(driven, 40.0, 20.0);
+	test::HoldSpeed(driven, 40.0, 20.0);
 	CHECK(circuit_of(loco).IsIdleForced());
 	CHECK(circuit_of(loco).IdleCauses().waterTemperature);
 	// the motors turn without current, their losses alone hold the wheels back
@@ -696,16 +616,16 @@ TEST_CASE("sp32: the blowers of the traction motors run with the drive and stop 
 	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
 	auto const driven{test::driving(loco)};
 	make_ready(driven);
-	hold_speed(driven, 0.0, 30.0);
+	test::HoldSpeed(driven, 0.0, 30.0);
 	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(0.0));
-	notch_up_held(driven, 4, 20.0);
-	hold_speed(driven, 20.0, 30.0);
+	test::NotchUpHeld(driven, 4, 20.0);
+	test::HoldSpeed(driven, 20.0, 30.0);
 	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(2850.0).epsilon(0.01));
 	CHECK(loco->MotorBlowers[1].revolutions == doctest::Approx(2850.0).epsilon(0.01));
 	while (loco->MainCtrlPowerPos() > 0) {
 		loco->DecMainCtrl(1);
 	}
-	hold_speed(driven, 0.0, 60.0);
+	test::HoldSpeed(driven, 0.0, 60.0);
 	CHECK(loco->MotorBlowers[0].revolutions == doctest::Approx(0.0));
 }
 
