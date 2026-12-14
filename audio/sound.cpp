@@ -609,14 +609,7 @@ sound_source::update_basic( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            if( true == Source.sound_change ) {
-                // HACK: sound change flag means when the emitter was stopped our state counters were tracking previous sound in the sequence
-                // the id of that sound is no longer available, but for basic sounds we can make presumption about it
-                update_counter( Source.sounds[ Source.sound_index - 1 ] - 1, -1 );
-            }
-            else {
-                update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
-            }
+            update_counter( finished_sound( Source ), -1 );
             /*
             for( auto &soundchunk : m_soundchunks ) {
                 soundchunk.first.playing = 0;
@@ -734,9 +727,23 @@ sound_source::update_combined( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
+            update_counter( finished_sound( Source ), -1 );
         }
     }
+}
+
+// returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
+sound_source::sound_handle
+sound_source::finished_sound( audio::openal_source const &Source ) const {
+    // the only sequence of more than one sound is the opening bookend followed by the main sound or a chunk, and the
+    // counter moves from the bookend to the next sound once the playing emitter is seen to change sound. a change flag on
+    // a stopped emitter means the bookend and the sound after it were both done since the previous update (a long frame,
+    // or the output device lost, which stops every source), so the counter is still held by the bookend: the sound the
+    // renderer leaves in the sequence never got it
+    return (
+        Source.sound_change ?
+            sound_id::begin :
+            Source.sounds[ Source.sound_index - 1 ] );
 }
 
 void

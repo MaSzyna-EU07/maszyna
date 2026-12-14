@@ -205,6 +205,9 @@ private:
         update_crossfade( sound_handle const Chunk );
     void
         update_counter( sound_handle const Sound, int const Value );
+    // returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
+    sound_handle
+        finished_sound( audio::openal_source const &Source ) const;
     void
         update_location();
     // potentially updates area-based gain factor of the source. returns: true if location has changed
