@@ -33,8 +33,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/trees/treeexport.h"
 #include "utilities/utilities.h"
 #include "rendering/common/fieldinsects.h"
 #include <format>
@@ -1666,6 +1668,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_colorpass = m_renderpass;
 
 	scene_ubs.time = Timer::GetTime();
+	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
+	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
+	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
+	                                static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
 	{
 		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
 		scene_ubs.rain_params.x = percipitation_intensity;

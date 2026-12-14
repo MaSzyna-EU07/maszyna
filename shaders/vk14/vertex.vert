@@ -8,6 +8,7 @@ layout(location = 3) in vec4 v_tangent;
 #endif
 layout(location = 2) in vec2 v_coord;
 layout(location = 4) in vec4 v_userdata;
+#include "tree_sway.glsl"
 
 
 // the depth prepass (depthprepass.vert) works the position out the same way, and has to get the same depth
@@ -45,7 +46,7 @@ void main()
 	f_normal = normalize(mvn * vertex_normal);
 	f_normal_raw = vertex_normal;
 	f_coord = v_coord;
-	f_pos = mv * vec4(v_vert, 1.0);
+	f_pos = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	f_clip_pos = projection * f_pos;
 	f_clip_future_pos = (projection * future) * f_pos;
 
