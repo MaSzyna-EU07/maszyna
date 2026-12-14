@@ -24,11 +24,14 @@ Usage:
   python tests/scenarios/run.py --game-dir "E:/.../MaSzyna" -j 4       # all cases
   python tests/scenarios/run.py --game-dir ... eu07_td_timetable       # chosen cases
   python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds
+  python tests/scenarios/run.py --game-dir ... --compare "world.terrain yes" "world.terrain no" eu07_td_off_track_buckle
+                                                                       # one case with a setting changed
 """
 
 from __future__ import annotations
 
 import argparse
+import glob
 import heapq
 import json
 import math
@@ -150,9 +153,31 @@ def fill_vars(fragment: str, values: dict, keep=frozenset()) -> str:
     return re.sub(r"\{\{(\w+)\}\}", value, fragment)
 
 
-def scenery_cache(game_dir: Path, case_name: str) -> Path:
-    """The simulator's geometry cache of the case scenery."""
-    return game_dir / "scenery" / f"autotest_{case_name}.sbt"
+# the caches the simulator writes of the case scenery beside it: the geometry cache with world.terrain no (.sbt, with world.binary
+# .unbounded.sbt, scene/scene.cpp) and, with world.binary, the logic cache, the cache of the shapes (world.terrain) and the height
+# layer (world.terrain.heights)
+SCENERY_CACHE_SUFFIXES = (".sbt", ".unbounded.sbt", ".logic.eu07", ".shapes.eu07", ".heights.eu07")
+
+
+def scenery_caches(game_dir: Path, case_name: str) -> list[Path]:
+    """The simulator's caches of the case scenery."""
+    return [game_dir / "scenery" / f"autotest_{case_name}{suffix}" for suffix in SCENERY_CACHE_SUFFIXES]
+
+
+def remove_scenery_caches(game_dir: Path, case_name: str) -> None:
+    """Removes the caches of the case scenery, and the temporary files a run cut short leaves of them: <cache>.tmp, and of the
+    logic cache and the cache of the shapes <cache>.<number>.tape.tmp(.segment<n>) and <cache>.<number>.spill.tmp. The files of the
+    segments the logic cache shares with other sceneries (scenery/logic/) go when the next logic cache of the folder is written,
+    as no current cache names them then."""
+    for cache in scenery_caches(game_dir, case_name):
+        cache.unlink(missing_ok=True)
+        for temporary in cache.parent.glob(glob.escape(cache.name) + ".*tmp*"):
+            temporary.unlink(missing_ok=True)
+
+
+def asks_no_geometry_cache(case: dict) -> bool:
+    """A case with file.binary.terrain no, which leaves no cache of the scenery in the game dir (a large copied scenery)."""
+    return any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", []))
 
 
 def timetable_name(case_name: str) -> str:
@@ -265,11 +290,12 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
         shutil.copyfile(CASES_DIR / case["timetable"], timetable_path(game_dir, case_name))
     # the simulator caches the scenery's static geometry in <name>.sbt and reads it instead of
     # the terrain in the .scn (tracks, events and trainsets always come from the .scn), so
-    # drop the cache once the base scenery, or the fragment of the case (its own terrain), has changed
-    cache = scenery_cache(game_dir, case_name)
+    # drop the cache once the base scenery, or the fragment of the case (its own terrain), has changed.
+    # the logic cache and the cache of the shapes check their sources themselves; they go with it all the same
     sources = [scenery_dir / case["base_scenery"]] + ([CASES_DIR / case["fragment"]] if "fragment" in case else [])
-    if cache.exists() and cache.stat().st_mtime < max(source.stat().st_mtime for source in sources):
-        cache.unlink()
+    changed = max(source.stat().st_mtime for source in sources)
+    if any(cache.exists() and cache.stat().st_mtime < changed for cache in scenery_caches(game_dir, case_name)):
+        remove_scenery_caches(game_dir, case_name)
     return name
 
 
@@ -1406,6 +1432,90 @@ def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool
     return "XFAIL"
 
 
+# ---------------------------------------------------------------- one case with a setting changed (--compare)
+
+
+def compare_physicslogs(first: Path, second: Path) -> tuple[bool, str]:
+    """Two physicslogs of a vehicle: the same byte for byte, or from where they differ and by how much the speed."""
+    a, b = read_physicslog(first), read_physicslog(second)
+    if first.read_bytes() == second.read_bytes():
+        return True, f"the same byte for byte, {len(a)} rows"
+    common = min(len(a), len(b))
+    parted = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), common)
+    speed = max((abs(x[COL_VELOCITY] - y[COL_VELOCITY]) for x, y in zip(a, b)), default=0.0)
+    if parted < common:
+        columns = ", ".join(str(i) for i, (x, y) in enumerate(zip(a[parted], b[parted])) if x != y)
+        where = f"from t={a[parted][COL_TIME]:.2f}s on (columns {columns})"
+    elif len(a) != len(b):
+        where = f"in the rows only one of them has, from t={(a if len(a) > common else b)[common][COL_TIME]:.2f}s on"
+    else:
+        where = "in their text only, the numbers are the same"
+    return False, f"{len(a)} and {len(b)} rows, different {where}, the speed by up to {speed:.3f} km/h"
+
+
+def compare_blackboxes(first: Path | None, second: Path | None) -> tuple[bool, str]:
+    """Two black boxes: the places and speeds of the vehicles each second, and the derailment records."""
+    a, b = read_blackbox(first), read_blackbox(second)
+    if a is None or b is None:
+        return a is None and b is None, "no black box in " + ("either run" if a is None and b is None else "one of the runs")
+    worst, when = 0.0, 0.0
+    for number in a.states.keys() & b.states.keys():
+        for x, y in zip(a.states[number], b.states[number]):
+            if (apart := math.dist(x.position, y.position)) > worst:
+                worst, when = apart, x.time
+    places = "the same" if a.states == b.states else f"different, up to {worst * 1000:.3f} mm apart (t={when:.0f}s)"
+    derailments = "the same" if a.derailments == b.derailments else "different"
+    same = a.states == b.states and a.derailments == b.derailments
+    return same, (f"{len(a.states)} and {len(b.states)} vehicles, their places and speeds {places}; "
+                  f"{len(a.derailments)} and {len(b.derailments)} derailment records, {derailments}")
+
+
+def compare_case(name: str, exe: Path, game_dir: Path, lines: list[str], timespeed: float, say, seed: str | None,
+                 no_assets: bool) -> str:
+    """Runs the case twice, with the first and then the second of the lines after its own settings (so over them), each
+    from the text of the scenery (its caches removed first), into out/<case>.a and out/<case>.b, and compares the
+    physicslogs and the black boxes of the two runs. Unlike two cases made from one with `like`, the vehicles have the
+    same names in both runs, so what the seed draws for a vehicle by its name is the same, and only the setting differs.
+    Returns SAME or DIFF."""
+    case = load_case(name)
+    if "snapshot" in case or not case.get("physicslog", True):
+        sys.exit(f"{name}: --compare needs a case with a physicslog, and not a snapshot case")
+    outs = []
+    for label, line in zip("ab", lines):
+        remove_scenery_caches(game_dir, name)
+        changed = {**case, "ini": [*case.get("ini", []), line]}
+        _run_case(name, changed, exe, game_dir, timespeed, False, say, seed, no_assets, out_name=f"{name}.{label}")
+        outs.append(OUT_DIR / f"{name}.{label}")
+    first, second = outs
+    say(f"  compared: run a [{lines[0]}] against run b [{lines[1]}]")
+    logs = sorted({p.name for p in first.glob("*.dat")} | {p.name for p in second.glob("*.dat")})
+    same = bool(logs)
+    if not logs:
+        say("  DIFF  no physicslog in either run")
+    for log in logs:
+        if (first / log).exists() and (second / log).exists():
+            ok, detail = compare_physicslogs(first / log, second / log)
+        else:
+            ok, detail = False, f"written in run {'a' if (first / log).exists() else 'b'} only"
+        say(f"  {'SAME' if ok else 'DIFF'}  {log}: {detail}")
+        same &= ok
+    ok, detail = compare_blackboxes(next(first.glob("*.blackbox"), None), next(second.glob("*.blackbox"), None))
+    say(f"  {'SAME' if ok else 'DIFF'}  black box: {detail}")
+    return "SAME" if same and ok else "DIFF"
+
+
+def run_compared(names: list[str], exe: Path, game_dir: Path, args) -> int:
+    """--compare: each case twice with the setting changed, one run at a time (both runs of a case use its scenery and caches)."""
+    def say(line, progress=False):
+        print(line, flush=True)
+    started = time.monotonic()
+    results = {n: compare_case(n, exe, game_dir, args.compare, args.timespeed, say, args.seed, args.no_assets) for n in names}
+    print(f"\n=== summary ({time.monotonic() - started:.0f}s): [{args.compare[0]}] against [{args.compare[1]}]")
+    for n in names:
+        print(f"  {results[n]:4}  {n}")
+    return 0 if all(status == "SAME" for status in results.values()) else 1
+
+
 def expected_length(name: str) -> tuple[bool, float, float]:
     """How long a case is likely to run, to start the long ones first with -j: a case marked slow is longer
     than any other, then the longer simulator timeout, then the longer simulated duration."""
@@ -1528,11 +1638,11 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
         say(f"  {'PASS' if passed else 'FAIL'}  run {label}: {result.wall_seconds:.0f}s wall, exit code "
             f"{describe_exit(result.exit_code)}, expected {expect}. {result.verdict or result.failure}")
         if got in (None, "error") or result.failure:
-            scenery_cache(game_dir, name).unlink(missing_ok=True)
+            remove_scenery_caches(game_dir, name)
         if not passed:
             return False
-    if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
-        scenery_cache(game_dir, name).unlink(missing_ok=True)
+    if asks_no_geometry_cache(case):
+        remove_scenery_caches(game_dir, name)
 
     missing = [key for key, path in files.items() if not path.exists()]
     if missing:
@@ -1563,9 +1673,9 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
 
 
 def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float, watch: bool, say,
-              seed: str | None = None, no_assets: bool = False) -> bool:
+              seed: str | None = None, no_assets: bool = False, out_name: str | None = None) -> bool:
     say(f"\n=== {name}: {case.get('description', '')}")
-    out = OUT_DIR / name
+    out = OUT_DIR / (out_name or name)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     if "snapshot" in case:
@@ -1612,9 +1722,10 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
         remove_vehicle_variants(case, game_dir, name)
-    # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind
-    if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
-        scenery_cache(game_dir, name).unlink(missing_ok=True)
+    # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind, nor the caches
+    # world.binary and world.terrain write whatever file.binary.terrain says
+    if asks_no_geometry_cache(case):
+        remove_scenery_caches(game_dir, name)
 
     # the logs are ours alone (named after the case scenery), move them out of the game dir
     for kind, path in result.logs.items():
@@ -1660,13 +1771,11 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         say(f"  {'PASS' if passed else 'FAIL'}  exit code {describe_exit(result.exit_code)}{watchdog}, expected {expect}")
         ok &= passed
     # a run cut short (the real time watchdog, an error, a crash, or closed by us) could have been writing
-    # the scenery's geometry cache. the simulator writes it through <name>.sbt.tmp and turns down a cut-short
-    # one, but older builds wrote it in place and checked only its header, so the next runs would read a
-    # truncated one. either is written again on the next run
+    # the scenery's caches. the simulator writes them through temporary files and turns down a cut-short
+    # one, but older builds wrote the .sbt in place and checked only its header, so the next runs would read a
+    # truncated one. they are written again on the next run
     if result.failure or (not watch and got in (None, "error", WALL_TIMEOUT)):
-        cache = scenery_cache(game_dir, name)
-        cache.unlink(missing_ok=True)
-        cache.with_name(cache.name + ".tmp").unlink(missing_ok=True)
+        remove_scenery_caches(game_dir, name)
     if result.failure:
         say(f"  FAIL  {result.failure}")
         ok = False
@@ -1730,9 +1839,15 @@ def main() -> int:
                     help="run the simulator without models, textures and sounds (--test-no-assets): the models are "
                          "read for the layout of their parts only and there is no terrain. With no cases named, "
                          "the cases marked needs_models are skipped")
+    ap.add_argument("--compare", nargs=2, metavar=("LINE_A", "LINE_B"),
+                    help="run each named case twice, with the settings line LINE_A and then LINE_B over its own (e.g. "
+                         "\"world.terrain yes\" \"world.terrain no\"), one run at a time, and compare the physicslogs and the "
+                         "black boxes of the two runs (out/<case>.a and out/<case>.b)")
     args = ap.parse_args()
     if args.no_assets and args.watch:
         sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
+    if args.compare and (args.watch or not args.cases):
+        sys.exit("--compare runs the cases named in the test mode: name them, and leave --watch out")
     # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
     # with UnicodeEncodeError when the output goes to a file or a pipe
     for stream in (sys.stdout, sys.stderr):
@@ -1755,6 +1870,8 @@ def main() -> int:
     missing = [n for n in names if not (CASES_DIR / f"{n}.json").exists()]
     if missing:
         sys.exit("no such case: " + ", ".join(missing))
+    if args.compare:
+        return run_compared(names, exe, game_dir, args)
     # a case marked slow (a whole mission on a big scenery, many minutes) runs when named, or with --slow
     if not args.cases and not args.slow:
         slow = [n for n in names if load_case(n).get("slow")]

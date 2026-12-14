@@ -312,6 +312,11 @@ existing data.
   scenery (line 107), which is used as before, with no cache of the shapes (#766). Notices:
   - The first start after an update of the exe records the cache of the shapes with the cache of the logic. Turning the
     key on or off records the cache of the logic once more (the key is part of its source hash).
+  - The cache of the shapes depends on whether the renderer loads textures (`shapeCacheEngine()` mixes in
+    `no textures` for `gfx.renderer null`), and the cache of the logic is recorded again with it. A scenery started both
+    in a test run (`--test`, or the null renderer) and in a normal start records both caches again each time it switches
+    between the two. Players don't see it; the scenario tests load their own `autotest_<case>.scn` with caches of
+    their own. #770 drops the renderer from that hash.
   - Large sceneries start faster with less memory: calkowo_v2 (Vulkan, Steam data) 13 s and 8.1 GB peak on a cached
     start instead of 44 s and 9.7 GB, 86 s instead of 160 s on the start that records. The cache of the shapes takes
     77 MB there, 5-7 MB on Glinojeck and wrzosy_roj34800.
@@ -323,6 +328,10 @@ existing data.
   - The ground under a vehicle that left the track (`vehicle/dynamic/offtrack.cpp`) and under the deer
     (`world/deer.cpp`) comes from the cache of the shapes with the key, from the shapes of the scenery without it. The
     off-track and buckle cases of the scenario tests run with the key on and off (`*_terrain_on`, `*_terrain_off`).
+    Run with `run.py --compare "world.terrain yes" "world.terrain no"`, the buckle, the end of the track and the td
+    timetable give the same physicslogs and black boxes byte for byte; on the triangles of the fragment of the two
+    curve cases the physicslogs are the same and the vehicle off the track lies up to 0.06 mm apart, as the cache keeps
+    the vertices as float offsets from another origin than the shapes read from the text.
   - `file.binary.terrain no` no longer keeps a cache of the geometry from being written: with the key the cache of the
     shapes is written whatever it says; it still turns the `.sbt` and `.btf` files off, which the key doesn't use.
   - The `.sbt` and `.btf` files of earlier starts stay on the disk, unused while the key is on, and are used again with
