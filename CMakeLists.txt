@@ -773,6 +773,12 @@ if (WITH_VULKAN)
 	set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
 	set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
 	add_subdirectory("${GLSLANG_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/glslang" EXCLUDE_FROM_ALL)
+	# glslang is not ours to fix: its warnings (GCC's -Wmaybe-uninitialized in Types.h) only bury ours in the build log
+	foreach (glslang_target glslang MachineIndependent GenericCodeGen OSDependent SPIRV glslang-default-resource-limits)
+		if (TARGET ${glslang_target})
+			target_compile_options(${glslang_target} PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>)
+		endif()
+	endforeach()
 endif()
 
 add_subdirectory("${DEPS_DIR}/glfw/" EXCLUDE_FROM_ALL)
@@ -1084,7 +1090,10 @@ add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 target_link_libraries(${PROJECT_NAME} eu07_core)
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
-	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}" "${VMA_DIR}")
+	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
+	# a system include: clang reports every pointer of vk_mem_alloc.h without a nullability specifier (-Wnullability-completeness,
+	# some 800 lines for vulkan14vma.cpp alone), which is the library's to settle
+	target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${VMA_DIR}")
 	target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS} glslang glslang-default-resource-limits)
 	if (APPLE)
 		target_link_libraries(${PROJECT_NAME} "-framework Metal" "-framework MetalFX")
@@ -1232,6 +1241,13 @@ target_link_libraries(eu07_settings INTERFACE nlohmann_json::nlohmann_json)
 if (WITH_DISCORD_RPC)
 	add_subdirectory(ref/discord-rpc)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
+	# discord-rpc builds itself with /Wall (MSVC) or -Wall -Wextra -Wpedantic, which the rapidjson it includes doesn't stand:
+	# some 80 lines of the build log on Windows and the rest. It is built with the warnings of the project's default level instead
+	get_target_property(EU07_DISCORD_OPTIONS discord-rpc COMPILE_OPTIONS)
+	if (EU07_DISCORD_OPTIONS)
+		list(REMOVE_ITEM EU07_DISCORD_OPTIONS /Wall -Wall -Wextra -Wpedantic)
+		set_target_properties(discord-rpc PROPERTIES COMPILE_OPTIONS "${EU07_DISCORD_OPTIONS}")
+	endif()
 	# discord-rpc adds /include to the folder of rapidjson it finds, right for its submodule thirdparty/rapidjson, but one of the
 	# system is found first, and is <prefix>/include/rapidjson. Homebrew's prefix isn't where the compiler looks by itself
 	if (APPLE)
@@ -1438,6 +1454,10 @@ if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/yaml-cpp/CMakeLists.txt")
 	message(FATAL_ERROR "the submodule ref/yaml-cpp is empty: git submodule sync && git submodule update --init --recursive")
 endif()
 add_subdirectory("ref/yaml-cpp" "${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp" EXCLUDE_FROM_ALL)
+# the dragonbox of yaml-cpp narrows size_t to int on purpose (MSVC C4267, 12 lines of the build log)
+if (MSVC AND TARGET yaml-cpp)
+	target_compile_options(yaml-cpp PRIVATE /wd4267)
+endif()
 target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 
 
