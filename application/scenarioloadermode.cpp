@@ -15,9 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationtestrules.h"
 #include "simulation/memoryreport.h"
 #include "application/application.h"
 #include "application/scenarioloaderuilayer.h"
+#include "application/selfprocess.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -52,6 +54,30 @@ bool removeFoundBinaryTerrain()
 	if (removed)
 		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file));
 	return true;
+}
+
+// --build-caches with world.terrain: the packages of the source come from a pass of their own (simulation::source_pass_wanted()), this
+// program run with the same command line and --world-source-only. it goes ahead of the load of this run, as the binary terrain files
+// of the terrain files (.btf) it may write are among the files the caches of this one depend on. returns: nothing when it wrote the
+// packages, the verdict the run ends with when it didn't
+std::optional<simulation::test_verdict> runSourcePass()
+{
+	auto const arguments{simulation::source_pass_arguments(Global.test.arguments)};
+	std::string error;
+	auto const started{StartSelf(arguments, false, error)};
+	if (false == started.has_value())
+		return simulation::test_verdict{simulation::test_result::error, std::format("the pass writing the packages of the source couldn't be started{}", error.empty() ? std::string{} : ", " + error)};
+	WriteLog("World source: the packages are written by a pass without world.terrain (--world-source-only), its log is in logs/");
+	auto const code{SelfProcessEnded(*started, true).value_or(-1)};
+	auto const result{static_cast<simulation::test_result>(code)};
+	WriteLog(std::format("World source: the pass writing the packages ended with {} ({})", code, simulation::to_string(result)));
+	if (result == simulation::test_result::pass)
+		return std::nullopt;
+	if (result == simulation::test_result::run_again)
+		// it wrote the binary terrain file of the scenery, and the packages stand for a load with it: the run is made again, as one
+		// without world.terrain is
+		return simulation::test_verdict{result, "the pass writing the packages of the source wrote the binary terrain file, run --build-caches again to build the caches"};
+	return simulation::test_verdict{simulation::test_result::error, std::format("the caches weren't built: the pass writing the packages of the source ended with {}, its log is in logs/", code)};
 }
 
 } // namespace
@@ -102,6 +128,12 @@ bool scenarioloader_mode::update() {
 
 		if (simulation::RemovesFoundBinaryTerrain(Global.test.build_caches, Global.test.keep_binary_terrain) && false == removeFoundBinaryTerrain())
 			return true;
+		if (simulation::source_pass_wanted(Global)) {
+			if (auto const verdict{runSourcePass()}; verdict.has_value()) {
+				simulation::test().finish(verdict->result, verdict->reason);
+				return true;
+			}
+		}
 		timestart = std::chrono::system_clock::now();
 		try {
 			state = simulation::State.deserialize_begin(Global.SceneryFile);
@@ -148,6 +180,13 @@ bool scenarioloader_mode::update() {
 			// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
 			// on the plane), which comes with the scenery
 			state->binaryTerrain.clear();
+		}
+		if (simulation::source_pass_wanted(Global) && false == state->cachefiles.empty()) {
+			state->cachefiles.emplace_back("the packages of the source, by the pass without world.terrain");
+		}
+		else if (Global.test.world_source_only && state->cachefiles.empty()) {
+			// the pass writing the packages only: a scenario whose includes make none has nothing to write
+			state->cachefiles.emplace_back("no package of the source, none is made of the includes of the scenario");
 		}
 		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
 		state.reset();

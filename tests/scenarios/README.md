@@ -286,7 +286,12 @@ with all that the test mode turns off, which loads the scenario from its files w
 
 - the logic cache, `<scenario>.logic.eu07`, and the files of the segments it shares with other scenarios,
   `logic/<hash>.tape.eu07`, even when they are current,
-- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`.
+- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`,
+- with `world.terrain` in the settings, the cache of the shapes `<scenario>.shapes.eu07` (and with its heights
+  `<scenario>.heights.eu07`), as a game load with it writes them. The packages then come from a pass of their own:
+  the run starts itself again with `--world-source-only` ahead of its load, and that pass loads the scenario
+  without `world.terrain`, as a `world.source` load that reads the packages does, writes only the packages and logs
+  to its own files in `logs/`. When it ends with `run again` (it wrote the `.sbt`), so does the run.
 
 It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
 code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The

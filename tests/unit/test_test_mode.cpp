@@ -223,6 +223,14 @@ TEST_CASE("test mode: --build-caches")
 		CHECK_FALSE(parse({"--build-caches", "td.scn"}).reuse_segments);
 		CHECK(parse({"--test", "--reuse-segments"}).error == "--reuse-segments needs --build-caches");
 	}
+	SUBCASE("the pass writing the packages of the source only, with --build-caches only")
+	{
+		auto const pass{parse({"--build-caches", "td.scn", "--world-source-only"})};
+		CHECK(pass.world_source_only);
+		CHECK(pass.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).world_source_only);
+		CHECK(parse({"--test", "--world-source-only"}).error == "--world-source-only needs --build-caches");
+	}
 }
 
 TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the settings files give it")
@@ -248,6 +256,53 @@ TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the s
 	settings->world_binary = false;
 	simulation::apply_cache_build_settings(*settings);
 	CHECK_FALSE(settings->world_binary);
+}
+
+TEST_CASE("test mode: --build-caches with world.terrain writes the packages of the source in a pass without it")
+{
+	// the tape of a load with world.terrain keeps the shapes off it, and a world.source load, which reads the packages, is made without
+	// world.terrain: the packages split from that tape left out the runs with shapes, and those written were refused as out of date
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	settings->world_terrain = true;
+	simulation::apply_cache_build_settings(*settings);
+	CHECK(settings->world_terrain);
+	CHECK(simulation::source_pass_wanted(*settings));
+	SUBCASE("the pass loads without world.terrain, and logs to files of its own")
+	{
+		settings->test.world_source_only = true;
+		settings->MultipleLogs = false;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK_FALSE(settings->world_terrain);
+		CHECK(settings->MultipleLogs);
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("without world.terrain the run writes the packages itself")
+	{
+		settings->world_terrain = false;
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("a run which doesn't build the caches has no pass")
+	{
+		settings->test.build_caches = false;
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("the pass gets the command line of the run")
+	{
+		std::vector<std::string> const run{"--player-settings", "-ini", "C:/Games/MaSzyna/extra.ini", "--build-caches", "td.scn", "--reuse-segments"};
+		auto const arguments{simulation::source_pass_arguments(run)};
+		std::vector<std::string> const expected{"--player-settings", "-ini", "C:/Games/MaSzyna/extra.ini", "--build-caches", "td.scn", "--reuse-segments", "--world-source-only"};
+		CHECK(arguments == expected);
+		std::vector<char const *> argv{"eu07.exe"};
+		for (auto const &argument : arguments)
+			argv.push_back(argument.c_str());
+		auto const commandline{simulation::parse_test_command_line(argv)};
+		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.world_source_only);
+		CHECK(commandline.reuse_segments);
+		CHECK(commandline.player_settings);
+		CHECK(commandline.error.empty());
+	}
 }
 
 TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")

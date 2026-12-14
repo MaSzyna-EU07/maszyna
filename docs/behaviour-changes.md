@@ -61,7 +61,9 @@ existing data.
   `shaders/vk14` (or their compiled binaries in `shaders/vk14bin`), and without them the run fails to start (exit code 14),
   as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move
   the random numbers of the run, so the physics logs stay as they were. `--test-no-assets` reads no material nor texture
-  file, as before. Needs: nothing.
+  file, as before. `--build-caches` keeps `world.terrain` as the settings give it and writes the cache of the shapes; its
+  packages of the source then come from a pass without `world.terrain` (`--world-source-only`), which it starts ahead of
+  its load and which logs to its own files in `logs/`, as a `world.source` load reads them. Needs: nothing.
 - **`--build-caches` writes the `.sbt` of the package itself and keeps it** (#775): a run without
   `--keep-binary-terrain` removes the `<scenario>.unbounded.sbt` it finds before the load, writes its own and ends
   with 16 ("run again"); the run after it, with `--keep-binary-terrain`, records the caches for a load with that

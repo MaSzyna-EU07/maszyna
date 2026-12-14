@@ -389,6 +389,7 @@ set(SOURCES
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
 "application/editorsourcecompile.cpp"
+"application/selfprocess.cpp"
 "application/editormodetrack.cpp"
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"
