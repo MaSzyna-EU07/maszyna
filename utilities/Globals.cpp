@@ -207,7 +207,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
 
     if (token == "hideconsole")
     {
-        ParseOne(Parser, bHideConsole);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -540,7 +540,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
 
     if (token == "shadows")
     {
-        ParseOne(Parser, RenderShadows);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -1041,7 +1041,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "smoothtraction")
     {
-        ParseOne(Parser, bSmoothTraction);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -1255,7 +1255,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "slowmotion")
     {
-        ParseOne(Parser, iSlowMotionMask, 1, false);
+        Parser.getTokens(1, false); // no longer used, the value is read past
         return true;
     }
 
@@ -2175,9 +2175,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
 
     if (Token == "gfx.shadows.cab.range")
     {
-        // shadow render toggle
-        Parser.getTokens();
-        Parser >> RenderCabShadowsRange;
+        Parser.getTokens(); // no longer used, the value is read past
     }
     else if (Token == "gfx.smoke")
     {
@@ -2306,8 +2304,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     }
     else if (Token == "gfx.gpucull.reflections")
     {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_reflections;
+        Parser.getTokens(1); // no longer used, the value is read past
     }
     else if (Token == "gfx.gpucull.shadows.headlights")
     {
@@ -3141,17 +3138,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );
-    export_as_text( Output, "shadows", RenderShadows );
     Output
         << "shadowtune "
         << shadowtune.map_size << " "
         << 0 << " "
         << shadowtune.range << " "
         << 0 << "\n";
-    export_as_text( Output, "gfx.shadows.cab.range", RenderCabShadowsRange );
     export_as_text( Output, "gfx.smoke", Smoke );
     export_as_text( Output, "gfx.smoke.fidelity", SmokeFidelity );
-    export_as_text( Output, "smoothtraction", bSmoothTraction );
     export_as_text( Output, "catenary.procedural", CatenaryProcedural );
     export_as_text( Output, "catenary.solidrange", CatenarySettings.solid_range );
     export_as_text( Output, "splinefidelity", SplineFidelity );
@@ -3196,8 +3190,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.planet.ecef", world_planet_ecef );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
-    export_as_text( Output, "slowmotion", iSlowMotionMask );
-    export_as_text( Output, "hideconsole", bHideConsole );
     export_as_text( Output, "rollfix", bRollFix );
     export_as_text( Output, "fpsaverage", fFpsAverage );
     export_as_text( Output, "fpsdeviation", fFpsDeviation );
@@ -3345,7 +3337,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass", gfx_depthprepass );
     export_as_text( Output, "gfx.gpucull.multidraw", gfx_gpucull_multidraw );
     export_as_text( Output, "gfx.gpucull.shadows", gfx_gpucull_shadows );
-    export_as_text( Output, "gfx.gpucull.reflections", gfx_gpucull_reflections );
     export_as_text( Output, "gfx.gpucull.shadows.headlights", gfx_gpucull_shadows_headlights );
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );

@@ -90,7 +90,6 @@ struct global_settings {
     // settings
     // filesystem
     bool bLoadTraction{ true };
-    bool bSmoothTraction{ true };
     bool CatenaryProcedural{ true }; // przęsła z dopiskiem "type" rysowane wg typu sieci (lina nośna, wieszaki i Y liczone)
     bool CreateSwitchTrackbeds{ true };
     bool Frogs{ false }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
@@ -313,8 +312,6 @@ struct global_settings {
     float ScenarioTimeOffset{ 0.f }; // time shift (in hours) applied to train timetables
     bool ScenarioTimeCurrent{ false }; // automatic time shift to match scenario time with local clock
     bool bInactivePause{ true }; // automatyczna pauza, gdy okno nieaktywne
-    int iSlowMotionMask{ -1 }; // maska wyłączanych właściwości
-    bool bHideConsole{ false }; // hunter-271211: ukrywanie konsoli
     bool bRollFix{ true }; // czy wykonać przeliczanie przechyłki
     bool bJoinEvents{ false }; // czy grupować eventy o tych samych nazwach
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
@@ -343,12 +340,10 @@ struct global_settings {
     int DynamicLightCount{ 7 };
     bool ScaleSpecularValues{ true };
     std::string GfxRenderer{ "default" };
-    bool RenderShadows{ true };
 	bool applicationQuitOrder{false};
 	// the flashlight of the player is on: a cone of light from the camera where it looks (gfx::local_lights), switched with
 	// flashlighttoggle (Ctrl+Shift+F). off at the start, not kept between the runs
 	bool flashlight{false};
-    int RenderCabShadowsRange{ 0 };
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
         float range{ 250.f };
@@ -638,7 +633,6 @@ struct global_settings {
     // with gfx_gpucull 1 or 2: the instances of the cascades of the sun shadows and of the faces of the environment map are
     // culled in compute passes as well (drawn from their result, or compared), not only those of the main view
     bool gfx_gpucull_shadows = true;
-    bool gfx_gpucull_reflections = true;
     // with gfx_gpucull 1 or 2: the same for the maps of the headlights of vehicles and for the scenery parts of the maps of
     // scenery lamps, each map with a culling of its own
     bool gfx_gpucull_shadows_headlights = true;
