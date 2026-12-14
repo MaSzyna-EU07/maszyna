@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 
 #include "simulation/simulation.h"
+#include "simulation/logicregions.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -164,7 +165,9 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr)
+		// one gone for good is let go of the tracks as the region goes (detach_gone_vehicles()). a car of a road spawn point
+		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
+		if (vehicle == nullptr || left_for_good(*vehicle))
 			continue;
 		// either axle, and the track it's listed on, which may be another one than that of its leading axle
 		if (track(vehicle->MyTrack) || track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
@@ -173,6 +176,32 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 			return std::format("the driver of \"{}\" keeps its track or signal from the scan", vehicle->name());
 	}
 	return {};
+}
+
+// the vehicles gone for good refusal_of_vehicles() lets be: kept on the list of the vehicles, their axles are on the tracks they were
+// last on and their drivers know the route they scanned last. they don't drive again, but one put on a track by hand (consistteleport)
+// has its axles count themselves out of the tracks they're on (TTrackFollower::SetCurrentTrack()), and the multiplayer list of the
+// trains reads the section of the track of each driver (multiplayer::WyslijObsadzone()), so they're taken off the tracks which go,
+// both axles
+std::size_t detach_gone(object_sets const &Sets)
+{
+	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
+	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	std::size_t detached{0};
+	for (auto *vehicle : Vehicles.sequence())
+	{
+		if (vehicle == nullptr || false == left_for_good(*vehicle))
+			continue;
+		if (track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
+		{
+			vehicle->Axle0.Detach();
+			vehicle->Axle1.Detach();
+			++detached;
+		}
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
+			vehicle->Mechanik->forget_route();
+	}
+	return detached;
 }
 
 std::string refusal_of_events(object_sets const &Sets)
@@ -456,9 +485,15 @@ void settle(region_objects const &Objects, region_births const &Births)
 	Events.settle(Objects.events, Births.events);
 }
 
+std::size_t detach_gone_vehicles(region_objects const &Objects)
+{
+	return detach_gone(object_sets{Objects});
+}
+
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t const LogicRegion)
 {
 	object_sets const sets{Objects};
+	detach_gone(sets);
 	// the isolated sections stay, with their axles: those whose events or memory cell go are bound again as the region loads
 	std::vector<TIsolated *> unbound;
 	for (auto *isolated{TIsolated::Root()}; isolated != nullptr; isolated = isolated->Next())

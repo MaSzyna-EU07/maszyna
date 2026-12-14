@@ -909,6 +909,13 @@ bool roadpoint_node::holds(TDynamicObject const &Vehicle) const
 	return m_state.kind == kind_type::crossing && m_closed && false == m_editorremoved && std::find(m_queue.begin(), m_queue.end(), Vehicle.MyTrack) != m_queue.end();
 }
 
+// true if specified vehicle is one of those of the spawn point, which it puts on the road again after it was taken off. those a
+// spawn point given another set of vehicles had (define()) aren't anymore: they're taken away for good once they reach their end
+bool roadpoint_node::pools(TDynamicObject const &Vehicle) const
+{
+	return std::any_of(m_pool.begin(), m_pool.end(), [&Vehicle](pooled_vehicle const &Entry) { return Entry.vehicle == &Vehicle; });
+}
+
 std::size_t roadpoint_node::waiting() const
 {
 	return static_cast<std::size_t>(std::count_if(m_pool.begin(), m_pool.end(), [](pooled_vehicle const &Entry) { return false == Entry.vehicle->bEnabled && Entry.vehicle->MyTrack == nullptr; }));
@@ -1351,6 +1358,12 @@ void roadpoint_table::create_geometry()
 bool roadpoint_table::holds(TDynamicObject const &Vehicle) const
 {
 	return std::any_of(m_items.begin(), m_items.end(), [&Vehicle](roadpoint_node const *Point) { return Point != nullptr && Point->holds(Vehicle); });
+}
+
+// true if specified vehicle is one a spawn point puts on the road again after it was taken off
+bool roadpoint_table::pools(TDynamicObject const &Vehicle) const
+{
+	return std::any_of(m_items.begin(), m_items.end(), [&Vehicle](roadpoint_node const *Point) { return Point != nullptr && Point->pools(Vehicle); });
 }
 
 // to be called with each step of the simulation
