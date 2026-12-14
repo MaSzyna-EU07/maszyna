@@ -193,7 +193,7 @@ sound_source::deserialize_mapping( cParser &Input ) {
             m_soundchunks.emplace_back(
                 soundchunk_pair {
                     // sound data
-                    { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), 0 },
+                    { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), {} },
                     // chunk data
                     { std::stoi( key.substr( indexstart, indexend - indexstart ) ), 0, 0, 1.f } } );
         }
@@ -330,13 +330,7 @@ sound_source::copy_sounds( sound_source const &Source ) {
     m_sounds = Source.m_sounds;
     m_soundchunks = Source.m_soundchunks;
     m_soundchunksempty = Source.m_soundchunksempty;
-    // reset source's playback counters
-    for( auto &sound : m_sounds ) {
-        sound.playing = 0;
-    }
-    for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
-        chunkbuffer.playing = 0;
-    }
+    // the playback counters of the provided source aren't copied, see play_counter
     return *this;
 }
 

@@ -159,9 +159,25 @@ public:
 
 private:
 // types
+    // number of emitters the renderer plays a sound with. an emitter reports back to the source at its address, so the
+    // count goes with the object, not with the sounds copied into it: a copy has no emitters and starts at zero, and an
+    // assignment keeps the count of the emitters still bound to the object, which take it back as they end. a count
+    // copied over them (an assignment to the guard's whistle while it plays) went below zero once they did
+    class play_counter {
+    public:
+        play_counter() = default;
+        play_counter( play_counter const & ) {}
+        play_counter &operator=( play_counter const & ) { return *this; }
+        play_counter &operator=( int const Value ) { m_value = Value; return *this; }
+        play_counter &operator+=( int const Value ) { m_value += Value; return *this; }
+        operator int() const { return m_value; }
+    private:
+        int m_value { 0 };
+    };
+
     struct sound_data {
         audio::buffer_handle buffer;
-        int playing; // number of currently active sample instances
+        play_counter playing; // number of currently active sample instances
     };
 
     struct chunk_data {
