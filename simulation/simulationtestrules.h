@@ -55,6 +55,10 @@ struct test_command_line {
 	// when it compiles a scenery after a save (docs/world-format-eu07.md, section 10, E2): that file is the player's own, written with
 	// the textures loaded
 	bool keep_binary_terrain{false};
+	// --reuse-segments, with --build-caches: the shared segments of the logic cache written before which are as they were are taken
+	// over rather than made again (docs/world-format-eu07.md, section 10, E2). the editor asks for it when it compiles a scenery after
+	// a save; without it the caches are made whole, as for the release packages
+	bool reuse_segments{false};
 	// --player-settings, with --build-caches: the player's eu07.ini is read in place of that of the game folder, as a start outside the
 	// test mode reads it, so that the editor's compiler loads with the settings the next game load has (they are in the hash of the caches)
 	bool player_settings{false};
@@ -136,8 +140,8 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 // without it would be out of date with it there. Terrainkept: the binary terrain file stays (--keep-binary-terrain), not removed
 test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false, bool Terrainkept = false);
 // the arguments of a run of --build-caches for the scenario (after the program), as the editor starts it after a save: the player's
-// eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), and
-// --keep-binary-terrain when asked for
+// eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), the
+// unchanged shared segments of the logic cache taken over (--reuse-segments), and --keep-binary-terrain when asked for
 std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles, bool Keepbinaryterrain);
 
 } // namespace simulation

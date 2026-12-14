@@ -85,14 +85,14 @@ bool commonKey(std::string_view const Name)
 	return std::ranges::find(kCommonKeys, Name) != kCommonKeys.end();
 }
 
-// the parts of a value, by the colons between them
-std::vector<std::string> parts(std::string const &Value)
+// the parts of a value, by the colons (or the Separator) between them
+std::vector<std::string> parts(std::string const &Value, char const Separator = ':')
 {
 	std::vector<std::string> result;
 	std::size_t from{0};
 	while (true)
 	{
-		auto const colon{Value.find(':', from)};
+		auto const colon{Value.find(Separator, from)};
 		result.push_back(Value.substr(from, colon == std::string::npos ? std::string::npos : colon - from));
 		if (colon == std::string::npos)
 			return result;
@@ -124,14 +124,24 @@ std::string metres(double const Value)
 	return std::format("{:g}", Value);
 }
 
+std::optional<physics::EtcsLevel> levelNamed(std::string const &Name)
+{
+	return Name == "shp" ? std::optional<physics::EtcsLevel>{physics::EtcsLevel::ntc} : physics::EtcsLevelNamed(Name);
+}
+
+// the levels in their priority, by the commas between them; the ones not known left out
 void readLevel(std::string const &Value, EtcsBaliseContent &Content)
 {
-	auto const level{Value == "shp" ? std::optional<physics::EtcsLevel>{physics::EtcsLevel::ntc} : physics::EtcsLevelNamed(Value)};
-	if (false == level.has_value())
+	std::vector<physics::EtcsLevel> levels;
+	for (auto const &name : parts(Value, ','))
+		if (auto const level{levelNamed(name)}; level.has_value() && std::ranges::find(levels, *level) == levels.end())
+			levels.push_back(*level);
+	if (levels.empty())
 		return;
 	if (false == Content.levelOrder.has_value())
 		Content.levelOrder.emplace();
-	Content.levelOrder->level = *level;
+	Content.levelOrder->level = levels.front();
+	Content.levelOrder->alternatives.assign(levels.begin() + 1, levels.end());
 }
 
 // a value of the level order: its distance, its radio block centre, its acknowledgement window
@@ -277,6 +287,15 @@ std::string levelValue(physics::EtcsLevel const Level)
 	return Level == physics::EtcsLevel::ntc ? std::string{"shp"} : std::string{physics::EtcsLevelName(Level)};
 }
 
+// the levels of the order in their priority
+std::string levelsValue(EtcsBaliseLevelOrder const &Order)
+{
+	auto value{levelValue(Order.level)};
+	for (auto const level : Order.alternatives)
+		value += "," + levelValue(level);
+	return value;
+}
+
 // the entries of the variant read into the content. returns: true if one of them gives a level
 bool readVariant(TrackPointDefinition const &Point, std::string_view const Variant, EtcsBaliseContent &Content)
 {
@@ -300,7 +319,7 @@ int contentBits(EtcsBaliseContent const &Content)
 	if (Content.authority)
 		bits += 450; // the authority (12), the speed profile (27), the gradients (21), stop if in staff responsible (137)
 	if (Content.levelOrder.has_value())
-		bits += Content.levelOrder->level == physics::EtcsLevel::level2 ? 175 : 60; // the order (41), the session and network (42, 45)
+		bits += Content.levelOrder->Orders(physics::EtcsLevel::level2) ? 175 : 60; // the order (41), the session and network (42, 45)
 	if (false == Content.conditions.empty())
 		bits += 50 + 35 * count(Content.conditions);
 	bits += 70 * count(Content.restrictions) + 30 * count(Content.revokedRestrictions) + 75 * count(Content.levelCrossings);
@@ -451,9 +470,9 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	}
 	if (Content.levelOrder.has_value())
 	{
-		data.emplace_back(keyOf("level", Variant), levelValue(Content.levelOrder->level));
+		data.emplace_back(keyOf("level", Variant), levelsValue(*Content.levelOrder));
 		data.emplace_back(keyOf("distance", Variant), metres(Content.levelOrder->distance));
-		if (Content.levelOrder->level == physics::EtcsLevel::level2)
+		if (Content.levelOrder->Orders(physics::EtcsLevel::level2))
 			data.emplace_back(keyOf("rbc", Variant), std::to_string(Content.levelOrder->rbc));
 		if (Content.levelOrder->acknowledge >= 0.0)
 			data.emplace_back(keyOf("ack", Variant), metres(Content.levelOrder->acknowledge));
