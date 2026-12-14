@@ -869,7 +869,7 @@ void python_taskqueue::error()
 	}
 	else
 	{
-		// nie dziala buffor pythona
+		// nie dziala bufor pythona
 		PyObject *type;
 		PyObject *value;
 		PyObject *traceback;
