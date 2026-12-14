@@ -778,6 +778,28 @@ TEST_CASE("treegenx: a scenery loaded anew remembers nothing of the one before")
 	CHECK(models.share() == doctest::Approx(1.f));
 }
 
+TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer by, the far ones and the tall trees as the pool has them")
+{
+	// a tree as tall as the reference and taller keeps the distances of the pool
+	CHECK(trees::variant_distances(static_cast<int>(trees::lod_reference_height)) == trees::pool_distances);
+	CHECK(trees::variant_distances(37) == trees::pool_distances);
+	// a smaller one leaves the nearest two at the same size on the screen, no nearer than a quarter of them
+	auto const small{trees::variant_distances(6)};
+	CHECK(small[0] == doctest::Approx(trees::pool_distances[0] * 6.f / trees::lod_reference_height));
+	CHECK(small[1] == doctest::Approx(trees::pool_distances[1] * 6.f / trees::lod_reference_height));
+	CHECK(trees::variant_distances(1)[0] == doctest::Approx(trees::pool_distances[0] * 0.25f));
+	// the far two stay, so the sky occlusion finds its level at the distance it asks with, whatever the height
+	for (auto const height : {1, 2, 6, 14, 20, 37})
+	{
+		auto const distances{trees::variant_distances(height)};
+		CHECK(distances[2] == trees::pool_distances[2]);
+		CHECK(distances[3] == trees::pool_distances[3]);
+		for (std::size_t level = 1; level < distances.size(); ++level)
+			CHECK(distances[level] > distances[level - 1]);
+		CHECK(trees::level_distance(trees::occlusion_level) > distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
+	}
+}
+
 TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its nearest, by the distances the models are written with")
 {
 	// the distances rise, and the one the occlusion asks with falls within its level
@@ -792,6 +814,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
 	test::scratch_folder const folder{"treegenx_occlusion"};
 	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
+	auto const written{trees::variant_distances(14)};
 	std::string error;
 	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::season::summer, 1.f, "", path, error), error);
 	std::ifstream file{path};
@@ -810,8 +833,8 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 		else if (line.starts_with("MinDistance: "))
 		{
 			auto const closest{std::stof(line.substr(13))};
-			// the distances written are those of the pool
-			CHECK(std::ranges::find(trees::pool_distances, farthest) != trees::pool_distances.end());
+			// the distances written are those of the variant's height
+			CHECK(std::ranges::find(written, farthest) != written.end());
 			if (closest <= asked && farthest > asked)
 				levels_taken.insert(name.substr(0, 4));
 		}
