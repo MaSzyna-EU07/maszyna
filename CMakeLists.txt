@@ -450,6 +450,8 @@ set(SOURCES
 "application/editormodeselftestrails.cpp"
 "application/editormodeselftestmonkey.cpp"
 "application/scriptedinput.cpp"
+"application/diagnosticchannel.cpp"
+"application/diagnosticserver.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"

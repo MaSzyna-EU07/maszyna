@@ -292,6 +292,8 @@ public:
     // imgui renderer
 	  virtual class imgui_renderer *GetImguiRenderer() = 0;
 	  virtual void MakeScreenshot() = 0;
+	  // the window as shown, the user interface included; a renderer that reads the window back has it in MakeScreenshot()
+	  virtual void MakeInterfaceScreenshot() { MakeScreenshot(); }
     // draws the model of a scenery instance on its own into a square image of Size pixels on white background, the model
     // seen in perspective from the front, side and above and filling the image less Margin pixels at each edge.
     // Image receives rgb rows, top row first. returns false if the backend can't make previews or there's nothing to draw

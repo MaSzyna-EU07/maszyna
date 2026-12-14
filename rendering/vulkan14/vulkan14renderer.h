@@ -172,6 +172,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// ui
 	imgui_renderer *GetImguiRenderer() override;
 	void MakeScreenshot() override;
+	void MakeInterfaceScreenshot() override;
 	bool Render_Preview(TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image) override;
 
 	static std::unique_ptr<gfx_renderer> create_func();
