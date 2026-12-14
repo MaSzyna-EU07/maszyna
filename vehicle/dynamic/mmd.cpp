@@ -60,7 +60,6 @@ extern thread_local bool g_model_layout_only_request;
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 namespace
