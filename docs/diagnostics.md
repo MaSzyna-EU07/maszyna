@@ -34,7 +34,7 @@ claude mcp add maszyna -e EU07_DIAGNOSTICS_PORT=7007 -- uv run /path/to/maszyna/
 | `click`, `move`, `scroll` | the mouse; `click` moves first and gives the simulator a few frames to pick what is under the cursor |
 | `key`, `type_text` | keys by their names in `eu07_input-keyboard.ini` (`a`–`z`, `0`–`9`, `f1`–`f12`, `num_0`–`num_9`, `num_+`, `page_up`, `left`, `=`, `-`, `\` and the rest), and `ctrl`, `shift`, `alt`, `esc`, `enter`, `backspace`, `del`, `space`, `tab`; text into the focused field |
 | `command` | a simulation command by its name in `eu07_input-keyboard.ini` (`mastercontrollerincrease` and the like), pressed and released, or held for `hold` seconds for those that act while held (the brakes); the free camera moves with keys held down (`key up press`), not with commands |
-| `camera` | moves the free camera to a point of the scenery (x, y, z, y up), keeping where it looks |
+| `camera` | moves the free camera to a point of the scenery (x, y, z, y up), keeping where it looks; in the driver mode only |
 | `state` | the sizes of the window and the frame, the cursor, whether the cab is in picking mode, the camera, the folders of the game and its screenshots |
 | `log` | the last lines of the log (`log.txt`, or the run's own file in `logs/` with `multiplelogs`), optionally only those containing a text |
 

@@ -193,6 +193,9 @@ std::string DiagnosticChannel::answerTo(std::string_view const line)
 		words >> location.x >> location.y >> location.z;
 		if (words.fail())
 			return failure("camera takes x y z");
+		// only the driver mode takes the move up; elsewhere it would wait for the next drive
+		if (Application.CurrentMode() != eu07_application::mode::driver)
+			return failure("camera works in the driver mode only");
 		Global.CameraTeleport = location;
 		return succeeded;
 	}

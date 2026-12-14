@@ -1085,6 +1085,7 @@ bool vulkan14_renderer::Render()
 		auto &output{*scene.targets.front().output};
 		vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
 		scene.screenshotOfWindow = false;
+		scene.screenshotBgra = false;
 		copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 	}
 	// nothing is left to the walkers when the frame is handed over

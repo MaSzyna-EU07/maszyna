@@ -225,7 +225,8 @@ def make_server(channel: Channel) -> MCPServer:
 
     @server.tool()
     def camera(x: float, y: float, z: float) -> str:
-        """Moves the free camera to x, y, z of the scenery (y up), keeping where it looks; state gives where it is now."""
+        """Moves the free camera to x, y, z of the scenery (y up), keeping where it looks; in the driver mode only. state gives
+        where it is now."""
         channel.ask("camera", x, y, z)
         return "moved the camera"
 
