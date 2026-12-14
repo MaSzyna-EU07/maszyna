@@ -1,13 +1,16 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "utilities/workerpool.h"
 #include "world/worldcache.h"
 #include "zstd.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 // the cache file of the new world format (docs/world-format-eu07.md, section 7): the header, the name table, the directory of tiles
@@ -147,6 +150,33 @@ TEST_CASE("a block of many frames, packed in slices on threads, is the frames pa
 	std::vector<std::byte> read;
 	REQUIRE(cache.read_package_block(input, entry, read).empty());
 	CHECK(read == block);
+}
+
+TEST_CASE("blocks of many frames packed in jobs of the pool at once share the threads of the machine, into the same bytes") {
+	// as many jobs as the pool has threads, each packing a block of 64 frames: unbounded, each would start capacity() - 1 threads of
+	// its own besides the threads of the pool
+	auto const jobs{worker_pool::capacity()};
+	auto contents{sample()};
+	contents.package.push_back({four_cc('T', 'A', 'P', 'E'), noise(64 * frame_size, 13), {}});
+	auto const alone{written(contents)};
+	std::vector<std::string> files(jobs);
+	std::atomic<bool> done{false};
+	std::size_t most{0};
+	{
+		std::jthread const watch{[&done, &most] {
+			while (!done.load())
+				most = std::max(most, PackThreads());
+		}};
+		Workers().run(jobs, jobs, [&contents, &files](std::size_t const Index) {
+			std::ostringstream output;
+			if (write(output, contents).empty())
+				files[Index] = output.str();
+		});
+		done = true;
+	}
+	CHECK(most <= jobs - 1);
+	CHECK(PackThreads() == 0);
+	CHECK(std::ranges::all_of(files, [&alone](std::string const &File) { return File == alone; }));
 }
 
 TEST_CASE("the tiles packed ahead give the same file as the tiles of the contents, and are refused as they are") {
