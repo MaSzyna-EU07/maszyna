@@ -401,12 +401,13 @@ std::uint64_t segment_hash(std::string_view Tape);
 // the blocks of a split cache as they are, for the patch of the cache after an edit (world/worldlogicpatch.h): of this build and read
 // whole, but not checked against the files
 struct split_blocks {
-	// a segment of the list: its hash (0 for one of the scenario, whose tape is among the inline tapes), the size of its tape, its key
-	// and the indices of its files among those of the whole tape
+	// a segment of the list: its hash (0 for one of the scenario, whose tape is among the inline tapes), the size of its tape, its key,
+	// the include it holds whole (segment::include) and the indices of its files among those of the whole tape
 	struct listed {
 		std::uint64_t shared{0};
 		std::uint64_t size{0};
 		std::uint64_t key{0};
+		std::uint64_t include{0};
 		std::vector<std::uint32_t> files;
 	};
 	std::uint64_t source{0};

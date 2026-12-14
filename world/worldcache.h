@@ -180,6 +180,10 @@ using tile_packer = std::function<std::string(std::size_t Index, PackedTile &Pac
 // of the order of the file)
 std::string write(std::ostream &Output, file_contents const &Contents, std::size_t Count, tile_packer const &Pack);
 
+// the threads the packing of the blocks runs now besides the threads which asked for it, of all the blocks being packed at once: a
+// block of many frames is packed in slices on threads of their own, and those of all the blocks share worker_pool::capacity() - 1
+std::size_t PackThreads();
+
 // the CRC-32 (IEEE 802.3, as zlib computes it) of the bytes
 std::uint32_t crc32(std::span<std::byte const> Data);
 

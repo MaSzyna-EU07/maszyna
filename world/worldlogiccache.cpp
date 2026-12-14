@@ -1945,7 +1945,7 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 }
 
 std::string read_split_blocks(std::string const &Filename, std::uint64_t const Engine, split_blocks &Blocks) {
-	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {keys_tag, {}}, {segment_files_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {keys_tag, {}}, {includes_tag, {}}, {segment_files_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
 	split_blocks result;
 	if (auto const error{read_blocks(Filename, Engine, blocks, result.source)}; !error.empty())
 		return error;
@@ -1955,22 +1955,27 @@ std::string read_split_blocks(std::string const &Filename, std::uint64_t const E
 		return "the files have no stamps";
 	std::string_view const list{blocks[segments_tag]};
 	std::string_view const keys{blocks[keys_tag]};
+	std::string_view const includes{blocks[includes_tag]};
 	std::size_t listposition{0};
 	std::size_t keyposition{0};
+	std::size_t includeposition{0};
 	std::uint64_t count{0};
 	if (std::uint64_t keycount{0}; !get_varint(list, listposition, count) || !get_varint(keys, keyposition, keycount) || count != keycount || count == 0 || count > list.size())
 		return "not a split cache with the keys of its segments";
+	// the hash of the settings ahead of the includes, which the write makes anew
+	if (std::uint64_t settings{0}; !get_varint(includes, includeposition, settings))
+		return "no includes of the segments";
 	auto const segmentfiles{decode_segment_files(blocks[segment_files_tag], static_cast<std::size_t>(count), result.files.size())};
 	if (!segmentfiles.has_value())
 		return "no files of the segments";
 	result.segments.resize(static_cast<std::size_t>(count));
 	for (std::size_t index = 0; index < result.segments.size(); ++index) {
 		auto &item{result.segments[index]};
-		if (!get_varint(list, listposition, item.shared) || !get_varint(list, listposition, item.size) || !get_varint(keys, keyposition, item.key))
+		if (!get_varint(list, listposition, item.shared) || !get_varint(list, listposition, item.size) || !get_varint(keys, keyposition, item.key) || !get_varint(includes, includeposition, item.include))
 			return "the list of segments doesn't read";
 		item.files = (*segmentfiles)[index];
 	}
-	if (listposition != list.size() || keyposition != keys.size())
+	if (listposition != list.size() || keyposition != keys.size() || includeposition != includes.size())
 		return "the list of segments doesn't read";
 	if (!decode_statements(blocks[statements_tag], result.statements))
 		return "the statement table doesn't read";

@@ -161,7 +161,7 @@ catenary_span_create( std::string_view const Name, double const RangeMax, double
         // sama ze sobą (bieżnia wspólna włączona ręcznie, bez drugiego przęsła obok): pantograf i tak szuka przewodu co klatkę
         else if( other == span ) { span->hvParallel = span; }
     }
-    if( auto const &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
+    if( auto &section { simulation::Region->section( span->location() ) }; section.GeometryMadeAt( span->location() ) ) {
         span->create_geometry( section.m_geometrybank );
     }
     // sąsiedzi mają teraz z tej strony przęsło (np. wspólną linkę Y): ich linie i bryły od nowa
