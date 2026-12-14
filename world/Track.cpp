@@ -2266,15 +2266,17 @@ bool TTrack::Switch(int i, float const t, float const d)
                         trNext->trPrev = nullptr; // rozłączamy od Point1
                 trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
+                // the ends leave the lookup directories of their cells before they move, as they're registered there
+                node_ends::TableReleased( *simulation::Region, this );
                 if (SwitchExtension->pOwner)
                     SwitchExtension->pOwner->RaTrackAnimAdd(this); // dodanie do listy animacyjnej
-                // TODO: unregister path ends in the owner cell
             }
             else
             { // 0: ustalenie finalnego położenia (gdy nie było animacji)
                 RaAnimate(); // ostatni etap animowania
                 // zablokowanie pozycji i połączenie do sąsiednich torów
-                // TODO: register new position of the path endpoints with the region
+                // the ends go into the lookup directories of the cells they're locked in
+                node_ends::TableLocked( *simulation::Region, this );
                 simulation::Region->TrackJoin( this );
                 if (trNext || trPrev)
                 {
