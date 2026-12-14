@@ -324,7 +324,7 @@ eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file
   switch can be given several times. With `physics.fixedstep` (the default) it's written at the end of a drawn
   frame, once that frame has run all its frames of the simulation, not between them: the first such end at that
   time or later. The snapshot keeps the time the drawn frames gave which the simulation hadn't yet run in its
-  frames (`frameleftover` of its header), and a run loaded from it starts its frames from there, so they fall
+  frames (`frameleftover` of its header, 0 without `physics.fixedstep`), and a run loaded from it starts its frames from there, so they fall
   between its drawn frames where they fell in the run it was taken in.
 - `--load-snapshot <file>` puts the snapshot over the scenery given with `-s` once it has loaded. Without
   `-seed` the random seed is taken from the snapshot, so the scenery loads the way it did then; without

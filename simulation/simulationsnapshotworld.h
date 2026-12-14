@@ -71,7 +71,7 @@ void start();
 // called at the end of each frame of the simulation: writes the snapshots due
 void update();
 // with physics.fixedstep: while held, update() writes nothing, for the frames of the simulation of a drawn frame but its end
-void hold(bool Hold);
+void hold(bool On);
 // with physics.fixedstep: the time of the drawn frames not yet run in frames of the simulation at the end of the drawn frame just
 // run, which the snapshots taken now keep (frame_leftover())
 void frame_leftover_now(double Leftover);

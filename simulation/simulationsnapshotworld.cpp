@@ -1754,9 +1754,9 @@ void update()
 	}
 }
 
-void hold(bool const Hold)
+void hold(bool const On)
 {
-	framing().held = Hold;
+	framing().held = On;
 }
 
 void frame_leftover_now(double const Leftover)

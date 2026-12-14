@@ -272,6 +272,8 @@ bool driver_mode::update()
 	}
 	else if (deltatime != 0.0 || false == simulation::is_ready)
 	{
+		// nothing of a drawn frame is left over without fixed step, also after a snapshot taken with it was loaded
+		simulation::snapshot::frame_leftover_now(0.0);
 		update_simulation(deltatime);
 	}
 
