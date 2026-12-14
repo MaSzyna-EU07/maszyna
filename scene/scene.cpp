@@ -2930,7 +2930,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     }
     if( surfaces.empty() && Terrain.chunks.empty() ) {
         WriteLog( "Height layer not written: the scenery has neither terrain files nor heightmap terrain" );
-        return HeightsStored::none;
+        return HeightsStored::nothing;
     }
     height_layer::Summary summary;
     auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {

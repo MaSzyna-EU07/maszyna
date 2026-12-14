@@ -875,7 +875,7 @@ public:
     void
         RestoreSpilledShapes();
     // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
-    enum class HeightsStored { written, none, failed };
+    enum class HeightsStored { written, nothing, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
     // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
     // nothing is written when there's neither
