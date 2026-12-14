@@ -3167,10 +3167,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( false == insert_named( simulation::Powergrid, powersource ) ) {
             ErrorLog( "Bad scenario: duplicate power grid source name \"" + powersource->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
-/*
-        // TODO: implement this
-        simulation::Region.insert_powersource( powersource, Scratchpad );
-*/
+        // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
+        // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
+        // the export of the scenery goes through as well
     }
     else if( nodedata.type == "model"
           && nodedata.range_min < 0.0
