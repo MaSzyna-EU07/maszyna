@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstdio>
 #include <format>
 #include <limits>
@@ -293,6 +294,20 @@ void editor_ui::keep_title_reachable(char const *Name)
 			position.y = clamp_into(position.y, title, free_min.y, free_max.y);
 		}
 	}
+	// the window no higher than the room under its title bar: a taller one keep_windows_on_screen() would lift back at the end
+	// of the frame, its title bar under the islands again, and the two would move it to and fro in every frame. the constraints
+	// the window was given before are kept within it
+	auto const &next{GImGui->NextWindowData};
+	ImVec2 smallest{0.0f, 0.0f};
+	ImVec2 largest{FLT_MAX, FLT_MAX};
+	if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0)
+	{
+		smallest = next.SizeConstraintRect.Min;
+		largest = next.SizeConstraintRect.Max;
+	}
+	largest.y = std::min(largest.y, std::max(title * 2.0f, high.y - position.y));
+	smallest.y = std::min(smallest.y, largest.y);
+	ImGui::SetNextWindowSizeConstraints(smallest, largest);
 	if (position.x == window->Pos.x && position.y == window->Pos.y)
 		return;
 	ImGui::SetNextWindowPos(position, ImGuiCond_Always);
