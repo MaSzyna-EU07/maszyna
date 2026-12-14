@@ -80,8 +80,6 @@ struct global_settings {
     float ZoomFactor{ 1.f }; // determines current camera zoom level. TODO: move it to the renderer
     bool CabWindowOpen{ false }; // controls sound attenuation between cab and outside
     bool ControlPicking{ true }; // indicates controls pick mode is active
-    bool DLFont{ false }; // switch indicating presence of basic font
-    bool bActive{ true }; // czy jest aktywnym oknem
     int iPause{ 0 }; // globalna pauza ruchu: b0=start,b1=klawisz,b2=tło,b3=lagi,b4=wczytywanie
     float AirTemperature{ 15.f };
     std::string asCurrentSceneryPath{ "scenery/" };
@@ -341,7 +339,6 @@ struct global_settings {
     bool bFullScreen{ false };
     bool VSync{ false };
     bool bWireFrame{ false };
-    bool bAdjustScreenFreq{ true };
     float BaseDrawRange{ 2500.f };
     int DynamicLightCount{ 7 };
     bool ScaleSpecularValues{ true };
@@ -431,8 +428,6 @@ struct global_settings {
     std::string asSky{ "1" };
     float fFpsAverage{ 0.f }; // oczekiwana wartosć FPS
     float fFpsDeviation{ 5.f }; // odchylenie standardowe FPS
-    double fFpsMin{ 30.0 }; // dolna granica FPS, przy której promień scenerii będzie zmniejszany
-    double fFpsMax{ 65.0 }; // górna granica FPS, przy której promień scenerii będzie zwiększany
     // audio
     bool bSoundEnabled{ true };
     float AudioVolume{ 1.f };
