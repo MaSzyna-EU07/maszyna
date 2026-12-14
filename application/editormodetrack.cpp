@@ -28,6 +28,7 @@ http:
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
+#include "model/AnimModel.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "world/TrackPoint.h"
@@ -570,6 +571,7 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 {
 	auto const Tab{Wanted == track_tab::straights || Wanted == track_tab::route ? plan_tab_for(selected_track()) : Wanted};
 	m_track_window_open = true;
+	m_models_open = false;
 	m_roadtool.window = false;
 	if (Tab == m_track_tab)
 		return;
@@ -841,6 +843,7 @@ void editor_mode::render_track_tool_options()
 	default:
 		render_track_set_ui();
 		render_track_spread_ui();
+		render_track_filter_ui();
 		break;
 	}
 	ImGui::PopTextWrapPos();
@@ -886,6 +889,7 @@ void editor_mode::render_track_selection()
 		if (false == sheet)
 			return;
 		render_track_select_tools(tracks);
+		render_track_geometry(tracks);
 		render_track_terrain(tracks);
 		render_track_properties(tracks);
 		render_track_style(tracks);
@@ -1579,6 +1583,7 @@ void editor_mode::render_path_ui()
 		render_switch_template(*track, true);
 	std::vector<TTrack *> const tracks{track};
 	render_track_select_tools(tracks);
+	render_track_geometry(tracks);
 	render_track_terrain(tracks);
 	render_track_properties(tracks);
 	render_track_style(tracks);
@@ -2352,6 +2357,9 @@ void editor_mode::draw_empty_scenery_hint()
 		return;
 	auto const &paths{simulation::Paths.sequence()};
 	if (std::any_of(paths.begin(), paths.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
+		return;
+	// a scenery of models alone, such as one put up to look at a model, isn't one to lay tracks in
+	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
 		return;
 	// the line of the empty scenery in the middle of the view says the same: it gives way to this one
 	m_empty_hint_frame = ImGui::GetFrameCount();

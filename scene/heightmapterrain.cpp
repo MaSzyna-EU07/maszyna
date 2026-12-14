@@ -101,6 +101,8 @@ class reader
 	std::size_t m_offset{0};
 };
 
+} // namespace
+
 void encode_heights(std::vector<float> const &Heights, std::vector<std::uint8_t> &Out)
 {
 	if (Heights.empty())
@@ -156,6 +158,9 @@ bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Cou
 	}
 	return true;
 }
+
+namespace
+{
 
 std::uint32_t checksum(std::vector<std::uint8_t> const &Data)
 {

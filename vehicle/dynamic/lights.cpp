@@ -253,6 +253,10 @@ int TDynamicObject::ActiveCab() const {
     return physics->CabActive;
 }
 
+int TDynamicObject::OccupiedCab() const {
+    return physics->CabOccupied();
+}
+
 float TDynamicObject::CompartmentLightIntensity() const {
     return physics->CompartmentLights.intensity;
 }

@@ -118,6 +118,25 @@ TEST_CASE("a large block is packed in frames of 64 KB and shrinks; the same cont
 	CHECK(chunks == contents.tiles[1].chunks);
 }
 
+TEST_CASE("the tiles packed ahead give the same file as the tiles of the contents, and are refused as they are") {
+	auto contents{sample()};
+	std::vector<PackedTile> packed;
+	for (auto const &tile : contents.tiles)
+		REQUIRE(PackTile(tile, contents.header.lod_count, packed.emplace_back()).empty());
+	auto const tiles{contents.tiles};
+	contents.tiles.clear();
+	std::ostringstream output;
+	REQUIRE(write(output, contents, packed).empty());
+	contents.tiles = tiles;
+	CHECK(output.str() == written(contents));
+	packed.push_back(packed.front());
+	CHECK_FALSE(write(output, contents, packed).empty()); // a tile repeated
+	PackedTile refused;
+	auto beyond{tiles[0]};
+	beyond.lod = 2;
+	CHECK_FALSE(PackTile(beyond, contents.header.lod_count, refused).empty());
+}
+
 TEST_CASE("the writer refuses what the file can't hold") {
 	auto contents{sample()};
 	contents.tiles.push_back(contents.tiles[0]);

@@ -52,6 +52,11 @@ std::uint64_t constexpr bottom_lifetime{1800};
 std::uint64_t constexpr texture_lifetime{600};
 // the size of the vertices of the banks (gfx::basic_vertex)
 VkDeviceSize constexpr vertex_stride{48};
+// a bank of the compact layout (the EU07M models): the positions apart (12 bytes), the attributes (gfx::compact_attributes, 16 bytes)
+VkDeviceSize constexpr compact_position_stride{sizeof(glm::vec3)};
+VkDeviceSize constexpr compact_attribute_stride{sizeof(gfx::compact_attributes)};
+// the vertices of the record are the attributes of the compact layout (rt_reflections.glsl, RT_FLAG_COMPACT)
+std::uint32_t constexpr record_compact{4};
 
 VkDeviceSize grow(VkDeviceSize const Needed, VkDeviceSize const Current)
 {
@@ -493,8 +498,9 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto &triangles_data{build.geometry.geometry.triangles};
 		triangles_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 		triangles_data.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		triangles_data.vertexData.deviceAddress = source.vertex_address + vertex_stride * source.vertexfirst;
-		triangles_data.vertexStride = vertex_stride;
+		auto const stride{source.compact ? compact_position_stride : vertex_stride};
+		triangles_data.vertexData.deviceAddress = source.vertex_address + stride * source.vertexfirst;
+		triangles_data.vertexStride = stride;
 		triangles_data.maxVertex = source.vertexcount - 1;
 		triangles_data.indexType = ((indexed || generated) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR);
 		triangles_data.indexData.deviceAddress = (generated ? generated->address() : indexed ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
@@ -649,11 +655,12 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		// made here and copied whole: the buffers are write-combined memory of the upload heap, where setting the bit fields of
 		// an instance in place reads the memory back, which takes a few microseconds for each draw
 		record entry{};
-		entry.vertices = source.vertex_address + vertex_stride * source.vertexfirst;
+		// the shading reads the normals and the texture coordinates: basic_vertex, or the attributes of the compact layout
+		entry.vertices = (source.compact ? source.attribute_address + compact_attribute_stride * source.vertexfirst : source.vertex_address + vertex_stride * source.vertexfirst);
 		entry.indices = (built->index_address != 0 ? built->index_address : source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
 		entry.texture = texture;
 		auto const alpha{(false == terrain) && (texture != 0) && (draw.cutoff > 0.f)};
-		entry.flags = (alpha ? record_alpha : 0);
+		entry.flags = (alpha ? record_alpha : 0) | (source.compact ? record_compact : 0);
 		entry.cutoff = draw.cutoff;
 		entry.glow = draw.glow;
 		entry.colour = glm::vec4{draw.colour, 1.f};

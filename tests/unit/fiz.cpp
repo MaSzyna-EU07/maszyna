@@ -25,10 +25,16 @@ constexpr unsigned diesel_pmax{1 << 9}; // startPMAXLIST
 constexpr unsigned field{1 << 10}; // startFFLIST
 constexpr unsigned field_brake{1 << 11}; // startFFEDLIST
 constexpr unsigned generator{1 << 12}; // startWWLIST
-constexpr unsigned wipers{1 << 13}; // startWiperList
-constexpr unsigned dimmer{1 << 14}; // startDimmerList
-constexpr unsigned lights{1 << 15}; // startLIGHTSLIST
-constexpr unsigned compressors{1 << 16}; // startCOMPRESSORLIST
+constexpr unsigned generator_ui{1 << 13}; // startDEGENUI
+constexpr unsigned wipers{1 << 14}; // startWiperList
+constexpr unsigned dimmer{1 << 15}; // startDimmerList
+constexpr unsigned lights{1 << 16}; // startLIGHTSLIST
+constexpr unsigned compressors{1 << 17}; // startCOMPRESSORLIST
+constexpr unsigned generator_emergency{1 << 18}; // startWWLISTEMERGENCY
+constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
+constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
+constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
+constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -36,6 +42,13 @@ std::array const sections{
     section{"Load", ':'},
     section{"Dimensions", ':'},
     section{"Wheels", ':'},
+    section{"Polach", ':'},
+    section{"MainGenerator", ':'},
+    section{"TractionMotor", ':'},
+    section{"MotorGroups", ':'},
+    section{"FieldRegulator", ':'},
+    section{"FieldWeakening", ':'},
+    section{"EmergencyContactor", ':'},
     section{"Brake", ':'},
     section{"Doors", ':'},
     section{"BuffCoupl", '.'},
@@ -68,6 +81,12 @@ std::array const sections{
     section{"ffList", ':', field, "endff"},
     section{"ffBrakeList", ':', field_brake, "endff"},
     section{"WWList", ':', generator, "END-WWL"},
+    section{"WWListEmergency", ':', generator_emergency, "END-WWLE"},
+    section{"DEGenUI", ':', generator_ui, "END-DGU"},
+    section{"DEGenUIEmergency", ':', generator_ui_emergency, "END-DGUE"},
+    section{"DieselFullLoad", ':', diesel_full_load, "END-DFL"},
+    section{"FieldRheostat", ':', field_rheostat, "END-FRH"},
+    section{"LoadSchedule", ':', load_schedule, "END-LSCH"},
     section{"WiperList", ':', wipers, "endwl"},
     section{"DimmerList", ':', dimmer, "endDimmerList"},
     section{"LightsList", ':', lights, "endL"},
@@ -91,7 +110,13 @@ std::array const closings{
     closing{"endff", field | field_brake},
     closing{"endwl", wipers},
     closing{"endDimmerList", dimmer},
+    closing{"END-WWLE", generator_emergency}, // before END-WWL, which it begins with
     closing{"END-WWL", generator},
+    closing{"END-DGUE", generator_ui_emergency}, // before END-DGU, which it begins with
+    closing{"END-DGU", generator_ui},
+    closing{"END-DFL", diesel_full_load},
+    closing{"END-FRH", field_rheostat},
+    closing{"END-LSCH", load_schedule},
     closing{"endL", lights},
     closing{"endCL", compressors},
 };
