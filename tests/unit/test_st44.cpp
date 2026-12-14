@@ -6,6 +6,7 @@
 #include <format>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,7 +41,7 @@ char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
 physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
 	auto const *circuit{dynamic_cast<physics::st44::MainCircuit const *>(Mover.DieselCircuit())};
 	if (circuit == nullptr) {
-		FAIL("the vehicle has no main circuit of the ST44");
+		throw std::logic_error("the vehicle has no main circuit of the ST44");
 	}
 	return *circuit;
 }
@@ -49,7 +50,7 @@ physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
 physics::st44::MainCircuit &circuit_for_test(physics::Vehicle &Mover) {
 	auto *circuit{dynamic_cast<physics::st44::MainCircuit *>(Mover.DieselCircuitForTest())};
 	if (circuit == nullptr) {
-		FAIL("the vehicle has no main circuit of the ST44");
+		throw std::logic_error("the vehicle has no main circuit of the ST44");
 	}
 	return *circuit;
 }
