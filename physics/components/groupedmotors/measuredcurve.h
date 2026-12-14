@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// a curve of the SM41's machines measured point by point, as its .fiz gives them (GeneratorMagnetisation:,
+// a curve of a machine measured point by point, as the .fiz gives them (the SM41's GeneratorMagnetisation:,
 // GeneratorIronLoss:, ExciterMagnetisation:, TachoGenerator:): linear between its points and past its ends. the readers
 // keep its points in the order of x, at two of them at least
 
@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <vector>
 
-namespace physics::sm41
+namespace physics
 {
 
 struct CurvePoint
@@ -52,4 +52,4 @@ inline double CurveSlope(std::vector<CurvePoint> const &points, double const x)
 	return (to.y - from.y) / (to.x - from.x);
 }
 
-} // namespace physics::sm41
+} // namespace physics

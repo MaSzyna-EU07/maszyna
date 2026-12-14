@@ -28,6 +28,9 @@ http://mozilla.org/MPL/2.0/.
 namespace physics::st43
 {
 
+// reads the line of MainGenerator: into the generator: the ST43's, and the SM41's (sm41/maincircuit.cpp)
+void ReadMainGenerator(CompoundGenerator &generator, std::string const &line);
+
 class MainCircuit final : public ModelMainCircuit<MainCircuit, DieselElectricCircuit>
 {
   public:

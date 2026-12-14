@@ -27,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <vector>
 
-#include "physics/components/sm41/measuredcurve.h"
+#include "physics/components/groupedmotors/measuredcurve.h"
 
 namespace physics::sm41
 {
@@ -36,7 +36,7 @@ class ExciterRegulation
 {
   public:
 	// a point of a measured curve
-	using CurvePoint = physics::sm41::CurvePoint;
+	using CurvePoint = physics::CurvePoint;
 	// ExcitationSteps:, what a position of the controller sets
 	struct Step
 	{

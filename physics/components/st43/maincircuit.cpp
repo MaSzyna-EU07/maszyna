@@ -30,36 +30,7 @@ using physics::st43::FieldWeakeningRelays;
 // MainGenerator: the main generator by its windings (compoundgenerator.h)
 void readMainGenerator(DieselElectricCircuit &circuit, std::string const &line)
 {
-	auto &config{circuit.generator.config};
-	config.enabled = true;
-	ReadPositive(config.ratedSpeed, "RatedSpeed", line);
-	ReadPositive(config.gearRatio, "GearRatio", line);
-	ReadPositive(config.gearEfficiency, "GearEff", line);
-	extract_value(config.emfResidual, "EmfResidual", line, "");
-	ReadPositive(config.emfSaturation, "EmfSat", line);
-	ReadPositive(config.emfKnee, "EmfKnee", line);
-	ReadNotNegative(config.emfSlope, "EmfSlope", line);
-	ReadNotNegative(config.shuntTurns, "ShuntTurns", line);
-	ReadNotNegative(config.seriesTurns, "SeriesTurns", line);
-	ReadNotNegative(config.armatureResistance, "ArmatureRes", line);
-	extract_value(config.armatureTemperature, "ArmatureTemp", line, "");
-	ReadNotNegative(config.brushDrop, "BrushDrop", line);
-	ReadPositive(config.fieldResistance, "FieldRes", line);
-	extract_value(config.fieldTemperature, "FieldTemp", line, "");
-	ReadNotNegative(config.fieldTime, "FieldTime", line);
-	ReadNotNegative(config.dampingResistance, "DampingRes", line);
-	ReadNotNegative(config.fixedResistance, "FixedRes", line);
-	ReadNotNegative(config.startResistance1, "StartRes1", line);
-	ReadNotNegative(config.startResistance2, "StartRes2", line);
-	ReadNotNegative(config.groupOutResistance, "GroupOutRes", line);
-	ReadPositive(config.fieldVoltage, "FieldVoltage", line);
-	ReadNotNegative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
-	ReadNotNegative(config.shuntResistance, "ShuntRes", line);
-	ReadNotNegative(config.shuntTime, "ShuntTime", line);
-	ReadNotNegative(config.constantLoss, "ConstLoss", line);
-	ReadPositive(config.temperatureRise, "TempRise", line);
-	ReadPositive(config.ratedCurrent, "RatedCurrent", line);
-	ReadPositive(config.thermalTime, "ThermalTime", line);
+	physics::st43::ReadMainGenerator(circuit.generator, line);
 }
 
 // FieldRegulator: the field regulator of the generator (fieldregulator.h)
@@ -125,6 +96,47 @@ FieldWeakeningRelays::State weakeningOf(double const stage, double const timer, 
 }
 
 } // namespace
+
+void physics::st43::ReadMainGenerator(CompoundGenerator &generator, std::string const &line)
+{
+	auto &config{generator.config};
+	config.enabled = true;
+	ReadPositive(config.ratedSpeed, "RatedSpeed", line);
+	ReadPositive(config.gearRatio, "GearRatio", line);
+	ReadPositive(config.gearEfficiency, "GearEff", line);
+	extract_value(config.emfResidual, "EmfResidual", line, "");
+	ReadPositive(config.emfSaturation, "EmfSat", line);
+	ReadPositive(config.emfKnee, "EmfKnee", line);
+	ReadNotNegative(config.emfSlope, "EmfSlope", line);
+	ReadNotNegative(config.shuntTurns, "ShuntTurns", line);
+	ReadNotNegative(config.seriesTurns, "SeriesTurns", line);
+	ReadNotNegative(config.armatureResistance, "ArmatureRes", line);
+	extract_value(config.armatureTemperature, "ArmatureTemp", line, "");
+	ReadNotNegative(config.brushDrop, "BrushDrop", line);
+	ReadPositive(config.fieldResistance, "FieldRes", line);
+	extract_value(config.fieldTemperature, "FieldTemp", line, "");
+	ReadNotNegative(config.fieldTime, "FieldTime", line);
+	ReadNotNegative(config.dampingResistance, "DampingRes", line);
+	ReadNotNegative(config.fixedResistance, "FixedRes", line);
+	ReadNotNegative(config.startResistance1, "StartRes1", line);
+	ReadNotNegative(config.startResistance2, "StartRes2", line);
+	ReadNotNegative(config.groupOutResistance, "GroupOutRes", line);
+	ReadPositive(config.fieldVoltage, "FieldVoltage", line);
+	ReadNotNegative(config.fieldVoltageSpeed, "FieldVoltageSpeed", line);
+	ReadNotNegative(config.shuntResistance, "ShuntRes", line);
+	ReadNotNegative(config.shuntTime, "ShuntTime", line);
+	ReadNotNegative(config.constantLoss, "ConstLoss", line);
+	ReadPositive(config.temperatureRise, "TempRise", line);
+	ReadPositive(config.ratedCurrent, "RatedCurrent", line);
+	ReadPositive(config.thermalTime, "ThermalTime", line);
+	// the generator excited by an exciter, the SM41's (sm41/dieselcircuit.h)
+	ReadNotNegative(config.armatureReactionSquare, "ArmatureReactionSq", line);
+	extract_value(config.windingsFollowArmature, "WindingsFollowArmature", line, "");
+	ReadNotNegative(config.shuntWindingResistance, "ShuntWindingRes", line);
+	ReadNotNegative(config.shuntOpenResistance, "ShuntOpenRes", line);
+	ReadNotNegative(config.seriesWindingResistance, "SeriesWindingRes", line);
+	ReadNotNegative(config.heatResistance, "HeatRes", line);
+}
 
 bool physics::st43::MainCircuit::Decides(std::string const &line)
 {

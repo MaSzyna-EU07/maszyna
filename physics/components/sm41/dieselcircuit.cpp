@@ -16,13 +16,10 @@ http://mozilla.org/MPL/2.0/.
 void physics::sm41::DieselElectricCircuit::Restore(State const &saved)
 {
 	generator.Restore(saved.generator);
-	groups.Restore(saved.groups);
-	idleCauses = saved.idleCauses;
-	last = saved.last;
-	shaftPower = saved.shaftPower;
 	excitation.Restore(saved.excitation);
 	shunting.Restore(saved.shunting);
 	slipLatched = saved.slipLatched;
+	RestoreShared(saved.shared);
 }
 
 namespace
@@ -40,33 +37,21 @@ double engineBlown(double const engineRpm, double const ratedRpm)
 
 } // namespace
 
-void physics::sm41::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
-{
-	if (in.position <= 0)
-	{
-		// the controller back at 0 drops the contactor and the overcurrent relays
-		idleCauses = {};
-		groups.ResetOvercurrent();
-		return;
-	}
-	idleCauses.Add(in.idleCauses);
-	idleCauses.overcurrent = idleCauses.overcurrent || groups.IsAnyTripped();
-}
-
 void physics::sm41::DieselElectricCircuit::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
 		return;
 	}
-	updateIdleContactor(in);
+	// the emergency contactor; the excitation by the step of the position rather than by the position itself
+	beginStep(in, 1);
 	auto const &step{excitation.StepOf(in.position)};
 	auto const allGroups{std::ranges::none_of(in.groupsOut, [](bool const Out) { return Out; })};
 	oneGroup = false == allGroups;
 	auto const powered{in.contactors && step.contactors && false == IsIdleForced()};
 	excited = powered && step.excited && false == in.excitationCut;
 	// the wheel-slip relay holds itself until the controller is back under SlipResetPosition
-	if (in.position < config.slipResetPosition)
+	if (in.position < ownConfig.slipResetPosition)
 	{
 		slipLatched = false;
 	}
@@ -103,7 +88,6 @@ void physics::sm41::DieselElectricCircuit::Update(Inputs const &in)
 	auto const cooling{engineBlown(engineRpm, groups.config.blowersSpeed)};
 	MotorGroups::Inputs circuit{
 	    .omega = in.motorOmega,
-	    .generatorRpm = generatorRpm,
 	    .ambient = in.ambient,
 	    .blowers = in.blowers,
 	    .dt = in.dt,
@@ -115,7 +99,7 @@ void physics::sm41::DieselElectricCircuit::Update(Inputs const &in)
 		circuit.closed[g] = powered && false == groups.IsTripped(g) && false == in.groupsOut[g];
 		circuit.shunted[g] = shunting.IsClosed(g);
 	}
-	last = groups.Update(circuit, generator, motor);
+	last = groups.Update(circuit, st43::GeneratorSource{generator, generatorRpm}, motor);
 	generator.Heat(last.current, in.ambient, in.dt, cooling);
 	shaftPower = generator.ShaftPower(generatorRpm, last.current) + excitation.ShaftPower(generator.FieldCurrent());
 }

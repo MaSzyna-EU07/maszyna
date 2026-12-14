@@ -36,6 +36,10 @@ using physics::fiz::ReadShare;
 void readTractionMotor(GroupedCircuit &circuit, std::string const &line)
 {
 	auto &config{circuit.motor.config};
+	ReadNotNegative(config.froelichSlope, "FroelichSlope", line);
+	ReadNotNegative(config.froelichBend, "FroelichBend", line);
+	ReadNotNegative(config.fluxResidual, "FluxResidual", line);
+	ReadNotNegative(config.fieldTemperatureRise, "FieldTempRise", line);
 	ReadPositive(config.fluxSaturation, "FluxSat", line);
 	ReadPositive(config.fluxKnee, "FluxKnee", line);
 	ReadNotNegative(config.fluxSlope, "FluxSlope", line);
@@ -75,6 +79,14 @@ void readMotorGroups(GroupedCircuit &circuit, std::string const &line)
 		}
 		config.fieldShares.emplace_back(share);
 	}
+	// the fields of each group ahead of its armatures, the SM41's
+	extract_value(config.byBogie, "ByBogie", line, "");
+	ReadNotNegative(config.fieldShuntResistance, "FieldShuntRes", line);
+	ReadNotNegative(config.leadResistance, "LeadRes", line);
+	ReadNotNegative(config.bridgeResistance, "BridgeRes", line);
+	ReadNotNegative(config.bridgeCurrent, "BridgeCurrent", line);
+	ReadNotNegative(config.bridgeDelay, "BridgeDelay", line);
+	ReadNotNegative(config.blowersSpeed, "BlowersSpeed", line);
 	if (false == circuit.groups.IsDefined())
 	{
 		WriteLog(std::format("MotorGroups: {} groups of {} motors can't be made, the motors stay ungrouped", config.groups, config.inSeries));
@@ -261,13 +273,19 @@ std::array<bool, physics::SeriesMotorGroups::maxGroups> physics::GroupedMainCirc
 
 physics::GroupedCircuit::Inputs physics::GroupedMainCircuit::circuitInputs(Inputs const &in) const
 {
+	auto inputs{sharedInputs(in)};
+	inputs.rack = in.governor->Rack();
+	inputs.rackSchedule = rackSchedule(in);
+	inputs.boostLimited = boostLimited(in);
+	return inputs;
+}
+
+physics::GroupedCircuit::Inputs physics::GroupedMainCircuit::sharedInputs(Inputs const &in) const
+{
 	return {
 	    .position = in.position,
 	    .contactors = in.contactors,
 	    .engineRevolutions = in.engineRevolutions,
-	    .rack = in.governor->Rack(),
-	    .rackSchedule = rackSchedule(in),
-	    .boostLimited = boostLimited(in),
 	    .motorOmega = in.motorOmega,
 	    .groupsOut = groupsOut(in.poweredAxles),
 	    .idleCauses = idleCauses(in),

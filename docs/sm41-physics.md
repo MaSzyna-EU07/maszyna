@@ -27,18 +27,20 @@ model.
 | `Engine:` `GovernorDroop`, `GovernorDeadBand`, `DieselFillSteps:` | a centrifugal governor with a droop and a dead band; for each position the revolutions its spring holds with no load and the stop of its rack | `dieselgovernor.h/.cpp` |
 | `DieselPartLoad:` | the moment of the engine at its part fills and the fuel for the work at each | `dieselgovernor.h/.cpp` |
 | `Engine:` `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare` | what the engine drives besides the generator: fans, gears, a compressor on its shaft | `dieselgovernor.h`, `diesel.cpp` |
-| `MainGenerator:` new keys, `GeneratorMagnetisation:`, `GeneratorIronLoss:` | the generator on the terminals of an exciter: a measured magnetisation curve, the reaction of the armature, the shunt winding behind its resistors, windings at the temperature of the armature, the losses of the iron | `sm41/compoundgenerator.h/.cpp`, `sm41/measuredcurve.h` |
+| `MainGenerator:` new keys, `GeneratorMagnetisation:`, `GeneratorIronLoss:` | the generator on the terminals of an exciter: a measured magnetisation curve, the reaction of the armature, the shunt winding behind its resistors, windings at the temperature of the armature, the losses of the iron | `st43/compoundgenerator.h/.cpp`, `groupedmotors/measuredcurve.h` |
 | `Exciter:`, `ExciterMagnetisation:`, `PileRegulator:`, `TachoGenerator:`, `ExcitationSteps:` | the exciter with its three windings, the carbon-pile regulator and the tachogenerator feeding its coil; what each position closes and taps | `sm41/exciterregulation.h/.cpp` |
-| `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise` | the flux of a motor by the curve of Froelich, with a residual flux; the field winding with its own temperature | `sm41/seriesmotor.h` |
-| `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | two groups with their fields ahead of their armatures, a resistor shunting the fields of each, a bridge between the groups with the coil of the wheel-slip relay | `sm41/motorgroups.h/.cpp` |
+| `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise` | the flux of a motor by the curve of Froelich, with a residual flux; the field winding with its own temperature | `seriesmotor.h` |
+| `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | two groups with their fields ahead of their armatures, a resistor shunting the fields of each, a bridge between the groups with the coil of the wheel-slip relay | `groupedmotors/seriesmotorgroups.h/.cpp` |
 | `FieldShunting:` | the field shunting let in by the current of the generator's separate winding and taken out by a thermal relay | `sm41/fieldshuntsequence.h` |
 
-The parts of the main circuit are the SM41's own, in `physics/components/sm41/` (namespace `physics::sm41`):
-`dieselcircuit.h` holds them and steps them as below, `maincircuit.h` is how the vehicle takes the circuit
-(`physics/components/dieselelectricmaincircuit.h`): its sections of the `.fiz`, its step, its record `dieselcircuit` of a
-snapshot. `compoundgenerator`, `motorgroups` and `seriesmotor` began as copies of the ST43's (`physics/components/st43/`)
-and go their own way: a change to the SM41 leaves the ST43 as it is, and the other way round. `measuredcurve.h` is the
-one reading of the measured curves of the generator, the exciter and the tachogenerator. The governor
+The SM41's own parts are in `physics/components/sm41/` (namespace `physics::sm41`): the exciter with its regulator,
+the field shunting, `dieselcircuit.h`, which holds the circuit and steps it as below, and `maincircuit.h`, which is how
+the vehicle takes the circuit (`physics/components/dieselelectricmaincircuit.h`): its sections of the `.fiz`, its step,
+its record `dieselcircuit` of a snapshot. What it has alike with the ST43 and the SP32 is theirs, once: the traction
+motor (`seriesmotor.h`), the groups of motors and the emergency contactor (`groupedmotors/`), and the ST43's generator
+(`st43/compoundgenerator.h`). Each of these reads the SM41's keys besides its own, and without them computes what it
+did before, so the ST43 and the SP32 give the same numbers. `groupedmotors/measuredcurve.h` is the one reading of the
+measured curves of the generator, the exciter and the tachogenerator. The governor
 (`dieselgovernor.h`) is the engine's, shared by every diesel-electric. The `.fiz` makes the circuit the SM41's by its
 `Exciter:`, wherever it stands in the file; a section of the ST43's own in it (`FieldRegulator:`, `FieldRheostat:`,
 `LoadSchedule:`, `FieldWeakening:`) is left out and told in the log.
