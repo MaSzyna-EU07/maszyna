@@ -161,22 +161,32 @@ bool scenarioloader_mode::update() {
 }
 
 // the geometry of the streamed models around the start (modelstreaming) loaded with the loading screen kept, so the simulation starts with
-// them drawn; two minutes at most, the rest comes as it's drawn
+// them drawn; two minutes at most, the rest comes as it's drawn. the same for the shapes of the sections around it (world.streaming)
 bool scenarioloader_mode::geometry_ready() {
-	auto const geometry { GfxRenderer->Streams_Geometry() };
+	auto const geometry { GfxRenderer->Streams_Geometry() || scene::basic_section::StreamsShapes() };
 	if( ( false == geometry ) && ( false == GfxRenderer->Prefetches_Textures() ) ) {
 		return true;
 	}
 	auto &streamer { gfx::geometry_streamer::instance() };
-	if( false == m_geometryasked ) {
+	// where the simulation starts: the vehicle of the player, or the free camera
+	auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
+	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
+	auto const first { false == m_geometryasked };
+	if( first ) {
 		m_geometryasked = true;
 		m_geometrystart = std::chrono::steady_clock::now();
-		// where the simulation starts: the vehicle of the player, or the free camera
-		auto const *vehicle { Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find( Global.local_start_vehicle ) : nullptr };
-		auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
 		GfxRenderer->Collect_Start_Textures( true );
-		gfx::model_prefetch::instance().update( start, true );
+		if( GfxRenderer->Streams_Geometry() || GfxRenderer->Prefetches_Textures() ) {
+			gfx::model_prefetch::instance().update( start, true );
+		}
 		GfxRenderer->Collect_Start_Textures( false );
+	}
+	if( scene::basic_section::StreamsShapes() ) {
+		// asked for at every frame of the loading screen, as the main loop asks for the ring: the sweep of the streamer, which goes on
+		// meanwhile, doesn't let go of what was made while the textures are made
+		simulation::Region->PrefetchShapes( start );
+	}
+	if( first ) {
 		m_geometrytotal = geometry ? streamer.pending() : 0;
 	}
 	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu

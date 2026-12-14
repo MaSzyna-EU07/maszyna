@@ -162,8 +162,9 @@ glm::vec2 texel_occlusion(glm::vec4 const &Heights, glm::vec4 const &Occlusion, 
 }
 
 // the geometry of a section made (and its binary terrain loaded) as the walk of the scene makes it when the section is drawn first,
-// so what is gathered and signed is the scenery as it's drawn. the radii of the shapes are worked out before, from their vertices,
-// which go to the geometry bank (a radius asked for after that would be 0)
+// so what is gathered and signed is the scenery as it's drawn; the shapes which stream (world.streaming) are made at once if they
+// aren't yet. the radii of the shapes are worked out before, from their vertices, which go to the geometry bank (a radius asked for
+// after that would be 0)
 void ready_section(scene::basic_section *Section)
 {
 	if (false == Section->m_geometrycreated)
@@ -177,6 +178,7 @@ void ready_section(scene::basic_section *Section)
 		}
 	}
 	Section->create_geometry();
+	Section->MakeShapesNow();
 }
 
 // the reach of a shape for the tests against a tile: none known (0, the radius worked out too late) means the shape is tested

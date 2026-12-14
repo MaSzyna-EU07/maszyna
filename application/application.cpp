@@ -893,12 +893,16 @@ int eu07_application::run()
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+		// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera
 		{
 			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			auto const streamsshapes{scene::basic_section::StreamsShapes()};
 			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
 				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			if (streamsgeometry)
+			if (simulation::is_ready && streamsshapes)
+				simulation::Region->PrefetchShapes(Global.pCamera.Pos);
+			if (streamsgeometry || streamsshapes)
 				gfx::geometry_streamer::instance().update();
 		}
 

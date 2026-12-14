@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -403,6 +404,7 @@ void scene_walk::Render(scene::basic_region *Region)
 {
 
 	m_sectionqueue.clear();
+	m_sectionswaiting.clear();
 	m_cellqueue.clear();
 	// discard last pass's accumulated instance buckets before this pass starts.
 	// the vectors themselves are kept, so their allocations get reused by the following passes
@@ -415,6 +417,11 @@ void scene_walk::Render(scene::basic_region *Region)
 	// build a list of region sections to render
 	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
+	if ((m_renderpass.draw_mode == rendermode::color) && walkMainView())
+	{
+		// the ring of the streaming shapes reaches past it (scene::basic_region::PrefetchShapes())
+		scene::basic_section::NoteDrawRange(section_range);
+	}
 	if (scene::sections_on_tiles())
 	{
 		queue_tile_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
@@ -509,6 +516,13 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 			// made by the first walk which needs it, one at a time (walk_sync)
 			gfx::walk_sync::change change{section->geometry_pending()};
 			section->create_geometry();
+		}
+		// world.streaming: a section whose shapes aren't there yet is drawn whole once they are, the far terrain stands in for it meanwhile
+		if (false == section->ShapesReady(static_cast<float>(std::max(0.0, glm::length(section->area().center - camera) - static_cast<double>(section->area().radius)))))
+		{
+			m_sectionswaiting.emplace_back(section);
+			++First;
+			continue;
 		}
 
 		// render shapes held by the section
@@ -971,7 +985,13 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 		});
 	};
 	farTerrain.clear();
-	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionqueue, {column, row}, reach, visible), visible, farTerrain);
+	// the sections whose shapes are still on their way weren't drawn (world.streaming): the far terrain stands in for them
+	section_sequence drawn;
+	if (false == m_sectionswaiting.empty())
+	{
+		std::ranges::copy_if(m_sectionqueue, std::back_inserter(drawn), [this](scene::basic_section const *Section) { return std::ranges::find(m_sectionswaiting, Section) == m_sectionswaiting.end(); });
+	}
+	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
 	for (auto const *shape : farTerrain)
 	{
 		::glPushMatrix();
