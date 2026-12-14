@@ -577,7 +577,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 	{
 		// the handle works the EP contactors pneumatically, their supply is cut as the Oerlikon handle's is
 		if (state > 0 && EPBrakeControlPowered())
-			EpForce = brakes.driverValve->GetEP(); // TODO: przetlumaczyc
+			EpForce = brakes.driverValve->GetEP();
 		else
 			EpForce = 0;
 		brakes.distributor->SetEPS(EpForce);
