@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <ranges>
 
 namespace gfx {
 
@@ -62,21 +63,50 @@ geometry_streamer::start_threads() {
     }
 }
 
+bool
+geometry_streamer::queue_( void const *Key, queued Entry, float const Priority ) {
+
+    if( auto const found { m_queued.find( Key ) }; found != m_queued.end() ) {
+        // asked for sooner: put ahead
+        if( Priority < found->second->first.first ) {
+            auto entry { std::move( found->second->second ) };
+            m_queue.erase( found->second );
+            found->second = m_queue.emplace( queue_key { Priority, m_order++ }, std::move( entry ) ).first;
+        }
+        return true;
+    }
+    m_queued.emplace( Key, m_queue.emplace( queue_key { Priority, m_order++ }, std::move( Entry ) ).first );
+    return false;
+}
+
 void
 geometry_streamer::request( geometry_bank &Bank, float const Priority ) {
 
     std::scoped_lock lock { m_mutex };
     if( m_stopped ) { return; }
-    if( auto const queued { m_queued.find( &Bank ) }; queued != m_queued.end() ) {
-        // asked for sooner: put ahead
-        if( Priority < queued->second->first.first ) {
-            m_queue.erase( queued->second );
-            queued->second = m_queue.emplace( queue_key { Priority, m_order++ }, &Bank ).first;
-        }
+    if( m_queued.contains( &Bank ) ) {
+        queue_( &Bank, {}, Priority );
         return;
     }
     if( false == Bank.begin_load( Priority ) ) { return; }
-    m_queued.emplace( &Bank, m_queue.emplace( queue_key { Priority, m_order++ }, &Bank ).first );
+    queue_( &Bank, { &Bank, nullptr }, Priority );
+    start_threads();
+    m_wake.notify_one();
+}
+
+void
+geometry_streamer::request( std::shared_ptr<streamer_job> const &Job, float const Priority ) {
+
+    if( Job == nullptr ) { return; }
+    std::scoped_lock lock { m_mutex };
+    if( m_stopped ) { return; }
+    if( m_queued.contains( Job.get() ) ) {
+        queue_( Job.get(), {}, Priority );
+        return;
+    }
+    // taken by a thread or done already
+    if( Job->m_requested.exchange( true ) ) { return; }
+    queue_( Job.get(), { nullptr, Job }, Priority );
     start_threads();
     m_wake.notify_one();
 }
@@ -85,23 +115,31 @@ void
 geometry_streamer::work( std::stop_token const Stop ) {
 
     while( false == Stop.stop_requested() ) {
-        geometry_bank *bank { nullptr };
+        queued entry;
         {
             std::unique_lock lock { m_mutex };
             if( false == m_wake.wait( lock, Stop, [ this ]() { return false == m_queue.empty(); } ) ) {
                 return; // stopped
             }
             auto const first { m_queue.begin() };
-            bank = first->second;
-            m_queued.erase( bank );
+            entry = std::move( first->second );
+            m_queued.erase( entry.bank != nullptr ? static_cast<void const *>( entry.bank ) : entry.job.get() );
             m_queue.erase( first );
             ++m_working;
         }
-        // the epoch the load is of: a bank loaded or let go of meanwhile doesn't take it (geometry_bank::adopt())
         result done;
-        done.bank = bank;
-        done.epoch = bank->epoch();
-        done.ok = bank->source()->load( done.data, bank->plain_layout(), done.error );
+        if( entry.job != nullptr ) {
+            entry.job->run();
+            done.job = std::move( entry.job );
+            done.ok = true;
+        }
+        else {
+            // the epoch the load is of: a bank loaded or let go of meanwhile doesn't take it (geometry_bank::adopt())
+            auto *bank { entry.bank };
+            done.bank = bank;
+            done.epoch = bank->epoch();
+            done.ok = bank->source()->load( done.data, bank->plain_layout(), done.error );
+        }
         {
             std::scoped_lock lock { m_mutex };
             m_done.emplace_back( std::move( done ) );
@@ -111,28 +149,32 @@ geometry_streamer::work( std::stop_token const Stop ) {
     }
 }
 
-void
+std::size_t
 geometry_streamer::hand_over_one( result &Result ) {
 
+    if( Result.job != nullptr ) {
+        return Result.job->finish();
+    }
     auto &bank { *Result.bank };
     if( false == Result.ok ) {
         if( false == bank.fail_load( Result.epoch ) ) {
-            return; // loaded meanwhile by the thread which read it
+            return bank.data_bytes(); // loaded meanwhile by the thread which read it
         }
         ++m_failed;
         if( bank.failures() == 1 ) {
             ErrorLog( std::format( "Bad model: the geometry of \"{}\" can't be loaded: {}", bank.source()->name(), Result.error ), logtype::model );
         }
-        return;
+        return bank.data_bytes();
     }
     if( false == bank.adopt( Result.data, Result.epoch ) ) {
         // loaded meanwhile by the thread which read it, or let go of
-        return;
+        return bank.data_bytes();
     }
     ++m_loaded;
     m_adoptions.fetch_add( 1 );
     std::scoped_lock lock { m_mutex };
     m_resident.push_back( &bank );
+    return bank.data_bytes();
 }
 
 std::size_t
@@ -151,9 +193,8 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
         {
             // the chunks of the bank change while no walk of the passes draws (gfx::walk_sync)
             gfx::walk_sync::change change;
-            hand_over_one( done );
+            handed += hand_over_one( done );
         }
-        handed += done.bank->data_bytes();
         if( ( Bytes > 0 ) && ( ( handed >= Bytes ) || ( std::chrono::steady_clock::now() - start >= Time ) ) ) {
             break;
         }
@@ -164,10 +205,19 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
 void
 geometry_streamer::update() {
 
-    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ) );
+    // the banks used since the update before were stamped with its clock, or this one's by a walk running meanwhile: the sweep measures
+    // their idle time from it, so a long frame (a window dragged, a hitch) doesn't let go of the banks in use
+    auto const previous { m_now.load() };
+    m_now.store( static_cast<std::uint32_t>( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - m_start ).count() ) + m_testoffset );
     hand_over( frame_bytes, frame_time );
     report_failures();
-    sweep();
+    sweep( previous );
+}
+
+void
+geometry_streamer::advance_clock_for_test( std::uint32_t const Milliseconds ) {
+
+    m_testoffset += Milliseconds;
 }
 
 std::size_t
@@ -224,29 +274,34 @@ geometry_streamer::report_failures() {
 }
 
 void
-geometry_streamer::sweep() {
+geometry_streamer::sweep( std::uint32_t const Clock ) {
 
     std::vector<geometry_bank *> unused;
     {
         std::scoped_lock lock { m_mutex };
         if( m_resident.empty() ) { return; }
-        auto const clock { now() };
         auto const lifetime { static_cast<std::uint32_t>( std::max( 0.f, Global.modelstreaming_evictafter ) * 1000.f ) };
         std::size_t bytes { 0 };
         if( Global.modelstreaming_budget > 0 ) {
             for( auto const *bank : m_resident ) {
-                bytes += bank->data_bytes();
+                if( bank->source()->Budgeted() ) {
+                    bytes += bank->data_bytes();
+                }
             }
         }
         auto const overbudget { ( Global.modelstreaming_budget > 0 ) && ( bytes > ( static_cast<std::size_t>( Global.modelstreaming_budget ) << 20 ) ) };
-        auto const limit { overbudget ? std::min( lifetime, over_budget_unused_ms ) : lifetime };
+        auto const budgetedlimit { overbudget ? std::min( lifetime, over_budget_unused_ms ) : lifetime };
         for( std::size_t step = 0; ( step < sweep_count ) && ( false == m_resident.empty() ); ++step ) {
             if( m_sweepcursor >= m_resident.size() ) {
                 m_sweepcursor = 0;
             }
             auto *bank { m_resident[ m_sweepcursor ] };
             auto const gone { bank->state() != residency::resident };
-            auto const stale { ( false == gone ) && ( false == bank->pinned() ) && ( clock - bank->last_used() > limit ) };
+            auto const limit { bank->source()->Budgeted() ? budgetedlimit : lifetime };
+            // a bank used after Clock (by a walk running while the clock moved on) is newer than it: the difference taken signed, as it
+            // holds across the wrap of the clock
+            auto const idle { static_cast<std::int32_t>( Clock - bank->last_used() ) };
+            auto const stale { ( false == gone ) && ( false == bank->pinned() ) && ( idle > static_cast<std::int32_t>( limit ) ) };
             if( false == ( gone || stale ) ) {
                 ++m_sweepcursor;
                 continue;
@@ -308,6 +363,17 @@ geometry_streamer::stop() {
     m_wake.notify_all();
     threads.clear(); // joined here
     std::scoped_lock lock { m_mutex };
+    // the jobs dropped are run when they're asked for again after resume()
+    for( auto const &entry : m_queue | std::views::values ) {
+        if( entry.job != nullptr ) {
+            entry.job->m_requested.store( false );
+        }
+    }
+    for( auto const &done : m_done ) {
+        if( done.job != nullptr ) {
+            done.job->m_requested.store( false );
+        }
+    }
     m_queue.clear();
     m_queued.clear();
     m_done.clear();

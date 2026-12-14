@@ -305,6 +305,21 @@ gfx::CompactMesh SectionBlock::Mesh( std::size_t const Shape ) const {
     return mesh;
 }
 
+gfx::bank_data BankData( SectionBlock const &Block ) {
+
+    gfx::bank_data data;
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        if( Block.shapes[ index ].vertexCount == 0 ) { continue; }
+        auto mesh { Block.Mesh( index ) };
+        auto &chunk { data.emplace_back() };
+        chunk.indices = std::move( mesh.indices );
+        chunk.positions = std::move( mesh.positions );
+        chunk.attributes = std::move( mesh.attributes );
+        chunk.userdata = std::move( mesh.userdata );
+    }
+    return data;
+}
+
 std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userdata_array const &Userdata, glm::dvec3 const &Origin ) {
 
     auto hash { hashPoint( world_logic_cache::fnv1a( {} ), Origin ) };
@@ -428,15 +443,12 @@ std::uint64_t EngineHash( std::uint64_t const Build ) {
     return world_logic_cache::fnv1a( "shape blocks 3", Build );
 }
 
-std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile ) {
+std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets ) {
 
-    auto name { Scenariofile };
-    auto const marks { name.find_first_not_of( '$' ) };
-    name.erase( 0, std::min( marks, name.size() ) );
-    if( auto const dot { name.rfind( '.' ) }; dot != std::string::npos && name.find_first_of( "/\\", dot ) == std::string::npos ) {
-        name.erase( dot );
-    }
-    return Sceneryfolder + name + ".shapes.eu07";
+    // named as the cache of the logic whose source hash it holds, so that each of those caches has one of its own
+    auto name { world_logic_cache::file_name( Sceneryfolder, Scenariofile, Chosentrainsets ) };
+    name.resize( name.size() - std::string_view { ".logic.eu07" }.size() );
+    return name + ".shapes.eu07";
 }
 
 std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, SectionBlock>> const &Blocks, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source ) {
@@ -582,6 +594,30 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
     std::vector<world_cache::chunk> chunks;
     m_input.clear();
     if( auto const failure { m_reader.read_block( m_input, *entry, chunks ) }; false == failure.empty() ) {
+        Reason = failure;
+        return false;
+    }
+    if( false == Decode( chunks, Block ) ) {
+        Reason = "a block isn't whole";
+        return false;
+    }
+    return true;
+}
+
+bool Reader::ReadApart( world_geometry::tile_id const Tile, SectionBlock &Block, std::string &Reason ) const {
+
+    auto const entry { m_reader.find( Tile, 0 ) };
+    if( false == entry.has_value() ) {
+        Reason = "there's no block of the section";
+        return false;
+    }
+    std::ifstream input( m_filename, std::ios::binary );
+    if( false == input.is_open() ) {
+        Reason = "the file can't be opened";
+        return false;
+    }
+    std::vector<world_cache::chunk> chunks;
+    if( auto const failure { m_reader.read_block( input, *entry, chunks ) }; false == failure.empty() ) {
         Reason = failure;
         return false;
     }
