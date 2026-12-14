@@ -44,6 +44,8 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <unordered_set>
 
 namespace
@@ -102,6 +104,22 @@ material_handle bed_of(TTrack const &Track)
 	if (Track.eType == tt_Switch)
 		return Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	return Track.m_material2;
+}
+
+// what a track keeps of a texture typed into a field, as TTrack::Load() keeps it: the name of one which loads as null, else nothing
+std::string keptName(material_handle const Material, std::string_view const Text)
+{
+	std::string name{Text};
+	if (Material != null_handle || name.empty() || name == "none")
+		return {};
+	replace_slashes(name);
+	return name;
+}
+
+// texture 1 or 2 of the track is already the one typed, its kept name included
+bool holdsMaterial(TTrack const &Track, std::size_t const Index, material_handle const Material, std::string_view const Kept)
+{
+	return (Index == 0 ? Track.m_material1 : Track.m_material2) == Material && Track.unloadedMaterials[Index] == Kept;
 }
 
 // image of the first texture of a material, 0 while there's none; reading a texture takes a moment, a few of them go in a frame
@@ -403,14 +421,15 @@ std::vector<track_property> make_properties()
 		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == Track.m_material1 && (Track.eType != tt_Switch || material == Track.m_material2))
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 0, material, kept) && (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept)))
 				return false;
 			Track.m_material1 = material;
-			Track.unloadedMaterials[0].clear();
+			Track.unloadedMaterials[0] = kept;
 			if (Track.eType == tt_Switch)
 			{
 				Track.m_material2 = material;
-				Track.unloadedMaterials[1].clear();
+				Track.unloadedMaterials[1] = kept;
 			}
 			return true;
 		};
@@ -427,10 +446,11 @@ std::vector<track_property> make_properties()
 		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material2); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (Track.eType != tt_Switch || material == Track.m_material2)
+			auto const kept{keptName(material, Text)};
+			if (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept))
 				return false;
 			Track.m_material2 = material;
-			Track.unloadedMaterials[1].clear();
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
@@ -467,15 +487,18 @@ std::vector<track_property> make_properties()
 		property.get = [](TTrack const &Track) { return editor_track::material_name(bed_of(Track)); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == bed_of(Track))
-				return false;
 			if (Track.eType == tt_Switch)
-				Track.SwitchExtension->m_material3 = material;
-			else
 			{
-				Track.m_material2 = material;
-				Track.unloadedMaterials[1].clear();
+				if (material == bed_of(Track))
+					return false;
+				Track.SwitchExtension->m_material3 = material;
+				return true;
 			}
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 1, material, kept))
+				return false;
+			Track.m_material2 = material;
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
