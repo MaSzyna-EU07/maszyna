@@ -783,6 +783,11 @@ storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uin
     auto const chosentrainsets { false == State.cachesettings.trainset_overrides.empty() };
     auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
     if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+    if( State.census.has_value() ) {
+        for( auto const &line : scene::prefab_census::SummaryLines( State.census->Summarise( 5 ) ) ) {
+            WriteLog( line );
+        }
+    }
     if( auto const reason { openShapeCache( State.scenariofile, chosentrainsets, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
         return;
@@ -1302,6 +1307,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
+	if( terrainblocks && state->recording ) {
+		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way
+		state->census.emplace();
+	}
 	if( terrainblocks && state->recording && Global.world_streaming ) {
 		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
 		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
@@ -2001,6 +2010,11 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         ~recording_scope() { target = nullptr; }
     } const recordingscope { m_recording };
     m_recording = ( state->recording ? state.get() : nullptr );
+    struct census_scope {
+        scene::prefab_census::Census *&target;
+        ~census_scope() { target = nullptr; }
+    } const censusscope { prefabCensus };
+    prefabCensus = ( state->census.has_value() ? &*state->census : nullptr );
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
@@ -2216,6 +2230,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == state->scratchpad.binary.terrainBlocks ) {
 		// world.terrain: where the binary file of the scenery would be, before the roads and the sweeps make their shapes each load
 		attachShapeCache( *state, shapeCacheEngine( logic_cache_engine() ), scene::height_layer::EngineHash( logic_cache_engine() ) );
+		// logged with the cache of the shapes, or not at all
+		state->census.reset();
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
 			scene::FarTerrain.Open(
@@ -2679,13 +2695,31 @@ recordModelFiles( cParser &Input, std::string const &Model ) {
     }
 }
 
-// reads the shape of the node and puts it in the region
+// the shape read, for the census of the prefabs: the root template instance it comes from, what it looks like and where the loader
+// puts it
 void
-importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+noteShape( scene::prefab_census::Census &Census, cParser &Input, scene::scratch_data const &Scratchpad, scene::shape_node const &Shape ) {
+
+    auto const &data { Shape.data() };
+    scene::prefab_census::Look const look { GfxRenderer->Material( data.material )->GetName(), data.rangesquared_min, data.rangesquared_max, data.lighting.diffuse, data.lighting.ambient, data.lighting.specular };
+    scene::prefab_census::Placement const where {
+        ( Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : Scratchpad.location.offset.top() ),
+        Scratchpad.location.rotation,
+        ( Scratchpad.location.scale.empty() ? glm::vec3 { 1.f } : Scratchpad.location.scale.top() ) };
+    auto const instance { Input.RootTemplate() };
+    Census.Add( instance.number, instance.file, data.vertices, look, where );
+}
+
+// reads the shape of the node and puts it in the region; the census of the prefabs counts it, if one is taken
+void
+importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material, scene::prefab_census::Census *Census ) {
 
     ++Scratchpad.binary.geometry_imported;
     auto shape { scene::shape_node().import_from( Input, Nodedata ) };
     Material = shape.data().material;
+    if( Census != nullptr ) {
+        noteShape( *Census, Input, Scratchpad, shape );
+    }
     if( true == Global.editor_session ) {
         shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
     }
@@ -2703,17 +2737,17 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
 // tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache. the
 // logic cache leaves the statement out altogether (world_logic_cache::split_tape)
 void
-readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material, scene::prefab_census::Census *Census ) {
 
     if( ( true == Scratchpad.binary.terrainBlocks ) && Input.replaying() ) {
         Input.SkipUntil( "endtri" );
         return;
     }
     if( true == Scratchpad.binary.terrainBlocks ) {
-        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material ]() { importTriangleShape( Input, Scratchpad, Nodedata, Material ); } );
+        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material, Census ]() { importTriangleShape( Input, Scratchpad, Nodedata, Material, Census ); } );
     }
     else {
-        importTriangleShape( Input, Scratchpad, Nodedata, Material );
+        importTriangleShape( Input, Scratchpad, Nodedata, Material, Census );
     }
 }
 
@@ -3049,7 +3083,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         material_handle material { null_handle };
         if( false == skip ) {
-            readTriangleShape( Input, Scratchpad, nodedata, material );
+            readTriangleShape( Input, Scratchpad, nodedata, material, prefabCensus );
             // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
             m_statementmade.cachedShapes = ( m_recording != nullptr ) && Scratchpad.binary.terrainBlocks;
         }
