@@ -156,11 +156,14 @@ struct global_settings {
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
-    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). the first
     // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
     // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
-    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. off by
-    // default: then nothing changes
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. a load from the
+    // cache, with the opengl 4.6 or the vulkan renderer: the shapes of a section are made of its block by the threads of the geometry
+    // streamer, in a ring around the camera and along the route of the player's train ahead of it, and their meshes are let go of after
+    // modelstreaming.evictafter seconds out of it; the tracks and the traction of a section are made between frames before it's drawn. off
+    // by default: then nothing changes
     bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
@@ -434,12 +437,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
     double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
     double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
     double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
     double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
@@ -609,6 +612,9 @@ struct global_settings {
 	int screens_cabframes{4}; // the script screens in the cab are refreshed every so many rendered frames
 	int screens_externalframes{30}; // the script screens outside the cab (destination signs) are refreshed every so many rendered frames
 	bool screens_gpupost{true}; // the post-processing of the script screens (image:led_post, image:resize) on the gpu, when the renderer can
+	// screens.display: a lit script screen shows the very image of its script on the monitor, whatever light falls on it and whatever
+	// the exposure and the tonemapping make of the scene (as with the legacy renderer); off, it is lit as any other surface
+	bool screensDisplay{true};
 
     bool gfx_skiprendering = false;
     // the size of the image the scene of the main window is drawn to: -1 until the renderer works it out from the window and
