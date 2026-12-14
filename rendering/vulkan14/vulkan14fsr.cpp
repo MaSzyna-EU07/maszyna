@@ -365,16 +365,11 @@ struct Fsr::State
 	}
 };
 
-Fsr::Fsr() : m_state{std::make_unique<State>()} {}
+Fsr::Fsr() : state{std::make_unique<State>()} {}
 
 Fsr::~Fsr()
 {
 	Shutdown();
-}
-
-bool Fsr::Compiled()
-{
-	return true;
 }
 
 void Fsr::DeviceExtensions(std::vector<std::string> &Extensions)
@@ -387,7 +382,7 @@ void Fsr::DeviceExtensions(std::vector<std::string> &Extensions)
 
 bool Fsr::Init(VkPhysicalDevice const Physical, VkDevice const Device, std::string &Reason)
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	if (s.library != nullptr)
 	{
 		return s.available;
@@ -418,7 +413,7 @@ bool Fsr::Init(VkPhysicalDevice const Physical, VkDevice const Device, std::stri
 
 void Fsr::Shutdown()
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	if (s.library == nullptr)
 	{
 		return;
@@ -433,14 +428,14 @@ void Fsr::Shutdown()
 	s.available = false;
 }
 
-bool Fsr::available() const
+bool Fsr::Available() const
 {
-	return m_state->available;
+	return state->available;
 }
 
-bool Fsr::plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
+bool Fsr::Plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	if ((false == s.available) || (Output.x < 64) || (Output.y < 32))
 	{
 		return false;
@@ -473,9 +468,9 @@ bool Fsr::plan(glm::ivec2 const &Output, float const Scale, glm::ivec2 &Render)
 	return true;
 }
 
-float Fsr::lod_bias() const
+float Fsr::LodBias() const
 {
-	auto const &s{*m_state};
+	auto const &s{*state};
 	if ((s.planOutput.x <= 0) || (s.planRender.x <= 0))
 	{
 		return 0.f;
@@ -484,9 +479,9 @@ float Fsr::lod_bias() const
 	return std::log2(static_cast<float>(s.planRender.x) / static_cast<float>(s.planOutput.x)) - 1.f;
 }
 
-std::uint32_t Fsr::jitter_phases() const
+std::uint32_t Fsr::JitterPhases() const
 {
-	auto const &s{*m_state};
+	auto const &s{*state};
 	if ((s.planOutput.x <= 0) || (s.planRender.x <= 0))
 	{
 		return 8;
@@ -496,9 +491,9 @@ std::uint32_t Fsr::jitter_phases() const
 	return static_cast<std::uint32_t>(std::clamp(std::ceil(8.f * ratio * ratio), 8.f, 128.f));
 }
 
-void Fsr::evaluate(command_stream &Commands, frame_inputs const &Inputs, deletion_queue &Deletions, std::uint64_t const Value)
+void Fsr::Evaluate(command_stream &Commands, FrameInputs const &Inputs, deletion_queue &Deletions, std::uint64_t const Value)
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	if ((false == s.available) || s.failed || (Inputs.colour == nullptr) || (Inputs.depth == nullptr) || (Inputs.motion == nullptr) || (Inputs.output == nullptr))
 	{
 		return;
@@ -525,7 +520,7 @@ void Fsr::evaluate(command_stream &Commands, frame_inputs const &Inputs, deletio
 	s.jitter = Inputs.jitter * glm::vec2{s.flipX ? -1.f : 1.f, s.flipY ? -1.f : 1.f};
 	s.reset = Inputs.reset || s.resetWanted;
 	s.resetWanted = false;
-	s.frameTime = Inputs.frame_time;
+	s.frameTime = Inputs.frameTime;
 	s.znear = Inputs.znear;
 	s.zfar = Inputs.zfar;
 	s.fov = Inputs.fov;
@@ -533,9 +528,9 @@ void Fsr::evaluate(command_stream &Commands, frame_inputs const &Inputs, deletio
 	Commands.external(&State::record, &s);
 }
 
-std::string Fsr::sync()
+std::string Fsr::Sync()
 {
-	auto &s{*m_state};
+	auto &s{*state};
 	s.seenFailed = s.failed;
 	s.seenError = s.error;
 	s.seenFeature = s.made;
@@ -547,14 +542,14 @@ std::string Fsr::sync()
 	return {};
 }
 
-bool Fsr::failed() const
+bool Fsr::Failed() const
 {
-	return m_state->seenFailed;
+	return state->seenFailed;
 }
 
-std::string Fsr::info() const
+std::string Fsr::Info() const
 {
-	auto const &s{*m_state};
+	auto const &s{*state};
 	if (false == s.available)
 	{
 		return "fsr: not available";
@@ -573,10 +568,10 @@ std::string Fsr::info() const
 	                   (feature.flags & FFX_UPSCALE_ENABLE_AUTO_EXPOSURE) != 0 ? "its own exposure" : "given the exposure of the tonemapping", s.memory / (1024 * 1024));
 }
 
-void Fsr::draw_debug_ui()
+void Fsr::DrawDebugUi()
 {
-	auto &s{*m_state};
-	ImGui::TextUnformatted(info().c_str());
+	auto &s{*state};
+	ImGui::TextUnformatted(Info().c_str());
 	if (false == s.available)
 	{
 		return;
@@ -596,14 +591,9 @@ struct Fsr::State
 {
 };
 
-Fsr::Fsr() : m_state{std::make_unique<State>()} {}
+Fsr::Fsr() : state{std::make_unique<State>()} {}
 
 Fsr::~Fsr() = default;
-
-bool Fsr::Compiled()
-{
-	return false;
-}
 
 void Fsr::DeviceExtensions(std::vector<std::string> &) { /* nothing is asked for without the sdk */ }
 
@@ -615,46 +605,46 @@ bool Fsr::Init(VkPhysicalDevice, VkDevice, std::string &Reason)
 
 void Fsr::Shutdown() { /* nothing was made without the sdk */ }
 
-bool Fsr::available() const
+bool Fsr::Available() const
 {
 	return false;
 }
 
-bool Fsr::plan(glm::ivec2 const &, float, glm::ivec2 &)
+bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &)
 {
 	return false;
 }
 
-float Fsr::lod_bias() const
+float Fsr::LodBias() const
 {
 	return 0.f;
 }
 
-std::uint32_t Fsr::jitter_phases() const
+std::uint32_t Fsr::JitterPhases() const
 {
 	return 8;
 }
 
-void Fsr::evaluate(command_stream &, frame_inputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ }
+void Fsr::Evaluate(command_stream &, FrameInputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ }
 
-std::string Fsr::sync()
+std::string Fsr::Sync()
 {
 	return {};
 }
 
-bool Fsr::failed() const
+bool Fsr::Failed() const
 {
 	return false;
 }
 
-std::string Fsr::info() const
+std::string Fsr::Info() const
 {
 	return "fsr: not in this build (WITH_FSR)";
 }
 
-void Fsr::draw_debug_ui()
+void Fsr::DrawDebugUi()
 {
-	ImGui::TextUnformatted(info().c_str());
+	ImGui::TextUnformatted(Info().c_str());
 }
 
 #endif

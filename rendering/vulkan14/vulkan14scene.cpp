@@ -739,8 +739,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		// the inputs of dlss made by the first two serve fsr as well
-		if (Global.GfxUpscaling())
+		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
