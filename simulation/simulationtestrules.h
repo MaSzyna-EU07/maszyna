@@ -58,6 +58,10 @@ struct test_command_line {
 	// (exit code 16), and by the editor when it compiles a scenery after a save (docs/world-format-eu07.md, section 10, E2): that file
 	// is the player's own, written by their game
 	bool keep_binary_terrain{false};
+	// --reuse-segments, with --build-caches: the shared segments of the logic cache written before which are as they were are taken
+	// over rather than made again (docs/world-format-eu07.md, section 10, E2). the editor asks for it when it compiles a scenery after
+	// a save; without it the caches are made whole, as for the release packages
+	bool reuse_segments{false};
 	// --player-settings, with --build-caches: the player's eu07.ini is read in place of that of the game folder, as a start outside the
 	// test mode reads it, so that the editor's compiler loads with the settings the next game load has (they are in the hash of the caches)
 	bool player_settings{false};
@@ -142,8 +146,9 @@ test_verdict cache_build_verdict(std::span<std::string const> Written, std::span
 // wrote itself: it does unless --keep-binary-terrain trusts the one there
 bool RemovesFoundBinaryTerrain(bool buildCaches, bool keepBinaryTerrain);
 // the arguments of a run of --build-caches for the scenario (after the program), as the editor starts it after a save: the player's
-// eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), and
-// --keep-binary-terrain, as the binary terrain file there is the player's own
+// eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), the
+// unchanged shared segments of the logic cache taken over (--reuse-segments), and --keep-binary-terrain, as the binary terrain file
+// there is the player's own
 std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles);
 // what the editor does once a run of --build-caches it started ended with the result
 enum class CacheBuildNext {

@@ -97,6 +97,8 @@ std::string combinationError(test_command_line const &Options)
 		return "--keep-binary-terrain needs --build-caches";
 	if (Options.player_settings && Options.build_caches.empty())
 		return "--player-settings needs --build-caches";
+	if (Options.reuse_segments && Options.build_caches.empty())
+		return "--reuse-segments needs --build-caches";
 	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
 	if (Options.no_assets && false == Options.build_caches.empty())
 		return "--build-caches loads the assets, it can't go with --test-no-assets";
@@ -141,6 +143,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		else if (option == "--player-settings")
 		{
 			result.player_settings = true;
+		}
+		else if (option == "--reuse-segments")
+		{
+			result.reuse_segments = true;
 		}
 		else if (option == "--build-caches")
 		{
@@ -280,6 +286,7 @@ std::vector<std::string> cache_build_arguments(std::string_view const Scenario, 
 	}
 	arguments.emplace_back("--build-caches");
 	arguments.emplace_back(Scenario);
+	arguments.emplace_back("--reuse-segments");
 	arguments.emplace_back("--keep-binary-terrain");
 	return arguments;
 }

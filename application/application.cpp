@@ -893,12 +893,20 @@ int eu07_application::run()
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+		// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
+		// of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
 		{
 			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			auto const streamsshapes{scene::basic_section::StreamsShapes()};
 			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
 				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			if (streamsgeometry)
+			if (simulation::is_ready && streamsshapes)
+			{
+				auto const route{simulation::Region->RouteAhead(simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr)};
+				simulation::Region->PrefetchShapes(Global.pCamera.Pos, route, std::chrono::milliseconds{1});
+			}
+			if (streamsgeometry || streamsshapes)
 				gfx::geometry_streamer::instance().update();
 		}
 
@@ -997,6 +1005,12 @@ void eu07_application::exit()
 	};
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
+	if (scene::basic_section::StreamsShapes())
+	{
+		// world.streaming: how often a section in view wasn't there yet, drawn by the far terrain (docs/world-streaming.md, S4)
+		auto const [frames, sections]{scene::basic_section::Waiting()};
+		WriteLog(std::format("Shape cache: sections in view not made yet in {} frames, {} sections in all (world.streaming)", frames, sections));
+	}
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1501,6 +1515,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
+	Global.test.reuse_segments = testcommandline.reuse_segments;
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1594,7 +1609,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--player-settings")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1637,7 +1652,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-ini settingsfile]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
-			          << " [--build-caches scenariofile [--keep-binary-terrain] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
@@ -1695,6 +1710,15 @@ int eu07_application::init_glfw()
 	// set before glfwInit(), so a failure of the start itself is told too
 	glfwSetErrorCallback(glfw_error_callback);
 
+	if (auto const *vulkan{gfx_renderer_factory::get_instance()->backend("vulkan")}; (vulkan != nullptr) && (vulkan->beforeGlfwInit != nullptr))
+	{
+		vulkan->beforeGlfwInit();
+	}
+
+#ifdef __APPLE__
+	// glfw would otherwise move to Contents/Resources of MaSzyna.app, away from the game folder
+	glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
+#endif
 	if (glfwInit() == GLFW_FALSE)
 	{
 		ErrorLog("Bad init: failed to initialize glfw");
@@ -1722,6 +1746,12 @@ void eu07_application::select_gfx_backend()
 	auto *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
+	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
+	if ((Global.GfxRenderer == "default") && (factory->backend("modern") == nullptr))
+	{
+		Global.GfxRenderer = "vulkan";
+	}
+
 	if (Global.GfxRenderer == "vulkan")
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
@@ -1737,7 +1767,14 @@ void eu07_application::select_gfx_backend()
 		}
 		if (m_gfxbackend == nullptr)
 		{
-			WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			if (factory->backend("modern") == nullptr)
+			{
+				ErrorLog("gfxrenderer vulkan: not available (" + reason + "), and this build has no other renderer");
+			}
+			else
+			{
+				WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			}
 			crashreport_add_info("gfxrenderer_fallback", reason);
 			Global.GfxRenderer = "default";
 		}

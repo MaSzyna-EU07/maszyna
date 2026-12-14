@@ -70,6 +70,8 @@ bool null_renderer::Init( GLFWwindow *Window )
         return false;
     }
     // the textures are cut down to the size the renderers drawing them take before what's known of them is read (load_DDS())
+    // (they cap it at the device's limit too, which can't lower it: maxtexturesize is clamped to 8192 when it's parsed, and gl 4.6 and
+    // vulkan 1.4 give at least that)
     Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
     textureBank = std::make_unique<texture_bank>( []() -> texture_source * { return new DescribedTexture(); } );
     materialBank.emplace();

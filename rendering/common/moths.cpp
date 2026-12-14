@@ -13,16 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string>
 #include "utilities/Globals.h"
-#include "model/AnimModel.h"
-#include "scene/scenenode.h"
-#include "scene/scenelayers.h"
-#include "simulation/simulation.h"
 
 namespace
 {
-
-// the model of a swarm, models/ and the extension left out
-char const *const Swarmmodel{"animals/cmy"};
 
 // a number 0-1 for the place, the same every time for the same place (whole half metres)
 double place_number(glm::dvec3 const &Position)
@@ -37,6 +30,22 @@ double place_number(glm::dvec3 const &Position)
 	hash *= 0xc4ceb9fe1a85ec53ull;
 	hash ^= hash >> 33;
 	return static_cast<double>(hash >> 11) / static_cast<double>(1ull << 53);
+}
+
+// the seed of a swarm at a place (its moths, their flight, moths.vert): of the whole metres of its place (the edges 0.37 away from
+// the round values), hashed
+std::uint32_t swarmSeed(glm::dvec3 const &position)
+{
+	auto const x{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.x + 0.37)))};
+	auto const y{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.y + 0.37)))};
+	auto const z{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.z + 0.37)))};
+	std::uint32_t seed{x * 73856093u ^ y * 19349663u ^ z * 83492791u};
+	seed ^= seed >> 16;
+	seed *= 0x7feb352du;
+	seed ^= seed >> 15;
+	seed *= 0x846ca68bu;
+	seed ^= seed >> 16;
+	return seed;
 }
 
 // moths fly in the warm part of the year
@@ -62,10 +71,6 @@ void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Ca
 	if ((lookup != m_lamps.end()) && (glm::length(lookup->second.position - Light.position) > 0.5))
 	{
 		// another lamp in the place of the one met before (the editor took it away and put a new one)
-		if (lookup->second.model != nullptr)
-		{
-			lookup->second.model->visible(false);
-		}
 		lookup = m_lamps.end();
 		m_lamps.erase(key);
 	}
@@ -90,21 +95,9 @@ void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Ca
 		}
 		if (chosen)
 		{
-			auto const definition{"node " + std::to_string(static_cast<int>(std::ceil(Range))) + " 0 none model 0 0 0 0 " + std::string{Swarmmodel} + ".t3d none endmodel"};
-			auto *model{simulation::State.create_model(definition, "none", Light.position)};
-			if (model != nullptr)
-			{
-				// not a part of the scenery: no layer of it, not saved, not edited
-				scene::Layers.count(model->layer(), scene::layer_item::model, -1);
-				model->layer(null_handle);
-				model->m_dirty = false;
-				model->m_generated = true;
-				model->visible(false);
-				++scene::node_state_version;
-				entry.model = model;
-				m_places.emplace_back(Light.position);
-				++m_count;
-			}
+			entry.chosen = true;
+			m_places.emplace_back(Light.position);
+			++m_count;
 		}
 		lookup = m_lamps.emplace(key, entry).first;
 	}
@@ -123,28 +116,34 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		}
 	}
 	// the swarms of the lamps lit in this frame are shown. a swarm shown before stays so while its lamp is out of the lights of the
-	// frame by its distance (the range of the swarm, as of its node, hides it there): it changes, and the version of the state of
-	// the nodes with it, only when its lamp goes out, not each time the camera passes the range of the lights
+	// frame by its distance, not each time the camera passes the range of the lights; drawn to the range of the swarms
 	auto const keepbeyond{static_cast<double>(Global.moths_range) * 0.9};
+	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
+	drawnSwarms.clear();
 	for (auto &lamp : m_lamps)
 	{
 		auto &entry{lamp.second};
-		if (entry.model == nullptr)
+		if (false == entry.chosen)
 		{
 			continue;
 		}
-		auto const shown{flying && ((entry.seen == Framestamp) || (entry.model->visible() && (glm::length(entry.position - Camera) > keepbeyond)))};
-		entry.model->visible(shown);
-		m_shown += (shown ? 1 : 0);
+		auto const distance{glm::length(entry.position - Camera)};
+		entry.shown = flying && ((entry.seen == Framestamp) || (entry.shown && (distance > keepbeyond)));
+		m_shown += (entry.shown ? 1 : 0);
+		if (entry.shown && (distance <= drawrange))
+		{
+			drawnSwarms.emplace_back(DrawnSwarm{entry.position, swarmSeed(entry.position)});
+		}
 	}
 }
 
 void gfx::moths::reset()
 {
-	// the instances go with the scenery
+	// the swarms go with the scenery
 	m_lamps.clear();
 	m_places.clear();
+	drawnSwarms.clear();
 	m_shown = 0;
 	m_count = m_shown;
 }

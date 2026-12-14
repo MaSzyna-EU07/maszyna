@@ -548,6 +548,27 @@ float physics::door_data::OpenDuration(basic_door const &door, bool const localo
 	return -1.f;
 }
 
+// the position of a folding door after deltatime of its move, in the times of the .fiz. closing, it swings to 50% and,
+// with DoorFoldHold, holds there with the wings rocking a little towards the closed door, a bit differently each time,
+// then shuts; opening, it slows down there
+float physics::door_data::moveFold(basic_door &door, bool const opening, double const deltatime) const
+{
+	if (false == door.fold.begun || door.fold.opening != opening)
+	{
+		auto const times{door_wings::fold_times_of(range, open_rate, close_rate, foldHold)};
+		door_wings::fold_rocking rocking;
+		if (false == opening && times.hold > 0.f)
+		{
+			// drawn only for a hold, so the random numbers of the vehicles without one go as they did
+			rocking.amplitude = static_cast<float>(Random(1.0, 2.5));
+			rocking.frequency = static_cast<float>(Random(0.25, 0.5));
+			rocking.phase = static_cast<float>(Random(0.0, 6.283));
+		}
+		door_wings::fold_begin(door.fold, door.position, range, opening, times, rocking);
+	}
+	return door_wings::fold_advance(door.fold, door.position, range, static_cast<float>(deltatime));
+}
+
 // a door and its step moved as they open or close
 void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime) const
 {
@@ -561,7 +582,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 			door.open_delay += static_cast<float>(Deltatime);
 			if (door.open_delay > open_delay)
 			{
-				door.position = std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
+				door.position = type == door_wings::fold_type ? moveFold(door, true, Deltatime) :
+				                                                std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
 			}
 		}
 		door.close_delay = 0.f;
@@ -572,7 +594,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 		door.close_delay += static_cast<float>(Deltatime);
 		if (door.close_delay > close_delay)
 		{
-			door.position = std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
+			door.position = type == door_wings::fold_type ? moveFold(door, false, Deltatime) :
+			                                                std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
 		}
 		door.open_delay = 0.f;
 	}

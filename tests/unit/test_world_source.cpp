@@ -693,3 +693,161 @@ TEST_CASE("a stamp line which isn't three hexadecimal numbers apart by one space
 	REQUIRE(world_source::read_header(folder.path("p.eu07"), header));
 	CHECK(header.stamps == std::vector<world_logic_cache::file_stamp>{{0x1a, 0x2b, 0x3c}, {4, 5, 0xffffffffffffffffu}});
 }
+
+namespace {
+
+// main.scn of the folder recorded and split with the packages written before in the folder source/ of the folder, those it can take
+// over (world_source::earlier_package), as the build of the hash Engine
+world_source::split_result split_with_earlier(test::scratch_folder const &Folder, std::uint64_t const Engine = 7) {
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, Folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	world_source::earlier_packages earlier;
+	earlier.engine = Engine;
+	earlier.includes = tape.includes();
+	earlier.read = [&Folder](std::string const &File) { return world_source::earlier_package(world_source::folder_name(Folder.path(), File), {}); };
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result, {}, &earlier).empty());
+	return result;
+}
+
+// writes the packages the split made into their folders, with Suffix after the name of each; those taken over hold their files already
+void write_made(test::scratch_folder const &Folder, world_source::split_result &Result, std::string const &Suffix = {}) {
+	for (auto &package : Result.packages) {
+		if (package.taken)
+			continue;
+		package.stamps = world_logic_cache::stamp_files(package.files);
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, {});
+		REQUIRE(world_source::write(world_source::folder_name(Folder.path(), package.file) + Suffix, package).empty());
+	}
+}
+
+// the files in the folder, by their names in it, with their bytes
+std::map<std::string, std::string> files_in(std::string const &Folder) {
+	std::map<std::string, std::string> files;
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
+		if (false == entry.is_regular_file())
+			continue;
+		std::string bytes;
+		REQUIRE(read_file(entry.path().string(), bytes));
+		files.emplace(std::filesystem::relative(entry.path(), Folder).generic_string(), std::move(bytes));
+	}
+	return files;
+}
+
+// whether the packages the split took over and the ones it made are those a split with nothing written before makes: the folder
+// of each package holds the very files that one writes
+void check_as_made_anew(test::scratch_folder const &Folder, world_source::split_result const &Result) {
+	// nothing taken over: the folders it would read are out of its way
+	for (auto const &package : Result.packages)
+		std::filesystem::rename(world_source::folder_name(Folder.path(), package.file), world_source::folder_name(Folder.path(), package.file) + ".kept");
+	auto anew{split_with_earlier(Folder)};
+	REQUIRE(anew.packages.size() == Result.packages.size());
+	write_made(Folder, anew, ".anew");
+	for (auto const &package : Result.packages) {
+		auto const folder{world_source::folder_name(Folder.path(), package.file)};
+		std::filesystem::rename(folder + ".kept", folder);
+		CHECK(files_in(folder) == files_in(folder + ".anew"));
+		std::filesystem::remove_all(folder + ".anew");
+	}
+}
+
+std::vector<bool> taken_of(world_source::split_result const &Result) {
+	std::vector<bool> taken;
+	for (auto const &package : Result.packages)
+		taken.push_back(package.taken);
+	return taken;
+}
+
+} // namespace
+
+TEST_CASE("a package written before is taken over while its run of statements is as it was, and made again when it isn't") {
+	test::scratch_folder const folder{"world_source_earlier"};
+	write_scenery(folder);
+	auto first{split_with_earlier(folder)};
+	REQUIRE(first.packages.size() == 2);
+	CHECK(taken_of(first) == std::vector{false, false});
+	CHECK(first.packages[0].key != 0);
+	CHECK(first.packages[1].key != 0);
+	CHECK(first.packages[0].key != first.packages[1].key);
+	write_made(folder, first);
+
+	SUBCASE("nothing changed: both taken over, their headers as written") {
+		auto const again{split_with_earlier(folder)};
+		REQUIRE(again.packages.size() == 2);
+		CHECK(taken_of(again) == std::vector{true, true});
+		for (std::size_t index = 0; index < 2; ++index) {
+			CHECK(again.packages[index].file == first.packages[index].file);
+			CHECK(again.packages[index].key == first.packages[index].key);
+			CHECK(again.packages[index].files == first.packages[index].files);
+			CHECK(again.packages[index].stamps == first.packages[index].stamps);
+			CHECK(again.packages[index].stands_for == first.packages[index].stands_for);
+		}
+		check_as_made_anew(folder, again);
+	}
+	SUBCASE("a node of one map edited: its package made again, the other taken over") {
+		folder.write("map/d.scm", "node 900 0 D1 model 4 5 6 none 3 endmodel\nrotate 0 0 0\n");
+		auto edited{split_with_earlier(folder)};
+		REQUIRE(edited.packages.size() == 2);
+		CHECK(taken_of(edited) == std::vector{true, false});
+		CHECK(edited.packages[1].key != first.packages[1].key);
+		write_made(folder, edited);
+		check_as_made_anew(folder, edited);
+	}
+	SUBCASE("only a comment of a map edited: the tape is the same, but the package is made again of the new bytes") {
+		folder.write("map/d.scm", "node 900 0 D1 model 1 2 3 none 3 endmodel\nrotate 0 0 0\n// a comment\n");
+		auto edited{split_with_earlier(folder)};
+		CHECK(taken_of(edited) == std::vector{true, false});
+		CHECK(edited.packages[1].key == first.packages[1].key);
+		write_made(folder, edited);
+		check_as_made_anew(folder, edited);
+	}
+	SUBCASE("a comment of another length ahead of the includes: both packages taken over at their new places") {
+		auto scenario{std::string{"// the scenario, longer now\n"}};
+		std::string bytes;
+		REQUIRE(read_file(folder.path("main.scn"), bytes));
+		folder.write("main.scn", scenario + bytes.substr(bytes.find('\n') + 1));
+		auto edited{split_with_earlier(folder)};
+		REQUIRE(edited.packages.size() == 2);
+		// the directives of the run of a after its first one are read at other places in the scenario, which its key leaves out
+		CHECK(taken_of(edited) == std::vector{true, true});
+		check_as_made_anew(folder, edited);
+	}
+	SUBCASE("a line added ahead of the includes, as the editor's //$c: both packages taken over at their new lines") {
+		std::string bytes;
+		REQUIRE(read_file(folder.path("main.scn"), bytes));
+		folder.write("main.scn", bytes.insert(bytes.find('\n') + 1, "//$c 1.000 2.000 3.000 0.10000 0.20000\n"));
+		auto edited{split_with_earlier(folder)};
+		REQUIRE(edited.packages.size() == 2);
+		CHECK(taken_of(edited) == std::vector{true, true});
+		check_as_made_anew(folder, edited);
+	}
+	SUBCASE("the text a package stands for edited, at the same places: the package is made again") {
+		std::string bytes;
+		REQUIRE(read_file(folder.path("main.scn"), bytes));
+		// a comment between the includes of the run of a, which the tape doesn't have
+		auto const at{bytes.find("// between the includes of the map")};
+		REQUIRE(at != std::string::npos);
+		bytes.replace(at, 34, "// BETWEEN the includes of the map");
+		folder.write("main.scn", bytes);
+		auto edited{split_with_earlier(folder)};
+		CHECK(taken_of(edited) == std::vector{false, true});
+		write_made(folder, edited);
+		check_as_made_anew(folder, edited);
+	}
+	SUBCASE("a region file of the package gone: the package is made again") {
+		auto const regions{world_source::folder_name(folder.path(), first.packages[1].file) + "/logic"};
+		REQUIRE(std::filesystem::remove(std::filesystem::directory_iterator{regions}->path()));
+		auto edited{split_with_earlier(folder)};
+		CHECK(taken_of(edited) == std::vector{true, false});
+	}
+	SUBCASE("a package of another build isn't taken over") {
+		CHECK(taken_of(split_with_earlier(folder, 8)) == std::vector{false, false});
+	}
+}
