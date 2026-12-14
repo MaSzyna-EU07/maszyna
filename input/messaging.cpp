@@ -33,6 +33,22 @@ namespace multiplayer {
 
 std::uint32_t const EU07_MESSAGEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 
+#ifdef _WIN32
+namespace {
+
+// puts Text into the Room bytes at Destination with its terminating zero, cut to fit if it is longer; the length put
+std::size_t
+put_string( char *Destination, std::size_t const Room, std::string const &Text ) {
+
+    auto const length { std::min( Text.size(), Room - 1 ) };
+    std::memcpy( Destination, Text.data(), length );
+    Destination[ length ] = '\0';
+    return length;
+}
+
+} // namespace
+#endif
+
 void
 Navigate([[maybe_unused]] std::string const &ClassName, [[maybe_unused]] UINT Msg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam) {
 #ifdef _WIN32
@@ -204,11 +220,11 @@ WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::s
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 2; // 2 - event
-    size_t i = e.length(), j = d.length();
+    // the name of the event, then the one of the activator, each with its length before it and a zero after it
+    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 3, e ) }; // room left for the second length and zero
     r.cString[0] = char(i);
-    strcpy(r.cString + 1, e.c_str()); // zakończony zerem
+    auto const j { put_string( r.cString + 3 + i, sizeof( r.cString ) - 3 - i, d ) };
     r.cString[i + 2] = char(j); // licznik po zerze kończącym
-    strcpy(r.cString + 3 + i, d.c_str()); // zakończony zerem
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(12 + i + j); // 8+dwa liczniki i dwa zera kończące
@@ -225,10 +241,9 @@ WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char f
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
 	r.iComm = 13; // numer komunikatu
-	size_t i = t.length();
 	r.cString[0] = char(fl);
+	auto const i { put_string( r.cString + 2, sizeof( r.cString ) - 2, t ) }; // z zerem kończącym
 	r.cString[1] = char(i);
-	strcpy(r.cString + 2, t.c_str()); // z zerem kończącym
 	COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
 	cData.cbData = (DWORD)(11 + i); // 8+licznik i zero kończące
@@ -245,9 +260,8 @@ WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = n; // numer komunikatu
-    size_t i = t.length();
+    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 1, t ) }; // z zerem kończącym
     r.cString[0] = char(i);
-    strcpy(r.cString + 1, t.c_str()); // z zerem kończącym
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i); // 8+licznik i zero kończące
@@ -271,7 +285,6 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 7; // 7 - dane pojazdu
 	int i = 32;
-	size_t j = Vehicle->asName.length();
     r.iPar[0] = i; // ilość danych liczbowych
     r.fPar[1] = Global.fTimeAngleDeg / 360.0; // aktualny czas (1.0=doba)
     r.fPar[2] = Vehicle->physics->Loc().X; // pozycja X
@@ -333,8 +346,9 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów
-    r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować
-    strcpy(r.cString + i + 1, Vehicle->asName.c_str()); // zakończony zerem
+    // na końcu nazwa, żeby jakoś zidentyfikować
+    auto const j { put_string( r.cString + i + 1, sizeof( r.cString ) - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
+    r.cString[i] = char(j);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i + j); // 8+licznik i zero kończące
@@ -361,13 +375,14 @@ WyslijObsadzone()
 	int i = 0;
     for( auto *vehicle : vehiclelist ) {
         if( vehicle->Mechanik ) {
-            strcpy( r.cString + 64 * i, vehicle->asName.c_str() );
+            // the names in fields of 16 bytes, between the floats of the record
+            put_string( r.cString + 64 * i, 16, vehicle->asName );
             r.fPar[ 16 * i + 4 ] = vehicle->GetPosition().x;
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
-            strcpy( r.cString + 64 * i + 32, vehicle->GetTrack()->RemoteIsolatedName().c_str() );
-            strcpy( r.cString + 64 * i + 48, vehicle->Mechanik->TrainName().c_str() );
+            put_string( r.cString + 64 * i + 32, 16, vehicle->GetTrack()->RemoteIsolatedName() );
+            put_string( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
             i++;
             if( i > 30 ) break;
         }
