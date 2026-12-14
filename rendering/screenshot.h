@@ -1,3 +1,5 @@
+#pragma once
+
 #include <condition_variable>
 #include <mutex>
 
@@ -12,10 +14,9 @@ public:
 	}
 	void End()
 	{
-		{
-			std::scoped_lock const lock{mutex};
-			--running;
-		}
+		// notified under the lock, so that no Wait() returns (and lets the process end) before this thread is done with `done`
+		std::scoped_lock const lock{mutex};
+		--running;
 		done.notify_all();
 	}
 	// blocks until every writer begun has ended
