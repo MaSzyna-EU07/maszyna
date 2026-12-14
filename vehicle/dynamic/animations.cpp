@@ -210,7 +210,7 @@ TAnim::~TAnim()
     switch (iFlags & 0xF0)
     { // usuwanie struktur, zależnie ile zostało stworzonych
     case 0x20: // 2-wahacz, dźwignia itp.
-        delete fParam;
+        delete[] fParam; // made with new[] in TypeSet
         break;
     case 0x50: // 5-pantograf
         delete fParamPants;
