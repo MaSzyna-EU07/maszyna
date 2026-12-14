@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -276,7 +277,9 @@ class EtcsOnboard final : public AtpUnit
 	void takeText(EtcsTrackText const &Text);
 	void modeProfile();
 	void reachModeArea(EtcsModeArea const &Area);
-	void announce(EtcsLevelTransition const &Transition);
+	void announce(EtcsLevelTransition const &Order);
+	// the train is fitted for the level: level 0 always
+	bool fitted(EtcsLevel const Level) const;
 	// the acknowledgement of the transition announced asked for, once the head is in its window
 	void askTransitionAcknowledgement();
 	// a transition to the level is announced
@@ -332,7 +335,8 @@ class EtcsOnboard final : public AtpUnit
 	// what the track gave, on the odometer
 	double odometer{0.0};
 	double speed{0.0}; // [km/h]
-	double acceleration{0.0};
+	double measuredAcceleration{0.0}; // [m/s2] of the change of the speed, smoothed once
+	double acceleration{0.0}; // [m/s2] smoothed again, for the supervision
 	int cab{0}; // driven from, as the last update had it
 	bool hasAuthority{false};
 	EtcsMovementAuthority authority;
@@ -372,6 +376,7 @@ class EtcsOnboard final : public AtpUnit
 	std::vector<StoredMessage> messages;
 	int messageCounter{0};
 	int informationSound{0};
+	double timeToIndicationTarget{std::numeric_limits<double>::max()}; // [m] on the odometer, of the target whose time to indication sounded
 };
 
 } // namespace physics

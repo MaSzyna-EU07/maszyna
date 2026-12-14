@@ -843,6 +843,83 @@ files of an older major version of the format, so `.scn` still ships in the pack
   td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
 - The editor works in the local frame of the camera or of the tile, in millimetres. Saving rounds to 1 µm, so repeated edits don't
   move objects.
+- **Only the changed files of a package (10.12.2026).** The compiler writes a package anew whenever its sources or settings change,
+  but now only the files whose bytes changed: a file that already holds its new bytes is left as it is, with its time, and the others
+  are written to a file beside them and renamed over them. The files of regions the package no longer has, and those of writes cut
+  short, are removed. The package file is still removed first and written last. An edit of one node therefore writes one region file
+  and the package file. The log line `World source written` counts the files written, kept and removed. The logic cache already
+  works this way: its shared segments are named by the hash of their bytes, so an unchanged one isn't written again.
+- **Only the changed segments of the logic cache (13.12.2026).** A shared segment that wasn't written again was still made again:
+  the split encoded its whole run of statements anew and hashed the result. Now the cache of a scenario stores a key for each shared
+  segment in a new block `SKEY`. The key is a hash of the run's bytes on the whole tape, from its first token to the end of the
+  entries that go with it, together with the names of the tape's files, how the run begins and ends, and the places and start states
+  of its statements. The editor's compile after a save (`--build-caches <scenario> --reuse-segments`; the editor passes the option)
+  reads the earlier cache, even one that is no longer current, as long as this build made it. A run whose key matches a segment
+  whose file is still there and current, with as many statements as the run, takes that segment over: its statements get their places
+  on it from the earlier table, and nothing is encoded, spilled or hashed again. The same key stands for the same tape, so the caches
+  come out byte for byte as a compile with no earlier cache writes them. The log says `Logic cache: <n> shared segments taken over
+  from the cache written before, as they were`. A game load that records a stale cache, and `--build-caches` without
+  `--reuse-segments` (the compile for the release packages), take nothing over and make every segment, so one such run makes the
+  caches whole again. An earlier cache whose list of segments or table doesn't hold together (a segment of no bytes, a statement past
+  the end of its segment, more keys than segments) offers nothing to take over. A segment taken over whose file is removed before
+  the cache is written fails the write, and the cache before stays; the next compile makes the segment again. A compile removes only
+  the files no cache of the folder lists, so the file goes only by hand, or by another compile of the same scenario at the same time. The recording of the tape also no longer allocates for every token: the parser keeps
+  its full file name, and the writer compares it with the file of the token before instead of looking it up. Measured with the Steam
+  data on `calkowo_v2_osoba_jar_poranek.scn` (264 million entries, 40 shared segments) and `wrzosy_eie2620.scn`:
+
+  | | calkowo_v2 | wrzosy |
+  | --- | --- | --- |
+  | `split_tape`, before | 31.4 s | 1.3–2.0 s |
+  | `split_tape`, no earlier cache | 27.3 s | 1.2 s |
+  | `split_tape`, after a save (39–40 / 27–28 segments taken over) | 2.0 s | 0.4 s |
+  | `--build-caches` whole | 111–117 s → 68 s | 12.3 s → 11.1 s |
+  | the editor, from the save to "made anew" | 216.9 s → 100.6 s | 21.4 s → 17.6 s |
+
+  The cases were no edit, the scenario file, a track, a model added and a model deleted, on both sceneries. In every case the
+  incremental compile wrote the same 1134 files, byte for byte, as a full one. What is left of the compile after a save is the load
+  with the tape recorded, which is now most of it, and the split of the source, which still read the whole tape (next bullet).
+- **Only the changed packages of the source (13.12.2026).** Profiled on calkowo_v2 after a model moved in `v2_budynki.scm`, the
+  editor starts the compiler 0.01 s after the save and sees its end at once, so nothing waits. Of the 105.6 s from the save to "made
+  anew", the load with the tape recorded took 83 s, the split of the source 14.6 s (12.7 s of it `v2_tory`, which didn't change), and
+  the logic cache, the stamps and the writes the rest. The split of the source now takes an unchanged package over as the logic cache
+  takes a segment over. Each package file gets a `key` line: a hash of the run of statements of the map on the tape, from its first
+  token to the first token of the statement after it, together with the names of the tape's files, the engine, the entries ahead of
+  the first token and the places, start states, regions, transformations and surroundings of its statements. The includes the
+  scenario opens in the run go into the key without their places in the scenario: an edit ahead of them moves them, as the line
+  `//$c` does, which the editor writes ahead of `FirstInit` whenever the camera moved and whose length changes with it. The editor's
+  compile after a save (`--reuse-segments`, as for the segments) reads the package written before, if its key matches, its region
+  files are all there with their stamps, its source hash matches the settings, and the scenario still holds the same text where the
+  run's include begins. Then the run's statements aren't read again and the package is left as it is: the same key stands for the
+  same tape, so the package is what a compile with no earlier package writes, byte for byte. The log says `World source: "<folder>"
+  taken over from the package written before, as it was`. `--build-caches` without the option, and a game load with
+  `EU07_WORLD_SOURCE=write`, give every package its key but take none over, so one such run makes all the packages anew. A package
+  written before this change has no key and is made again once. Measured on calkowo_v2 (6 packages, 40 shared segments) and wrzosy
+  (2 packages, 28 shared segments). After a model moved, the package that holds it (`v2_budynki`, `eic2620`) is made again and the
+  others are taken over, `v2_dekoracje_osob1` too, though it is included after the line `//$c` the editor adds to the scenario. The
+  editor, from the save to "made anew", runs in the order before, after, after, before, with 0.2–0.3 cores of other load and no
+  build or other game running:
+
+  | | calkowo_v2 | wrzosy |
+  | --- | --- | --- |
+  | before (only the segments taken over) | 60.5 s, 60.3 s | 12.1 s, 12.3 s |
+  | after (5 of 6 / 1 of 2 packages taken over) | 52.0 s, 54.6 s | 12.2 s, 11.5 s |
+
+  The cases of the bullet above, with the camera line added (`//$c` ahead of `FirstInit`) and then changed to another length,
+  applied one on top of another. In every case the incremental compile (`--reuse-segments`) wrote the same 1134 files, byte for
+  byte, as a full compile of the same files, which took nothing over:
+
+  | case | calkowo_v2: packages / segments taken over | wrzosy |
+  | --- | --- | --- |
+  | no edit | 6 / 40 | 2 / 28 |
+  | the scenario file | 6 / 40 | 2 / 28 |
+  | the camera line added | 6 / 40 | 2 / 28 |
+  | the camera line of another length | 6 / 40 | 2 / 28 |
+  | a track | 5 / 39 | 1 / 27 |
+  | a model added | 5 / 39 | 1 / 27 |
+  | a model deleted | 5 / 39 | 1 / 27 |
+
+  What is left of the compile after a save is the load with the tape recorded: about 41 of the 49 s of an incremental compile of
+  calkowo_v2.
 
 **E3: the source format as the source.**
 
@@ -1048,7 +1125,8 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
+   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
+   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
    caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
@@ -1063,7 +1141,11 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    the cache holding those streams, then the import of the terrain files into the terrain layers: surveyed on pctga and designed in
    section 8, "The terrain import", as five PRs T1–T5, each with its check.
 3. **E2, the double save** of the editor (section 10). The first slice: the editor starts the compiler after a save, with
-   `world.source` on (section 10). Writing only the changed regions and tiles is left for later.
+   `world.source` on (section 10). The second: only the changed files of a package are written, and only the changed shared
+   segments of the logic cache are made again (section 10), which halves the compile after a save on calkowo_v2. The third: the
+   split of the source takes the unchanged packages over (section 10). Left for later: a load that doesn't record the whole
+   scenery, which is now most of the compile after a save, the cache of the shapes in the compile (#770), and writing only the
+   changed regions and tiles from the editor instead of compiling the saved files.
 4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
 

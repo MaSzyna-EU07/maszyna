@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
+#include "scene/farterrain.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -153,6 +154,20 @@ void write_performance_log()
 	slow = 0;
 	stalled = 0;
 	frames = 0;
+	// the simulation of the drawn frame, part by part, and what the vehicle update went through in its last frame
+	auto const &parts{Timer::subsystem};
+	auto const &vehicles{parts.vehicleslast};
+	out << std::format("simulation: {:.2f} ms, vehicles {:.2f} ms (prepare {:.2f}, forces {:.2f}, update {:.2f}, of it ai {:.2f}), cabs {:.2f} ms, events {:.2f} ms\n",
+	    parts.sim_total.average(), parts.sim_dynamics.average(), parts.vehicles_prepare.average(), parts.vehicles_forces.average(), parts.vehicles_update.average(),
+	    parts.vehicles_ai.average(), parts.sim_trains.average(), parts.sim_events.average());
+	out << std::format("vehicles: {} enabled, {} with the ai, {} with the physics on, {} kinematic, {} steps, {} threads\n", vehicles.enabled, vehicles.ai, vehicles.active, vehicles.kinematic, vehicles.steps,
+	    vehicles.threads);
+	out << std::format("simulation parts [ms]: scripting {:.2f}, environment {:.2f}, commands {:.2f}, ui {:.2f}, camera {:.2f}, precipitation {:.2f}, animations {:.2f}, powergrid {:.2f}, roads {:.2f}, secondary {:.2f}, lights {:.2f}, poses {:.2f}\n",
+	    parts.sim_scripting.average(), parts.sim_environment.average(), parts.sim_commands.average(), parts.sim_ui.average(), parts.sim_camera.average(), parts.sim_precipitation.average(),
+	    parts.sim_animations.average(), parts.sim_powergrid.average(), parts.sim_roads.average(), parts.sim_secondary.average(), parts.sim_lights.average(), parts.sim_poses.average());
+	out << std::format("main loop parts [ms]: input {:.2f}, ui frame {:.2f}, audio {:.2f}, particles {:.2f}, renderer update {:.2f}, terrain {:.2f}, tasks {:.2f}, render {:.2f}, frame start {:.2f}, sync {:.2f}, poses {:.2f}, swap {:.2f}\n",
+	    parts.loop_input.average(), parts.loop_ui_frame.average(), parts.loop_audio.average(), parts.loop_particles.average(), parts.loop_renderer_update.average(), parts.loop_terrain.average(),
+	    parts.loop_tasks.average(), parts.gfx_total.average(), parts.loop_frame_start.average(), parts.loop_sync.average(), parts.loop_poses.average(), parts.loop_swap.average());
 	out << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
 }
 } // namespace
@@ -665,10 +680,15 @@ double eu07_application::generate_sync()
 	if (Timer::GetDeltaTime() == 0.0)
 		return 0.0;
 	double sync = 0.0;
-	for (const TDynamicObject *vehicle : simulation::Vehicles.sequence())
+	// the sum of the positions only matters to the machines of a network session; the draw of Random() is made in any case, so that
+	// the draws after it stay the same
+	if (m_network && (m_network->servers || m_network->client))
 	{
-		auto const pos{vehicle->GetPosition()};
-		sync += pos.x + pos.y + pos.z;
+		for (const TDynamicObject *vehicle : simulation::Vehicles.sequence())
+		{
+			auto const pos{vehicle->GetPosition()};
+			sync += pos.x + pos.y + pos.z;
+		}
 	}
 	sync += Random(1.0, 100.0);
 	return sync;
@@ -714,7 +734,9 @@ int eu07_application::run()
 		Timer::subsystem.mainloop_period.stop();
 		Timer::subsystem.mainloop_period.start();
 		Timer::subsystem.mainloop_total.start();
+		Timer::subsystem.loop_frame_start.start();
 		GfxRenderer->Frame_Start();
+		Timer::subsystem.loop_frame_start.stop();
 		Timer::subsystem.loop_input.start();
 		if (false == Global.test.enabled || std::chrono::steady_clock::now() >= nextpoll)
 		{
@@ -796,9 +818,11 @@ int eu07_application::run()
 					return 0;
 
 				// update continuous commands
+				Timer::subsystem.loop_sync.start();
 				simulation::Commands.update();
 
 				double sync = generate_sync();
+				Timer::subsystem.loop_sync.stop();
 
 				// if we're the server
 				if (m_network && m_network->servers)
@@ -863,6 +887,9 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
+		if (simulation::is_ready && scene::FarTerrain.Active())
+			scene::FarTerrain.Update();
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
@@ -880,8 +907,11 @@ int eu07_application::run()
 		m_screenqueue.update();
 		Timer::subsystem.loop_tasks.stop();
 
+		Timer::subsystem.loop_poses.start();
 		m_modes[m_modestack.top()]->begin_render();
+		Timer::subsystem.loop_poses.stop();
 		auto const rendered { GfxRenderer->Render() };
+		Timer::subsystem.loop_swap.start();
 		m_modes[m_modestack.top()]->end_render();
 		if (!rendered)
 			break;
@@ -901,6 +931,7 @@ int eu07_application::run()
 
 		if (m_network)
 			m_network->update();
+		Timer::subsystem.loop_swap.stop();
 
 		Timer::subsystem.mainloop_total.stop();
 		write_performance_log();
@@ -1470,6 +1501,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
+	Global.test.reuse_segments = testcommandline.reuse_segments;
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1563,7 +1595,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--player-settings")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1606,7 +1638,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-ini settingsfile]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
-			          << " [--build-caches scenariofile [--keep-binary-terrain] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
+			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
@@ -1664,6 +1696,15 @@ int eu07_application::init_glfw()
 	// set before glfwInit(), so a failure of the start itself is told too
 	glfwSetErrorCallback(glfw_error_callback);
 
+	if (auto const *vulkan{gfx_renderer_factory::get_instance()->backend("vulkan")}; (vulkan != nullptr) && (vulkan->beforeGlfwInit != nullptr))
+	{
+		vulkan->beforeGlfwInit();
+	}
+
+#ifdef __APPLE__
+	// glfw would otherwise move to Contents/Resources of MaSzyna.app, away from the game folder
+	glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
+#endif
 	if (glfwInit() == GLFW_FALSE)
 	{
 		ErrorLog("Bad init: failed to initialize glfw");
@@ -1691,6 +1732,12 @@ void eu07_application::select_gfx_backend()
 	auto *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
+	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
+	if ((Global.GfxRenderer == "default") && (factory->backend("modern") == nullptr))
+	{
+		Global.GfxRenderer = "vulkan";
+	}
+
 	if (Global.GfxRenderer == "vulkan")
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
@@ -1706,7 +1753,14 @@ void eu07_application::select_gfx_backend()
 		}
 		if (m_gfxbackend == nullptr)
 		{
-			WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			if (factory->backend("modern") == nullptr)
+			{
+				ErrorLog("gfxrenderer vulkan: not available (" + reason + "), and this build has no other renderer");
+			}
+			else
+			{
+				WriteLog("gfxrenderer vulkan: not available (" + reason + "), using opengl");
+			}
 			crashreport_add_info("gfxrenderer_fallback", reason);
 			Global.GfxRenderer = "default";
 		}

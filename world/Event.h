@@ -18,12 +18,16 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "utilities/comparison.h"
 #include "world/whoismode.h"
+#include "world/eventnames.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -84,9 +88,23 @@ public:
     virtual
     void
         export_as_text( std::ostream &Output ) const;
-    // adds a sibling event executed together
+    // the first event of a repeated name leads the events of the name: it doesn't run, the events appended to it do
+    // (event_manager::insert()). an event of an earlier statement loading later takes the lead from it
+    virtual
     void
-        append( basic_event *Event );
+        LeadRepeatedName( bool Lead );
+    bool
+        LeadsRepeatedName() const {
+            return leadsName; }
+    // the place of its statement in the scenery file, which puts the events of a repeated name in order (repeated_names)
+    std::uint64_t
+        StatementOrder() const {
+            return statementOrder; }
+    // returns: true for an event which doesn't run, for its faults or as the lead of a repeated name
+    virtual
+    bool
+        Ignored() const {
+            return m_ignored || leadsName; }
     // returns: true if the event should be executed immediately
     virtual
     bool
@@ -176,6 +194,10 @@ private:
     virtual void export_as_text_( std::ostream &Output ) const = 0;
 // members
     scene::group_handle m_group { null_handle }; // group this event belongs to, if any
+    std::uint64_t statementOrder { 0 }; // see StatementOrder(), given by event_manager::insert()
+    bool leadsName { false }; // see LeadRepeatedName()
+
+    friend class event_manager;
 };
 
 
@@ -372,6 +394,10 @@ public:
 	void collect_references( references &References ) const override;
 	// binds the events it sets off which weren't there when it was initialized (in a region of the logic loaded later)
 	void rebind_children();
+	// legacy compatibility behaviour: the lead of a repeated name runs, with its comparison of the memory cells off instead
+	void LeadRepeatedName( bool Lead ) override;
+	bool Ignored() const override {
+	    return m_ignored; }
 
 private:
 // types
@@ -389,6 +415,7 @@ private:
 // members
     std::vector<conditional_event> m_children; // events which are placed in the query when this event is executed
     event_conditions m_conditions;
+    unsigned int leadComparison { 0 }; // the comparison flags off while it leads, given back when it no longer does
 };
 
 
@@ -729,6 +756,13 @@ private:
 basic_event *
 make_event( cParser &Input, scene::scratch_data &Scratchpad );
 
+// the delay [s] for event_manager::AddToQuery() which puts an event added at Now behind one waiting in the queue to run at
+// Launchtime, as AddToQuery() keeps events of an equal time in the order they came: 0 when that one is due already
+inline double
+QueueDelayBehind( double const Launchtime, double const Now ) {
+    return std::max( 0.0, Launchtime - Now );
+}
+
 
 
 class event_manager {
@@ -806,6 +840,12 @@ public:
     void
         defer( std::unordered_map<std::string, std::uint64_t> Events ) {
             m_deferred = std::move( Events ); }
+    // a load from the statements of the logic cache: the statement of the first event of each repeated name in the file, the one
+    // which leads the name whatever order the events load in (repeated_names)
+    void
+        FirstOfRepeatedNames( std::vector<std::pair<std::string, std::uint64_t>> const &Firsts ) {
+            for( auto const &[ name, order ] : Firsts ) {
+                repeatedNames.FirstInFile( name, order ); } }
     // returns: true for an event in a region of the logic not loaded yet
     bool
         is_deferred( std::string const &Name ) const {
@@ -919,6 +959,9 @@ private:
     // the birth of each event, and the latest one (table_births)
     std::vector<std::uint64_t> m_eventbirths;
     std::uint64_t m_lastbirth { 0 };
+    // the latest order of a statement given to an event (insert()), and the events of the repeated names
+    std::uint64_t lastOrder { 0 };
+    repeated_names<basic_event> repeatedNames;
     bool m_quietstart { false }; // see quiet_start()
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
     // name of the event and of the vehicle which launched it

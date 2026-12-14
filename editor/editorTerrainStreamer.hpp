@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -78,6 +79,9 @@ class terrain_streamer
 	// the same for a rectangle (x, z) of the plan of the world (world_geometry::plan_point), the triangles in the plan: on the plane
 	// gather_triangles(); on a scenery put onto a body the cells under the rectangle, turned as their chunks are drawn
 	void gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// reads the chunks under a rectangle (x, z) of the plan from their packs, those not in memory yet, so that gather_plan_triangles()
+	// gives the ground there whatever the camera loaded
+	void LoadPlanChunks(glm::dvec2 const &Min, glm::dvec2 const &Max);
 	// true if the geometry belongs to the terrain (or its water)
 	bool owns(gfx::geometry_handle const &Geometry) const;
 	std::size_t resident() const { return m_chunks.size(); }
@@ -340,6 +344,8 @@ class terrain_streamer
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
 	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the rectangle (x, z) of the scenery under a rectangle of the plan, on a scenery put onto a body
+	std::pair<glm::dvec2, glm::dvec2> sceneryRectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const;
 	// the camera in the axes of the scenery
 	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera
