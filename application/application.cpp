@@ -193,7 +193,7 @@ void focus_callback(GLFWwindow *window, int focus)
 
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_enter_callback(entered);
 }
@@ -211,7 +211,7 @@ void window_resize_callback(GLFWwindow *, int w, int h)
 
 void cursor_pos_callback(GLFWwindow *window, double x, double y)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_pos_callback(x, y);
 	Global.cursor_pos = glm::ivec2(x, y);
@@ -220,14 +220,14 @@ void cursor_pos_callback(GLFWwindow *window, double x, double y)
 
 void mouse_button_callback(GLFWwindow *window, int button, int action, int mods)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_mouse_button(button, action, mods);
 }
 
 void scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_scroll(xoffset, yoffset);
 }
@@ -321,9 +321,10 @@ void ask_crash_report_before_gfx()
 
 // public:
 
-void eu07_application::queue_screenshot()
+void eu07_application::queue_screenshot(bool const withInterface)
 {
 	m_screenshot_queued = true;
+	screenshotInterface = withInterface;
 }
 
 int eu07_application::run_crashgui()
@@ -666,6 +667,7 @@ int eu07_application::init(int Argc, char *Argv[])
 
 	if (!init_network())
 		return -1;
+	diagnostics.Open();
 
 	// glfw's errors are told to explain a failed start. once the simulator runs they would only repeat what the
 	// platform can't do (no setting of the cursor position on Wayland) or what a scenery asks for in vain (old key
@@ -929,12 +931,16 @@ int eu07_application::run()
 		if (m_modestack.empty())
 			break;
 
+		diagnostics.Pump();
 		m_modes[m_modestack.top()]->on_event_poll();
 
 		if (m_screenshot_queued)
 		{
 			m_screenshot_queued = false;
-			GfxRenderer->MakeScreenshot();
+			if (screenshotInterface)
+				GfxRenderer->MakeInterfaceScreenshot();
+			else
+				GfxRenderer->MakeScreenshot();
 		}
 
 		if (m_network)
@@ -1031,6 +1037,10 @@ void eu07_application::exit()
 	m_screenqueue.set_post_processor(nullptr);
 	GfxRenderer->Shutdown();
 	m_network.reset();
+
+	step("the screenshots being written");
+	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
+	screenshot_manager::WaitForWriters();
 
 	//    SafeDelete( simulation::Train );
 	step("the odometers");
