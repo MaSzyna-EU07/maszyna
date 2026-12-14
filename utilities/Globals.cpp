@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
 #include "world/worldimport.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
 #include "vao.h"

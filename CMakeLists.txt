@@ -261,11 +261,11 @@ set(SOURCES
 "vehicle/dynamic/visual.cpp"
 "vehicle/dynamic/weather.cpp"
 "EU07.cpp"
-"export_e3d_standalone.cpp"
+"application/export_e3d_standalone.cpp"
 "model/eu07m/eu07m_convert.cpp"
 "model/eu07m/eu07m_load.cpp"
-"export_btf_standalone.cpp"
-"nodebank_previews_standalone.cpp"
+"application/export_btf_standalone.cpp"
+"application/nodebank_previews_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "utilities/Float3d.cpp"
@@ -837,7 +837,7 @@ if (WIN32)
 	set(DEFINITIONS ${DEFINITIONS} "HAVE_ROUND") # to make pymath to not redefine round
 	# set(DEFINITIONS ${DEFINITIONS} "GLFW_DLL")
 
-	set(SOURCES ${SOURCES} "windows.cpp" "Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
+	set(SOURCES ${SOURCES} "application/windows.cpp" "Console/Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
 	#set(GLFW3_INCLUDE_DIR ${GLFW3_INCLUDE_DIR} "${DEPS_DIR}/glfw/include/")
 	set(PNG_INCLUDE_DIRS ${PNG_INCLUDE_DIRS} "${DEPS_DIR}/libpng/include/")
 	#set(ZLIB_INCLUDE_DIR ${ZLIB_INCLUDE_DIR} "${DEPS_DIR}/zlib/")
