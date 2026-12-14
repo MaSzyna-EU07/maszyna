@@ -31,7 +31,7 @@ namespace trees
 // the folder of the models of the pool among the models of the game, as the sceneries name them
 inline constexpr std::string_view pool_folder{"treegenx/"};
 // raised with every change to what the generator makes: the models made before are then made again, in a folder of their own
-inline constexpr int generator_version{14};
+inline constexpr int generator_version{16};
 
 struct pool_settings
 {
@@ -44,6 +44,9 @@ struct pool_settings
 // does: treegenx/...) is a tree the generator made. such a model, and no other, sways in the wind (gl::model_ubs::swaying,
 // tree_sway.glsl)
 bool is_tree_model(std::string_view Filename);
+// a submodel of a model drawn from both sides, its faces not culled: the leaves of a tree of TreeGenX (seen_from_both_sides()).
+// every submodel of any other model is culled as it always was. Filename: of the model, as is_tree_model() takes it
+bool two_sided_submodel(std::string_view Filename, std::string_view Submodel);
 
 // a variant of the pool
 struct variant

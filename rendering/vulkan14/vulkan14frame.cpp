@@ -1305,6 +1305,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.pushed_draw = ~0u;
 	draw.block = ~0u;
 	draw.cullface = true;
+	draw.twosided = false;
 	draw.glare = false;
 	draw.additive = false;
 	draw.depthmask_off = false;

@@ -2468,6 +2468,9 @@ void scene_walk::Render(TSubModel *Submodel)
 		        ++m_renderpass.draw_stats.submodels;
 		        ++m_renderpass.draw_stats.drawcalls;
 
+				// the leaves of a tree, written once, are seen from both sides in every pass
+				Two_Sided(Submodel->two_sided());
+
 				switch (m_renderpass.draw_mode)
 				{
 				case rendermode::color:
@@ -2562,6 +2565,7 @@ void scene_walk::Render(TSubModel *Submodel)
 					break;
 				}
 				}
+				Two_Sided(false);
 			}
 		}
 		else if (Submodel->eType == TP_STARS)
@@ -2607,6 +2611,14 @@ void scene_walk::Render(TSubModel *Submodel)
 	}
 	if (Submodel->Next && (Submodel->iAlpha & Submodel->iFlags & 0x1F000000))
 		Render(Submodel->Next); // dalsze rekurencyjnie
+}
+
+void scene_walk::Two_Sided(bool const Enabled)
+{
+	if (Enabled == m_twosided)
+		return;
+	m_twosided = Enabled;
+	walk_two_sided(Enabled);
 }
 
 void scene_walk::Render(TTrack *Track)

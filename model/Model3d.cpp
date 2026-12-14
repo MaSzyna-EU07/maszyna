@@ -1941,6 +1941,16 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -2002,6 +2012,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
