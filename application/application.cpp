@@ -1790,7 +1790,7 @@ void eu07_application::select_gfx_backend()
 	}
 	else if (Global.GfxRenderer == "null")
 	{
-		// draws nothing and loads no textures (test mode)
+		// draws nothing (test mode): reads the materials and what the texture files say of them, with no texture made
 		m_gfxbackend = factory->backend("null");
 	}
 

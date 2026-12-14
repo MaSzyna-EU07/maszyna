@@ -2177,11 +2177,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         std::vector<world_logic_cache::segment> segments;
-        if( true == error.empty() && true == world_source_write_asked() && false == state->scratchpad.binary.terrainBlocks ) {
+        // what the packages are hashed with decides, not whether the shapes are still kept off the tape: a world.terrain load whose
+        // included SBT file took over (terrainGaveWay) has them on its tape again, but its settings still say world.terrain
+        if( true == error.empty() && true == world_source_write_asked() && false == state->cachesettings.terrain ) {
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
             write_world_source( *state, tape, files, includes, logic_cache_engine() );
         }
-        else if( true == world_source_write_asked() && true == state->scratchpad.binary.terrainBlocks ) {
+        else if( true == world_source_write_asked() && true == state->cachesettings.terrain ) {
             // the shapes kept off the tape leave the runs which hold them out of the packages, and the settings of the load aren't those
             // of a world.source load, which reads them, made without world.terrain
             WriteLog( "World source not written: the load keeps the shapes off its tape (world.terrain); --build-caches writes the packages in a pass without it" );
