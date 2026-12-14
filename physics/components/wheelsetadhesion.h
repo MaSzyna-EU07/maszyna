@@ -107,9 +107,8 @@ class WheelsetAdhesion
 		// the share of the tractive force each wheelset carries, where its motors don't share it alike (dieselelectricmaincircuit.h);
 		// empty, the powered ones carry it alike
 		std::span<double const> forceShares{};
-		// the forces of the motors of the powered wheelsets each, which share the tractive force among them where their motors
-		// differ (DEMotors); empty, it is shared evenly
-		std::span<double const> shares{};
+		// what the shares are divided by
+		double forceDivisor{1.0};
 	};
 	// a step: the force of all the wheelsets on the rails along the axis of the vehicle [N]
 	double Update(Inputs const &In);

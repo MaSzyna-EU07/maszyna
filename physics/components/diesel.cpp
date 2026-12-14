@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <numbers>
+#include <numeric>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -436,21 +438,20 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the electric power taken from the generator, that of the step before: without DEGenUI less the engine's own needs it
 	// carries (AfterTractionForce), which the governor counts itself; and the train heating
 	auto load{EnginePower};
-	if (isSelectiveDrive())
+	if (DieselCircuitInCharge() && dieselMainCircuit->InVehicleDrive())
 	{
-		// the generator by its electromagnetic power and its losses, the engine's own needs by the machines it drives: as
-		// power at the shaft, which the governor takes through GeneratorEff
-		auto const omega{2.0 * M_PI * enrot};
-		load = (tractionCircuit.GeneratorMoment(omega) * omega + selectiveAuxiliaryPower(60.0 * enrot)) / 1000.0 * dieselGovernor.config.generatorEfficiency;
+		// the generator at the revolutions the engine has now and the engine's own needs of OwnNeeds..., the exciter among
+		// them (selective.cpp); the governor divides by the efficiency again
+		load = (dieselMainCircuit->ShaftPowerAt(enrot) + selectiveAuxiliaryPower(60.0 * enrot)) / 1000.0 * dieselGovernor.config.generatorEfficiency;
+	}
+	else if (DieselCircuitInCharge())
+	{
+		// the main circuit knows what its generator takes from the shaft; the governor divides by the efficiency again
+		load = 0.001 * dieselMainCircuit->ShaftPower() * dieselGovernor.config.generatorEfficiency;
 	}
 	else if (false == dieselGenerator.HasTables())
 	{
 		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
-	}
-	if (DieselCircuitInCharge())
-	{
-		// the main circuit knows what its generator takes from the shaft; the governor divides by the efficiency again
-		load = 0.001 * dieselMainCircuit->ShaftPower() * dieselGovernor.config.generatorEfficiency;
 	}
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
@@ -488,15 +489,16 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	if (excitationProtection.IsOverspeedTripped())
 		lineContactors.Open();
 	// the current, the voltage and the force by the main circuit of the vehicle's own parts, MainGenerator: and the rest
-	if (DieselCircuitInCharge())
+	auto const circuit{DieselCircuitInCharge()};
+	if (circuit && false == dieselMainCircuit->InVehicleDrive())
 	{
 		DieselElectricCircuitStep(dt);
 		return;
 	}
-	// the current by the amplistat and the main circuit of each motor, DEExcitation and DEMotors:
-	auto const selective{isSelectiveDrive()};
+	// a circuit in the vehicle's own drive (the ST44's, DEExcitation and DEMotors) gives the current and the force below,
+	// and the vehicle's overcurrent relay and relays of field shunting act after it
 	// the current by the characteristic of the generator, DEGenUI:
-	auto const balanced{false == selective && EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
+	auto const balanced{false == circuit && EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -529,7 +531,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = currentgenpower / DElist[MainCtrlPosNo].GenPower;
 		// stosunek mocy teraz do mocy max
 		// NOTE: Mains in this context is working diesel engine
-		if (true == lineContactors.IsClosed() && false == balanced && false == selective)
+		if (true == lineContactors.IsClosed() && false == balanced && false == circuit)
 			ft = DieselElectricForce(tmpV, power, PosRatio, tmp);
 		else
 			ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -537,11 +539,9 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
-	// the forces of the motors each, which dieselElectricSelective() gives anew; without it the wheelsets share the force evenly
-	motorForces.clear();
-	if (selective)
+	if (circuit)
 	{
-		dieselElectricSelective(dt);
+		DieselElectricCircuitStep(dt);
 	}
 	else if (balanced)
 	{
@@ -651,6 +651,22 @@ void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, DieselElectri
 	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
 	// the motors the disconnector takes out turn with their wheelsets as well
 	auto const motors{std::min(dieselMainCircuit->Motors(), DieselElectricMainCircuit::maxMotors)};
+	if (dieselMainCircuit->InVehicleDrive())
+	{
+		// the speed of the wheels, each wheelset's own by the slip of it against the mean of them
+		constexpr double radiansARevolution{2.0 * std::numbers::pi};
+		for (std::size_t k = 0; k < motors; ++k)
+		{
+			auto revolutions{nrotValue};
+			if (slips.size() == motors)
+			{
+				auto const mean{std::accumulate(slips.begin(), slips.end(), 0.0) / static_cast<double>(motors)};
+				revolutions += (slips[k] - mean) / (std::numbers::pi * wheelDiameter);
+			}
+			omega[k] = revolutions * direction * radiansARevolution * Transmision.Ratio;
+		}
+		return;
+	}
 	for (std::size_t k = 0; k < motors; ++k)
 	{
 		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * M_PI * wheelDiameter};
@@ -666,6 +682,8 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .dieselElectric = EngineType == TEngineType::DieselElectric,
 		    .governor = dieselGovernor.config.enabled,
 		    .poweredAxles = nPoweredAxles,
+		    .positions = MainCtrlPosNo,
+		    .wheelsets = nAxles,
 		});
 	}
 }
@@ -691,11 +709,15 @@ std::span<double const> physics::Vehicle::circuitForceShares() const
 void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 {
 	auto &circuit{*dieselMainCircuit.Get()};
+	std::array<double, std::extent_v<TDESchemeTable>> positionRevolutions{};
+	auto const positions{static_cast<std::size_t>(std::clamp(MainCtrlPosNo, 0, static_cast<int>(positionRevolutions.size()) - 1)) + 1};
+	std::ranges::transform(std::span{DElist}.first(positions), positionRevolutions.begin(), &TDEScheme::RPM);
 	DieselElectricMainCircuit::Inputs inputs{
 	    .position = std::max(MainCtrlPowerPos(), 0),
 	    .contactors = lineContactors.IsClosed() && lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .engineRevolutions = enrot,
 	    .governor = &dieselGovernor,
+	    .positionRevolutions = std::span<double const>{positionRevolutions}.first(positions),
 	    .poweredAxles = nPoweredAxles,
 	    .waterHot = diesel.heat.water.is_hot,
 	    .oilHot = diesel.heat.oil.is_hot,
@@ -708,15 +730,23 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
+	    // the pressure switch of the brake pipe (RDW), the oil pressure (RDM2), the load taken off by the temperatures
+	    .excitationHeld = protection.PressureSwitchTripped() ||
+	                      (engineGuard.oilExcitationPressure > 0.0 && OilPump.pressure < engineGuard.oilExcitationPressure) || loadShed,
+	    .emergencyExcitation = emergencyExcitation,
+	    .partMotors = motorDisconnector.IsOn(),
+	    .stage = scndCtrlPos,
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
 	circuit.Update(inputs);
 
-	// the current of a traction motor: that of the one which carries the most
-	Im = circuit.GreatestMotorCurrent();
+	// the current of a traction motor: that of the one which carries the most, or what the circuit gives the vehicle for it
+	Im = circuit.VehicleCurrent();
 	EngineVoltage = circuit.Voltage();
-	EnginePower = 0.001 * circuit.Voltage() * circuit.Current();
+	// as the ST44's drive took it, by the current it gives the vehicle
+	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
 	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
 	scndCtrlPos = circuit.Stage();
 	// an overcurrent relay of the circuit shows as the fuse; it drops out with the controller back at 0, and takes the fuse
@@ -735,22 +765,27 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	// the force at the rims of each wheelset, the losses of the transmission against the way the moment goes
 	auto const motors{std::min<std::size_t>(circuit.Motors(), wheelsetForceShares.size())};
 	auto force{0.0};
-	auto magnitude{0.0};
 	wheelsetForceShares.fill(0.0);
 	for (std::size_t k = 0; k < motors; ++k)
 	{
 		auto const moment{circuit.MotorMoment(k)};
 		auto const driving{moment * inputs.motorOmega[k] >= 0.0};
-		wheelsetForceShares[k] = moment * Transmision.Ratio * (driving ? Transmision.Efficiency : 1.0 / Transmision.Efficiency) * 2.0 / wheelDiameter;
+		if (circuit.InVehicleDrive())
+		{
+			// as the ST44's drive took it, of the transmission at least 1 %
+			auto const geared{driving ? moment * Transmision.Efficiency : moment / std::max(Transmision.Efficiency, 0.01)};
+			wheelsetForceShares[k] = geared * Transmision.Ratio * 2.0 / wheelDiameter;
+		}
+		else
+		{
+			wheelsetForceShares[k] = moment * Transmision.Ratio * (driving ? Transmision.Efficiency : 1.0 / Transmision.Efficiency) * 2.0 / wheelDiameter;
+		}
 		force += wheelsetForceShares[k];
-		magnitude += std::abs(wheelsetForceShares[k]);
-	}
-	wheelsetForceShared = std::abs(force) > DieselElectricMainCircuit::leastSharedForce && std::abs(force) > 0.5 * magnitude;
-	if (wheelsetForceShared)
-	{
-		std::ranges::for_each(wheelsetForceShares, [force](double &Share) { Share /= force; });
 	}
 	ft = force * DirAbsolute;
+	auto const divisor{circuit.ShareForce(wheelsetForceShares, nPoweredAxles)};
+	wheelsetForceShared = divisor != 0.0;
+	wheelsetForceDivisor = wheelsetForceShared ? divisor : 1.0;
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
@@ -1249,7 +1284,8 @@ bool physics::Vehicle::dizel_Update(double dt)
 	}
 
 	dizel_Heat(dt);
-	if (selectiveExcitation.config.enabled)
+	// the protections of the engine of the ST44, with its circuit
+	if (HasEmergencyExcitation())
 	{
 		selectiveEngineGuard();
 	}

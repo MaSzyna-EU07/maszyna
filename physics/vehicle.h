@@ -41,8 +41,6 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
 #include "physics/components/dieselelectricmaincircuit.h"
-#include "physics/components/selectiveexcitation.h"
-#include "physics/components/tractioncircuit.h"
 #include "physics/components/shuntresistancerelay.h"
 #include "physics/components/dieselcooling.h"
 #include "physics/components/wipers.h"
@@ -817,26 +815,14 @@ class Vehicle
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
-	// the excitation of the generator by an amplistat and its selective node, DEExcitation (physics/components/selectiveexcitation.h)
-	SelectiveExcitation const &Excitation() const { return selectiveExcitation; }
-	// the main circuit with a branch and a current for each motor, DEMotors (physics/components/tractioncircuit.h)
-	TractionCircuit const &MotorCircuit() const { return tractionCircuit; }
-	// for the tests: the circuit set otherwise, without its slip relays for a test of the generator on a resistor say
-	TractionCircuit &CircuitForTest() { return tractionCircuit; }
+	// for the tests: the main circuit set otherwise
+	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
 	ShuntResistanceRelay const &ShuntResistance() const { return shuntResistanceRelay; }
 	// for the tests: the relays set otherwise, held at full field for a test of the generator on a resistor say
 	ShuntResistanceRelay &ShuntResistanceForTest() { return shuntResistanceRelay; }
 	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
 	DieselCooling const &Cooling() const { return dieselCooling; }
-	// the windings of the generator and the motors at the temperature, for a test at the reference of their characteristics [degrees C]
-	void SetCircuitTemperatureForTest(double const Value)
-	{
-		auto state{tractionCircuit.Save()};
-		std::ranges::fill(state.temperatures, Value);
-		state.generatorTemperature = Value;
-		tractionCircuit.Restore(state);
-	}
 	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
 	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.oilWater = OilWater; dieselCooling.Restore(state); }
 	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
@@ -894,11 +880,10 @@ class Vehicle
 		fan
 	};
 	bool CoolingSwitch(CoolingSwitchKind Which, bool State);
-	bool HasEmergencyExcitation() const { return selectiveExcitation.config.enabled; }
+	// the main circuit has an emergency excitation the switch on the desk acts on (the ST44's)
+	bool HasEmergencyExcitation() const { return dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->HasEmergencyExcitation(); }
 	// the current of the starter [A], the generator turning the engine over
 	double StarterCurrent() const { return starterCurrent; }
-	// the shaft power the load regulator holds at the position [kW], from DEExcitationSettings
-	double SelectiveSetPower(int Position) const;
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -2198,11 +2183,8 @@ class Vehicle
 	DieselElectricCircuitSlot dieselMainCircuit; // the main circuit of a diesel-electric by its own parts, if it has one
 	std::array<double, DieselElectricMainCircuit::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselMainCircuit
 	bool wheelsetForceShared{false}; // the shares are those of the last step
+	double wheelsetForceDivisor{1.0}; // what the shares are divided by (DieselElectricMainCircuit::ShareForce)
 	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselMainCircuit, which the relay mends dropping out
-	// the current, the voltage and the force of a diesel-electric by its amplistat and its main circuit, DEExcitation and DEMotors
-	void dieselElectricSelective(double dt);
-	// whether the step goes by dieselElectricSelective(): DEExcitation and DEMotors, driven by the master controller
-	bool isSelectiveDrive() const { return EIMCtrlType == 0 && false == ShuntMode && selectiveExcitation.config.enabled && tractionCircuit.config.enabled; }
 	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
 	void shuntFieldRelaysType4(double dt);
 	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]
@@ -2213,19 +2195,11 @@ class Vehicle
 	void heatBalanceCooling(double dt);
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
-	// what DEExcitation, DEMotors and the relays of ShuntResistanceOn need besides themselves, checked once the definition
-	// is read; told in the log, a part that can't work is left out
+	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
 	void completeSelectiveDefinition();
-	SelectiveExcitation selectiveExcitation; // the excitation of DEExcitation
-	TractionCircuit tractionCircuit; // the main circuit of DEMotors
 	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
 	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
 	EngineGuardConfig engineGuard;
-	// DEExcitationSettings: the setting of the positions under SettingFromPosition, the shaft power of the load regulator on
-	// all the motors and on part of them [kW], by the position
-	std::array<double, 33> selectiveSetPower{};
-	std::array<double, 33> selectiveSetPowerEmergency{};
-	std::vector<double> motorForces; // of each powered wheelset at its rims [N], by DEMotors
 	bool loadShed{false};
 	bool engineOverspeed{false}; // the safety governor tripped, until the engine has stopped
 	bool emergencyExcitation{false};
@@ -2304,10 +2278,6 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
-	// DEExcitation: the amplistat, the exciter and the generator (physics/components/selectiveexcitation.h)
-	void LoadFIZ_DEExcitation(std::string const &line);
-	// DEMotors: the main circuit with a branch for each motor (physics/components/tractioncircuit.h)
-	void LoadFIZ_DEMotors(std::string const &line);
 	// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h)
 	void LoadFIZ_Cooling(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
@@ -2371,9 +2341,6 @@ class Vehicle
 	bool readWWListEmergency(std::string const &line);
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
-	// a row of DEExcitationSettings: the position, its setting [V] under SettingFromPosition, the shaft power of the load
-	// regulator [kW] on all the motors and, optionally, on part of them
-	bool readDEExcitationSettings(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();

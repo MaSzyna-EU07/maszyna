@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
+#include "physics/components/st44/maincircuit.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -1194,7 +1195,8 @@ void TTrain::updateTrainLamps()
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
 	// the ST44's lamp of the load taken off (lamp 15): steady with the load off by the temperatures, blinking with the slip
 	// relays picked up
-	btLampkaLoadOff.Turn(controlled->LoadShed() || (controlled->MotorCircuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
+	auto const *st44circuit{dynamic_cast<physics::st44::MainCircuit const *>(controlled->DieselCircuit())};
+	btLampkaLoadOff.Turn(controlled->LoadShed() || (st44circuit != nullptr && st44circuit->MotorCircuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
 	btLampkaWaterAuxOverheat.Turn(controlled->diesel.heat.water_aux.is_hot);
 	btLampkaEngineOverheat.Turn(controlled->diesel.heat.engine_is_hot);

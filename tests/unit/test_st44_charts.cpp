@@ -11,6 +11,8 @@
 #include "doctest.h"
 #include "drive.h"
 
+#include "physics/components/st44/maincircuit.h"
+
 // the data of the charts of the ST44 against its book, written to ST44_CHART_DIR; run by hand:
 // ST44_CHART_DIR=<folder> eu07_unit_tests -tc="st44 charts*" --no-skip; the author's model of the ST44 draws them against the book
 
@@ -21,6 +23,24 @@ namespace {
 
 constexpr test::track flat{0.15, 0.0};
 constexpr double dt{0.01};
+
+// the ST44's main circuit of the vehicle (physics/components/st44/maincircuit.h)
+physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
+	auto const *circuit{dynamic_cast<physics::st44::MainCircuit const *>(Mover.DieselCircuit())};
+	if (circuit == nullptr) {
+		FAIL("the vehicle has no main circuit of the ST44");
+	}
+	return *circuit;
+}
+
+// for a test: the ST44's main circuit set otherwise
+physics::st44::MainCircuit &circuit_for_test(physics::Vehicle &Mover) {
+	auto *circuit{dynamic_cast<physics::st44::MainCircuit *>(Mover.DieselCircuitForTest())};
+	if (circuit == nullptr) {
+		FAIL("the vehicle has no main circuit of the ST44");
+	}
+	return *circuit;
+}
 // ST44_FIZ: another file to compare, the one of the game say
 char const *fiz() {
 	auto const *other{std::getenv("ST44_FIZ")};
@@ -51,14 +71,14 @@ void hold(test::driven const &Driven, double const Speed, double const Seconds, 
 // table 11-2 on the locomotive: hot, the fan of the radiators at its full, the compressor cut out
 void loco_state(test::vehicle &Loco) {
 	Loco->SetCoolingForTest(86.0, 69.0, 60.0);
-	Loco->SetCircuitTemperatureForTest(windings);
+	circuit_for_test(Loco.physics()).SetTemperatureForTest(windings);
 	Loco->air.AddAir(std::max(0.0, 8.6 * Loco->air.config.mainReservoirVolume - Loco->air.CompressedVolume()));
 }
 
 // table 11-2 on the stand (p. 401): the auxiliaries off but the fan of the generator and the water pumps
 void stand_state(test::vehicle &Loco) {
 	Loco->SetCoolingForTest(70.0, 60.0, 50.0);
-	Loco->SetCircuitTemperatureForTest(windings);
+	circuit_for_test(Loco.physics()).SetTemperatureForTest(windings);
 	Loco->air.AddAir(std::max(0.0, 8.6 * Loco->air.config.mainReservoirVolume - Loco->air.CompressedVolume()));
 }
 
@@ -71,7 +91,7 @@ void make_stand(test::vehicle &Loco) {
 // the generator on a resistor: no shunting, no slip relays
 void on_resistor(test::vehicle &Loco) {
 	Loco->ShuntResistanceForTest().config.pickUp = {1e9, 1e9};
-	Loco->CircuitForTest().config.slipRelayVoltage = 0.0;
+	circuit_for_test(Loco.physics()).CircuitForTest().config.slipRelayVoltage = 0.0;
 	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
 }
 
@@ -130,7 +150,7 @@ TEST_CASE("st44 charts: force" * doctest::skip()) {
 				f += loco->Ft() / 400.0;
 				u += loco->EngineVoltage / 400.0;
 				i += loco->Im / 400.0;
-				slip += (loco->MotorCircuit().IsSlipping() ? 1.0 : 0.0) / 400.0;
+				slip += (circuit_of(loco.physics()).MotorCircuit().IsSlipping() ? 1.0 : 0.0) / 400.0;
 			}
 			csv << speed << ';' << f / 1000.0 << ';' << u << ';' << i << ';' << u * i / 1000.0 << ';' << loco->ScndCtrlPos() << ';' << slip << '\n';
 		}

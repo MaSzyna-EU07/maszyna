@@ -28,9 +28,20 @@ The data for the game's own ST44 (`dynamic/pkp/st44_v2` in the SVN) is in [`docs
 
 The unit test `tests/unit/test_st44.cpp` reads that very `.fiz` through the parser of the game.
 
+The main circuit of the ST44 is a model of its own in `physics/components/st44/` (namespace `physics::st44`), behind the
+interface of the main circuits of diesel-electrics (`physics/components/dieselelectricmaincircuit.h`, #787):
+`maincircuit.*` reads `DEExcitation:`, `DEMotors:` and `DEExcitationSettings:`, steps the amplistat
+(`selectiveexcitation.*`) and the branch of each motor (`tractioncircuit.*`), and keeps them in the snapshot record
+`dieselcircuit`. Any of its three sections makes a vehicle's circuit the ST44's. It takes part in the vehicle's own drive
+as it did before the move (`InVehicleDrive()`): it steps with the traction only, the speed of each motor is that of the
+wheels with the slip of its wheelset against the mean of them, `Im` is the current of the generator, and the vehicle's
+overcurrent relay and its relays of field shunting by U/I (`RelayType=4`) act after it. What is the engine's or the
+vehicle's stays in `physics/components/selective.cpp`: the protections of the engine, its own needs (`OwnNeeds...`), the
+starter, the cooling, the switch of the emergency excitation and the relays of `ShuntResistanceOn`.
+
 ## The parts
 
-### The excitation of the generator (`DEExcitation:`, `selectiveexcitation.h`)
+### The excitation of the generator (`DEExcitation:`, `st44/selectiveexcitation.h`)
 
 The amplistat compares its setting with the selective node `F = max(U, r I, c (U + r I))` of the voltage and current
 transformers TPN and TPT. Held steady, it gives the generator the three pieces of the selective characteristic:
@@ -53,7 +64,7 @@ curve of fig. 5-5, c = 0.717 comes from point B of fig. 11-9 (2000 A, 470 V); po
 - The emergency excitation (`emergencyexcitation_sw:`, the command `emergencyexcitationtoggle`) leaves the amplistat out
   and feeds the exciter from the 75 V circuit: 30 V on positions 1–2, 3600 A at 325 V on 15 (p. 291).
 
-### The motors (`DEMotors:`, `tractioncircuit.h`)
+### The motors (`DEMotors:`, `st44/tractioncircuit.h`)
 
 Each of the six motors has its own branch on the generator, its own current, field, temperature and moment, and turns
 with its own wheelset: a wheelset that slips takes less current. The branches are integrated implicitly with the counter
@@ -129,9 +140,10 @@ and with `DEMotors:` the current `Im` it would be compared with is that of the g
 ### The snapshot
 
 A snapshot keeps, for a vehicle that has them, the amplistat, the exciter and the core of ID, the current and the
-temperature of each motor and of the generator with its voltage, current and electromotive force, the timer of the shunt
-field relays, the cooling with its switches, the emergency excitation, the load taken off, the safety governor and the
-time the starter has been turning the engine. The load of the fan of the radiators on the engine is put back from the
+temperature of each motor and of the generator with its voltage, current and electromotive force (the record
+`dieselcircuit` of the main circuit, with the shares of the tractive force of the wheelsets after it), the timer of the
+shunt field relays, the cooling with its switches, the emergency excitation, the load taken off and the safety governor
+(`engineguard`), and the time the starter has been turning the engine. The load of the fan of the radiators on the engine is put back from the
 speed of the fan, so the governor's next step goes on from what it had.
 ### The cooling (`CoolingModel=HeatBalance`, `Cooling:`, `dieselcooling.h`)
 

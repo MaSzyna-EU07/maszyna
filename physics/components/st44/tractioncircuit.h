@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 // linearised in the current, so a step of the vehicle holds however stiff the motors are at speed.
 // the slip relays compare the voltages of the bridges of pairs of motors: the drop on their fields; a pair with a branch
 // open, running on part of the motors, has none.
-// held by physics::Vehicle as tractionCircuit. the definition in `config`, the state behind queries and operations
+// held by st44::MainCircuit (maincircuit.h). the definition in `config`, the state behind queries and operations
 
 #pragma once
 
@@ -29,7 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <vector>
 
-namespace physics
+namespace physics::st44
 {
 
 class TractionCircuit
@@ -140,4 +140,4 @@ class TractionCircuit
 	bool slipping{false};
 };
 
-} // namespace physics
+} // namespace physics::st44

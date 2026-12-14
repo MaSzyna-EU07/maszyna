@@ -575,7 +575,7 @@ struct physics::Vehicle::snapshot_members
 	{
 		auto numbers{V.dieselMainCircuit->SaveNumbers()};
 		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
-		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
+		std::ranges::transform(V.wheelsetForceShares, std::back_inserter(numbers), [&V](double const Share) { return Share / V.wheelsetForceDivisor; });
 		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
 		return numbers;
 	}
@@ -603,6 +603,7 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetForceShared = rest[0] != 0.0;
 			std::ranges::copy(rest.subspan(1, DieselElectricMainCircuit::maxMotors), V.wheelsetForceShares.begin());
+			V.wheelsetForceDivisor = 1.0;
 			rest = rest.subspan(dieselcircuit_shares);
 		}
 		// whether the fuse is the overcurrent relays' own; an earlier build of the ST43 didn't keep it, and a fuse blown with
@@ -610,25 +611,13 @@ struct physics::Vehicle::snapshot_members
 		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && circuit.IsOvercurrentTripped() : rest[0] != 0.0;
 	}
 
-	// the parts of the ST44 (DEExcitation, DEMotors, the relays of ShuntResistanceOn, CoolingModel=HeatBalance, the
-	// starter of StarterFluxA)
+	// what of the ST44 is the vehicle's (the switch of the emergency excitation, the protections of the engine, the relays
+	// of ShuntResistanceOn, CoolingModel=HeatBalance, the starter of StarterFluxA); its main circuit keeps its own record
 	static void capture_selective(snap::record &Entry, Vehicle const &V)
 	{
-		if (V.selectiveExcitation.config.enabled)
+		if (V.HasEmergencyExcitation())
 		{
-			auto const excitation{V.selectiveExcitation.Save()};
-			Entry.set("excitation", snap::numbers_text(std::vector<double>{excitation.output, excitation.fieldCurrent, excitation.exciterVoltage, excitation.stabilising,
-			                                                                excitation.core, V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0,
-			                                                                V.engineOverspeed ? 1.0 : 0.0}));
-		}
-		if (V.tractionCircuit.config.enabled)
-		{
-			auto const circuit{V.tractionCircuit.Save()};
-			std::vector<double> values{circuit.generatorTemperature, circuit.slipping ? 1.0 : 0.0, static_cast<double>(circuit.currents.size())};
-			values.insert(values.end(), circuit.currents.begin(), circuit.currents.end());
-			values.insert(values.end(), circuit.temperatures.begin(), circuit.temperatures.end());
-			values.insert(values.end(), {circuit.voltage, circuit.current, circuit.emf});
-			Entry.set("motorcircuit", snap::numbers_text(values));
+			Entry.set("engineguard", snap::numbers_text(std::vector<double>{V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0, V.engineOverspeed ? 1.0 : 0.0}));
 		}
 		if (V.shuntResistanceRelay.Enabled())
 		{
@@ -695,31 +684,11 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_selective(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const values{snap::text_numbers(Entry.text("excitation"))}; values.size() == 8 && V.selectiveExcitation.config.enabled)
+		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEmergencyExcitation())
 		{
-			V.selectiveExcitation.Restore({values[0], values[1], values[2], values[3], values[4]});
-			V.emergencyExcitation = values[5] != 0.0;
-			V.loadShed = values[6] != 0.0;
-			V.engineOverspeed = values[7] != 0.0;
-		}
-		if (auto const values{snap::text_numbers(Entry.text("motorcircuit"))}; values.size() >= 3 && V.tractionCircuit.config.enabled)
-		{
-			// the generator, the count of the motors, their currents and temperatures, the voltage, current and
-			// electromotive force of the generator
-			auto const motors{snap::whole_number(values[2], 0, static_cast<int>(TractionCircuit::maxMotors))};
-			if (auto const count{static_cast<std::size_t>(motors.value_or(0))}; motors.has_value() && values.size() == 6 + 2 * count)
-			{
-				auto const temperatures{values.begin() + 3 + static_cast<std::ptrdiff_t>(count)};
-				TractionCircuit::State state;
-				state.generatorTemperature = values[0];
-				state.slipping = values[1] != 0.0;
-				state.currents.assign(values.begin() + 3, temperatures);
-				state.temperatures.assign(temperatures, temperatures + static_cast<std::ptrdiff_t>(count));
-				state.voltage = values[3 + 2 * count];
-				state.current = values[4 + 2 * count];
-				state.emf = values[5 + 2 * count];
-				V.tractionCircuit.Restore(state);
-			}
+			V.emergencyExcitation = values[0] != 0.0;
+			V.loadShed = values[1] != 0.0;
+			V.engineOverspeed = values[2] != 0.0;
 		}
 		if (auto const values{snap::text_numbers(Entry.text("shuntresistance"))}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
 		{

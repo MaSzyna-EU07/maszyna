@@ -1263,7 +1263,7 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,
 	    .forceShares = circuitForceShares(),
-	    .shares = motorForces,
+	    .forceDivisor = wheelsetForceDivisor,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
 	slippingWheels = wheelsetAdhesion.IsSlipping();

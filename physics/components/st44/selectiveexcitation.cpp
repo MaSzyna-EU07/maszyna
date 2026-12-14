@@ -8,12 +8,12 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/selectiveexcitation.h"
+#include "physics/components/st44/selectiveexcitation.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace physics
+namespace physics::st44
 {
 
 namespace
@@ -136,4 +136,4 @@ void SelectiveExcitation::Restore(State const &Saved)
 	core = Saved.core;
 }
 
-} // namespace physics
+} // namespace physics::st44

@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/tractioncircuit.h"
+#include "physics/components/st44/tractioncircuit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numeric>
 #include <span>
 
-namespace physics
+namespace physics::st44
 {
 
 namespace
@@ -238,4 +238,4 @@ void TractionCircuit::Restore(State const &Saved)
 	emf = Saved.emf;
 }
 
-} // namespace physics
+} // namespace physics::st44

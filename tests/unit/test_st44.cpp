@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <span>
 #include <string>
@@ -17,9 +18,8 @@
 
 #include "physics/components/dieselcooling.h"
 #include "physics/components/maincircuit.h"
-#include "physics/components/selectiveexcitation.h"
 #include "physics/components/shuntresistancerelay.h"
-#include "physics/components/tractioncircuit.h"
+#include "physics/components/st44/maincircuit.h"
 #include "simulation/simulationsnapshotmover.h"
 #include "utilities/Globals.h"
 
@@ -35,6 +35,24 @@ namespace {
 constexpr test::track level{0.15, 0.0};
 constexpr double step_time{0.01};
 char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
+
+// the ST44's main circuit of the vehicle (physics/components/st44/maincircuit.h)
+physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
+	auto const *circuit{dynamic_cast<physics::st44::MainCircuit const *>(Mover.DieselCircuit())};
+	if (circuit == nullptr) {
+		FAIL("the vehicle has no main circuit of the ST44");
+	}
+	return *circuit;
+}
+
+// for a test: the ST44's main circuit set otherwise
+physics::st44::MainCircuit &circuit_for_test(physics::Vehicle &Mover) {
+	auto *circuit{dynamic_cast<physics::st44::MainCircuit *>(Mover.DieselCircuitForTest())};
+	if (circuit == nullptr) {
+		FAIL("the vehicle has no main circuit of the ST44");
+	}
+	return *circuit;
+}
 
 // the vehicle's speed held, as on a roller rig, the vigilance acknowledged once a second
 void hold_speed(test::driven const &Driven, double const Speed, double const Seconds, std::function<void()> const &Each = {}) {
@@ -79,19 +97,19 @@ TEST_CASE("st44: the file reads, with every part of the new physics") {
 	CHECK(loco->MainCtrlPosNo == 15);
 	CHECK(loco->DElist[15].RPM == doctest::Approx(750.0));
 	CHECK(loco->DElist[1].RPM == doctest::Approx(400.0));
-	CHECK(loco->Excitation().config.enabled);
-	CHECK(loco->MotorCircuit().config.enabled);
+	CHECK(circuit_of(loco.physics()).Excitation().config.enabled);
+	CHECK(circuit_of(loco.physics()).MotorCircuit().config.enabled);
 	CHECK(loco->ShuntResistance().Enabled());
 	CHECK(loco->Cooling().config.enabled);
 	CHECK(loco->Governor().config.enabled);
 	CHECK(loco->Wheelsets().config.enabled);
-	CHECK(loco->Excitation().config.lowSettings[2] == doctest::Approx(224.0));
-	CHECK(loco->SelectiveSetPower(15) == doctest::Approx(1455.2));
+	CHECK(circuit_of(loco.physics()).Excitation().config.lowSettings[2] == doctest::Approx(224.0));
+	CHECK(circuit_of(loco.physics()).SetPower(15, false) == doctest::Approx(1455.2));
 	CHECK(loco->HasEmergencyExcitation());
 }
 
 TEST_CASE("st44 excitation: held steady, the selective node gives the three pieces of the characteristic") {
-	physics::SelectiveExcitation excitation;
+	physics::st44::SelectiveExcitation excitation;
 	excitation.config.enabled = true;
 	auto const s{excitation.Setting(15, 750.0, 750.0, 1.0)};
 	CHECK(s == doctest::Approx(574.2).epsilon(0.002));
@@ -103,7 +121,7 @@ TEST_CASE("st44 excitation: held steady, the selective node gives the three piec
 }
 
 TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less current, the bridge relay picking up") {
-	physics::TractionCircuit circuit;
+	physics::st44::TractionCircuit circuit;
 	circuit.config.enabled = true;
 	circuit.config.slipRelayVoltage = 2.7;
 	auto const closed{std::to_array<bool>({true, true, true, true, true, true})};
@@ -120,7 +138,7 @@ TEST_CASE("st44 circuit: a branch of each motor, the slipping one taking less cu
 }
 
 TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixth left out doesn't pick up") {
-	physics::TractionCircuit circuit;
+	physics::st44::TractionCircuit circuit;
 	circuit.config.enabled = true;
 	circuit.config.slipRelayVoltage = 2.7;
 	auto const closed{std::to_array<bool>({true, true, true, true, true, false})};
@@ -141,14 +159,14 @@ TEST_CASE("st44 circuit: on five motors the slip relay of the pair with the sixt
 namespace {
 
 // a step of 0.01 s of the circuit at 340 V of the generator
-void step_at_340(physics::TractionCircuit &Circuit, std::span<bool const> const Closed, std::span<double const> const Omega) {
+void step_at_340(physics::st44::TractionCircuit &Circuit, std::span<bool const> const Closed, std::span<double const> const Omega) {
 	Circuit.Update({.emf = 340.0, .closed = Closed, .omega = Omega, .stage = 0, .ambient = 20.0, .dt = 0.01});
 }
 
 } // namespace
 
 TEST_CASE("st44 circuit: a motor run away from the generator is left out of its voltage, which agrees with its current") {
-	physics::TractionCircuit circuit;
+	physics::st44::TractionCircuit circuit;
 	circuit.config.enabled = true;
 	auto const closed{std::to_array<bool>({true, true, true, true, true, true})};
 	auto const base{20.0 / 3.6 / 0.525 * 68.0 / 15.0};
@@ -259,7 +277,7 @@ namespace {
 // cut out, the windings at the 110 degrees of the book's characteristics (fig. 5-5)
 void book_conditions(test::vehicle &Loco) {
 	Loco->SetCoolingForTest(86.0, 69.0, 60.0);
-	Loco->SetCircuitTemperatureForTest(110.0);
+	circuit_for_test(Loco.physics()).SetTemperatureForTest(110.0);
 	Loco->air.AddAir(std::max(0.0, 8.6 * Loco->air.config.mainReservoirVolume - Loco->air.CompressedVolume()));
 }
 
@@ -326,7 +344,7 @@ TEST_CASE("st44: the power of the generator on the positions holds the book's hy
 		notch_up_held(driven, 20.0, position);
 		hold_speed(driven, 20.0, 40.0);
 		auto const generator{loco->EngineVoltage * loco->Im / 1000.0};
-		INFO("position ", position, ": ", generator, " kW, ", loco->Im, " A, ", loco->EngineVoltage, " V, the core of ID ", loco->Excitation().Core());
+		INFO("position ", position, ": ", generator, " kW, ", loco->Im, " A, ", loco->EngineVoltage, " V, the core of ID ", circuit_of(loco.physics()).Excitation().Core());
 		// the book's power with the fan of the radiators at its full; running cooler, the generator gets what the fan doesn't take
 		CHECK(generator >= 0.95 * power);
 		CHECK(generator <= 1.10 * power);
@@ -519,8 +537,8 @@ TEST_CASE("st44 snapshot: restored on position 15 with the field shunted, the ST
 	hold_speed(firstdriven, 45.0, 20.0);
 	REQUIRE(first->ScndCtrlPos() >= 1);
 	auto const saved{save(first.physics())};
-	CHECK(saved.has("excitation"));
-	CHECK(saved.has("motorcircuit"));
+	CHECK(saved.has("dieselcircuit"));
+	CHECK(saved.has("engineguard"));
 	CHECK(saved.has("shuntresistance"));
 	CHECK(saved.has("cooling"));
 
@@ -529,17 +547,17 @@ TEST_CASE("st44 snapshot: restored on position 15 with the field shunted, the ST
 	snapshot::apply_mover(second.physics(), saved);
 	auto const seconddriven{test::driving(second)};
 	CHECK(second->ScndCtrlPos() == first->ScndCtrlPos());
-	CHECK(second->Excitation().FieldCurrent() == doctest::Approx(first->Excitation().FieldCurrent()));
-	CHECK(second->Excitation().Core() == doctest::Approx(first->Excitation().Core()));
-	CHECK(second->MotorCircuit().Voltage() == doctest::Approx(first->MotorCircuit().Voltage()));
-	CHECK(second->MotorCircuit().Current() == doctest::Approx(first->MotorCircuit().Current()));
-	CHECK(second->MotorCircuit().Temperatures()[0] == doctest::Approx(first->MotorCircuit().Temperatures()[0]));
+	CHECK(circuit_of(second.physics()).Excitation().FieldCurrent() == doctest::Approx(circuit_of(first.physics()).Excitation().FieldCurrent()));
+	CHECK(circuit_of(second.physics()).Excitation().Core() == doctest::Approx(circuit_of(first.physics()).Excitation().Core()));
+	CHECK(circuit_of(second.physics()).MotorCircuit().Voltage() == doctest::Approx(circuit_of(first.physics()).MotorCircuit().Voltage()));
+	CHECK(circuit_of(second.physics()).MotorCircuit().Current() == doctest::Approx(circuit_of(first.physics()).MotorCircuit().Current()));
+	CHECK(circuit_of(second.physics()).MotorCircuit().Temperatures()[0] == doctest::Approx(circuit_of(first.physics()).MotorCircuit().Temperatures()[0]));
 	CHECK(second->Cooling().Oil() == doctest::Approx(first->Cooling().Oil()));
 	CHECK(second->Cooling().EngineWater() == doctest::Approx(first->Cooling().EngineWater()));
 	// a step on, the amplistat goes on from the voltage and the current the generator had
 	hold_speed(firstdriven, 45.0, step_time);
 	hold_speed(seconddriven, 45.0, step_time);
-	CHECK(second->Excitation().Output() == doctest::Approx(first->Excitation().Output()).epsilon(0.01));
+	CHECK(circuit_of(second.physics()).Excitation().Output() == doctest::Approx(circuit_of(first.physics()).Excitation().Output()).epsilon(0.01));
 	hold_speed(firstdriven, 45.0, 10.0);
 	hold_speed(seconddriven, 45.0, 10.0);
 	CHECK(second->Im == doctest::Approx(first->Im).epsilon(0.02));
@@ -553,9 +571,19 @@ TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circui
 		CAPTURE(count);
 		snapshot::record entry{"vehicle", loco->Name};
 		snapshot::capture_mover(entry, loco.physics());
-		entry.set("motorcircuit", std::string{"80 0 "} + count + " 100 100 60 60 500 200 510");
+		// the circuit's numbers with the generator at 80 degrees and the count of the motors replaced
+		auto const numbers{snapshot::text_numbers(entry.text("dieselcircuit"))};
+		REQUIRE(numbers.size() > physics::st44::MainCircuit::excitationNumbers + 2);
+		std::string text;
+		for (std::size_t i = 0; i < numbers.size(); ++i) {
+			auto const number{i == physics::st44::MainCircuit::excitationNumbers       ? std::string{"80"}
+			                  : i == physics::st44::MainCircuit::excitationNumbers + 2 ? std::string{count}
+			                                                                          : std::format("{}", numbers[i])};
+			text += (i == 0 ? "" : " ") + number;
+		}
+		entry.set("dieselcircuit", text);
 		snapshot::apply_mover(loco.physics(), entry);
-		CHECK(loco->MotorCircuit().GeneratorTemperature() != doctest::Approx(80.0));
+		CHECK(circuit_of(loco.physics()).MotorCircuit().GeneratorTemperature() != doctest::Approx(80.0));
 	}
 }
 
@@ -716,8 +744,8 @@ TEST_CASE("st44: the file read without one of what the amplistat needs runs with
 		test::log_capture const log;
 		vehicle loco{definition::source(st44_changed(folder, {{change.from, change.to}})), 0.0, "st44", 1};
 		CHECK(logged(log, "the excitation by the amplistat needs " + change.missing));
-		CHECK_FALSE(loco->Excitation().config.enabled);
-		CHECK_FALSE(loco->MotorCircuit().config.enabled);
+		CHECK_FALSE(circuit_of(loco.physics()).Excitation().config.enabled);
+		CHECK_FALSE(circuit_of(loco.physics()).MotorCircuit().config.enabled);
 		CHECK_FALSE(loco->HasEmergencyExcitation());
 	}
 	// the whole file: nothing missing, nothing logged
@@ -725,7 +753,7 @@ TEST_CASE("st44: the file read without one of what the amplistat needs runs with
 	vehicle loco{definition::source(st44_file), 0.0, "st44", 1};
 	CHECK_FALSE(logged(log, "DEExcitation:"));
 	CHECK_FALSE(logged(log, "ShuntResistanceOn:"));
-	CHECK(loco->Excitation().config.enabled);
+	CHECK(circuit_of(loco.physics()).Excitation().config.enabled);
 }
 
 TEST_CASE("st44 relays: a stage of ShuntResistanceOn that doesn't drop out under its pick-up, or has none, shunts nothing") {
@@ -792,12 +820,12 @@ TEST_CASE("st44 relays: at the limit of adhesion the slip relays take the excita
 			book_conditions(loco);
 		}
 		since += step_time;
-		if (loco->MotorCircuit().IsSlipping() != slipping) {
+		if (circuit_of(loco.physics()).MotorCircuit().IsSlipping() != slipping) {
 			shortest = std::min(shortest, since);
 			since = 0.0;
 			picks += slipping ? 0 : 1;
 		}
-		slipping = loco->MotorCircuit().IsSlipping();
+		slipping = circuit_of(loco.physics()).MotorCircuit().IsSlipping();
 		time += slipping ? step_time : 0.0;
 	});
 	MESSAGE("the slip relays picked up ", picks, " times in 30 s, ", time, " s in all, the shortest state ", shortest, " s, the current ", loco->Im, " A");
@@ -868,8 +896,8 @@ TEST_CASE("st44: AmplistatMin over AmplistatMax is logged and the defaults taken
 	test::log_capture const log;
 	vehicle loco{definition::source(st44_changed(folder, {{"AmplistatMin=0.5 AmplistatMax=8.5", "AmplistatMin=9 AmplistatMax=8.5"}})), 0.0, "st44", 1};
 	CHECK(logged(log, "DEExcitation: AmplistatMin=9 is over AmplistatMax=8.5"));
-	CHECK(loco->Excitation().config.outputMin == 0.5);
-	CHECK(loco->Excitation().config.outputMax == 8.5);
+	CHECK(circuit_of(loco.physics()).Excitation().config.outputMin == 0.5);
+	CHECK(circuit_of(loco.physics()).Excitation().config.outputMax == 8.5);
 }
 
 TEST_CASE("st44 pressure switch: a trip by the brake cylinders isn't held by the hysteresis of the brake pipe") {

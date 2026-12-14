@@ -895,8 +895,6 @@ set(CORE_SOURCES
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
 "physics/components/dieselelectriccircuits.cpp"
-"physics/components/selectiveexcitation.cpp"
-"physics/components/tractioncircuit.cpp"
 "physics/components/dieselcooling.cpp"
 "physics/components/selective.cpp"
 "physics/components/doors.cpp"

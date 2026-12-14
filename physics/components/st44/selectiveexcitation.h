@@ -20,14 +20,14 @@ http://mozilla.org/MPL/2.0/.
 // held steady, the amplistat gives the generator three pieces of its characteristic: U = s, U = s/c - r I and I = s/r.
 // the hyperbola of the power comes from the load regulator: the governor's plunger moves the core of ID in when its rack
 // is over the rack set for the position, out when under, so the excitation holds the engine at its set load.
-// held by physics::Vehicle as selectiveExcitation. the definition in `config`, the state behind queries and operations
+// held by st44::MainCircuit (maincircuit.h). the definition in `config`, the state behind queries and operations
 
 #pragma once
 
 #include <array>
 #include <cstddef>
 
-namespace physics
+namespace physics::st44
 {
 
 class SelectiveExcitation
@@ -152,4 +152,4 @@ class SelectiveExcitation
 	double emf{0.0};
 };
 
-} // namespace physics
+} // namespace physics::st44
