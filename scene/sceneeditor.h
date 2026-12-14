@@ -43,6 +43,11 @@ public:
     static
     void
         place( scene::basic_node *Node, glm::dvec3 const &Location );
+    // gives the instance in the region a new scale. it's taken out of the region and put back, so its cell encloses it at the new
+    // size: the area of a cell grows with what's put into it, not with what's in it
+    static
+    void
+        scale( TAnimModel *Instance, glm::vec3 const &Scale );
 
 private:
 // methods

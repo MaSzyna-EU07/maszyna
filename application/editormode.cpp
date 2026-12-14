@@ -1251,7 +1251,7 @@ void editor_mode::undo_one()
         glm::vec3 cur = model->Angles();
         glm::vec3 delta = snap.rotation - cur;
         m_editor.rotate(target, delta, 0);
-        model->Scale(snap.scale);
+        scene::basic_editor::scale(model, snap.scale);
     }
 
     m_node = target;
@@ -1438,7 +1438,7 @@ void editor_mode::redo_one()
             scene::Layers.move(created, snap.layer);
             created->location(snap.position);
             created->Angles(snap.rotation);
-            created->Scale(snap.scale);
+            scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid;
             ui()->set_node(m_node);
@@ -1458,7 +1458,7 @@ void editor_mode::redo_one()
         glm::vec3 cur = model->Angles();
         glm::vec3 delta = snap.rotation - cur;
         m_editor.rotate(target, delta, 0);
-        model->Scale(snap.scale);
+        scene::basic_editor::scale(model, snap.scale);
     }
 
     m_node = target;
@@ -5340,7 +5340,7 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         else if (Area.rotation != 0.0f)
             m_editor.rotate(cloned, glm::vec3{0.0f, Area.rotation, 0.0f}, 0);
         if (Area.scale_min != 1.0f || Area.scale_max != 1.0f)
-            cloned->Scale(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale));
+            scene::basic_editor::scale(cloned, glm::vec3(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale)));
         ++placed;
     }
     return placed;
@@ -5577,7 +5577,7 @@ std::size_t editor_mode::keep_fill_models(std::string const &Id, std::vector<Edi
             scene::basic_editor::place(model, stood->position);
         if (model->Angles() != stood->rotation)
             m_editor.rotate(model, stood->rotation - model->Angles(), 0);
-        model->Scale(stood->scale);
+        scene::basic_editor::scale(model, stood->scale);
     }
     return kept;
 }
@@ -6017,7 +6017,7 @@ void editor_mode::shape_array()
             copies.push_back(std::move(copy));
         }
         model->Angles(places[idx].second);
-        model->Scale(base->Scale());
+        scene::basic_editor::scale(model, base->Scale());
     }
 
     m_array.applied = m_array.settings;
@@ -6085,7 +6085,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
                 continue;
             scene::Layers.move(model, Snapshot.layer);
             model->Angles(copy.rotation);
-            model->Scale(copy.scale);
+            scene::basic_editor::scale(model, copy.scale);
             model->uuid = copy.uuid;
             add_to_hierarchy(model);
             copy.model = model;
@@ -7791,7 +7791,7 @@ void editor_mode::render_gizmo()
         }
         else if (operation == ImGuizmo::SCALE && model)
         {
-            model->Scale(glm::vec3(newscale[0], newscale[1], newscale[2]));
+            scene::basic_editor::scale(model, glm::vec3(newscale[0], newscale[1], newscale[2]));
         }
         else
         {

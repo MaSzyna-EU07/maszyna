@@ -114,6 +114,16 @@ basic_editor::place( scene::basic_node *Node, glm::dvec3 const &Location ) {
 }
 
 void
+basic_editor::scale( TAnimModel *Instance, glm::vec3 const &Scale ) {
+
+    if( Instance->Scale() == Scale ) { return; }
+
+    simulation::Region->erase( Instance );
+    Instance->Scale( Scale );
+    simulation::Region->insert( Instance );
+}
+
+void
 basic_editor::translate_instance( TAnimModel *Instance, glm::dvec3 const &Location ) {
 
     simulation::Region->erase( Instance );

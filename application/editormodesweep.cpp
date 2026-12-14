@@ -1679,7 +1679,7 @@ void editor_mode::restore_bend(EditorSnapshot &Snapshot, bool const Undo)
 			scene::Layers.move(created, Snapshot.layer);
 			created->location(Snapshot.position);
 			created->Angles(Snapshot.rotation);
-			created->Scale(Snapshot.scale);
+			scene::basic_editor::scale(created, Snapshot.scale);
 			created->uuid = Snapshot.uuid;
 			add_to_hierarchy(created);
 			Snapshot.node_ptr = created;

@@ -548,13 +548,14 @@ void itemproperties_panel::render_transform_editor()
 		glm::vec3 scale = picked->Scale();
 		if (ImGui::DragFloat3(STR_C("scale (x,y,z)"), &scale.x, 0.01f, 0.001f, 100.0f, "%.3f"))
 		{
-			picked->Scale(scale);
+			// into its cell again, which then encloses it at the new size
+			scene::basic_editor::scale(picked, scale);
 		}
 	}
 
 	if (ImGui::Button(STR_C("reset rotation"))) { picked->Angles(glm::vec3(0.0f)); }
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("reset scale"))) { picked->Scale(glm::vec3(1.0f)); }
+	if (ImGui::Button(STR_C("reset scale"))) { scene::basic_editor::scale(picked, glm::vec3(1.0f)); }
 }
 
 bool itemproperties_panel::render_group()
