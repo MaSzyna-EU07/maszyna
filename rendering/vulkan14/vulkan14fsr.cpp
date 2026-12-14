@@ -204,10 +204,12 @@ struct Fsr::State
 		failed = true;
 	}
 
-	// the colour of the scene is linear (hdr), the depth is reverse z; the exposure is the one of the tonemapping where it's given
+	// the colour of the scene is linear (hdr), the depth is reverse z with an infinite far plane (perspective_projection() of
+	// vulkan14frame.cpp); the exposure is the one of the tonemapping where it's given
 	static std::uint32_t flagsFor(bool const Exposure)
 	{
-		return FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | (Exposure ? 0u : static_cast<std::uint32_t>(FFX_UPSCALE_ENABLE_AUTO_EXPOSURE));
+		return FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_DEPTH_INFINITE |
+		       (Exposure ? 0u : static_cast<std::uint32_t>(FFX_UPSCALE_ENABLE_AUTO_EXPOSURE));
 	}
 
 	// the context for Wanted, made by the main thread with the lock held. false: Reason tells why
@@ -275,20 +277,7 @@ struct Fsr::State
 		{
 			return;
 		}
-		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-		VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-		vkCmdClearColorImage(Buffer, output.image, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &range);
-		VkMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.memoryBarrierCount = 1;
-		dependency.pMemoryBarriers = &barrier;
-		vkCmdPipelineBarrier2(Buffer, &dependency);
+		ClearUpscalerOutput(Buffer, output.image);
 	}
 
 	// an image as the sdk takes it, in the state the pass of the frame leaves it in: read by the shaders, or the output written as a
@@ -370,6 +359,11 @@ Fsr::Fsr() : state{std::make_unique<State>()} {}
 Fsr::~Fsr()
 {
 	Shutdown();
+}
+
+bool Fsr::Compiled()
+{
+	return true;
 }
 
 void Fsr::DeviceExtensions(std::vector<std::string> &Extensions)
@@ -595,22 +589,29 @@ Fsr::Fsr() : state{std::make_unique<State>()} {}
 
 Fsr::~Fsr() = default;
 
+bool Fsr::Compiled()
+{
+	return false;
+}
+
 void Fsr::DeviceExtensions(std::vector<std::string> &) { /* nothing is asked for without the sdk */ }
 
-bool Fsr::Init(VkPhysicalDevice, VkDevice, std::string &Reason)
+// NOSONAR on the functions below: not const, as with the sdk (WITH_FSR) they change the state; these are their stubs without it
+
+bool Fsr::Init(VkPhysicalDevice, VkDevice, std::string &Reason) // NOSONAR
 {
 	Reason = "the program was built without the fsr sdk (WITH_FSR)";
 	return false;
 }
 
-void Fsr::Shutdown() { /* nothing was made without the sdk */ }
+void Fsr::Shutdown() { /* nothing was made without the sdk */ } // NOSONAR
 
 bool Fsr::Available() const
 {
 	return false;
 }
 
-bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &)
+bool Fsr::Plan(glm::ivec2 const &, float, glm::ivec2 &) // NOSONAR
 {
 	return false;
 }
@@ -625,9 +626,9 @@ std::uint32_t Fsr::JitterPhases() const
 	return 8;
 }
 
-void Fsr::Evaluate(command_stream &, FrameInputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ }
+void Fsr::Evaluate(command_stream &, FrameInputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ } // NOSONAR
 
-std::string Fsr::Sync()
+std::string Fsr::Sync() // NOSONAR
 {
 	return {};
 }
@@ -642,7 +643,7 @@ std::string Fsr::Info() const
 	return "fsr: not in this build (WITH_FSR)";
 }
 
-void Fsr::DrawDebugUi()
+void Fsr::DrawDebugUi() // NOSONAR
 {
 	ImGui::TextUnformatted(Info().c_str());
 }

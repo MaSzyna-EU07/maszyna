@@ -1027,6 +1027,12 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
 	}
 	config.metalDevice = Global.GfxMetalfx();
+	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
+	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
+	{
+		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};

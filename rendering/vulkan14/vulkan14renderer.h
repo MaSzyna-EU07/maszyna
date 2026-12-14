@@ -454,6 +454,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_dlss(std::size_t const Viewport);
 	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
 	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
+	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
+	void beginUpscalerPass(char const *name, std::size_t const index, vk14::image *const exposure);
 #ifdef __APPLE__
 	void renderMetalfx(std::size_t const index);
 #endif

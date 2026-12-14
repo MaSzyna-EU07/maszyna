@@ -1120,10 +1120,14 @@ if (WITH_VULKAN)
 	endif()
 	if (WITH_FSR AND WIN32)
 		target_include_directories(${PROJECT_NAME} PRIVATE "${FSR_SDK_ROOT}/ffx-api/include")
-		# the library of fsr next to the program
+		# the library of fsr next to the program, with the licence of the sdk (mit) it has to go with
 		if (EXISTS "${FSR_RUNTIME}")
 			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_RUNTIME}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+		endif()
+		if (EXISTS "${FSR_SDK_ROOT}/LICENSE.txt")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_SDK_ROOT}/LICENSE.txt" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/amd_fidelityfx_LICENSE.txt")
 		endif()
 	endif()
 endif()

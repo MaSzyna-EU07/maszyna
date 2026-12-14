@@ -59,6 +59,8 @@ class Fsr
 	Fsr(Fsr const &) = delete;
 	Fsr &operator=(Fsr const &) = delete;
 
+	// whether the program was built with the sdk (WITH_FSR); without it fsr is never available
+	static bool Compiled();
 	// the extensions of the device the library takes for granted, asked for before the device is made
 	static void DeviceExtensions(std::vector<std::string> &extensions);
 	// the library of the sdk loaded for the device. false: reason tells why
