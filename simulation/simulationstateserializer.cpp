@@ -1159,7 +1159,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.terrain = Terrainblocks;
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     settings.terrain_heights = heightLayerWanted();
-    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, settings ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
     std::shared_ptr<scene::shape_blocks::Reader> shapes;
@@ -1545,23 +1545,34 @@ state_serializer::note_made( std::uint64_t const Region, std::size_t const Index
     }
 }
 
+namespace {
+
+// the statement of the index, from the table while the scenery loads, and from the statements kept for the regions once it's loaded
+// (state_serializer::trimRegions()); nothing for one the state doesn't hold
+std::optional<world_logic_cache::StatementToReplay>
+to_replay( deserializer_state const &Loading, std::size_t const Index ) {
+
+    return world_logic_cache::ToReplay( Loading.replaytable, Loading.kept, Loading.segments, Index );
+}
+
+} // namespace
+
 void
 state_serializer::replay_statement( deserializer_state &State, std::size_t const Index ) {
 
-    auto const &statements { State.replaytable.statements };
-    auto const &item { statements[ Index ] };
+    auto const replayed { to_replay( State, Index ) };
+    if( false == replayed.has_value() ) {
+        ErrorLog( std::format( "Bad logic regions: the statement {} isn't kept any more, it can't be replayed", Index ) );
+        return;
+    }
+    auto const &item { *replayed->item };
     auto const &segment { State.segments[ item.segment ] };
     if( State.replaysegment != item.segment ) {
         State.replayer = parser_tape::reader { segment.bytes() };
         State.replaysegment = item.segment;
     }
-    // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
-    auto const end {
-        ( Index + 1 < statements.size() && statements[ Index + 1 ].segment == item.segment ) ?
-            static_cast<std::size_t>( statements[ Index + 1 ].offset ) :
-            segment.bytes().size() - 1 };
-    State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
-    restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
+    State.replayer.seek( static_cast<std::size_t>( item.offset ), replayed->end, item.start, segment.files );
+    restore_transformations( State.scratchpad.location, *replayed->transformations );
     // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
     table_statement_order() = Index;
     // the statement, and what follows it up to the next one, as the loop over the tape plays it: a stray token is a keyword there
@@ -1617,6 +1628,95 @@ state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State
     }
 #endif
     load_start_vehicle_region();
+    trimRegions();
+}
+
+namespace {
+
+// whether a region of the logic loaded may be let go of again: world.regions.release, unless the scenery runs scripts, which may keep
+// the addresses of tracks, events and memory cells
+bool
+regionsLetGo() {
+
+#ifdef WITH_LUA
+    if( simulation::Lua.scripted() ) {
+        return false;
+    }
+#endif
+    return Global.world_regions_release;
+}
+
+// what the regions made, once nothing loads later: their objects stay, for the state a snapshot put over the scenery gives them
+// (state_serializer::release_restored()), their statements go
+template <typename Made>
+void
+drop_statements( Made &Regions ) {
+
+    for( auto &made : Regions | std::views::values ) {
+        std::vector<std::size_t> {}.swap( made.statements );
+    }
+}
+
+} // namespace
+
+void
+state_serializer::trimRegions() {
+
+    if( m_regions.state == nullptr ) {
+        // nothing loads later, and so nothing is let go of
+        drop_statements( m_made );
+        return;
+    }
+    std::vector<std::size_t> statements;
+    for( auto const &[ region, indices ] : m_regions.waiting ) {
+        statements.insert( statements.end(), indices.begin(), indices.end() );
+    }
+    auto const waiting { statements.size() };
+    if( regionsLetGo() ) {
+        // a region let go of loads anew from its statements
+        for( auto const &[ region, made ] : m_made ) {
+            statements.insert( statements.end(), made.statements.begin(), made.statements.end() );
+        }
+    }
+    else {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
+    if( statements.empty() ) {
+        WriteLog( "Logic regions: every region is loaded and none is let go of, the state of the load goes (world.regions)" );
+        m_regions.state.reset();
+        drop_statements( m_made );
+        return;
+    }
+    auto &state { *m_regions.state };
+    auto &table { state.replaytable };
+    auto const whole { table.statements.size() };
+    auto const tablebytes = []( std::size_t const Statements, std::size_t const Contexts, std::size_t const Indices ) {
+        return static_cast<double>(
+            Statements * sizeof( world_logic_cache::statement ) + Contexts * sizeof( world_logic_cache::context ) + Indices * ( sizeof( std::size_t ) + sizeof( std::uint64_t ) ) ) / 1048576.0; };
+    auto const before { tablebytes( table.statements.capacity(), table.contexts.capacity(), 0 ) };
+    auto const used { world_logic_cache::SegmentsInUse( table, state.segments.size(), statements ) };
+    std::vector<std::size_t> sizes;
+    sizes.reserve( state.segments.size() );
+    std::ranges::transform( state.segments, std::back_inserter( sizes ), []( world_logic_cache::segment const &Segment ) { return Segment.bytes().size(); } );
+    state.kept = world_logic_cache::KeepStatements( table, std::move( statements ), sizes );
+    std::vector<world_logic_cache::statement> {}.swap( table.statements );
+    std::vector<world_logic_cache::context> {}.swap( table.contexts );
+    // the temporary files of the tapes are named after the cache, and those an earlier run that crashed left go first
+    auto const cachefile { FileOnDiskToWrite( world_logic_cache::file_name( Global.asCurrentSceneryPath, state.scenariofile, state.cachesettings ) ) };
+    world_logic_cache::RemoveStaleTapeFiles( cachefile );
+    auto const tapes { world_logic_cache::KeepSegments( state.segments, used, cachefile ) };
+    // the reader read the bytes where they were: the next statement replayed opens its segment anew
+    state.replaysegment = static_cast<std::size_t>( -1 );
+    // the start is replayed: the order it was replayed in goes
+    std::vector<std::size_t> {}.swap( state.order );
+    WriteLog( std::format(
+        "Logic regions: {} regions wait with {} statements (world.regions); kept for them and for the regions let go of: {} of {} "
+        "statements, {:.1f} of {:.1f} MB of the table; of the tapes {:.1f} MB let go of, {:.1f} MB mapped from temporary files, {:.1f} MB "
+        "left in memory",
+        m_regions.waiting.size(), waiting, state.kept.indices.size(), whole,
+        tablebytes( state.kept.statements.capacity(), state.kept.contexts.capacity(), state.kept.indices.capacity() ), before,
+        static_cast<double>( tapes.dropped ) / 1048576.0, static_cast<double>( tapes.mapped ) / 1048576.0, static_cast<double>( tapes.held ) / 1048576.0 ) );
 }
 
 void
@@ -1657,15 +1757,16 @@ state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) con
 void
 state_serializer::release_restored( std::map<std::uint64_t, region_release::region_state> States ) {
 
-    if( m_regions.state == nullptr ) {
-        return;
-    }
-    auto const now { Timer::GetTime() };
-    auto const &table { m_regions.state->replaytable };
-    for( auto const &[ region, state ] : States ) {
-        // let go of with its group already, or not loaded
-        if( m_made.contains( region ) ) {
-            release_group( world_logic_cache::with_bound_regions( table, { region } ), now );
+    // a region is let go of only while the regions may be let go of, and the state of the load is there to load it anew; otherwise it
+    // stays loaded and gets the state the snapshot kept for it, below
+    if( auto const *loadState { m_regions.state.get() }; loadState != nullptr && regionsLetGo() ) {
+        auto const now { Timer::GetTime() };
+        auto const &table { loadState->replaytable };
+        for( auto const &[ region, state ] : States ) {
+            // let go of with its group already, or not loaded
+            if( m_made.contains( region ) ) {
+                release_group( world_logic_cache::with_bound_regions( table, { region } ), now );
+            }
         }
     }
     for( auto &[ region, state ] : States ) {
@@ -1746,13 +1847,7 @@ release_delay() {
 void
 state_serializer::release_regions() {
 
-#ifdef WITH_LUA
-    // the scripts may keep the addresses of tracks, events and memory cells
-    auto const scripted { simulation::Lua.scripted() };
-#else
-    auto const scripted { false };
-#endif
-    if( false == Global.world_regions_release || scripted ) {
+    if( false == regionsLetGo() ) {
         return;
     }
     auto const now { Timer::GetTime() };
@@ -1893,9 +1988,15 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         }
     }
     std::ranges::sort( indices );
+    // a statement the state no longer holds can't be replayed: it is left out, as its region couldn't load anew
+    if( auto const lost { std::erase_if( indices, [ this ]( std::size_t const Index ) { return false == to_replay( *m_regions.state, Index ).has_value(); } ) }; lost > 0 ) {
+        ErrorLog( std::format( "Bad logic regions: {} statements of the regions to load aren't kept any more, they are left out", lost ) );
+    }
     // the consists after the rest, in the order of the tape, and only once the tracks of the regions are joined, as the firstinit of a
     // scenery comes before its trainsets: a vehicle placed back from the start of its track goes onto the track before it
-    auto const consists { std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) { return false == m_regions.state->replaytable.statements[ Index ].vehicles; } ) };
+    auto const consists { std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) {
+        auto const replayed { to_replay( *m_regions.state, Index ) };
+        return replayed.has_value() && false == replayed->item->vehicles; } ) };
     auto const firstconsist { static_cast<std::size_t>( consists.begin() - indices.begin() ) };
     auto const firstpath { simulation::Paths.sequence().size() };
     auto const firsttraction { simulation::Traction.sequence().size() };
@@ -1905,10 +2006,10 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     // the thread laying out the sleepers reads the links of the tracks with no lock: it finishes what it's on and takes nothing new
     // while the old tracks are joined to the new ones
     track_sleepers::settle_background();
-    auto const &statements { m_regions.state->replaytable.statements };
     for( auto const index : std::span { indices }.first( firstconsist ) ) {
         // a region let go of makes again only the objects it let go of, and its events named onstart don't run again
-        auto const released { m_released.find( statements[ index ].region ) };
+        auto const replayed { to_replay( *m_regions.state, index ) };
+        auto const released { m_released.find( replayed.has_value() ? replayed->item->region : 0 ) };
         m_reloading = ( released != m_released.end() );
         m_reloadchunked = m_reloading && released->second.chunked;
         simulation::Events.quiet_start( m_reloading );
@@ -1933,6 +2034,10 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     create_added_geometry( firstpath, firsttraction );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
+    if( false == regionsLetGo() ) {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
     WriteLog( std::format(
         "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
         Regions.size(), indices.size(), simulation::Paths.sequence().size() - firstpath, simulation::Events.sequence().size() - firstevent,
@@ -2132,7 +2237,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             state->cachesettings.includedSbt = true;
             state->cachesettings.binary_terrain = state->scratchpad.binary.terrainClassic;
         }
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, state->cachesettings ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };

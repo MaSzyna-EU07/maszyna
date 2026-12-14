@@ -282,6 +282,17 @@ existing data.
   physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
   before the next `trainset`) ends with the statement ahead of the next one.
   Needs: nothing.
+- **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
+  `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
+  let go of stay, and the rest of the statement table goes. The tapes of the segments they are on move from memory into
+  temporary files next to the logic cache of the scenario, `<scenario>.logic.eu07.<hex>.tape.tmp` (`.trainsets.logic.eu07.` with
+  trainsets chosen in the launcher), tens of MB on the large
+  sceneries, mapped read-only from there; the memory they held becomes pages backed by those files, which the system can drop and
+  read again. The files go when the scenery is unloaded or the game ends; those a crash left go when a later load of that scenario
+  writes its own or records its cache. When no region waits and none can be let go of, nothing is written and the state of
+  the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
+  on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
+  and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <optional>
 #include <fstream>
@@ -599,6 +600,10 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find_first_of("/\\", dot) == std::string::npos)
 		name.erase(dot);
 	return Sceneryfolder + name + (Chosentrainsets ? ".trainsets.logic.eu07" : ".logic.eu07");
+}
+
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings) {
+	return file_name(Sceneryfolder, Scenariofile, !Settings.trainset_overrides.empty());
 }
 
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
@@ -1941,6 +1946,116 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	Segments = std::move(parts);
 	Statements = std::move(table);
 	return {};
+}
+
+std::vector<bool> SegmentsInUse(statement_table const &table, std::size_t const segments, std::vector<std::size_t> const &statements) {
+	std::vector<bool> used(segments, false);
+	for (auto const index : statements)
+		if (index < table.statements.size() && table.statements[index].segment < segments)
+			used[table.statements[index].segment] = true;
+	return used;
+}
+
+std::size_t KeptStatements::Find(std::size_t const index) const {
+	auto const place{std::ranges::lower_bound(indices, index)};
+	return (place == indices.end() || *place != index) ? std::string::npos : static_cast<std::size_t>(place - indices.begin());
+}
+
+KeptStatements KeepStatements(statement_table const &table, std::vector<std::size_t> indices, std::vector<std::size_t> const &sizes) {
+	std::erase_if(indices, [&table](std::size_t const index) { return index >= table.statements.size(); });
+	std::ranges::sort(indices);
+	auto const [last, end]{std::ranges::unique(indices)};
+	indices.erase(last, end);
+	KeptStatements kept;
+	kept.statements.reserve(indices.size());
+	kept.ends.reserve(indices.size());
+	std::vector renumbered(table.contexts.size(), std::numeric_limits<std::uint32_t>::max());
+	for (auto const index : indices) {
+		auto item{table.statements[index]};
+		auto const next{index + 1};
+		kept.ends.push_back((next < table.statements.size() && table.statements[next].segment == item.segment) ? table.statements[next].offset
+		                                                                                                       : sizes[item.segment] - 1);
+		if (item.context < renumbered.size()) {
+			if (renumbered[item.context] == std::numeric_limits<std::uint32_t>::max()) {
+				renumbered[item.context] = static_cast<std::uint32_t>(kept.contexts.size());
+				kept.contexts.push_back(table.contexts[item.context]);
+			}
+			item.context = renumbered[item.context];
+		}
+		kept.statements.push_back(item);
+	}
+	kept.indices = std::move(indices);
+	return kept;
+}
+
+namespace {
+
+// the tape held in memory moved into a temporary file of the name and mapped from there. returns: false, the tape staying in memory,
+// when the file can't be written or mapped
+bool mapHeldTape(segment &part, std::string const &filename) {
+	std::filesystem::path const temporary{TapeFileName(filename)};
+	{
+		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
+		output.write(part.tape.data(), static_cast<std::streamsize>(part.tape.size()));
+		output.close();
+		if (!output) {
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+			return false;
+		}
+	}
+	// the file goes with the mapping
+	auto mapped{std::make_shared<MappedFile const>(temporary, true)};
+	if (!mapped->IsMapped() || mapped->Bytes() != part.tape) {
+		mapped.reset();
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
+		return false;
+	}
+	part.mapped = std::move(mapped);
+	std::string{}.swap(part.tape);
+	return true;
+}
+
+} // namespace
+
+KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename) {
+	KeptSegments result;
+	for (std::size_t index = 0; index < segments.size(); ++index) {
+		auto &part{segments[index]};
+		if (index >= used.size() || !used[index]) {
+			result.dropped += part.tape.capacity() + (part.mapped != nullptr ? part.mapped->Bytes().size() : 0);
+			std::string{}.swap(part.tape);
+			part.mapped.reset();
+			continue;
+		}
+		if (part.mapped != nullptr || part.tape.empty())
+			continue;
+		auto const held{part.tape.capacity()};
+		if (mapHeldTape(part, filename))
+			result.mapped += held;
+		else
+			result.held += held;
+	}
+	return result;
+}
+
+std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t const index) {
+	if (!kept.indices.empty()) {
+		auto const place{kept.Find(index)};
+		if (place == std::string::npos)
+			return std::nullopt;
+		auto const &item{kept.statements[place]};
+		return StatementToReplay{&item, static_cast<std::size_t>(kept.ends[place]), &kept.contexts[item.context]};
+	}
+	if (index >= table.statements.size())
+		return std::nullopt;
+	auto const &item{table.statements[index]};
+	// the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
+	auto const next{index + 1};
+	auto const end{(next < table.statements.size() && table.statements[next].segment == item.segment) ? static_cast<std::size_t>(table.statements[next].offset)
+	                                                                                                   : segments[item.segment].bytes().size() - 1};
+	return StatementToReplay{&item, end, &table.contexts[item.context]};
 }
 
 namespace {
