@@ -116,7 +116,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool is_command_processor() const override;
 	// takes the last change back; changes made together (e.g. to the models of a selection) are taken back together
 	void undo_last();
-	static bool focus_active();
 	static void  set_focus_active(bool isActive);
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
@@ -2706,7 +2705,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable bool m_follow_preview{false};
 	glm::dvec3 lay_bed(glm::dvec3 const &Point);
 	std::optional<glm::dvec3> m_cursor_override;
-	bool sweep_grabs(glm::dvec3 const &Point);
 	// menu of the path a click of the right mouse button lands on
 	struct track_context
 	{
@@ -3423,12 +3421,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void sweep_measure();
 	sweep_node::state sweep_definition() const;
 	void sweep_create();
-	void sweep_apply();
 	void sweep_delete(sweep_node &Sweep);
-	void sweep_edit(sweep_node &Sweep);
 	std::vector<sweep_node *> sweeps_near(TTrack const &Track) const;
 	bool sweep_press();
-	void sweep_drag();
 	void sweep_release();
 	// the same at a point of the world: Anywhere takes the press however far from the track it is
 	bool sweep_press_at(glm::dvec3 const &Point, bool const Anywhere);
