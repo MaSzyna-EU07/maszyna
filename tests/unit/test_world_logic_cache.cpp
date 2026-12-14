@@ -2019,14 +2019,15 @@ TEST_CASE("the tapes kept for the regions with trainsets chosen in the launcher 
 	std::vector<world_logic_cache::segment> segments(1);
 	segments[0].tape = "the tape of a region still waiting";
 	REQUIRE(world_logic_cache::KeepSegments(segments, {true}, cache).mapped > 0);
-	std::vector<std::string> names;
+	// on Windows the file stays while it is mapped; on Linux it is unlinked once mapped, so its name is also checked as given
 	for (auto const &entry : std::filesystem::directory_iterator{folder.root()})
-		names.push_back(entry.path().filename().string());
-	REQUIRE(names.size() == 1);
-	CHECK(names[0].starts_with("a.trainsets.logic.eu07."));
+		CHECK(entry.path().filename().string().starts_with("a.trainsets.logic.eu07."));
+	auto const tape{std::filesystem::path{world_logic_cache::TapeFileName(cache)}.filename().string()};
+	CHECK(tape.starts_with("a.trainsets.logic.eu07."));
 	segments.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
 	// the file a crash would have left goes as the cache of the trainsets records
-	folder.write(names[0], "tape");
+	folder.write(tape, "tape");
 	world_logic_cache::RemoveStaleTapeFiles(cache);
 	CHECK(std::filesystem::is_empty(folder.root()));
 }
