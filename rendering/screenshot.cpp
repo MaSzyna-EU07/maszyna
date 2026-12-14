@@ -5,6 +5,11 @@
 #include "utilities/utilities.h"
 #include <png.h>
 
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <system_error>
+
 void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 {
 	png_image png;
@@ -20,22 +25,29 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 	std::tm const tm_info = local_tm(std::time(nullptr));
 	strftime(datetime.data(), datetime.size(), "%Y-%m-%d_%H-%M-%S", &tm_info);
 
-	uint64_t perf;
-#ifdef _WIN32
-	QueryPerformanceCounter((LARGE_INTEGER*)&perf);
-#elif __unix__
-	timespec ts;
-	clock_gettime(CLOCK_REALTIME, &ts);
-	perf = ts.tv_nsec;
-#endif
+	// tells apart the screenshots of one second; set on every system (macOS defines no __unix__)
+	auto const perf{static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
 
 	std::string filename = Global.screenshot_dir + "/" + std::string(datetime.data()) +
 	                       "_" + std::to_string(perf) + ".png";
 
-    if (png_image_write_to_file(&png, filename.c_str(), 0, img, stride, nullptr) == 1)
+	// written under another name and renamed, so whoever waits for the file never reads half of it
+	std::string const partial{std::format("{}.part", filename)};
+	bool saved{png_image_write_to_file(&png, partial.c_str(), 0, img, stride, nullptr) == 1};
+	if (saved)
+	{
+		std::error_code renamed;
+		std::filesystem::rename(partial, filename, renamed);
+		saved = false == static_cast<bool>(renamed);
+	}
+	if (saved)
 		WriteLog("saved " + filename);
 	else
+	{
+		std::error_code ignored;
+		std::filesystem::remove(partial, ignored);
 		WriteLog("failed to save " + filename);
+	}
 
 	delete[] img;
 }
