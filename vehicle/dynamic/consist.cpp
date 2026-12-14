@@ -149,26 +149,6 @@ nextTrack( TTrack const *track, int &direction ) {
     return track;
 }
 
-// a door opened or closed by a local parameter: no sound for either yet
-void
-doorParamSet( bool const isOpen, int const into ) {
-
-    if( isOpen )
-    { // są otwarte
-        if (!into) // jeśli zamykanie
-        {
-            // dźwięk zamykania
-        }
-    }
-    else
-    { // są zamknięte
-        if (into) // jeśli otwieranie
-        {
-            // dźwięk otwierania
-        }
-    }
-}
-
 } // namespace
 
 //---------------------------------------------------------------------------
@@ -474,19 +454,6 @@ TDynamicObject::FindPantographCarrier() {
 
 //---------------------------------------------------------------------------
 
-void TDynamicObject::ParamSet(int what, int into)
-{ // ustawienie lokalnego parametru (what) na stan (into)
-    if ((what & 0xFF00) == 0x0100) // to np. są drzwi, bity 0..7 określają numer 1..254 albo maskę
-    {
-        // dla 8 różnych
-        if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
-            // 2=prawe, 3=wszystkie
-            doorParamSet( physics->Doors.instances[VehicleSide::left].is_open, into );
-        if (what & 2) // prawe działają niezależnie od lewych
-            doorParamSet( physics->Doors.instances[VehicleSide::right].is_open, into );
-    }
-};
-
 int TDynamicObject::RouteWish(TTrack *tr)
 { // zapytanie do AI, po którym
     // segmencie (-6..6) jechać na
@@ -502,7 +469,6 @@ TDynamicObject *TDynamicObject::PrevConnected() const { return physics->Neighbou
 int TDynamicObject::NextConnectedNo() const { return physics->Neighbours[ VehicleEnd::rear ].vehicle_end; }
 int TDynamicObject::PrevConnectedNo() const { return physics->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
-void TDynamicObject::SetdMoveLen( double dMoveLen ) { physics->SetMoveLength(dMoveLen); }
 void TDynamicObject::ResetdMoveLen() { physics->SetMoveLength(0); }
 double TDynamicObject::GetdMoveLen() { return physics->MoveLength(); }
 

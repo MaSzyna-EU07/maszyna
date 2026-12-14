@@ -237,15 +237,6 @@ void vehicle_dynamic::measure_off_track( neighbour_data &Neighbour, TDynamicObje
     Neighbour.other_share = glm::dot( direction, level_front_of( other ) );
 }
 
-double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
-
-    auto const *neighbour { physics->Neighbours[ End ].vehicle };
-    if( neighbour == nullptr ) {
-        return 0.0;
-    }
-    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
-}
-
 derailment::notice const *TDynamicObject::new_derailment() {
 
     if( false == physics->DamageFlag.HasAll( VehicleDamage::derailed ) ) {

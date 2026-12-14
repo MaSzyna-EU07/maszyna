@@ -487,14 +487,6 @@ bool TDynamicObject::FastUpdate(double dt)
     return true; // Ra: chyba tak?
 }
 
-// calculates distance between event-starting axle and front of the vehicle
-double
-TDynamicObject::tracing_offset() const {
-
-    auto const axletoend{ ( GetLength() - fAxleDist ) * 0.5 };
-    return iAxleFirst ? axletoend : axletoend + iDirection * fAxleDist;
-}
-
 // TODO: compute and cache radius during vehicle initialization
 double
 TDynamicObject::radius() const {
