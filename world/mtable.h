@@ -96,7 +96,6 @@ class TMTableTime
 
 {
   public:
-    int dd = 0;
     int hh = 0;
     int mm = 0;
     double mr = 0.0;
