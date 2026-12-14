@@ -218,14 +218,27 @@ private:
     template <class Iterator_>
     void
         insert( Iterator_ First, Iterator_ Last ) {
-            update_counter( *First, 1 );
-            std::vector<audio::buffer_handle> buffers;
+            // the renderer queues only the sounds which have an AL buffer. one without (its file failed to decode in the
+            // background, or no buffer could be made) is left out here too, so the emitter's sequence is what it plays:
+            // the sounds of a sequence hand the play counter on as the emitter moves to the next one, and a sound the
+            // renderer skipped would leave the count on one sound and take it off another
             uint32_sequence sounds;
-            std::for_each(
+            std::copy_if(
                 First, Last,
+                std::back_inserter( sounds ),
                 [&]( sound_handle const &soundhandle ) {
-                    buffers.emplace_back( sound( soundhandle ).buffer );
-                    sounds.emplace_back( soundhandle ); } );
+                    return audio::renderer.buffer( sound( soundhandle ).buffer ).id != audio::null_resource; } );
+            if( sounds.empty() ) {
+                // nothing to play, as with no audio device. the emitter fails to start and gives its count back
+                sounds.assign( First, Last );
+            }
+            update_counter( sounds.front(), 1 );
+            std::vector<audio::buffer_handle> buffers;
+            std::ranges::transform(
+                sounds,
+                std::back_inserter( buffers ),
+                [&]( sound_handle const &soundhandle ) {
+                    return sound( soundhandle ).buffer; } );
             audio::renderer.insert( std::begin( buffers ), std::end( buffers ), this, sounds ); }
     sound_data &
         sound( sound_handle const Sound );
