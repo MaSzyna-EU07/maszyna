@@ -962,8 +962,11 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
     }
 //    assert( sound( Sound ).playing >= 0 );
     if( sound( Sound ).playing < 0 ) {
-        // HACK: counter can occassionally go into negative values
-        // TODO: investigate and fix
+        // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
+        // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),
+        // a sound without a buffer kept in the emitter's sequence moved the count to the wrong sound (insert()), and an
+        // assignment to a playing source copied a zero over the counts of its emitters (play_counter). the clamp stays
+        // so a way not found yet leaves a usable count, and the log tells of it
         ErrorLog("sound: negative sound playcount!!");
         sound( Sound ).playing = 0;
     }
