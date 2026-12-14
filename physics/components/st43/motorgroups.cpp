@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/motorgroups.h"
+#include "physics/components/st43/motorgroups.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,12 +46,12 @@ struct GroupBalance
 	// the current the group takes at the voltage [A], looked for from Start
 	double current(double const target, double const start) const
 	{
-		if (voltage(physics::MotorGroups::leastCurrent) >= target)
+		if (voltage(physics::st43::MotorGroups::leastCurrent) >= target)
 		{
-			return physics::MotorGroups::leastCurrent;
+			return physics::st43::MotorGroups::leastCurrent;
 		}
-		auto low{physics::MotorGroups::leastCurrent};
-		auto high{physics::MotorGroups::mostCurrent};
+		auto low{physics::st43::MotorGroups::leastCurrent};
+		auto high{physics::st43::MotorGroups::mostCurrent};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -76,11 +76,11 @@ struct GroupBalance
 // the groups on the generator at a step
 struct CircuitBalance
 {
-	std::array<GroupBalance, physics::MotorGroups::maxGroups> groups{};
-	std::array<bool, physics::MotorGroups::maxGroups> closed{};
-	std::array<double, physics::MotorGroups::maxGroups> currents{};
+	std::array<GroupBalance, physics::st43::MotorGroups::maxGroups> groups{};
+	std::array<bool, physics::st43::MotorGroups::maxGroups> closed{};
+	std::array<double, physics::st43::MotorGroups::maxGroups> currents{};
 	std::size_t count{0};
-	physics::CompoundGenerator const *generator{nullptr};
+	physics::st43::CompoundGenerator const *generator{nullptr};
 	double generatorRpm{0.0};
 
 	int closedCount() const { return static_cast<int>(std::ranges::count(closed.begin(), closed.begin() + count, true)); }
@@ -98,7 +98,7 @@ struct CircuitBalance
 			}
 			currents[g] = groups[g].current(voltage, currents[g]);
 			sum += currents[g];
-			if (currents[g] > physics::MotorGroups::leastCurrent)
+			if (currents[g] > physics::st43::MotorGroups::leastCurrent)
 			{
 				conductance += 1.0 / std::max(groups[g].slope(currents[g]), 1e-9);
 			}
@@ -109,8 +109,8 @@ struct CircuitBalance
 	double solve(double const start)
 	{
 		auto const carried{closedCount()};
-		auto low{generator->TerminalVoltage(generatorRpm, physics::MotorGroups::mostCurrent * carried)};
-		auto high{generator->TerminalVoltage(generatorRpm, physics::MotorGroups::leastCurrent * carried)};
+		auto low{generator->TerminalVoltage(generatorRpm, physics::st43::MotorGroups::mostCurrent * carried)};
+		auto high{generator->TerminalVoltage(generatorRpm, physics::st43::MotorGroups::leastCurrent * carried)};
 		auto x{std::clamp(start, low, high)};
 		for (int i = 0; i < iterations; ++i)
 		{
@@ -139,7 +139,7 @@ struct CircuitBalance
 
 } // namespace
 
-double physics::MotorGroups::FieldShare(int const stage) const
+double physics::st43::MotorGroups::FieldShare(int const stage) const
 {
 	if (config.fieldShares.empty())
 	{
@@ -148,17 +148,17 @@ double physics::MotorGroups::FieldShare(int const stage) const
 	return config.fieldShares[static_cast<std::size_t>(std::clamp(stage, 0, Stages()))];
 }
 
-double physics::MotorGroups::GreatestCurrent() const
+double physics::st43::MotorGroups::GreatestCurrent() const
 {
 	return *std::ranges::max_element(currents);
 }
 
-bool physics::MotorGroups::IsAnyTripped() const
+bool physics::st43::MotorGroups::IsAnyTripped() const
 {
 	return std::ranges::any_of(tripped, [](bool const Tripped) { return Tripped; });
 }
 
-void physics::MotorGroups::Restore(State const &saved)
+void physics::st43::MotorGroups::Restore(State const &saved)
 {
 	currents = saved.currents;
 	temperatures = saved.temperatures;
@@ -166,7 +166,7 @@ void physics::MotorGroups::Restore(State const &saved)
 	lastVoltage = saved.voltage;
 }
 
-physics::MotorGroups::Result physics::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
+physics::st43::MotorGroups::Result physics::st43::MotorGroups::Update(Inputs const &in, CompoundGenerator const &mainGenerator, SeriesMotor const &tractionMotor)
 {
 	Result result;
 	if (false == IsDefined() || in.dt <= 0.0)

@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 // the generator take the stages out again, the first at once, each next one after a delay, and hold them out until the
 // current has fallen under their return current: without that a stage taken out comes in again at once, the current with
 // it goes over the relays again, and the contactor chatters.
-// held by physics::DieselElectricCircuit as `weakening`. as the parts of the main circuit (maincircuit.h): the definition
+// held by physics::st43::DieselElectricCircuit as `weakening`. as the parts of the main circuit (maincircuit.h): the definition
 // in `config`, the state behind queries and operations
 
 #pragma once
@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 
-namespace physics
+namespace physics::st43
 {
 
 class FieldWeakeningRelays
@@ -131,4 +131,4 @@ class FieldWeakeningRelays
 	bool held{false}; // a stage taken out by the current, the current not under ReturnCurrent() since
 };
 
-} // namespace physics
+} // namespace physics::st43

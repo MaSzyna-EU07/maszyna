@@ -58,6 +58,7 @@ file(GLOB HEADERS "*.h"
 "Console/*.h"
 "physics/*.h"
 "physics/components/*.h"
+"physics/components/*/*.h"
 "physics/etcs/*.h"
 "physics/steam/*.h"
 "gl/*.h"
@@ -168,6 +169,7 @@ set(SOURCES
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
+"world/RoadBarrier.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/WayCrossing.cpp"
@@ -354,7 +356,9 @@ set(SOURCES
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
+"editor/editorPlaces.cpp"
 "editor/editorRoadGrade.cpp"
+"editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
@@ -408,6 +412,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -446,6 +451,8 @@ set(SOURCES
 "application/editormodeselftestrails.cpp"
 "application/editormodeselftestmonkey.cpp"
 "application/scriptedinput.cpp"
+"application/diagnosticchannel.cpp"
+"application/diagnosticserver.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
@@ -696,6 +703,12 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
+	# apple metalfx of the vulkan renderer (gfx.antialiasing metalfx): objective-c++ with automatic reference counting, on macOS only.
+	# compiled as c++ told the language, as enable_language(OBJCXX) would take the .m files of glfw for objective-c++ too
+	if (APPLE)
+		set(SOURCES ${SOURCES} "rendering/vulkan14/vulkan14metalfx.mm")
+		set_source_files_properties("rendering/vulkan14/vulkan14metalfx.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
 
 	# nvidia dlss of the vulkan renderer, from the dlss sdk (github.com/NVIDIA/DLSS) outside the repository: the headers and the
 	# static library of ngx to build with, the dlss library next to the program to run with (rendering/vulkan14/vulkan14dlss.h), and the
@@ -894,10 +907,7 @@ set(CORE_SOURCES
 "physics/components/diesel.cpp"
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
-"physics/components/compoundgenerator.cpp"
-"physics/components/fieldregulator.cpp"
-"physics/components/motorgroups.cpp"
-"physics/components/dieselcircuit.cpp"
+"physics/components/dieselelectriccircuits.cpp"
 "physics/components/doors.cpp"
 "physics/components/electrics.cpp"
 "physics/components/fizparser.cpp"
@@ -956,6 +966,8 @@ set(CORE_SOURCES
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+# which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
+"simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
@@ -1055,6 +1067,10 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 )
+# the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
+# and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
+file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
+set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -1073,6 +1089,9 @@ if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
 	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}" "${VMA_DIR}")
 	target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS} glslang glslang-default-resource-limits)
+	if (APPLE)
+		target_link_libraries(${PROJECT_NAME} "-framework Metal" "-framework MetalFX")
+	endif()
 	if (WITH_DLSS)
 		target_include_directories(${PROJECT_NAME} PRIVATE "${DLSS_SDK_ROOT}/include")
 		target_link_libraries(${PROJECT_NAME} "${DLSS_NGX_LIBRARY}" ${CMAKE_DL_LIBS})
