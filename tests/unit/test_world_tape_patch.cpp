@@ -215,6 +215,9 @@ TEST_CASE("a tape patched with the edits of numbers is the tape recorded from th
 		REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.includes, b.table, segmentsb).empty());
 		REQUIRE(segmentsa.size() == segmentsb.size());
 		REQUIRE(std::ranges::count_if(segmentsa, [](world_logic_cache::segment const &Part) { return Part.shared != 0; }) == 2);
+		// the map, cut in two, is held whole by neither of its runs, so that neither is taken over for the whole include by a load of
+		// another version of the scenario file (world_logic_cache::segment::opening)
+		CHECK(std::ranges::none_of(segmentsa, [](world_logic_cache::segment const &Part) { return Part.opening != static_cast<std::size_t>(-1); }));
 		patched_edits found;
 		for (std::uint32_t index = 0; index < segmentsa.size(); ++index) {
 			INFO(index);

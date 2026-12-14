@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
+#include "rendering/common/exposure.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
@@ -756,6 +757,9 @@ bool opengl46_renderer::Render()
 		m_sunlight = Global.DayLight;
 		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
 		setup_tree_wind();
+		// what the tonemapping makes of the image, which the script screens drawn as displays undo
+		scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+		scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
