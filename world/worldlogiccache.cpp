@@ -578,6 +578,10 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 	return Sceneryfolder + name + (Chosentrainsets ? ".trainsets.logic.eu07" : ".logic.eu07");
 }
 
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings) {
+	return file_name(Sceneryfolder, Scenariofile, !Settings.trainset_overrides.empty());
+}
+
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
 	for (auto const byte : Bytes) {
 		Hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(byte));

@@ -2009,6 +2009,28 @@ TEST_CASE("a tape whose temporary file can't be written stays in memory as it wa
 	CHECK(std::filesystem::is_empty(folder.root()));
 }
 
+TEST_CASE("the tapes kept for the regions with trainsets chosen in the launcher are named after the cache of those trainsets") {
+	test::scratch_folder const folder{"kept_segments_trainsets"};
+	world_logic_cache::load_settings settings;
+	CHECK(world_logic_cache::file_name(folder.path(), "a.scn", settings) == world_logic_cache::file_name(folder.path(), "a.scn"));
+	settings.trainset_overrides = "12=trainset none t1 0 0 endtrainset;";
+	auto const cache{world_logic_cache::file_name(folder.path(), "a.scn", settings)};
+	CHECK(cache == world_logic_cache::file_name(folder.path(), "a.scn", true));
+	std::vector<world_logic_cache::segment> segments(1);
+	segments[0].tape = "the tape of a region still waiting";
+	REQUIRE(world_logic_cache::KeepSegments(segments, {true}, cache).mapped > 0);
+	std::vector<std::string> names;
+	for (auto const &entry : std::filesystem::directory_iterator{folder.root()})
+		names.push_back(entry.path().filename().string());
+	REQUIRE(names.size() == 1);
+	CHECK(names[0].starts_with("a.trainsets.logic.eu07."));
+	segments.clear();
+	// the file a crash would have left goes as the cache of the trainsets records
+	folder.write(names[0], "tape");
+	world_logic_cache::RemoveStaleTapeFiles(cache);
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
+
 TEST_CASE("a scenario file changed with its includes as they were takes over their shared segments, and replays as recorded whole") {
 	test::scratch_folder const folder{"logic_reuse"};
 	write_reused_map(folder);

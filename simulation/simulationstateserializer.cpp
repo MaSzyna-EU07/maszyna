@@ -1124,7 +1124,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.terrain = Terrainblocks;
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     settings.terrain_heights = heightLayerWanted();
-    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, settings ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
     std::shared_ptr<scene::shape_blocks::Reader> shapes;
@@ -1652,6 +1652,10 @@ state_serializer::trimRegions() {
             statements.insert( statements.end(), made.statements.begin(), made.statements.end() );
         }
     }
+    else {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
     if( statements.empty() ) {
         WriteLog( "Logic regions: every region is loaded and none is let go of, the state of the load goes (world.regions)" );
         m_regions.state.reset();
@@ -1673,11 +1677,13 @@ state_serializer::trimRegions() {
     std::vector<world_logic_cache::statement> {}.swap( table.statements );
     std::vector<world_logic_cache::context> {}.swap( table.contexts );
     // the temporary files of the tapes are named after the cache, and those an earlier run that crashed left go first
-    auto const cachefile { FileOnDiskToWrite( world_logic_cache::file_name( Global.asCurrentSceneryPath, state.scenariofile ) ) };
+    auto const cachefile { FileOnDiskToWrite( world_logic_cache::file_name( Global.asCurrentSceneryPath, state.scenariofile, state.cachesettings ) ) };
     world_logic_cache::RemoveStaleTapeFiles( cachefile );
     auto const tapes { world_logic_cache::KeepSegments( state.segments, used, cachefile ) };
     // the reader read the bytes where they were: the next statement replayed opens its segment anew
     state.replaysegment = static_cast<std::size_t>( -1 );
+    // the start is replayed: the order it was replayed in goes
+    std::vector<std::size_t> {}.swap( state.order );
     WriteLog( std::format(
         "Logic regions: {} regions wait with {} statements (world.regions); kept for them and for the regions let go of: {} of {} "
         "statements, {:.1f} of {:.1f} MB of the table; of the tapes {:.1f} MB let go of, {:.1f} MB mapped from temporary files, {:.1f} MB "
@@ -2002,6 +2008,10 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     create_added_geometry( firstpath, firsttraction );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
+    if( false == regionsLetGo() ) {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
     WriteLog( std::format(
         "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
         Regions.size(), indices.size(), simulation::Paths.sequence().size() - firstpath, simulation::Events.sequence().size() - firstevent,
@@ -2195,7 +2205,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, state->cachesettings ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };

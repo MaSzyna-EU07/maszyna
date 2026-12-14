@@ -349,6 +349,8 @@ std::uint64_t settings_hash(load_settings const &Settings);
 // cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
 // as it comes
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
+// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings);
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
