@@ -2010,10 +2010,17 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         ~recording_scope() { target = nullptr; }
     } const recordingscope { m_recording };
     m_recording = ( state->recording ? state.get() : nullptr );
-    struct census_scope {
-        scene::prefab_census::Census *&target;
+    class census_scope {
+    public:
+        explicit census_scope( scene::prefab_census::Census *&Target ) : target { Target } {}
+        census_scope( census_scope const & ) = delete;
+        census_scope &operator=( census_scope const & ) = delete;
         ~census_scope() { target = nullptr; }
-    } const censusscope { prefabCensus };
+
+    private:
+        scene::prefab_census::Census *&target;
+    };
+    census_scope const censusscope { prefabCensus };
     prefabCensus = ( state->census.has_value() ? &*state->census : nullptr );
 
     // deserialize content from the provided input

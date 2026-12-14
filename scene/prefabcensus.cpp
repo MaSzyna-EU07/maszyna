@@ -203,7 +203,7 @@ Summary Census::Summarise( std::size_t const Top ) {
         std::ranges::sort( tally.keys );
         auto const duplicates { std::ranges::unique( tally.keys ) };
         tally.keys.erase( duplicates.begin(), duplicates.end() );
-        all.push_back( { name, tally.instances, tally.keys.size(), tally.corners } );
+        all.emplace_back( name, tally.instances, tally.keys.size(), tally.corners );
     }
     std::ranges::stable_sort( all, std::ranges::greater {}, &TemplateCount::corners );
     all.resize( std::min( all.size(), Top ) );

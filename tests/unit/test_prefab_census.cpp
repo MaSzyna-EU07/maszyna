@@ -34,6 +34,21 @@ Placement placed( glm::dvec3 const Offset, float const Angle, glm::vec3 const Sc
     return { Offset, { 0.f, Angle, 0.f }, Scale };
 }
 
+// the vertices of a shape of triangles, read up to its endtri
+std::vector<world_vertex> readTriangles( cParser &Input ) {
+    std::vector<double> values;
+    for( auto value { Input.getToken<std::string>() }; value != "endtri"; value = Input.getToken<std::string>() ) {
+        if( value != "end" ) { values.push_back( std::stod( value ) ); }
+    }
+    std::vector<world_vertex> vertices;
+    for( std::size_t index = 0; index + 8 <= values.size(); index += 8 ) {
+        vertices.push_back( { { values[ index ], values[ index + 1 ], values[ index + 2 ] },
+                              { values[ index + 3 ], values[ index + 4 ], values[ index + 5 ] },
+                              { values[ index + 6 ], values[ index + 7 ] } } );
+    }
+    return vertices;
+}
+
 // reads the scenery as the loader does for the census: the transformations, and the shapes of triangles with the root template
 // instance each comes from
 Summary readScenery( test::scratch_folder const &Folder, std::string const &File ) {
@@ -41,7 +56,8 @@ Summary readScenery( test::scratch_folder const &Folder, std::string const &File
     std::stack<glm::dvec3> offsets;
     glm::vec3 rotation { 0.f };
     Census census;
-    for( auto token { input.getToken<std::string>() }; false == token.empty(); token = input.getToken<std::string>() ) {
+    auto token { input.getToken<std::string>() };
+    while( false == token.empty() ) {
         if( token == "origin" ) {
             glm::dvec3 offset;
             input.getTokens( 3 );
@@ -58,21 +74,13 @@ Summary readScenery( test::scratch_folder const &Folder, std::string const &File
         else if( token == "node" ) {
             input.getTokens( 4 ); // the ranges, the name, the type
             auto texture { input.getToken<std::string>() };
-            std::vector<world_vertex> vertices;
-            std::vector<double> values;
-            for( auto value { input.getToken<std::string>() }; value != "endtri"; value = input.getToken<std::string>() ) {
-                if( value != "end" ) { values.push_back( std::stod( value ) ); }
-            }
-            for( std::size_t index = 0; index + 8 <= values.size(); index += 8 ) {
-                vertices.push_back( { { values[ index ], values[ index + 1 ], values[ index + 2 ] },
-                                      { values[ index + 3 ], values[ index + 4 ], values[ index + 5 ] },
-                                      { values[ index + 6 ], values[ index + 7 ] } } );
-            }
+            auto const vertices { readTriangles( input ) };
             Look look;
             look.material = texture;
             auto const instance { input.RootTemplate() };
             census.Add( instance.number, instance.file, vertices, look, { offsets.empty() ? glm::dvec3 { 0.0 } : offsets.top(), rotation, glm::vec3 { 1.f } } );
         }
+        token = input.getToken<std::string>();
     }
     return census.Summarise( 5 );
 }
