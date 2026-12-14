@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/clip.h"
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -407,6 +408,10 @@ public:
         return m_skins; }
     std::vector<animation::clip> const & clips() const {
         return m_clips; }
+    // the index of the clip with the name, regardless of case, as the submodels are found by theirs
+    std::optional<std::size_t> FindClip( std::string_view Name ) const;
+    // the nodes the clip moves set where it has them at Time seconds, for what is drawn of the model next
+    void SetClipPose( std::size_t Clip, float Time );
     std::vector<animation::channel> const & channels() const {
         return m_channels; }
     int submodel_count() const {

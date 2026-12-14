@@ -28,9 +28,12 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "scene/sn_utils.h"
 #include "utilities/wholefile.h"
 
+#include <algorithm>
 #include <bit>
+#include <cctype>
 #include <filesystem>
 #include <initializer_list>
+#include <iterator>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -1727,6 +1730,36 @@ void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)
 	m_lodboundsfound = false; // the new submodel may have its own range
 	state_changed();
 };
+
+std::optional<std::size_t> TModel3d::FindClip(std::string_view const Name) const
+{
+	auto const same{[Name](animation::clip const &Clip) {
+		return std::ranges::equal(Clip.name, Name, [](char const Left, char const Right) {
+			return std::tolower(static_cast<unsigned char>(Left)) == std::tolower(static_cast<unsigned char>(Right));
+		});
+	}};
+	if (auto const found{std::ranges::find_if(m_clips, same)}; found != m_clips.end())
+	{
+		return static_cast<std::size_t>(std::distance(m_clips.begin(), found));
+	}
+	return std::nullopt;
+}
+
+void TModel3d::SetClipPose(std::size_t const Clip, float const Time)
+{
+	if ((Clip >= m_clips.size()) || (Root == nullptr))
+	{
+		return;
+	}
+	// the nodes of a model made from a binary file lie in one table, in the order of the nodes of the file
+	for (auto const &node : m_clips[Clip].nodes)
+	{
+		if ((node.node >= 0) && (node.node < iSubModelsCount))
+		{
+			Root[node.node].SetClipTransform(animation::local_transform(m_clips[Clip], node, Time));
+		}
+	}
+}
 
 TSubModel *TModel3d::GetFromName(std::string const &Name) const
 { // wyszukanie submodelu po nazwie

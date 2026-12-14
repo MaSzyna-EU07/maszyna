@@ -29,6 +29,11 @@ void TAnimPant::SetLowerArm(double const Angle)
 	}
 }
 
+double TAnimPant::RestHeight() const
+{
+	return fLenL1 * sin(fAngleL0) + fLenU1 * sin(fAngleU0) + fHeight;
+}
+
 void TAnimPant::ReachWire()
 {
 	// the steps of TDynamicObject::updatePantographMotion() without the limit of the speed of the arms: up by about the derivative of

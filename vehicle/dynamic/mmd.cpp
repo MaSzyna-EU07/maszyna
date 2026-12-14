@@ -280,6 +280,7 @@ void TDynamicObject::loadModelsKeyword( cParser &parser, std::string &token, std
     if( loadModelsWheelKeyword( parser, token, asAnimName ) ) { return; }
     if( loadModelsPantographLowerKeyword( parser, token, asAnimName, asFileName ) ) { return; }
     if( loadModelsPantographUpperKeyword( parser, token, asAnimName, asFileName ) ) { return; }
+    if( loadModelsPantographClipKeyword( parser, token, asFileName ) ) { return; }
     if( loadModelsLinkageKeyword( parser, token, asAnimName, asFileName ) ) { return; }
     if( loadModelsDoorKeyword( parser, token, asAnimName, asFileName ) ) { return; }
     loadModelsMirrorWiperKeyword( parser, token, asAnimName );
@@ -616,6 +617,39 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                     return false;
                 }
                 return true;
+}
+
+// the clips of the pantographs in the models: section (animpantclipprefix: <prefix>): the clip <prefix>1 of the model shows the first
+// pantograph, <prefix>2 the second and so on, from folded at MinH of the .fiz to raised at MaxH, in place of their arms. a pantograph
+// whose clip the model hasn't keeps its arms; false when the token isn't the keyword
+bool TDynamicObject::loadModelsPantographClipKeyword( cParser &parser, std::string const &token, std::string const &fileName ) {
+    if( token != "animpantclipprefix:" ) {
+        return false;
+    }
+    parser.getTokens();
+    std::string prefix;
+    parser >> prefix;
+    if( ( pants == nullptr ) || ( mdModel == nullptr ) ) {
+        return true;
+    }
+    auto const &collectors { physics->EnginePowerSource.CollectorParameters };
+    if( collectors.MaxH <= collectors.MinH ) {
+        ErrorLog( std::format( "Bad model: {} - the clips of the pantographs need MaxH above MinH in the .fiz", fileName ), logtype::model );
+        return true;
+    }
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        auto const name { std::format( "{}{}", prefix, i + 1 ) };
+        auto const clip { mdModel->FindClip( name ) };
+        if( false == clip.has_value() ) {
+            ErrorLog( std::format( "Bad model: {} - missed clip {}", fileName, name ), logtype::model );
+            continue;
+        }
+        pants[ i ].fParamPants->clip.emplace( *clip, collectors.MinH, collectors.MaxH );
+        pants[ i ].yUpdate = std::bind( &TDynamicObject::UpdatePant, this, std::placeholders::_1 );
+        pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
+        pants[ i ].iNumber = i;
+    }
+    return true;
 }
 
 // the upper arms and the shoes of the pantographs and their factors in the models: section; false when the token is none of them
