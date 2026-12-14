@@ -328,7 +328,7 @@ void uart_input::poll()
 	if (!t)
 		return;
 
-    sp_return ret;
+    int ret; // a byte count or a negative sp_return
 
     if ((ret = sp_input_waiting(port)) >= 20)
     {
