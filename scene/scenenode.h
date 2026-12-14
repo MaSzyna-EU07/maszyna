@@ -161,6 +161,10 @@ public:
     // shapes that kept it, scene/shapeblocks.h) and lets go of the vertices
     void
         CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh );
+    // the geometry of the shape is an empty chunk of a streamed bank, whose data the bank takes from the block of the cache of the shapes
+    // (world.streaming, basic_section::StreamsShapes())
+    void
+        CreateStreamedGeometry( gfx::geometrybank_handle const &Bank );
     // whether the shapes go to the renderer in the compact layout (gfx.geometry.compact, a renderer which keeps it): in banks of their
     // own then, as a bank is drawn in the compact layout only when all its chunks are of it
     static

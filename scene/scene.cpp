@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/walksync.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
@@ -40,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <ranges>
 #include <stdexcept>
 #include <set>
 
@@ -1294,6 +1297,12 @@ basic_section::center( glm::dvec3 Center ) {
 void
 basic_section::create_geometry() {
 
+    MakeGeometry( std::chrono::steady_clock::time_point::max() );
+}
+
+bool
+basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadline ) {
+
     // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
     // the region file and in binary terrain files to arrive
     load_region_blocks();
@@ -1301,28 +1310,34 @@ basic_section::create_geometry() {
         load_terrain();
     }
 
-    if( true == m_geometrycreated ) { return; }
-    else {
+    if( false == m_geometrycreated ) {
         // mark it done for future checks
         m_geometrycreated = true;
-    }
 
-    // since sections can be empty, we're doing lazy initialization of the geometry bank, when something may actually use it
-    if( m_geometrybank == null_handle ) {
-        m_geometrybank = GfxRenderer->Create_Bank();
-    }
-    // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
-    if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
-        shapeBank = GfxRenderer->Create_Bank();
-    }
+        // since sections can be empty, we're doing lazy initialization of the geometry bank, when something may actually use it
+        if( m_geometrybank == null_handle ) {
+            m_geometrybank = GfxRenderer->Create_Bank();
+        }
+        // the shapes made of a block which holds them whole come in the compact layout whatever the renderer keeps (world.terrain)
+        if( ( shapeBank == null_handle ) && ( shape_node::CompactGeometry() || ( shapeBlock.has_value() && shapeBlock->whole ) ) ) {
+            shapeBank = GfxRenderer->Create_Bank();
+        }
 
-    CreateShapesFromBlock();
-    for( auto &shape : m_shapes ) {
-        shape.create_geometry( ShapeBank() );
+        CreateShapesFromBlock();
+        for( auto &shape : m_shapes ) {
+            shape.create_geometry( ShapeBank() );
+        }
     }
-    for( auto &cell : m_cells ) {
+    // the cells in their order, each once; the next call goes on where this one stopped
+    while( cellsMade < m_cells.size() ) {
+        auto &cell { m_cells[ cellsMade ] };
+        ++cellsMade;
         cell.create_geometry( m_geometrybank, ShapeBank() );
+        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            break;
+        }
     }
+    return cellsMade == m_cells.size();
 }
 
 std::vector<shape_node *>
@@ -1538,6 +1553,263 @@ putAhead( std::vector<shape_node> &Shapes, std::vector<shape_node> &&Restored ) 
 
 } // namespace
 
+// world.streaming: the made shapes of a section whose shapes stream (basic_section::StreamsShapes())
+struct basic_section::StreamedShapes {
+    basic_section *section { nullptr };
+    ShapeBlockSource source; // the block they're made of
+    // the bank of their meshes, made with them; none when the block couldn't be read. written by the main thread while no walk draws,
+    // before made
+    gfx::geometrybank_handle bank;
+    std::atomic<bool> made { false };
+    std::shared_ptr<gfx::streamer_job> job; // the first make
+    // the round of the prefetch which last found the section in the ring: its geometry is made ahead then (basic_region::PrefetchShapes())
+    std::atomic<std::uint64_t> ringRound { 0 };
+};
+
+namespace {
+
+// the bytes of the meshes of a streamed bank
+std::size_t
+meshBytes( gfx::bank_data const &Meshes ) {
+
+    std::size_t bytes { 0 };
+    for( auto const &chunk : Meshes ) {
+        bytes += chunk.indices.size() * sizeof( gfx::basic_index ) + chunk.positions.size() * sizeof( glm::vec3 ) + chunk.attributes.size() * sizeof( gfx::compact_attributes )
+               + chunk.vertices.size() * sizeof( gfx::basic_vertex ) + chunk.userdata.size() * sizeof( gfx::vertex_userdata );
+    }
+    return bytes;
+}
+
+// the first make of the streaming shapes of a section: the block read and decoded on a thread of the geometry streamer, the shapes made
+// of it by the main thread (basic_section::MakeStreamedShapes())
+class StreamedShapesJob final : public gfx::streamer_job {
+
+public:
+    StreamedShapesJob( std::weak_ptr<basic_section::StreamedShapes> Shapes, basic_section::ShapeBlockSource Source ) :
+        shapes( std::move( Shapes ) ), source( std::move( Source ) ) {}
+
+    void run() override {
+        read = source.reader->ReadApart( source.tile, block, reason );
+        if( read ) {
+            // as RestoreShapes() gives them to the bank: the compact streams, which the bank decodes itself when it can't keep them
+            meshes = shape_blocks::BankData( block );
+        }
+    }
+    std::size_t finish() override {
+        auto const owner { shapes.lock() };
+        auto const bytes { ( owner != nullptr ) ? owner->section->MakeStreamedShapes( block, meshes, read, reason ) : 0 };
+        // what was read isn't held for the rest of the session
+        block = shape_blocks::SectionBlock {};
+        gfx::bank_data().swap( meshes );
+        return bytes;
+    }
+
+private:
+    std::weak_ptr<basic_section::StreamedShapes> shapes;
+    basic_section::ShapeBlockSource source;
+    shape_blocks::SectionBlock block;
+    gfx::bank_data meshes;
+    bool read { false };
+    std::string reason;
+};
+
+// where the streamed bank of the shapes of a section takes its meshes from after it let go of them: the block of the cache of the shapes
+class StreamedShapesSource final : public gfx::geometry_source {
+
+public:
+    explicit StreamedShapesSource( basic_section::ShapeBlockSource Source ) :
+        source( std::move( Source ) ), label( std::format( "{} (the shapes of a section)", source.reader->FileName() ) ) {}
+
+    auto load( gfx::bank_data &Data, bool const Plain, std::string &Error ) const -> bool override {
+        shape_blocks::SectionBlock block;
+        if( false == source.reader->ReadApart( source.tile, block, Error ) ) { return false; }
+        Data = shape_blocks::BankData( block );
+        if( Plain ) {
+            // the basic_vertex the bank would make of the compact streams itself when it's drawn
+            for( auto &chunk : Data ) {
+                chunk.vertices = gfx::decode_compact( chunk.positions, chunk.attributes );
+                gfx::position_array().swap( chunk.positions );
+                gfx::compact_array().swap( chunk.attributes );
+            }
+        }
+        return true;
+    }
+    auto name() const -> std::string const & override {
+        return label; }
+    // the ring around the camera holds them, whatever the models take
+    auto Budgeted() const -> bool override {
+        return false; }
+
+private:
+    basic_section::ShapeBlockSource source;
+    std::string label;
+};
+
+// the range of the sections the main view draws (basic_section::NoteDrawRange()); 0 before it's drawn first
+std::atomic<float> &
+mainDrawRange() {
+
+    static std::atomic<float> range { 0.f };
+    return range;
+}
+
+// the rounds of the prefetch of the ring, one a frame (basic_region::PrefetchShapes())
+std::atomic<std::uint64_t> &
+prefetchRound() {
+
+    static std::atomic<std::uint64_t> round { 0 };
+    return round;
+}
+
+// the frames of the main view which left out a section in view and the sections left out (basic_section::NoteWaiting())
+std::atomic<std::uint64_t> &
+waitingFrames() {
+
+    static std::atomic<std::uint64_t> frames { 0 };
+    return frames;
+}
+
+std::atomic<std::uint64_t> &
+waitingSections() {
+
+    static std::atomic<std::uint64_t> sections { 0 };
+    return sections;
+}
+
+// the sections of the square of the grid the walks of the main view go through within Range of Point (queue_grid_sections() of the
+// renderer), and a section further on every side: its corners reach further than a circle of the range
+void
+ringSquare( basic_region const &Region, glm::dvec3 const &Point, float const Range, std::vector<basic_section *> &Found ) {
+
+    Found.clear();
+    auto const square { RingSquare( Point, Range, EU07_SECTIONSIZE, EU07_REGIONSIDESECTIONCOUNT ) };
+    for( auto z = square.rowFirst; z <= square.rowLast; ++z ) {
+        for( auto x = square.columnFirst; x <= square.columnLast; ++x ) {
+            if( false == section_in_region( z, x ) ) { continue; }
+            if( auto *section { Region.find_section( z, x ) }; section != nullptr ) {
+                Found.emplace_back( section );
+            }
+        }
+    }
+}
+
+// the geometry of the sections of the ring whose shapes are made, the nearest first, within the Deadline
+void
+makeGeometryAhead( std::vector<std::pair<double, basic_section *>> &Sections, std::chrono::steady_clock::time_point const Deadline ) {
+
+    if( Sections.empty() ) { return; }
+    std::ranges::sort( Sections, {}, &std::pair<double, basic_section *>::first );
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    for( auto *section : Sections | std::views::values ) {
+        if( ( false == section->MakeGeometry( Deadline ) ) || ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            return;
+        }
+    }
+}
+
+} // namespace
+
+bool
+basic_section::StreamsShapes() {
+
+    return Global.world_streaming && Global.world_binary && Global.world_terrain && ( false == Global.editor_session ) && ( GfxRenderer != nullptr ) && GfxRenderer->Streams_Banks();
+}
+
+void
+basic_section::NoteDrawRange( float const Range ) {
+
+    mainDrawRange().store( Range, std::memory_order_relaxed );
+}
+
+bool
+basic_section::ShapesReady( float const Priority ) {
+
+    if( streamedShapes == nullptr ) { return true; }
+    auto &shapes { *streamedShapes };
+    if( false == shapes.made.load() ) {
+        gfx::geometry_streamer::instance().request( shapes.job, Priority );
+        return false;
+    }
+    // a bank whose block couldn't be read again leaves the section drawn without its shapes, as the first make does (PlaceShapes())
+    if( ( shapes.bank != null_handle ) && ( false == GfxRenderer->Bank_Settled( shapes.bank, Priority ) ) ) {
+        return false;
+    }
+    // the tracks, the traction and the lines of a section of the ring are made ahead between frames (basic_region::PrefetchShapes()),
+    // not by the walks; a section a walk reaches outside the ring (the debug camera, a view reaching farther than the main one) has
+    // them made by that walk, as before
+    return ( false == geometry_pending() ) || ( shapes.ringRound.load() != prefetchRound().load() );
+}
+
+bool
+basic_section::GeometryMadeAt( glm::dvec3 const &Location ) {
+
+    if( false == m_geometrycreated ) { return false; }
+    auto const index { static_cast<std::size_t>( &cell( Location ) - m_cells.data() ) };
+    return index < cellsMade;
+}
+
+void
+basic_section::NoteWaiting( std::size_t const Count ) {
+
+    if( Count == 0 ) { return; }
+    waitingFrames().fetch_add( 1, std::memory_order_relaxed );
+    waitingSections().fetch_add( Count, std::memory_order_relaxed );
+}
+
+std::pair<std::uint64_t, std::uint64_t>
+basic_section::Waiting() {
+
+    return { waitingFrames().load( std::memory_order_relaxed ), waitingSections().load( std::memory_order_relaxed ) };
+}
+
+void
+basic_section::PrefetchShapes( float const Priority ) {
+
+    if( streamedShapes == nullptr ) { return; }
+    auto &shapes { *streamedShapes };
+    if( false == shapes.made.load() ) {
+        gfx::geometry_streamer::instance().request( shapes.job, Priority );
+    }
+    else if( shapes.bank != null_handle ) {
+        GfxRenderer->Touch_Bank( shapes.bank, Priority );
+    }
+}
+
+void
+basic_section::MakeShapesNow() {
+
+    if( ( streamedShapes == nullptr ) || streamedShapes->made.load() ) { return; }
+    auto const &source { streamedShapes->source };
+    shape_blocks::SectionBlock block;
+    std::string reason;
+    gfx::bank_data meshes;
+    auto const read { source.reader->ReadApart( source.tile, block, reason ) };
+    if( read ) {
+        meshes = shape_blocks::BankData( block );
+    }
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    MakeStreamedShapes( block, meshes, read, reason );
+}
+
+std::size_t
+basic_section::MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool const Read, std::string const &Reason ) {
+
+    auto &shapes { *streamedShapes };
+    if( shapes.made.load() ) { return 0; }
+    auto const start { std::chrono::steady_clock::now() };
+    std::size_t bytes { 0 };
+    if( PlaceShapes( shapes.source, Block, Read, Reason, &shapes ) ) {
+        bytes = meshBytes( Meshes );
+        // the bank takes them as it was made; one which didn't (it can't, the counts differ) reads them when it's drawn
+        GfxRenderer->Supply_Bank( shapes.bank, Meshes );
+    }
+    shapes.made.store( true );
+    gfx::CompactShapeStats().cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+    return bytes;
+}
+
 void
 basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
 
@@ -1545,22 +1817,33 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
     shape_blocks::SectionBlock block;
     std::string reason;
     auto const read { Source.reader->Read( Source.tile, block, reason ) };
+    PlaceShapes( Source, block, read, reason, nullptr );
+    gfx::CompactShapeStats().cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+}
+
+bool
+basic_section::PlaceShapes( ShapeBlockSource const &Source, shape_blocks::SectionBlock const &Block, bool const Read, std::string const &Reason, StreamedShapes *Streamed ) {
+
     auto const placed {
-        ( block.nodes.size() == block.shapes.size() )
-     && std::ranges::all_of( block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
+        ( Block.nodes.size() == Block.shapes.size() )
+     && std::ranges::all_of( Block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
             return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < m_cells.size() ); } )
-     && std::ranges::all_of( block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
-    if( ( false == read ) || ( false == placed ) ) {
+     && std::ranges::all_of( Block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
+    if( ( false == Read ) || ( false == placed ) ) {
         // the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
         // start reads the scenery and writes it anew
         static std::atomic<bool> told { false };
         if( false == told.exchange( true ) ) {
-            ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( read ? std::string { "places a shape outside its section" } : reason ) ) );
+            ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( Read ? std::string { "places a shape outside its section" } : Reason ) ) );
         }
         damaged_region_files().insert( Source.reader->FileName() );
-        return;
+        return false;
     }
-    for( auto const &cell : block.cells ) {
+    if( Streamed != nullptr ) {
+        Streamed->bank = GfxRenderer->Create_Bank();
+        GfxRenderer->Stream_Bank( Streamed->bank, std::make_shared<StreamedShapesSource>( Source ) );
+    }
+    for( auto const &cell : Block.cells ) {
         auto &area { m_cells[ cell.cell ].m_area };
         area.radius = std::max( area.radius, cell.radius );
     }
@@ -1568,21 +1851,27 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
     std::vector<std::vector<shape_node>> opaque( m_cells.size() );
     std::vector<std::vector<shape_node>> translucent( m_cells.size() );
     auto &stats { gfx::CompactShapeStats() };
-    for( std::size_t index = 0; index < block.shapes.size(); ++index ) {
-        auto const &record { block.shapes[ index ] };
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        auto const &record { Block.shapes[ index ] };
         if( record.vertexCount == 0 ) {
             // not whole finite triangles, nothing the gpu can be given
             continue;
         }
-        auto const &node { block.nodes[ index ] };
+        auto const &node { Block.nodes[ index ] };
         auto shape { restoredShape( record, node, Source.reader->Name( record.material ) ) };
-        auto mesh { block.Mesh( index ) };
         ++stats.meshes;
         ++stats.cached;
         stats.vertices += record.sourceVertices;
-        stats.welded += mesh.positions.size();
-        stats.indices += mesh.indices.size();
-        shape.CreateGeometry( ShapeBank(), mesh );
+        stats.welded += record.vertexCount;
+        stats.indices += record.indexCount;
+        if( Streamed != nullptr ) {
+            // the mesh goes with the data of the bank, in the order of the block (shape_blocks::BankData())
+            shape.CreateStreamedGeometry( Streamed->bank );
+        }
+        else {
+            auto mesh { Block.Mesh( index ) };
+            shape.CreateGeometry( ShapeBank(), mesh );
+        }
         if( node.cell == shape_blocks::ShapeNode::sectionLevel ) {
             own.push_back( std::move( shape ) );
         }
@@ -1598,7 +1887,7 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
         putAhead( cell.m_shapesopaque, std::move( opaque[ index ] ) );
         putAhead( cell.m_shapestranslucent, std::move( translucent[ index ] ) );
     }
-    stats.cachedMicroseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+    return true;
 }
 
 void
@@ -2666,6 +2955,7 @@ void
 basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &Reader ) {
 
     std::size_t attached { 0 };
+    auto const streams { basic_section::StreamsShapes() };
     for( auto const &[ tile, radius ] : Reader->Sections() ) {
         auto const place { tile.to_face_ij() };
         section_key const key { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
@@ -2682,11 +2972,23 @@ basic_region::AttachStoredShapes( std::shared_ptr<shape_blocks::Reader> const &R
         if( true == target->m_geometrycreated ) { continue; }
         target->m_area.radius = std::max( target->m_area.radius, radius );
         basic_section::note_radius( target->m_area.radius );
-        target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        if( streams ) {
+            auto shapes { std::make_shared<basic_section::StreamedShapes>() };
+            shapes->section = target;
+            shapes->source = basic_section::ShapeBlockSource { Reader, tile, true };
+            shapes->job = std::make_shared<StreamedShapesJob>( shapes, shapes->source );
+            target->streamedShapes = std::move( shapes );
+        }
+        else {
+            target->shapeBlock = basic_section::ShapeBlockSource { Reader, tile, true };
+        }
         ++attached;
     }
     storesGround = true;
     WriteLog( std::format( "Shape cache: \"{}\", the shapes of {} sections made from it alone (world.terrain)", Reader->FileName(), attached ) );
+    if( streams ) {
+        WriteLog( "Shape cache: the shapes of the sections are made and let go of by the geometry streamer (world.streaming)" );
+    }
 }
 
 // looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
@@ -3029,6 +3331,69 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius ) {
 
     sections( Point, Radius, m_scratchpad.sections );
     return m_scratchpad.sections;
+}
+
+void
+basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) {
+
+    auto const deadline { std::chrono::steady_clock::now() + Budget };
+    auto range { mainDrawRange().load( std::memory_order_relaxed ) };
+    if( range <= 0.f ) {
+        // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
+        range = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+    }
+    auto const ring { static_cast<double>( range ) + EU07_SECTIONSIZE };
+    auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
+        return std::max( 0.0, glm::length( Section.area().center - Point ) - static_cast<double>( Section.area().radius ) ); };
+    std::vector<basic_section *> inRing;
+    if( sections_on_tiles() ) {
+        sections( Point, static_cast<float>( ring ), inRing );
+    }
+    else {
+        ringSquare( *this, Point, range, inRing );
+    }
+    std::vector<std::pair<double, basic_section *>> geometry;
+    auto const round { prefetchRound().fetch_add( 1 ) + 1 };
+    for( auto *section : inRing ) {
+        if( section->streamedShapes == nullptr ) { continue; }
+        section->streamedShapes->ringRound.store( round );
+        auto const distance { edgeDistance( *section ) };
+        section->PrefetchShapes( static_cast<float>( distance ) );
+        if( section->streamedShapes->made.load() && section->geometry_pending() ) {
+            geometry.emplace_back( distance, section );
+        }
+    }
+    // the route ahead of the ring: the sections it meets, each looked for at the points of the route
+    std::vector<route_prefetch::Hit<basic_section>> hits;
+    std::vector<basic_section *> found;
+    for( auto const &point : Route ) {
+        sections( point.position, 0.f, found );
+        for( auto *section : found ) {
+            if( section->streamedShapes == nullptr ) { continue; }
+            hits.emplace_back( section, point.distance, std::ranges::find( inRing, section ) != inRing.end(), section->streamedShapes->made.load() );
+        }
+    }
+    for( auto const &hit : route_prefetch::Requests( std::move( hits ), route_prefetch::inFlight ) ) {
+        hit.section->PrefetchShapes( static_cast<float>( hit.distance ) );
+    }
+    makeGeometryAhead( geometry, deadline );
+}
+
+std::vector<route_prefetch::RoutePoint>
+basic_region::RouteAhead( TDynamicObject *Vehicle ) {
+
+    if( Vehicle == nullptr ) {
+        routeHeading.Reset();
+        return {};
+    }
+    auto const position { Vehicle->GetPosition() };
+    auto const heading { routeHeading.Update( Vehicle, position ) };
+    auto const reach { route_prefetch::Reach( Vehicle->GetVelocity() / 3.6 ) };
+    auto *track { Vehicle->GetTrack() };
+    if( ( reach <= 0.0 ) || ( glm::length( heading ) < 0.5 ) || ( track == nullptr ) ) {
+        return {};
+    }
+    return route_prefetch::Follow( track, position, heading, reach );
 }
 
 // finds sections inside specified sphere, put in the list given in place of what it held

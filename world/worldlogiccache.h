@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -38,6 +40,8 @@ inline constexpr std::uint32_t segments_tag{world_cache::four_cc('S', 'E', 'G', 
 inline constexpr std::uint32_t files_tag{world_cache::four_cc('F', 'I', 'L', 'E')};
 // the keys of the runs of statements of the segments of a split cache (segment::key), for the next split to take over those as they were
 inline constexpr std::uint32_t keys_tag{world_cache::four_cc('S', 'K', 'E', 'Y')};
+// the includes the segments of a split cache hold whole (segment::include), with the settings which decided their tokens (settings_hash())
+inline constexpr std::uint32_t includes_tag{world_cache::four_cc('I', 'N', 'C', 'L')};
 
 // a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
 // the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
@@ -203,6 +207,11 @@ struct segment {
 	// of a shared segment taken over from the cache written before (earlier_cache), whose file holds it already: the size of its
 	// tape, which isn't held. 0 for a segment the split made
 	std::size_t taken{0};
+	// the include of the scenario file the shared segment holds whole, as include_key() names it (the INCL block); 0 for a segment which doesn't
+	std::uint64_t include{0};
+	// where on the tape recorded whole the include opened whose statements the shared segment holds, all of them and nothing else:
+	// split_tape() sets it, for the key to be given by the include noted there. npos for a segment which isn't such
+	std::size_t opening{static_cast<std::size_t>(-1)};
 
 	// the bytes of the tape held in memory or mapped
 	std::string_view bytes() const;
@@ -217,6 +226,8 @@ struct earlier_segment {
 	std::uint64_t shared{0};
 	std::size_t size{0};
 	std::vector<std::pair<std::uint64_t, parser_tape::state>> statements;
+	// the cache named an include it held whole (segment::include): none of its tokens is of the scenario file
+	bool whole{false};
 };
 // the shared segments of the cache of the scenario written before which a split can take over, by their keys: a run of statements
 // of the included files as it was then, after an edit of another part of the scenery (docs/world-format-eu07.md, section 10, E2)
@@ -239,13 +250,41 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 // Earlier: given, a run of statements of the included files whose key is that of a shared segment of the cache written before is
 // taken over from it (segment::taken) rather than made again: the same key stands for the same tape, so the segments and the table
 // are those the split would make
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {}, earlier_cache const *Earlier = nullptr);
+// Cuts: the indices of the statements of the table, sorted, which begin a segment whatever comes before them: those which follow a run
+// of statements taken over from another cache, which isn't on the tape (split_reused())
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {}, earlier_cache const *Earlier = nullptr, std::vector<std::size_t> const &Cuts = {});
+// gives the shared segments split_tape() found to hold an include whole the key of the include noted at the place it opened, by that
+// place on the tape recorded whole
+void name_includes(std::vector<segment> &Segments, std::map<std::size_t, std::uint64_t> const &Keys);
+
+// the name of an include of the scenario file, for its segment to be taken over by a load of another version of the scenario file:
+// the file and the parameters of the directive, the transformations in force at it, and the settings in force at it which decide the
+// tokens of its files (settings_hash()), with whether the binary terrain stands in for the geometry there (Binaryterrain)
+std::uint64_t include_key(std::string_view File, std::vector<std::string> const &Parameters, context const &Context, std::uint64_t Settings, bool Binaryterrain);
+
+// a run of statements of the table taken over from a shared segment of another cache rather than recorded: where in the table it is,
+// the segment it comes from, among those given to split_reused(), and its first statement in the table of that cache
+struct reused_run {
+	std::size_t first{0};
+	std::size_t count{0};
+	std::size_t segment{0};
+	std::size_t source{0};
+};
+// split_tape() for a tape recorded with runs of statements taken over from the shared segments of another cache, which aren't on the
+// tape: splits the statements recorded and puts the segments taken over (moved from Reused) in between, in the order of the table,
+// each statement on its segment. no statement is left out, so the repeated events (statement_table::repeated_events) keep their
+// statements: one of the shapes of the cache (statement::cachedShapes) is refused. Source: the table of the cache the runs come from.
+// returns the empty string on success, the reason of the failure otherwise
+std::string split_reused(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::vector<reused_run> const &Runs, std::vector<segment> &Reused, statement_table const &Source, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles = {});
 // the file the tape of the cache is recorded into as it's recorded (parser_tape::writer::spill), next to the cache: a name of its own,
 // as two games may record the same scenery at once. the Spillfiles of split_tape() are this name with ".segment" after it
 std::string TapeFileName(std::string const &Cachefile);
 // removes the files of the tapes of the cache (TapeFileName()) and of their segments (split_tape()) left next to it by a load the game
 // ended during. on Windows a file another game is still writing is open, and stays
 void RemoveStaleTapeFiles(std::string const &Cachefile);
+// opens a new file for the tape of the cache (TapeFileName()), after removing the stale ones (RemoveStaleTapeFiles()). returns its
+// name, or an empty path when it can't be written: then the folder of the cache can't be written, and the cache neither
+std::filesystem::path OpenTapeFile(std::string const &Cachefile, std::ofstream &Output);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 
@@ -271,10 +310,16 @@ struct load_settings {
 	std::string prepend;
 	std::string trainset_overrides;
 };
+// the hash of the settings which decide the tokens of the files the scenario file includes: all but the text put ahead of the scenario
+// and the trainsets put in place of its own, which concern only the scenario file
+std::uint64_t settings_hash(load_settings const &Settings);
 
 // the cache of the scenario file: its name without the extension, in the folder of the sceneries, with .logic.eu07 after it. the $
-// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile);
+// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without.
+// Chosentrainsets: the trainsets chosen in the launcher stand in for those of the scenario (load_settings::trainset_overrides); the
+// cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
+// as it comes
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
@@ -335,5 +380,22 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
 // string when the statements can be replayed, the reason why not otherwise
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
+
+// the includes of a split cache which a load of another version of its scenario file takes over: its segments (the tapes only of the
+// shared ones which hold an include whole, segment::include, mapped), the statements of its table (their places on the tapes of the
+// segments), the names of the files of its whole tape, and the segment of each include by its key
+struct reusable_cache {
+	std::vector<segment> segments;
+	statement_table statements;
+	std::vector<std::string> files;
+	std::map<std::uint64_t, std::size_t> includes;
+	// the first statement of each segment in the table, and how many it has
+	std::vector<std::size_t> first;
+	std::vector<std::size_t> count;
+};
+// reads what of the split cache a load of another version of its scenario file can take over, if it's of this engine and every file
+// it was recorded from but its scenario file (the first) is as it was then, and the settings which decide the tokens of the includes
+// (settings_hash()) are those of then. returns the empty string when an include can be taken over, the reason why none can otherwise
+std::string read_reusable(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, reusable_cache &Cache);
 
 } // namespace world_logic_cache
