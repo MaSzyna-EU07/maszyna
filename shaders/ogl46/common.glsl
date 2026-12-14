@@ -283,7 +283,7 @@ struct model_draw_s
 
         mat4 future;
         float opacity;
-        float emission;
+        float draw_emission;
         float fog_density;
         float alpha_mult;
         float shadow_tone;
@@ -315,7 +315,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define param model_draws[MODEL_DRAW].param
 #define future model_draws[MODEL_DRAW].future
 #define opacity model_draws[MODEL_DRAW].opacity
-#define emission model_draws[MODEL_DRAW].emission
+#define draw_emission model_draws[MODEL_DRAW].draw_emission
 #define fog_density model_draws[MODEL_DRAW].fog_density
 #define alpha_mult model_draws[MODEL_DRAW].alpha_mult
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
@@ -331,7 +331,7 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
 
         mat4 future;
         float opacity;
-        float emission;
+        float draw_emission;
         float fog_density;
         float alpha_mult;
         float shadow_tone;
@@ -343,6 +343,10 @@ layout(std140, binding = MODEL_UBO_BINDING) uniform model_ubo
         float swaying;
 };
 #endif
+// the light of a lit submodel. the surface of a script screen drawn as a display gives it negative (see gl::model_ubs::emission):
+// display_surface tells it, emission is the light either way
+#define emission abs(draw_emission)
+#define display_surface (draw_emission < 0.0)
 
 layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
 {
@@ -420,6 +424,9 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     mat4 sky_occlusion_frame;
     // the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
     vec4 tree_wind;
+    // the script screens drawn as displays, see gl::scene_ubs and screen_display.glsl
+    vec4 screen_display;
+    vec4 screen_white_balance;
 };
 
 #ifdef STAGE_VERTEX

@@ -847,10 +847,10 @@ axles that come to the points after the throw take the other way. Two axles that
 two ways run forked, the vehicle between them (its bogies) or two coupled vehicles; the log tells
 (`Switch "<switch>" thrown under <vehicle>: running forked, ...`). Once the bogies turn under the body more than in the
 tightest curve the vehicle runs through (`Rmin` of its definition, 80 m for the bdhpumn coach; 150 m without one), or
-the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` derails the
-vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
-emergency. With `monitor` (the default) the log tells it once (`derailment monitor: <vehicle> derailed running forked,
-...`) and the vehicle runs on forked, as before. The facing cases turn on the speed table of the AI in the log
+the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` (the default) derails
+the vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
+emergency. With `monitor` the log tells it once (`derailment monitor: <vehicle> derailed running forked, ...`) and the
+vehicle runs on forked, as before; the cases without `_derails` set `monitor` for that. The facing cases turn on the speed table of the AI in the log
 (`debuglog 11`) to check the route it traces; `on_track` leaves out the vehicle that runs forked (`exclude`).
 
 | case | throw | result |

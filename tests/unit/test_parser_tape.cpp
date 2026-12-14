@@ -403,6 +403,31 @@ private:
 
 } // namespace
 
+TEST_CASE("a reader tells where its next entry begins, past the entries of the files ahead of it") {
+	parser_tape::writer writer;
+	writer.begin("a.scn", {});
+	parser_tape::state state;
+	state.line = 1;
+	writer.token("node", "a.scn", state);
+	auto const sideeffect{writer.position()};
+	writer.side_effect(parser_tape::entry_kind::group_create);
+	// the first token of another file: the entry naming the file comes ahead of it
+	auto const fileentry{writer.position()};
+	writer.token("model", "b.inc", state);
+	auto const bytes{writer.finish()};
+	parser_tape::reader reader{bytes};
+	REQUIRE(reader.next_kind() == parser_tape::entry_kind::token);
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::group_create);
+	CHECK(reader.next_offset() == sideeffect);
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::token);
+	CHECK(reader.next_offset() > fileentry);
+	CHECK(reader.next_offset() < reader.consumed());
+	reader.pop();
+	CHECK(reader.next_kind() == parser_tape::entry_kind::end);
+}
+
 TEST_CASE("a writer whose stream fails mid-tape goes on to its end, and the stream shows the failure") {
 	// a full disk while the tape of a scenery is recorded: the writer goes on to the end of the tape, and the loader sees the stream
 	// failed and writes no cache

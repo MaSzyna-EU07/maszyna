@@ -169,3 +169,22 @@ TEST_CASE("worker pool: an exception of the work is passed on once the other cal
 	CHECK(calls.load() <= 100);
 	CHECK(each_once(pool, 300, threads));
 }
+
+// what a job is worth goes by the work alone: vehicle_table::update() decides by it between the steps in groups, each drawing
+// from an engine of its own, and the steps one after another, drawing from the engine of the run the events draw from too. by
+// capacity() that would differ with performance.multithreading, and so would the draws of the events
+TEST_CASE("worker pool: the threads a job is worth go by the work alone, a thread for each part of it, rounded")
+{
+	CHECK(worker_pool::worth(0, 128) == 1);
+	CHECK(worker_pool::worth(1, 128) == 1);
+	CHECK(worker_pool::worth(191, 128) == 1);
+	CHECK(worker_pool::worth(192, 128) == 2);
+	CHECK(worker_pool::worth(300, 128) == 2);
+	CHECK(worker_pool::worth(330, 128) == 3);
+	CHECK(worker_pool::worth(100000, 128) == 781);
+	bool const was{Global.performance_multithreading};
+	Global.performance_multithreading = false;
+	CHECK(worker_pool::capacity() == 1);
+	CHECK(worker_pool::worth(5000, 128) == 39);
+	Global.performance_multithreading = was;
+}
