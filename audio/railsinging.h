@@ -8,8 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the singing of the rails heard by the listener standing by the track (sound.railsinging in eu07.ini): the rail nearest the
-// listener hisses with the trains coming or going along it, as far as the way along the rails lets the sound through.
-// see audio/railsingingmodel.h for what the sound is made of
+// listener hisses with the trains coming or going along it, as far as the way along the rails lets the sound through, and the
+// rail rings under the wheels of the nearest train, heard from where they are, with their Doppler shift. from a cab both are
+// muffled as every sound from the outside is. see audio/railsingingmodel.h for what the sound is made of
 
 #pragma once
 
@@ -21,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <thread>
 
+class TDynamicObject;
 class TTrack;
 
 namespace audio {
@@ -37,18 +39,27 @@ public:
     void stop();
 
 private:
-    // the sound of the singing of one of the rails nearest the listener, a source for every part of it
+    // the sound of the singing of one of the rails nearest the listener, and of the wheels of the nearest train along it, a
+    // source for every part of each
     struct emitter {
         std::array<std::unique_ptr<sound_source>, rail_singing::part_count> sources;
         TTrack const *track { nullptr }; // the rail it's at, kept only until the next scan
         rail_singing::heard target {}; // what the trains along the rail give, as the last scan found
         rail_singing::heard played {}; // what is played, easing towards the target
+        std::array<std::unique_ptr<sound_source>, rail_singing::part_count> wheels;
+        TDynamicObject const *train { nullptr }; // a vehicle of the train whose wheels are heard, kept only until the next scan
+        rail_singing::heard wheelTarget {}; // what its wheels give from pointReference, as the last scan found
+        rail_singing::heard wheelPlayed {}; // what is played, easing towards the target
+        double wheelShare { 0.0 }; // what the axles of the train give at the point the wheels are heard from
     };
 
     // looks for the rails by the listener and the trains along them
     void scan();
-    // moves the emitter along its rail with the listener, and eases its volume towards the target
+    // moves the emitter along its rail with the listener and its wheels with the train, and eases its volume towards the
+    // target
     void play( emitter &Emitter, double Deltatime ) const;
+    // moves the sound of the wheels with the train to the point of it nearest the listener
+    void placeWheels( emitter &slot ) const;
     // hands the sound, once it's made, to the audio and makes the emitters playing it
     void prepare();
     // plays a part of the sound of an emitter at the given volume, or stops it when it's too quiet
