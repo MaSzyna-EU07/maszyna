@@ -363,10 +363,11 @@ struct curl_library
 };
 
 // the system's libcurl: the name of its runtime package (libcurl4 of Debian and Ubuntu, libcurl of Fedora and Arch), that of
-// the GnuTLS build of Debian and Ubuntu, then that of its development files. null when there's none
+// the GnuTLS build of Debian and Ubuntu, then that of its development files; on macOS the one the system ships. null when there's
+// none
 void *open_curl()
 {
-	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so"})
+	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so", "libcurl.4.dylib"})
 	{
 		if (void *const library{::dlopen(name, RTLD_NOW | RTLD_LOCAL)}; library != nullptr)
 			return library;

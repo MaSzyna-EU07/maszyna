@@ -19,11 +19,13 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <functional>
 #include <limits>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -46,6 +48,12 @@ bool startPMAXLIST;
 bool startDLIST;
 bool startFFLIST;
 bool startWWLIST;
+bool startWWLISTEMERGENCY;
+bool startDEGENUI;
+bool startDEGENUIEMERGENCY;
+bool startDIESELFULLLOAD;
+bool startFIELDRHEOSTAT;
+bool startLOADSCHEDULE;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -470,6 +478,28 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 	return true;
 }
 
+// a row of DEGenUI: the position of the controller, the current of the generator [A] and its voltage [V]
+bool physics::Vehicle::readDEGenUI(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog("Read DEGenUI: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	int position{0};
+	dieselelectric::GeneratorPoint point;
+	parser >> position >> point.current >> point.voltage;
+	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
+	{
+		WriteLog("Read DEGenUI: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		return false;
+	}
+	dieselGenerator.AddPoint(position, point);
+	return true;
+}
+
 // parsowanie WWList
 bool physics::Vehicle::readWWList(std::string const &line)
 {
@@ -496,6 +526,115 @@ bool physics::Vehicle::readWWList(std::string const &line)
 		SST[idx].Pmin = std::sqrt(std::pow(SST[idx].Umin, 2) / 47.6);
 		SST[idx].Pmax = std::min(SST[idx].Pmax, std::pow(SST[idx].Umax, 2) / 47.6);
 	}
+	return true;
+}
+
+// a row of WWListEmergency, as one of WWList without the columns of the shunt mode
+bool physics::Vehicle::readWWListEmergency(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(4, false))
+	{
+		WriteLog("Read WWListEmergency: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	auto const idx{LISTLINE++};
+	if (idx >= static_cast<int>(MotorDisconnector::positions))
+	{
+		WriteLog("Read WWListEmergency: number of entries exceeded capacity of the data table");
+		return false;
+	}
+	auto &row{motorDisconnector.config.rows[static_cast<std::size_t>(idx)]};
+	parser >> row.rpm >> row.genPower >> row.umax >> row.imax;
+	motorDisconnector.config.rowCount = std::max(motorDisconnector.config.rowCount, idx + 1);
+	return true;
+}
+
+// a row of DEGenUIEmergency: as one of DEGenUI, for running on part of the motors
+bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog("Read DEGenUIEmergency: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	int position{0};
+	dieselelectric::GeneratorPoint point;
+	parser >> position >> point.current >> point.voltage;
+	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
+	{
+		WriteLog("Read DEGenUIEmergency: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		return false;
+	}
+	dieselGenerator.AddEmergencyPoint(position, point);
+	return true;
+}
+
+// a row of FieldRheostat: the resistance of the rheostat of the field regulator at the next contact [ohm], from that of the
+// most excitation on
+bool physics::Vehicle::readFieldRheostat(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(1, false))
+	{
+		WriteLog(std::format("Read FieldRheostat: resistance missing in line {}", LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	auto resistance{0.0};
+	parser >> resistance;
+	if (resistance < 0.0)
+	{
+		WriteLog(std::format("Read FieldRheostat: the resistance can't be under 0, line {} left out", LISTLINE));
+		return false;
+	}
+	dieselCircuit.regulator.config.steps.emplace_back(resistance);
+	return true;
+}
+
+// a row of LoadSchedule: the power the engine gives its shaft on the next position of the controller [kW], from position 0 on
+bool physics::Vehicle::readLoadSchedule(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(1, false))
+	{
+		WriteLog(std::format("Read LoadSchedule: power missing in line {}", LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	auto power{0.0};
+	parser >> power;
+	dieselCircuit.config.schedule.emplace_back(std::max(power, 0.0));
+	return true;
+}
+
+// a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
+// the air burns without boost and, optionally, the moment of its friction [N m]
+bool physics::Vehicle::readDieselFullLoad(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog("Read DieselFullLoad: arguments missing in line " + std::to_string(LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	DieselGovernor::FullLoadPoint point;
+	parser >> point.rpm >> point.fuelMoment >> point.airMoment;
+	if (true == parser.getTokens(1, false))
+	{
+		// the friction, optional
+		parser >> point.friction;
+	}
+	if (point.rpm <= 0.0 || point.fuelMoment <= 0.0 || point.airMoment <= 0.0)
+	{
+		WriteLog("Read DieselFullLoad: revolutions and moments have to be over 0, line " + std::to_string(LISTLINE) + " left out");
+		return false;
+	}
+	auto &table{dieselGovernor.config.fullLoad};
+	table.insert(std::ranges::upper_bound(table, point.rpm, {}, &DieselGovernor::FullLoadPoint::rpm), point);
 	return true;
 }
 
@@ -686,6 +825,12 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startFFLIST = false;
 	startFFEDLIST = false;
 	startWWLIST = false;
+	startWWLISTEMERGENCY = false;
+	startDEGENUI = false;
+	startDEGENUIEMERGENCY = false;
+	startDIESELFULLLOAD = false;
+	startFIELDRHEOSTAT = false;
+	startLOADSCHEDULE = false;
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -826,10 +971,48 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDimmerList = false;
 		return true;
 	}
+	// before END-WWL, which it begins with
+	if (issection("END-WWLE", inputline))
+	{
+		startBPT = false;
+		startWWLISTEMERGENCY = false;
+		return true;
+	}
 	if (issection("END-WWL", inputline))
 	{
 		startBPT = false;
 		startWWLIST = false;
+		return true;
+	}
+	// before END-DGU, which it begins with
+	if (issection("END-DGUE", inputline))
+	{
+		startBPT = false;
+		startDEGENUIEMERGENCY = false;
+		return true;
+	}
+	if (issection("END-DGU", inputline))
+	{
+		startBPT = false;
+		startDEGENUI = false;
+		return true;
+	}
+	if (issection("END-DFL", inputline))
+	{
+		startBPT = false;
+		startDIESELFULLLOAD = false;
+		return true;
+	}
+	if (issection("END-FRH", inputline))
+	{
+		startBPT = false;
+		startFIELDRHEOSTAT = false;
+		return true;
+	}
+	if (issection("END-LSCH", inputline))
+	{
+		startBPT = false;
+		startLOADSCHEDULE = false;
 		return true;
 	}
 	if (issection("endL", inputline))
@@ -845,6 +1028,35 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		return true;
 	}
 	return false;
+}
+
+// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselcircuit.h), kept in fizlines
+// by its name; returns whether the line is one
+bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	struct section
+	{
+		std::string_view title;
+		std::string_view name;
+		void (Vehicle::*load)(std::string const &);
+	};
+	static constexpr std::array sections{
+	    section{"MainGenerator:", "MainGenerator", &Vehicle::LoadFIZ_MainGenerator},
+	    section{"TractionMotor:", "TractionMotor", &Vehicle::LoadFIZ_TractionMotor},
+	    section{"MotorGroups:", "MotorGroups", &Vehicle::LoadFIZ_MotorGroups},
+	    section{"FieldRegulator:", "FieldRegulator", &Vehicle::LoadFIZ_FieldRegulator},
+	    section{"FieldWeakening:", "FieldWeakening", &Vehicle::LoadFIZ_FieldWeakening},
+	    section{"EmergencyContactor:", "EmergencyContactor", &Vehicle::LoadFIZ_EmergencyContactor},
+	};
+	auto const found{std::ranges::find_if(sections, [&inputline](section const &Section) { return issection(Section.title, inputline); })};
+	if (found == sections.end())
+	{
+		return false;
+	}
+	startBPT = false;
+	fizlines.try_emplace(std::string{found->name}, inputline);
+	(this->*found->load)(inputline);
+	return true;
 }
 
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
@@ -880,6 +1092,19 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		startBPT = false;
 		fizlines.try_emplace("Wheels", inputline);
 		LoadFIZ_Wheels(inputline);
+		return true;
+	}
+
+	if (issection("Polach:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Polach", inputline);
+		LoadFIZ_Polach(inputline);
+		return true;
+	}
+
+	if (loadFizCircuitSection(inputline, fizlines))
+	{
 		return true;
 	}
 
@@ -1182,6 +1407,58 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("WWListEmergency:", inputline))
+	{
+		startBPT = false;
+		startWWLISTEMERGENCY = true;
+		LISTLINE = 0;
+
+		return true;
+	}
+
+	if (issection("DEGenUI:", inputline))
+	{
+		startBPT = false;
+		startDEGENUI = true;
+		LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DEGenUIEmergency:", inputline))
+	{
+		startBPT = false;
+		startDEGENUIEMERGENCY = true;
+		LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("DieselFullLoad:", inputline))
+	{
+		startBPT = false;
+		startDIESELFULLLOAD = true;
+		LISTLINE = 0;
+		return true;
+	}
+
+	if (issection("FieldRheostat:", inputline))
+	{
+		startBPT = false;
+		startFIELDRHEOSTAT = true;
+		LISTLINE = 0;
+		// a section given again replaces the one before
+		dieselCircuit.regulator.config.steps.clear();
+		return true;
+	}
+
+	if (issection("LoadSchedule:", inputline))
+	{
+		startBPT = false;
+		startLOADSCHEDULE = true;
+		LISTLINE = 0;
+		dieselCircuit.config.schedule.clear();
+		return true;
+	}
+
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1293,6 +1570,36 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startWWLIST)
 	{
 		readWWList(inputline);
+		return;
+	}
+	if (true == startWWLISTEMERGENCY)
+	{
+		readWWListEmergency(inputline);
+		return;
+	}
+	if (true == startDEGENUI)
+	{
+		readDEGenUI(inputline);
+		return;
+	}
+	if (true == startDEGENUIEMERGENCY)
+	{
+		readDEGenUIEmergency(inputline);
+		return;
+	}
+	if (true == startDIESELFULLLOAD)
+	{
+		readDieselFullLoad(inputline);
+		return;
+	}
+	if (true == startFIELDRHEOSTAT)
+	{
+		readFieldRheostat(inputline);
+		return;
+	}
+	if (true == startLOADSCHEDULE)
+	{
+		readLoadSchedule(inputline);
 		return;
 	}
 	if (true == startWiperList)
