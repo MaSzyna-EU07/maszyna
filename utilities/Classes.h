@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ClassesH
-#define ClassesH
+#pragma once
 
 #include "interfaces/ITexture.h" // null_handle, for the handles below
 //---------------------------------------------------------------------------
@@ -109,5 +108,3 @@ using texture_handle = int;
 struct invalid_scenery_exception : std::runtime_error {
 	invalid_scenery_exception() : std::runtime_error("cannot load scenery") {}
 };
-
-#endif

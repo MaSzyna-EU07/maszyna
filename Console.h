@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ConsoleH
-#define ConsoleH
+#pragma once
 #include "utilities/Globals.h"
 #include "application/application.h"
 //---------------------------------------------------------------------------
@@ -69,5 +68,3 @@ class Console
     static int KeyDownConvert(int k);
     static int KeyUpConvert(int k);
 };
-
-#endif
