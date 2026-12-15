@@ -57,7 +57,7 @@ std::filesystem::path scenery_file(std::string const &Name)
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
-	std::vector<std::filesystem::path> files{scenery_file(Global.SceneryFile)};
+	std::vector files{scenery_file(Global.SceneryFile)};
 	std::string line;
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
