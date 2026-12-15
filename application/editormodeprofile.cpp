@@ -1957,7 +1957,7 @@ void editor_mode::render_profile_body()
 				profile_forget();
 		}
 		else if (state.changed)
-			ImGui::TextDisabled(STR_C("The design goes to the scenery file of the route on save"));
+			ImGui::TextDisabled("%s", STR_C("The design goes to the scenery file of the route on save"));
 	}
 
 	render_profile_grade_line();

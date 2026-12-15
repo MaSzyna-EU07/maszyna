@@ -61,6 +61,16 @@ struct grass_kind
 	float bend{0.3f}; // share of the height the tips lean over by
 	glm::vec3 dry{0.f}; // the tips dried out, in autumn and winter
 	float seasonal{1.f}; // how much the kind follows the seasons, 0..1
+	// the shape of a plant (heightmap::grass_archetype): 0 the blade of grass; the others are the crops, with a head of their own
+	int archetype{0};
+	glm::vec3 head{0.f}; // the ear, the panicle, the flowers, the cut end
+	float head_length{0.f}; // metres
+	float head_width{0.f}; // metres
+	float head_droop{0.f}; // 0 upright .. 1 hanging down
+	float awns{0.f}; // metres, of the awns over the ear
+	float translucency{0.f}; // the light of the sun through the leaves, seen against it
+	float sheen{0.f}; // the sheen of the wax and the awns at grazing angles
+	float reach{0.f}; // metres the kind is drawn up to, gfx.grass.crops times; 0: as the grass (gfx.grass.fadedistance)
 };
 
 // a chunk of the heightmap terrain the grass grows on, see gfx_renderer::Terrain_Grass()
@@ -143,6 +153,14 @@ public:
     virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) {}
     // a streamed bank asked for ahead of its drawing (the prefetch), and kept meanwhile; the lower the Priority, the sooner
     virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) {}
+    // whether the renderer can stream banks (the geometry streamer, which it updates each frame), whatever modelstreaming says: the
+    // shapes of the sections are streamed with world.streaming (docs/world-streaming.md)
+    virtual auto Streams_Banks() const -> bool { return false; }
+    // whether what is drawn with the bank needn't wait for it: its data is there, or its last load failed (gfx::geometry_bank::settled()).
+    // a streamed one is noted as used, and asked of the streamer when its data isn't there; the lower the Priority, the sooner
+    virtual auto Bank_Settled( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) -> bool { return true; }
+    // the data of a streamed bank given by the thread which read it as the bank was made (world.streaming). returns: whether it was taken
+    virtual auto Supply_Bank( gfx::geometrybank_handle const & /*Bank*/, gfx::bank_data & /*Data*/ ) -> bool { return false; }
     // the streaming of the textures (gfx.textures.streaming): whether the renderer reads the textures of the models ahead through
     // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
     // the cells for them itself
@@ -284,6 +302,8 @@ public:
     // imgui renderer
 	  virtual class imgui_renderer *GetImguiRenderer() = 0;
 	  virtual void MakeScreenshot() = 0;
+	  // the window as shown, the user interface included; a renderer that reads the window back has it in MakeScreenshot()
+	  virtual void MakeInterfaceScreenshot() { MakeScreenshot(); }
     // draws the model of a scenery instance on its own into a square image of Size pixels on white background, the model
     // seen in perspective from the front, side and above and filling the image less Margin pixels at each edge.
     // Image receives rgb rows, top row first. returns false if the backend can't make previews or there's nothing to draw

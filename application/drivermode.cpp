@@ -42,12 +42,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include "physics/vehicle.h"
 #include "simulation/fixedstep.h"
 #include "simulation/renderposes.h"
 
 #include <algorithm>
-#include <format>
 
 /*
 namespace input {
@@ -449,6 +449,9 @@ bool driver_mode::update()
 // maintenance method, called when the mode is activated
 void driver_mode::enter()
 {
+	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
+	crashdump::SetPhase(crashdump::Phase::firstFrame);
+	crashdump::SetVehicle(Global.local_start_vehicle);
 
 	TDynamicObject *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
@@ -787,14 +790,15 @@ void driver_mode::update_simulation(double const deltatime)
 
 // with physics.fixedstep: the frames of the simulation, each simulation::fixed_step::frame long, the time of the drawn frame gives,
 // with what the frames before left. the clocks go by these frames while they run. the poses of the vehicles before the last of them
-// are kept, for the vehicles to be drawn between them and the poses after it
+// are kept, for the vehicles to be drawn between them and the poses after it. not in the test mode, which draws nothing: without them
+// the vehicles are drawn where they are (render_poses::apply())
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
 	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
-		auto const last{frame + 1 == plan.frames};
+		auto const last{frame + 1 == plan.frames && false == Global.test.enabled};
 		if (last)
 		{
 			Timer::subsystem.sim_poses.start();

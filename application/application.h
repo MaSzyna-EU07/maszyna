@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "network/manager.h"
+#include "application/diagnosticchannel.h"
 #include "utilities/headtrack.h"
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -63,6 +64,10 @@ public:
         render_ui();
 	void
 	    begin_ui_frame();
+    // the mode the application is in
+    mode
+        CurrentMode() const {
+            return m_modestack.empty() ? mode::launcher : m_modestack.top(); }
     // switches application to specified mode
     bool
         pop_mode();
@@ -78,7 +83,8 @@ public:
         set_cursor( int const Mode );
     void
         set_cursor_pos( double const Horizontal, double const Vertical );
-    void queue_screenshot();
+    // Interface: the window as shown, the user interface included, rather than the view of the scenery
+    void queue_screenshot(bool withInterface = false);
     // input handlers
     void on_key( int const Key, int const Scancode, int const Action, int const Mods );
     void on_char( unsigned int const Char );
@@ -115,6 +121,8 @@ private:
     int  init_glfw();
     // the backend of the renderer picked by gfxrenderer, opengl if it can't run here
     void select_gfx_backend();
+    // gpupolicy.json against the graphics card, before the renderer is chosen: may turn vulkan to opengl
+    void apply_gpu_policy();
     int  create_main_window();
     // the backend picked can't run after all: the main window is made anew for opengl
     int  fallback_to_opengl( std::string const &Reason );
@@ -129,6 +137,7 @@ private:
 // members
 
     bool m_screenshot_queued = false;
+    bool screenshotInterface = false;
     // the ui of the crash gui, drawn in the frames of the renderer instead of the ui of the modes while it's there
     std::function<void()> m_crashui;
 
@@ -140,6 +149,7 @@ private:
     gfx_backend_desc const *m_gfxbackend { nullptr }; // owned by gfx_renderer_factory
 
 	std::optional<network::manager> m_network;
+	DiagnosticChannel diagnostics;
     std::optional<headtrack> m_headtrack;
 };
 

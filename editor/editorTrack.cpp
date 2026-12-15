@@ -297,6 +297,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.environment = static_cast<int>(Track.eEnvironment);
 	result.material1 = Track.m_material1;
 	result.material2 = Track.m_material2;
+	result.unloadedMaterials = Track.unloadedMaterials;
 	result.material3 = Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	result.frogs = Track.SwitchExtension && Track.SwitchExtension->m_frogs;
 	result.movablenose = Track.SwitchExtension && Track.SwitchExtension->m_movablenose;
@@ -412,6 +413,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.eEnvironment = static_cast<TEnvironmentType>(State.environment);
 	Track.m_material1 = State.material1;
 	Track.m_material2 = State.material2;
+	Track.unloadedMaterials = State.unloadedMaterials;
 	Track.fTexLength = State.texlength;
 	texture_height(Track, State.texheight);
 	Track.fTexWidth = State.texwidth;

@@ -589,6 +589,14 @@ shape_node::CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMe
     std::vector<world_vertex>().swap( m_data.vertices );
 }
 
+void
+shape_node::CreateStreamedGeometry( gfx::geometrybank_handle const &Bank ) {
+
+    m_data.geometry = GfxRenderer->Insert_Streamed( Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
 bool
 shape_node::CompactGeometry() {
 

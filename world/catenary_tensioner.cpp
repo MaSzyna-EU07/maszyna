@@ -273,7 +273,7 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             if( keyword == "contact" ) { links_of( words, 1, device->contact ); continue; }
             if( keyword == "cascade" ) { links_of( words, 1, device->cascade ); continue; }
             if( keyword == "series" && words.size() >= 4 ) {
-                // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder <uchwyt stały>]
+                // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder [~]<uchwyt stały>] (~ - odwrócony: zero w zaczepie liny)
                 device->small_pulley = words[ 1 ];
                 if( false == number_of( words[ 2 ], device->small_spacing ) || false == number_of( words[ 3 ], device->dead_end ) ) { report( "series: bad numbers" ); }
                 if( words.size() >= 6 && words[ 4 ] == "holder" ) { device->fixed_holder = words[ 5 ]; }
@@ -1102,7 +1102,14 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         spun( "pulley_fixed_small", smallpulley->name, fixedsmall, Result.turn_fixed_a );
         spun( "pulley_moving", smallpulley->name, movingaxle, Result.turn_moving_a );
         spun( "pulley_moving_big", pulley->name, movingbig, Result.turn_moving_b );
-        if( false == Device.fixed_holder.empty() ) { Result.parts.push_back( placed_along( "holder_fixed", Device.fixed_holder, fixedaxle, out ) ); }
+        // uchwyt stały: od osi dużej rolki; "~uchwyt" - odwrócony (użytkownik 2026-12-13, 4440 w 0471: zero modelu w zaczepie liny,
+        // hole_2 w osi dużej rolki, hole_1 przy małej)
+        if( false == Device.fixed_holder.empty() ) {
+            auto const reversed { Device.fixed_holder.front() == '~' };
+            auto const name { reversed ? Device.fixed_holder.substr( 1 ) : Device.fixed_holder };
+            Result.parts.push_back( reversed ? placed_along( "holder_fixed", name, fixedaxle + out * Device.dead_end, out * -1.0 )
+                                             : placed_along( "holder_fixed", name, fixedaxle, out ) );
+        }
     }
     else {
         // krążki obracają się o linę przewiniętą od położenia przy +10 °C (bez wydłużenia). Przy przesunięciu rolki ruchomej

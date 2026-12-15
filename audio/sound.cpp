@@ -167,7 +167,7 @@ void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string
     }
     Chunks.emplace_back( typename Chunks_::value_type {
         // sound data
-        { audio::renderer.fetch_buffer( Files ), 0 },
+        { audio::renderer.fetch_buffer( Files ), {} },
         // chunk data
         { *Threshold, 0, 0, 1.f } } );
 }
@@ -354,13 +354,7 @@ sound_source::copy_sounds( sound_source const &Source ) {
     m_sounds = Source.m_sounds;
     m_soundchunks = Source.m_soundchunks;
     m_soundchunksempty = Source.m_soundchunksempty;
-    // reset source's playback counters
-    for( auto &sound : m_sounds ) {
-        sound.playing = 0;
-    }
-    for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
-        chunkbuffer.playing = 0;
-    }
+    // the playback counters of the provided source aren't copied, see play_counter
     return *this;
 }
 
@@ -633,14 +627,7 @@ sound_source::update_basic( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            if( true == Source.sound_change ) {
-                // HACK: sound change flag means when the emitter was stopped our state counters were tracking previous sound in the sequence
-                // the id of that sound is no longer available, but for basic sounds we can make presumption about it
-                update_counter( Source.sounds[ Source.sound_index - 1 ] - 1, -1 );
-            }
-            else {
-                update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
-            }
+            update_counter( finished_sound( Source ), -1 );
             /*
             for( auto &soundchunk : m_soundchunks ) {
                 soundchunk.first.playing = 0;
@@ -758,9 +745,23 @@ sound_source::update_combined( audio::openal_source &Source ) {
         }
         else {
             // the emitter is either all done or was terminated early
-            update_counter( Source.sounds[ Source.sound_index - 1 ], -1 );
+            update_counter( finished_sound( Source ), -1 );
         }
     }
+}
+
+// returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
+sound_source::sound_handle
+sound_source::finished_sound( audio::openal_source const &Source ) const {
+    // the only sequence of more than one sound is the opening bookend followed by the main sound or a chunk, and the
+    // counter moves from the bookend to the next sound once the playing emitter is seen to change sound. a change flag on
+    // a stopped emitter means the bookend and the sound after it were both done since the previous update (a long frame,
+    // or the output device lost, which stops every source), so the counter is still held by the bookend: the sound the
+    // renderer leaves in the sequence never got it
+    return (
+        Source.sound_change ?
+            sound_id::begin :
+            Source.sounds[ Source.sound_index - 1 ] );
 }
 
 void
@@ -976,7 +977,8 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
 
 //    sound( Sound ).playing = std::max( 0, sound( Sound ).playing + Value );
     sound( Sound ).playing += Value;
-    if( m_properties.gain > 0.f
+    if( Value > 0 // a sound which starts, not one of two which ends
+     && m_properties.gain > 0.f
      && sound(Sound).playing == 1 ) {
         auto const &buffer { audio::renderer.buffer( sound( Sound ).buffer ) };
         if( false == buffer.caption.empty() ) {
@@ -985,8 +987,11 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
     }
 //    assert( sound( Sound ).playing >= 0 );
     if( sound( Sound ).playing < 0 ) {
-        // HACK: counter can occassionally go into negative values
-        // TODO: investigate and fix
+        // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
+        // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),
+        // a sound without a buffer kept in the emitter's sequence moved the count to the wrong sound (insert()), and an
+        // assignment to a playing source copied a zero over the counts of its emitters (play_counter). the clamp stays
+        // so a way not found yet leaves a usable count, and the log tells of it
         ErrorLog("sound: negative sound playcount!!");
         sound( Sound ).playing = 0;
     }
