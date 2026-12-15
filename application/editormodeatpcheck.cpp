@@ -325,7 +325,7 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 		Problems.emplace_back(false, STR("It has variants but no memory cell: it sends only what it always sends"));
 	// a track condition of a kind the trains don't know is dropped as the group is read
 	for (auto const &[key, value] : Definition.data)
-		if ((key == "condition" || key.starts_with("condition@")) && false == EtcsTrackConditionNamed(value.substr(0, value.find(':'))).has_value())
+		if ((key == "condition" || key.starts_with("condition@")) && false == EtcsTrackConditionNamed(std::string_view(value).substr(0, value.find(':'))).has_value())
 			Problems.emplace_back(true, format(STR_C("The track condition %s is of a kind the trains don't know: they don't get it"), value.c_str()));
 	auto const always{ReadEtcsBalise(Definition)};
 	auto sends{sendsAnything(always)};
