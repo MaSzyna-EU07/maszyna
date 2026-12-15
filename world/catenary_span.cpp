@@ -170,7 +170,7 @@ y_at( TTraction const &Traction, int const End ) {
 
 // liczy przęsło osobno, z linkami Y tam, gdzie są wspólne z sąsiadami; false gdy się nie da (zgłasza błąd raz)
 bool
-solve( TTraction &Traction, catenary::span_solution &Solution ) {
+solve( TTraction const &Traction, catenary::span_solution &Solution ) {
 
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return false; }
@@ -1203,7 +1203,7 @@ namespace {
 
 // bryły przęsła zwolnione; zrobią się od nowa, gdy kamera podejdzie
 void
-drop_solid( TTraction &Traction ) {
+drop_solid( TTraction const &Traction ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto &span { *Traction.m_catenaryspan };
     if( false == span.solidloaded ) { return; }
