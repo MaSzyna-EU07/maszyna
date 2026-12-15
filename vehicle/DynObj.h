@@ -204,9 +204,6 @@ public:
     TSubModel *smInterior { nullptr };
 
     TUpdate yUpdate; // metoda TDynamicObject aktualizująca animację
-/*
-    void Parovoz(); // wykonanie obliczeń animacji
-*/
 };
 
 //---------------------------------------------------------------------------
@@ -275,9 +272,6 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-    // Dev tools
-	void Reload();
-
 	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu
@@ -340,9 +334,6 @@ private:
     std::vector<TAnim> pAnimations;
     TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
-/*
-    void UpdateNone(TAnim *pAnim){}; // animacja pusta (funkcje ustawiania submodeli, gdy blisko kamery)
-*/
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
@@ -359,12 +350,6 @@ private:
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim); // mirror animation
 	void UpdateWiper(TAnim *pAnim); // wiper animation
-	/*
-    void UpdateLeverDouble(TAnim *pAnim); // animacja gałki zależna od double
-    void UpdateLeverFloat(TAnim *pAnim); // animacja gałki zależna od float
-    void UpdateLeverInt(TAnim *pAnim); // animacja gałki zależna od int (wartość)
-    void UpdateLeverEnum(TAnim *pAnim); // animacja gałki zależna od int (lista kątów)
-*/
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504

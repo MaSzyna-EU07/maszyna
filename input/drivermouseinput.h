@@ -120,6 +120,9 @@ private:
     mouse_slider m_slider; // virtual control, when active translates intercepted mouse position to a value
     buttonbindings_map m_buttonbindings;
     wheel_bindings m_wheelbindings { user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease }; // commands bound to the scroll wheel
+#ifdef __APPLE__
+    double scrollGathered { 0.0 }; // the scrolling of one direction not yet turned into a command (input::ScrollStep())
+#endif
     user_command m_mousecommandleft { user_command::none }; // last if any command issued with left mouse button
     user_command m_mousecommandright { user_command::none }; // last if any command issued with right mouse button
     double m_updaterate { 0.075 };

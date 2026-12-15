@@ -9,9 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <array>
-
-#include "physics/vehicle.h"
+#include "physics/vehicletypes.h"
 
 // the lights the light preset selector (programmer) of the occupied cab gives one vehicle of the consist
 namespace lights_programmer {

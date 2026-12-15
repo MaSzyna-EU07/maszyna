@@ -10,8 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/wholefile.h"
 
-#include <cstdio>
-
 whole_file read_whole_file(std::string const &Path)
 {
 	whole_file result;

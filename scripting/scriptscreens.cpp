@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scripting/scriptscreens.h"
 #include "scripting/scriptscreenprogram.h"
-#include "scripting/scriptscreenkernels.h"
 
 #include "input/command.h"
 #include "interfaces/ITexture.h"
@@ -33,9 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <mutex>
-#include <span>
 #include <stop_token>
-#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_map>

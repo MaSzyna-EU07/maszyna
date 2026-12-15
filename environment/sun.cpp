@@ -61,13 +61,6 @@ cSun::render() {
 
     //m7t
 }
-/*
-glm::vec3
-cSun::getPosition() {
-    
-    return m_position * 1000.f * Global.fDistanceFactor;
-}
-*/
 glm::vec3
 cSun::getDirection() const {
 

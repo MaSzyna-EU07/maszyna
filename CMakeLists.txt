@@ -110,6 +110,10 @@ option(DLSS_DEVELOPMENT_LIBRARIES "With WITH_DLSS, copy the development librarie
 if (WITH_DLSS AND NOT WITH_VULKAN)
 	message(WARNING "WITH_DLSS=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no DLSS")
 endif()
+option(WITH_FSR "Compile the Vulkan renderer with AMD FSR 3.1 (gfx.antialiasing fsr); needs the FidelityFX SDK in FSR_SDK_ROOT, cmake -P tools/fetch_fsr_sdk.cmake" OFF)
+if (WITH_FSR AND NOT WITH_VULKAN)
+	message(WARNING "WITH_FSR=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no FSR")
+endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
@@ -304,6 +308,7 @@ set(SOURCES
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
+"input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
@@ -351,11 +356,13 @@ set(SOURCES
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
+"editor/editorCommands.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
+"editor/editorParcel.cpp"
 "editor/editorPlaces.cpp"
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
@@ -395,6 +402,8 @@ set(SOURCES
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
 "application/editorsourcecompile.cpp"
+"application/editormodecommands.cpp"
+"application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"
@@ -437,6 +446,7 @@ set(SOURCES
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodegrasspath.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodesweep.cpp"
@@ -701,6 +711,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14commands.cpp"
 		"rendering/vulkan14/vulkan14raytracing.cpp"
 		"rendering/vulkan14/vulkan14dlss.cpp"
+		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
@@ -767,6 +778,24 @@ if (WITH_VULKAN)
 		set_source_files_properties("rendering/vulkan14/vulkan14dlss.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_DLSS" SKIP_PRECOMPILE_HEADERS ON)
 	endif()
 
+	# amd fsr 3.1 of the vulkan renderer, from the fidelityfx sdk (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) outside the
+	# repository: the headers of its api to build with, its signed library next to the program, loaded when the renderer starts
+	# (rendering/vulkan14/vulkan14fsr.h). the sdk has the library for windows only
+	if (WITH_FSR AND NOT WIN32)
+		message(WARNING "WITH_FSR=ON: the FidelityFX SDK has its library for Windows only, the build has no FSR")
+	elseif (WITH_FSR)
+		set(FSR_SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ref/FidelityFX" CACHE PATH "The AMD FidelityFX SDK, with ffx-api/include/ and PrebuiltSignedDLL/ (cmake -P tools/fetch_fsr_sdk.cmake)")
+		if (NOT EXISTS "${FSR_SDK_ROOT}/ffx-api/include/ffx_api/ffx_upscale.h")
+			message(FATAL_ERROR "WITH_FSR=ON needs the FidelityFX SDK in FSR_SDK_ROOT (${FSR_SDK_ROOT}): cmake -P tools/fetch_fsr_sdk.cmake")
+		endif()
+		set(FSR_RUNTIME "${FSR_SDK_ROOT}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll")
+		if (NOT EXISTS "${FSR_RUNTIME}")
+			message(WARNING "WITH_FSR=ON: no ${FSR_RUNTIME}, it has to be put next to the program by hand")
+		endif()
+		# the sdk is seen by vulkan14fsr.cpp only; the rest of the renderer asks vk14::Fsr::Compiled()
+		set_source_files_properties("rendering/vulkan14/vulkan14fsr.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_FSR" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
+
 	# glslang compiles the shaders of shaders/vk14 when the program runs (no spirv-tools, no hlsl, no programs of its own)
 	set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
 	set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -799,6 +828,21 @@ if (GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
 	  OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
 
+	# the whole commit and the branch, for the crash reports (crash.json) to say exactly which build crashed
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_SHA
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse --abbrev-ref HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_BRANCH
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
     execute_process(
 	  COMMAND ${GIT_EXECUTABLE} show -s --format=%cs
 	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -809,6 +853,26 @@ else()
 	string(TIMESTAMP SRC_SHORT_DATE %Y-%m-%d UTC)
 	string(TIMESTAMP SRC_DATE UTC)
 	set(GIT_HASH "(unknown)")
+	set(GIT_SHA "(unknown)")
+	set(GIT_BRANCH "(unknown)")
+endif()
+
+# the run of the CI that built it and the channel it goes out on (release, rc, staging, branch), from the CI; a build made
+# anywhere else is "local", and its crash reports are told apart from those of the builds people got
+if (DEFINED ENV{GITHUB_HEAD_REF} AND NOT "$ENV{GITHUB_HEAD_REF}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_HEAD_REF}")
+elseif (DEFINED ENV{GITHUB_REF_NAME} AND NOT "$ENV{GITHUB_REF_NAME}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_REF_NAME}")
+endif()
+if (DEFINED ENV{GITHUB_RUN_ID})
+	set(BUILD_RUN "$ENV{GITHUB_RUN_ID}")
+else()
+	set(BUILD_RUN "")
+endif()
+if (DEFINED ENV{EU07_BUILD_CHANNEL} AND NOT "$ENV{EU07_BUILD_CHANNEL}" STREQUAL "")
+	set(BUILD_CHANNEL "$ENV{EU07_BUILD_CHANNEL}")
+else()
+	set(BUILD_CHANNEL "local")
 endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/version_info.h.in" "${CMAKE_BINARY_DIR}/geninc/version_info.h")
@@ -910,6 +974,8 @@ set(CORE_SOURCES
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
 "physics/components/dieselelectriccircuits.cpp"
+"physics/components/dieselcooling.cpp"
+"physics/components/selective.cpp"
 "physics/components/doors.cpp"
 "physics/components/electrics.cpp"
 "physics/components/fizparser.cpp"
@@ -961,6 +1027,9 @@ set(CORE_SOURCES
 "scene/scenerytext.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+"utilities/crashdump_format.cpp"
+"utilities/sessionstate.cpp"
+"utilities/gpupolicy.cpp"
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
@@ -1018,6 +1087,7 @@ set(CORE_SOURCES
 "vehicle/etcsroute.cpp"
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
+"scene/grassclumps.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1041,6 +1111,8 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and the census of the prefabs the template instances among those shapes would make
+"scene/prefabcensus.cpp"
 # and the spill the shapes wait in while the first load writes that cache (world.streaming)
 "scene/shapespill.cpp"
 # the heightmap terrain: its chunks and packs, which the height layer below is made of too
@@ -1104,6 +1176,18 @@ if (WITH_VULKAN)
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_RUNTIME_DEVELOPMENT} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev")
 		endif()
 	endif()
+	if (WITH_FSR AND WIN32)
+		target_include_directories(${PROJECT_NAME} PRIVATE "${FSR_SDK_ROOT}/ffx-api/include")
+		# the library of fsr next to the program, with the licence of the sdk (mit) it has to go with
+		if (EXISTS "${FSR_RUNTIME}")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_RUNTIME}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+		endif()
+		if (EXISTS "${FSR_SDK_ROOT}/LICENSE.txt")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_SDK_ROOT}/LICENSE.txt" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/amd_fidelityfx_LICENSE.txt")
+		endif()
+	endif()
 endif()
 
 target_compile_definitions(eu07_settings INTERFACE ${DEFINITIONS})
@@ -1124,7 +1208,10 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD /Zi /O2 /DNDEBUG")
 	set(CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO " /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF")
 
-	target_link_options(${PROJECT_NAME} PRIVATE "/MAP")
+	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
+	# folder, on a player's own build), which a crash dump would carry along: symbols are found by name and debug id
+	# (the name is given by CMake: the linker's %_PDB% didn't come through the generator whole)
+	target_link_options(${PROJECT_NAME} PRIVATE "/MAP" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${PROJECT_NAME}>")
 
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
@@ -1529,6 +1616,25 @@ if (MSVC)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
 endif()
 
+# eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
+# ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
+if (MSVC AND WITHDUMPGEN)
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
+	set_target_properties(eu07_wer PROPERTIES
+		MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+		PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+		FOLDER "tools")
+	target_compile_options(eu07_wer PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
+	target_link_libraries(eu07_wer PRIVATE dbghelp psapi)
+	# its PDB by the file name alone, as the simulator's
+	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_wer>")
+	add_dependencies(${PROJECT_NAME} eu07_wer)
+endif()
+
 # the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
 # every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
 # its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
@@ -1541,6 +1647,7 @@ add_library(eu07_trees STATIC
 	"world/trees/treemesh.cpp"
 	"world/trees/treeexport.cpp"
 	"world/trees/treepool.cpp"
+	"world/trees/treeclassic.cpp"
 	"world/trees/treemodels.cpp"
 	"world/trees/treehabitat.cpp"
 	"world/trees/treetexture.cpp")
