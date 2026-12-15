@@ -5122,7 +5122,7 @@ void catenary_editor::catenary_overlap_isolate(std::size_t const Chain, bool con
 	catenary_chain_update(Chain, first);
 	catenary_chain_update(Other, second);
 	tool.status = Isolated ? format(STR_C("Insulated overlap: insulators by the crossing poles, %s fed from %s"), outgoing.name.c_str(), outgoing.power.c_str())
-	                       : format(STR_C("Connected overlap: one power source, connectors 33-0640 at the crossing poles"));
+	                       : std::string{STR_C("Connected overlap: one power source, connectors 33-0640 at the crossing poles")};
 }
 
 void catenary_editor::render_catenary_overlap_template()

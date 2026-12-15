@@ -265,11 +265,11 @@ public:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
 
