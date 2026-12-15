@@ -165,7 +165,7 @@ void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string
     if( false == Threshold.has_value() ) {
         return;
     }
-    Chunks.push_back( typename Chunks_::value_type {
+    Chunks.emplace_back( typename Chunks_::value_type {
         // sound data
         { audio::renderer.fetch_buffer( Files ), 0 },
         // chunk data
