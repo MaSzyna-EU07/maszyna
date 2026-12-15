@@ -2988,48 +2988,103 @@ bool solve_cantilever_on_pole( cantilever_catalog const &Catalog, cantilever_sch
 }
 
 namespace {
-bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
-    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
-    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+// składanie wysięgnika na słupie: słup z mocowaniami na wysokościach ze schematu i wysięgnik między nimi
+class pole_assembly {
+public:
+    pole_assembly( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole, double const Distance, double const RailHead,
+        cantilever_umbrella const &Umbrella, cantilever_result &Result )
+        : m_catalog( Catalog ), m_scheme( Scheme ), m_pole( Pole ), m_distance( Distance ), m_railhead( RailHead ), m_umbrella( Umbrella ), m_result( Result ),
+          m_label( std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" ),
+          m_steadyonly( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ),
+          m_polex( Umbrella.spread ? Umbrella.console_x : 0.0 ),
+          m_leanangle( ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * 3.14159265358979323846 / 180.0 ),
+          m_leancos( std::cos( m_leanangle ) ), m_leansin( std::sin( m_leanangle ) ) {}
 
-    Result = cantilever_result();
-    auto const label { std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" };
-    auto const fail = [ & ]( std::string const &Reason ) { Result.warnings.push_back( "cantilever " + label + ": " + Reason ); return false; };
-    auto const mountpart = [ & ]( std::string const &Name, char const *Use ) -> cantilever_mount const * {
+    bool run( cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
+        if( m_umbrella.spread && false == find_consoles() ) { return false; }
+        if( false == find_mounts() ) { return false; }
+        // słup bramki stawia bramka
+        if( m_umbrella.pole && false == m_pole.gantry ) { add_pole(); }
+        m_raise = Messenger.z - m_scheme.height;
+        place_stay_bolts();
+        if( too_short() ) {
+            add_notes();
+            return fail( "the pole is too short: the stay mount would have to be " + to_text( m_scheme.mount_stay + m_raise - m_stay->attach_z() - m_railhead ) + " m above the rail head, the pole allows "
+                + to_text( m_pole.mount_max ) + " m, which puts the stay at or below the strut; the cantilever isn't assembled" );
+        }
+        m_input.messenger = Messenger;
+        m_input.overrides = Overrides;
+        m_input.points = Points;
+        m_stayeye = fix( "stay", *m_stay, m_staybolts );
+        m_input.strut_mount = fix( "strut", *m_strut, strut_bolts() );
+        if( m_steady != nullptr ) { fix_steady(); }
+        check_lowest_mount();
+
+        // szekla odciągu wisi na uchu mocowania, a izolator na szekli: zaczep izolatora leży o długość szekli dalej wzdłuż odciągu,
+        // którego kierunek zależy od złożenia, więc dwa przebiegi
+        m_shackle_length = shackle_length();
+        m_input.stay_mount = { m_stayeye.y - m_shackle_length, m_stayeye.z };
+        solve();
+        follow_anchor();
+        follow_strut_drop();
+        if( m_solved && m_shackle_length > 0.0 ) { hang_on_shackle(); }
+        add_notes();
+        for( auto const &height : m_heights ) { m_result.values[ ( height.first == "pulloff_drop" ? std::string( "pulloff.drop" ) : "mount." + height.first ) ] = height.second; }
+        if( false == m_solved ) { return false; }
+        // wysięgnik pomocniczy bez ukośnika i odciągu (0167, 0169 - tylko zaczep na wysokości przewodu): bez ich mocowań na słupie
+        if( m_steadyonly ) {
+            remove_mount( "strut_" );
+            remove_mount( "stay_" );
+            m_result.values.erase( "mount.stay" );
+            m_result.values.erase( "mount.strut" );
+        }
+        if( m_leanangle != 0.0 ) { lean_pole(); }
+        if( m_umbrella.turn != 0.0 ) { turn_pole(); }
+        m_result.parts.insert( m_result.parts.end(), m_poleparts.begin(), m_poleparts.end() );
+        return true;
+    }
+
+private:
+    bool fail( std::string const &Reason ) {
+        m_result.warnings.push_back( "cantilever " + m_label + ": " + Reason );
+        return false;
+    }
+    void add_notes() {
+        for( auto const &note : m_notes ) { m_result.warnings.push_back( "cantilever " + m_label + ": " + note ); }
+    }
+    cantilever_mount const *mount_part( std::string const &Name, char const *Use ) {
         if( Name.empty() ) { fail( std::string( "the pole has no " ) + Use + " mount" ); return nullptr; }
-        auto const *mount { Catalog.mount( Name ) };
+        auto const *mount { m_catalog.mount( Name ) };
         if( mount == nullptr ) { fail( std::string( Use ) + " mount \"" + Name + "\" isn't in the catalogue" ); }
         return mount;
-    };
+    }
     // wysięgniki rozstawione: mocowania -06 tej samej karty (4610-06, 4620-06, 4630-06) na konsoli słupa (4890); rozstawione
     // wysięgi pomocnicze (0167, bez ukośnika i odciągu) na belce 4690 (steady_console, karta 33-0519), gdy słup ją ma
-    auto const onconsole = [ & ]( std::string const &Name ) {
-        if( false == Umbrella.spread || Name.empty() ) { return Name; }
+    std::string on_console( std::string const &Name ) const {
+        if( false == m_umbrella.spread || Name.empty() ) { return Name; }
         return Name.substr( 0, Name.find( '-' ) ) + "-06";
-    };
-    auto const steadyonly { !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) };
-    std::map<std::string, cantilever_mount const *> consoles;
-    if( Umbrella.spread ) {
+    }
+    bool find_consoles() {
         for( auto const *role : { "stay", "strut", "steady" } ) {
-            if( ( std::string( role ) != "steady" && steadyonly ) || ( std::string( role ) == "steady" && false == Scheme.steady_mounted ) ) { continue; }
+            if( ( std::string( role ) != "steady" && m_steadyonly ) || ( std::string( role ) == "steady" && false == m_scheme.steady_mounted ) ) { continue; }
             // sam wysięg pomocniczy (0167) na belce 4690; wysięg wysięgnika trzyzaczepowego na tej samej konsoli 4890, co reszta
-            auto const &name { steadyonly && false == Pole.steady_console.empty() ? Pole.steady_console : Pole.console };
-            auto const *found { name.empty() ? nullptr : Catalog.mount( name ) };
+            auto const &name { m_steadyonly && false == m_pole.steady_console.empty() ? m_pole.steady_console : m_pole.console };
+            auto const *found { name.empty() ? nullptr : m_catalog.mount( name ) };
             if( found == nullptr || false == found->console ) {
                 return fail( name.empty() ? R"(the pole has no console for spread cantilevers ("console" / "steady_console" in its entry))" : "console \"" + name + "\" isn't in the catalogue as a console" );
             }
-            consoles[ role ] = found;
+            m_consoles[ role ] = found;
         }
+        return true;
     }
-    auto const *strut { mountpart( onconsole( Pole.strut ), "strut" ) };
-    auto const *stay { mountpart( onconsole( Pole.stay ), "stay" ) };
-    auto const *steady { Scheme.steady_mounted ? mountpart( onconsole( Pole.steady ), "steady arm" ) : nullptr };
-    if( strut == nullptr || stay == nullptr || ( Scheme.steady_mounted && steady == nullptr ) ) { return false; }
-    // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
-    auto const polex { Umbrella.spread ? Umbrella.console_x : 0.0 };
+    bool find_mounts() {
+        m_strut = mount_part( on_console( m_pole.strut ), "strut" );
+        m_stay = mount_part( on_console( m_pole.stay ), "stay" );
+        m_steady = m_scheme.steady_mounted ? mount_part( on_console( m_pole.steady ), "steady arm" ) : nullptr;
+        return m_strut != nullptr && m_stay != nullptr && ( false == m_scheme.steady_mounted || m_steady != nullptr );
+    }
 
-    std::vector<cantilever_placement> poleparts;
-    auto const add = [ & ]( std::string const &Role, std::string const &Part, std::string const &Model, double const Y, double const Z, double const X = 0.0 ) {
+    void add( std::string const &Role, std::string const &Part, std::string const &Model, double const Y, double const Z, double const X = 0.0 ) {
         cantilever_placement placement;
         placement.role = Role;
         placement.part = Part;
@@ -3037,158 +3092,149 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
         placement.position[ 0 ] = X;
         placement.position[ 1 ] = Y;
         placement.position[ 2 ] = Z;
-        poleparts.push_back( placement );
-    };
-    std::vector<std::string> notes;
+        m_poleparts.push_back( placement );
+    }
+    void add_pole() {
+        add( "pole", m_pole.name, m_pole.model, m_distance, m_railhead + m_pole.lift, m_polex );
+        if( m_pole.turn != 0.0 ) {
+            // model obrócony wokół pionu (zwis na bramce: profil szerszym bokiem wzdłuż toru)
+            auto const angle { m_pole.turn * std::numbers::pi / 180.0 };
+            auto const c { std::cos( angle ) };
+            auto const s { std::sin( angle ) };
+            double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
+            std::copy( std::begin( turned ), std::end( turned ), m_poleparts.back().rotation.begin() );
+        }
+        // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
+        if( false == m_pole.foundation.empty() ) { add( "foundation", m_pole.name + "_foundation", m_pole.foundation, m_distance, m_railhead + m_pole.lift, m_polex ); }
+    }
     // przechył słupa w stronę toru (-Y) wokół jego podstawy (Y = Distance, Z = RailHead)
-    auto const leanangle { ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * 3.14159265358979323846 / 180.0 };
-    auto const leancos { std::cos( leanangle ) }, leansin { std::sin( leanangle ) };
-    auto const leaned = [ & ]( cantilever_point const &Point ) {
-        auto const dy { Point.y - Distance }, dz { Point.z - RailHead };
-        return cantilever_point { Distance + leancos * dy - leansin * dz, RailHead + leansin * dy + leancos * dz };
-    };
+    cantilever_point leaned( cantilever_point const &Point ) const {
+        auto const dy { Point.y - m_distance }, dz { Point.z - m_railhead };
+        return cantilever_point { m_distance + m_leancos * dy - m_leansin * dz, m_railhead + m_leansin * dy + m_leancos * dz };
+    }
     // mocowanie z osią śrub na wysokości Bolts; zwraca punkt zaczepu izolatora
-    std::map<std::string, double> heights;
-    auto const fix = [ & ]( std::string const &Role, cantilever_mount const &Mount, double Bolts ) {
+    cantilever_point fix( std::string const &Role, cantilever_mount const &Mount, double Bolts ) {
         // parasol: mocowanie dwustronne na wspólnej wysokości, bez tyłu; po stronie z nakrętkami jego połówka "twin"
-        auto const shared { Umbrella.shared.find( Role ) };
-        auto const twin { false == Umbrella.spread && shared != Umbrella.shared.end() && false == Mount.twin.empty() };
-        if( twin || ( Umbrella.spread && shared != Umbrella.shared.end() ) ) { Bolts = RailHead + shared->second; }
-        auto const height { Bolts - RailHead };
-        heights[ Role ] = height;
-        if( height > Pole.top ) { notes.push_back( Role + " mount " + to_text( height - Pole.top ) + " m above the top of the pole" ); }
-        auto const depth { Pole.depth( height ) };
-        auto face { Distance - 0.5 * depth };
-        auto const found { consoles.find( Role ) };
-        auto const *console { found != consoles.end() ? found->second : nullptr };
+        auto const shared { m_umbrella.shared.find( Role ) };
+        auto const twin { false == m_umbrella.spread && shared != m_umbrella.shared.end() && false == Mount.twin.empty() };
+        if( twin || ( m_umbrella.spread && shared != m_umbrella.shared.end() ) ) { Bolts = m_railhead + shared->second; }
+        auto const height { Bolts - m_railhead };
+        m_heights[ Role ] = height;
+        if( height > m_pole.top ) { m_notes.push_back( Role + " mount " + to_text( height - m_pole.top ) + " m above the top of the pole" ); }
+        auto const depth { m_pole.depth( height ) };
+        auto face { m_distance - 0.5 * depth };
+        auto const found { m_consoles.find( Role ) };
+        auto const *console { found != m_consoles.end() ? found->second : nullptr };
         if( console != nullptr ) {
             // konsola na słupie (jedna na rolę, stawia ją jedna strona), mocowanie na jej punkcie, bliżej toru o jej grubość
-            if( Umbrella.console_parts ) {
-                add( Role + "_console", console->name, "", face, Bolts, polex );
-                if( false == console->back.empty() ) { add( Role + "_console_back", console->back, "", face + depth, Bolts, polex ); }
-            }
+            if( m_umbrella.console_parts ) { add_console( Role, *console, face, depth, Bolts ); }
             face += console->console_face;
         }
-        add( Role + "_mount", ( twin && Umbrella.nuts.contains( Role ) ) ? Mount.twin : Mount.name, "", face, Bolts );
+        add( Role + "_mount", ( twin && m_umbrella.nuts.contains( Role ) ) ? Mount.twin : Mount.name, "", face, Bolts );
         if( false == twin && console == nullptr && false == Mount.back.empty() ) { add( Role + "_back", Mount.back, "", face + depth, Bolts ); }
         if( false == Mount.hinge.empty() ) { add( Role + "_hinge", Mount.hinge, "", face + Mount.point[ 0 ], Bolts + Mount.point[ 1 ] ); }
         if( false == Mount.rod.empty() ) { add( Role + "_rod", Mount.rod, "", face + Mount.point[ 0 ], Bolts + Mount.point[ 1 ] ); }
         // przechylony słup: zaczep idzie z nim (części słupa obraca się na końcu)
         return leaned( cantilever_point { face + Mount.attach_y(), Bolts + Mount.attach_z() } );
-    };
-
-    // słup bramki stawia bramka
-    if( Umbrella.pole && false == Pole.gantry ) {
-        add( "pole", Pole.name, Pole.model, Distance, RailHead + Pole.lift, polex );
-        if( Pole.turn != 0.0 ) {
-            // model obrócony wokół pionu (zwis na bramce: profil szerszym bokiem wzdłuż toru)
-            auto const angle { Pole.turn * std::numbers::pi / 180.0 };
-            auto const c { std::cos( angle ) };
-            auto const s { std::sin( angle ) };
-            double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::copy( std::begin( turned ), std::end( turned ), poleparts.back().rotation.begin() );
-        }
-        // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
-        if( false == Pole.foundation.empty() ) { add( "foundation", Pole.name + "_foundation", Pole.foundation, Distance, RailHead + Pole.lift, polex ); }
     }
-    auto const raise { Messenger.z - Scheme.height };
-    auto staybolts { Scheme.mount_stay + raise - stay->attach_z() };
-    if( Pole.mount_max != 0.0 && staybolts - RailHead > Pole.mount_max ) {
-        notes.push_back( "the stay mount was lowered to the highest mount position of the pole (" + to_text( Pole.mount_max ) + " m above the rail head)" );
-        staybolts = RailHead + Pole.mount_max;
+    void add_console( std::string const &Role, cantilever_mount const &Console, double const Face, double const Depth, double const Bolts ) {
+        add( Role + "_console", Console.name, "", Face, Bolts, m_polex );
+        if( false == Console.back.empty() ) { add( Role + "_console_back", Console.back, "", Face + Depth, Bolts, m_polex ); }
+    }
+    // części mocowania z rolą zaczynającą się od Prefix znikają
+    void remove_mount( std::string const &Prefix ) {
+        std::erase_if( m_poleparts, [ &Prefix ]( cantilever_placement const &Placement ) { return Placement.role.compare( 0, Prefix.size(), Prefix ) == 0; } );
+    }
+
+    // oś śrub mocowania ukośnika
+    double strut_bolts() const { return m_scheme.mount_strut + ( m_scheme.steady_mounted ? m_raise : 0.0 ) - m_strut->attach_z(); }
+    // oś śrub mocowania odciągu, najwyżej na mount_max słupa
+    void place_stay_bolts() {
+        m_staybolts = m_scheme.mount_stay + m_raise - m_stay->attach_z();
+        if( m_pole.mount_max != 0.0 && m_staybolts - m_railhead > m_pole.mount_max ) {
+            m_notes.push_back( "the stay mount was lowered to the highest mount position of the pole (" + to_text( m_pole.mount_max ) + " m above the rail head)" );
+            m_staybolts = m_railhead + m_pole.mount_max;
+        }
     }
     // odciąg z góry (zaczep odciągu nad zaczepem ukośnika w schemacie), który po ścięciu do mount_max wypadłby na wysokości
     // dolnego zaczepu albo niżej: konstrukcja wyszłaby odwrócona (101x na słupie 1701 - Jan 2026-10-15), więc nie składamy
-    {
-        auto const strutbolts { Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() };
-        auto const designgap { ( Scheme.mount_stay + raise - stay->attach_z() ) - strutbolts };
-        if( designgap > 0.3 && staybolts - strutbolts < 0.5 * designgap ) {
-            for( auto const &note : notes ) { Result.warnings.push_back( "cantilever " + label + ": " + note ); }
-            return fail( "the pole is too short: the stay mount would have to be " + to_text( Scheme.mount_stay + raise - stay->attach_z() - RailHead ) + " m above the rail head, the pole allows "
-                + to_text( Pole.mount_max ) + " m, which puts the stay at or below the strut; the cantilever isn't assembled" );
-        }
+    bool too_short() const {
+        auto const strutbolts { strut_bolts() };
+        auto const designgap { ( m_scheme.mount_stay + m_raise - m_stay->attach_z() ) - strutbolts };
+        return designgap > 0.3 && m_staybolts - strutbolts < 0.5 * designgap;
     }
-    cantilever_input input;
-    input.messenger = Messenger;
-    input.overrides = Overrides;
-    input.points = Points;
-    auto stayeye { fix( "stay", *stay, staybolts ) };
-    input.strut_mount = fix( "strut", *strut, Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() );
-    if( steady != nullptr ) {
-        auto steadyeye { Scheme.mount_steady };
-        if( Scheme.pulloff ) {
+    void fix_steady() {
+        auto steadyeye { m_scheme.mount_steady };
+        if( m_scheme.pulloff ) {
             // odciąg sieci: zaczep obniżony pod przewód jezdny o b(a), a - odległość zaczepu od osi toru. Osi toru solver nie zna:
             // przewód na łuku stoi odsunięty w stronę słupa (odciąg jest na zewnątrz łuku), więc a = czoło słupa od przewodu + 0,30
             // (ZAŁOŻENIE, odsuw typowy; błąd b do ok. 1 cm)
-            auto const face { Distance - 0.5 * Pole.depth( 0.0 - RailHead ) };
-            steadyeye = -Catalog.rules.pulloff_drop_at( face + 0.30 );
-            heights[ "pulloff_drop" ] = -steadyeye;   // do wyniku razem z wysokościami mocowań (Result jest czyszczony przy składaniu)
+            auto const face { m_distance - 0.5 * m_pole.depth( 0.0 - m_railhead ) };
+            steadyeye = -m_catalog.rules.pulloff_drop_at( face + 0.30 );
+            m_heights[ "pulloff_drop" ] = -steadyeye;   // do wyniku razem z wysokościami mocowań (Result jest czyszczony przy składaniu)
         }
-        input.steady_mount = fix( "steady", *steady, steadyeye - steady->attach_z() );
+        m_input.steady_mount = fix( "steady", *m_steady, steadyeye - m_steady->attach_z() );
         // odciąg podwójny: górna lina na drugim mocowaniu tego samego rodzaju, za liną nośną
-        if( Scheme.upper_mounted ) { input.points[ "upper_mount" ] = fix( "upper", *steady, Scheme.mount_upper + raise - steady->attach_z() ); }
+        if( m_scheme.upper_mounted ) { m_input.points[ "upper_mount" ] = fix( "upper", *m_steady, m_scheme.mount_upper + m_raise - m_steady->attach_z() ); }
     }
     // zwis na bramce: mocowania nie mogą zejść poniżej jego końca
-    if( Pole.has_mount_min ) {
-        for( auto const &height : heights ) {
-            if( height.second < Pole.mount_min - 1e-6 ) { notes.push_back( height.first + " mount " + to_text( Pole.mount_min - height.second ) + " m below the lowest mount position of the pole" ); }
+    void check_lowest_mount() {
+        if( false == m_pole.has_mount_min ) { return; }
+        for( auto const &height : m_heights ) {
+            if( height.second < m_pole.mount_min - 1e-6 ) { m_notes.push_back( height.first + " mount " + to_text( m_pole.mount_min - height.second ) + " m below the lowest mount position of the pole" ); }
         }
     }
 
-    // szekla odciągu wisi na uchu mocowania, a izolator na szekli: zaczep izolatora leży o długość szekli dalej wzdłuż odciągu,
-    // którego kierunek zależy od złożenia, więc dwa przebiegi
-    auto const shacklename { Overrides.contains( "stay_shackle" ) ? Overrides.at( "stay_shackle" ) : ( Scheme.roles.contains( "stay_shackle" ) ? Scheme.roles.at( "stay_shackle" ) : std::string() ) };
-    auto const *shackle { shacklename.empty() ? nullptr : Catalog.part( shacklename ) };
-    auto const shackle_length { shackle != nullptr ? shackle->length : 0.0 };
-    input.stay_mount = { stayeye.y - shackle_length, stayeye.z };
-    auto solved { solve_cantilever( Catalog, Scheme, input, Result ) };
+    double shackle_length() const {
+        auto const &overrides { m_input.overrides };
+        auto const name { overrides.contains( "stay_shackle" ) ? overrides.at( "stay_shackle" ) : ( m_scheme.roles.contains( "stay_shackle" ) ? m_scheme.roles.at( "stay_shackle" ) : std::string() ) };
+        auto const *shackle { name.empty() ? nullptr : m_catalog.part( name ) };
+        return shackle != nullptr ? shackle->length : 0.0;
+    }
+    void solve() { m_solved = solve_cantilever( m_catalog, m_scheme, m_input, m_result ); }
     // zaczep odciągu przesunięty przez sposób składania (krok anchor): mocowanie na słupie idzie za nim. Słup zwęża się ku górze,
     // więc przesunięte mocowanie stoi w innej odległości od toru i kotwa przesuwa się znowu, trochę mniej: kilka przebiegów, aż
     // przesunięcie zniknie (uwagi zostają z ostatniego)
-    auto const notesbefore { notes.size() };
-    for( auto pass { 0 }; pass < 8; ++pass ) {
-        auto const shifted { Result.values.find( "stay_mount.shift" ) };
-        if( false == solved || shifted == Result.values.end() || std::abs( shifted->second ) <= 1e-4 ) { break; }
-        auto const shift { shifted->second };
-        notes.resize( notesbefore );
-        std::erase_if( poleparts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 5, "stay_" ) == 0; } );
-        staybolts += shift;
-        if( Pole.mount_max != 0.0 && staybolts - RailHead > Pole.mount_max + 1e-6 ) {
-            notes.push_back( "the stay mount needs to be " + to_text( staybolts - RailHead - Pole.mount_max ) + " m above the highest mount position of the pole" );
+    void follow_anchor() {
+        auto const notesbefore { m_notes.size() };
+        for( auto pass { 0 }; pass < 8; ++pass ) {
+            auto const shifted { m_result.values.find( "stay_mount.shift" ) };
+            if( false == m_solved || shifted == m_result.values.end() || std::abs( shifted->second ) <= 1e-4 ) { break; }
+            auto const shift { shifted->second };
+            m_notes.resize( notesbefore );
+            remove_mount( "stay_" );
+            m_staybolts += shift;
+            if( m_pole.mount_max != 0.0 && m_staybolts - m_railhead > m_pole.mount_max + 1e-6 ) {
+                m_notes.push_back( "the stay mount needs to be " + to_text( m_staybolts - m_railhead - m_pole.mount_max ) + " m above the highest mount position of the pole" );
+            }
+            m_stayeye = fix( "stay", *m_stay, m_staybolts );
+            m_input.stay_mount = { m_stayeye.y - m_shackle_length, m_stayeye.z };
+            solve();
         }
-        stayeye = fix( "stay", *stay, staybolts );
-        input.stay_mount = { stayeye.y - shackle_length, stayeye.z };
-        solved = solve_cantilever( Catalog, Scheme, input, Result );
     }
     // zaczep ukośnika obniżony przez sposób składania (krok platform): mocowanie na słupie idzie za nim
-    if( auto const dropped { Result.values.find( "strut.drop" ) }; solved && dropped != Result.values.end() && std::abs( dropped->second ) > 1e-4 ) {
-        auto const drop { dropped->second };
-        std::erase_if( poleparts, []( cantilever_placement const &Placement ) { return Placement.role.compare( 0, 6, "strut_" ) == 0; } );
-        input.strut_mount = fix( "strut", *strut, Scheme.mount_strut + ( Scheme.steady_mounted ? raise : 0.0 ) - strut->attach_z() - drop );
-        solved = solve_cantilever( Catalog, Scheme, input, Result );
-    }
-    if( solved && shackle_length > 0.0 ) {
-        auto const *insulator { Result.find( "stay_insulator" ) };
-        if( insulator == nullptr ) { insulator = Result.find( "stay" ); }   // odciąg bez izolatora (peronowe): cięgno wprost na szekli
-        if( insulator != nullptr ) {
-            // kierunek odciągu do toru to -Y części
-            input.stay_mount = { stayeye.y - insulator->rotation[ 4 ] * shackle_length, stayeye.z - insulator->rotation[ 7 ] * shackle_length };
-            solved = solve_cantilever( Catalog, Scheme, input, Result );
+    void follow_strut_drop() {
+        if( auto const dropped { m_result.values.find( "strut.drop" ) }; m_solved && dropped != m_result.values.end() && std::abs( dropped->second ) > 1e-4 ) {
+            auto const drop { dropped->second };
+            remove_mount( "strut_" );
+            m_input.strut_mount = fix( "strut", *m_strut, strut_bolts() - drop );
+            solve();
         }
     }
-    for( auto const &note : notes ) { Result.warnings.push_back( "cantilever " + label + ": " + note ); }
-    for( auto const &height : heights ) { Result.values[ ( height.first == "pulloff_drop" ? std::string( "pulloff.drop" ) : "mount." + height.first ) ] = height.second; }
-    if( false == solved ) { return false; }
-    // wysięgnik pomocniczy bez ukośnika i odciągu (0167, 0169 - tylko zaczep na wysokości przewodu): bez ich mocowań na słupie
-    if( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ) {
-        std::erase_if( poleparts, []( cantilever_placement const &Placement ) {
-            return Placement.role.compare( 0, 6, "strut_" ) == 0 || Placement.role.compare( 0, 5, "stay_" ) == 0; } );
-        Result.values.erase( "mount.stay" );
-        Result.values.erase( "mount.strut" );
+    // drugi przebieg z szeklą w kierunku odciągu
+    void hang_on_shackle() {
+        auto const *insulator { m_result.find( "stay_insulator" ) };
+        if( insulator == nullptr ) { insulator = m_result.find( "stay" ); }   // odciąg bez izolatora (peronowe): cięgno wprost na szekli
+        if( insulator != nullptr ) {
+            // kierunek odciągu do toru to -Y części
+            m_input.stay_mount = { m_stayeye.y - insulator->rotation[ 4 ] * m_shackle_length, m_stayeye.z - insulator->rotation[ 7 ] * m_shackle_length };
+            solve();
+        }
     }
-    if( leanangle != 0.0 ) {
-        // słup z mocowaniami przechylony wokół podstawy (oś wzdłuż toru)
-        for( auto &placement : poleparts ) {
+
+    // słup z mocowaniami przechylony wokół podstawy (oś wzdłuż toru)
+    void lean_pole() {
+        for( auto &placement : m_poleparts ) {
             auto const point { leaned( cantilever_point { placement.position[ 1 ], placement.position[ 2 ] } ) };
             placement.position[ 1 ] = point.y;
             placement.position[ 2 ] = point.z;
@@ -3196,21 +3242,21 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
             auto const &r { placement.rotation };
             for( int column = 0; column < 3; ++column ) {
                 rotated[ 0 + column ] = r[ 0 + column ];
-                rotated[ 3 + column ] = leancos * r[ 3 + column ] - leansin * r[ 6 + column ];
-                rotated[ 6 + column ] = leansin * r[ 3 + column ] + leancos * r[ 6 + column ];
+                rotated[ 3 + column ] = m_leancos * r[ 3 + column ] - m_leansin * r[ 6 + column ];
+                rotated[ 6 + column ] = m_leansin * r[ 3 + column ] + m_leancos * r[ 6 + column ];
             }
             std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
-        Result.values[ "pole.lean" ] = Umbrella.lean;
+        m_result.values[ "pole.lean" ] = m_umbrella.lean;
     }
-    if( Umbrella.turn != 0.0 ) {
-        // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
-        auto const angle { Umbrella.turn * 3.14159265358979323846 / 180.0 };
+    // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
+    void turn_pole() {
+        auto const angle { m_umbrella.turn * 3.14159265358979323846 / 180.0 };
         auto const c { std::cos( angle ) }, s { std::sin( angle ) };
-        for( auto &placement : poleparts ) {
-            auto const dx { placement.position[ 0 ] - polex }, dy { placement.position[ 1 ] - Distance };
-            placement.position[ 0 ] = polex + c * dx - s * dy;
-            placement.position[ 1 ] = Distance + s * dx + c * dy;
+        for( auto &placement : m_poleparts ) {
+            auto const dx { placement.position[ 0 ] - m_polex }, dy { placement.position[ 1 ] - m_distance };
+            placement.position[ 0 ] = m_polex + c * dx - s * dy;
+            placement.position[ 1 ] = m_distance + s * dx + c * dy;
             double rotated[ 9 ];
             auto const &r { placement.rotation };
             for( int column = 0; column < 3; ++column ) {
@@ -3220,10 +3266,44 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
             }
             std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
         }
-        Result.values[ "pole.turn" ] = Umbrella.turn;
+        m_result.values[ "pole.turn" ] = m_umbrella.turn;
     }
-    Result.parts.insert( Result.parts.end(), poleparts.begin(), poleparts.end() );
-    return true;
+
+    cantilever_catalog const &m_catalog;
+    cantilever_scheme const &m_scheme;
+    cantilever_pole const &m_pole;
+    double const m_distance;
+    double const m_railhead;
+    cantilever_umbrella const &m_umbrella;
+    cantilever_result &m_result;
+    std::string const m_label;
+    bool const m_steadyonly;                    // sam wysięg pomocniczy, bez ukośnika i odciągu
+    double const m_polex;                       // oś słupa wzdłuż toru: przy wysięgnikach rozstawionych przesunięta od płaszczyzny wysięgnika
+    double const m_leanangle;
+    double const m_leancos;
+    double const m_leansin;
+    std::map<std::string, cantilever_mount const *> m_consoles;
+    cantilever_mount const *m_strut { nullptr };
+    cantilever_mount const *m_stay { nullptr };
+    cantilever_mount const *m_steady { nullptr };
+    std::vector<cantilever_placement> m_poleparts;
+    std::vector<std::string> m_notes;
+    std::map<std::string, double> m_heights;
+    double m_raise { 0.0 };                     // lina nośna ponad wysokością konstrukcyjną schematu
+    double m_staybolts { 0.0 };
+    cantilever_point m_stayeye;
+    double m_shackle_length { 0.0 };
+    cantilever_input m_input;
+    bool m_solved { false };
+};
+
+bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_pole const &Pole,
+    double const Distance, double const RailHead, cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides,
+    std::map<std::string, cantilever_point, std::less<>> const &Points, cantilever_umbrella const &Umbrella, cantilever_result &Result ) {
+
+    Result = cantilever_result();
+    pole_assembly assembly { Catalog, Scheme, Pole, Distance, RailHead, Umbrella, Result };
+    return assembly.run( Messenger, Overrides, Points );
 }
 } // namespace
 
