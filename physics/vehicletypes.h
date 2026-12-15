@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 
@@ -32,7 +33,7 @@ const double g = 9.81; // przyspieszenie ziemskie
 /// <summary>Sand consumption rate when sanding is active [kg/s].</summary>
 const double SandSpeed = 0.1; // ile kg/s}
 /// <summary>2*pi shortcut.</summary>
-const double Pirazy2 = 6.2831853071794f;
+const double Pirazy2 = 2.0 * std::numbers::pi;
 
 //-- var, const, procedure ---------------------------------------------------
 /// <summary>Truthy alias used by CheckLocomotiveParameters() to ignore a check failure.</summary>

@@ -2338,7 +2338,7 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	{
 		for (int i = 0; i < 11; ++i)
 		{
-			Nozzles[i] = Nozzles[i] * Nozzles[i] * 3.14159 / 4000;
+			Nozzles[i] = Nozzles[i] * Nozzles[i] * std::numbers::pi / 4000;
 		}
 	}
 }

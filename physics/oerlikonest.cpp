@@ -23,7 +23,7 @@ static double const pStopnia = 0.28;
 
 double d2A( double const d )
 {
-    return d * d * 0.7854 / 1000.0;
+    return d * d * std::numbers::pi / 4000.0;
 }
 
 // ------ RURA ------
