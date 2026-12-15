@@ -1603,7 +1603,7 @@ TEST_CASE("an event goes with the regions of the statements that made what it re
 	world_logic_cache::statement_table table;
 	// 0, 1: cells of the two regions; 2-7: the events, of the whole package as recorded; 8: an event put into a region already
 	table.statements = {statement_in(west), statement_in(east), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(east)};
-	std::vector<world_logic_cache::event_references> const events{
+	std::vector const events{
 		event_of("sem_west", 2, {west}, {1}),
 		event_of("both", 3, {west, east}, {2}),
 		// the cell of a test, built into the simulation, made by no statement

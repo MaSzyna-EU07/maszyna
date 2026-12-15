@@ -97,14 +97,14 @@ TEST_CASE("items let go of and made anew go back to their places, found by their
 	basic_table<named> table;
 	for (auto const *label : {"a", "b", "c", "d"})
 		table.insert(new named{label});
-	std::vector<named *> const leaving{table.sequence()[1], table.sequence()[2]};
+	std::vector const leaving{table.sequence()[1], table.sequence()[2]};
 	auto const births{table.births_of(leaving)};
 	CHECK(births == std::vector<std::uint64_t>{2, 3});
 	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
 	REQUIRE(out.size() == 2);
 	// a region loaded for the first time while they were away, then they come back, made anew
 	table.insert(new named{"e"});
-	std::vector<named *> const back{new named{"b"}, new named{"c"}};
+	std::vector const back{new named{"b"}, new named{"c"}};
 	for (auto *item : back)
 		table.insert(item);
 	table.settle(back, births);
@@ -119,7 +119,7 @@ TEST_CASE("items let go of and made anew go back to their places, found by their
 	CHECK(table.find("d") == table.sequence()[3]);
 	// what the births of the table give for those back, and none for an item not in it
 	named stranger{"x"};
-	std::vector<named *> const asked{back[1], &stranger};
+	std::vector const asked{back[1], &stranger};
 	CHECK(table.births_of(asked) == std::vector<std::uint64_t>{3, 0});
 	for (auto *item : out)
 		delete item;
@@ -130,7 +130,7 @@ TEST_CASE("items made anew with no births given stay where they came in") {
 	table.insert(new named{"a"});
 	auto *added{new named{"b"}};
 	table.insert(added);
-	std::vector<named *> const items{added};
+	std::vector const items{added};
 	std::vector<std::uint64_t> const none{0};
 	table.settle(items, none);
 	REQUIRE(table.sequence().size() == 2);
@@ -142,11 +142,11 @@ TEST_CASE("an item which first comes in among items made anew gets the birth it 
 	basic_table<named> table;
 	for (auto const *label : {"a", "b", "c", "d"})
 		table.insert(new named{label});
-	std::vector<named *> const leaving{table.sequence()[1], table.sequence()[2]};
+	std::vector const leaving{table.sequence()[1], table.sequence()[2]};
 	auto const births{table.births_of(leaving)};
 	auto const out{table.take_out([&leaving](named const *Item) { return std::ranges::find(leaving, Item) != leaving.end(); })};
 	// the region comes back together with one loaded for the first time, their statements mixed
-	std::vector<named *> const back{new named{"b"}, new named{"c"}};
+	std::vector const back{new named{"b"}, new named{"c"}};
 	table.insert(back[0]);
 	auto *first{new named{"e"}};
 	table.insert(first);

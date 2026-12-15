@@ -605,7 +605,7 @@ TEST_CASE("snapshot: the pressures of the Knorr St113 come back on a fresh vehic
 	REQUIRE(first->brakes.driverValve != nullptr);
 	// the control chamber, the reductor and the EP intensity, none of them what a fresh handle has
 	auto const pressures{first->brakes.driverValve->pressures()};
-	std::vector<double> const values{4.625, 0.125, -1.0};
+	std::vector const values{4.625, 0.125, -1.0};
 	REQUIRE(pressures.size() == values.size());
 	for (std::size_t index{0}; index < values.size(); ++index)
 		*pressures[index] = values[index];

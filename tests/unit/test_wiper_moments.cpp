@@ -86,7 +86,7 @@ TEST_CASE("wiper moments: a change below a millionth counts as rest")
 
 TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way round from the rear cab, and the empty ones")
 {
-	std::vector<double> const positions{0.25, 0.75};
+	std::vector const positions{0.25, 0.75};
 	std::vector<bool> const directions{false, true};
 
 	auto forward{fresh_scene()};

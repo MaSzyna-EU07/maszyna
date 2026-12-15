@@ -61,7 +61,7 @@ eu07m::model clip_model() {
 } // namespace
 
 TEST_CASE("clip: a rotation packed in 8 bytes comes back") {
-	std::vector<glm::quat> const rotations{glm::quat{1.f, 0.f, 0.f, 0.f}, about_x(60.f), about_x(-170.f), glm::angleAxis(2.f, glm::normalize(glm::vec3{1.f, -2.f, 0.5f})),
+	std::vector const rotations{glm::quat{1.f, 0.f, 0.f, 0.f}, about_x(60.f), about_x(-170.f), glm::angleAxis(2.f, glm::normalize(glm::vec3{1.f, -2.f, 0.5f})),
 	    glm::quat{-0.1f, 0.7f, -0.7f, 0.1f}};
 	for (auto const &source : rotations) {
 		auto const rotation{glm::normalize(source)};

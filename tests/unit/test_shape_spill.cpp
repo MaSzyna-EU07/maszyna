@@ -236,7 +236,7 @@ TEST_CASE("shape spill: the files of the spills a load left behind are removed, 
 		// the name of the spill of another load is a number of its own
 		std::ofstream{own} << "x";
 	}
-	std::vector<std::string> const kept{
+	std::vector const kept{
 	    folder.write("l107.shapes.eu07", "x"), folder.write("l107.shapes.eu07.xyz.spill.tmp", "x"), folder.write("l107.shapes.eu07..spill.tmp", "x"),
 	    folder.write("other.shapes.eu07.1a.spill.tmp", "x"), folder.write("l107.shapes.eu07.1a.tape.tmp", "x")};
 	scene::shape_spill::RemoveStaleFiles(cache);
