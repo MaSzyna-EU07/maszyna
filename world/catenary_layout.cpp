@@ -67,7 +67,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
                 index += 2;
             }
             else {
-                Errors.push_back( "Bad layout file \"" + Source + "\": \"curve_messenger\" needs a radius and a shift" );
+                Errors.push_back( "Bad layout file \"" + Source + R"(": "curve_messenger" needs a radius and a shift)" );
                 index = std::min( index + 2, count );
             }
         }
