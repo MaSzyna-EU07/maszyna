@@ -33,7 +33,7 @@ enum class TGaugeType : int {
 };
 
 // animowany wskaźnik, mogący przyjmować wiele stanów pośrednich
-class TGauge {
+class TGauge { 
 
 public:
 // methods
