@@ -78,7 +78,7 @@ type_registry &types() {
 }
 
 void type_registry::directory( std::string_view Path ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     m_directory = Path;
     if( false == m_directory.empty() && m_directory.back() != '/' && m_directory.back() != '\\' ) { m_directory += '/'; }
 }
