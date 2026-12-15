@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -26,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -456,7 +459,10 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
 	{
-		load += trainHeating.config.power;
+		// the heaters are resistors: under the revolutions its generator holds its voltage from, they take less
+		auto const &generator{HeatingPowerSource.EngineGenerator};
+		auto const voltage{HeatingPowerSource.SourceType == TPowerSource::Generator && generator.voltage_max > 0.0 ? std::clamp(std::abs(generator.voltage) / generator.voltage_max, 0.0, 1.0) : 1.0};
+		load += trainHeating.config.power * voltage * voltage;
 	}
 	if (false == dieselGovernor.IsEngaged())
 	{
@@ -718,6 +724,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .engineRevolutions = enrot,
 	    .governor = &dieselGovernor,
 	    .positionRevolutions = std::span<double const>{positionRevolutions}.first(positions),
+	    .heatingRevolutions = trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0 ? std::min(EngineMaxRPM(), trainHeating.config.engineRpm) : 0.0,
 	    .poweredAxles = nPoweredAxles,
 	    .waterHot = diesel.heat.water.is_hot,
 	    .oilHot = diesel.heat.oil.is_hot,

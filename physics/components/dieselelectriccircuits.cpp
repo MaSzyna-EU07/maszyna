@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 
+#include "physics/components/sp32/maincircuit.h"
 #include "physics/components/st43/maincircuit.h"
 #include "physics/components/st44/maincircuit.h"
 
@@ -42,6 +43,7 @@ template <class Circuit> constexpr Model modelOf()
 
 constexpr std::array models{
     modelOf<physics::st43::MainCircuit>(),
+    modelOf<physics::sp32::MainCircuit>(),
     modelOf<physics::st44::MainCircuit>(),
 };
 

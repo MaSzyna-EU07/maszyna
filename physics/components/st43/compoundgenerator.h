@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/components/groupedmotors/seriesmotorgroups.h"
+
 namespace physics::st43
 {
 
@@ -126,6 +128,20 @@ class CompoundGenerator
 	double fieldCurrent{0.0}; // of the separate winding [A]
 	double shuntCurrent{0.0}; // of the shunt winding [A]
 	double temperature{20.0}; // of the armature [deg C]
+};
+
+// the generator at its revolutions, as the groups of motors take it (seriesmotorgroups.h)
+class GeneratorSource final : public VoltageSource
+{
+  public:
+	GeneratorSource(CompoundGenerator const &source, double const rpm) : generator{&source}, generatorRpm{rpm} {}
+	double Voltage(double const current) const override { return generator->TerminalVoltage(generatorRpm, current); }
+	double Slope(double const current) const override { return generator->EmfSlope(generatorRpm, current) - generator->ArmatureResistance(); }
+	double OpenVoltage() const override { return generator->Emf(generatorRpm, 0.0); }
+
+  private:
+	CompoundGenerator const *generator;
+	double generatorRpm;
 };
 
 } // namespace physics::st43

@@ -91,6 +91,8 @@ class DieselElectricMainCircuit
 		DieselGovernor const *governor{nullptr}; // the engine's governor and its curves
 		// the revolutions of the engine on each position of the controller, from 0 to the last [rpm] (WWList)
 		std::span<double const> positionRevolutions;
+		// the revolutions the train heating raises the engine to while it is allowed, its HeatingRPM [rpm]; 0, it doesn't
+		double heatingRevolutions{0.0};
 		std::array<double, maxMotors> motorOmega{}; // of each motor [rad/s], in the direction the motors drive in
 		int poweredAxles{0}; // those the disconnector leaves the motors of
 		// what the protections of the vehicle see
