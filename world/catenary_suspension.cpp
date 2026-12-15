@@ -960,7 +960,7 @@ std::string write_substation( substation const &Entry ) {
         if( false == outlet.disconnector.empty() ) { text += " disconnector " + outlet.disconnector; }
         if( outlet.trip > 0.0 ) { text += " trip " + number( outlet.trip ); }
         if( outlet.reclose != 1.0 ) { text += " reclose " + number( outlet.reclose ); }
-        if( outlet.repeat != 3 ) { text += " repeat " + std::to_string( outlet.repeat ); }
+        if( outlet.repeat != 3 ) { text += std::format( " repeat {}", outlet.repeat ); }
         if( outlet.lockout != 60.0 ) { text += " lockout " + number( outlet.lockout ); }
         if( false == outlet.partner.empty() ) { text += " partner " + outlet.partner; }
     }
@@ -1029,7 +1029,7 @@ std::string write_gantry( gantry const &Entry ) {
     for( int mast = 0; mast < 2; ++mast ) {
         if( Entry.masts[ mast ].empty() ) { continue; }
         for( auto const &guy : Entry.guys[ static_cast<std::size_t>( mast ) ] ) {
-            text += " guy " + std::to_string( mast + 1 ) + write_guys( { guy } ).substr( 4 );
+            text += std::format( " guy {}{}", mast + 1, write_guys( { guy } ).substr( 4 ) );
         }
     }
     return text + " endgantry";
@@ -1053,7 +1053,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.network.empty() ) { text += " network " + Entry.network; }
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
-    if( false == Entry.gantry.empty() ) { text += " gantry " + Entry.gantry + " " + std::to_string( Entry.mast + 1 ); }
+    if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
     text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }
