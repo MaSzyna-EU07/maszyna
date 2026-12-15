@@ -779,13 +779,14 @@ void AtpTool::refuse(std::string Text)
 
 TrackPointFacing AtpTool::facingOf(glm::dvec3 const &Way) const
 {
+	using enum TrackPointFacing;
 	if (towards == 0)
-		return TrackPointFacing::both;
+		return both;
 	// the trains running away from the camera run the way from it to the point
 	auto toward{targetPlace - view.camera_position()};
 	toward.y = 0.0;
 	auto const away{glm::dot(toward, Way) >= 0.0};
-	return away == (towards == 1) ? TrackPointFacing::along : TrackPointFacing::against;
+	return away == (towards == 1) ? along : against;
 }
 
 TrackPoint *AtpTool::pointUnderMouse() const
@@ -1158,33 +1159,35 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 
 void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
 {
+	using enum BalisePreset;
 	EtcsBaliseContent content;
 	auto const preset{static_cast<BalisePreset>(baliseKind)};
-	if (preset == BalisePreset::signal || preset == BalisePreset::infill)
+	if (preset == signal || preset == infill)
 	{
 		// at a signal, or the infill before it: the authority of the route it opens
 		content.authority = true;
 		content.overlap = overlapAt(Track);
 		bind(Definition, Track, Offset);
 	}
-	else if (preset == BalisePreset::level)
+	else if (preset == level)
 	{
-		std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
+		using enum physics::EtcsLevel;
+		std::array const levels{level0, level1, level2, ntc};
 		EtcsBaliseLevelOrder order;
 		order.level = levels[std::clamp(transitionLevel, 0, 3)];
 		order.distance = transitionDistance;
 		order.rbc = transitionRbc;
 		content.levelOrder = order;
 		// into level 1 the train takes the authority before the border, from this group
-		content.authority = order.level == physics::EtcsLevel::level1;
+		content.authority = order.level == level1;
 	}
 	else
 		presetContent(preset, content);
 	// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
-	if (preset == BalisePreset::crossingDisc)
+	if (preset == crossingDisc)
 		bind(Definition, Track, Offset, "crossing");
 	WriteEtcsBalise(content, Definition);
-	if (preset == BalisePreset::marker)
+	if (preset == marker)
 		Definition.kind = kEtcsMarkerKind;
 }
 
@@ -2057,11 +2060,11 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 		WriteLog("SELFTEST atppick: no point selected or no such track");
 		return;
 	}
+	using enum EtcsPick::List;
 	std::map<std::string, EtcsPick::List, std::less<>> const lists{
-	    {"condition", EtcsPick::List::condition}, {"tsr", EtcsPick::List::restriction}, {"mode", EtcsPick::List::modeArea}, {"border", EtcsPick::List::levelBorder},
-	    {"disc", EtcsPick::List::crossingDisc}};
+	    {"condition", condition}, {"tsr", restriction}, {"mode", modeArea}, {"border", levelBorder}, {"disc", crossingDisc}};
 	auto const list{lists.find(selftestValue(Values, "list"))};
-	pick = EtcsPick{list != lists.end() ? list->second : EtcsPick::List::condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
+	pick = EtcsPick{list != lists.end() ? list->second : condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
 	pickAt = pickDistance(track, pointAt(*track, std::atof(selftestValue(Values, "at").c_str())));
 	WriteLog(pickAt.has_value() ? std::format("SELFTEST atppick: {:.1f} m ahead of {}", *pickAt, selected->name()) : std::string{"SELFTEST atppick: off the route ahead"});
 	Click();
