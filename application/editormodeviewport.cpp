@@ -354,11 +354,11 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		auto const page{catenary_page()};
 		Buttons.push_back({icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
 		Buttons.push_back({icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries: masts and beams, the cantilevers on their drops and masts"), page == 1, [this]() { catenary_choose_page(1); }});
+		Buttons.push_back({icon::semi_gantry, STR_C("Semi-gantries"), nullptr, STR_C("Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"), page == 4, [this]() { catenary_choose_page(4); }});
+		Buttons.push_back({icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
+		Buttons.push_back({icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
 		Buttons.push_back({icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
-		Buttons.push_back({icon::gantry, STR_C("Semi-gantries"), nullptr, STR_C("Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"), page == 4, [this]() { catenary_choose_page(4); }});
-		Buttons.push_back({icon::wires, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
-		Buttons.push_back({icon::wires, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
-		Buttons.push_back({icon::wires, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
+		Buttons.push_back({icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
 		break;
 	}
 	case work_area::roads:
@@ -406,8 +406,9 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.push_back({icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth)});
 		Buttons.push_back({icon::profile, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
 		                   chosen(terrain_tool::level), choose(terrain_tool::level)});
-		Buttons.push_back({icon::brush, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette"), chosen(terrain_tool::paint), choose(terrain_tool::paint)});
-		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away"), chosen(terrain_tool::grass),
+		Buttons.emplace_back(icon::brush, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"), chosen(terrain_tool::paint), choose(terrain_tool::paint));
+		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. "
+		                                                                 "In the tool options the grass can be grown along a path instead"), chosen(terrain_tool::grass),
 		                     choose(terrain_tool::grass));
 		Buttons.push_back({icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
 		Buttons.push_back({icon::area_fill, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});

@@ -37,6 +37,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "vehicle/Camera.h"
 #include "gl/ubo.h"
+#ifdef __APPLE__
+#include "rendering/vulkan14/vulkan14metalfx.h"
+#endif
 
 #include <array>
 #include <chrono>
@@ -169,6 +172,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// ui
 	imgui_renderer *GetImguiRenderer() override;
 	void MakeScreenshot() override;
+	void MakeInterfaceScreenshot() override;
 	bool Render_Preview(TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image) override;
 
 	static std::unique_ptr<gfx_renderer> create_func();
@@ -449,6 +453,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	void render_dlss(std::size_t const Viewport);
+	// the velocities and the exposure dlss and metalfx take; the exposure image, or null where it isn't made
+	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
+#ifdef __APPLE__
+	void renderMetalfx(std::size_t const index);
+#endif
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
@@ -666,8 +675,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
-	// dlss of the main viewport (gfx.antialiasing dlss): the size the scene is drawn at and the window it's upscaled to, planned at
-	// the start (0: dlss is off); the next frame starts its history anew
+	// dlss or metalfx of the main viewport (gfx.antialiasing dlss or metalfx): the size the scene is drawn at and the window it's
+	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
 	glm::ivec2 m_dlssoutput{0};
 	bool m_dlssreset{true};
@@ -686,6 +695,21 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void start_dlss();
 	// dlss is used for the main viewport this frame
 	bool dlss_active() const;
+	// metalfx is used for the main viewport this frame (always false off macOS)
+	bool metalfxActive() const;
+	// either of the two upscales the main viewport this frame
+	bool upscalerActive() const
+	{
+		return dlss_active() || metalfxActive();
+	}
+	// the offsets of the jitter the one of them which is active goes through
+	std::uint32_t upscalerJitterPhases() const;
+#ifdef __APPLE__
+	void startMetalfx();
+	// the scaler of the frame recorded (renderMetalfx()), for its submit
+	bool metalfxFrame{false};
+	vk14::MetalFx::FrameInputs metalfxInputs;
+#endif
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};

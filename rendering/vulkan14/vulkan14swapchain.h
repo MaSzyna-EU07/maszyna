@@ -166,6 +166,11 @@ class swapchain
 	{
 		return m_srgb;
 	}
+	// the images can be copied from (a screenshot of the window as shown)
+	bool Readable() const
+	{
+		return readableImages;
+	}
 
   private:
 	// false: no swapchain, Reason says why (m_devicelost: the device is gone, anything else may be tried again); a minimized window
@@ -202,6 +207,7 @@ class swapchain
 	// the settings the swapchain was made for
 	bool m_vsync{false};
 	bool m_srgb{false};
+	bool readableImages{false};
 	bool m_rebuild{false};
 	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
 	// (said in the log once)

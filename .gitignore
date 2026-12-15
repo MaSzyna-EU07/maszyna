@@ -35,6 +35,8 @@ __pycache__/
 
 # reviews of other pull requests, kept locally
 /pr-reviews/
+.crash-work/
+.crash-cache/
 
 # Git Bash / MSYS crash dumps, alternative build directories (build-noavx2/ ...)
 *.stackdump
