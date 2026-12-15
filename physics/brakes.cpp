@@ -2339,9 +2339,9 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	Nozzles[6] = 0.9;
 
 	{
-		for (int i = 0; i < 11; ++i)
+		for (auto &nozzle : Nozzles)
 		{
-			Nozzles[i] = Nozzles[i] * Nozzles[i] * 3.14159 / 4000;
+			nozzle = nozzle * nozzle * 3.14159 / 4000;
 		}
 	}
 }
