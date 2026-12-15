@@ -489,7 +489,8 @@ sound_source::play_variants( int const Flags ) {
         // what fades in continues a playing sound, without its opening bookend. it can also be an instance which faded out
         // a moment ago and waits to be stopped, it fades back in instead
         next.m_stop = false;
-        if( true == previousplaying ) {
+        // the same after a definition activated out of range, which plays nothing: the sound has begun all the same
+        if( ( true == previousplaying ) || ( false == previous.m_playbeginning ) ) {
             next.m_playbeginning = false;
         }
     }
