@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
 
+#include <cmath>
+
 #ifdef _WIN32
 extern "C"
 {
@@ -111,13 +113,17 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 5: // ustawienie parametrów
         {
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " params " + std::to_string(pRozkaz->iPar[0]) + " rcvd");
-            if (pRozkaz->iPar[0] & 1) // ustawienie czasu
+            if ((pRozkaz->iPar[0] & 1) && Global.ClockLocked)
+            {
+                // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
+                WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+            }
+            else if ((pRozkaz->iPar[0] & 1) && std::isfinite(pRozkaz->fPar[1])) // ustawienie czasu
             {
                 // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
-                // could take (they used to go to the day of the month, which became 0), so the date stays as it is
+                // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
+                // and the day of the year (Global.fMoveLight) with it
                 auto const t = pRozkaz->fPar[1];
-                if (Global.fMoveLight >= 0)
-                    Global.fMoveLight = t; // trzeba by deklinację Słońca przeliczyć
                 auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
                 auto &time{simulation::Time.data()};
                 time.wHour = static_cast<uint16_t>(second / 3600);
