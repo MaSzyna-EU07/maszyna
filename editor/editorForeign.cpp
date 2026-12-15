@@ -1526,7 +1526,7 @@ std::vector<layer_info> layers()
 	std::vector<layer_info> result;
 	for (auto const &item : registry.sources)
 		if (item.what == kind::map)
-			result.push_back({item.name, item.title.empty() ? item.name : item.title, item.credit, item.tile});
+			result.emplace_back(item.name, item.title.empty() ? item.name : item.title, item.credit, item.tile);
 	return result;
 }
 
