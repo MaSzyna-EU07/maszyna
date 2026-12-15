@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "utilities/Classes.h"
@@ -52,6 +53,7 @@ class TTrainParameters
     int StationStart; // numer pierwszej stacji pokazywanej na podglądzie rozkładu
     std::string NextStationName;
     double LastStationLatency;
+    std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
     int Direction; /*kierunek jazdy w/g kilometrazu*/
     double CheckTrainLatency() const;
     /*todo: str hh:mm to int i z powrotem*/

@@ -9,12 +9,18 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/mtable.h"
+#include "world/timetablejson.h"
 #include "world/timetablestart.h"
 #include "utilities/Globals.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
+
+#include <format>
+#include <fstream>
+#include <iterator>
 
 double TTrainParameters::CheckTrainLatency() const
 {
@@ -273,6 +279,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     BrakeRatio = 0;
     LocSeries = "";
     LocLoad = 0;
+    card.reset();
 }
 
 void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
@@ -289,10 +296,62 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 
 namespace {
 
+// what a timetable file holds, taken over by the timetable of the train
+void takeTimetable(TTrainParameters &train, timetable_data const &data)
+{
+    train.TrainName = data.TrainName;
+    train.TrainCategory = data.TrainCategory;
+    train.TrainLabel = data.TrainLabel;
+    train.Relation1 = data.Relation1;
+    train.Relation2 = data.Relation2;
+    train.RelationLabel1 = data.RelationLabel1;
+    train.RelationLabel2 = data.RelationLabel2;
+    train.BrakeRatio = data.BrakeRatio;
+    train.LocSeries = data.LocSeries;
+    train.LocLoad = data.LocLoad;
+    train.StationCount = data.StationCount;
+    for( auto i = 0; i <= MaxTTableSize; ++i ) {
+        static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
+    }
+    train.card = data.card;
+}
+
+// the timetable of the train read from the file the SKSRJ generator exports, <train>.json next to the scenery. returns
+// false when there is none, or none which can be read: the text timetable is read then
+bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
+{
+    auto filename{scnpath + train.TrainName + ".json"};
+    replace_slashes(filename);
+    if (false == FileExists(filename))
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        filename = FileCased(filename);
+        if (filename.empty())
+            return false;
+    }
+    std::ifstream file{filename, std::ios::binary};
+    std::string const text{std::istreambuf_iterator<char>{file}, {}};
+    timetable_data data;
+    data.TrainName = train.TrainName;
+    auto const error{read_timetable_json(text, data)};
+    if (error == timetable_foreign)
+        return false;
+    if (error != 0)
+    {
+        ErrorLog(std::format("Bad timetable: cannot read {}, error {}", filename, error));
+        return false;
+    }
+    takeTimetable(train, data);
+    return true;
+}
+
 // the timetable of the train read from its file next to the scenery, or the speed which a number in place of the name
 // of the timetable gives. returns the conversion error, 0 when there is none
 int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
 {
+    if (loadTimetableJson(train, scnpath))
+        return 0;
+
     std::string s;
     std::ifstream fin;
 
@@ -331,20 +390,7 @@ int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vm
         data.TrainName = train.TrainName;
         conversionerror = read_timetable( fin, data );
         fin.close();
-        train.TrainName = data.TrainName;
-        train.TrainCategory = data.TrainCategory;
-        train.TrainLabel = data.TrainLabel;
-        train.Relation1 = data.Relation1;
-        train.Relation2 = data.Relation2;
-        train.RelationLabel1 = data.RelationLabel1;
-        train.RelationLabel2 = data.RelationLabel2;
-        train.BrakeRatio = data.BrakeRatio;
-        train.LocSeries = data.LocSeries;
-        train.LocLoad = data.LocLoad;
-        train.StationCount = data.StationCount;
-        for( auto i = 0; i <= MaxTTableSize; ++i ) {
-            static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
-        }
+        takeTimetable( train, data );
     }
     return conversionerror;
 }
@@ -374,6 +420,9 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     // potentially offset table times
     if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
+        if( card ) {
+            card = timetable::MovedInTime( *card, timeoffset );
+        }
         long i_end = StationCount + 1;
         float adjustedtime; // do zwiększania czasu
         for (auto i = 1; i < i_end; ++i) // bez with, bo ciężko się przenosi na C++
