@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <optional>
 #include <random>
@@ -147,7 +148,7 @@ TEST_CASE("shape spill: the shapes are read back from the file and from the buff
 		REQUIRE(spill.Ok());
 		for (int seed = 0; seed < 40; ++seed) {
 			auto data{shape(seed, static_cast<std::size_t>(seed % 7), seed % 3 == 0)};
-			auto const place{spill.Add("shape " + std::to_string(seed), data)};
+			auto const place{spill.Add(std::format("shape {}", seed), data)};
 			shapes.emplace_back(place, std::move(data));
 		}
 		CHECK_FALSE(spill.Failed());
@@ -381,7 +382,7 @@ TEST_CASE("shape spill: the height layer made of the terrain of the spill is the
 		std::vector<std::string> names;
 		std::vector<scene::height_layer::Surface> numbered;
 		for (std::size_t index = 0; index < Surfaces.size(); ++index) {
-			auto const name{"ground" + std::to_string(Materials[index])};
+			auto const name{std::format("ground{}", Materials[index])};
 			auto const found{std::ranges::find(names, name)};
 			numbered.emplace_back(Surfaces[index].vertices, static_cast<std::uint32_t>(found - names.begin()));
 			if (found == names.end())

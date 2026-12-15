@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <format>
 #include <string>
 #include <thread>
 #include <vector>
@@ -80,7 +81,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 				std::this_thread::yield();
 			for (int number = 0; number < lines_per_thread; ++number)
 			{
-				auto const line{std::to_string(thread) + " " + std::to_string(number)};
+				auto const line{std::format("{} {}", thread, number)};
 				queue.push_log(line, number % 3 == 0, count_noted);
 				if (number % 5 == 0)
 					queue.push_error(line);

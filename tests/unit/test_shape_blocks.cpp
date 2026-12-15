@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -700,7 +701,7 @@ TEST_CASE("shape blocks: the blocks of the sections packed one at a time as the 
 	    {*scene::shape_blocks::SectionTile(6, 1251, 250), 707.f}, {*scene::shape_blocks::SectionTile(6, 1250, 250), 790.25f}, {*scene::shape_blocks::SectionTile(6, 1250, 251), 600.5f}};
 	auto const blockOf = [](std::size_t const Index) {
 		auto block{wholeSection()};
-		block.nodes[1].name = "pole " + std::to_string(Index);
+		block.nodes[1].name = std::format("pole {}", Index);
 		return scene::shape_blocks::Encode(block);
 	};
 	std::vector<scene::shape_blocks::PlacedBlock> placed;
@@ -745,7 +746,7 @@ namespace {
 // a section held whole, made its own by the name of a node and the radius of a cell
 scene::shape_blocks::SectionBlock storedSection(std::size_t const Index) {
 	auto block{wholeSection()};
-	block.nodes[1].name = "pole " + std::to_string(Index);
+	block.nodes[1].name = std::format("pole {}", Index);
 	block.cells[0].radius += static_cast<float>(Index);
 	return block;
 }
