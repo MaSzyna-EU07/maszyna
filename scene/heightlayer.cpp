@@ -232,8 +232,8 @@ public:
         std::map<std::uint64_t, world_geometry::tile_id> tops;
         addTops( m_triangles, tops );
         addTops( m_chunks, tops );
-        for( auto const &entry : tops ) {
-            listFinest( entry.second );
+        for( auto const &[ raw, top ] : tops ) {
+            listFinest( top );
         }
         for( auto const &[ raw, top ] : tops ) {
             if( auto tile { build( top ) }; tile.has_value() ) {
