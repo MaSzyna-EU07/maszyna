@@ -1006,7 +1006,7 @@ void TTrain::set_cab_controls(int const Cab)
 	ggConverterLocalButton.PutValue(occupied->converter.LocalSwitchOn() ? 1.f : 0.f);
 	// compressor
 	ggCompressorButton.PutValue(controlled->air.compressor.IsAllowed() ? 1.f : 0.f);
-	ggCompressorLocalButton.PutValue(controlled->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
+	ggCompressorLocalButton.PutValue(occupied->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
 	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
@@ -1121,7 +1121,7 @@ void TTrain::set_cab_controls(int const Cab)
 		ggBrakeOperationModeCtrl.PutValue(occupied->brakes.operatingMode > 0 ? static_cast<float>(std::log2(occupied->brakes.operatingMode)) : 0);
 	}
 	// alarm chain
-	ggAlarmChain.PutValue(controlled->brakes.alarmChain ? 1.f : 0.f);
+	ggAlarmChain.PutValue(occupied->brakes.alarmChain ? 1.f : 0.f);
 	// brake signalling
 	ggSignallingButton.PutValue(controlled->Signalling() ? 1.f : 0.f);
 	// multiple-unit current indicator source
@@ -1184,7 +1184,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// sandbox
 	if (ggAutoSandButton.type() != TGaugeType::push)
 	{
-		ggAutoSandButton.PutValue(controlled->SandDoseAutoAllow ? 1.f : 0.f);
+		ggAutoSandButton.PutValue(occupied->SandDoseAutoAllow ? 1.f : 0.f);
 	}
 	// radio
 	ggRadioVolumeSelector.PutValue(m_radiovolume);
