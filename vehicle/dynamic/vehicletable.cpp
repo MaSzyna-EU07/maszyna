@@ -1546,17 +1546,12 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         return;
     }
     // each pair once, in the order of the table: the same in every run
-    std::unordered_map<TDynamicObject const *, std::size_t> places;
-    for( std::size_t place = 0; place < m_items.size(); ++place ) {
-        places.emplace( m_items[ place ], place );
-    }
     for( auto &[ first, second ] : m_flankpairs ) {
-        if( places[ second ] < places[ first ] ) {
+        if( second->m_tableindex < first->m_tableindex ) {
             std::swap( first, second );
         }
     }
-    std::ranges::sort( m_flankpairs, [ &places ]( auto const &Left, auto const &Right ) {
-        return std::pair { places[ Left.first ], places[ Left.second ] } < std::pair { places[ Right.first ], places[ Right.second ] }; } );
+    std::ranges::sort( m_flankpairs, {}, []( auto const &Pair ) { return std::pair { Pair.first->m_tableindex, Pair.second->m_tableindex }; } );
     auto const repeated { std::ranges::unique( m_flankpairs ) };
     m_flankpairs.erase( repeated.begin(), repeated.end() );
     for( auto &[ vehicles, contact ] : contacts ) {
