@@ -264,7 +264,7 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 	auto const east{View.east - View.low.x};
 	auto const south{View.north + View.low.y};
 	auto const north{View.north + View.high.y};
-	auto const screen = [&](double const East, double const North) { return View.screen(glm::dvec2{View.east - East, North - View.north}); };
+	auto const screen = [&View](double const East, double const North) { return View.screen(glm::dvec2{View.east - East, North - View.north}); };
 	// the level whose pixel is closest to that of the screen
 	auto const level{std::clamp(static_cast<int>(std::lround(std::log2(std::max(1.0, View.scale)))), 0, max_level)};
 	auto const side{side_of(level)};
