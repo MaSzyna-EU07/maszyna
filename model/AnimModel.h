@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 
-#include <optional>
 
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
