@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 // WWList only gives the revolutions of the positions then, Ftmax, Vhyp, Vadd, Cr and MotorParamTable aren't read for it.
 // the emergency contactor of the circuit takes the excitation off and the engine to idling when a protection acts, until
 // the controller is back at 0.
-// held by physics::Vehicle as dieselCircuit. as the parts of the main circuit (maincircuit.h): the definition in `config`,
+// held by st43::MainCircuit (maincircuit.h), the circuit as physics::Vehicle takes it. as the parts of the main circuit (maincircuit.h): the definition in `config`,
 // the state behind queries and operations
 
 #pragma once
@@ -24,13 +24,13 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <vector>
 
-#include "physics/components/compoundgenerator.h"
-#include "physics/components/fieldregulator.h"
-#include "physics/components/fieldweakeningrelays.h"
-#include "physics/components/motorgroups.h"
+#include "physics/components/st43/compoundgenerator.h"
+#include "physics/components/st43/fieldregulator.h"
+#include "physics/components/st43/fieldweakeningrelays.h"
+#include "physics/components/st43/motorgroups.h"
 #include "physics/components/seriesmotor.h"
 
-namespace physics
+namespace physics::st43
 {
 
 class DieselElectricCircuit
@@ -152,4 +152,4 @@ class DieselElectricCircuit
 	bool excited{false};
 };
 
-} // namespace physics
+} // namespace physics::st43
