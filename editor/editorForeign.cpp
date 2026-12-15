@@ -538,9 +538,7 @@ std::uint64_t fnv(std::string const &Text)
 
 std::string hex(std::uint64_t const Value)
 {
-	char buffer[24];
-	std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(Value));
-	return buffer;
+	return std::format("{:016x}", Value);
 }
 
 bool read_file(fs::path const &Path, std::vector<std::uint8_t> &Out)
@@ -1003,12 +1001,9 @@ void native_bounds(target_grid const &Grid, system_of_coordinates const &System,
 
 std::string format_bbox(double const MinX, double const MinY, double const MaxX, double const MaxY, bool const Degrees)
 {
-	char buffer[160];
 	if (Degrees)
-		std::snprintf(buffer, sizeof(buffer), "%.8f,%.8f,%.8f,%.8f", MinX, MinY, MaxX, MaxY);
-	else
-		std::snprintf(buffer, sizeof(buffer), "%.3f,%.3f,%.3f,%.3f", MinX, MinY, MaxX, MaxY);
-	return buffer;
+		return std::format("{:.8f},{:.8f},{:.8f},{:.8f}", MinX, MinY, MaxX, MaxY);
+	return std::format("{:.3f},{:.3f},{:.3f},{:.3f}", MinX, MinY, MaxX, MaxY);
 }
 
 // a WMS or WCS asked for the target grid, at its pixel or the finest of the source if that's coarser
