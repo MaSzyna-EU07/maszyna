@@ -765,273 +765,409 @@ std::vector<glm::dvec2> fastened_rails::bare( beam const &Beam, beam_model const
     return result;
 }
 
-void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) {
+namespace {
 
-    auto const start { plan( Beam.from ) };
-    auto const axis { glm::normalize( plan( Beam.to - Beam.from ) ) };
-    auto const at = [&]( fastening const &Fastening ) {
-        return glm::dot( plan( Fastening.point ) - start, axis ); };
+// the fastenings of the rails across a timber fitted to the room between them (fastened_rails::fit())
+class rail_fitting {
+
+public:
+    rail_fitting( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model );
+    void run();
+
+private:
+    // those of one rail, from and to in the order along the timber
+    using rail = std::pair<std::size_t, std::size_t>;
+
+    double at( fastening const &Fastening ) const {
+        return glm::dot( plan( Fastening.point ) - m_start, m_axis ); }
     // how far it reaches along the timber before and after where it is, at the scale
-    auto const reach = [&]( fastening const &Fastening, double const Scale ) {
-        auto const &span { Model.spans[ Fastening.part ] };
-        auto const turn { glm::dot( Fastening.across, axis ) };
-        auto const a { turn * Fastening.placed( span.x, Scale ) };
-        auto const b { turn * Fastening.placed( span.y, Scale ) };
-        return glm::dvec2 { -std::min( a, b ), std::max( a, b ) }; };
-    auto const least = [&]( fastening const &Fastening ) {
-        switch( Fastening.part ) {
-            case part_plate: { return plate_least; }
-            case part_slide: { return slide_least; }
-            case part_check: { return Fastening.whole ? static_cast<double>( Fastening.scale ) : check_least; }
-            default: { return 1.0; }
-        } };
-    // those of one rail together, the rails in the order along the timber
-    std::vector<std::size_t> order( Fastenings.size() );
-    std::iota( order.begin(), order.end(), std::size_t { 0 } );
-    std::ranges::stable_sort( order, [&]( std::size_t const Left, std::size_t const Right ) {
-        return at( Fastenings[ Left ] ) < at( Fastenings[ Right ] ) - 1e-6; } );
-    std::vector<std::pair<std::size_t, std::size_t>> rails;
-    for( std::size_t index = 0; index < order.size(); ) {
+    glm::dvec2 reach( fastening const &Fastening, double Scale ) const;
+    static double least( fastening const &Fastening );
+    // the fastening of the rail of the index along the timber
+    fastening &of( std::size_t const Member ) {
+        return m_fastenings[ m_order[ Member ] ]; }
+    fastening const &of( std::size_t const Member ) const {
+        return m_fastenings[ m_order[ Member ] ]; }
+    // the fastenings of two rails beside each other narrowed as little as they need to lie beside one another
+    void narrow( rail const &First, rail const &Second );
+    // how far the fastenings of the two rails lie over each other with those narrowed by the share
+    double over( rail const &First, rail const &Second, std::vector<std::size_t> const &Narrowed, double Room, double Share ) const;
+    bool chair( rail const &Rail ) const;
+    bool checks( rail const &Rail ) const;
+    bool faces( rail const &Rail, double Toward ) const;
+    bool plates( rail const &Rail ) const;
+    glm::dvec2 extent( rail const &Rail ) const;
+    bool overlaps( rail const &First, rail const &Second, double const Apart ) const {
+        return extent( First ).y + extent( Second ).x - Apart > fastening_gap; }
+    void drop( rail const &Rail );
+    // the plates of the rail with their end toward the rail beside Room from it, the other end kept where it is
+    bool clip( rail const &Rail, double Toward, double Room );
+    // the fastenings of the rail made plates of their own
+    rail const &replate( rail const &Rail );
+    // the brace of a chair where the rail beside comes too close for it, its slide plate kept
+    bool brace( rail const &Rail, int Side, double Reaching = fastening_gap );
+    // the first plate of the rail left, none: the count of the fastenings
+    std::size_t plate( rail const &Rail ) const;
+    // the fastenings of two rails beside each other, Apart along the timber, fitted to the room between them. returns: true if
+    // the second rail is the one the next rail is fitted against
+    bool settle( rail const &First, rail const &Second, double Apart );
+    // of two rails with check rails, the one with its check rail toward the other one, lying on the fastening of the other
+    // one then, goes in a plate cut short at that fastening, or without its own, the other one keeping its check rail seated.
+    // returns: what settle() does then, or none where it isn't so
+    std::optional<bool> settle_checks( rail const &First, rail const &Second, double Apart, glm::dvec2 const &Firstreach, glm::dvec2 const &Secondreach );
+    // a rail in a plate still lying over the fastening of a rail beside held with more than a plate gets its plate cut short
+    // at the edge of that fastening, as on one plate with it, or goes without its own if the plate would no longer be under it.
+    // returns: false if the second rail goes without its own
+    bool clip_plates( rail const &First, rail const &Second, double Apart );
+    // the plates of two rails still lying over each other, as of the stock rails back to back, one plate under both
+    void join_plates( rail const &First, rail const &Second, double Apart );
+
+    std::vector<fastening> &m_fastenings;
+    beam_model const &m_model;
+    glm::dvec2 m_start;
+    glm::dvec2 m_axis;
+    std::vector<std::size_t> m_order; // the fastenings, those of one rail together, the rails in the order along the timber
+    std::vector<rail> m_rails;
+    std::vector<bool> m_dropped; // a rail still lying on the fastening of the rail beside it goes without one of its own, unless it's a chair
+};
+
+rail_fitting::rail_fitting( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) :
+    m_fastenings { Fastenings },
+    m_model { Model },
+    m_start { plan( Beam.from ) },
+    m_axis { glm::normalize( plan( Beam.to - Beam.from ) ) },
+    m_order( Fastenings.size() ),
+    m_dropped( Fastenings.size(), false ) {
+
+    std::iota( m_order.begin(), m_order.end(), std::size_t { 0 } );
+    std::ranges::stable_sort( m_order, [&]( std::size_t const Left, std::size_t const Right ) {
+        return at( m_fastenings[ Left ] ) < at( m_fastenings[ Right ] ) - 1e-6; } );
+    for( std::size_t index = 0; index < m_order.size(); ) {
         auto next { index + 1 };
-        while( next < order.size() && at( Fastenings[ order[ next ] ] ) - at( Fastenings[ order[ index ] ] ) < 1e-6 ) {
+        while( next < m_order.size() && at( of( next ) ) - at( of( index ) ) < 1e-6 ) {
             ++next;
         }
-        rails.emplace_back( index, next );
+        m_rails.emplace_back( index, next );
         index = next;
     }
-    for( std::size_t index = 1; index < rails.size(); ++index ) {
-        auto const [ firstfrom, firstto ] { rails[ index - 1 ] };
-        auto const [ secondfrom, secondto ] { rails[ index ] };
-        auto const room { at( Fastenings[ order[ secondfrom ] ] ) - at( Fastenings[ order[ firstfrom ] ] ) - fastening_gap };
-        // the ones of both reaching less toward the other as they're narrowed; with them narrowed by the share, how far the two
-        // lie over each other
-        std::vector<std::size_t> narrowed;
-        for( auto member { firstfrom }; member < secondto; ++member ) {
-            auto const &fastening { Fastenings[ order[ member ] ] };
-            auto const side { member < firstto ? 1 : 0 };
-            if( reach( fastening, std::min<double>( fastening.scale, least( fastening ) ) )[ side ] < reach( fastening, fastening.scale )[ side ] - 1e-6 ) {
-                narrowed.push_back( order[ member ] );
-            }
-        }
-        auto const over = [&]( double const Share ) {
-            auto after { 0.0 };
-            auto before { 0.0 };
-            for( auto member { firstfrom }; member < secondto; ++member ) {
-                auto const &fastening { Fastenings[ order[ member ] ] };
-                auto const shrinks { std::ranges::find( narrowed, order[ member ] ) != narrowed.end() };
-                auto const scale { shrinks ? glm::mix<double>( fastening.scale, least( fastening ), Share ) : fastening.scale };
-                if( member < firstto ) {
-                    after = std::max( after, reach( fastening, scale ).y );
-                }
-                else {
-                    before = std::max( before, reach( fastening, scale ).x );
-                }
-            }
-            return after + before - room; };
-        if( narrowed.empty() || over( 0.0 ) <= 0.0 ) {
-            continue;
-        }
-        auto share { 1.0 };
-        if( over( 1.0 ) < 0.0 ) {
-            auto low { 0.0 };
-            for( int step = 0; step < 20; ++step ) {
-                auto const middle { 0.5 * ( low + share ) };
-                ( over( middle ) > 0.0 ? low : share ) = middle;
-            }
-        }
-        for( auto const index : narrowed ) {
-            auto &fastening { Fastenings[ index ] };
-            fastening.scale = static_cast<float>( glm::mix<double>( fastening.scale, least( fastening ), share ) );
-        }
+}
+
+void rail_fitting::run() {
+
+    for( std::size_t index = 1; index < m_rails.size(); ++index ) {
+        narrow( m_rails[ index - 1 ], m_rails[ index ] );
     }
-    // a rail still lying on the fastening of the rail beside it goes without one of its own, unless it's a chair
-    std::vector<bool> dropped( Fastenings.size(), false );
-    auto const chair = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-        for( auto member { Rail.first }; member < Rail.second; ++member ) {
-            if( Fastenings[ order[ member ] ].part == part_chair || Fastenings[ order[ member ] ].part == part_slide ) {
-                return true;
-            }
-        }
-        return false; };
-    auto const checks = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-        for( auto member { Rail.first }; member < Rail.second; ++member ) {
-            auto const &fastening { Fastenings[ order[ member ] ] };
-            if( fastening.part == part_check && false == fastening.both ) {
-                return true;
-            }
-        }
-        return false; };
-    auto const faces = [&]( std::pair<std::size_t, std::size_t> const &Rail, double const Toward ) {
-        for( auto member { Rail.first }; member < Rail.second; ++member ) {
-            auto const &fastening { Fastenings[ order[ member ] ] };
-            if( fastening.part == part_check && false == fastening.both && glm::dot( fastening.across, axis ) * Toward > 0.0 ) {
-                return true;
-            }
-        }
-        return false; };
-    auto const plates = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-        for( auto member { Rail.first }; member < Rail.second; ++member ) {
-            if( Fastenings[ order[ member ] ].part != part_plate ) {
-                return false;
-            }
-        }
-        return true; };
-    auto const extent = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-        glm::dvec2 result { 0.0 };
-        for( auto member { Rail.first }; member < Rail.second; ++member ) {
-            if( false == dropped[ order[ member ] ] ) {
-                result = glm::max( result, reach( Fastenings[ order[ member ] ], Fastenings[ order[ member ] ].scale ) );
-            }
-        }
-        return result; };
     auto kept { std::size_t { 0 } };
-    for( std::size_t index = 1; index < rails.size(); ++index ) {
-        auto const &first { rails[ kept ] };
-        auto const &second { rails[ index ] };
-        auto const apart { at( Fastenings[ order[ second.first ] ] ) - at( Fastenings[ order[ first.first ] ] ) };
-        auto const overlaps = [&]() {
-            return extent( first ).y + extent( second ).x - apart > fastening_gap; };
-        if( false == overlaps() ) {
+    for( std::size_t index = 1; index < m_rails.size(); ++index ) {
+        auto const &first { m_rails[ kept ] };
+        auto const &second { m_rails[ index ] };
+        auto const apart { at( of( second.first ) ) - at( of( first.first ) ) };
+        if( settle( first, second, apart ) ) {
             kept = index;
-            continue;
         }
-        auto firstreach { extent( first ) };
-        auto secondreach { extent( second ) };
-        auto const drop = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-            for( auto member { Rail.first }; member < Rail.second; ++member ) {
-                dropped[ order[ member ] ] = true;
-            } };
-        // the plates of the rail with their end toward the rail beside Room from it, the other end kept where it is
-        auto const clip = [&]( std::pair<std::size_t, std::size_t> const &Rail, double const Toward, double const Room ) {
-            if( Room < 0.0 ) {
-                return false;
-            }
-            for( auto member { Rail.first }; member < Rail.second; ++member ) {
-                auto &fastening { Fastenings[ order[ member ] ] };
-                auto const &span { Model.spans[ fastening.part ] };
-                auto const turn { glm::dot( fastening.across, axis ) };
-                auto const toward { turn * Toward > 0.0 ? span.y : span.x };
-                auto const away { turn * Toward > 0.0 ? span.x : span.y };
-                // the other end where the narrowing left it, or as the plate was if that leaves too little of it
-                auto stays { fastening.placed( away, fastening.scale ) };
-                auto scale { ( Toward * turn * Room - stays ) / ( toward - away ) };
-                if( scale < clip_least ) {
-                    stays = fastening.placed( away, 1.0 );
-                    scale = ( Toward * turn * Room - stays ) / ( toward - away );
-                }
-                if( scale < clip_least ) {
-                    return false;
-                }
-                fastening.pivot = static_cast<float>( away );
-                fastening.shift = static_cast<float>( stays - away );
-                fastening.scale = static_cast<float>( scale );
-            }
-            return true; };
-        // the fastenings of the rail made plates of their own
-        auto const replate = [&]( std::pair<std::size_t, std::size_t> const &Rail ) -> std::pair<std::size_t, std::size_t> const & {
-            for( auto member { Rail.first }; member < Rail.second; ++member ) {
-                auto &fastening { Fastenings[ order[ member ] ] };
-                fastening.part = part_plate;
-                fastening.scale = 1.f;
-                fastening.pivot = 0.f;
-                fastening.shift = 0.f;
-            }
-            return Rail; };
-        // the brace of a chair where the rail beside comes too close for it, its slide plate kept
-        auto const brace = [&]( std::pair<std::size_t, std::size_t> const &Rail, int const Side, double const Reaching = fastening_gap ) {
-            for( auto member { Rail.first }; member < Rail.second; ++member ) {
-                auto const &fastening { Fastenings[ order[ member ] ] };
-                if( fastening.part == part_chair && false == dropped[ order[ member ] ] && reach( fastening, fastening.scale )[ Side ] > Reaching ) {
-                    dropped[ order[ member ] ] = true;
-                    return true;
-                }
-            }
-            return false; };
-        // a rail lying on the brace of a chair beside takes the brace away
-        if( brace( first, 1, apart ) || brace( second, 0, apart ) ) {
-            if( false == overlaps() ) {
-                kept = index;
-                continue;
-            }
-            firstreach = extent( first );
-            secondreach = extent( second );
-        }
-        // of two rails with check rails, the one with its check rail toward the other one, lying on the fastening of the other
-        // one then, goes in a plate cut short at that fastening, or without its own, the other one keeping its check rail seated
-        if( checks( first ) && checks( second ) && faces( first, 1.0 ) != faces( second, -1.0 ) ) {
-            if( faces( first, 1.0 ) && apart - check_seats <= secondreach.x ) {
-                if( false == clip( replate( first ), 1.0, apart - secondreach.x - fastening_gap ) ) {
-                    drop( first );
-                }
-                kept = index;
-                continue;
-            }
-            if( faces( second, -1.0 ) && apart - check_seats <= firstreach.y ) {
-                if( false == clip( replate( second ), -1.0, apart - firstreach.y - fastening_gap ) ) {
-                    drop( second );
-                }
-                continue;
-            }
-        }
-        if( false == chair( second ) && apart <= firstreach.y && ( false == checks( second ) || checks( first ) ) ) {
-            drop( second );
-            continue;
-        }
-        if( false == chair( first ) && apart <= secondreach.x && ( false == checks( first ) || checks( second ) ) ) {
-            drop( first );
-        }
-        else {
-            brace( first, 1 );
-            if( overlaps() ) {
-                brace( second, 0 );
-            }
-        }
-        // a rail in a plate still lying over the fastening of a rail beside held with more than a plate gets its plate cut short
-        // at the edge of that fastening, as on one plate with it, or goes without its own if the plate would no longer be under it
-        if( overlaps() ) {
-            if( plates( second ) && false == plates( first ) ) {
-                if( false == clip( second, -1.0, apart - extent( first ).y - fastening_gap ) ) {
-                    drop( second );
-                    continue;
-                }
-            }
-            else if( plates( first ) && false == plates( second ) && false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
-                drop( first );
-            }
-        }
-        // the plates of two rails still lying over each other, as of the stock rails back to back, one plate under both
-        auto const plate = [&]( std::pair<std::size_t, std::size_t> const &Rail ) {
-            for( auto member { Rail.first }; member < Rail.second; ++member ) {
-                if( Fastenings[ order[ member ] ].part == part_plate && false == dropped[ order[ member ] ] ) {
-                    return order[ member ];
-                }
-            }
-            return Fastenings.size(); };
-        auto const firstplate { plate( first ) };
-        if( auto const secondplate { plate( second ) }; firstplate < Fastenings.size() && secondplate < Fastenings.size() ) {
-            auto &one { Fastenings[ firstplate ] };
-            auto const &other { Fastenings[ secondplate ] };
-            auto const from { -reach( one, one.scale ).x };
-            auto const to { apart + reach( other, other.scale ).y };
-            if( reach( one, one.scale ).y + reach( other, other.scale ).x > apart ) {
-                auto const &span { Model.spans[ part_plate ] };
-                auto const turn { glm::dot( one.across, axis ) };
-                auto const scale { ( to - from ) / ( span.y - span.x ) };
-                one.pivot = 0.f;
-                one.scale = static_cast<float>( scale );
-                one.shift = static_cast<float>( ( turn > 0.0 ? from : -to ) - scale * span.x );
-                dropped[ secondplate ] = true;
-            }
-        }
-        kept = index;
     }
     std::vector<fastening> fitted;
-    for( std::size_t index = 0; index < Fastenings.size(); ++index ) {
-        if( false == dropped[ index ] ) {
-            fitted.push_back( Fastenings[ index ] );
+    for( std::size_t index = 0; index < m_fastenings.size(); ++index ) {
+        if( false == m_dropped[ index ] ) {
+            fitted.push_back( m_fastenings[ index ] );
         }
     }
-    Fastenings = std::move( fitted );
+    m_fastenings = std::move( fitted );
+}
+
+glm::dvec2 rail_fitting::reach( fastening const &Fastening, double const Scale ) const {
+
+    auto const &span { m_model.spans[ Fastening.part ] };
+    auto const turn { glm::dot( Fastening.across, m_axis ) };
+    auto const a { turn * Fastening.placed( span.x, Scale ) };
+    auto const b { turn * Fastening.placed( span.y, Scale ) };
+    return glm::dvec2 { -std::min( a, b ), std::max( a, b ) };
+}
+
+double rail_fitting::least( fastening const &Fastening ) {
+
+    switch( Fastening.part ) {
+        case part_plate: { return plate_least; }
+        case part_slide: { return slide_least; }
+        case part_check: { return Fastening.whole ? static_cast<double>( Fastening.scale ) : check_least; }
+        default: { return 1.0; }
+    }
+}
+
+void rail_fitting::narrow( rail const &First, rail const &Second ) {
+
+    auto const [ firstfrom, firstto ] { First };
+    auto const [ secondfrom, secondto ] { Second };
+    auto const room { at( of( secondfrom ) ) - at( of( firstfrom ) ) - fastening_gap };
+    // the ones of both reaching less toward the other as they're narrowed; with them narrowed by the share, how far the two
+    // lie over each other
+    std::vector<std::size_t> narrowed;
+    for( auto member { firstfrom }; member < secondto; ++member ) {
+        auto const &fastening { of( member ) };
+        auto const side { member < firstto ? 1 : 0 };
+        if( reach( fastening, std::min<double>( fastening.scale, least( fastening ) ) )[ side ] < reach( fastening, fastening.scale )[ side ] - 1e-6 ) {
+            narrowed.push_back( m_order[ member ] );
+        }
+    }
+    if( narrowed.empty() || over( First, Second, narrowed, room, 0.0 ) <= 0.0 ) {
+        return;
+    }
+    auto share { 1.0 };
+    if( over( First, Second, narrowed, room, 1.0 ) < 0.0 ) {
+        auto low { 0.0 };
+        for( int step = 0; step < 20; ++step ) {
+            auto const middle { 0.5 * ( low + share ) };
+            ( over( First, Second, narrowed, room, middle ) > 0.0 ? low : share ) = middle;
+        }
+    }
+    for( auto const index : narrowed ) {
+        auto &fastening { m_fastenings[ index ] };
+        fastening.scale = static_cast<float>( glm::mix<double>( fastening.scale, least( fastening ), share ) );
+    }
+}
+
+double rail_fitting::over( rail const &First, rail const &Second, std::vector<std::size_t> const &Narrowed, double const Room, double const Share ) const {
+
+    auto after { 0.0 };
+    auto before { 0.0 };
+    for( auto member { First.first }; member < Second.second; ++member ) {
+        auto const &fastening { of( member ) };
+        auto const shrinks { std::ranges::find( Narrowed, m_order[ member ] ) != Narrowed.end() };
+        auto const scale { shrinks ? glm::mix<double>( fastening.scale, least( fastening ), Share ) : fastening.scale };
+        if( member < First.second ) {
+            after = std::max( after, reach( fastening, scale ).y );
+        }
+        else {
+            before = std::max( before, reach( fastening, scale ).x );
+        }
+    }
+    return after + before - Room;
+}
+
+bool rail_fitting::chair( rail const &Rail ) const {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        if( of( member ).part == part_chair || of( member ).part == part_slide ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool rail_fitting::checks( rail const &Rail ) const {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        auto const &fastening { of( member ) };
+        if( fastening.part == part_check && false == fastening.both ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool rail_fitting::faces( rail const &Rail, double const Toward ) const {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        auto const &fastening { of( member ) };
+        if( fastening.part == part_check && false == fastening.both && glm::dot( fastening.across, m_axis ) * Toward > 0.0 ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool rail_fitting::plates( rail const &Rail ) const {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        if( of( member ).part != part_plate ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+glm::dvec2 rail_fitting::extent( rail const &Rail ) const {
+
+    glm::dvec2 result { 0.0 };
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        if( false == m_dropped[ m_order[ member ] ] ) {
+            result = glm::max( result, reach( of( member ), of( member ).scale ) );
+        }
+    }
+    return result;
+}
+
+void rail_fitting::drop( rail const &Rail ) {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        m_dropped[ m_order[ member ] ] = true;
+    }
+}
+
+bool rail_fitting::clip( rail const &Rail, double const Toward, double const Room ) {
+
+    if( Room < 0.0 ) {
+        return false;
+    }
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        auto &fastening { of( member ) };
+        auto const &span { m_model.spans[ fastening.part ] };
+        auto const turn { glm::dot( fastening.across, m_axis ) };
+        auto const toward { turn * Toward > 0.0 ? span.y : span.x };
+        auto const away { turn * Toward > 0.0 ? span.x : span.y };
+        // the other end where the narrowing left it, or as the plate was if that leaves too little of it
+        auto stays { fastening.placed( away, fastening.scale ) };
+        auto scale { ( Toward * turn * Room - stays ) / ( toward - away ) };
+        if( scale < clip_least ) {
+            stays = fastening.placed( away, 1.0 );
+            scale = ( Toward * turn * Room - stays ) / ( toward - away );
+        }
+        if( scale < clip_least ) {
+            return false;
+        }
+        fastening.pivot = static_cast<float>( away );
+        fastening.shift = static_cast<float>( stays - away );
+        fastening.scale = static_cast<float>( scale );
+    }
+    return true;
+}
+
+rail_fitting::rail const &rail_fitting::replate( rail const &Rail ) {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        auto &fastening { of( member ) };
+        fastening.part = part_plate;
+        fastening.scale = 1.f;
+        fastening.pivot = 0.f;
+        fastening.shift = 0.f;
+    }
+    return Rail;
+}
+
+bool rail_fitting::brace( rail const &Rail, int const Side, double const Reaching ) {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        auto const &fastening { of( member ) };
+        if( fastening.part == part_chair && false == m_dropped[ m_order[ member ] ] && reach( fastening, fastening.scale )[ Side ] > Reaching ) {
+            m_dropped[ m_order[ member ] ] = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::size_t rail_fitting::plate( rail const &Rail ) const {
+
+    for( auto member { Rail.first }; member < Rail.second; ++member ) {
+        if( of( member ).part == part_plate && false == m_dropped[ m_order[ member ] ] ) {
+            return m_order[ member ];
+        }
+    }
+    return m_fastenings.size();
+}
+
+bool rail_fitting::settle( rail const &First, rail const &Second, double const Apart ) {
+
+    if( false == overlaps( First, Second, Apart ) ) {
+        return true;
+    }
+    auto firstreach { extent( First ) };
+    auto secondreach { extent( Second ) };
+    // a rail lying on the brace of a chair beside takes the brace away
+    if( brace( First, 1, Apart ) || brace( Second, 0, Apart ) ) {
+        if( false == overlaps( First, Second, Apart ) ) {
+            return true;
+        }
+        firstreach = extent( First );
+        secondreach = extent( Second );
+    }
+    if( auto const settled { settle_checks( First, Second, Apart, firstreach, secondreach ) }; settled.has_value() ) {
+        return *settled;
+    }
+    if( false == chair( Second ) && Apart <= firstreach.y && ( false == checks( Second ) || checks( First ) ) ) {
+        drop( Second );
+        return false;
+    }
+    if( false == chair( First ) && Apart <= secondreach.x && ( false == checks( First ) || checks( Second ) ) ) {
+        drop( First );
+    }
+    else {
+        brace( First, 1 );
+        if( overlaps( First, Second, Apart ) ) {
+            brace( Second, 0 );
+        }
+    }
+    if( false == clip_plates( First, Second, Apart ) ) {
+        return false;
+    }
+    join_plates( First, Second, Apart );
+    return true;
+}
+
+std::optional<bool> rail_fitting::settle_checks( rail const &First, rail const &Second, double const Apart, glm::dvec2 const &Firstreach, glm::dvec2 const &Secondreach ) {
+
+    if( false == checks( First ) || false == checks( Second ) || faces( First, 1.0 ) == faces( Second, -1.0 ) ) {
+        return std::nullopt;
+    }
+    if( faces( First, 1.0 ) && Apart - check_seats <= Secondreach.x ) {
+        if( false == clip( replate( First ), 1.0, Apart - Secondreach.x - fastening_gap ) ) {
+            drop( First );
+        }
+        return true;
+    }
+    if( faces( Second, -1.0 ) && Apart - check_seats <= Firstreach.y ) {
+        if( false == clip( replate( Second ), -1.0, Apart - Firstreach.y - fastening_gap ) ) {
+            drop( Second );
+        }
+        return false;
+    }
+    return std::nullopt;
+}
+
+bool rail_fitting::clip_plates( rail const &First, rail const &Second, double const Apart ) {
+
+    if( false == overlaps( First, Second, Apart ) ) {
+        return true;
+    }
+    if( plates( Second ) && false == plates( First ) ) {
+        if( false == clip( Second, -1.0, Apart - extent( First ).y - fastening_gap ) ) {
+            drop( Second );
+            return false;
+        }
+    }
+    else if( plates( First ) && false == plates( Second ) && false == clip( First, 1.0, Apart - extent( Second ).x - fastening_gap ) ) {
+        drop( First );
+    }
+    return true;
+}
+
+void rail_fitting::join_plates( rail const &First, rail const &Second, double const Apart ) {
+
+    auto const firstplate { plate( First ) };
+    auto const secondplate { plate( Second ) };
+    if( firstplate >= m_fastenings.size() || secondplate >= m_fastenings.size() ) {
+        return;
+    }
+    auto &one { m_fastenings[ firstplate ] };
+    auto const &other { m_fastenings[ secondplate ] };
+    auto const from { -reach( one, one.scale ).x };
+    auto const to { Apart + reach( other, other.scale ).y };
+    if( reach( one, one.scale ).y + reach( other, other.scale ).x > Apart ) {
+        auto const &span { m_model.spans[ part_plate ] };
+        auto const turn { glm::dot( one.across, m_axis ) };
+        auto const scale { ( to - from ) / ( span.y - span.x ) };
+        one.pivot = 0.f;
+        one.scale = static_cast<float>( scale );
+        one.shift = static_cast<float>( ( turn > 0.0 ? from : -to ) - scale * span.x );
+        m_dropped[ secondplate ] = true;
+    }
+}
+
+} // namespace
+
+void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) {
+
+    rail_fitting { Fastenings, Beam, Model }.run();
 }
 
 namespace {
