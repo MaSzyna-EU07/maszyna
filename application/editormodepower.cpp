@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 #include "world/powerline_catalog.h"
 #include "world/powerline_model.h"
 #include "world/powerline_node.h"
@@ -804,10 +805,8 @@ void power_editor::draw_lean()
 	if (false == m_choice.lean || m_choice.most_lean <= 0.0f)
 		return;
 	// how far off and which way, each as likely as any other
-	std::uniform_real_distribution<double> amount{0.0, static_cast<double>(m_choice.most_lean)};
-	std::uniform_real_distribution<double> way{0.0, 2.0 * std::numbers::pi};
-	auto const off{amount(m_random)};
-	auto const toward{way(m_random)};
+	auto const off{LocalRandom(0.0, static_cast<double>(m_choice.most_lean))};
+	auto const toward{LocalRandom(0.0, 2.0 * std::numbers::pi)};
 	// to a hundredth of a degree, as the entry is read by people too
 	m_next_lean = glm::round(glm::dvec2{off * std::cos(toward), off * std::sin(toward)} * 100.0) / 100.0;
 }

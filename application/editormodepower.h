@@ -23,7 +23,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_poleentry.h"
 
 #include <optional>
-#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -109,7 +108,6 @@ struct power_editor
 	std::vector<bool> m_weak_poles;
 	std::string m_weak_checked;
 	glm::dvec2 m_next_lean{0.0}; // how the next pole leans (powerline::PoleEntry::lean), drawn as the one before is put down
-	std::mt19937 m_random{std::random_device{}()};
 	// the lamp of the selected pole the next LMB on the ground points its arm to, -1: none
 	int m_aiming{-1};
 	// the arm and the luminaire a lamp added to the selected pole is made of
