@@ -953,12 +953,13 @@ take_clamps( catenary::span_geometry &Geometry, catenary::network_definition con
     std::vector<bool> taken( Geometry.fittings.size(), false );
     for( std::size_t k = 0; k < Geometry.fittings.size(); ++k ) {
         auto const &fitting { Geometry.fittings[ k ] };
+        using enum catenary::fitting_kind;
         switch( fitting.kind ) {
-            case catenary::fitting_kind::wire_clamp:
-            case catenary::fitting_kind::rope_clamp: { taken[ k ] = taking.hanger_clamp( fitting ); break; }
-            case catenary::fitting_kind::y_clamp: { taken[ k ] = taking.y_clamp( fitting ); break; }
-            case catenary::fitting_kind::spacer: { taken[ k ] = taking.spacer( fitting ); break; }
-            case catenary::fitting_kind::link_clamp: { taken[ k ] = taking.link_clamp( fitting ); break; }
+            case wire_clamp:
+            case rope_clamp: { taken[ k ] = taking.hanger_clamp( fitting ); break; }
+            case y_clamp: { taken[ k ] = taking.y_clamp( fitting ); break; }
+            case spacer: { taken[ k ] = taking.spacer( fitting ); break; }
+            case link_clamp: { taken[ k ] = taking.link_clamp( fitting ); break; }
             default: { break; }
         }
     }
@@ -1318,15 +1319,16 @@ catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool cons
     // ZAŁOŻENIE: kształt liny jak z przewodami (bez nich zwisałaby trochę mniej) - na oko wystarcza
     catenary::span_geometry kept;
     for( auto element : geometry.elements ) {
-        if( auto const take { element.kind == catenary::element_kind::messenger || element.kind == catenary::element_kind::y_rope
-                       || ( Hangers && element.kind == catenary::element_kind::hanger ) }; false == take ) { continue; }
+        using enum catenary::element_kind;
+        if( auto const take { element.kind == messenger || element.kind == y_rope || ( Hangers && element.kind == hanger ) }; false == take ) { continue; }
         element.from.y += Lift;
         element.to.y += Lift;
         kept.elements.push_back( element );
     }
     for( auto fitting : geometry.fittings ) {
-        if( auto const take { fitting.kind == catenary::fitting_kind::y_clamp || fitting.kind == catenary::fitting_kind::link_clamp
-                       || ( Hangers && ( fitting.kind == catenary::fitting_kind::rope_clamp || fitting.kind == catenary::fitting_kind::wire_clamp ) ) }; false == take ) { continue; }
+        using enum catenary::fitting_kind;
+        if( auto const take { fitting.kind == y_clamp || fitting.kind == link_clamp || ( Hangers && ( fitting.kind == rope_clamp || fitting.kind == wire_clamp ) ) };
+            false == take ) { continue; }
         fitting.position.y += Lift;
         kept.fittings.push_back( fitting );
     }
