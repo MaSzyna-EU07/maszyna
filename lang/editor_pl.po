@@ -3945,8 +3945,8 @@ msgstr "Kontrola prędkości"
 msgid "What the check finds is listed in its window"
 msgstr "Wyniki kontroli są w jej oknie"
 
-msgid "Unpin: the dock hides at the edge of the window, its tabs show it over the view (Ctrl+Space: all docks)"
-msgstr "Odepnij: panel chowa się przy krawędzi okna, a jego zakładka wysuwa go nad widok (Ctrl+Spacja: wszystkie panele)"
+msgid "Unpin: the dock hides at the edge of the window, its tabs show it over the view (%s: all docks)"
+msgstr "Odepnij: panel chowa się przy krawędzi okna, a jego zakładka wysuwa go nad widok (%s: wszystkie panele)"
 
 msgid "Pin: the dock goes back to its place"
 msgstr "Przypnij: panel wraca na swoje miejsce"
@@ -18741,11 +18741,11 @@ msgstr "Ortofoto włączone (~)"
 msgid "Orthophoto off (~)"
 msgstr "Ortofoto wyłączone (~)"
 
-msgid "Orthophoto: %zu tiles of the view downloaded first (Ctrl+~)"
-msgstr "Ortofoto: %zu kafli widoku pobieranych w pierwszej kolejności (Ctrl+~)"
+msgid "Orthophoto: %zu tiles of the view downloaded first (%s)"
+msgstr "Ortofoto: %zu kafli widoku pobieranych w pierwszej kolejności (%s)"
 
-msgid "Orthophoto: the view is all shown already (Ctrl+~)"
-msgstr "Ortofoto: cały widok jest już pokazany (Ctrl+~)"
+msgid "Orthophoto: the view is all shown already (%s)"
+msgstr "Ortofoto: cały widok jest już pokazany (%s)"
 
 # the descriptions shown after the cursor rests on an entry of the main menu for 3 s
 msgid "Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."

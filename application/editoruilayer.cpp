@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui_internal.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorFormat.hpp"
 #include "application/uidescription.h"
 
 #include <algorithm>
@@ -921,7 +922,7 @@ void editor_ui::autohide_pins()
 		list->PopClipRect();
 		if (over)
 		{
-			ImGui::SetTooltip("%s", STR_C("Unpin: the dock hides at the edge of the window, its tabs show it over the view (Ctrl+Space: all docks)"));
+			ImGui::SetTooltip("%s", format(STR_C("Unpin: the dock hides at the edge of the window, its tabs show it over the view (%s: all docks)"), editor_commands::key_text(editor_commands::command::docks)).c_str());
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 				autohide_node(node);
 		}

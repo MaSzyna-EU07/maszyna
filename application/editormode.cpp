@@ -9629,6 +9629,7 @@ void editor_mode::orthophoto_hurry()
             high = glm::max(high, hit);
         }
     auto const count{m_orthophoto.hurry(low, high, camera)};
-    ui()->set_status(count > 0 ? format(STR_C("Orthophoto: %zu tiles of the view downloaded first (Ctrl+~)"), count)
-                               : std::string{STR("Orthophoto: the view is all shown already (Ctrl+~)")});
+    auto const key{editor_commands::key_text(editor_commands::command::orthophoto_first)};
+    ui()->set_status(count > 0 ? format(STR_C("Orthophoto: %zu tiles of the view downloaded first (%s)"), count, key)
+                               : format(STR_C("Orthophoto: the view is all shown already (%s)"), key));
 }
