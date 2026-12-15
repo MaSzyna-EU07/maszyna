@@ -5,7 +5,6 @@ grass, grassdead3 (the meadows). Nothing taken from the network.
     python uprawy.py <folder of textures of MaSzyna> <folder out>
 
 Writes <out>/uprawy/*.png and *.mat; the pictures tile as the sources do (the noise added wraps around)."""
-import math
 import os
 import sys
 

@@ -20,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 #include <werapi.h>
 
 #include <algorithm>
-#include <array>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>

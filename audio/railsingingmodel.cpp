@@ -11,18 +11,14 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/railsingingmodel.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <complex>
 #include <initializer_list>
 #include <iterator>
-#include <cstddef>
-#include <cstdint>
 #include <numbers>
 #include <numeric>
 #include <random>
 #include <utility>
-#include <vector>
 
 namespace audio::rail_singing {
 

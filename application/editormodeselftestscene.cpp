@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -640,6 +641,15 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST daytime %d", minute));
 		return selftest_result::handled;
 	}
+	if (command == "simtime")
+	{
+		// the simulation time stands in the editor (Timer::UpdateTimers(true)): moved on by hand, for what goes by it
+		double seconds{0.0};
+		words >> seconds;
+		Timer::set_time(Timer::GetTime() + seconds);
+		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
+		return selftest_result::handled;
+	}
 	if (command == "fog")
 	{
 		// the visibility, metres, as the window of the weather and the time sets it
@@ -873,6 +883,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		}
 		select_include(nearest);
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
+		return selftest_result::handled;
+	}
+	if (command == "includeparam")
+	{
+		// a parameter of the selected include set, as its field in the panel sets it; logs the directive and its models shown
+		std::size_t index{0};
+		std::string value;
+		words >> index >> value;
+		if (m_instance == 0 || index >= m_include.values.size())
+		{
+			WriteLog("SELFTEST includeparam: no such parameter");
+			return selftest_result::handled;
+		}
+		m_include.values[index] = value;
+		apply_include();
+		m_include_gesture = false;
+		auto const instance{m_instance};
+		auto const shown{std::ranges::count_if(simulation::Instances.sequence(), [instance](TAnimModel const *Model) { return Model != nullptr && Model->m_instance == instance && Model->visible(); })};
+		WriteLog(format("SELFTEST includeparam: %s, %d models shown", scene::Layers.directive(instance).c_str(), static_cast<int>(shown)));
 		return selftest_result::handled;
 	}
 	if (command == "modelbox")

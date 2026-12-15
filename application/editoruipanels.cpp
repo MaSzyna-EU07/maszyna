@@ -1895,7 +1895,6 @@ void functions_panel::render_controls()
 	item_tooltip("How an inserted model is turned round: by a random angle, by the angle set below, or as its template has it");
 	if (rot_mode == FIXED)
 	{
-		// ImGui::Checkbox(STR_C("Get rotation from last object"), &rot_from_last);
 		ImGui::SliderFloat(STR_C("Rotation value"), &rot_value, 0.0f, 360.0f, STR_C("%.1f deg"));
 		item_tooltip("The angle every inserted model is turned round by, in degrees from 0 to 360; Ctrl+click to type it");
 	}

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sn_utils.h"
 
 #include <chrono>
+#include <map>
 
 // stores content of the struct in provided output stream
 void
@@ -511,9 +512,11 @@ shape_node::merge( shape_node &Shape ) {
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
      || m_data.terrainfile != Shape.m_data.terrainfile
-     || m_data.terrain != Shape.m_data.terrain ) {
+     || m_data.terrain != Shape.m_data.terrain
+     || m_data.clumpPlanes != Shape.m_data.clumpPlanes ) {
         // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
-        // the terrain files from the others, so that the height layer is made of those alone)
+        // the terrain files from the others, so that the height layer is made of those alone. the planes of the clumps of grass are
+        // left out near the camera, so nothing else goes in with them)
         // can't merge nodes with different appearance
         return false;
     }
@@ -614,6 +617,63 @@ shape_node::compute_radius() {
             glm::length2( vertex.position - m_data.area.center ) );
     }
     m_data.area.radius = static_cast<float>( std::sqrt( squaredradius ) );
+}
+
+namespace {
+
+// the middle of the vertices, the centre of the area of a shape
+glm::dvec3
+middleOfVertices( std::vector<world_vertex> const &vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : vertices ) {
+        middle += vertex.position;
+    }
+    return vertices.empty() ? middle : middle / static_cast<double>( vertices.size() );
+}
+
+} // namespace
+
+std::vector<shape_node>
+shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+
+    std::vector<shape_node> parts;
+    if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
+    // the vertices aside, so the parts copy the rest of the data without them
+    auto vertices { std::move( m_data.vertices ) };
+    m_data.vertices.clear();
+    std::vector<world_vertex> kept;
+    std::map<std::int64_t, std::size_t> partOf;
+    auto const triangles { vertices.size() / 3 * 3 };
+    for( std::size_t first = 0; first < triangles; first += 3 ) {
+        auto const begin { vertices.begin() + static_cast<std::ptrdiff_t>( first ) };
+        auto const group { keyOf( &vertices[ first ] ) };
+        if( false == group.has_value() ) {
+            kept.insert( kept.end(), begin, begin + 3 );
+            continue;
+        }
+        auto const [ entry, added ] { partOf.try_emplace( *group, parts.size() ) };
+        if( added ) {
+            auto &part { parts.emplace_back() };
+            part.m_name = m_name;
+            part.m_data = m_data;
+        }
+        auto &target { parts[ entry->second ].m_data.vertices };
+        target.insert( target.end(), begin, begin + 3 );
+    }
+    if( true == parts.empty() ) {
+        m_data.vertices = std::move( vertices );
+        return parts;
+    }
+    kept.insert( kept.end(), vertices.begin() + static_cast<std::ptrdiff_t>( triangles ), vertices.end() );
+    m_data.vertices = std::move( kept );
+    m_data.area.center = middleOfVertices( m_data.vertices );
+    invalidate_radius();
+    for( auto &part : parts ) {
+        part.m_data.area.center = middleOfVertices( part.m_data.vertices );
+        part.compute_radius();
+    }
+    return parts;
 }
 
 void shape_node::invalidate_radius() {

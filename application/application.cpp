@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -921,6 +922,14 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		{
+			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			std::vector<gfx::grass_kind> kinds;
+			std::vector<gfx::grass_chunk> chunks;
+			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			GfxRenderer->Terrain_Grass(kinds, chunks);
+		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
@@ -1067,7 +1076,6 @@ void eu07_application::exit()
 	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
 	screenshot_manager::WaitForWriters();
 
-	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();
 	step("the scenery");
@@ -1217,17 +1225,6 @@ void eu07_application::set_cursor_pos(double const Horizontal, double const Vert
 
 	glfwSetCursorPos(m_windows.front(), Horizontal, Vertical);
 }
-
-/*
-// provides keyboard mapping associated with specified control item
-std::string
-eu07_application::get_input_hint( user_command const Command ) const {
-
-    if( m_modestack.empty() ) { return ""; }
-
-    return m_modes[ m_modestack.top() ]->get_input_hint( Command );
-}
-*/
 
 void eu07_application::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {

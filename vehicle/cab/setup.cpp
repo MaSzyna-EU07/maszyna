@@ -347,13 +347,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				}
 				clear_cab_controls();
 			}
-			/*
-			            if (nullptr == DynamicObject->mdKabina)
-			            {
-			                // don't bother with other parts until the cab is initialised
-			                continue;
-			            }
-			*/
 			else if (true == initialize_gauge(parser, token, cabindex))
 			{
 				// matched the token, grab the next one
@@ -476,10 +469,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			}
 		}
 	}
-	/*
-	    if (DynamicObject->mdKabina)
-	    {
-	*/
 	// configure placement of sound emitters which aren't bound with any device model, and weren't placed manually
 	auto const caboffset{glm::dvec3{(Cabine[cabindex].CabPos1 + Cabine[cabindex].CabPos2) * 0.5f} + glm::dvec3{0, 1, 0}};
 	// NOTE: since radiosound is an incomplete template not using std::optional it gets a special treatment
@@ -558,11 +547,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	// set pantograpths (hujhujhuj)
 	change_pantograph_selection(0);
 
-	/*
-	return true;
-}
-return (token == "none");
-*/
 	return true;
 }
 
@@ -593,6 +577,7 @@ void TTrain::clear_cab_controls()
 	btLampkaOgrzewanieSkladu.Clear(11);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Clear(-1);
+	btLampkaLoadOff.Clear(-1);
 	btLampkaWaterOverheat.Clear(-1);
 	btLampkaWaterAuxOverheat.Clear(-1);
 	btLampkaEngineOverheat.Clear(-1);
@@ -627,6 +612,11 @@ void TTrain::clear_cab_controls()
 	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
 	ggEmergencyMotorsSwitch.Clear();
+	ggEmergencyExcitationSwitch.Clear();
+	ggCoolingAutoSwitch.Clear();
+	ggWaterShuttersSwitch.Clear();
+	ggOilShuttersSwitch.Clear();
+	ggRadiatorFanSwitch.Clear();
 	ggAutoRelayButton.Clear();
 	ggMainOffButton.Clear();
 	ggMainOnButton.Clear();
@@ -735,12 +725,6 @@ void TTrain::clear_cab_controls()
 	ggConverterOffButton.Clear();
 	ggConverterLocalButton.Clear();
 	ggMainButton.Clear();
-	/*
-	    ggPantFrontButton.Clear();
-	    ggPantRearButton.Clear();
-	    ggPantFrontButtonOff.Clear();
-	    ggPantRearButtonOff.Clear();
-	*/
 	ggPantAllDownButton.Clear();
 	ggPantSelectedButton.Clear();
 	ggPantSelectedDownButton.Clear();
@@ -944,36 +928,6 @@ void TTrain::set_cab_controls(int const Cab)
 	// radio
 	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1) - 1));
 	// pantographs
-	/*
-	    if( occupied->PantSwitchType != "impulse" ) {
-	        if( ggPantFrontButton.SubModel ) {
-	            ggPantFrontButton.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::front].valve.is_enabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	        if( ggPantFrontButtonOff.SubModel ) {
-	            ggPantFrontButtonOff.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::front].valve.is_disabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	    }
-	    if( occupied->PantSwitchType != "impulse" ) {
-	        if( ggPantRearButton.SubModel ) {
-	            ggPantRearButton.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_enabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	        if( ggPantRearButtonOff.SubModel ) {
-	            ggPantRearButtonOff.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_disabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	    }
-	*/
 	// front/end pantograph selection is relative to occupied cab
 	if (ggPantSelectedButton.type() == TGaugeType::toggle)
 	{
@@ -1011,6 +965,11 @@ void TTrain::set_cab_controls(int const Cab)
 	// motor overload relay threshold / shunt mode
 	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggEmergencyMotorsSwitch.PutValue(controlled->EmergencyMotors() ? 1.f : 0.f);
+	ggEmergencyExcitationSwitch.PutValue(controlled->EmergencyExcitation() ? 1.f : 0.f);
+	ggCoolingAutoSwitch.PutValue(controlled->CoolingControl().automatic ? 1.f : 0.f);
+	ggWaterShuttersSwitch.PutValue(controlled->CoolingControl().waterShutters ? 1.f : 0.f);
+	ggOilShuttersSwitch.PutValue(controlled->CoolingControl().oilShutters ? 1.f : 0.f);
+	ggRadiatorFanSwitch.PutValue(controlled->CoolingControl().fan ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
 	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	// lights
@@ -1258,6 +1217,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-comp_ovld:", btLampkaNadmSpr},
 	    // overheat indicator lamps
 	    {"i-oil_overheat:", btLampkaOilOverheat},
+	    {"i-loadoff:", btLampkaLoadOff},
 	    {"i-water_overheat:", btLampkaWaterOverheat},
 	    {"i-wateraux_overheat:", btLampkaWaterAuxOverheat},
 	    {"i-engine_overheat:", btLampkaEngineOverheat},
@@ -1436,6 +1396,11 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"brakeopmode_sw:", ggBrakeOperationModeCtrl},
 	                                                          {"maxcurrent_sw:", ggMaxCurrentCtrl},
 	                                                          {"emergencymotors_sw:", ggEmergencyMotorsSwitch},
+	                                                          {"emergencyexcitation_sw:", ggEmergencyExcitationSwitch},
+	                                                          {"coolingauto_sw:", ggCoolingAutoSwitch},
+	                                                          {"watershutters_sw:", ggWaterShuttersSwitch},
+	                                                          {"oilshutters_sw:", ggOilShuttersSwitch},
+	                                                          {"radiatorfan_sw:", ggRadiatorFanSwitch},
 	                                                          {"autorelay_sw:", ggAutoRelayButton},
 	                                                          {"main_off_bt:", ggMainOffButton},
 	                                                          {"main_on_bt:", ggMainOnButton},

@@ -229,7 +229,7 @@ struct global_settings {
     bool crashdump_full{ false }; // crash dump with the whole memory of the process instead of the small one
     bool gpu_policy{ true }; // the rules of gpupolicy.json for cards and drivers known to crash (utilities/gpupolicy.h)
     bool crashdump_wer{ true }; // the crashes past the simulator's own handler (a fail fast) reported through eu07_wer.dll and Windows Error Reporting
-    // the black box of the session (blackbox_doc.md): "blackbox yes" writes it whatever the physics logs, "blackbox no"
+    // the black box of the session (docs/blackbox_doc.md): "blackbox yes" writes it whatever the physics logs, "blackbox no"
     // never, and with no entry it is written along with the physics logs
     std::optional<bool> BlackBox;
     bool ShowSystemConsole{ false }; // toggle visibility of the OS console window with log output
@@ -386,8 +386,9 @@ struct global_settings {
     // window; dlaa is dlss at the full size of the window). the old key multisampling sets msaa or off. read at the start; where dlss
     // can't be had at the start (the opengl renderers, no nvidia rtx, a build without WITH_DLSS) the renderer takes taa instead, a
     // failure of dlss later leaves the scene stretched to the window without anti-aliasing. metalfx is the same with apple's metalfx
-    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log)
-    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx };
+    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log). fsr is the same with amd fsr 3.1, on any
+    // gpu (fsraa at the full size of the window), in a build with WITH_FSR
+    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx, fsr };
     antialiasing_mode gfx_antialiasing{ antialiasing_mode::msaa };
     // the temporal anti-aliasing is on: asked for, and the post-processing which does it is there
     bool gfx_taa() const { return ( gfx_antialiasing == antialiasing_mode::taa ) && ( false == gfx_skippipeline ); }
@@ -395,11 +396,16 @@ struct global_settings {
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
     // metalfx is on, the same way
     bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
+    // fsr is on, the same way
+    bool GfxFsr() const { return ( gfx_antialiasing == antialiasing_mode::fsr ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
-    // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
+    // (0.5: half its width and half its height). dlss, metalfx and fsr upscale it to the window, the other modes stretch it. read at
+    // the start
     float gfx_buffer_scale{ 1.f };
     // gfx.antialiasing dlaa: dlss at the full size of the window whatever gfx.buffer.percent says
     bool gfx_dlss_native{ false };
+    // gfx.antialiasing fsraa: fsr at the full size of the window (its native anti-aliasing) whatever gfx.buffer.percent says
+    bool gfxFsrNative{ false };
     // gfx.dlss.preset: default, j, k, l or m, the value of NVSDK_NGX_DLSS_Hint_Render_Preset (0, 10, 11, 12, 13)
     int gfx_dlss_preset{ 0 };
     // gfx.dlss.autoexposure: dlss works the exposure out itself instead of taking the one of the tonemapping
@@ -666,7 +672,7 @@ struct global_settings {
     // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
     // kept apart for each share
     float treegenx_share = 1.f;
-    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6); off, they stand still
+    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6 and vulkan); off, they stand still
     bool treegenx_wind = true;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
@@ -674,6 +680,11 @@ struct global_settings {
     // their textures and their binary copies, whatever convertmodels says). no: it writes nothing there, the trees whose
     // models are there are drawn and the others left out; for a run which mustn't change the game data
     bool treegenx_generate = true;
+    // treegenx.classic: the classic trees of the sceneries (tree.inc, treesmall.inc, treebig.inc) are drawn as trees of TreeGenX of
+    // the species their texture shows (world/trees/treeclassic.h); off, they're the crossed quads they were. with treegenx.generate
+    // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
+    // file (.sbt) is neither read nor written while it's on
+    bool treegenx_classic = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -701,6 +712,9 @@ struct global_settings {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
+    // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
+    // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
+    bool gfx_grass_classic = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
