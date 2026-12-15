@@ -3936,11 +3936,23 @@ msgstr "Zaznaczono modeli: %zu"
 msgid "%zu models selected; Shift+LMB adds or takes one out"
 msgstr "Zaznaczono modeli: %zu; Shift+LPM dodaje lub odejmuje model"
 
+msgid "Add a model to the selection, or take it out"
+msgstr "Dodaj model do zaznaczenia albo go z niego zdejmij"
+
+msgid "Add a track to the selection, drag: a box"
+msgstr "Dodaje tor do zaznaczenia, przeciąganie: ramka"
+
+msgid "Area fill: take the last point of the outline back"
+msgstr "Wypełnianie obszaru: cofnij ostatni punkt obrysu"
+
 msgid "Bend the selected along the track"
 msgstr "Wygnij zaznaczony wzdłuż toru"
 
 msgid "Bends the selected model, e.g. a platform edge or a fence, along the nearest track; the settings are in the inspector"
 msgstr "Wygina zaznaczony model, np. krawędź peronu albo płot, wzdłuż najbliższego toru; ustawienia są w inspektorze"
+
+msgid "Build: straight ahead"
+msgstr "Budowa: prosto przed siebie"
 
 msgid "Camera"
 msgstr "Kamera"
@@ -3951,11 +3963,23 @@ msgstr "Kopiuje zaznaczone modele razem z ich grupami"
 msgid "Copy"
 msgstr "Kopiuj"
 
+msgid "Copy the selected models / paste them at the cursor"
+msgstr "Kopiuj zaznaczone modele / wklej je przy kursorze"
+
 msgid "Ctrl held"
 msgstr "Ctrl wciśnięty"
 
+msgid "Ctrl held while dragging"
+msgstr "Ctrl wciśnięty przy przeciąganiu"
+
 msgid "Ctrl+RMB"
 msgstr "Ctrl+PPM"
+
+msgid "Delete the selected"
+msgstr "Usuń zaznaczone"
+
+msgid "Delete the selected tracks"
+msgstr "Usuń zaznaczone tory"
 
 msgid "Deletes the selected models"
 msgstr "Usuwa zaznaczone modele"
@@ -3963,20 +3987,47 @@ msgstr "Usuwa zaznaczone modele"
 msgid "Deletes what's selected: a model, tracks, a road piece or point, a signal, an include of a scenery template"
 msgstr "Usuwa to, co zaznaczone: model, tory, odcinek lub punkt drogi, sygnalizator, include szablonu scenerii"
 
+msgid "Drop the selected onto the ground, each model of a group by itself"
+msgstr "Opuść zaznaczone na ziemię, każdy model grupy osobno"
+
 msgid "Drop to the ground"
 msgstr "Opuść na ziemię"
+
+msgid "Enter / Backspace"
+msgstr "Enter / Backspace"
+
+msgid "Fields of work"
+msgstr "Działy"
 
 msgid "Find a track by its name"
 msgstr "Znajdź tor po nazwie"
 
+msgid "Finish the road being built"
+msgstr "Zakończ budowaną drogę"
+
+msgid "Fly forwards, back, left, right (arrows in the legacy scheme)"
+msgstr "Lot do przodu, do tyłu, w lewo, w prawo (strzałki w starym układzie)"
+
 msgid "Fly to the selected"
 msgstr "Leć do zaznaczonego"
+
+msgid "Fly up / down (Page Up / Page Down in the legacy scheme)"
+msgstr "Lot w górę / w dół (Page Up / Page Down w starym układzie)"
+
+msgid "Group the selected models / take their group apart"
+msgstr "Grupuj zaznaczone modele / rozgrupuj ich grupę"
 
 msgid "Help"
 msgstr "Pomoc"
 
 msgid "Keyboard shortcuts"
 msgstr "Skróty klawiszowe"
+
+msgid "Lay track / switch / turntable"
+msgstr "Układanie / Rozjazd / Obrotnica"
+
+msgid "Leave the editor"
+msgstr "Wyjście z edytora"
 
 msgid "Local space"
 msgstr "Lokalne osie"
@@ -3990,6 +4041,9 @@ msgstr "Rozglądanie się"
 msgid "Makes the change taken back again"
 msgstr "Przywraca cofniętą zmianę"
 
+msgid "Menu of the selection at the cursor"
+msgstr "Menu zaznaczenia przy kursorze"
+
 msgid "Nothing copied yet; Ctrl+C copies the selected models"
 msgstr "Nic jeszcze nie skopiowano; Ctrl+C kopiuje zaznaczone modele"
 
@@ -4001,6 +4055,9 @@ msgstr "Wklej"
 
 msgid "Paste here"
 msgstr "Wklej tutaj"
+
+msgid "Profile / speed / joints"
+msgstr "Profil / Prędkość / Styki"
 
 msgid "Puts each selected model, also each model of their groups, down onto the terrain or the object under it"
 msgstr "Opuszcza każdy zaznaczony model, także każdy model ich grup, na teren albo obiekt pod nim"
@@ -4014,6 +4071,15 @@ msgstr "Wstawia skopiowane modele tutaj, rozłożone wokół tego punktu tak jak
 msgid "Quit"
 msgstr "Wyjdź"
 
+msgid "RMB held, E / Q"
+msgstr "PPM wciśnięty, E / Q"
+
+msgid "RMB held, W S A D"
+msgstr "PPM wciśnięty, W S A D"
+
+msgid "RMB held, mouse"
+msgstr "PPM wciśnięty, mysz"
+
 msgid "Redo"
 msgstr "Ponów"
 
@@ -4023,14 +4089,38 @@ msgstr "Zapisz scenerię"
 msgid "Screenshot"
 msgstr "Zrzut ekranu"
 
+msgid "Sculpt: lower; chunks: delete one"
+msgstr "Rzeźbienie: obniżanie; kafle: usunięcie kafla"
+
+msgid "Sculpt: raise; smooth: even out; chunks: add one"
+msgstr "Rzeźbienie: podnoszenie; wygładzanie: wyrównanie; kafle: dodanie kafla"
+
 msgid "Select a model to copy"
 msgstr "Zaznacz model do skopiowania"
+
+msgid "Select a model, or place one in the insert and brush modes"
+msgstr "Zaznacz model albo postaw go (narzędzia Wstawianie i Pędzel)"
+
+msgid "Select tool; cancels what's going on first"
+msgstr "Narzędzie Zaznaczanie; najpierw przerywa to, co trwa"
 
 msgid "Select two models or more to group them: Shift+LMB adds one to the selection"
 msgstr "Zaznacz co najmniej dwa modele, by je zgrupować: Shift+LPM dodaje model do zaznaczenia"
 
+msgid "Select, insert, brush, area fill, copy to bank"
+msgstr "Zaznaczanie, Wstawianie, Pędzel, Wypełnianie obszaru, Kopiuj do banku"
+
+msgid "Select: add a point, or take it out"
+msgstr "Zaznaczanie: dodaj punkt do zaznaczenia albo go z niego zdejmij"
+
 msgid "Signalling / objects along the track"
 msgstr "SRK / obiekty wzdłuż toru"
+
+msgid "Snap to the step set in the gizmo settings"
+msgstr "Przyciąganie do kroku z ustawień gizma"
+
+msgid "Split the road at the cursor, or make a point there"
+msgstr "Podziel drogę przy kursorze albo zrób tam punkt"
 
 msgid "%+.2f m"
 msgstr "%+.2f m"
@@ -4269,6 +4359,9 @@ msgstr "Pierwszy i ostatni zaznaczony węzeł leżą w jednym miejscu drogi: nie
 msgid "The vertical profile of the selected road, in a window of its own"
 msgstr "Profil pionowy zaznaczonej drogi, w osobnym oknie"
 
+msgid "Split the selected track at the cursor, a break of the grade at the height of the ground"
+msgstr "Podziel zaznaczony tor przy kursorze, załamanie niwelety na wysokości terenu"
+
 msgid "Takes the last change back"
 msgstr "Cofa ostatnią zmianę"
 
@@ -4296,14 +4389,26 @@ msgstr "Zaznaczone modele poruszają się odtąd razem; klik na jednym zaznacza 
 msgid "The view straight down without perspective, as on a map; again for the camera as it was"
 msgstr "Widok prosto z góry bez perspektywy, jak na mapie. Drugi raz wraca do poprzedniej kamery"
 
+msgid "This list of shortcuts"
+msgstr "Ta lista skrótów"
+
 msgid "Top view, orthographic"
 msgstr "Widok z góry"
 
 msgid "Undo"
 msgstr "Cofnij"
 
+msgid "Undo / redo"
+msgstr "Cofnij / ponów"
+
 msgid "Ungroup"
 msgstr "Rozgrupuj"
+
+msgid "Unpin all docks for the most of the view, or pin them back"
+msgstr "Odepnij wszystkie panele, żeby widok był większy, albo przypnij je z powrotem"
+
+msgid "What can be done with it"
+msgstr "Co można z nim zrobić"
 
 msgid "What the handles of the gizmo on the selection do when dragged; Ctrl held snaps the values"
 msgstr "Co robią uchwyty gizma na zaznaczeniu przy przeciąganiu; z Ctrl wartości są przyciągane"
@@ -4743,6 +4848,12 @@ msgstr "Pod kursorem nie ma terenu: tor trafia na płaszczyznę na wysokości 0,
 msgid "Show when the editor opens"
 msgstr "Pokazuj po otwarciu edytora"
 
+msgid "L, LMB, LMB..."
+msgstr "L, LPM, LPM..."
+
+msgid "0-9 while laying"
+msgstr "0-9 w trakcie układania"
+
 msgid "canyon"
 msgstr "jar"
 
@@ -4797,6 +4908,15 @@ msgstr "Shift+LPM na prostej"
 msgid "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"
 msgstr "kierunek co 15 stopni albo 1:9, 1:6,6… do prostego toru"
 
+msgid "Alt held while laying"
+msgstr "Wciśnięty Alt w trakcie układania"
+
+msgid "The direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track; the first click with Alt goes onto the axis of the track"
+msgstr "Kierunek co 15 stopni albo 1:9, 1:6,6… do prostego toru; pierwszy klik z Altem trafia w oś toru"
+
+msgid "Shift+LMB on a track in L"
+msgstr "Shift+LPM na torze przy układaniu (L)"
+
 msgid "LMB on a straight"
 msgstr "LPM na prostej"
 
@@ -4811,6 +4931,9 @@ msgstr "Mniej"
 
 msgid "Drag to change, Ctrl+click to type the value. While laying: Ctrl+wheel"
 msgstr "Przeciągnij, by zmienić, Ctrl+LPM, by wpisać. W trakcie układania: Ctrl+kółko"
+
+msgid "The Parallel tool (N) with it"
+msgstr "Narzędzie Równoległy (N) z tym torem"
 
 msgid "Click: the Parallel tool (N) with this track"
 msgstr "LPM: narzędzie Równoległy (N) z tym torem"
@@ -4859,6 +4982,12 @@ msgstr "jej końce i środek do ciągnięcia"
 
 msgid "its vertex and radius to drag"
 msgstr "jego wierzchołek i promień do ciągnięcia"
+
+msgid "G (C)"
+msgstr "G (C)"
+
+msgid "Plan: a straight, its ends and the middle; a curve, its vertex and radius"
+msgstr "Plan: prosta – jej końce i środek; łuk – wierzchołek i promień"
 
 msgid "Realistic"
 msgstr "Realistyczna"
@@ -7139,14 +7268,47 @@ msgstr "Wysokości zapisane przez starszy edytor są wczytywane tak, jak je zapi
 msgid "Saving writes only what was changed; the rest of the files stays as it was"
 msgstr "Zapis zmienia w plikach tylko to, co zostało zmienione; reszta zostaje taka, jak była"
 
+msgid "P, LMB on a track"
+msgstr "P, LPM na torze"
+
+msgid "The grade line of its whole line, in the strip under the view"
+msgstr "Niweleta całej jego linii, w pasku pod widokiem"
+
+msgid "LMB + move on a point"
+msgstr "LPM + ruch na punkcie"
+
+msgid "Change the grade before and after it"
+msgstr "Zmienia pochylenie przed nim i za nim"
+
+msgid "LMB LMB on the line"
+msgstr "LPM LPM na linii"
+
 msgid "Add a point"
 msgstr "Dodaje punkt"
+
+msgid "Remove the chosen point"
+msgstr "Usuwa wybrany punkt"
 
 msgid "Wheel"
 msgstr "Kółko"
 
+msgid "Zoom along the line"
+msgstr "Przybliża wzdłuż linii"
+
+msgid "Stretch the heights"
+msgstr "Rozciąga wysokości"
+
 msgid "RMB + move"
 msgstr "PPM + ruch"
+
+msgid "Move the view along the line"
+msgstr "Przesuwa widok wzdłuż linii"
+
+msgid "Apply in the scenery"
+msgstr "Zastosuj w scenerii"
+
+msgid "Write the heights into the tracks; Ctrl+Z takes them back"
+msgstr "Zapisuje wysokości w torach; Ctrl+Z je cofa"
 
 msgid "Find: a key or what it does"
 msgstr "Szukaj: klawisz albo co robi"
@@ -7207,6 +7369,36 @@ msgstr "promień o 5%"
 
 msgid "the length by 5 m"
 msgstr "długość o 5 m"
+
+msgid "Plan of a curve"
+msgstr "Plan łuku"
+
+msgid "G, LMB on a curve"
+msgstr "G, LPM na łuku"
+
+msgid "Its design: the vertex and the radius to drag in the view, the curvature in the panel"
+msgstr "Jego projekt: wierzchołek i promień do przeciągania w widoku, krzywizna w panelu"
+
+msgid "Drag a plateau of the curvature band"
+msgstr "Przeciągnij półkę na pasku krzywizny"
+
+msgid "The radius of that arc"
+msgstr "Promień tego łuku"
+
+msgid "Drag a ramp sideways"
+msgstr "Przeciągnij rampę w bok"
+
+msgid "The length of the transition curve"
+msgstr "Długość krzywej przejściowej"
+
+msgid "Wheel over the band"
+msgstr "Kółko nad paskiem"
+
+msgid "The radius by 5%, a transition by 5 m"
+msgstr "Promień o 5%, przejściowa o 5 m"
+
+msgid "Lay the paths by the design; Ctrl+Z takes it back"
+msgstr "Układa tory według projektu; Ctrl+Z to cofa"
 
 msgid "Drag in the curvature band"
 msgstr "Przeciągnij na pasku krzywizny"
@@ -7270,6 +7462,9 @@ msgstr "LPM na Lewa/Prawa w panelu"
 
 msgid "the side of the new track"
 msgstr "strona nowego toru"
+
+msgid "Parallel track: LMB on a track, then the side and the spacing"
+msgstr "Tor równoległy: LPM na torze, potem strona i rozstaw"
 
 msgid "cant change rate"
 msgstr "przyrost przechyłki"
@@ -7454,6 +7649,30 @@ msgstr "Lista: zakładka Uwagi w oknie profilu pod widokiem"
 msgid "Kind of the connection"
 msgstr "Rodzaj połączenia"
 
+msgid "B, Trainset, LMB on a track"
+msgstr "B, Skład, LPM na torze"
+
+msgid "Where the train stands"
+msgstr "Gdzie stoi pociąg"
+
+msgid "LMB LMB on the list"
+msgstr "LPM LPM na liście"
+
+msgid "Adds the vehicle to the train"
+msgstr "Dodaje pojazd do pociągu"
+
+msgid "LMB on a vehicle of the train"
+msgstr "LPM na pojeździe pociągu"
+
+msgid "Moves it, turns it around or takes it out"
+msgstr "Przesuwa go, obraca albo wyjmuje"
+
+msgid "Puts the train on the track and gives the cab at once"
+msgstr "Stawia pociąg na torze i od razu daje kabinę"
+
+msgid "Tool options, Gizmo, Off"
+msgstr "Opcje narzędzia, Gizmo, Wył."
+
 msgid "the grade line of its whole line"
 msgstr "niweleta całej jego linii"
 
@@ -7480,6 +7699,9 @@ msgstr "trasa między skrajnymi"
 
 msgid "Drag: the route over the tracks in a box"
 msgstr "Przeciągnij: trasa po torach w ramce"
+
+msgid "The route between the outermost of the tracks, through the switches"
+msgstr "Trasa między skrajnymi torami, przez rozjazdy"
 
 msgid "Shift + a box: between the outermost tracks"
 msgstr "Shift+ramka: trasa między skrajnymi torami"
@@ -9484,6 +9706,12 @@ msgstr ", obrócony o %.0f°"
 
 msgid "Points: %zu   Area: %.0f m² (%.2f ha)"
 msgstr "Punkty: %zu   Powierzchnia: %.0f m² (%.2f ha)"
+
+msgid "Quit the simulator"
+msgstr "Zamknij symulator"
+
+msgid "Shift+LMB box"
+msgstr "Shift+LPM ramka"
 
 msgid "Point spacing, restoring the terrain, orthophoto settings"
 msgstr "Odstęp punktów, przywracanie terenu, ustawienia ortofotomapy"
@@ -11762,11 +11990,20 @@ msgstr "załamanie prostych, wyokrąglone dużym łukiem"
 msgid "lay the points clicked"
 msgstr "kładzie kliknięte punkty"
 
+msgid "Lay track: each click a bend of the straights, eased with a large curve; Enter lays them; a click on a free end goes on from it"
+msgstr "Układanie toru: każdy klik to załamanie prostych, wyokrąglone dużym łukiem; Enter je kładzie; klik w wolny koniec prowadzi tor dalej od niego"
+
 msgid "Tab while laying"
 msgstr "Tab przy układaniu"
 
+msgid "Type the length of the next straight, Enter puts the point"
+msgstr "Wpisz długość następnej prostej, Enter stawia punkt"
+
 msgid "After the first point: type a number and press Enter, and the next straight piece is that many metres long"
 msgstr "Po pierwszym punkcie: wpisz liczbę i naciśnij Enter, a następny prosty odcinek będzie miał tyle metrów"
+
+msgid "Laying track: lay the points clicked / take back the last point"
+msgstr "Układanie toru: połóż kliknięte punkty / cofnij ostatni punkt"
 
 msgid "Fitting the curve to the points..."
 msgstr "Dopasowuję łuk do punktów..."
@@ -12073,6 +12310,21 @@ msgstr "Cofa zmiany"
 msgid "LMB by the track, drag along: the way the trains run"
 msgstr "LPM przy torze, przeciągnij wzdłuż: kierunek jazdy pociągów"
 
+msgid "Translate / rotate / scale; in the tracks they bring the hidden gizmo out"
+msgstr "Przesuń / obróć / skaluj; w torach pokazują ukryte gizmo"
+
+msgid "Hides the gizmo, so nothing moves by chance; in the tracks it is hidden until Q, W or E"
+msgstr "Chowa gizmo, żeby nic nie przesunęło się przypadkiem; w torach jest ukryte aż do Q, W albo E"
+
+msgid "Dragging from a free end: radius"
+msgstr "Przeciąganie z wolnego końca: promień"
+
+msgid "Esc twice while laying"
+msgstr "Esc dwa razy przy układaniu"
+
+msgid "Drop the points clicked and not laid yet"
+msgstr "Porzuca kliknięte, jeszcze nieułożone punkty"
+
 # laying on from a curved free end: the curve next to it goes on from its curvature
 
 msgid "Vertex %zu: no curve goes on from the curve of the adjoining track (R %.0f m) to the straight after it"
@@ -12159,6 +12411,12 @@ msgstr "Tab przy kładzeniu: łuk, potem prosta"
 msgid "Ctrl+wheel: radius, Tab while laying: a straight"
 msgstr "Ctrl+kółko: promień, Tab przy kładzeniu: prosta"
 
+msgid "Lead a track out of it: a straight, an arc and a straight where a curve is traced (Tab); onto another free end: join the two"
+msgstr "Wyprowadza z niego tor: prostą, a w trybie łuku (Tab) łuk i prostą; na inny wolny koniec: łączy oba"
+
+msgid "Dragging over another free end: another way to join"
+msgstr "Przeciąganie nad innym wolnym końcem: inny sposób połączenia"
+
 msgid "The design kept for the line is cut down to the tracks left along it"
 msgid_plural "The designs kept for the lines are cut down to the tracks left along them"
 msgstr[0] "Projekt linii zapisany w scenerii przycięto do torów, które przy nim zostały"
@@ -12195,8 +12453,14 @@ msgstr "Ustawiony na bok: przekłada go na wprost. Tylko w edytorze, żeby zobac
 msgid "Set to the main track: throws it over to the diverging one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track"
 msgstr "Ustawiony na wprost: przekłada go na bok. Tylko w edytorze, żeby zobaczyć iglice i przebieg; symulacja zaczyna z rozjazdami na wprost"
 
+msgid "Throw the selected switch over to its other path, in the editor only"
+msgstr "Przekłada zaznaczony rozjazd na drugi tor, tylko w edytorze"
+
 msgid "To copy a curve from the aerial photo: press Tab, then click points along the middle of the curve; it ends at the last one"
 msgstr "Żeby odrysować łuk ze zdjęcia lotniczego: naciśnij Tab i klikaj punkty wzdłuż środka łuku; łuk skończy się na ostatnim"
+
+msgid "The points clicked next go along the middle of a curve seen on the photo, which ends at the last one; Tab again: back to the bends"
+msgstr "Następne punkty idą po środku łuku widocznego na zdjęciu, który kończy się na ostatnim; ponownie Tab: z powrotem załamania"
 
 msgid "Curve: click points along the middle of the track, the curve ends at the last one. Tab: back to the straights"
 msgstr "Łuk: klikaj punkty po środku toru, łuk kończy się na ostatnim. Tab: z powrotem proste"
@@ -13660,6 +13924,9 @@ msgstr "Wzdłuż toru, po którym jadą pociągi, do których jest zwrócony: do
 msgid "%.2f m from the axis"
 msgstr "%.2f m od osi"
 
+msgid "Signals / kilometrage / posts along the track"
+msgstr "Sygnalizatory / kilometraż / słupki przy torze"
+
 msgid "the axes %.2f m apart there"
 msgstr "osie %.2f m od siebie"
 
@@ -13789,6 +14056,30 @@ msgstr "Brak toru obok"
 msgid "No track nearby"
 msgstr "Brak toru w pobliżu"
 
+msgid "Ride along the track"
+msgstr "Jazda po torze"
+
+msgid "Ride along the track under the cursor, the tools working on; Y again leaves"
+msgstr "Jazda po torze pod kursorem, narzędzia działają dalej; ponowne Y kończy"
+
+msgid "Drive; Shift faster, Ctrl+W / Ctrl+Down much faster"
+msgstr "Jazda; Shift szybciej, Ctrl+W / Ctrl+strzałka w dół dużo szybciej"
+
+msgid "Next track on the left / right"
+msgstr "Sąsiedni tor w lewo / w prawo"
+
+msgid "The way at the next switch (it isn't thrown)"
+msgstr "Kierunek na najbliższym rozjeździe (zwrotnica się nie przestawia)"
+
+msgid "RMB held, E / Q; wheel"
+msgstr "PPM wciśnięty, E / Q; kółko"
+
+msgid "Higher / lower"
+msgstr "Wyżej / niżej"
+
+msgid "Minimap, stations by their W4"
+msgstr "Minimapa, stacje po W4"
+
 msgid "Minimap"
 msgstr "Minimapa"
 
@@ -13812,6 +14103,12 @@ msgstr "Przybliż, aby zobaczyć wszystkie tory"
 
 msgid "Ride along it"
 msgstr "Jedź po nim"
+
+msgid "RMB held, W / S"
+msgstr "PPM wciśnięty, W / S"
+
+msgid "RMB held, A / D"
+msgstr "PPM wciśnięty, A / D"
 
 msgid "%zu drive with no switch"
 msgid_plural "%zu drives with no switch"
@@ -16617,6 +16914,9 @@ msgstr "Poprawka wysokości (m)"
 msgid "Added to the heights of the sheets, as between Kronsztadt 86 of the older ones and EVRF2007 of the service (some 0.1-0.2 m).\nOnly the edges where the sheets meet the terrain from the service show it: the terrain is fitted to the tracks anyway"
 msgstr "Dodawana do wysokości z arkuszy, np. różnica między Kronsztadtem 86 starszych a EVRF2007 usługi (ok. 0,1–0,2 m).\nWidać ją tylko na styku arkuszy z terenem z usługi: teren i tak jest dopasowywany do torów"
 
+msgid "Wireframe on / off"
+msgstr "Siatka (wireframe) włącz / wyłącz"
+
 msgid "Formation shallower by (m)"
 msgstr "Koryto płycej o (m)"
 
@@ -17571,6 +17871,9 @@ msgstr "Wychodzi z edytora prosto do kabiny pojazdu najbliższego kamerze, do 50
 msgid "No vehicle within 50 m of the camera"
 msgstr "Brak pojazdu w promieniu 50 m od kamery"
 
+msgid "Leave the editor into the cab of the nearest vehicle"
+msgstr "Wyjście z edytora do kabiny najbliższego pojazdu"
+
 msgid "Span colours by sections"
 msgstr "Kolory przęseł wg odcinków"
 
@@ -18216,6 +18519,7 @@ msgstr "Edytor sam rysuje kursor myszy w obrazie, żeby widzieli go oglądający
 
 msgid "The light and the dark colours lay the editor out as islands over the view: the docks are taken apart and their windows float. Back in the green or the amber colours the windows go back to the docks they had before."
 msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są rozbierane, a ich okna pływają. Po powrocie do zielonych albo bursztynowych kolorów okna wracają do doków, w których były wcześniej."
+
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
@@ -18431,6 +18735,7 @@ msgstr "Przyspieszenie czasu: zablokowane przez pogodę na żywo (weather.live.l
 
 msgid "Date and time: the ones of the system, for the live weather (weather.live.locktime)"
 msgstr "Data i godzina: systemowe, dla pogody na żywo (weather.live.locktime)"
+
 msgid "The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"
 msgstr "Nazwa pliku sieci trakcyjnej nie może zawierać spacji, ';', cudzysłowów, ':' ani \"..\" ani zaczynać się ukośnikiem: dyrektywa dołączająca plik nie odczytałaby jej"
 
@@ -21108,7 +21413,6 @@ msgstr "LPM: zaznacz punkt (także pod terenem), przeciągnij, żeby go przesun�
 msgid "LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; Shift+LMB takes the last one back"
 msgstr "LPM dodaje punkt obrysu pola: powierzchni wyciętej z terenu, z własnym materiałem i, jeśli trzeba, pofalowanym gruntem pod spodem; Shift+LPM cofa ostatni"
 
-
 msgid "Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"
 msgstr "Gdzie linka przyłącza się do przewodów: metry od słupa wzdłuż przęsła, ujemne - w przęśle po drugiej stronie słupa"
 
@@ -21222,6 +21526,7 @@ msgstr "Nazwa izolatora sekcyjnego nie może mieć spacji, ';' ani cudzysłowów
 
 msgid "The name of the section insulator, only to tell it apart on the lists; Enter takes it"
 msgstr "Nazwa izolatora sekcyjnego, tylko do odróżniania go na listach; Enter zatwierdza"
+
 msgid "No Y suspension here"
 msgstr "Bez podwieszenia Y przy tym słupie"
 
