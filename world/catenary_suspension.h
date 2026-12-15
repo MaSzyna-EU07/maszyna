@@ -447,8 +447,10 @@ struct earthing {
     std::string name;
     double      range_max { 1000.0 };
     double      range_min { 0.0 };
-    std::string from, to;                   // sekcja: pierwszy i ostatni słup (puste - lista "poles")
-    std::string start, end;                 // rodzaje końców: anchor, plain, split albo puste
+    std::string from;                       // sekcja: pierwszy i ostatni słup (puste - lista "poles")
+    std::string to;
+    std::string start;                      // rodzaje końców: anchor, plain, split albo puste
+    std::string end;
     std::string line;                       // przewód (wpis earthing_line, "line <nazwa>"); pusty - pierwszy (AFL120 uszynienia)
     bool section() const { return false == from.empty() && false == to.empty(); }
     std::vector<std::string> poles;
@@ -481,8 +483,10 @@ struct disconnector {
     double range_min { 0.0 };
     std::string number;                     // numer z planu sekcjonowania (np. 19, 101, 10 - zasilaczowy); pusty - bez numeru
     int state { 0 };                        // 0 - zamknięty, 1 - otwarty, 2 - uszyniony
-    std::string from_chain, from_point;
-    std::string to_chain, to_point;         // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
+    std::string from_chain;
+    std::string from_point;
+    std::string to_chain;
+    std::string to_point;                   // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
     // zespół odłącznika na słupie (karty 83-0661...0677, użytkownik 2026-11-22: na razie zaślepki zamiast modeli): karta, słup (podwieszenie,
     // na którego słupie stoi; puste - from_point), wysokość zacisków nad główką szyny (ujemna - nad szczytem słupa). Bez karty - jak dotąd
     // sam znak w edytorze. Połączenia linek wg kart 0641 (między sekcjami), 0643/0644 (po bramce), 0655 (kabel)
