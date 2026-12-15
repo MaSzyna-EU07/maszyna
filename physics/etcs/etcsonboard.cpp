@@ -471,9 +471,9 @@ std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 	{
 		if (place < odometer)
 			continue;
-		auto const speed{speedOver(spans, place, train.length, ceiling)};
-		if (profile.empty() || speed != profile.back().speed)
-			profile.emplace_back(place, speed);
+		auto const limit{speedOver(spans, place, train.length, ceiling)};
+		if (profile.empty() || limit != profile.back().speed)
+			profile.emplace_back(place, limit);
 	}
 	return profile;
 }
@@ -589,9 +589,9 @@ void EtcsOnboard::followStatus(EtcsSupervision const &Previous)
 	// target changes in it; not in limited supervision (ERA_ERTMS_015560 7.4.1.1, 7.5.1.1)
 	if (mode == EtcsMode::limitedSupervision)
 		return;
-	auto const entered{Previous.monitoring == ceiling && supervision.monitoring != ceiling};
+	auto const leftCeiling{Previous.monitoring == ceiling && supervision.monitoring != ceiling};
 	auto const newTarget{Previous.monitoring == target && supervision.monitoring == target && false == sameTarget};
-	if (entered || newTarget)
+	if (leftCeiling || newTarget)
 		++informationSound;
 }
 
