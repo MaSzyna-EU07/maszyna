@@ -787,7 +787,7 @@ public:
     void Vertex( int const I, int const J, float const Drop, glm::dvec3 const &Origin, glm::dvec2 const &TextureBase, Mesh &Out ) const {
         auto const ix { NodeX( I ) };
         auto const iz { NodeZ( J ) };
-        glm::dvec3 const world { low.x + ix * tile.spacing, tile.heights[ index( ix, iz ) ], low.y + iz * tile.spacing };
+        glm::dvec3 const world { low.x + static_cast<float>( ix ) * tile.spacing, tile.heights[ index( ix, iz ) ], low.y + static_cast<float>( iz ) * tile.spacing };
         Out.low = glm::min( Out.low, world - glm::dvec3 { 0.0, Drop, 0.0 } );
         Out.high = glm::max( Out.high, world );
         gfx::basic_vertex vertex;
