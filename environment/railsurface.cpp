@@ -83,8 +83,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 	if ((snowfall > 0.f) && (temperature > 0.5f))
 		wetting = std::max(wetting, 0.5f * snowfall);
 	auto const dew{(temperature > 0.f) ? 0.25f * smoothstep(0.93f, 1.f, humidity) * (1.f - smoothstep(0.1f, 0.4f, sunlight)) * (1.f - smoothstep(1.f, 4.f, wind)) : 0.f};
-	auto const target{std::max(wetting, dew)};
-	if (rail.water < target)
+	if (auto const target{std::max(wetting, dew)}; rail.water < target)
 	{
 		rail.water = approach(rail.water, target, Deltatime, (wetting > dew) ? 2.0 * MINUTE / (0.2 + rain) : 0.5 * HOUR);
 	}
@@ -104,8 +103,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 	}
 	if ((rain > 0.f) && (temperature <= 0.f))
 		rail.ice = approach(rail.ice, 1.f, Deltatime, 5.0 * MINUTE / (0.2 + rain));
-	auto const moist{std::max(Weather.fog, smoothstep(0.95f, 1.f, humidity))};
-	if ((temperature < 0.f) && (moist > 0.f))
+	if (auto const moist{std::max(Weather.fog, smoothstep(0.95f, 1.f, humidity))}; (temperature < 0.f) && (moist > 0.f))
 		rail.ice = std::max(rail.ice, approach(rail.ice, 0.3f * moist, Deltatime, 3.0 * HOUR));
 	if (temperature > 0.5f)
 		rail.ice = approach(rail.ice, 0.f, Deltatime, 15.0 * MINUTE / (temperature * (1.0 + 3.0 * rain)));
@@ -117,8 +115,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 		rail.dirt = approach(rail.dirt, 0.f, Deltatime, 15.0 * MINUTE / (rain * rain + 0.02));
 
 	// the leaves fall in the autumn, sooner in a wind, and rot away out of it
-	auto const leaves{std::clamp(Leaves, 0.f, 2.f)};
-	if (leaves > 0.f)
+	if (auto const leaves{std::clamp(Leaves, 0.f, 2.f)}; leaves > 0.f)
 		rail.leaves = approach(rail.leaves, std::min(leaves, 1.f), Deltatime, 6.0 * HOUR / (1.0 + wind / 8.0) / std::max(leaves, 0.25f));
 	else
 		rail.leaves = approach(rail.leaves, 0.f, Deltatime, 48.0 * HOUR);

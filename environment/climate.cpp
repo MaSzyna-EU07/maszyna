@@ -604,8 +604,8 @@ weather_conditions make(station const &Station, int const Month, preset const Pr
 	// the snow lying: as often as the month has it, always in the weather which comes with it, never in a warm one
 	auto const days{MONTH_DAYS[index]};
 	auto const often{std::clamp(month.snow_days / days, 0.f, 1.f)};
-	auto const lying{(mean < 4.f) && (month.snow_days >= 1.f) && ((draft.snow_likely && (often > 0.08f)) || (hashed(day, 6) < often))};
-	if (lying || (Preset == preset::blizzard))
+	if (auto const lying{(mean < 4.f) && (month.snow_days >= 1.f) && ((draft.snow_likely && (often > 0.08f)) || (hashed(day, 6) < often))};
+	    lying || (Preset == preset::blizzard))
 	{
 		auto const deepest{std::max(month.snow_depth, Preset == preset::blizzard ? 15.f : 2.f) / 100.f};
 		result.snow_depth = deepest * draft.snow_share * (0.6f + 0.6f * hashed(day, 7));
