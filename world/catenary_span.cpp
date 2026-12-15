@@ -65,6 +65,7 @@ struct catenary_span {
     double pull[ 2 ] { 0.0, 0.0 };                              // początek przęsła od pierwszego podwieszenia rozpiętości i jej długość
     bool gapped[ 2 ] { false, false };                          // przerwa na izolator sekcyjny: [0] przewody jezdne, [1] lina nośna
     double gap[ 2 ][ 2 ] { { 0.0, 0.0 }, { 0.0, 0.0 } };          // od - do, w planie od pPoint1
+    bool no_y[ 2 ] { false, false };                            // słup bez Y na końcu przęsła (dopisek "noy")
 };
 
 namespace {
@@ -94,18 +95,21 @@ points( TTraction const &Traction ) {
     return result;
 }
 
-// długość podwieszenia Y, jaką typ sieci przewiduje dla tego przęsła; 0 gdy brak
+// długość podwieszenia Y, jaką typ sieci przewiduje przy podwieszeniu na końcu End (0: Point1, 1: Point2); 0 gdy brak. Przy wysokości
+// konstrukcyjnej poniżej 1 m najkrótsza z tablicy typu, przy słupie bez Y (dopisek "noy") żadna (użytkownik 2026-12-13)
 double
-y_length( TTraction const &Traction ) {
+y_length( TTraction const &Traction, int const End ) {
 
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return 0.0; }
     if( Traction.m_catenaryspan->hangergaps.empty() ) { return 0.0; } // odcinek bez wieszaków
     if( type->type.y_tension <= 0.0 ) { return 0.0; }
+    if( Traction.m_catenaryspan->no_y[ End ] ) { return 0.0; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
     // przęsło przedzielone odciągiem: linka Y wg całej rozpiętości między podwieszeniami
     auto const span { Traction.m_catenaryspan->pulled ? Traction.m_catenaryspan->pull[ 1 ] : length };
-    auto const ylength { type->type.y_length( span ) };
+    auto const height { End == 0 ? Traction.pPoint3.y - Traction.pPoint1.y : Traction.pPoint4.y - Traction.pPoint2.y };
+    auto const ylength { type->type.y_length( span, height ) };
     return ( ylength < length ? ylength : 0.0 );
 }
 
@@ -138,7 +142,7 @@ gap_within( TTraction const &Traction, int const End, double const Reach ) {
 bool
 y_at( TTraction const &Traction, int const End ) {
 
-    auto const ylength { y_length( Traction ) };
+    auto const ylength { y_length( Traction, End ) };
     if( ylength <= 0.0 ) { return false; }
     // przy odciągu sieci linki Y nie ma (odciąg nie podwiesza sieci)
     if( pull_end( Traction, End ) ) { return false; }
@@ -146,7 +150,7 @@ y_at( TTraction const &Traction, int const End ) {
     if( neighbour == nullptr ) { return false; }
     auto const neighbourend { Traction.iNext[ End ] };
     if( neighbour->hvNext[ neighbourend ] != &Traction ) { return false; }
-    if( std::abs( y_length( *neighbour ) - ylength ) > 0.01 ) { return false; }
+    if( std::abs( y_length( *neighbour, neighbourend ) - ylength ) > 0.01 ) { return false; }
     auto const *own { definition( Traction ) };
     auto const *neighbourdefinition { definition( *neighbour ) };
     if( own == nullptr || neighbourdefinition == nullptr ) { return false; }
@@ -171,7 +175,9 @@ solve( TTraction &Traction, catenary::span_solution &Solution ) {
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return false; }
 
-    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
+    auto spanpoints { points( Traction ) };
+    for( int end = 0; end < 2; ++end ) { spanpoints.y_length[ end ] = y_length( Traction, end ); }
+    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, spanpoints, y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
         ErrorLog(
             "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.pPoint1 )
             + " can't be calculated, " + error + "; legacy geometry used instead" );
@@ -1268,6 +1274,14 @@ catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Me
         span.gapped[ which ] = ( given[ which ] != nullptr && given[ which ][ 1 ] > given[ which ][ 0 ] );
         if( span.gapped[ which ] ) { span.gap[ which ][ 0 ] = given[ which ][ 0 ]; span.gap[ which ][ 1 ] = given[ which ][ 1 ]; }
     }
+}
+
+// słupy bez Y na końcach przęsła (dopisek "noy"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
+void
+catenary_span_no_y( TTraction &Traction, bool const Start, bool const End ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->no_y[ 0 ] = Start;
+    Traction.m_catenaryspan->no_y[ 1 ] = End;
 }
 
 bool

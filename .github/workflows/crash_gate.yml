@@ -1,0 +1,103 @@
+name: Crash gate
+
+# Before a release candidate goes out: its crash reports from the report server, grouped by signature and sorted into
+# P0, P1 and P2 against the release before (tools/crash/gate.py, rules in tools/crash/triage.json). Fails on a P0
+# once the threshold of P0 is decided; until then it reports and passes. Without a report server set up
+# (vars.EU07_CRASH_SERVER, secrets.EU07_CRASH_TOKEN) it says so and passes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: The commit of the release candidate
+        required: true
+      baseline:
+        description: The commit of the release before (empty, no comparison)
+        required: false
+      days:
+        description: How many days of reports to take
+        required: false
+        default: "14"
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+      baseline:
+        type: string
+        required: false
+      days:
+        type: string
+        required: false
+        default: "14"
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Crash gate
+    runs-on: ubuntu-24.04
+    env:
+      DUMP_SYMS_VERSION: "2.3.9"
+      STACKWALK_VERSION: "0.27.0"
+      EU07_CRASH_SERVER: ${{ vars.EU07_CRASH_SERVER }}
+      EU07_CRASH_TOKEN: ${{ secrets.EU07_CRASH_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: tools/crash
+
+      - name: Is there a report server
+        id: server
+        run: |
+          if [ -z "$EU07_CRASH_SERVER" ] || [ -z "$EU07_CRASH_TOKEN" ]; then
+            echo "No report server set up (vars.EU07_CRASH_SERVER, secrets.EU07_CRASH_TOKEN): nothing to gate on." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore the crash tools
+        if: steps.server.outputs.ready == 'true'
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crash-tools
+          key: crash-tools-dump_syms-${{ env.DUMP_SYMS_VERSION }}-stackwalk-${{ env.STACKWALK_VERSION }}
+
+      - name: Build the crash tools
+        if: steps.server.outputs.ready == 'true' && steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --locked --root ~/crash-tools dump_syms@${DUMP_SYMS_VERSION} minidump-stackwalk@${STACKWALK_VERSION}
+
+      - name: Aggregate the reports
+        if: steps.server.outputs.ready == 'true'
+        env:
+          DAYS: ${{ inputs.days }}
+        run: |
+          # the server and its token from the environment (EU07_CRASH_SERVER, EU07_CRASH_TOKEN), the outputs in the workspace
+          mkdir -p crash-gate
+          python3 tools/crash/aggregate.py --server --days "${DAYS:-14}" --symbols-url "${EU07_CRASH_SERVER%/}/symbols" \
+            --cache .crash-cache --markdown crash-gate/aggregate.md --json crash-gate/aggregate.json
+
+      - name: Gate the candidate
+        if: steps.server.outputs.ready == 'true'
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          set +e
+          python3 tools/crash/gate.py --summaries crash-gate/aggregate.json --candidate "$CANDIDATE" \
+            ${BASELINE:+--baseline "$BASELINE"} --markdown crash-gate/gate.md --json crash-gate/gate.json > /dev/null
+          status=$?
+          cat crash-gate/gate.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Keep the gate's tables
+        if: always() && steps.server.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crash-gate-${{ inputs.candidate }}
+          path: crash-gate/
+          retention-days: 90

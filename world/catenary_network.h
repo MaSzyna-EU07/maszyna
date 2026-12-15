@@ -87,6 +87,8 @@ struct span_points {
     // rozstaw przewodów jezdnych w uchwytach na początku i końcu przęsła, inny niż w typie (ramiona 6207/6208: 0,10 m); przechodzi
     // w rozstaw typu do pierwszego wieszaka. 0 = jak w typie
     double contact_spread[ 2 ] { 0.0, 0.0 };
+    // Ly przy podwieszeniu na początku i końcu przęsła (<0: z typu wg rozpiętości)
+    double y_length[ 2 ] { -1.0, -1.0 };
 };
 
 // policzone przęsło
