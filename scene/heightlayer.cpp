@@ -376,7 +376,7 @@ private:
         std::map<heightmap::chunk_key, std::shared_ptr<heightmap::chunk_data const>> chunks;
         for( auto const &key : Keys ) {
             if( auto chunk { m_terrain.read( key ) }; ( chunk != nullptr ) && chunk->valid() ) {
-                chunks.emplace( key, std::move( chunk ) );
+                chunks.try_emplace( key, std::move( chunk ) );
             }
         }
         for( auto iz = 0; iz < Grid.samples; ++iz ) {
