@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -479,14 +480,14 @@ void load(registry &Registry)
 		else
 		{
 			status << "line " << number << ": " << problem << "\n";
-			WriteLog("Editor: " + std::string{file_name} + ", line " + std::to_string(number) + " skipped: " + problem);
+			WriteLog(std::format("Editor: {}, line {} skipped: {}", file_name, number, problem));
 		}
 	}
 	std::stable_sort(Registry.sources.begin(), Registry.sources.end(), [](source const &Left, source const &Right) { return Left.priority < Right.priority; });
 	int counts[3]{0, 0, 0};
 	for (auto const &item : Registry.sources)
 		++counts[static_cast<int>(item.what)];
-	Registry.status = std::to_string(counts[0]) + " imagery, " + std::to_string(counts[1]) + " terrain, " + std::to_string(counts[2]) + " map layers\n" + status.str();
+	Registry.status = std::format("{} imagery, {} terrain, {} map layers\n{}", counts[0], counts[1], counts[2], status.str());
 }
 
 // the sources of the kind reaching into the rectangle, by priority
