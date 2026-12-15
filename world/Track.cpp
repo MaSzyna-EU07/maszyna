@@ -160,7 +160,7 @@ TSwitchExtension::~TSwitchExtension()
 /*
 TIsolated::TIsolated()
 { // utworznie pustego
-    TIsolated("none", NULL);
+    TIsolated("none", nullptr);
 };
 */
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :
@@ -2757,16 +2757,16 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
     }
     break;
     case tt_Cross: // skrzyżowanie dróg
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_0(), Point))
             return 2;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_1(), Point))
             return 3;
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(), Point))
             return 4;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(), Point))
             return 5;
         break;

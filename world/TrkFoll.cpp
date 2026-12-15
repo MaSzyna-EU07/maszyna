@@ -334,7 +334,7 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
           if (pCurrentTrack->eType==tt_Cross)
           {//zjazdu ze skrzyżowania nie da się określić przez (iPrevDirection) i (iNextDirection)
            //int segment=Owner->RouteWish(pCurrentTrack); //numer segmentu dla skrzyżowań
-           //pCurrentTrack->SwitchForced(abs(segment)-1,NULL); //tymczasowo ustawienie tego segmentu
+           //pCurrentTrack->SwitchForced(abs(segment)-1,nullptr); //tymczasowo ustawienie tego segmentu
            //pCurrentSegment=pCurrentTrack->CurrentSegment(); //odświeżyć sobie wskaźnik segmentu
           (?)
           }
