@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
 #include <array>
 #include <cstddef>
@@ -605,7 +606,7 @@ rope_clamp_model( catenary::wire_data const &Rope ) {
     for( auto const &variant : variants ) {
         if( std::abs( variant.first - area ) < std::abs( best.first - area ) ) { best = variant; }
     }
-    return "siec_trakcyjna/components/5440-0" + std::to_string( best.second ) + ".t3d";
+    return std::format( "siec_trakcyjna/components/5440-0{}.t3d", best.second );
 }
 
 // zacisk linki Y na linie nośnej (KUCA 5520-16/17/18, CuNi2Si; Jan 2026-12-04): wykonanie wg liny nośnej - L25-95, L25-120, L25-150.
