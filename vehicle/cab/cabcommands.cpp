@@ -362,6 +362,13 @@ void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &C
 
 void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 {
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the press has already switched the battery over, so its state doesn't tell which of the buttons is held down
+		OnCommand_batteryenable(Train, Command);
+		OnCommand_batterydisable(Train, Command);
+		return;
+	}
 	if (Train->allowBatteryToggle || Command.action != GLFW_REPEAT)
 	{
 		// keep the switch from flipping back and forth if key is held down
