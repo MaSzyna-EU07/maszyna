@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -26,7 +27,7 @@ to_number( std::string const &Text, double &Value ) {
 }
 
 bool
-to_role( std::string const &Text, overlap_role &Role ) {
+to_role( std::string_view const Text, overlap_role &Role ) {
     if( Text == "-" ) { Role = overlap_role::none; return true; }
     if( Text == "anchor" ) { Role = overlap_role::anchor; return true; }
     if( Text == "work" ) { Role = overlap_role::work; return true; }
