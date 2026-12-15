@@ -110,6 +110,16 @@ std::uint8_t engine_of(physics::Vehicle const &Physics) {
 	}
 }
 
+// what the driver of the train goes by, from its current orders
+std::uint8_t movement_of(DriverOrders const &Order) {
+	using enum DriverOrder;
+	if (Order.HasAny(obeyTrain))
+		return blackbox::movements::train;
+	if (Order.HasAny(shunt | looseShunt | connect))
+		return blackbox::movements::shunting;
+	return blackbox::movements::other;
+}
+
 // the lights at an end of the train: of its head or of its tail, at the end of that vehicle turned away from the rest
 std::uint16_t outward_lights(TDynamicObject const *Vehicle, bool const Head) {
 	if (Vehicle == nullptr || Vehicle->physics == nullptr)
@@ -435,9 +445,7 @@ void blackbox_recorder::write_cab() {
 	sample.acceleration = static_cast<float>(controlling->AccS());
 	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
-		auto const order{owner->order_current()};
-		sample.movement = order.HasAny(DriverOrder::obeyTrain) ? blackbox::movements::train :
-		                  order.HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect) ? blackbox::movements::shunting : blackbox::movements::other;
+		sample.movement = movement_of(owner->order_current());
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
 		sample.light_hint_tail = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::rear));
 	}
