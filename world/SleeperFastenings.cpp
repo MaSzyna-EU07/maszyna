@@ -276,218 +276,297 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
     return merged_rails( hits );
 }
 
-std::vector<fastening> fastened_rails::on( beam const &Beam, beam_model const &Model ) const {
+namespace {
 
-    std::vector<fastening> result;
-    auto const span { Beam.to - Beam.from };
-    auto const length { glm::length( plan( span ) ) };
-    if( length < 0.1 ) {
-        return result;
-    }
-    auto const axis { plan( span ) / length };
-    auto const rails { rails_on( Beam ) };
-    auto const point = [&]( double const At ) {
-        return Beam.from + span * ( At / length ); };
-    auto const has = [&]( int const Part ) {
-        return Model.parts[ Part ] != nullptr; };
+// the fastenings of the rails lying across a timber laid on it (fastened_rails::on()), before they're fitted to the room between them
+class timber_fastenings {
+
+public:
+    timber_fastenings( beam const &Beam, beam_model const &Model, std::vector<fastened_rails::hit> const &Rails, std::vector<fastening> &Result ) :
+        m_beam { Beam },
+        m_model { Model },
+        m_rails { Rails },
+        m_result { Result },
+        m_span { Beam.to - Beam.from },
+        m_length { glm::length( plan( m_span ) ) },
+        m_axis { plan( m_span ) / m_length } {}
+    void lay();
+
+private:
+    using hit = fastened_rails::hit;
+    using role = fastened_rails::role;
+    // a fastening of two rails holding the most of the rails under it
+    struct seating {
+        std::size_t covered { 0 }; // the rails it holds, from the first of them
+        std::size_t from { 0 };
+        double origin { 0.0 }; // of the fastening along the timber
+        double turn { 1.0 }; // the way its seats lie along the timber
+    };
+
+    glm::dvec3 point( double const At ) const {
+        return m_beam.from + m_span * ( At / m_length ); }
+    bool has( int const Part ) const {
+        return m_model.parts[ Part ] != nullptr; }
     // a fastening of two rails with its seats at the origin the way given, holding more rails than its seats, as the rails of a frog
     // or two rails with a check rail between: stretched under the rails from the first to the last and their check rails, its ends with
     // the clips past the feet of the outer ones, short of the feet of the rails beside
-    auto const whole = [&]( std::size_t const First, std::size_t const Last, double const Origin, double const Turn ) {
-        auto const &reach { Model.spans[ part_check ] };
-        auto low { std::numeric_limits<double>::max() };
-        auto high { std::numeric_limits<double>::lowest() };
-        for( auto index { First }; index <= Last; ++index ) {
-            auto const &rail { rails[ index ] };
-            for( auto const at : { rail.at, rail.kind == role::checked ? rail.at + check_seats / glm::dot( rail.inward, axis ) : rail.at } ) {
-                low = std::min( low, at - rail.foot - fastening_clip );
-                high = std::max( high, at + rail.foot + fastening_clip );
-            }
-        }
-        if( First > 0 ) {
-            low = std::max( low, rails[ First - 1 ].at + rails[ First - 1 ].foot + fastening_gap );
-        }
-        if( Last + 1 < rails.size() ) {
-            high = std::min( high, rails[ Last + 1 ].at - rails[ Last + 1 ].foot - fastening_gap );
-        }
-        low = std::min( low, Origin + std::min( Turn * reach.x, Turn * reach.y ) );
-        high = std::max( high, Origin + std::max( Turn * reach.x, Turn * reach.y ) );
-        auto const scale { ( high - low ) / ( reach.y - reach.x ) };
-        return fastening { part_check, point( Origin ), axis * Turn, static_cast<float>( scale ), 0.f,
-            static_cast<float>( Turn * ( 0.5 * ( low + high ) - Origin ) - scale * 0.5 * ( reach.x + reach.y ) ), true, true }; };
+    fastening whole( std::size_t First, std::size_t Last, double Origin, double Turn ) const;
+    // the seats of a fastening of two rails holding the most of the rails from the first to the last, with two of them side by side
+    // in its seats
+    seating best_seat( std::size_t First, std::size_t Last ) const;
     // the rails from the first to the last under fastenings of two rails, each with its seats under two rails side by side and over as
     // many of the rails around as it reaches: the one holding the most first, the rails before and after it in turn
-    std::function<void( std::size_t, std::size_t )> crowd = [&]( std::size_t const First, std::size_t const Last ) {
-        auto const &reach { Model.spans[ part_check ] };
-        std::size_t covered { 0 };
-        std::size_t from { First };
-        auto origin { 0.0 };
-        auto turn { 1.0 };
-        for( auto seat { First }; seat < Last; ++seat ) {
-            for( auto const direction : { 1.0, -1.0 } ) {
-                auto const at { 0.5 * ( rails[ seat ].at + rails[ seat + 1 ].at - direction * check_seats ) };
-                auto const low { at + std::min( direction * reach.x, direction * reach.y ) };
-                auto const high { at + std::max( direction * reach.x, direction * reach.y ) };
-                if( rails[ seat ].at < low || rails[ seat + 1 ].at > high ) {
-                    continue;
-                }
-                auto start { seat };
-                while( start > First && rails[ start - 1 ].at >= low ) {
-                    --start;
-                }
-                auto end { seat + 1 };
-                while( end < Last && rails[ end + 1 ].at <= high ) {
-                    ++end;
-                }
-                if( end - start + 1 > covered ) {
-                    covered = end - start + 1;
-                    from = start;
-                    origin = at;
-                    turn = direction;
-                }
-            }
-        }
-        if( covered < 2 ) {
-            for( auto rail { First }; rail <= Last; ++rail ) {
-                result.emplace_back( part_plate, point( rails[ rail ].at ), rails[ rail ].inward );
-            }
-            return;
-        }
-        result.push_back( covered > 2 ?
-            whole( from, from + covered - 1, origin, turn ) :
-            fastening { part_check, point( origin ), axis * turn, 1.f, static_cast<float>( 0.5 * check_seats ), 0.f, true } );
-        if( from > First ) {
-            crowd( First, from - 1 );
-        }
-        if( from + covered <= Last ) {
-            crowd( from + covered, Last );
-        }
-    };
+    void crowd( std::size_t First, std::size_t Last );
     // the rails and the check rails along the timber, each with its foot over the foot of the one beside, with a check rail between two
     // of them, as at the obtuse crossings of the slips, none a stock rail: from the first rail to the last, held by one fastening. a
     // check rail where a rail lies is that rail
-    std::vector runs( rails.size(), rails.size() ); // of the first rail of each, the last
-    std::vector<bool> run( rails.size(), false );
+    void find_runs();
+    // the last of three rails or more close beside one another from the index, as at the crossings of the slips, none a stock rail or
+    // with a check rail
+    std::size_t last_crowded( std::size_t Index ) const;
+    // two rails close beside each other, neither a stock rail
+    void pair( hit const &Rail, hit const &Other );
+    // a rail by itself
+    void single( hit const &Rail );
+
+    beam const &m_beam;
+    beam_model const &m_model;
+    std::vector<hit> const &m_rails;
+    std::vector<fastening> &m_result;
+    glm::dvec3 m_span;
+    double m_length;
+    glm::dvec2 m_axis;
+    std::vector<std::size_t> m_runs; // of the first rail of each run (find_runs()), the last; of any other one, no rail
+    std::vector<bool> m_run; // the rail is in a run
+};
+
+void timber_fastenings::lay() {
+
+    m_runs.assign( m_rails.size(), m_rails.size() );
+    m_run.assign( m_rails.size(), false );
     if( has( part_check ) ) {
-        struct line {
-            double at;
-            double foot;
-            std::size_t rail;
-            bool check;
-        };
-        std::vector<line> lines;
-        for( std::size_t index = 0; index < rails.size(); ++index ) {
-            auto const &rail { rails[ index ] };
-            lines.emplace_back( rail.at, rail.foot, index, false );
-            if( rail.kind != role::checked ) {
-                continue;
-            }
-            auto const at { rail.at + check_seats / glm::dot( rail.inward, axis ) };
-            if( std::none_of( rails.begin(), rails.end(), [&]( hit const &Other ) { return std::abs( Other.at - at ) < fastening_nose; } ) ) {
-                lines.emplace_back( at, rail.foot, index, true );
-            }
-        }
-        std::ranges::stable_sort( lines, []( line const &Left, line const &Right ) { return Left.at < Right.at; } );
-        for( std::size_t first = 0; first < lines.size(); ) {
-            auto last { first };
-            while( last + 1 < lines.size() && lines[ last + 1 ].at - lines[ last ].at < lines[ last ].foot + lines[ last + 1 ].foot ) {
-                ++last;
-            }
-            auto const between { last > first + 1 && std::any_of( lines.begin() + first + 1, lines.begin() + last, []( line const &Line ) { return Line.check; } ) };
-            auto low { rails.size() };
-            auto high { std::size_t { 0 } };
-            auto stock { false };
-            for( auto index { first }; index <= last; ++index ) {
-                low = std::min( low, lines[ index ].rail );
-                high = std::max( high, lines[ index ].rail );
-                stock = stock || rails[ lines[ index ].rail ].kind == role::stock;
-            }
-            if( between && false == stock && false == run[ low ] ) {
-                runs[ low ] = high;
-                std::fill( run.begin() + low, run.begin() + high + 1, true );
-            }
-            first = last + 1;
-        }
+        find_runs();
     }
-    for( std::size_t index = 0; index < rails.size(); ++index ) {
-        auto const &rail { rails[ index ] };
-        if( runs[ index ] < rails.size() ) {
-            auto const &reach { Model.spans[ part_check ] };
-            auto const last { runs[ index ] };
-            result.push_back( whole( index, last, 0.5 * ( rail.at + rails[ last ].at - reach.x - reach.y ), 1.0 ) );
+    for( std::size_t index = 0; index < m_rails.size(); ++index ) {
+        auto const &rail { m_rails[ index ] };
+        if( m_runs[ index ] < m_rails.size() ) {
+            auto const &reach { m_model.spans[ part_check ] };
+            auto const last { m_runs[ index ] };
+            m_result.push_back( whole( index, last, 0.5 * ( rail.at + m_rails[ last ].at - reach.x - reach.y ), 1.0 ) );
             index = last;
             continue;
         }
-        // three rails or more close beside one another, as at the crossings of the slips, none a stock rail or with a check rail
-        auto last { index };
-        while( last + 1 < rails.size() && rails[ last + 1 ].at - rails[ last ].at < fastening_crowd && rails[ last ].kind == role::plain && rails[ last + 1 ].kind == role::plain && false == run[ last + 1 ] ) {
-            ++last;
-        }
-        if( last >= index + 2 && has( part_check ) ) {
+        if( auto const last { last_crowded( index ) }; last >= index + 2 && has( part_check ) ) {
             crowd( index, last );
             index = last;
             continue;
         }
-        if( index + 1 < rails.size() && rails[ index + 1 ].at - rail.at < fastening_pair && rail.kind != role::stock && rails[ index + 1 ].kind != role::stock && false == run[ index + 1 ] ) {
-            auto const &other { rails[ index + 1 ] };
-            // a rail of the two with its check rail on the side away from the other one in the fastening with the check rail,
-            // the other one in a plate of its own
-            auto const away = [&]( hit const &Rail, double const Toward ) {
-                return Rail.kind == role::checked && glm::dot( Rail.inward, axis ) * Toward < 0.0; };
-            auto const awayfirst { away( rail, 1.0 ) };
-            if( auto const awaysecond { away( other, -1.0 ) }; has( part_check ) && ( awayfirst || awaysecond ) ) {
-                auto const joined { other.at - rail.at < fastening_nose };
-                for( auto const &[ one, checked ] : { std::make_pair( &rail, awayfirst ), std::make_pair( &other, awaysecond ) } ) {
-                    if( checked ) {
-                        result.emplace_back( part_check, point( one->at ), one->inward, 1.f, static_cast<float>( 0.5 * check_seats ) );
-                    }
-                    else if( false == joined ) {
-                        result.emplace_back( part_plate, point( one->at ), one->inward );
-                    }
-                }
-            }
-            else if( other.at - rail.at < fastening_nose ) {
-                result.emplace_back( part_plate, point( 0.5 * ( rail.at + other.at ) ), rail.inward );
-            }
-            else if( has( part_check ) ) {
-                result.emplace_back( part_check, point( 0.5 * ( rail.at + other.at - check_seats ) ), axis, 1.f, static_cast<float>( 0.5 * check_seats ), 0.f, true );
-            }
-            else {
-                result.emplace_back( part_plate, point( rail.at ), rail.inward );
-                result.emplace_back( part_plate, point( other.at ), other.inward );
-            }
+        if( index + 1 < m_rails.size() && m_rails[ index + 1 ].at - rail.at < fastening_pair && rail.kind != role::stock && m_rails[ index + 1 ].kind != role::stock && false == m_run[ index + 1 ] ) {
+            pair( rail, m_rails[ index + 1 ] );
             ++index;
             continue;
         }
-        switch( rail.kind ) {
-            case role::stock: {
-                result.push_back( { has( part_chair ) ? part_chair : part_plate, point( rail.at ), -rail.inward } );
-                if( has( part_chair ) ) {
-                    // the rail on a plate as wide as its foot, between the brace and the slide plate
-                    auto const &plate { Model.spans[ part_plate ] };
-                    auto const low { -rail.foot };
-                    auto const high { std::min<double>( rail.foot, Model.spans[ part_chair ].x ) };
-                    auto const scale { ( high - low ) / ( plate.y - plate.x ) };
-                    result.emplace_back( part_plate, point( rail.at ), -rail.inward, static_cast<float>( scale ), 0.f, static_cast<float>( low - scale * plate.x ) );
-                }
-                if( has( part_slide ) ) {
-                    // the slide plate from the edge of the foot of the stock rail on, not under it
-                    auto const &slide { Model.spans[ part_slide ] };
-                    auto const edge { std::min<double>( slide.y, -rail.foot ) };
-                    result.emplace_back( part_slide, point( rail.at ), -rail.inward, static_cast<float>( ( edge - slide.x ) / ( slide.y - slide.x ) ), slide.y, static_cast<float>( edge - slide.y ) );
-                }
-                break;
+        single( rail );
+    }
+}
+
+fastening timber_fastenings::whole( std::size_t const First, std::size_t const Last, double const Origin, double const Turn ) const {
+
+    auto const &reach { m_model.spans[ part_check ] };
+    auto low { std::numeric_limits<double>::max() };
+    auto high { std::numeric_limits<double>::lowest() };
+    for( auto index { First }; index <= Last; ++index ) {
+        auto const &rail { m_rails[ index ] };
+        for( auto const at : { rail.at, rail.kind == role::checked ? rail.at + check_seats / glm::dot( rail.inward, m_axis ) : rail.at } ) {
+            low = std::min( low, at - rail.foot - fastening_clip );
+            high = std::max( high, at + rail.foot + fastening_clip );
+        }
+    }
+    if( First > 0 ) {
+        low = std::max( low, m_rails[ First - 1 ].at + m_rails[ First - 1 ].foot + fastening_gap );
+    }
+    if( Last + 1 < m_rails.size() ) {
+        high = std::min( high, m_rails[ Last + 1 ].at - m_rails[ Last + 1 ].foot - fastening_gap );
+    }
+    low = std::min( low, Origin + std::min( Turn * reach.x, Turn * reach.y ) );
+    high = std::max( high, Origin + std::max( Turn * reach.x, Turn * reach.y ) );
+    auto const scale { ( high - low ) / ( reach.y - reach.x ) };
+    return fastening { part_check, point( Origin ), m_axis * Turn, static_cast<float>( scale ), 0.f,
+        static_cast<float>( Turn * ( 0.5 * ( low + high ) - Origin ) - scale * 0.5 * ( reach.x + reach.y ) ), true, true };
+}
+
+timber_fastenings::seating timber_fastenings::best_seat( std::size_t const First, std::size_t const Last ) const {
+
+    auto const &reach { m_model.spans[ part_check ] };
+    seating best { 0, First };
+    for( auto seat { First }; seat < Last; ++seat ) {
+        for( auto const direction : { 1.0, -1.0 } ) {
+            auto const at { 0.5 * ( m_rails[ seat ].at + m_rails[ seat + 1 ].at - direction * check_seats ) };
+            auto const low { at + std::min( direction * reach.x, direction * reach.y ) };
+            auto const high { at + std::max( direction * reach.x, direction * reach.y ) };
+            if( m_rails[ seat ].at < low || m_rails[ seat + 1 ].at > high ) {
+                continue;
             }
-            case role::checked: {
-                result.push_back( { has( part_check ) ? part_check : part_plate, point( rail.at ), rail.inward, 1.f, has( part_check ) ? static_cast<float>( 0.5 * check_seats ) : 0.f } );
-                break;
+            auto start { seat };
+            while( start > First && m_rails[ start - 1 ].at >= low ) {
+                --start;
             }
-            default: {
-                result.emplace_back( part_plate, point( rail.at ), rail.inward );
-                break;
+            auto end { seat + 1 };
+            while( end < Last && m_rails[ end + 1 ].at <= high ) {
+                ++end;
+            }
+            if( end - start + 1 > best.covered ) {
+                best = { end - start + 1, start, at, direction };
             }
         }
     }
+    return best;
+}
+
+void timber_fastenings::crowd( std::size_t const First, std::size_t const Last ) {
+
+    auto const [ covered, from, origin, turn ] { best_seat( First, Last ) };
+    if( covered < 2 ) {
+        for( auto rail { First }; rail <= Last; ++rail ) {
+            m_result.emplace_back( part_plate, point( m_rails[ rail ].at ), m_rails[ rail ].inward );
+        }
+        return;
+    }
+    m_result.push_back( covered > 2 ?
+        whole( from, from + covered - 1, origin, turn ) :
+        fastening { part_check, point( origin ), m_axis * turn, 1.f, static_cast<float>( 0.5 * check_seats ), 0.f, true } );
+    if( from > First ) {
+        crowd( First, from - 1 );
+    }
+    if( from + covered <= Last ) {
+        crowd( from + covered, Last );
+    }
+}
+
+void timber_fastenings::find_runs() {
+
+    struct line {
+        double at;
+        double foot;
+        std::size_t rail;
+        bool check;
+    };
+    std::vector<line> lines;
+    for( std::size_t index = 0; index < m_rails.size(); ++index ) {
+        auto const &rail { m_rails[ index ] };
+        lines.emplace_back( rail.at, rail.foot, index, false );
+        if( rail.kind != role::checked ) {
+            continue;
+        }
+        auto const at { rail.at + check_seats / glm::dot( rail.inward, m_axis ) };
+        if( std::none_of( m_rails.begin(), m_rails.end(), [&]( hit const &Other ) { return std::abs( Other.at - at ) < fastening_nose; } ) ) {
+            lines.emplace_back( at, rail.foot, index, true );
+        }
+    }
+    std::ranges::stable_sort( lines, []( line const &Left, line const &Right ) { return Left.at < Right.at; } );
+    for( std::size_t first = 0; first < lines.size(); ) {
+        auto last { first };
+        while( last + 1 < lines.size() && lines[ last + 1 ].at - lines[ last ].at < lines[ last ].foot + lines[ last + 1 ].foot ) {
+            ++last;
+        }
+        auto const between { last > first + 1 && std::any_of( lines.begin() + first + 1, lines.begin() + last, []( line const &Line ) { return Line.check; } ) };
+        auto low { m_rails.size() };
+        auto high { std::size_t { 0 } };
+        auto stock { false };
+        for( auto index { first }; index <= last; ++index ) {
+            low = std::min( low, lines[ index ].rail );
+            high = std::max( high, lines[ index ].rail );
+            stock = stock || m_rails[ lines[ index ].rail ].kind == role::stock;
+        }
+        if( between && false == stock && false == m_run[ low ] ) {
+            m_runs[ low ] = high;
+            std::fill( m_run.begin() + low, m_run.begin() + high + 1, true );
+        }
+        first = last + 1;
+    }
+}
+
+std::size_t timber_fastenings::last_crowded( std::size_t const Index ) const {
+
+    auto last { Index };
+    while( last + 1 < m_rails.size() && m_rails[ last + 1 ].at - m_rails[ last ].at < fastening_crowd && m_rails[ last ].kind == role::plain && m_rails[ last + 1 ].kind == role::plain && false == m_run[ last + 1 ] ) {
+        ++last;
+    }
+    return last;
+}
+
+void timber_fastenings::pair( hit const &rail, hit const &other ) {
+
+    // a rail of the two with its check rail on the side away from the other one in the fastening with the check rail,
+    // the other one in a plate of its own
+    auto const away = [&]( hit const &Rail, double const Toward ) {
+        return Rail.kind == role::checked && glm::dot( Rail.inward, m_axis ) * Toward < 0.0; };
+    auto const awayfirst { away( rail, 1.0 ) };
+    if( auto const awaysecond { away( other, -1.0 ) }; has( part_check ) && ( awayfirst || awaysecond ) ) {
+        auto const joined { other.at - rail.at < fastening_nose };
+        for( auto const &[ one, checked ] : { std::make_pair( &rail, awayfirst ), std::make_pair( &other, awaysecond ) } ) {
+            if( checked ) {
+                m_result.emplace_back( part_check, point( one->at ), one->inward, 1.f, static_cast<float>( 0.5 * check_seats ) );
+            }
+            else if( false == joined ) {
+                m_result.emplace_back( part_plate, point( one->at ), one->inward );
+            }
+        }
+    }
+    else if( other.at - rail.at < fastening_nose ) {
+        m_result.emplace_back( part_plate, point( 0.5 * ( rail.at + other.at ) ), rail.inward );
+    }
+    else if( has( part_check ) ) {
+        m_result.emplace_back( part_check, point( 0.5 * ( rail.at + other.at - check_seats ) ), m_axis, 1.f, static_cast<float>( 0.5 * check_seats ), 0.f, true );
+    }
+    else {
+        m_result.emplace_back( part_plate, point( rail.at ), rail.inward );
+        m_result.emplace_back( part_plate, point( other.at ), other.inward );
+    }
+}
+
+void timber_fastenings::single( hit const &rail ) {
+
+    switch( rail.kind ) {
+        case role::stock: {
+            m_result.push_back( { has( part_chair ) ? part_chair : part_plate, point( rail.at ), -rail.inward } );
+            if( has( part_chair ) ) {
+                // the rail on a plate as wide as its foot, between the brace and the slide plate
+                auto const &plate { m_model.spans[ part_plate ] };
+                auto const low { -rail.foot };
+                auto const high { std::min<double>( rail.foot, m_model.spans[ part_chair ].x ) };
+                auto const scale { ( high - low ) / ( plate.y - plate.x ) };
+                m_result.emplace_back( part_plate, point( rail.at ), -rail.inward, static_cast<float>( scale ), 0.f, static_cast<float>( low - scale * plate.x ) );
+            }
+            if( has( part_slide ) ) {
+                // the slide plate from the edge of the foot of the stock rail on, not under it
+                auto const &slide { m_model.spans[ part_slide ] };
+                auto const edge { std::min<double>( slide.y, -rail.foot ) };
+                m_result.emplace_back( part_slide, point( rail.at ), -rail.inward, static_cast<float>( ( edge - slide.x ) / ( slide.y - slide.x ) ), slide.y, static_cast<float>( edge - slide.y ) );
+            }
+            break;
+        }
+        case role::checked: {
+            m_result.push_back( { has( part_check ) ? part_check : part_plate, point( rail.at ), rail.inward, 1.f, has( part_check ) ? static_cast<float>( 0.5 * check_seats ) : 0.f } );
+            break;
+        }
+        default: {
+            m_result.emplace_back( part_plate, point( rail.at ), rail.inward );
+            break;
+        }
+    }
+}
+
+} // namespace
+
+std::vector<fastening> fastened_rails::on( beam const &Beam, beam_model const &Model ) const {
+
+    std::vector<fastening> result;
+    if( glm::length( plan( Beam.to - Beam.from ) ) < 0.1 ) {
+        return result;
+    }
+    auto const rails { rails_on( Beam ) };
+    timber_fastenings { Beam, Model, rails, result }.lay();
     fit( result, Beam, Model );
     lift( result, rails, Beam, Model );
     along( result, Beam, Model );
