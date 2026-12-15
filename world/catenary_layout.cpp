@@ -58,7 +58,8 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
         }
         else if( key == "curve_messenger" ) {
             // curve_messenger <promień> <przesunięcie liny na zewnątrz łuku>
-            double radius { 0.0 }, outward { 0.0 };
+            double radius { 0.0 };
+            double outward { 0.0 };
             if( index + 2 <= count && to_number( Tokens[ index ], radius ) && to_number( Tokens[ index + 1 ], outward ) && radius > 0.0 ) {
                 if( false == m_messengeroutwardread ) { m_messengeroutward.clear(); m_messengeroutwardread = true; }
                 m_messengeroutward.emplace_back( radius, outward );
@@ -117,7 +118,8 @@ bool line_tables::parse_row( std::string const &Row ) {
     }
     if( key != "line" && key != "type" ) { return false; }
     // numer linii albo symbol sieci, a dalej tekst do końca wiersza
-    std::string name, text;
+    std::string name;
+    std::string text;
     words >> name;
     if( words.fail() ) { return false; }
     std::getline( words >> std::ws, text );
