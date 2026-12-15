@@ -86,16 +86,18 @@ enum class falling
 // always took it), wet above zero. Rain: whether a description says rain (true) or snow (false) whatever the temperature
 inline falling falling_kind(float const Temperature, std::optional<float> const Wetbulb, std::optional<bool> const Rain)
 {
+	using enum falling;
+
 	auto const reference{Wetbulb.value_or(Temperature)};
 	if (Rain)
 	{
 		if (*Rain)
-			return (Temperature <= 0.f) ? falling::freezing_rain : falling::rain;
-		return (reference > 0.f) ? falling::wet_snow : falling::snow;
+			return (Temperature <= 0.f) ? freezing_rain : rain;
+		return (reference > 0.f) ? wet_snow : snow;
 	}
 	if (reference > 1.f)
-		return falling::rain;
-	return (reference > 0.f) ? falling::wet_snow : falling::snow;
+		return rain;
+	return (reference > 0.f) ? wet_snow : snow;
 }
 
 inline bool is_snow(falling const Kind)
