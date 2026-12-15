@@ -123,8 +123,7 @@ void EtcsTrackConditions::updateOne(Stored &Condition, EtcsTrainPlace const &Pla
 	if (kind == tractionSystem)
 		tractionInForce = Condition.condition.value;
 	// the horn is asked for until the head leaves the area, the others until the rear does
-	auto const left{kind == soundHorn ? Place.front > end : Place.front - Place.length > end};
-	if (false == left)
+	if (auto const left{kind == soundHorn ? Place.front > end : Place.front - Place.length > end}; false == left)
 	{
 		Condition.phase = EtcsConditionPhase::inForce;
 		return;

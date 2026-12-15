@@ -133,10 +133,9 @@ void TSecuritySystem::update(double dt, double vel, bool pwr, int cab)
 	}
 
 	bool just_powered_on = !power && pwr;
-	bool just_activated = CabDependent && cabactive != cab;
 
 	/* enabling battery */
-	if (cabsignal_enabled && (just_powered_on || just_activated))
+	if (bool just_activated = CabDependent && cabactive != cab; cabsignal_enabled && (just_powered_on || just_activated))
 	{
 		cabsignal_active = true;
 		alert_timer = SoundSignalDelay;

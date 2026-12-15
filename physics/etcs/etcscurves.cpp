@@ -135,8 +135,7 @@ double EtcsWarningMargin(double const Speed)
 double EtcsBasicDeceleration(double const Speed, double const Lambda)
 {
 	auto const lambda{std::clamp(Lambda, 30.0, 250.0)};
-	auto const limit{16.85 * std::pow(lambda, 0.428)};
-	if (Speed <= limit)
+	if (auto const limit{16.85 * std::pow(lambda, 0.428)}; Speed <= limit)
 		return 0.0075 * lambda + 0.076;
 	// the last band is open upwards; a speed that is not a number falls through all of them to it too
 	auto const band{std::ranges::find_if(kBands, [Speed](Band const &Entry) { return Speed <= Entry.upTo; })};
@@ -392,8 +391,7 @@ EtcsSupervision EtcsSupervisor::Supervise(EtcsSupervisionInput const &Input) con
 	auto shown{std::numeric_limits<double>::max()};
 	for (auto const &target : curves)
 	{
-		auto const endOfMovement{target.target.kind != EtcsTarget::Kind::speedDecrease};
-		if (target.target.location < Input.front && false == endOfMovement)
+		if (auto const endOfMovement{target.target.kind != EtcsTarget::Kind::speedDecrease}; target.target.location < Input.front && false == endOfMovement)
 			continue;
 		auto const limits{limitsOf(target, Input)};
 		auto const releasing{target.target.release && inRelease};

@@ -244,11 +244,10 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 		// the traction selector of a dual-mode vehicle on the genset isolates the pantographs
 		localvoltage = Genset.voltage;
 	}
-	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits
-	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()))};
-
-	// optional automatic circuit start, once the circuit is initialised
-	if (lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
+	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits; then the optional automatic circuit
+	// start, once the circuit is initialised
+	if (auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()))};
+	    lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
 	{
 		MainSwitch(true);
 	}
