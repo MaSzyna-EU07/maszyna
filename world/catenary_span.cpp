@@ -832,7 +832,7 @@ struct clamp_taking {
         add( model, place );
         auto const at { fitting_point( place, eye ) };
         move_end( catenary::element_kind::hanger, place.position, wire, at );
-        eyes.push_back( { at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
+        eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
     // kausze wieszaków (Jan 2026-12-04, "co z chomątówkami dla przęseł i wieszaków"): wieszak między dwoma uchami uchwytów obiega na
@@ -874,8 +874,8 @@ struct clamp_taking {
             auto const other { end( to, into * -1.0, alongto ) };
             path.insert( path.end(), other.rbegin(), other.rend() );
             for( std::size_t index = 1; index < path.size(); ++index ) {
-                dressed.push_back( { catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },
-                    catenary::vec3 { path[ index ].x, path[ index ].y, path[ index ].z }, element_kind::hanger } );
+                dressed.emplace_back( catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },
+                    catenary::vec3 { path[ index ].x, path[ index ].y, path[ index ].z }, element_kind::hanger );
             }
             return true; } );
         geometry.elements.insert( geometry.elements.end(), dressed.begin(), dressed.end() );
