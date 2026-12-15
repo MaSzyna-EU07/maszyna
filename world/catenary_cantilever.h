@@ -434,7 +434,7 @@ public:
     // odgromnik (wpis "arrester" - te same pola co "earthing_arm": mocowanie wg głębokości słupa, tył, punkt linki "wire", płyta)
     catenary::earthing_arm const *arrester( std::string const &Name ) const;
     // przewód uszyniający: podany z nazwy albo pierwszy zdefiniowany (pusta nazwa); nullptr - żaden
-    catenary::earthing_line const *earthing_line( std::string const &Name = {} ) const;
+    catenary::earthing_line const *earthing_line( std::string_view Name = {} ) const;
     std::vector<catenary::earthing_line> const &earthing_lines() const { return m_earthing_lines; }
     catenary::lpn_model const *lpn_model( std::string const &Name ) const;
     std::map<std::string, catenary::lpn_model, std::less<>> const &lpn_models() const { return m_lpn_models; }
@@ -452,7 +452,7 @@ public:
     gantry_mast const *mast( std::string const &Name ) const;
     // zwis rodziny Drop pasuje do dźwigara: "drop" dźwigara może podawać kilka rodzin po przecinku (półbramki 1901 i ESN-540 biorą
     // i 4840, i ESN-544 - Jan 2026-10-30)
-    static bool drop_fits( gantry_beam const &Beam, std::string const &Drop );
+    static bool drop_fits( gantry_beam const &Beam, std::string_view Drop );
     // dwie rodziny zwisów wymienne: ta sama albo obie pasują do któregoś dźwigara
     bool drops_interchangeable( std::string const &First, std::string const &Second ) const;
     gantry_beam const *beam( std::string const &Name ) const;

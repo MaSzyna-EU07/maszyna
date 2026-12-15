@@ -884,7 +884,7 @@ cantilever_pole const *cantilever_catalog::pole( std::string const &Name ) const
     return ( lookup != m_poles.end() ? &lookup->second : nullptr );
 }
 
-catenary::earthing_line const *cantilever_catalog::earthing_line( std::string const &Name ) const {
+catenary::earthing_line const *cantilever_catalog::earthing_line( std::string_view const Name ) const {
     for( auto const &line : m_earthing_lines ) { if( Name.empty() || line.name == Name ) { return &line; } }
     return nullptr;
 }
@@ -965,7 +965,7 @@ gantry_mast const *cantilever_catalog::mast( std::string const &Name ) const {
     return ( lookup != m_masts.end() ? &lookup->second : nullptr );
 }
 
-bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string const &Drop ) {
+bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string_view const Drop ) {
     if( Drop.empty() ) { return false; }
     std::size_t start { 0 };
     while( start <= Beam.drop.size() ) {
