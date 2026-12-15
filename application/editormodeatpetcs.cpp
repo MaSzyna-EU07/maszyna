@@ -108,18 +108,20 @@ bool renderAuthority(EtcsBaliseContent &Content, bool const BoundToSignal)
 
 int levelIndex(physics::EtcsLevel const Level)
 {
+	using enum physics::EtcsLevel;
 	switch (Level)
 	{
-	case physics::EtcsLevel::level0: return 0;
-	case physics::EtcsLevel::level2: return 2;
-	case physics::EtcsLevel::ntc: return 3;
+	case level0: return 0;
+	case level2: return 2;
+	case ntc: return 3;
 	default: return 1;
 	}
 }
 
 physics::EtcsLevel levelOfIndex(int const Index)
 {
-	std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
+	using enum physics::EtcsLevel;
+	std::array const levels{level0, level1, level2, ntc};
 	return levels[std::clamp(Index, 0, 3)];
 }
 
@@ -384,7 +386,8 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
 {
 	std::array const modes{STR_C("On sight (OS)"), STR_C("Shunting (SH)"), STR_C("Limited supervision (LS)")};
-	std::array const kinds{physics::EtcsMode::onSight, physics::EtcsMode::shunting, physics::EtcsMode::limitedSupervision};
+	using enum physics::EtcsMode;
+	std::array const kinds{onSight, shunting, limitedSupervision};
 	auto mode{static_cast<int>(std::ranges::find(kinds, Area.mode) - kinds.begin()) % static_cast<int>(kinds.size())};
 	auto changed{false};
 	if (comboField("##mode", mode, modes, 200.0f))
@@ -393,12 +396,12 @@ bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<Etcs
 		changed = true;
 	}
 	ImGui::SameLine();
-	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, Area.mode == physics::EtcsMode::limitedSupervision ? 160.0 : 60.0, "%.0f") || changed;
+	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, Area.mode == limitedSupervision ? 160.0 : 60.0, "%.0f") || changed;
 	ImGui::SameLine();
 	Erase = ImGui::SmallButton("x");
 	changed = numberField(STR_C("m from the group##mode"), Area.start, 0.0, 10000.0, "%.0f") || changed;
 	pickButton("start", Pick, {EtcsPick::List::modeArea, Index, false});
-	if (Area.mode != physics::EtcsMode::shunting)
+	if (Area.mode != shunting)
 	{
 		changed = numberField(STR_C("m long##mode"), Area.length, 1.0, 100000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::modeArea, Index, true});
@@ -626,30 +629,31 @@ void pickStretch(double &Start, double &Length, bool const End, double const Dis
 
 void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double const Distance)
 {
+	using enum EtcsPick::List;
 	auto const index{static_cast<std::size_t>(std::max(Pick.index, 0))};
 	switch (Pick.list)
 	{
-	case EtcsPick::List::condition:
+	case condition:
 		if (index < Content.conditions.size())
 			pickStretch(Content.conditions[index].start, Content.conditions[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::restriction:
+	case restriction:
 		if (index < Content.restrictions.size())
 			pickStretch(Content.restrictions[index].start, Content.restrictions[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::modeArea:
+	case modeArea:
 		if (index < Content.modeAreas.size())
 			pickStretch(Content.modeAreas[index].start, Content.modeAreas[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::crossing:
+	case crossing:
 		if (index < Content.levelCrossings.size())
 			pickStretch(Content.levelCrossings[index].start, Content.levelCrossings[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::levelBorder:
+	case levelBorder:
 		if (Content.levelOrder.has_value())
 			Content.levelOrder->distance = Distance;
 		break;
-	case EtcsPick::List::crossingDisc:
+	case crossingDisc:
 		if (Content.crossingDisc)
 			pickStretch(Content.crossingStart, Content.crossingLength, Pick.end && Content.crossingStart >= 0.0, Distance);
 		break;
