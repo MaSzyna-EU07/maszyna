@@ -392,7 +392,9 @@ existing data.
   runs without the circuit, its current and force by `WWList`, and the log says what is missing; the keys of the
   governor are the engine's and act with the circuit or without it, with `DieselTorqueModel=Yes` only (`GovernorDroop`
   with `DieselFillSteps:` in place of the PI governor, `DieselPartLoad:` for the moment and the fuel, `CompressorShaftPower` and the auxiliary powers on the
-  shaft). Notices: nobody until `dynamic/pkp/sm41_v1` takes `docs/sm41_v1/sm41.fiz`. The SM41 then:
+  shaft). With the steps of the fill, the governor goes by the step of position 0 whenever the engine is held idling
+  (`dieselEngineHeldIdle()`, the same condition as the revolutions set: the pressure switch unless
+  `PressureSwitchExcitation=Yes`, the load shedding of #769, or the main circuit); no file has both. Notices: nobody until `dynamic/pkp/sm41_v1` takes `docs/sm41_v1/sm41.fiz`. The SM41 then:
   runs its engine up to 900 rpm on S with nothing closed, closes its line contactors on X (only there: opened over it, they wait for the controller back on X) and excites from 1a; holds the
   revolutions of each position (845 to 1100 rpm) with the generator at 150 to 355 kW in place of the 180 to 412 kW of
   its `WWList`; pulls 175 kN at 4 km/h, 60 kN at 20 and 16 kN at 80 km/h on 7i, by its circuit and not by
