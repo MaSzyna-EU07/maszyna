@@ -24,7 +24,12 @@ void editor_shortcuts_panel::render_contents()
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
 	ImGui::InputTextWithHint("##shortcutfilter", STR_C("Find: a key or what it does"), m_filter.data(), m_filter.size());
 	if (ImGui::BeginChild("##shortcuts"))
-		editor_shortcuts::draw(editor_shortcuts::lower(m_filter.data()));
+	{
+		auto const wanted{editor_shortcuts::lower(m_filter.data())};
+		editor_shortcuts::draw_commands(wanted);
+		ImGui::SeparatorText(STR_C("The mouse and the keys inside the tools"));
+		editor_shortcuts::draw(wanted);
+	}
 	ImGui::EndChild();
 }
 

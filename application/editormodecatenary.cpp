@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numeric>
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
+#include "application/editormodeshared.h"
 #include "editor/editorCatenaryFile.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
@@ -1308,6 +1309,17 @@ constexpr unsigned kChainHangers{1U << 6};
 // the dismantling of a chain (the user 2026-11-23): 0 intact, 1 without wires, 2 looted, 3 the poles only, 4 under construction,
 // 5 the messenger only (Jan 2026-12-06)
 char const *const kDismantled[] = {"intact", "without wires", "looted", "the poles only", "under construction", "the messenger only"};
+
+// the tooltip of a control which a command of the table also runs: the text, then the key of the command
+void command_key_tooltip(char const *Text, editor_commands::command const Id)
+{
+	if (false == ImGui::IsItemHovered())
+		return;
+	if (auto const *key{editor_commands::key_text(Id)}; key != nullptr && key[0] != '\0')
+		ImGui::SetTooltip("%s (%s)", STR_C(Text), key);
+	else
+		ImGui::SetTooltip("%s", STR_C(Text));
+}
 
 } // namespace
 
@@ -2795,9 +2807,9 @@ std::string catenary_editor::catenary_intent_label(catenary_spot const &Spot) co
 		if (Spot.curve)
 			label += ", " + STR("to the outside of the curve");
 		else if (m_catenary.zigzag_flip)
-			label += ", " + STR("the same side of the track as the last pole (swap, X)");
+			label += ", " + format(STR_C("the same side of the track as the last pole (swap, %s)"), editor_commands::key_text(editor_commands::command::catenary_swap));
 		else if (last_pole_near(Spot.axis) != nullptr)
-			label += ", " + STR("the other side of the track than the last pole (X swaps)");
+			label += ", " + format(STR_C("the other side of the track than the last pole (%s swaps)"), editor_commands::key_text(editor_commands::command::catenary_swap));
 	}
 	if (auto const *last{last_pole_near(wire_of(Spot.data))}; last != nullptr)
 	{
@@ -4197,7 +4209,7 @@ void catenary_editor::catenary_anchor_cantilever_place(catenary_spot const &Spot
 	catenary_anchor_update(index, changed);
 	catenary_select(static_cast<int>(added));
 	tool.page = 0;
-	tool.status = format(STR_C("Cantilever %s (card %d execution %d, A = %.2f m) on the pole of anchor %s; C starts or goes on with a chain from it"), data.name.c_str(), Spot.card, data.execution, Spot.reach, changed.name.c_str());
+	tool.status = format(STR_C("Cantilever %s (card %d execution %d, A = %.2f m) on the pole of anchor %s; %s starts or goes on with a chain from it"), data.name.c_str(), Spot.card, data.execution, Spot.reach, changed.name.c_str(), editor_commands::key_text(editor_commands::command::catenary_continue));
 	if (catenary_scene_parts(added) == 0)
 		tool.status += STR(" - the cantilever didn't assemble, see the log");
 }
@@ -8462,7 +8474,7 @@ void catenary_editor::render_catenary_chain_ui()
 {
 	auto &tool{m_catenary};
 	auto const *chain{tool.chain_selected >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain_selected)) : nullptr};
-	ImGui::Separator();
+	ImGui::SeparatorText(STR_C("Wires of the chain"));
 	if (chain == nullptr)
 	{
 		ImGui::TextDisabled("%s", STR_C("New chains take these settings; LMB on a span selects its chain"));
@@ -8497,12 +8509,14 @@ void catenary_editor::render_catenary_chain_ui()
 		}
 		ImGui::EndCombo();
 	}
+	item_tooltip("The network type of the chain (data/traction_layout.txt), written with its spans: it gives the nominal and the longest span the chain is checked against, and the variants of the anchors");
 	if (render_catenary_lines_ui())
 		changed |= kChainNetwork;
 	// the wind zone needs the papers of the line (where which zone is): the expert mode only
 	if (tool.expert)
 	{
 		ImGui::RadioButton(STR_C("Wind zone I"), &tool.zone, 1);
+		item_tooltip("The spans of the network for wind zone I (data/traction_layout.txt): the longest and the recommended span the chains are checked and placed by");
 		ImGui::SameLine();
 		ImGui::RadioButton(STR_C("Wind zone II"), &tool.zone, 2);
 		if (ImGui::IsItemHovered())
@@ -8510,14 +8524,17 @@ void catenary_editor::render_catenary_chain_ui()
 	}
 	if (ImGui::Combo(STR_C("Material"), &tool.material, kMaterials, 2))
 		changed |= kChainMaterial;
+	item_tooltip("The material of the wires, written into the traction entries of the spans: cu copper, al aluminium");
 	std::string const statenames[] = {STR(kStates[0]), STR(kStates[1]), STR(kStates[2]), STR(kStates[3])};
 	char const *const states[] = {statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str(), statenames[3].c_str()};
-	if (ImGui::Combo(STR_C("Wires"), &tool.state, states, 4))
+	if (ImGui::Combo(STR_C("State of the wires##Wires"), &tool.state, states, 4))
 		changed |= kChainState;
+	item_tooltip("New, worn or tarnished, written into the traction entries of the spans; the anchors of a chain with tarnished wires get the old fittings");
 	if (catenary_power_combo(STR_C("Power source"), tool.power.data(), tool.power.size()))
 		changed |= kChainPower;
 	if (ImGui::InputFloat(STR_C("Voltage (V)"), &tool.voltage, 0.0f, 0.0f, "%.0f"))
 		changed |= kChainVoltage;
+	item_tooltip("The nominal voltage of the chain in V, written into the traction entries of its spans (3000 V DC on PKP)");
 	{
 		std::string const names[] = {STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
 		char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str()};
@@ -8596,6 +8613,7 @@ void catenary_editor::render_catenary_chain_ui()
 			if (bool toward{tool.toward}; catenary_propose_toward(toward))
 				tool.toward = toward;
 		}
+		item_tooltip("The next poles placed by the track are added after the last pole of this chain");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("from its start")))
 		{
@@ -8607,6 +8625,7 @@ void catenary_editor::render_catenary_chain_ui()
 			if (bool toward{tool.toward}; catenary_propose_toward(toward))
 				tool.toward = toward;
 		}
+		item_tooltip("The next poles placed by the track are added before the first pole of this chain");
 		// the span clicked in the view: its wires can go, the poles stay
 		if (auto const &list{chain->suspensions}; tool.span_selected >= 0 && static_cast<std::size_t>(tool.span_selected) + 1 < list.size())
 		{
@@ -9138,6 +9157,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				data.pole[2] = at.y;
 				edited = true;
 			}
+			item_tooltip("Along the line of the last two poles of the chain, from the last pole to the anchor pole, in m; how far it stands to the side of that line stays. Ctrl+click to type");
 			// away from the track or towards it, across it too (Jan 2026-11-06: -30 to +30 m, on the axis as well): square to the track
 			// the chain ends over, at the same place along it; + on the side of the last pole, - on the other side
 			double axisoffset{0.0};
@@ -9191,6 +9211,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			}
 			ImGui::EndCombo();
 		}
+		if (data.on.empty())
+			item_tooltip("The type of the anchor pole; it stands where it is");
 		if (false == fixed && false == chain->middle.empty())
 			ImGui::TextDisabled("%s", STR_C("Distance from the middle anchor: along the chain"));
 		else if (false == fixed)
@@ -9208,17 +9230,19 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		if (false == fixed)
 		{
 			auto color{weight_color_index(data.color)};
-			if (ImGui::Combo(STR_C("Weights"), &color, colors, 4))
+			if (ImGui::Combo(STR_C("Colour of the weights##Weights"), &color, colors, 4))
 			{
 				data.color = kWeightColors[color];
 				edited = true;
 			}
+			item_tooltip("The colour the weights of the stack are painted");
 			auto top{data.top_color.empty() ? color : weight_color_index(data.top_color)};
-			if (ImGui::Combo(STR_C("Top weight"), &top, colors, 4))
+			if (ImGui::Combo(STR_C("Colour of the top weight##Top weight"), &top, colors, 4))
 			{
 				data.top_color = kWeightColors[top];
 				edited = true;
 			}
+			item_tooltip("The colour of the top weight of the stack; until set, as the rest");
 		}
 		if (false == fixed)
 		{
@@ -9291,6 +9315,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 					data.rope_height = 0.0;
 					edited = true;
 				}
+				if (data.height > 0.0 || data.rope_height > 0.0)
+					item_tooltip("The anchors of the contact wires and of the messenger go back to the heights of the wires at the last pole");
 			}
 		}
 		{
@@ -9399,6 +9425,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (tool.anchor_selected == static_cast<int>(index))
 				tool.anchor_selected = -1;
 		}
+		item_tooltip("Removes this anchor of the chain; Take back brings it back");
 		ImGui::PopID();
 	}
 	// the end anchors may have changed the chain
@@ -9506,6 +9533,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				changed.middle_heights[1] = 0.0;
 				edited = true;
 			}
+			item_tooltip("The anchor rope on both poles next to the middle anchor goes back to the height of their messenger");
 		}
 		ImGui::PopItemWidth();
 		if (edited)
@@ -9628,6 +9656,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 		}
 		ImGui::EndCombo();
 	}
+	item_tooltip("The kind of the cantilevers in the catalogue (data/traction_catalog.txt): its groups are listed below");
 	group = structures.group(tool.catalog_group);
 	ImGui::PushItemWidth(320.0f);
 	if (ImGui::BeginCombo(STR_C("Group"), group != nullptr ? group->title.c_str() : ""))
@@ -9649,6 +9678,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 		}
 		ImGui::EndCombo();
 	}
+	item_tooltip("The group of cards of this kind the next cantilevers are taken from");
 	group = structures.group(tool.catalog_group);
 	if (group != nullptr && false == group->text.empty())
 	{
@@ -9708,6 +9738,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 			}
 			ImGui::EndCombo();
 		}
+		item_tooltip("Automatic: the card of the family whose band covers the distance A from the wires to the face of the pole; or this card whatever A is");
 	}
 	// the execution: chosen, or from the band A
 	if (group != nullptr && group->execution_user)
@@ -9770,7 +9801,7 @@ void catenary_editor::render_catenary_chain_state()
 {
 	auto &tool{m_catenary};
 	auto const colour{ImVec4(0.3f, 0.85f, 1.0f, 1.0f)};
-	ImGui::Separator();
+	ImGui::SeparatorText(STR_C("Chain"));
 	// the selected pole: the chain can go on from it
 	if (tool.selected >= 0)
 	{
@@ -9783,7 +9814,7 @@ void catenary_editor::render_catenary_chain_state()
 			ImGui::TextDisabled("%s", format(STR_C("In the middle of chain %s (pole %zu of %zu)"), data->name.c_str(), position + 1, data->suspensions.size()).c_str());
 			return;
 		}
-		if (ImGui::Button(data != nullptr ? STR_C("Go on with the chain from this pole (C)") : STR_C("Start a chain from this pole (C)")))
+		if (ImGui::Button(data != nullptr ? ui::with_key(STR_C("Go on with the chain from this pole"), editor_commands::command::catenary_continue) : ui::with_key(STR_C("Start a chain from this pole"), editor_commands::command::catenary_continue)))
 			tool.continue_pending = tool.selected;
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The poles placed next by the track are joined to this one with spans, one after another; Esc ends the chain"));
@@ -9802,7 +9833,7 @@ void catenary_editor::render_catenary_chain_state()
 	auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr};
 	if (last == nullptr)
 	{
-		ImGui::TextDisabled("%s", STR_C("The next pole starts a new chain; LMB on a pole and C goes on from it"));
+		ImGui::TextDisabled("%s", format(STR_C("The next pole starts a new chain; LMB on a pole and %s goes on from it"), editor_commands::key_text(editor_commands::command::catenary_continue)).c_str());
 		return;
 	}
 	auto const *chain{tool.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
@@ -9832,6 +9863,7 @@ void catenary_editor::render_catenary_chain_state()
 	}
 	if (ImGui::Button(STR_C("End the chain (Esc)")))
 		catenary_chain_end();
+	item_tooltip("The next pole placed starts a new chain; the chain built so far stays as it is, without an anchor");
 	if (chain != nullptr && chain->suspensions.size() >= 2)
 	{
 		auto const index{static_cast<std::size_t>(tool.chain)};
@@ -9951,6 +9983,7 @@ void catenary_editor::render_catenary_wires_ui()
 		ImGui::TextDisabled("%s", STR_C("LMB on a pole selects it: the wires can then be hung from it to the next poles; LMB on a span selects its chain"));
 	else
 	{
+		ImGui::SeparatorText(STR_C("Selected pole"));
 		ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Pole %s"), data->name.empty() ? "-" : data->name.c_str()).c_str());
 		if (ImGui::Button(tool.connect_from >= 0 ? STR_C("Stop hanging the wires") : STR_C("Hang the wires to another pole")))
 		{
@@ -10054,6 +10087,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 		ImGui::SameLine();
 		auto speed{tool.speed_class};
 		ImGui::RadioButton(STR_C("up to 160 km/h"), &speed, 0);
+		item_tooltip("Up to 160 km/h: the stagger on a straight up to 0.30 m, the spans of the table of the network, the tension section up to 1450 m (Iet-107)");
 		ImGui::SameLine();
 		ImGui::RadioButton(STR_C("over 160 km/h"), &speed, 1);
 		if (speed != tool.speed_class)
@@ -10093,7 +10127,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 				ImGui::SetTooltip("%s", STR_C("The first pole of a zigzag; the next ones go in turn. Off: away from the pole (a long cantilever)"));
 		}
 		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Swap (X)")))
+		if (ImGui::SmallButton(ui::with_key(STR_C("Swap"), editor_commands::command::catenary_swap)))
 			catenary_flip();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The next pole the other way than the zigzag proposes: a short cantilever instead of a long one or the other way round. On a curve the wires stay at its outside"));
@@ -10122,15 +10156,18 @@ void catenary_editor::render_catenary_zigzag_ui()
 	// the span the next pole goes at from the last one (by the track; on a gantry the beam decides)
 	if (tool.page != 0)
 		return;
-	ImGui::TextUnformatted(STR_C("Next span (M):"));
+	ImGui::TextUnformatted(STR_C("Next span:"));
+	command_key_tooltip("Where the next pole goes along the track; the key goes round the three", editor_commands::command::catenary_span_step);
 	ImGui::SameLine();
 	ImGui::RadioButton(STR_C("at the cursor"), &tool.span_step, 0);
+	command_key_tooltip("The next pole goes where the cursor is, whatever the span from the last pole", editor_commands::command::catenary_span_step);
 	ImGui::SameLine();
 	ImGui::RadioButton(STR_C("recommended"), &tool.span_step, 1);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The pole goes along the track where its span from the last pole is the nominal one of the network (traction_layout.txt; 62 m over 160 km/h), on a curve no longer than allowed there, no more than 10 % over the span before (Iet-107 4.6.1.2)"));
 	ImGui::SameLine();
 	ImGui::RadioButton(STR_C("own"), &tool.span_step, 2);
+	command_key_tooltip("The next pole goes along the track at the span set here from the last pole", editor_commands::command::catenary_span_step);
 	if (tool.span_step == 2)
 	{
 		ImGui::SameLine();
@@ -10138,6 +10175,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 		ImGui::DragFloat(STR_C("m##span"), &tool.span_length, 0.1f, 10.0f, 90.0f, "%.1f");
 		tool.span_length = snapped(tool.span_length, 0.1f);
 		ImGui::PopItemWidth();
+		item_tooltip("The span of the next pole from the last one, in m: the straight line in the plan from the wires of the last pole; digits typed in the view take its place for one pole. Ctrl+click to type");
 	}
 	if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
 	{
@@ -10166,7 +10204,7 @@ void catenary_editor::render_catenary_chain_report(std::size_t const Chain)
 		return;
 	auto const &report{catenary_chain_report(Chain)};
 	auto const poles{catenary_chain_members(Chain).size()};
-	ImGui::Separator();
+	ImGui::SeparatorText(STR_C("Check by Iet-107"));
 	ImGui::TextUnformatted(format(STR_C("Iet-107: %zu spans, %.0f m (spans %.1f - %.1f m)"), poles > 0 ? poles - 1 : std::size_t{0}, report.length, report.shortest, report.longest).c_str());
 	if (ImGui::Button(STR_C("Even the staggers of the chain by Iet-107")))
 		catenary_zigzag_chain(Chain, 0, false);
@@ -10174,6 +10212,7 @@ void catenary_editor::render_catenary_chain_report(std::size_t const Chain)
 		ImGui::SetTooltip("%s", STR_C("Every pole keeps its side of the track (its short or long cantilever), only the stagger is set as for the zigzag on the Poles page; the poles by switches and in tension overlaps stay as they are. The poles stay where they stand, the cards follow the distance A"));
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Staggers in the view"), &CatenaryView.staggers);
+	item_tooltip("The stagger of the wires at each pole of the selected chain written by it in the view, in m");
 	if (report.issues.empty())
 	{
 		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "%s", STR_C("No remarks"));
@@ -10442,12 +10481,14 @@ void catenary_editor::render_catenary_cantilever_ui()
 			tool.selected = -1;
 			return;
 		}
+		item_tooltip("Lets go of the selected pole (also Esc); the next poles placed take the settings as the panel has them now");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Remove the pole")))
 		{
 			catenary_delete_selected();
 			return;
 		}
+		item_tooltip("Removes the selected pole with its cantilever (also Del); Take back brings it back");
 		if (false == tool.probed)
 		{
 			tool.probe_good = catenary_scene_probe(*data, tool.probe);
@@ -10555,6 +10596,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 		char const *const bends[] = {bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()};
 		if (ImGui::Combo(STR_C("Cards for"), &tool.bend, bends, 3))
 			changed = true;
+		item_tooltip("The cards of a straight or of a curve (table 0007); by the track: of a curve where its radius is under 4000 m");
 		if (false == catenary_scene_structures().empty())
 			changed |= render_catenary_catalog_ui();
 		else
@@ -10573,8 +10615,10 @@ void catenary_editor::render_catenary_cantilever_ui()
 					}
 				ImGui::EndCombo();
 			}
+			item_tooltip("The execution of the card: the number of contact wires, the arms and the system height hk in m");
 		}
 		changed |= ImGui::SliderFloat(STR_C("Contact wires over the rails (m)"), &tool.height, 4.90f, 6.50f, "%.2f");
+		item_tooltip("Height of the contact wires at the pole over the rail heads, in m (on a superelevated track over the middle of the rail heads). Ctrl+click to type");
 		tool.height = snapped(tool.height, 0.01f);
 		if (tool.expert || tool.system_height > 0.0f)
 		{
@@ -10592,6 +10636,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				ImGui::SameLine();
 				ImGui::PushItemWidth(100.0f);
 				changed |= ImGui::SliderFloat(STR_C("hk (m)"), &tool.system_height, 0.25f, 2.50f, "%.2f");
+				item_tooltip("System height hk: the messenger over the contact wires at the pole, in m. Ctrl+click to type");
 				tool.system_height = snapped(tool.system_height, 0.01f);
 				ImGui::PopItemWidth();
 			}
@@ -10652,6 +10697,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 					ImGui::EndCombo();
 				}
 				ImGui::PopItemWidth();
+				item_tooltip("Another length of the drop this cantilever hangs on, in m; the drop stays where it hangs on the beam");
 			}
 		}
 		if (tool.selected >= 0)
@@ -10678,7 +10724,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Towards the pole: a short cantilever; away from it: a long one. On a straight the wires zigzag, on a curve they go to its outside"));
 			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Swap short / long (X)")))
+			if (ImGui::Button(ui::with_key(STR_C("Swap short / long"), editor_commands::command::catenary_swap)))
 				catenary_flip();
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("The wires of this pole to the other side of the track axis: the short cantilever becomes a long one or the other way round; the pole stays where it stands"));
@@ -10824,6 +10870,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 	{
 		{
 			// the wires from this pole to others already standing
+			ImGui::SeparatorText(STR_C("Wires and other cantilevers of the pole"));
 			if (ImGui::Button(tool.connect_from >= 0 ? STR_C("Stop hanging the wires") : STR_C("Hang the wires to another pole")))
 			{
 				tool.connect_from = tool.connect_from >= 0 ? -1 : tool.selected;
@@ -10837,13 +10884,16 @@ void catenary_editor::render_catenary_cantilever_ui()
 			if (auto const chain{catenary_chain_of(static_cast<std::size_t>(tool.selected), position)}; chain >= 0)
 			{
 				auto const members{catenary_chain_members(static_cast<std::size_t>(chain))};
+				ImGui::SeparatorText(STR_C("Copy and zigzag in the chain"));
 				ImGui::TextUnformatted(STR_C("Copy to:"));
 				ImGui::SameLine();
 				if (position > 0 && ImGui::SmallButton(STR_C("previous")))
 					catenary_copy({members[position - 1]});
+				item_tooltip("The pole, its face from the track, execution, height of the wires and insulators to the pole before this one in the chain; it keeps its stagger");
 				ImGui::SameLine();
 				if (position + 1 < members.size() && ImGui::SmallButton(STR_C("next")))
 					catenary_copy({members[position + 1]});
+				item_tooltip("The pole, its face from the track, execution, height of the wires and insulators to the pole after this one in the chain; it keeps its stagger");
 				ImGui::SameLine();
 				if (ImGui::SmallButton(STR_C("both")))
 				{
@@ -10854,6 +10904,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 						targets.push_back(members[position + 1]);
 					catenary_copy(targets);
 				}
+				item_tooltip("The pole, its face from the track, execution, height of the wires and insulators to the poles on both sides of this one in the chain; each keeps its stagger");
 				ImGui::SameLine();
 				if (ImGui::SmallButton(STR_C("the whole chain")))
 					catenary_copy(members);
@@ -12924,6 +12975,7 @@ void catenary_editor::render_catenary_ui()
 	}
 	if (false == tool.undo.empty())
 	{
+		ImGui::Separator();
 		if (ImGui::Button(STR_C("Take back")))
 			catenary_undo();
 		if (ImGui::IsItemHovered())
@@ -14131,7 +14183,7 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 			Intent.path = m_target.path;
 			Intent.position = spot.axis;
 			Intent.action = spot.card == 0 ? spot.problem
-			                               : format(STR_C("Click: the cantilever on the anchor pole, card %04d execution %d, A = %.2f m (X: towards / away from the pole)"), spot.card, spot.data.execution, spot.reach);
+			                               : format(STR_C("Click: the cantilever on the anchor pole, card %04d execution %d, A = %.2f m (%s: towards / away from the pole)"), spot.card, spot.data.execution, spot.reach, editor_commands::key_text(editor_commands::command::catenary_swap));
 			Intent.what = kind::catenary;
 			Intent.detail = static_cast<int>(intent_detail::place);
 			return true;
@@ -14207,7 +14259,7 @@ std::string catenary_editor::catenary_mode_name() const
 	if (m_catenary.umbrella_from >= 0)
 		return STR_C("Umbrella: LMB by the track on the other side of the pole puts the second cantilever on it; Esc stops");
 	if (m_catenary.selected >= 0)
-		return STR_C("Catenary: the selected pole follows the settings below; C goes on with the chain from it");
+		return format(STR_C("Catenary: the selected pole follows the settings below; %s goes on with the chain from it"), editor_commands::key_text(editor_commands::command::catenary_continue));
 	if (m_catenary.chaining && m_catenary.last >= 0 && (m_catenary.page != 0 || m_catenary.pole_insert))
 		return STR_C("Catenary: LMB by the track places the next pole of the chain; Esc ends the chain");
 	if (m_catenary.page == 0 && false == m_catenary.pole_insert)
@@ -14235,16 +14287,16 @@ void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 	}
 	if (m_catenary.selected < 0 && m_catenary.page == 0)
 	{
-		Hints.emplace_back("X", "swaps the next pole: short <-> long cantilever");
-		Hints.emplace_back("M", "the next span: at the cursor / recommended / own");
+		Hints.emplace_back(editor_commands::key_text(editor_commands::command::catenary_swap), "swaps the next pole: short <-> long cantilever");
+		Hints.emplace_back(editor_commands::key_text(editor_commands::command::catenary_span_step), "the next span: at the cursor / recommended / own");
 	}
 	if (m_catenary.selected >= 0)
 	{
 		if (m_catenary.umbrella_from >= 0)
 			Hints.emplace_back("LMB by the other track", "the second cantilever of the umbrella on this pole");
-		Hints.emplace_back("C", "the chain goes on from the selected pole");
+		Hints.emplace_back(editor_commands::key_text(editor_commands::command::catenary_continue), "the chain goes on from the selected pole");
 		Hints.emplace_back("Shift+A", "the first or last pole of a chain: its end anchored to a pole standing (LMB on it)");
-		Hints.emplace_back("X", "swaps the selected pole: short <-> long cantilever");
+		Hints.emplace_back(editor_commands::key_text(editor_commands::command::catenary_swap), "swaps the selected pole: short <-> long cantilever");
 		Hints.emplace_back("Del", "removes the selected pole");
 		Hints.emplace_back("Esc", "lets go of the selected pole");
 	}
@@ -14391,17 +14443,6 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 		}
 		return false;
 	}
-	if (Key == GLFW_KEY_C && tool.selected >= 0)
-	{
-		catenary_chain_continue(static_cast<std::size_t>(tool.selected));
-		return true;
-	}
-	// the swap of the short and the long cantilever: of the selected pole, or of the next one
-	if (Key == GLFW_KEY_X && (tool.page == 0 || tool.selected >= 0 || tool.anchor_cantilever >= 0 || ((tool.page == 1 || tool.page == 4) && tool.gantry_selected >= 0)))
-	{
-		catenary_flip();
-		return true;
-	}
 	// placing poles <-> editing only
 	if (Key == GLFW_KEY_INSERT && tool.page == 0)
 	{
@@ -14409,15 +14450,38 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 		tool.status = tool.pole_insert ? STR("Placing poles: LMB by a track places a new pole") : STR("Editing only: LMB selects the poles standing, no new ones");
 		return true;
 	}
-	// the step of the next span: at the cursor, the recommended one, the own one
-	if (Key == GLFW_KEY_M && Mods == 0 && tool.page == 0 && tool.selected < 0)
+	return false;
+}
+
+bool catenary_editor::catenary_command(editor_commands::command const Id)
+{
+	auto &tool{m_catenary};
+	switch (Id)
 	{
+	case editor_commands::command::catenary_continue:
+		if (tool.selected < 0)
+			return false;
+		catenary_chain_continue(static_cast<std::size_t>(tool.selected));
+		return true;
+	case editor_commands::command::catenary_swap:
+		// the swap of the short and the long cantilever: of the selected pole, or of the next one
+		if (false == (tool.page == 0 || tool.selected >= 0 || tool.anchor_cantilever >= 0 || ((tool.page == 1 || tool.page == 4) && tool.gantry_selected >= 0)))
+			return false;
+		catenary_flip();
+		return true;
+	case editor_commands::command::catenary_span_step:
+	{
+		// the step of the next span: at the cursor, the recommended one, the own one
+		if (tool.page != 0 || tool.selected >= 0)
+			return false;
 		tool.span_step = (tool.span_step + 1) % 3;
 		std::array<char const *, 3> const steps = {"The next pole where the cursor is", "The next pole at the recommended span from the last one", "The next pole at the span set in the panel"};
 		tool.status = STR(steps[tool.span_step]);
 		return true;
 	}
-	return false;
+	default:
+		return false;
+	}
 }
 
 bool catenary_editor::catenary_pick_part(void const *Node)
@@ -14516,6 +14580,7 @@ bool editor_mode::catenary_undo() { return catenary_tool().catenary_undo(); }
 int editor_mode::catenary_page() { return catenary_tool().m_catenary.page; }
 void editor_mode::catenary_choose_page(int const Page) { catenary_tool().catenary_choose_page(Page); }
 bool editor_mode::catenary_on_key(int const Key, int const Action, int const Mods) { return catenary_tool().catenary_on_key(Key, Action, Mods); }
+bool editor_mode::catenary_command(editor_commands::command const Id) { return catenary_tool().catenary_command(Id); }
 std::string editor_mode::catenary_mode_name() const { return m_catenary_editor ? m_catenary_editor->catenary_mode_name() : STR_C("Catenary: LMB by the track places a pole on that side, LMB on a pole selects it"); }
 void editor_mode::catenary_key_hints(std::vector<key_hint> &Hints) const
 {

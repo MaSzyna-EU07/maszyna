@@ -930,20 +930,9 @@ void ui_layer::render_menu_contents()
 	{
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
 		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
-		if (DebugModeFlag)
-		{
-			ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
-			editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
-			// the debug windows of the renderer, each on its own
-			if (ImGui::BeginMenu(STR_C("Renderer")))
-			{
-				gfx::debug_windows_menu();
-				ImGui::EndMenu();
-			}
-		}
+		render_debug_windows_entries();
 		if(EditorModeFlag){
-			ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);
-			ui::rest_description(STR_C("The list of the nodes registered in the scene. A click on one takes the camera to it, and its identifier and type show when the cursor is over it."));
+			render_hierarchy_entry();
 			bool change_history_enabled = editor_mode::change_history();
 			if (ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
 			{
@@ -960,6 +949,26 @@ void ui_layer::render_menu_contents()
 		render_windows_menu();
 		ImGui::EndMenu();
 	}
+}
+
+void ui_layer::render_debug_windows_entries()
+{
+	if (false == DebugModeFlag)
+		return;
+	ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
+	editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
+	// the debug windows of the renderer, each on its own
+	if (ImGui::BeginMenu(STR_C("Renderer")))
+	{
+		gfx::debug_windows_menu();
+		ImGui::EndMenu();
+	}
+}
+
+void ui_layer::render_hierarchy_entry()
+{
+	ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);
+	ui::rest_description(STR_C("The list of the nodes registered in the scene. A click on one takes the camera to it, and its identifier and type show when the cursor is over it."));
 }
 
 void ui_layer::render_menu()
