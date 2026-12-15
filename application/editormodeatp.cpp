@@ -236,14 +236,14 @@ std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known,
 	std::map<std::string, double, std::less<>> found;
 	for (auto const &signal : Known)
 		if (wanted(signal.name))
-			found.emplace(signal.name, glm::distance(signal.position, Point));
+			found.try_emplace(signal.name, glm::distance(signal.position, Point));
 	for (auto const *cell : simulation::Memory.sequence())
 	{
 		if (cell == nullptr || false == cell->name().ends_with(cellSuffix))
 			continue;
 		auto name{cell->name().substr(0, cell->name().size() - cellSuffix.size())};
 		if (wanted(name))
-			found.emplace(std::move(name), glm::distance(cell->location(), Point));
+			found.try_emplace(std::move(name), glm::distance(cell->location(), Point));
 	}
 	std::vector<std::pair<double, std::string>> nearest;
 	for (auto const &[name, distance] : found)
