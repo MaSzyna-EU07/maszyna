@@ -28,10 +28,11 @@ to_number( std::string const &Text, double &Value ) {
 
 bool
 to_role( std::string_view const Text, overlap_role &Role ) {
-    if( Text == "-" ) { Role = overlap_role::none; return true; }
-    if( Text == "anchor" ) { Role = overlap_role::anchor; return true; }
-    if( Text == "work" ) { Role = overlap_role::work; return true; }
-    if( Text == "lift" ) { Role = overlap_role::lift; return true; }
+    using enum overlap_role;
+    if( Text == "-" ) { Role = none; return true; }
+    if( Text == "anchor" ) { Role = anchor; return true; }
+    if( Text == "work" ) { Role = work; return true; }
+    if( Text == "lift" ) { Role = lift; return true; }
     return false;
 }
 
