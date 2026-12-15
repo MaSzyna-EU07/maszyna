@@ -948,6 +948,8 @@ TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on 
 TEST_CASE("treegenx: a classic tree is grown as the species its texture shows, a texture of no tree stays as it is")
 {
 	CHECK(trees::classic_species("l61_plants/drzewo1024a") == "brzoza_brodawkowata");
+	// the columnar poplars of the rows along the roads
+	CHECK(trees::classic_species("l61_plants/drzewo512r") == "topola_wloska");
 	// as the sceneries write it: another case, backslashes, the extension
 	CHECK(trees::classic_species("L61_Plants\\Drzewo1024K.dds") == "sosna_zwyczajna");
 	CHECK(trees::classic_species("plants/rozi_krzew_4") == "mirabelka");
