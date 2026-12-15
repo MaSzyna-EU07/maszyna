@@ -138,8 +138,7 @@ bool renderLowerLevels(EtcsBaliseLevelOrder &Order, std::array<char const *, 4> 
 	for (std::size_t i = 0; i < Order.alternatives.size(); ++i)
 	{
 		ImGui::PushID(static_cast<int>(i));
-		auto level{levelIndex(Order.alternatives[i])};
-		if (comboField(STR_C("Else level"), level, Levels, 160.0f))
+		if (auto level{levelIndex(Order.alternatives[i])}; comboField(STR_C("Else level"), level, Levels, 160.0f))
 		{
 			Order.alternatives[i] = levelOfIndex(level);
 			changed = true;
@@ -191,8 +190,7 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick,
 		return changed;
 	auto &order{*Content.levelOrder};
 	std::array const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
-	auto level{levelIndex(order.level)};
-	if (comboField(STR_C("Level##transition"), level, levels, 160.0f))
+	if (auto level{levelIndex(order.level)}; comboField(STR_C("Level##transition"), level, levels, 160.0f))
 	{
 		order.level = levelOfIndex(level);
 		authorityForLevel1(Content, Variant);
@@ -206,8 +204,7 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick,
 	changed = numberField(STR_C("m to the border"), order.distance, 0.0, 5000.0, "%.0f") || changed;
 	pickButton("border", Pick, {EtcsPick::List::levelBorder, 0, false});
 	// the window of the acknowledgement: the whole distance stands for "as the order comes"
-	auto window{order.acknowledge < 0.0 ? order.distance : order.acknowledge};
-	if (numberField(STR_C("m acknowledged before the border"), window, 0.0, 5000.0, "%.0f"))
+	if (auto window{order.acknowledge < 0.0 ? order.distance : order.acknowledge}; numberField(STR_C("m acknowledged before the border"), window, 0.0, 5000.0, "%.0f"))
 	{
 		order.acknowledge = window >= order.distance ? -1.0 : window;
 		changed = true;
@@ -320,8 +317,7 @@ bool renderRevoked(EtcsBaliseContent &Content)
 	for (int i = 0; i < static_cast<int>(Content.revokedRestrictions.size()); ++i)
 	{
 		ImGui::PushID(1000 + i);
-		auto id{static_cast<double>(Content.revokedRestrictions[i])};
-		if (numberField(STR_C("number revoked##tsr"), id, 1.0, 254.0, "%.0f"))
+		if (auto id{static_cast<double>(Content.revokedRestrictions[i])}; numberField(STR_C("number revoked##tsr"), id, 1.0, 254.0, "%.0f"))
 		{
 			Content.revokedRestrictions[i] = static_cast<int>(id);
 			changed = true;
@@ -364,8 +360,7 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 		pickButton("start", Pick, {EtcsPick::List::restriction, i, false});
 		changed = numberField(STR_C("m long##tsr"), restriction.length, 1.0, 20000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::restriction, i, true});
-		auto id{static_cast<double>(restriction.id)};
-		if (numberField(STR_C("number##tsr"), id, 0.0, 254.0, "%.0f"))
+		if (auto id{static_cast<double>(restriction.id)}; numberField(STR_C("number##tsr"), id, 0.0, 254.0, "%.0f"))
 		{
 			restriction.id = static_cast<int>(id);
 			changed = true;
