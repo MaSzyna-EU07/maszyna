@@ -3008,6 +3008,12 @@ std::string format_name( GLenum const Format ) {
     }
 }
 
+// a switch among the values of a key of several, as the reader takes it
+char const *yes_no( bool const Value ) {
+
+    return ( Value ? "yes" : "no" );
+}
+
 } // namespace
 
 void
@@ -3113,6 +3119,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << "mousescale "
         << fMouseXScale << " "
         << fMouseYScale << "\n";
+    Output
+        << "shakefactor "
+        << ShakingMultiplierBF << " "
+        << ShakingMultiplierRL << " "
+        << ShakingMultiplierUD << "\n";
     export_as_text( Output, "mousecontrol", InputMouse );
     export_as_text( Output, "consistviews", ConsistViews );
     export_as_text( Output, "enabletraction", bEnableTraction );
@@ -3127,6 +3138,18 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "feedbackport", iFeedbackPort );
     export_as_text( Output, "multiplayer", iMultiplayer );
 	export_as_text( Output, "isolatedtrainnumber", bIsolatedTrainName);
+    if( motiontelemetry_conf.enable ) {
+        Output
+            << "motiontelemetry "
+            << motiontelemetry_conf.proto << " "
+            << motiontelemetry_conf.address << " "
+            << motiontelemetry_conf.port << " "
+            << motiontelemetry_conf.updatetime << " "
+            << yes_no( motiontelemetry_conf.includegravity ) << " "
+            << yes_no( motiontelemetry_conf.fwdposbased ) << " "
+            << yes_no( motiontelemetry_conf.latposbased ) << " "
+            << motiontelemetry_conf.axlebumpscale << "\n";
+    }
     export_as_text( Output, "maxtexturesize", iMaxTextureSize );
     export_as_text( Output, "maxcabtexturesize", iMaxCabTextureSize );
     export_as_text( Output, "movelight", fMoveLight );
@@ -3300,6 +3323,16 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "ui.bg.opacity", UIBgOpacity );
     export_as_text( Output, "ui.viewports", ui_viewports );
     export_as_text( Output, "input.gamepad", InputGamepad );
+    if( false == headtrack_conf.joy.empty() ) {
+        Output
+            << "headtrack "
+            << headtrack_conf.joy << " "
+            << yes_no( headtrack_conf.magic_window ) << " "
+            << headtrack_conf.move_axes.x << " " << headtrack_conf.move_axes.y << " " << headtrack_conf.move_axes.z << " "
+            << headtrack_conf.move_mul.x << " " << headtrack_conf.move_mul.y << " " << headtrack_conf.move_mul.z << " "
+            << headtrack_conf.rot_axes.x << " " << headtrack_conf.rot_axes.y << " " << headtrack_conf.rot_axes.z << " "
+            << headtrack_conf.rot_mul.x << " " << headtrack_conf.rot_mul.y << " " << headtrack_conf.rot_mul.z << "\n";
+    }
 #ifdef WITH_UART
     if( uart_conf.enable ) {
         Output
@@ -3349,6 +3382,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
         Output << "\n";
     }
     export_as_text( Output, "uartdebug", uart_conf.debug );
+    export_as_text( Output, "uartmainpercentage", uart_conf.mainpercentage );
+#endif
+#ifdef WITH_ZMQ
+    export_as_text( Output, "zmq.address", zmq_address );
 #endif
 
     export_as_text( Output, "extcam.cmd", extcam_cmd );
