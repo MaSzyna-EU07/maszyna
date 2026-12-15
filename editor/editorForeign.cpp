@@ -59,7 +59,8 @@ struct system_of_coordinates
 		transverse,
 		web_mercator,
 		geographic // X: longitude, Y: latitude, degrees
-	} kind{type::transverse};
+	};
+	type kind{type::transverse};
 	double meridian{0.0}; // radians
 	double scale{1.0};
 	double false_east{0.0};
@@ -69,12 +70,16 @@ struct system_of_coordinates
 // transverse Mercator on GRS80, Krüger series to the third order of n: millimetres over a zone, centimetres 15 degrees off it
 struct kruger
 {
-	double n, big_a;
-	double alpha[3], beta[3], delta[3];
+	double n;
+	double big_a;
+	double alpha[3];
+	double beta[3];
+	double delta[3];
 	kruger()
 	{
 		n = grs80_f / (2.0 - grs80_f);
-		auto const n2{n * n}, n3{n2 * n};
+		auto const n2{n * n};
+		auto const n3{n2 * n};
 		big_a = grs80_a / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0);
 		alpha[0] = n / 2.0 - 2.0 * n2 / 3.0 + 5.0 * n3 / 16.0;
 		alpha[1] = 13.0 * n2 / 48.0 - 3.0 * n3 / 5.0;
@@ -176,7 +181,8 @@ void to_grid(system_of_coordinates const &System, double const Latitude, double 
 	auto const lambda{Longitude - System.meridian};
 	auto const xi{std::atan2(t, std::cos(lambda))};
 	auto const eta{std::atanh(std::sin(lambda) / std::sqrt(1.0 + t * t))};
-	double x{xi}, y{eta};
+	double x{xi};
+	double y{eta};
 	for (int j = 1; j <= 3; ++j)
 	{
 		x += k.alpha[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
@@ -204,7 +210,8 @@ void to_geographic(system_of_coordinates const &System, double const X, double c
 	auto const &k{series()};
 	auto const xi{(Y - System.false_north) / (System.scale * k.big_a)};
 	auto const eta{(X - System.false_east) / (System.scale * k.big_a)};
-	double x{xi}, y{eta};
+	double x{xi};
+	double y{eta};
 	for (int j = 1; j <= 3; ++j)
 	{
 		x -= k.beta[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
@@ -225,7 +232,8 @@ system_of_coordinates const &puwg()
 
 void puwg_to(system_of_coordinates const &System, double const East, double const North, double &X, double &Y)
 {
-	double latitude, longitude;
+	double latitude;
+	double longitude;
 	to_geographic(puwg(), East, North, latitude, longitude);
 	to_grid(System, latitude, longitude, X, Y);
 }
@@ -252,7 +260,10 @@ struct source
 	int max_pixels{2048};   // width and height a request may ask for
 	int priority{50};       // lower first
 	bool bounded{false};    // the area below is set
-	double west{-180.0}, south{-85.0}, east{180.0}, north{85.0}; // degrees
+	double west{-180.0};    // degrees
+	double south{-85.0};    // degrees
+	double east{180.0};     // degrees
+	double north{85.0};     // degrees
 	int zoom{18};           // xyz: the deepest level (imagery) or the level used (terrain)
 	bool terrarium{false};  // xyz terrain: heights in the colours as in the Mapzen tiles
 	bool automatic{true};   // terrain: the shift of the heights worked out at the edge of the data before it
@@ -480,13 +491,17 @@ void load(registry &Registry)
 std::vector<source> sources_for(kind const Kind, area const &Area)
 {
 	// the rectangle in degrees, from its edges
-	double west{1e9}, south{1e9}, east{-1e9}, north{-1e9};
+	double west{1e9};
+	double south{1e9};
+	double east{-1e9};
+	double north{-1e9};
 	for (int i = 0; i <= 4; ++i)
 		for (int j = 0; j <= 4; ++j)
 		{
 			if (i != 0 && i != 4 && j != 0 && j != 4)
 				continue;
-			double latitude, longitude;
+			double latitude;
+			double longitude;
 			to_geographic(puwg(), Area.west + (Area.east - Area.west) * i / 4.0, Area.south + (Area.north - Area.south) * j / 4.0, latitude, longitude);
 			west = std::min(west, longitude / degree);
 			east = std::max(east, longitude / degree);
@@ -665,9 +680,12 @@ std::string replace_all(std::string Text, std::string const &What, std::string c
 // a grid in the system of a source: the outer corner of its north-west pixel at X, Y, the pixels Step wide, rows from the north
 struct raster
 {
-	double x{0.0}, y{0.0};
-	double step_x{1.0}, step_y{1.0};
-	int width{0}, height{0};
+	double x{0.0};
+	double y{0.0};
+	double step_x{1.0};
+	double step_y{1.0};
+	int width{0};
+	int height{0};
 	std::vector<std::uint8_t> rgba; // imagery
 	std::vector<float> heights;     // terrain, NaN: no data
 };
@@ -898,8 +916,11 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 // along straight lines (over 32 px the curvature of the systems bends nothing worth a pixel)
 struct target_grid
 {
-	double west, north, pixel;
-	int width, height;
+	double west;
+	double north;
+	double pixel;
+	int width;
+	int height;
 };
 
 class placer
@@ -922,12 +943,18 @@ class placer
 	// of the middle of the pixel
 	void place(int const Column, int const Row, double &X, double &Y) const
 	{
-		auto const u{(Column + 0.5) / knots}, v{(Row + 0.5) / knots};
-		auto const i{std::min(static_cast<int>(u), m_across - 2)}, j{std::min(static_cast<int>(v), m_down - 2)};
-		auto const spanu{std::min((i + 1) * knots, m_grid.width) - i * knots}, spanv{std::min((j + 1) * knots, m_grid.height) - j * knots};
-		auto const fu{(Column + 0.5 - i * knots) / std::max(1, spanu)}, fv{(Row + 0.5 - j * knots) / std::max(1, spanv)};
-		auto const &a{m_places[static_cast<std::size_t>(j) * m_across + i]}, &b{m_places[static_cast<std::size_t>(j) * m_across + i + 1]};
-		auto const &c{m_places[static_cast<std::size_t>(j + 1) * m_across + i]}, &d{m_places[static_cast<std::size_t>(j + 1) * m_across + i + 1]};
+		auto const u{(Column + 0.5) / knots};
+		auto const v{(Row + 0.5) / knots};
+		auto const i{std::min(static_cast<int>(u), m_across - 2)};
+		auto const j{std::min(static_cast<int>(v), m_down - 2)};
+		auto const spanu{std::min((i + 1) * knots, m_grid.width) - i * knots};
+		auto const spanv{std::min((j + 1) * knots, m_grid.height) - j * knots};
+		auto const fu{(Column + 0.5 - i * knots) / std::max(1, spanu)};
+		auto const fv{(Row + 0.5 - j * knots) / std::max(1, spanv)};
+		auto const &a{m_places[static_cast<std::size_t>(j) * m_across + i]};
+		auto const &b{m_places[static_cast<std::size_t>(j) * m_across + i + 1]};
+		auto const &c{m_places[static_cast<std::size_t>(j + 1) * m_across + i]};
+		auto const &d{m_places[static_cast<std::size_t>(j + 1) * m_across + i + 1]};
 		X = (a[0] * (1.0 - fu) + b[0] * fu) * (1.0 - fv) + (c[0] * (1.0 - fu) + d[0] * fu) * fv;
 		Y = (a[1] * (1.0 - fu) + b[1] * fu) * (1.0 - fv) + (c[1] * (1.0 - fu) + d[1] * fu) * fv;
 	}
@@ -935,7 +962,8 @@ class placer
   private:
 	static int constexpr knots{32};
 	target_grid m_grid;
-	int m_across{0}, m_down{0};
+	int m_across{0};
+	int m_down{0};
 	std::vector<std::array<double, 2>> m_places;
 };
 
@@ -950,7 +978,8 @@ void native_bounds(target_grid const &Grid, system_of_coordinates const &System,
 		{
 			if (i != 0 && i != steps && j != 0 && j != steps)
 				continue;
-			double x, y;
+			double x;
+			double y;
 			puwg_to(System, Grid.west + Grid.width * Grid.pixel * i / steps, Grid.north - Grid.height * Grid.pixel * j / steps, x, y);
 			MinX = std::min(MinX, x);
 			MaxX = std::max(MaxX, x);
@@ -1173,20 +1202,25 @@ void sample_rgba(raster const &Raster, source const &Source, target_grid const &
 	for (int row = 0; row < Grid.height; ++row)
 		for (int column = 0; column < Grid.width; ++column)
 		{
-			double x, y;
+			double x;
+			double y;
 			places.place(column, row, x, y);
-			auto const c{(x - Raster.x) / Raster.step_x - 0.5}, r{(Raster.y - y) / Raster.step_y - 0.5};
+			auto const c{(x - Raster.x) / Raster.step_x - 0.5};
+			auto const r{(Raster.y - y) / Raster.step_y - 0.5};
 			if (c < -0.5 || r < -0.5 || c > Raster.width - 0.5 || r > Raster.height - 0.5)
 				continue;
 			auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, std::max(0, Raster.width - 2))};
 			auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, std::max(0, Raster.height - 2))};
-			auto const c1{std::min(c0 + 1, Raster.width - 1)}, r1{std::min(r0 + 1, Raster.height - 1)};
-			auto const fc{std::clamp(c - c0, 0.0, 1.0)}, fr{std::clamp(r - r0, 0.0, 1.0)};
+			auto const c1{std::min(c0 + 1, Raster.width - 1)};
+			auto const r1{std::min(r0 + 1, Raster.height - 1)};
+			auto const fc{std::clamp(c - c0, 0.0, 1.0)};
+			auto const fr{std::clamp(r - r0, 0.0, 1.0)};
 			auto const at = [&](int const C, int const R) { return &Raster.rgba[(static_cast<std::size_t>(R) * Raster.width + C) * 4]; };
 			std::uint8_t const *corners[4]{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			double const weights[4]{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
 			// with the colours weighted by their alpha, so the transparent ones don't darken the edge
-			double alpha{0.0}, colour[3]{0.0, 0.0, 0.0};
+			double alpha{0.0};
+			double colour[3]{0.0, 0.0, 0.0};
 			for (int k = 0; k < 4; ++k)
 			{
 				auto const a{weights[k] * corners[k][3]};
@@ -1213,15 +1247,19 @@ void sample_heights(raster const &Raster, source const &Source, target_grid cons
 	for (int row = 0; row < Grid.height; ++row)
 		for (int column = 0; column < Grid.width; ++column)
 		{
-			double x, y;
+			double x;
+			double y;
 			places.place(column, row, x, y);
-			auto const c{(x - Raster.x) / Raster.step_x - 0.5}, r{(Raster.y - y) / Raster.step_y - 0.5};
+			auto const c{(x - Raster.x) / Raster.step_x - 0.5};
+			auto const r{(Raster.y - y) / Raster.step_y - 0.5};
 			if (c < -0.5 || r < -0.5 || c > Raster.width - 0.5 || r > Raster.height - 0.5)
 				continue;
 			auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, std::max(0, Raster.width - 2))};
 			auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, std::max(0, Raster.height - 2))};
-			auto const c1{std::min(c0 + 1, Raster.width - 1)}, r1{std::min(r0 + 1, Raster.height - 1)};
-			auto const fc{std::clamp(c - c0, 0.0, 1.0)}, fr{std::clamp(r - r0, 0.0, 1.0)};
+			auto const c1{std::min(c0 + 1, Raster.width - 1)};
+			auto const r1{std::min(r0 + 1, Raster.height - 1)};
+			auto const fc{std::clamp(c - c0, 0.0, 1.0)};
+			auto const fr{std::clamp(r - r0, 0.0, 1.0)};
 			auto const at = [&](int const C, int const R) { return Raster.heights[static_cast<std::size_t>(R) * Raster.width + C]; };
 			float const corners[4]{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			auto &value{Out[static_cast<std::size_t>(row) * Grid.width + column]};
@@ -1248,14 +1286,16 @@ void spread(int const Width, int const Height, std::vector<char> const &Seeds, s
 	auto const relax = [&](int const X, int const Y, int const NX, int const NY, float const Step) {
 		if (NX < 0 || NY < 0 || NX >= Width || NY >= Height)
 			return;
-		auto const from{static_cast<std::size_t>(NY) * Width + NX}, to{static_cast<std::size_t>(Y) * Width + X};
+		auto const from{static_cast<std::size_t>(NY) * Width + NX};
+		auto const to{static_cast<std::size_t>(Y) * Width + X};
 		if (Distance[from] + Step < Distance[to] && Distance[from] + Step <= Limit)
 		{
 			Distance[to] = Distance[from] + Step;
 			Value[to] = Value[from];
 		}
 	};
-	float constexpr straight{1.f}, diagonal{4.f / 3.f};
+	float constexpr straight{1.f};
+	float constexpr diagonal{4.f / 3.f};
 	for (int y = 0; y < Height; ++y)
 		for (int x = 0; x < Width; ++x)
 		{
@@ -1289,7 +1329,8 @@ bool to_puwg(int const Epsg, double const X, double const Y, double &East, doubl
 	system_of_coordinates system;
 	if (false == system_by_code(Epsg, system))
 		return false;
-	double latitude, longitude;
+	double latitude;
+	double longitude;
 	to_geographic(system, X, Y, latitude, longitude);
 	to_grid(puwg(), latitude, longitude, East, North);
 	return true;
