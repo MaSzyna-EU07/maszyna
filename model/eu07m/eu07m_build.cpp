@@ -133,8 +133,7 @@ std::array<std::int16_t, 4> encode_qtangent(tangent_frame const &Frame) {
 	if (rotation.w < 0.f)
 		rotation = -rotation;
 	// w keeps its sign through the packing, the sign of the bitangent rides on it
-	constexpr float bias{1.f / snorm16_scale};
-	if (rotation.w < bias) {
+	if (constexpr float bias{1.f / snorm16_scale}; rotation.w < bias) {
 		auto const scale{std::sqrt(1.f - bias * bias) / std::max(glm::length(glm::vec3{rotation.x, rotation.y, rotation.z}), minimum_length)};
 		rotation = glm::quat{bias, rotation.x * scale, rotation.y * scale, rotation.z * scale};
 	}

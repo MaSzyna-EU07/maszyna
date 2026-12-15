@@ -375,8 +375,7 @@ class submodel_reader
 		// each counted item takes a token at least: a count over those the file has left is a fault of the file, and may be a number
 		// too big to be cast
 		auto const count{number_of(m_tokens[m_at + 1].text)};
-		auto const left{static_cast<float>(m_tokens.size() - m_at - 2)};
-		if ((false == count.has_value()) || (false == ((*count >= 0.f) && (*count <= left))))
+		if (auto const left{static_cast<float>(m_tokens.size() - m_at - 2)}; (false == count.has_value()) || (false == ((*count >= 0.f) && (*count <= left))))
 		{
 			return std::nullopt;
 		}
@@ -520,8 +519,7 @@ bool space(char const Character)
 bool in_comment(std::string_view const Text, std::size_t const At)
 {
 	auto const line{Text.rfind('\n', At)};
-	auto const begin{line == std::string_view::npos ? 0 : line + 1};
-	if (Text.substr(begin, At - begin).find("//") != std::string_view::npos)
+	if (auto const begin{line == std::string_view::npos ? 0 : line + 1}; Text.substr(begin, At - begin).find("//") != std::string_view::npos)
 	{
 		return true;
 	}

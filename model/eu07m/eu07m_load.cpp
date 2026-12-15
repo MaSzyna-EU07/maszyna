@@ -292,8 +292,7 @@ void submodel_builder::fill(geometry_job const &Job) const {
 	auto const &primitive{*Job.primitive};
 	auto &submodel{*Job.submodel};
 	auto const stars{false == Job.stars.empty()};
-	auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()};
-	if (userdata) {
+	if (auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()}; userdata) {
 		submodel.Userdata.clear();
 		submodel.Userdata.reserve(primitive.vertex_count);
 		for (auto const &data : std::span{m_model.vertex_userdata}.subspan(primitive.base_vertex, primitive.vertex_count))
@@ -631,8 +630,8 @@ model_read read_model(std::string const &FileName, bool const Streamable, eu07m:
 	options.blocks = eu07m::store_source(eu07m::family_store(FileName));
 	std::error_code sizeerror;
 	auto const filesize{std::filesystem::file_size(FileName, sizeerror)};
-	auto const largeenough{(false == bool(sizeerror)) && (filesize >= static_cast<std::uint64_t>(std::max(0, Global.modelstreaming_minsize)) * 1024)};
-	if (Streamable && largeenough && GfxRenderer->Streams_Geometry()) {
+	if (auto const largeenough{(false == bool(sizeerror)) && (filesize >= static_cast<std::uint64_t>(std::max(0, Global.modelstreaming_minsize)) * 1024)};
+	    Streamable && largeenough && GfxRenderer->Streams_Geometry()) {
 		auto structure{options};
 		structure.streams = false;
 		auto const structureread{eu07m::read_file(FileName, Model, structure)};

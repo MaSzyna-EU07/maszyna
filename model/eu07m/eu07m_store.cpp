@@ -179,8 +179,8 @@ bool read_block(model const &Model, geometry_reference_record const &Reference, 
 	}
 	std::memcpy(&View.header, View.bytes.data(), sizeof(block_header));
 	auto const &primitive{View.primitive};
-	auto const indices{indexed(primitive) ? primitive.index_count : 0u};
-	if (View.header.vertex_count != primitive.vertex_count || View.header.vertex_count != Reference.vertex_count || View.header.index_count != indices ||
+	if (auto const indices{indexed(primitive) ? primitive.index_count : 0u};
+	    View.header.vertex_count != primitive.vertex_count || View.header.vertex_count != Reference.vertex_count || View.header.index_count != indices ||
 	    View.header.index_count != Reference.index_count || View.header.index_size != index_size(primitive)) {
 		Error = std::format("the block of primitive {} in the geometry store has other counts than the primitive", Reference.primitive);
 		return false;
