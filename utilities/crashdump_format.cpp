@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <charconv>
 #include <cstdlib>
-#include <stdexcept>
 #ifdef _MSC_VER
 #include <intrin.h>
 #endif
@@ -37,7 +36,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <ranges>
-#include <string>
 #include <vector>
 
 namespace crashdump
