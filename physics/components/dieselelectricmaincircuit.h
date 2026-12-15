@@ -76,6 +76,7 @@ class DieselElectricMainCircuit
 		int positions{0}; // of the master controller, MainCtrlPosNo
 		// the steps of the fill of a governor with a droop (GovernorDroop, DieselFillSteps:); 0, it has none
 		std::size_t fillSteps{0};
+		int wheelsets{0}; // all of them, powered or not
 	};
 	// the whole definition read: what the circuit misses of it is logged, and the circuit left undefined
 	virtual void Complete(Definition const &vehicle) = 0;
@@ -108,6 +109,14 @@ class DieselElectricMainCircuit
 		int stages{0}; // the stages of field shunting the driver lets in
 		double ambient{20.0}; // [deg C]
 		double dt{0.0}; // [s]
+		// what some of the models take besides
+		bool lineContactors{false}; // the line contactors closed and the fuse whole, whatever the line breaker and the reverser
+		// the excitation held off while it lasts by the vehicle's own protections: the pressure switch, the pressure of the
+		// oil of the engine, the load taken off by its temperatures
+		bool excitationHeld{false};
+		bool emergencyExcitation{false}; // the switch of the emergency excitation on the desk
+		bool partMotors{false}; // the disconnector runs the vehicle on part of its motors
+		int stage{0}; // of field shunting, as the vehicle's own relays set it
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -138,6 +147,27 @@ class DieselElectricMainCircuit
 	virtual int EnginePosition(int const position) const { return position; }
 	// the stop of the engine's rack the circuit sets, of the full fill
 	virtual double RackLimit() const { return 1.0; }
+
+	// what some of the models do otherwise than the rest
+
+	// the circuit takes part in the vehicle's own drive of a diesel-electric, as the ST44 was written: it steps only with
+	// the traction, not with the reverser in neutral; the speed of each motor is that of the wheels with the slip of its
+	// wheelset against the mean of them; after it the vehicle's own overcurrent relay (by VehicleCurrent() and Imax) and
+	// relays of field shunting act, whose stage it takes as Inputs::stage
+	virtual bool InVehicleDrive() const { return false; }
+	// the current the vehicle takes as that of its motors (Im): that of the motor which carries the most
+	virtual double VehicleCurrent() const { return GreatestMotorCurrent(); }
+	// the power the generator takes from the crankshaft at the revolutions the engine has now [1/s], without the exciter
+	// [W]
+	virtual double ShaftPowerAt(double /*revolutions*/) const { return ShaftPower(); }
+	// the power an exciter driven by the engine takes from it, counted among the engine's own needs [W]
+	virtual double ExciterPower() const { return 0.0; }
+	// the forces of the motors at the rims of their wheelsets [N] made the shares of the tractive force each wheelset
+	// carries: the share of each is its number divided by what this gives; 0, the powered wheelsets carry it alike. by
+	// itself: the shares of the forces, divided by 1, where they are more than leastSharedForce and mostly of one sign
+	virtual double ShareForce(std::span<double> forces, int poweredAxles) const;
+	// the switch of the emergency excitation on the desk acts on the circuit
+	virtual bool HasEmergencyExcitation() const { return false; }
 
 	// a snapshot
 

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorRoadLayout.hpp"
 
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -809,6 +810,8 @@ void editor_mode::render_junction_layout(junction_node &Junction)
 		changed = true;
 	}
 	item_tooltip("How many metres of the surface one copy of the texture covers");
+	if (render_texture_angle(state.textureangle))
+		changed = true;
 	// what the corners between the roads are lined with
 	if (ImGui::Checkbox(STR_C("Kerb around the corners"), &state.kerbs))
 		changed = true;
@@ -1532,6 +1535,8 @@ void editor_mode::road_click()
 		auto state{tool.settings};
 		state.axis = pieces[index];
 		state.missing = {};
+		// barriers are put along a road which is there; the ones of the piece the layout was taken from stay with that piece
+		state.barriers.clear();
 		auto const from{along(index)};
 		auto const to{along(index + 1)};
 		auto const &median{tool.settings.median};
@@ -1590,8 +1595,10 @@ void editor_mode::road_apply()
 	auto const pieces{tool.whole && false == tool.settings.changing() ? editor_road::chain(*tool.selected) : std::vector<road_node *>{tool.selected}};
 	editor_road::record record;
 	std::vector<std::pair<road_node *, road_node::state>> changes;
-	// the banks are kept for each piece as they are, unless it's the banks which were just changed
-	auto const banked{tool.settings.banks != tool.selected->definition().banks};
+	// the other pieces get what was changed, not the whole layout of the selected one: a road needn't be the same all the way
+	auto const before{tool.selected->definition()};
+	// the barriers of a piece are changed on their own, see road_barriers_apply()
+	tool.settings.barriers = before.barriers;
 	for (auto *road : pieces)
 	{
 		std::string reason;
@@ -1602,24 +1609,10 @@ void editor_mode::road_apply()
 			tool.status = cannot_change(road->name(), reason);
 			return;
 		}
-		auto state{tool.settings};
+		auto state{road == tool.selected ? tool.settings : road_layout::carried_over(before, tool.settings, road->definition())};
 		state.axis = road->definition().axis;
 		// how wide the road is at its points is set at these points, for each piece on its own
 		state.taper = road->definition().taper;
-		if (road != tool.selected)
-		{
-			// and so is how far apart the two directions are led, and the rounded ends of what's between them
-			state.median.width = road->definition().median.width;
-			state.median.round = road->definition().median.round;
-			// banks led to the ground differ from piece to piece, so a change of something else leaves them alone
-			if (false == banked)
-				state.banks = road->definition().banks;
-		}
-		if (road != tool.selected && road->definition().changes.size() == state.changes.size())
-		{
-			// where the lanes can be changed is set for each piece on its own
-			state.changes = road->definition().changes;
-		}
 		record.roads.emplace_back(road, road->definition());
 		changes.emplace_back(road, state);
 	}
@@ -2137,7 +2130,11 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 		editor_road::remove(record.junctions_removed);
 		editor_road::remove(record.points_removed);
 	}
-	editor_road::apply(record.roads);
+	// a change of what stands along the roads goes back the way it was made, with the lanes left alone
+	if (record.look_only)
+		editor_road::apply_look(record.roads);
+	else
+		editor_road::apply(record.roads);
 	editor_road::apply(record.junctions);
 	editor_road::apply(record.points);
 	if (Undo)
@@ -2162,6 +2159,245 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 	if (tool.marker != nullptr && tool.marker->m_editorremoved)
 		tool.marker = nullptr;
 	tool.aimedkind = -1;
+}
+
+// what goes with a change of the type of a road: a dirt one is made uneven, a paved one even. The pieces the road tool lays next
+// also get a grade three times steeper and the radii of the vertical curves a third, a paved one goes back to the limits it had
+void editor_mode::road_surface_type_changed(road_node::state &State)
+{
+	auto const dirt{State.surfacetype == road_surface_type::dirt};
+	if (dirt && State.rough <= 0.f)
+		State.rough = 0.05f;
+	if (false == dirt)
+		State.rough = 0.f;
+	auto &tool{m_roadtool};
+	if (&State != &tool.settings)
+		return;
+	// the limits of a paved road are kept and given back as they were, so going to dirt and back doesn't change them
+	if (dirt)
+	{
+		if (false == tool.pavedlimits.has_value())
+			tool.pavedlimits = std::array{tool.maxgrade, tool.crest, tool.sag};
+		auto const &[grade, crest, sag]{*tool.pavedlimits};
+		tool.maxgrade = std::clamp(grade * 3.0f, 0.5f, 20.0f);
+		tool.crest = std::clamp(crest / 3.0f, 50.0f, 50000.0f);
+		tool.sag = std::clamp(sag / 3.0f, 50.0f, 50000.0f);
+	}
+	else if (tool.pavedlimits.has_value())
+	{
+		tool.maxgrade = (*tool.pavedlimits)[0];
+		tool.crest = (*tool.pavedlimits)[1];
+		tool.sag = (*tool.pavedlimits)[2];
+		tool.pavedlimits.reset();
+	}
+}
+
+// how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
+bool editor_mode::render_road_unevenness(road_node::state &State)
+{
+	if (State.surfacetype != road_surface_type::dirt && State.rough <= 0.f)
+		return false;
+	auto changed{false};
+	auto even{State.rough <= 0.f};
+	if (ImGui::Checkbox(STR_C("Even as a table##roadkind"), &even))
+	{
+		State.rough = even ? 0.f : 0.05f;
+		changed = true;
+	}
+	if (even)
+		return changed;
+	auto centimetres{State.rough * 100.0f};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::SliderFloat(STR_C("Up and down by (cm)##roadkind"), &centimetres, 1.0f, 25.0f, "%.0f"))
+		State.rough = centimetres / 100.0f;
+	// the road is made anew once the slider is let go, not with each step of it
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		changed = true;
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::SliderFloat(STR_C("Waves about (m)##roadkind"), &State.roughscale, 1.0f, 30.0f, "%.0f");
+	if (ImGui::IsItemDeactivatedAfterEdit())
+		changed = true;
+	item_tooltip(STR_C("What's seen of the road rises and falls, the same way over the same ground, so its pieces meet; the vehicles go by its axis. "
+	                   "Where it meets an even road or a junction there's a step of up to that much"));
+	return changed;
+}
+
+// whether the image of the surface of a road or a junction is laid flat over the world, and turned by how much.
+// returns: true if that was changed
+bool editor_mode::render_texture_angle(std::optional<float> &Angle)
+{
+	auto changed{false};
+	auto flat{Angle.has_value()};
+	if (ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
+	{
+		Angle = flat ? std::optional<float>{0.f} : std::nullopt;
+		changed = true;
+	}
+	item_tooltip(STR_C("The image of the surface is laid flat over the world, the same way at every road and junction which has this on, so nothing shows where they meet.\n"
+	                   "Off: the image goes along the road, as it always did"));
+	if (false == Angle.has_value())
+		return changed;
+	ImGui::SetNextItemWidth(120.0f);
+	if (auto turned{*Angle}; ImGui::InputFloat(STR_C("Texture turned by [deg]"), &turned, 5.0f, 15.0f, "%.0f", ImGuiInputTextFlags_EnterReturnsTrue))
+	{
+		Angle = std::fmod(turned, 360.0f);
+		changed = true;
+	}
+	item_tooltip(STR_C("Turns the image laid over the world, for a surface with a grain (ruts, slabs) to go along the road"));
+	return changed;
+}
+
+namespace
+{
+
+// a number typed in, taken when confirmed
+bool barrier_number(char const *Label, float &Value, char const *Format)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, 0.0f, 0.0f, Format, ImGuiInputTextFlags_EnterReturnsTrue);
+}
+
+// what an end of a barrier is like where the barrier really ends, and the length it takes
+bool barrier_ending(char const *Label, char const *Lengthlabel, road_barrier::ending &Ending, float &Length)
+{
+	std::array<char const *, 3> const endings{STR_C("Led down into the ground##ending"), STR_C("Led down and away from the road##ending"), STR_C("Cut short##ending")};
+	auto choice{static_cast<int>(Ending)};
+	ImGui::SetNextItemWidth(220.0f);
+	auto changed{ImGui::Combo(Label, &choice, endings.data(), static_cast<int>(endings.size()))};
+	Ending = static_cast<road_barrier::ending>(std::clamp(choice, 0, 2));
+	if (Ending != road_barrier::ending::cap && barrier_number(Lengthlabel, Length, "%.1f"))
+		changed = true;
+	return changed;
+}
+
+// a barrier of the selected piece. returns: true if it was changed
+bool render_road_barrier(road_barrier::entry &Barrier, double const Length)
+{
+	auto changed{false};
+	if (Barrier.where == road_barrier::side::middle || Barrier.type != road_barrier::kind::wbeam)
+	{
+		ImGui::TextDisabled("%s", STR_C("A barrier of a kind which isn't drawn yet; it's kept as it is"));
+		return changed;
+	}
+	std::array<char const *, 2> const sides{STR_C("Left side##barrier"), STR_C("Right side##barrier")};
+	auto side{Barrier.where == road_barrier::side::left ? 0 : 1};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::Combo(STR_C("Side##barrier"), &side, sides.data(), static_cast<int>(sides.size())))
+	{
+		Barrier.where = (side == 0 ? road_barrier::side::left : road_barrier::side::right);
+		changed = true;
+	}
+	item_tooltip("Left and right are told facing along the axis of the piece, as its sides are");
+	if (barrier_number(STR_C("From the edge of the lanes [m]##barrier"), Barrier.offset, "%.2f"))
+		changed = true;
+	// a barrier shorter than the shortest one isn't kept: its start is held back that far from its end, and its end that far past
+	// its start, rather than the barrier gone without a word
+	auto const shortest{static_cast<float>(road_barrier::shortest)};
+	auto const end{Barrier.to < 0.f ? static_cast<float>(Length) : Barrier.to};
+	if (barrier_number(STR_C("Starts at [m]##barrier"), Barrier.from, "%.1f"))
+	{
+		Barrier.from = std::clamp(Barrier.from, 0.f, std::max(0.f, end - shortest));
+		changed = true;
+	}
+	auto whole{Barrier.to < 0.f};
+	if (ImGui::Checkbox(STR_C("Up to the end of the piece##barrier"), &whole))
+	{
+		// an end this near the end of the piece would be taken for it again: the barrier ends a little before
+		Barrier.to = (whole ? -1.f : std::max(Barrier.from + shortest, static_cast<float>(Length - 2.0 * road_barrier::snap)));
+		changed = true;
+	}
+	if (false == whole && barrier_number(STR_C("Ends at [m]##barrier"), Barrier.to, "%.1f"))
+	{
+		Barrier.to = std::max(Barrier.from + shortest, Barrier.to);
+		changed = true;
+	}
+	if (barrier_ending(STR_C("Start##barrier"), STR_C("over [m]##barrierstart"), Barrier.endings[0], Barrier.lengths[0]))
+		changed = true;
+	if (barrier_ending(STR_C("End##barrier"), STR_C("over [m]##barrierend"), Barrier.endings[1], Barrier.lengths[1]))
+		changed = true;
+	return changed;
+}
+
+// the barrier a side of a piece gets to begin with: clear of the shoulder, its ends as long as the speed of the road calls for
+road_barrier::entry fresh_barrier(road_node::state const &Road, bool const Left)
+{
+	road_barrier::entry barrier;
+	barrier.where = (Left ? road_barrier::side::left : road_barrier::side::right);
+	auto const &side{Road.sides[Left ? 0 : 1]};
+	barrier.offset = (side.type == road_node::side_type::shoulder ? side.width + 0.5f : 1.f);
+	auto const length{Road.velocity >= 90.f ? 16.f : 12.f};
+	barrier.lengths = {length, length};
+	return barrier;
+}
+
+}
+
+// the barriers standing along the selected piece. they're changed apart from its layout: a change is made to that piece alone,
+// and it leaves the lanes as they are, so vehicles on the road don't stand in its way
+void editor_mode::render_road_barriers()
+{
+	auto const &tool{m_roadtool};
+	if (tool.selected == nullptr || false == ImGui::CollapsingHeader(STR_C("Safety barriers##barriers")))
+		return;
+	auto const &road{tool.selected->definition()};
+	auto barriers{road.barriers};
+	auto changed{false};
+	std::size_t removed{barriers.size()};
+	for (std::size_t index = 0; index < barriers.size(); ++index)
+	{
+		ImGui::PushID(static_cast<int>(index));
+		if (render_road_barrier(barriers[index], road.length()))
+			changed = true;
+		// each barrier has a button of its own: Del takes the selected road
+		if (ImGui::Button(STR_C("Remove the barrier##barrier")))
+			removed = index;
+		ImGui::PopID();
+		ImGui::Separator();
+	}
+	if (removed < barriers.size())
+	{
+		barriers.erase(barriers.begin() + static_cast<std::ptrdiff_t>(removed));
+		changed = true;
+	}
+	if (ImGui::Button(STR_C("Add on the left##barrier")))
+	{
+		barriers.emplace_back(fresh_barrier(road, true));
+		changed = true;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Add on the right##barrier")))
+	{
+		barriers.emplace_back(fresh_barrier(road, false));
+		changed = true;
+	}
+	item_tooltip("A steel rail on posts along the whole piece. Where the barriers of two pieces meet they're one barrier:\nit's led down into the ground only where it really ends, and it ends short of a junction");
+	if (changed)
+		road_barriers_apply(barriers);
+}
+
+void editor_mode::road_barriers_apply(std::vector<road_barrier::entry> const &Barriers)
+{
+	auto &tool{m_roadtool};
+	auto *road{tool.selected};
+	if (road == nullptr)
+		return;
+	if (std::string reason; false == editor_road::can_restyle(*road, &reason))
+	{
+		tool.status = cannot_change(road->name(), reason);
+		return;
+	}
+	auto state{road->definition()};
+	state.barriers = Barriers;
+	state.normalize();
+	if (state.barriers == road->definition().barriers)
+		return;
+	editor_road::record record;
+	record.look_only = true;
+	record.roads.emplace_back(road, road->definition());
+	editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>>{{road, state}});
+	push_road_snapshot(std::move(record));
+	tool.settings.barriers = road->definition().barriers;
+	tool.status = STR_C("Barriers changed, Ctrl+Z takes it back");
 }
 
 // a field of the material of a part of a road or of a junction. returns: true if the material was changed
@@ -2295,6 +2531,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 				State.surface = road_surface::default_material(State.surfacetype);
 			if (State.surfacetype == road_surface_type::dirt && State.markings == road_node::marking_colour::white)
 				State.markings = road_node::marking_colour::none;
+			road_surface_type_changed(State);
 			changed = true;
 		}
 	}
@@ -2302,6 +2539,8 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	             "Dirt: a track between fields or through a forest. It bends tighter (3 m radius instead of 6 m), can be shorter (1 m instead of 2 m),\n"
 	             "leaves other roads at sharper angles (15 degrees instead of 30) and can turn back in a hairpin.\n"
 	             "Made dirt, a road with the default asphalt gets the field road texture and loses the white lines");
+	if (render_road_unevenness(State))
+		changed = true;
 	char const *colours[]{STR_C("no markings"), STR_C("white"), STR_C("orange")};
 	int colour{State.markings == road_node::marking_colour::white ? 1 : State.markings == road_node::marking_colour::orange ? 2 : 0};
 	ImGui::SetNextItemWidth(120.0f);
@@ -2475,6 +2714,8 @@ bool editor_mode::render_road_layout(road_node::state &State)
 			changed = true;
 		}
 		item_tooltip("How many metres of the surface one copy of the texture covers");
+		if (render_texture_angle(State.textureangle))
+			changed = true;
 		if (State.kerbs[0] || State.kerbs[1] || island)
 		{
 			if (number(STR_C("Kerb width [m]"), State.kerbwidth, 0.05f, "%.2f"))
@@ -2786,6 +3027,7 @@ void editor_mode::render_road_selection()
 		ImGui::Separator();
 		if (tool.selected != nullptr && render_road_layout(tool.settings))
 			road_apply();
+		render_road_barriers();
 	}
 	else
 	{

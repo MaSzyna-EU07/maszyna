@@ -447,7 +447,7 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
-		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge() && false == vehicle.DieselCircuit()->InVehicleDrive())
 		{
 			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
 			// its current and the load of the engine falling away
@@ -499,7 +499,7 @@ public:
 	{
 		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
 		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
-		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
+		if (false == vehicle.Generator().HasTables() && (false == vehicle.DieselCircuitInCharge() || vehicle.DieselCircuit()->InVehicleDrive()))
 		{
 			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 		}

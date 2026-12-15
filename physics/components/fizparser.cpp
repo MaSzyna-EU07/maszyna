@@ -1221,6 +1221,14 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
+	if (issection("Cooling:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Cooling", inputline);
+		LoadFIZ_Cooling(inputline);
+		return true;
+	}
+
 	if (issection("Brake:", inputline))
 	{
 		startBPT = false;

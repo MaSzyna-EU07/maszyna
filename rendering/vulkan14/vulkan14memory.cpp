@@ -13,6 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#ifdef __APPLE__
+#include <vulkan/vulkan_metal.h>
+#endif
+
 #include <algorithm>
 #include <format>
 #include <functional>
@@ -638,6 +642,15 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	info.usage = Desc.usage;
 	info.sharingMode = Allocator.sharing(Desc.shared, info.queueFamilyIndexCount, info.pQueueFamilyIndices);
 	info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+#ifdef __APPLE__
+	VkExportMetalObjectCreateInfoEXT exported{};
+	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
+	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT;
+	if (Desc.metal)
+	{
+		info.pNext = &exported;
+	}
+#endif
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <limits>
@@ -1299,6 +1300,11 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 	extract_value(protection.config.hasPressureSwitch, "PressureSwitch", Input, trainType != train_type::emu ? "yes" : "no");
 	// its brake cylinder half; the brake pipe one stays
 	extract_value(protection.config.pressureSwitchWatchesCylinders, "PressureSwitchBrakeCylinder", Input, "");
+	// its hysteresis on the brake pipe and whether it takes only the excitation away
+	extract_value(protection.config.pipeOff, "PressureSwitchOff", Input, "");
+	protection.config.pipeOn = protection.config.pipeOff;
+	extract_value(protection.config.pipeOn, "PressureSwitchOn", Input, "");
+	extract_value(protection.config.excitationOnly, "PressureSwitchExcitation", Input, "");
 }
 
 // Engine: of a diesel engine, its revolutions, gears, hydraulic transmission and retarder
@@ -1400,6 +1406,42 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
 	extract_value(config.bogieBase, "BogieBase", line, "");
+	ReadNotNegative(config.speedA, "SpeedMuA", line);
+	ReadNotNegative(config.speedB, "SpeedMuB", line);
+	ReadPositive(config.speedC, "SpeedMuC", line);
+}
+
+// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h), switched on by CoolingModel=HeatBalance
+// of the Engine section
+void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
+{
+	auto &config{dieselCooling.config};
+	ReadNotNegative(config.waterShare, "WaterShare", line);
+	ReadNotNegative(config.oilShare, "OilShare", line);
+	ReadPositive(config.fuelHeat, "FuelHeat", line);
+	ReadPositive(config.engineCapacity, "EngineCapacity", line);
+	ReadPositive(config.oilCapacity, "OilCapacity", line);
+	ReadPositive(config.oilWaterCapacity, "OilWaterCapacity", line);
+	ReadNotNegative(config.engineRadiator, "EngineRadiator", line);
+	ReadNotNegative(config.oilRadiator, "OilRadiator", line);
+	ReadNotNegative(config.exchanger, "Exchanger", line);
+	ReadPositive(config.waterFlow, "WaterFlow", line);
+	ReadPositive(config.oilFlow, "OilFlow", line);
+	ReadNotNegative(config.fanFlow, "FanFlow", line);
+	ReadNotNegative(config.naturalFlow, "NaturalFlow", line);
+	ReadNotNegative(config.ramFlow, "RamFlow", line);
+	ReadNotNegative(config.fanRpm, "FanRpm", line);
+	ReadNotNegative(config.fanPower, "FanPower", line);
+	ReadPositive(config.fanTime, "FanTime", line);
+	ReadPositive(config.ratedRpm, "RatedRpm", line);
+	ReadNotNegative(config.waterShutterTemperature, "WaterShutterTemperature", line);
+	ReadNotNegative(config.waterFanFullTemperature, "WaterFanFullTemperature", line);
+	ReadNotNegative(config.oilShutterTemperature, "OilShutterTemperature", line);
+	ReadNotNegative(config.oilFanFullTemperature, "OilFanFullTemperature", line);
+	ReadNotNegative(config.shutterHysteresis, "ShutterHysteresis", line);
+	ReadNotNegative(config.engineLoss, "EngineLoss", line);
+	ReadNotNegative(config.oilLoss, "OilLoss", line);
+	ReadNotNegative(config.heaterPower, "HeaterPower", line);
 }
 
 // Engine: of a diesel-electric
@@ -1460,6 +1502,41 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 		anPos = 0.0;
 		imaxHi = 2;
 		imaxLo = 1;
+	}
+	// the relays of type 4 by U/I of the generator (physics/components/shuntresistancerelay.h)
+	if (auto const pickUp{extract_value("ShuntResistanceOn", Input)}; false == pickUp.empty())
+	{
+		auto const on{Split(pickUp, '|')};
+		auto const off{Split(extract_value("ShuntResistanceOff", Input), '|')};
+		for (std::size_t i = 0; i < ShuntResistanceRelay::stages; ++i)
+		{
+			shuntResistanceRelay.config.pickUp[i] = i < on.size() ? std::atof(on[i].c_str()) : 0.0;
+			shuntResistanceRelay.config.dropOut[i] = i < off.size() ? std::atof(off[i].c_str()) : 0.0;
+		}
+		ReadNotNegative(shuntResistanceRelay.config.delay, "ShuntResistanceDelay", Input);
+	}
+	// the protections, the own needs and the starter of an engine of DEExcitation
+	ReadNotNegative(engineGuard.oilExcitationPressure, "OilExcitationPressure", Input);
+	ReadNotNegative(engineGuard.waterLoadOff, "LoadSheddingWaterTemperature", Input);
+	ReadNotNegative(engineGuard.oilLoadOff, "LoadSheddingOilTemperature", Input);
+	ReadNotNegative(engineGuard.loadOffHysteresis, "LoadSheddingHysteresis", Input);
+	ReadNotNegative(engineGuard.overspeedRpm, "EngineOverspeedRpm", Input);
+	ReadNotNegative(engineGuard.auxiliaryCubic, "OwnNeedsCubicPower", Input);
+	ReadNotNegative(engineGuard.auxiliaryLinear, "OwnNeedsLinearPower", Input);
+	ReadNotNegative(engineGuard.compressorPower, "OwnNeedsCompressorPower", Input);
+	ReadNotNegative(engineGuard.compressorLightShare, "OwnNeedsCompressorLightShare", Input);
+	ReadNotNegative(engineGuard.starterFluxA, "StarterFluxA", Input);
+	ReadPositive(engineGuard.starterFluxB, "StarterFluxB", Input);
+	ReadPositive(engineGuard.starterResistance, "StarterRes", Input);
+	ReadNotNegative(engineGuard.starterBatteryEmf, "StarterBatteryEmf", Input);
+	ReadNotNegative(engineGuard.crankingMoment, "CrankingMoment", Input);
+	ReadNotNegative(engineGuard.crankingOilFactor, "CrankingOilFactor", Input);
+	ReadPositive(engineGuard.starterTimeLimit, "StarterTimeLimit", Input);
+	dieselCooling.config.enabled = ToLower(extract_value("CoolingModel", Input)) == "heatbalance";
+	if (dieselCooling.config.enabled)
+	{
+		// warm and ready to start, as the heat model has it
+		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false});
 	}
 	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");

@@ -281,7 +281,7 @@ std::string writer::finish() {
 	return {};
 }
 
-reader::reader(std::string_view const Bytes, bool const Includes) : m_bytes{Bytes}, m_includes{Includes} {
+reader::reader(std::string_view const Bytes, bool const Includes, bool const Files) : m_bytes{Bytes}, m_includes{Includes}, m_fileentries{Files} {
 	decoder input{m_bytes, m_position};
 	if (input.byte() != tape_version) {
 		m_broken = true;
@@ -320,6 +320,11 @@ void reader::decode() {
 				m_files.emplace_back(name);
 			if (!input.ok())
 				m_broken = true;
+			else if (m_fileentries) {
+				m_next = entry_kind::file;
+				m_nexttext = name;
+				return;
+			}
 			if (m_position >= m_end)
 				return;
 			continue;

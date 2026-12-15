@@ -44,6 +44,9 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace
@@ -102,6 +105,41 @@ material_handle bed_of(TTrack const &Track)
 	if (Track.eType == tt_Switch)
 		return Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	return Track.m_material2;
+}
+
+// what a track keeps of a texture typed into a field, as TTrack::Load() keeps it: the name of one which loads as null, else nothing
+std::string keptName(material_handle const Material, std::string_view const Text)
+{
+	std::string name{Text};
+	if (Material != null_handle || name.empty() || name == "none")
+		return {};
+	replace_slashes(name);
+	return name;
+}
+
+// texture 1 or 2 of the track is already the one typed, its kept name included
+bool holdsMaterial(TTrack const &Track, std::size_t const Index, material_handle const Material, std::string_view const Kept)
+{
+	return (Index == 0 ? Track.m_material1 : Track.m_material2) == Material && Track.unloadedMaterials[Index] == Kept;
+}
+
+// the name a field shows for texture 1 or 2 of the track: the name it keeps of one which didn't load, so a copied style carries it too
+std::string shownMaterial(TTrack const &Track, std::size_t const Index)
+{
+	auto const material{Index == 0 ? Track.m_material1 : Track.m_material2};
+	if (material == null_handle && false == Track.unloadedMaterials[Index].empty())
+		return Track.unloadedMaterials[Index];
+	return editor_track::material_name(material);
+}
+
+// the material of a name a texture field shows, fetched once: a name which doesn't load would be looked for on the disk, and logged, at every frame
+material_handle fieldMaterial(std::string const &Name)
+{
+	static std::unordered_map<std::string, material_handle> fetched;
+	auto const [entry, fresh]{fetched.try_emplace(Name, null_handle)};
+	if (fresh)
+		entry->second = editor_track::fetch_material(Name);
+	return entry->second;
 }
 
 // image of the first texture of a material, 0 while there's none; reading a texture takes a moment, a few of them go in a frame
@@ -400,14 +438,19 @@ std::vector<track_property> make_properties()
 		property.rebuild = true;
 		property.texture = 0;
 		property.empty = "No texture";
-		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material1); };
+		property.get = [](TTrack const &Track) { return shownMaterial(Track, 0); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == Track.m_material1 && (Track.eType != tt_Switch || material == Track.m_material2))
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 0, material, kept) && (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept)))
 				return false;
 			Track.m_material1 = material;
+			Track.unloadedMaterials[0] = kept;
 			if (Track.eType == tt_Switch)
+			{
 				Track.m_material2 = material;
+				Track.unloadedMaterials[1] = kept;
+			}
 			return true;
 		};
 	}
@@ -420,12 +463,14 @@ std::vector<track_property> make_properties()
 		property.texture = 0;
 		property.empty = "No texture";
 		property.applies = [](TTrack const &Track) { return Track.m_visible && Track.eType == tt_Switch; };
-		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material2); };
+		property.get = [](TTrack const &Track) { return shownMaterial(Track, 1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (Track.eType != tt_Switch || material == Track.m_material2)
+			auto const kept{keptName(material, Text)};
+			if (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept))
 				return false;
 			Track.m_material2 = material;
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
@@ -459,15 +504,21 @@ std::vector<track_property> make_properties()
 		property.texture = 1;
 		property.empty = "No texture";
 		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType != tt_Switch || Track.SwitchExtension != nullptr); };
-		property.get = [](TTrack const &Track) { return editor_track::material_name(bed_of(Track)); };
+		property.get = [](TTrack const &Track) { return Track.eType == tt_Switch ? editor_track::material_name(bed_of(Track)) : shownMaterial(Track, 1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == bed_of(Track))
-				return false;
 			if (Track.eType == tt_Switch)
+			{
+				if (material == bed_of(Track))
+					return false;
 				Track.SwitchExtension->m_material3 = material;
-			else
-				Track.m_material2 = material;
+				return true;
+			}
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 1, material, kept))
+				return false;
+			Track.m_material2 = material;
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
@@ -1597,7 +1648,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		auto const side{ImGui::GetFrameHeight()};
 		if (false == mixed)
 		{
-			if (auto const image{material_image(editor_track::fetch_material(common))}; image != 0)
+			if (auto const image{material_image(fieldMaterial(common))}; image != 0)
 			{
 				ImGui::Image(static_cast<ImTextureID>(image), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
 				if (ImGui::IsItemHovered())
