@@ -22,8 +22,8 @@ double const joint_reach { 0.2 }; // ends of joined paths further apart than thi
 double const joint_alike { 0.9 }; // ends of joined paths less alike in direction than this stay as they are, cosine
 
 // TTrack::read_only_scope of the thread: on, and a lazy value found unsettled in it
-thread_local bool t_readonly { false };
-thread_local bool t_unsettled { false };
+thread_local bool t_readonly { false }; // NOSONAR(cpp:S5421) set by the scope, each thread has its own
+thread_local bool t_unsettled { false }; // NOSONAR(cpp:S5421) set by left_unsettled(), each thread has its own
 
 bool is_switch( TTrack const *Track ) {
 

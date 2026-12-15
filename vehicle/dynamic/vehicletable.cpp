@@ -1101,8 +1101,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_update.start();
     // physics.parallelupdate: not in an update with consists going kinematically (physics.lod), whose vehicles the stages don't
     // know: that update goes one vehicle after another
-    auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
-    if( Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
+    if( auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
+        Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
         update_staged( Deltatime, totaltime, coarse, counted );
         for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
             Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
@@ -1962,6 +1962,7 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
 
     // the vehicles whose hoses exchange their air after the loop are taken right after their update, see update()
     m_brakepipes.clear();
+    m_placed.clear();
     for( std::size_t index = 0; index < itemcount; ++index ) {
         auto *vehicle { m_items[ index ] };
         owndraws( *vehicle, 4 );
@@ -1969,6 +1970,7 @@ vehicle_table::update_staged( double const Deltatime, double const Totaltime, st
         timed( update_time( index ), [ this, vehicle, index, &Coarse, Deltatime, Totaltime ]() {
             vehicle->UpdateAfterMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime, m_stages[ index ] ); } );
         collect_brake_pipes( vehicle );
+        m_positions[ index ] = vehicle->GetPosition();
     }
     set_thread_lazy_random_engine( mainengine );
 }

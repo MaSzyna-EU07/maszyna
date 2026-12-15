@@ -62,7 +62,7 @@ http://mozilla.org/MPL/2.0/.
 #define vWorldUp glm::vec3(0, 1, 0)
 #define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
-#define M_2PI 6.283185307179586476925286766559;
+#define M_2PI 6.283185307179586476925286766559
 
 TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );
