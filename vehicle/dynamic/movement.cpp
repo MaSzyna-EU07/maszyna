@@ -336,6 +336,10 @@ void TDynamicObject::moveAhead()
 {
     // Move() of moveByPhysics(), on the track, for axles staying on their paths: move_axles() and place_by_axles(); what follows
     // them (the switches run onto, forked running) is left to moveByPhysics(), it may look at the vehicles next to this one
+#ifndef NDEBUG
+    // the check of the above: a lazy value of the tracks found unsettled here would have been settled on this thread
+    TTrack::read_only_scope const readonly;
+#endif
     aheadFrom = vPosition;
     auto const distance { stagedMove };
     pickEventAxle();
@@ -346,6 +350,7 @@ void TDynamicObject::moveAhead()
     if( distance != 0.0 ) {
         place_by_axles();
     }
+    assert( false == readonly.unsettled() );
     movedAhead = true;
 }
 
