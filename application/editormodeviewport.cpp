@@ -675,7 +675,7 @@ void editor_mode::render_mode_plate()
 			chosen = &entry;
 	// the plate in the colour of the mode: its icon, its name in the bold font, its key under it
 	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const fontsize{font->FontSize};
+	auto const fontsize{font->FontSize * font->Scale * ImGui::GetIO().FontGlobalScale};
 	auto const name{font->CalcTextSizeA(fontsize, FLT_MAX, 0.0f, chosen->label)};
 	auto const iconside{editor_icons::size()};
 	auto const height{42.0f * s};
