@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/vertex.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
+#include "scene/grassclumps.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -1128,6 +1129,9 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			chunks.push_back(grass);
 		}
 	}
+	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
+	if (scene::ClassicGrassClumps::Wanted())
+		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 

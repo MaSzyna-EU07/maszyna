@@ -9,7 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -195,6 +198,10 @@ public:
     // geometry made in more than one detail)
     void
         range( double const Min, double const Max );
+    // the triangles keyOf gives a key for, moved out of the shape into shapes of their own, one a key, of the same look and range;
+    // the shape keeps the rest. nothing moves out of a shape made already, nor of one whose vertices carry data of their own
+    std::vector<shape_node>
+        SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }

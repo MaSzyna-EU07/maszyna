@@ -701,6 +701,9 @@ struct global_settings {
     // (opengl 4.6) grass of the heightmap terrain, grown where it's painted: drawn, how far from the camera (metres), and how
     // many blades of the density painted (1: all)
     bool gfx_grass = true;
+    // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
+    // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
+    bool gfx_grass_classic = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
