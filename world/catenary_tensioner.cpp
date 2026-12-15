@@ -912,6 +912,13 @@ void place_back( std::string const &Role, std::string const &Part, vec const &At
     if( depth > Brackets.bolt + 1e-6 ) { warn_once( Result, "the bracket bolts are shorter than the structure is deep" ); }
 }
 
+// część obrócona o 180 stopni wokół swojej długiej osi
+void
+turn_half( tensioner_placement &Part ) {
+    auto &r { Part.rotation };
+    for( auto const column : { 1, 2 } ) { for( int row = 0; row < 3; ++row ) { r[ row * 3 + column ] = -r[ row * 3 + column ]; } }
+}
+
 // kotwienie stałe: przegubowy uchwyt (4430) w parze uchwytów konstrukcji na wysokości liny i drugi na wysokości przewodów,
 // łańcuchy do drutów wycelowane w ostatnie podwieszenie. Uchwyty w układzie konstrukcji (structure_angle) jak przy ciężarowym
 class fixed_anchor {
@@ -1496,8 +1503,7 @@ private:
         // stopni wokół jego długiej osi
         if( m_series ) {
             for( auto k { from }; k < m_result.parts.size(); ++k ) {
-                auto &r { m_result.parts[ k ].rotation };
-                for( auto const column : { 1, 2 } ) { for( int row = 0; row < 3; ++row ) { r[ row * 3 + column ] = -r[ row * 3 + column ]; } }
+                turn_half( m_result.parts[ k ] );
             }
         }
     }
@@ -1795,8 +1801,7 @@ private:
             auto placement { placed_along( z == m_result.guide_mount[ 2 ] ? "frame_low" : "frame_high", m_device.frame, vec { m_brackets->hole_out, 0.0, z }, m_out ) };
             // dolna rama odwrócona o 180 stopni wokół swojej długiej osi (Jan 2026-10-25), jak dolny uchwyt
             if( z == m_result.guide_mount[ 2 ] ) {
-                auto &r { placement.rotation };
-                for( auto const column : { 1, 2 } ) { for( int row = 0; row < 3; ++row ) { r[ row * 3 + column ] = -r[ row * 3 + column ]; } }
+                turn_half( placement );
             }
             m_result.parts.push_back( placement );
         }
