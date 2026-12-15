@@ -11,6 +11,13 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14device.h"
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <mutex>
+#include <numeric>
+#include <string_view>
 
 #include <format>
 
@@ -313,6 +320,144 @@ void pass_list::end_frame()
 	m_commands = nullptr;
 }
 
+// ---- DIAGNOSTIC BUILD ONLY (diag/gpu-report, never merged): gpu-report.txt next to the log ----
+// the times of the passes of the frames 0-300, 300-900 and 900-1500 after the first frame of the scene, and of 300 frames from
+// 90 s after it, with the text of the panel; written when the windows are complete, and again when the settled one is
+namespace
+{
+struct report_frame
+{
+	double total{0.0};
+	std::vector<std::pair<std::string, double>> passes;
+};
+struct gpu_report_state
+{
+	bool started{false};
+	bool written{false};
+	std::chrono::steady_clock::time_point ready{};
+	std::size_t count{0}; // frames since the first frame of the scene
+	std::vector<std::string> order;
+	std::vector<report_frame> early; // the frames 0-1500
+	std::vector<report_frame> settled; // 300 frames from 90 s
+	double settledfrom{0.0};
+	std::mutex mutex;
+	std::string panel;
+};
+gpu_report_state &report_state()
+{
+	static gpu_report_state state;
+	return state;
+}
+constexpr std::size_t reportEarlyFrames{1500};
+constexpr std::size_t reportSettledFrames{300};
+constexpr double reportSettledStart{90.0};
+
+double report_median(std::vector<double> Values)
+{
+	if (Values.empty())
+		return 0.0;
+	std::ranges::sort(Values);
+	auto const n{Values.size()};
+	return ((n % 2) != 0 ? Values[n / 2] : 0.5 * (Values[n / 2 - 1] + Values[n / 2]));
+}
+
+void report_window(std::string &Text, std::string_view const Label, std::vector<report_frame> const &Frames, std::size_t const First, std::size_t const Last)
+{
+	auto const &state{report_state()};
+	if ((Last <= First) || (Last > Frames.size()))
+		return;
+	auto const count{static_cast<double>(Last - First)};
+	Text += std::format("\n[{}] frames {}-{}: pass, median ms, mean ms\n", Label, First, Last);
+	std::vector<double> totals;
+	for (auto i{First}; i < Last; ++i)
+		totals.push_back(Frames[i].total);
+	Text += std::format("gpu total\t{:.3f}\t{:.3f}\n", report_median(totals), std::accumulate(totals.begin(), totals.end(), 0.0) / count);
+	for (auto const &name : state.order)
+	{
+		std::vector<double> values;
+		for (auto i{First}; i < Last; ++i)
+		{
+			auto const &passes{Frames[i].passes};
+			auto const lookup{std::ranges::find_if(passes, [&](auto const &Entry) { return Entry.first == name; })};
+			values.push_back(lookup != passes.end() ? lookup->second : 0.0);
+		}
+		Text += std::format("{}\t{:.3f}\t{:.3f}\n", name, report_median(values), std::accumulate(values.begin(), values.end(), 0.0) / count);
+	}
+}
+
+void report_write()
+{
+	auto &state{report_state()};
+	std::string text{"MaSzyna gpu report (diagnostic build)\n"};
+	{
+		std::scoped_lock lock(state.mutex);
+		text += state.panel;
+	}
+	report_window(text, "0-300", state.early, 0, 300);
+	report_window(text, "300-900", state.early, 300, 900);
+	report_window(text, "900-1500", state.early, 900, 1500);
+	if (state.settled.size() >= reportSettledFrames)
+		report_window(text, std::format("settled, from {:.0f} s", state.settledfrom), state.settled, 0, reportSettledFrames);
+	else
+		text += "\n[settled] not reached: the scene ran less than 90 s\n";
+	if (std::ofstream out{"gpu-report.txt", std::ios::trunc}; out.good())
+		out << text;
+}
+
+void report_frame_times(std::vector<std::string> const &Names, std::vector<std::uint64_t> const &Stamps, std::uint32_t const Used, std::uint64_t const Mask, float const Period, double const Total)
+{
+	auto &state{report_state()};
+	if (state.written)
+		return;
+	auto const now{std::chrono::steady_clock::now()};
+	if (false == state.started)
+	{
+		// the scene is drawn: the frame has its shadow and colour passes, not only the ui of the loading
+		if (Used < 8)
+			return;
+		state.started = true;
+		state.ready = now;
+	}
+	report_frame frame;
+	frame.total = Total;
+	for (std::uint32_t i = 0; i < Used; ++i)
+	{
+		auto const ticks{((Stamps[i * 2 + 1] & Mask) - (Stamps[i * 2] & Mask)) & Mask};
+		frame.passes.emplace_back(Names[i], static_cast<double>(ticks) * Period / 1000000.0);
+		if (std::ranges::find(state.order, Names[i]) == state.order.end())
+			state.order.push_back(Names[i]);
+	}
+	++state.count;
+	auto const since{std::chrono::duration<double>(now - state.ready).count()};
+	if (state.early.size() < reportEarlyFrames)
+	{
+		state.early.push_back(std::move(frame));
+		if (state.early.size() == reportEarlyFrames)
+			report_write();
+		return;
+	}
+	if (since < reportSettledStart)
+		return;
+	if (state.settled.empty())
+		state.settledfrom = since;
+	state.settled.push_back(std::move(frame));
+	if (state.settled.size() == reportSettledFrames)
+	{
+		report_write();
+		state.written = true;
+	}
+}
+} // namespace
+
+// the text of the panel for gpu-report.txt (DIAGNOSTIC BUILD ONLY)
+void SetGpuReportPanel(std::string const &Text)
+{
+	auto &state{report_state()};
+	std::scoped_lock lock(state.mutex);
+	state.panel = Text;
+}
+// ---- END DIAGNOSTIC BUILD ONLY ----
+
 void pass_list::collect(std::uint32_t Frame)
 {
 	auto &frame{m_frames[Frame]};
@@ -358,6 +503,7 @@ void pass_list::collect(std::uint32_t Frame)
 		blend(lookup->second, ms);
 	}
 	blend(m_framems, total);
+	report_frame_times(frame.names, stamps, frame.used, m_mask, m_period, total); // DIAGNOSTIC BUILD ONLY
 }
 
 std::string pass_list::passes_of(std::uint64_t Number) const

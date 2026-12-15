@@ -30,6 +30,11 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <string_view>
 
+namespace vk14
+{
+void SetGpuReportPanel(std::string const &Text); // DIAGNOSTIC BUILD ONLY (vulkan14passes.cpp)
+}
+
 namespace
 {
 
@@ -1482,6 +1487,7 @@ void vulkan14_renderer::update_info()
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
 	m_infostats += "\n" + scene_info() + cull_info();
+	vk14::SetGpuReportPanel(m_infotimes + "\n" + m_infostats); // DIAGNOSTIC BUILD ONLY
 }
 
 std::string vulkan14_renderer::background_info() const
