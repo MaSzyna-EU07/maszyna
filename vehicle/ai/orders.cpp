@@ -206,7 +206,6 @@ void TController::startTimetable( std::string &newCommand ) {
     m_stopflags = TrainParams.stop_flags();
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
-//                NewCommand = Global.asCurrentSceneryPath + NewCommand;
     if( auto lookup =
         FileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
@@ -357,7 +356,6 @@ void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 
         iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
-        // iDirectionOrder=1; else if (NewValue1<0.0) iDirectionOrder=-1;
     }
     if (
 

@@ -2163,8 +2163,6 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (ConfigParseTest(Parser, token))
             continue;
 
-        // WriteLog(std::format("Unknown config token: {}", token), logtype::warning, false);
-
     } while (true);
 
     if (inionly.has_value())

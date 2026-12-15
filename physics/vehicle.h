@@ -1125,11 +1125,6 @@ class Vehicle
 	/*-zmienne dla lokomotywy elektrycznej*/
 	double enrot = 0.0; // ilosc obrotow silnika
 	double Im = 0.0; // prad silnika
-	/*
-	    // currently not used
-	    double IHeating = 0.0;
-	    double ITraction = 0.0;
-	*/
 	double Itot = 0.0; // prad calkowity
 	double TotalCurrent = 0.0;
 	// momenty

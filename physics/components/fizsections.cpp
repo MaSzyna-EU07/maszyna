@@ -1582,11 +1582,6 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
-	/*for (int i = 0; i > inductionMotor.inverterCount; i++)
-	{
-	    Inverter x;
-	    inductionMotor.inverters.emplace_back(x);
-	}*/
 }
 
 // Engine: what both kinds of diesels have, their heat among it
@@ -1950,7 +1945,6 @@ void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparamete
 		// ciśnienie rozłączające WS
 		extract_value(collectorparameters.MinPress, "MinPress", Line, "3.5"); // domyślnie 2 bary do załączenia WS
 		// maksymalne ciśnienie za reduktorem
-		//            collectorparameters.MaxPress = 5.0 + 0.001 * ( Random( 50 ) - Random( 50 ) );
 		extract_value(collectorparameters.MaxPress, "MaxPress", Line, "5.0");
 		extract_value(collectorparameters.FakePower, "FakePower", Line, "");
 		if (extract_value(collectorparameters.PhysicalLayout, "PhysicalLayout", Line, "3"))

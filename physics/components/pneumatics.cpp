@@ -1121,8 +1121,6 @@ void physics::Vehicle::UpdateDistributorSettings()
 	default:
 	{
 		// unsupported brake valve type, we should never land here
-		//            ErrorLog( "Unsupported brake valve type (" + std::to_string( BrakeValve ) + ") in " + TypeName );
-		//            ::PostQuitMessage( 0 );
 		break;
 	}
 	} // switch
@@ -1279,7 +1277,7 @@ double physics::Vehicle::GetDVc(double dt)
 		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
 	}
-	// if ((Couplers[1].Connected != NULL) && (Couplers[0].Connected != NULL))
+	// if ((Couplers[1].Connected != nullptr) && (Couplers[0].Connected != nullptr))
 	//     if ((Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose)) &&
 	//         (Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose)))
 	//     {

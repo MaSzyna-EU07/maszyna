@@ -693,8 +693,6 @@ void TTrain::resetUnitStates()
 		bConv[i] = false;
 		bComp[i][0] = false;
 		bComp[i][1] = false;
-		// bComp[i][2] = false;
-		// bComp[i][3] = false;
 		bHeat[i] = false;
 	}
 	bCompressors.clear();
@@ -755,8 +753,6 @@ void TTrain::updateUnitStates()
 				bBatt[in] = p->physics->lowVoltage.IsBatteryOn();
 				bConv[in] = p->physics->converter.IsRunning();
 				bHeat[in] = p->physics->trainHeating.IsOn();
-				// bComp[in][2] = (p->physics->CompressorAllow || (p->physics->CompressorStart == start_t::automatic));
-				// bComp[in][3] = (p->physics->CompressorFlag);
 				in++;
 				iPowerNo = in;
 			}

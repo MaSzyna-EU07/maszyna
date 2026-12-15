@@ -396,7 +396,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		if (!TestFlag(RunningTrack.CategoryFlag, CategoryFlag))
 			Derail(WRONG_TRACK_TYPE);
 
-		// dL:=(V+AccS*dt/2)*dt;
 		// przyrost dlugosci czyli przesuniecie
 		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
 		if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
@@ -436,8 +435,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 
 double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const &NewRot)
 {
-	// physics::Vehicle::FastComputeMovement(dt, Shape, Track, NewLoc, NewRot);
-
 	location = NewLoc;
 	Rot = NewRot;
 
