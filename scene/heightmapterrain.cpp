@@ -429,6 +429,28 @@ int chunk_data::slot_of(std::uint16_t const Layer) const
 	return -1;
 }
 
+std::size_t chunk_data::dominant_slot() const
+{
+	auto const count{layer_count()};
+	if (paint <= 0 || count < 2)
+		return 0;
+	auto const samples{static_cast<std::size_t>(paint + 1) * (paint + 1)};
+	std::size_t best{0};
+	std::uint64_t bestsum{0};
+	for (std::size_t slot = 0; slot < count; ++slot)
+	{
+		std::uint64_t sum{0};
+		for (std::size_t i = 0; i < samples && slot * samples + i < weights.size(); ++i)
+			sum += weights[slot * samples + i];
+		if (sum > bestsum)
+		{
+			bestsum = sum;
+			best = slot;
+		}
+	}
+	return best;
+}
+
 void chunk_data::ensure_paint(int const Samples)
 {
 	if (paint > 0)

@@ -113,6 +113,8 @@ struct chunk_data
 	std::uint8_t weight(std::size_t const Slot, int const Ix, int const Iz) const;
 	// layer slot of specified palette index, or -1
 	int slot_of(std::uint16_t const Layer) const;
+	// layer slot of the material covering the most of the chunk
+	std::size_t dominant_slot() const;
 	// gives the chunk paint samples (with its first layer as the only one painted) if it has none yet
 	void ensure_paint(int const Samples = default_paint_samples);
 	// drops the layers left without weight anywhere, and the paint samples altogether when a single layer is left
