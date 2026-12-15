@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14device.h"
+#include "utilities/Logs.h"
 #include <algorithm>
 #include <chrono>
 #include <format>
@@ -320,7 +321,7 @@ void pass_list::end_frame()
 	m_commands = nullptr;
 }
 
-// ---- DIAGNOSTIC BUILD ONLY (diag/gpu-report, never merged): gpu-report.txt next to the log ----
+// ---- DIAGNOSTIC BUILD ONLY (diag/gpu-report, never merged): the report in the log ----
 // the times of the passes of the frames 0-300, 300-900 and 900-1500 after the first frame of the scene, and of 300 frames from
 // 90 s after it, with the text of the panel; written when the windows are complete, and again when the settled one is
 namespace
@@ -400,8 +401,7 @@ void report_write()
 		report_window(text, std::format("settled, from {:.0f} s", state.settledfrom), state.settled, 0, reportSettledFrames);
 	else
 		text += "\n[settled] not reached: the scene ran less than 90 s\n";
-	if (std::ofstream out{"gpu-report.txt", std::ios::trunc}; out.good())
-		out << text;
+	WriteLog(text);
 }
 
 void report_frame_times(std::vector<std::string> const &Names, std::vector<std::uint64_t> const &Stamps, std::uint32_t const Used, std::uint64_t const Mask, float const Period, double const Total)
@@ -449,7 +449,7 @@ void report_frame_times(std::vector<std::string> const &Names, std::vector<std::
 }
 } // namespace
 
-// the text of the panel for gpu-report.txt (DIAGNOSTIC BUILD ONLY)
+// the text of the panel for the report in the log (DIAGNOSTIC BUILD ONLY)
 void SetGpuReportPanel(std::string const &Text)
 {
 	auto &state{report_state()};
