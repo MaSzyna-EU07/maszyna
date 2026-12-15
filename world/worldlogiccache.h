@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -142,6 +143,54 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
 // the region of the statement of the index; none (0) for an index past the table, as std::string::npos
 std::uint64_t region_of_statement(statement_table const &Table, std::size_t Index);
+// whether the statements from first to last, those of a trainset (trainset, its vehicles, endtrainset), have one region and one
+// vehicles flag: a load by regions replays a vehicle apart from its trainset otherwise, and makes it with no trainset open
+bool StatementsTogether(statement_table const &table, std::size_t first, std::size_t last);
+// puts the statements from first to last, those of a trainset, with the whole package unless they're together already. the statement
+// of a vehicle gets a region of its own when the vehicle made a track on the run at the free end of its track (TTrack::NullCreate()).
+// returns: whether it moved them
+bool KeepTogether(statement_table &table, std::size_t first, std::size_t last);
+// a trainset as the recording of the scenery saw it: its first statement (trainset) and last (endtrainset), the statements of its
+// vehicles (made or not), the regions of its vehicles and of the tracks under them, the names of the vehicles, and whether any of
+// those keeps regions loaded (simulation::keeps_regions)
+struct RecordedTrainset {
+	std::size_t first{0};
+	std::size_t last{0};
+	std::vector<std::size_t> vehicleStatements;
+	std::vector<std::uint64_t> regions;
+	std::vector<std::string> vehicles;
+	bool keeps{false};
+};
+// the trainsets as the recording of the scenery reads their statements, each given by its index in the table
+class TrainsetRecording {
+public:
+	// a trainset statement opens one. leftOpen: the one before had no endtrainset, and was closed (Close()) as this one opened, at
+	// this statement: it ends with the statement ahead of this one. an older record, as when the one left open was empty and wasn't
+	// recorded, stays as it was
+	void Open(std::size_t index, bool leftOpen);
+	// a vehicle of the open trainset, made or not: the region its statement gets is one of the consist's own (PlaceTrainset())
+	void AddVehicle(std::size_t index);
+	// the statement closes the open trainset, recorded with its regions, vehicles and keeps as the record gives them
+	void Close(std::size_t index, RecordedTrainset record);
+	std::vector<RecordedTrainset> const &Trainsets() const { return trainsets; }
+
+private:
+	std::size_t first{0};
+	std::vector<std::size_t> vehicleStatements;
+	std::vector<RecordedTrainset> trainsets;
+};
+// places the statements of the trainset, all of them together. those of a consist standing with no driver go into the first of its
+// regions, so that a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded:
+// the regions of its vehicles, of the tracks under them and of the statements of its vehicles (a vehicle which made a track at the
+// free end of its own, TTrack::NullCreate()). its vehicles are added to the parked ones with that region, unsorted. those of a consist
+// with a driver, or with no regions, or with a region on a statement other than those of its vehicles go with the whole package.
+// returns: the regions of a consist placed, in their order, the first the one it went into, to be bound to it; nothing for one of the
+// whole package
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset);
+// puts with the whole package the trainsets whose statements are split across regions, or across the vehicles flag, once they were
+// placed (PlaceTrainset()): defensive, as a range of statements recorded for each trainset alone is together then. returns: the first
+// vehicle of each
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets);
 
 // an event recorded, as its placement in the regions sees it: the statement that gave it (npos for a name more than one statement
 // gives), the regions of the statements that made what it refers to (none, 0, for what no statement of a region made: a node of the
@@ -220,6 +269,11 @@ struct segment {
 inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
 // a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
+// the most statements of a run of the included files: a longer run is cut into runs of this many, each a segment of its own, so that
+// the patch of a segment after an edit (world/worldtapepatch.h) reads and writes some tens of megabytes rather than the half a
+// gigabyte of the templates of a large scenery. a count of statements rather than of bytes, as an edit of numbers changes the bytes
+// but not the statements: the text edited is cut where the text before it was
+inline constexpr std::size_t shared_run_statements{8192};
 // a shared segment of the cache of the scenario written before, which a split can take over: the size of its tape, and where each of
 // its statements begins on it, with the state there, in their order
 struct earlier_segment {
@@ -242,7 +296,9 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 // and of the tapes but for the entries they hold besides their tokens (the groups of the templates opened and closed on the way),
 // which go with the statement after them. a run of them alone keeps its last one, which holds those entries. the statements the
 // repeated events name (statement_table::repeated_events) are renumbered as those before them are left out. returns the empty
-// string on success, the reason of the failure otherwise
+// string on success, the reason of the failure otherwise. the include entries go onto the tapes of the segments too, but those of the
+// includes the scenario file opens itself and the ends of the includes: what the patch of a tape after an edit finds the statements of
+// the templates by (world/worldtapepatch.h)
 // Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
 // files ends and another begins, though no statement of the scenario file stands between them
 // Spillfiles: given, the tapes of the shared segments are written out as they are made, each into the file of this name with the
@@ -307,6 +363,10 @@ struct load_settings {
 	// world.terrain.heights: with world.terrain the height layer is made only while the tape is recorded, and its sources (the
 	// heightmap packs) are among the files of the tape, so turning it on records the tape anew
 	bool terrain_heights{false};
+	// with world.terrain: an included .sbt file gave the geometry of the scenery as it does without the key, so the shapes were read
+	// as without it and no cache of the shapes goes with the tape. known only once the load meets the file, so it's set for the cache
+	// written at the end, and the next load tries it where the cache doesn't read with the settings of world.terrain alone
+	bool includedSbt{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };
@@ -320,6 +380,8 @@ std::uint64_t settings_hash(load_settings const &Settings);
 // cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
 // as it comes
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
+// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings);
 
 // FNV-1a, 64 bits
 std::uint64_t fnv1a(std::string_view Bytes, std::uint64_t Hash = 0xCBF2'9CE4'8422'2325ull);
@@ -376,6 +438,44 @@ std::string read(std::string const &Filename, std::uint64_t Engine, load_setting
 // writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already; the tape
 // of each from memory or from its file, segment::file), the names of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// with world.regions, once a load by regions started: whether each of the segments holds one of the statements of the indices, those a
+// region loaded later can still replay
+std::vector<bool> SegmentsInUse(statement_table const &table, std::size_t segments, std::vector<std::size_t> const &statements);
+// the statements a load by regions can still replay once it started, cut out of its table: each with its index in the whole table and
+// where it ends on the tape of its segment, sorted by the index, and the contexts they refer to, renumbered
+struct KeptStatements {
+	std::vector<std::size_t> indices;
+	std::vector<statement> statements;
+	std::vector<std::uint64_t> ends;
+	std::vector<context> contexts;
+
+	// the place of the statement of the index among those kept; npos for one which isn't
+	std::size_t Find(std::size_t index) const;
+};
+// the statements of the indices (each once, any order; those past the table left out). a statement ends where the next one of the whole
+// table on its segment begins, or ahead of the end mark of the tape of the segment (sizes: the bytes of the tape of each segment)
+KeptStatements KeepStatements(statement_table const &table, std::vector<std::size_t> indices, std::vector<std::size_t> const &sizes);
+// what KeepSegments() did with the tapes, in bytes: those let go of, those moved out of memory into temporary files, and those which
+// stayed in memory, as their file couldn't be written
+struct KeptSegments {
+	std::size_t dropped{0};
+	std::size_t mapped{0};
+	std::size_t held{0};
+};
+// keeps the tapes of the segments in use only: the others go, and those held in memory go into temporary files named after the file
+// given as TapeFileName() names them, so that the next recording of the cache removes those a crash left (RemoveStaleTapeFiles()),
+// and are mapped from there (segment::mapped), as a large shared segment is read: the system can drop their pages again. the bytes
+// the replay reads stay the same; a tape whose file can't be written or mapped stays in memory, and the file goes
+KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename);
+// a statement to be replayed: its entry, where it ends on the tape of its segment, and the transformations it was read with
+struct StatementToReplay {
+	statement const *item{nullptr};
+	std::size_t end{0};
+	context const *transformations{nullptr};
+};
+// the statement of the index: from the statements kept for a load by regions once there are any (KeepStatements()), from the table
+// otherwise; nothing for an index neither holds
+std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t index);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
 // string when the statements can be replayed, the reason why not otherwise

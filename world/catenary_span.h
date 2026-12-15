@@ -46,6 +46,8 @@ void catenary_span_assign( TTraction &Traction, std::string const &Symbol, doubl
 // w których miejscu stoi izolator - nie rysowane, razem z wieszakami w nich. Odległości w planie od pierwszego końca przęsła (pPoint1),
 // wzdłuż kierunku przęsła; Contact / Messenger nullptr = bez przerwy
 void catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Messenger );
+// słupy bez Y na początku i końcu przęsła (dopisek "noy start|end")
+void catenary_span_no_y( TTraction &Traction, bool Start, bool End );
 // przerwa w przewodach jezdnych (izolator sekcyjny), w planie od pPoint1; false - bez przerwy
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
 // punkt liny nośnej (Messenger) albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca przęsła, z przęsła

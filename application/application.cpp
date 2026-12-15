@@ -193,7 +193,7 @@ void focus_callback(GLFWwindow *window, int focus)
 
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_enter_callback(entered);
 }
@@ -211,7 +211,7 @@ void window_resize_callback(GLFWwindow *, int w, int h)
 
 void cursor_pos_callback(GLFWwindow *window, double x, double y)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_pos_callback(x, y);
 	Global.cursor_pos = glm::ivec2(x, y);
@@ -220,14 +220,14 @@ void cursor_pos_callback(GLFWwindow *window, double x, double y)
 
 void mouse_button_callback(GLFWwindow *window, int button, int action, int mods)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_mouse_button(button, action, mods);
 }
 
 void scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_scroll(xoffset, yoffset);
 }
@@ -321,9 +321,10 @@ void ask_crash_report_before_gfx()
 
 // public:
 
-void eu07_application::queue_screenshot()
+void eu07_application::queue_screenshot(bool const withInterface)
 {
 	m_screenshot_queued = true;
+	screenshotInterface = withInterface;
 }
 
 int eu07_application::run_crashgui()
@@ -666,6 +667,7 @@ int eu07_application::init(int Argc, char *Argv[])
 
 	if (!init_network())
 		return -1;
+	diagnostics.Open();
 
 	// glfw's errors are told to explain a failed start. once the simulator runs they would only repeat what the
 	// platform can't do (no setting of the cursor position on Wayland) or what a scenery asks for in vain (old key
@@ -893,12 +895,20 @@ int eu07_application::run()
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+		// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
+		// of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
 		{
 			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			auto const streamsshapes{scene::basic_section::StreamsShapes()};
 			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
 				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			if (streamsgeometry)
+			if (simulation::is_ready && streamsshapes)
+			{
+				auto const route{simulation::Region->RouteAhead(simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr)};
+				simulation::Region->PrefetchShapes(Global.pCamera.Pos, route, std::chrono::milliseconds{1});
+			}
+			if (streamsgeometry || streamsshapes)
 				gfx::geometry_streamer::instance().update();
 		}
 
@@ -921,12 +931,16 @@ int eu07_application::run()
 		if (m_modestack.empty())
 			break;
 
+		diagnostics.Pump();
 		m_modes[m_modestack.top()]->on_event_poll();
 
 		if (m_screenshot_queued)
 		{
 			m_screenshot_queued = false;
-			GfxRenderer->MakeScreenshot();
+			if (screenshotInterface)
+				GfxRenderer->MakeInterfaceScreenshot();
+			else
+				GfxRenderer->MakeScreenshot();
 		}
 
 		if (m_network)
@@ -997,6 +1011,12 @@ void eu07_application::exit()
 	};
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
+	if (scene::basic_section::StreamsShapes())
+	{
+		// world.streaming: how often a section in view wasn't there yet, drawn by the far terrain (docs/world-streaming.md, S4)
+		auto const [frames, sections]{scene::basic_section::Waiting()};
+		WriteLog(std::format("Shape cache: sections in view not made yet in {} frames, {} sections in all (world.streaming)", frames, sections));
+	}
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1017,6 +1037,10 @@ void eu07_application::exit()
 	m_screenqueue.set_post_processor(nullptr);
 	GfxRenderer->Shutdown();
 	m_network.reset();
+
+	step("the screenshots being written");
+	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
+	screenshot_manager::WaitForWriters();
 
 	//    SafeDelete( simulation::Train );
 	step("the odometers");

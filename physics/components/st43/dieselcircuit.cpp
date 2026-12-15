@@ -8,11 +8,11 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "physics/components/dieselcircuit.h"
+#include "physics/components/st43/dieselcircuit.h"
 
 #include <algorithm>
 
-double physics::DieselElectricCircuit::Schedule(int const position) const
+double physics::st43::DieselElectricCircuit::Schedule(int const position) const
 {
 	if (config.schedule.empty())
 	{
@@ -21,7 +21,7 @@ double physics::DieselElectricCircuit::Schedule(int const position) const
 	return config.schedule[static_cast<std::size_t>(std::clamp(position, 0, static_cast<int>(config.schedule.size()) - 1))];
 }
 
-void physics::DieselElectricCircuit::Restore(State const &saved)
+void physics::st43::DieselElectricCircuit::Restore(State const &saved)
 {
 	generator.Restore(saved.generator);
 	regulator.Restore(saved.regulator);
@@ -32,7 +32,7 @@ void physics::DieselElectricCircuit::Restore(State const &saved)
 	shaftPower = saved.shaftPower;
 }
 
-void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
+void physics::st43::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
 {
 	if (in.position <= 0)
 	{
@@ -45,7 +45,7 @@ void physics::DieselElectricCircuit::updateIdleContactor(Inputs const &in)
 	idleCauses.overcurrent = idleCauses.overcurrent || groups.IsAnyTripped();
 }
 
-void physics::DieselElectricCircuit::Update(Inputs const &in)
+void physics::st43::DieselElectricCircuit::Update(Inputs const &in)
 {
 	if (false == IsDefined() || in.dt <= 0.0)
 	{
