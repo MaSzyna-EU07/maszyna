@@ -477,12 +477,12 @@ std::vector<EtcsTarget> EtcsOnboard::targetsOf(std::vector<EtcsSpeedStep> const 
 	std::vector<EtcsTarget> targets;
 	for (std::size_t i = 1; i < Profile.size(); ++i)
 		if (Profile[i].speed < Profile[i - 1].speed)
-			targets.push_back({EtcsTarget::Kind::speedDecrease, Profile[i].start, Profile[i].speed});
+			targets.emplace_back(EtcsTarget::Kind::speedDecrease, Profile[i].start, Profile[i].speed);
 	// the end of the distance of the staff responsible mode, braked to as to an end of an authority (4.4.11.1.3 b)
 	if (auto const end{staffResponsibleEnd()}; end.has_value())
 	{
-		targets.push_back({EtcsTarget::Kind::endOfAuthority, *end, 0.0});
-		targets.push_back({EtcsTarget::Kind::supervisedLocation, *end, 0.0});
+		targets.emplace_back(EtcsTarget::Kind::endOfAuthority, *end, 0.0);
+		targets.emplace_back(EtcsTarget::Kind::supervisedLocation, *end, 0.0);
 	}
 	if (false == supervisesAuthority())
 		return targets;
@@ -491,19 +491,19 @@ std::vector<EtcsTarget> EtcsOnboard::targetsOf(std::vector<EtcsSpeedStep> const 
 	{
 		if (stored.passing)
 			continue;
-		targets.push_back({EtcsTarget::Kind::endOfAuthority, stored.crossing.start, 0.0});
-		targets.push_back({EtcsTarget::Kind::supervisedLocation, stored.crossing.start, 0.0});
+		targets.emplace_back(EtcsTarget::Kind::endOfAuthority, stored.crossing.start, 0.0);
+		targets.emplace_back(EtcsTarget::Kind::supervisedLocation, stored.crossing.start, 0.0);
 	}
 	if (false == hasAuthority)
 		return targets;
 	if (authority.targetSpeed > 0.0)
 	{
 		// the limit of the authority: a lower speed there, not an end
-		targets.push_back({EtcsTarget::Kind::speedDecrease, authority.endOfAuthority, authority.targetSpeed});
+		targets.emplace_back(EtcsTarget::Kind::speedDecrease, authority.endOfAuthority, authority.targetSpeed);
 		return targets;
 	}
-	targets.push_back({EtcsTarget::Kind::endOfAuthority, authority.endOfAuthority, 0.0, true});
-	targets.push_back({EtcsTarget::Kind::supervisedLocation, authority.endOfAuthority + authority.dangerPoint, 0.0, true});
+	targets.emplace_back(EtcsTarget::Kind::endOfAuthority, authority.endOfAuthority, 0.0, true);
+	targets.emplace_back(EtcsTarget::Kind::supervisedLocation, authority.endOfAuthority + authority.dangerPoint, 0.0, true);
 	return targets;
 }
 
@@ -834,7 +834,7 @@ void EtcsOnboard::takeCrossings(std::vector<EtcsLevelCrossing> const &Given)
 		if (crossing.isProtected)
 			continue;
 		crossing.start += odometer;
-		crossings.push_back({crossing});
+		crossings.emplace_back(crossing);
 	}
 }
 

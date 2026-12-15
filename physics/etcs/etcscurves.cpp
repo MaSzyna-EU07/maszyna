@@ -268,11 +268,11 @@ void EtcsSupervisor::Prepare(EtcsBrakeModel const &Model, std::vector<EtcsTarget
 	{
 		switch (target.kind)
 		{
-		case EtcsTarget::Kind::endOfAuthority: curves.push_back({target, EtcsBrakingCurve::Build(Model, Gradients, target.location, 0.0, false, top)}); break;
-		case EtcsTarget::Kind::supervisedLocation: curves.push_back({target, EtcsBrakingCurve::Build(Model, Gradients, target.location, 0.0, true, top)}); break;
+		case EtcsTarget::Kind::endOfAuthority: curves.emplace_back(target, EtcsBrakingCurve::Build(Model, Gradients, target.location, 0.0, false, top)); break;
+		case EtcsTarget::Kind::supervisedLocation: curves.emplace_back(target, EtcsBrakingCurve::Build(Model, Gradients, target.location, 0.0, true, top)); break;
 		default:
 			// it crosses the ceiling emergency brake limit of the lower speed at the place of the decrease (3.13.8.3.1)
-			curves.push_back({target, EtcsBrakingCurve::Build(Model, Gradients, target.location, target.speed + EtcsEbiMargin(target.speed), true, top)});
+			curves.emplace_back(target, EtcsBrakingCurve::Build(Model, Gradients, target.location, target.speed + EtcsEbiMargin(target.speed), true, top));
 			break;
 		}
 	}
