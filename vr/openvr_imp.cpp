@@ -311,11 +311,6 @@ texture_done:
 
         command_active = user_command::none;
     }
-/*
-    bool prev_should_pause = should_pause;
-    should_pause = vr_system->ShouldApplicationPause();
-    if (prev_should_pause != should_pause)
-        relay.post(user_command::focuspauseset, should_pause ? 1.0 : 0.0, 0.0, GLFW_PRESS, 0);*/
 
     draw_controllers = !vr_system->IsSteamVRDrawingControllers();
 

@@ -1121,8 +1121,6 @@ void physics::Vehicle::UpdateDistributorSettings()
 	default:
 	{
 		// unsupported brake valve type, we should never land here
-		//            ErrorLog( "Unsupported brake valve type (" + std::to_string( BrakeValve ) + ") in " + TypeName );
-		//            ::PostQuitMessage( 0 );
 		break;
 	}
 	} // switch

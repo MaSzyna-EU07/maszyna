@@ -34,12 +34,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "rendering/screenshot.h"
 #include "utilities/translation.h"
-#include "vehicle/Train.h"
 #include "utilities/Timer.h"
 #include "utilities/memorystats.h"
 #include "utilities/framepacer.h"
 #include "utilities/hardwareprobe.h"
-#include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
@@ -56,16 +54,12 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <vector>
-#include "utilities/translation.h"
 #include "physics/vehicle.h"
 
 #if WITH_DISCORD_RPC
 #include "ref/discord-rpc/include/discord_rpc.h"
 #include <discord_rpc.h>
 #endif
-
-#include <chrono>
-#include "utilities/translation.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -1002,21 +996,6 @@ int eu07_application::run()
 			std::this_thread::sleep_until(*nextframe);
 		}
 	}
-	// Handled by application.exit
-	// Global.applicationQuitOrder = true;
-	// auto it = Global.threads.find("LogService");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
-	//
-	// it = Global.threads.find("DiscordRPC");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
 	return 0;
 }
 
@@ -1088,7 +1067,6 @@ void eu07_application::exit()
 	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
 	screenshot_manager::WaitForWriters();
 
-	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();
 	step("the scenery");
@@ -1108,8 +1086,8 @@ void eu07_application::exit()
 	glfwPollEvents(); // TODO: This fixes a segfault on Wayland when closing. Remove after updating glfw to 3.5.
 	glfwTerminate();
 
-	if (!Global.exec_on_exit.empty())
-		system(Global.exec_on_exit.c_str());
+	if (!Global.exec_on_exit.empty() && std::system(Global.exec_on_exit.c_str()) != 0)
+		WriteLog("The command run on exit returned an error: " + Global.exec_on_exit);
 
 	end_timer_period();
 	step("done");
@@ -1238,17 +1216,6 @@ void eu07_application::set_cursor_pos(double const Horizontal, double const Vert
 
 	glfwSetCursorPos(m_windows.front(), Horizontal, Vertical);
 }
-
-/*
-// provides keyboard mapping associated with specified control item
-std::string
-eu07_application::get_input_hint( user_command const Command ) const {
-
-    if( m_modestack.empty() ) { return ""; }
-
-    return m_modes[ m_modestack.top() ]->get_input_hint( Command );
-}
-*/
 
 void eu07_application::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {

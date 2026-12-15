@@ -168,7 +168,7 @@ Every derailment, whatever the model (`physics.derailment new`: overturning, the
 a coupling pulling a vehicle off, the end of the track, a collision; `old` and `monitor`: the legacy draw in a curve,
 the end of the track, the gauge, a collision, a trailed switch with a movable nose), goes to the log as
 `derailment: <vehicle> derailed (<cause>) on track <track> at <speed> km/h`, once for each time a vehicle leaves the
-rails, and to the black box (record 0x38, phase 2, see `blackbox_doc.md`). A scenery that wants to react declares what
+rails, and to the black box (record 0x38, phase 2, see `docs/blackbox_doc.md`). A scenery that wants to react declares what
 it needs, nothing is made for it otherwise:
 
 ```
@@ -1105,8 +1105,7 @@ the row instead, logged by builds from this branch on.
 
 New check types go in `CHECKS` in `run.py`; each gets the physicslog rows and the check's
 parameters and returns `(passed, detail)`. Checks on the log go in `LOG_CHECKS` and get the
-text of `log.txt` instead of the rows. Checks on the black box (`blackbox_doc.md` in the root of
-the repo; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
+text of `log.txt` instead of the rows. Checks on the black box (`docs/blackbox_doc.md`; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
 what `read_blackbox()` read of it: the names of the vehicles, the coupling records, and the
 states of each vehicle from the `vehicles` records (position, speed, driver; a vehicle is listed
 when it moved, changed speed or got another driver, and all of them every 60 s). A check

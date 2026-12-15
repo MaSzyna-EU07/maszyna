@@ -336,17 +336,6 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		// legacy parser behaviour
 		tokens.clear();
 	}
-	/*
-	 if (LoadTraction==true)
-	  trtest="niemaproblema"; //wczytywać
-	 else
-	  trtest="x"; //nie wczytywać
-	*/
-	/*
-	    int i;
-	    this->str("");
-	    this->clear();
-	*/
 	std::string token; 
 	for (unsigned int i = tokens.size(); i < Count; ++i)
 	{
@@ -358,17 +347,6 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		}
 		tokens.emplace_back(std::move(token));
 		// collect parameters
-		/*
-		        if (i == 0)
-		            this->str(token);
-		        else
-		        {
-		            std::string temp = this->str();
-		            temp.append("\n");
-		            temp.append(token);
-		            this->str(temp);
-		        }
-		*/
 	}
 	if (tokens.size() < Count)
 		return false;

@@ -16,8 +16,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "physics/components/st43/maincircuit.h"
+#include "physics/components/st44/maincircuit.h"
 
 namespace
 {
@@ -40,6 +42,7 @@ template <class Circuit> constexpr Model modelOf()
 
 constexpr std::array models{
     modelOf<physics::st43::MainCircuit>(),
+    modelOf<physics::st44::MainCircuit>(),
 };
 
 } // namespace
@@ -65,4 +68,21 @@ physics::DieselElectricMainCircuit::Section physics::DieselElectricCircuitSectio
 bool physics::IsDieselElectricCircuitListEnd(std::string const &line)
 {
 	return std::ranges::any_of(models, [&line](Model const &candidate) { return candidate.endsList(line); });
+}
+
+double physics::DieselElectricMainCircuit::ShareForce(std::span<double> const forces, int /*poweredAxles*/) const
+{
+	auto force{0.0};
+	auto magnitude{0.0};
+	for (auto const each : forces)
+	{
+		force += each;
+		magnitude += std::abs(each);
+	}
+	auto const shared{std::abs(force) > leastSharedForce && std::abs(force) > 0.5 * magnitude};
+	if (shared)
+	{
+		std::ranges::for_each(forces, [force](double &Share) { Share /= force; });
+	}
+	return shared ? 1.0 : 0.0;
 }

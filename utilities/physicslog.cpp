@@ -18,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <future>
 #include <memory>
-#include <string_view>
 #include <system_error>
 #include <utility>
 

@@ -154,6 +154,8 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
                 pTrack->SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
         }
         break;
+        default:
+            break;
         }
     if (!pTrack) {
         // gdy nie ma toru w kierunku jazdy tworzenie toru wykolejącego na przedłużeniu pCurrentTrack
