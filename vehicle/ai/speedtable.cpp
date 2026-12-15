@@ -101,7 +101,8 @@ void TController::tableUpdateApproach( TableUpdateState &state, bool const isPoi
 
 // a position ahead of the head of the train
 void TController::tableUpdatePointAhead( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) const {
-    using SpeedPointFlag::enabled, SpeedPointFlag::passengerStop;
+    using SpeedPointFlag::enabled;
+    using SpeedPointFlag::passengerStop;
     // sygnał lub ograniczenie z przodu (+32=przejechane)
     // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
     if( occupied->Vel < 0.01
@@ -117,7 +118,8 @@ void TController::tableUpdatePointAhead( TableUpdateState &state, TSpeedPos cons
 
 // a track behind the head of the train. returns true when there's nothing more to take from the position
 bool TController::tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos const &point, bool const railwayTrackEnd ) {
-    using SpeedPointFlag::switchTrack, SpeedPointFlag::passengerStop;
+    using SpeedPointFlag::switchTrack;
+    using SpeedPointFlag::passengerStop;
     if( state.velocity >= 1.0 && state.distance + point.trTrack->Length() < -fLength && false == railwayTrackEnd ) { // EU06 się zawieszało po dojechaniu na koniec toru postojowego
         // zapętlenie, jeśli już wyjechał za ten odcinek
         return true;
@@ -140,7 +142,8 @@ bool TController::tableUpdateTrackBehind( TableUpdateState &state, TSpeedPos con
 
 // the acceleration a position with a speed asks for. returns true when there's nothing more to take from the position
 bool TController::tableUpdatePointAcceleration( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit, bool const railwayTrackEnd ) {
-    using SpeedPointFlag::track, SpeedPointFlag::elapsed;
+    using SpeedPointFlag::track;
+    using SpeedPointFlag::elapsed;
     // points located in front of us can potentially affect our acceleration and target speed
     if( state.distance > 0.0
      && ( false == point.flags.HasAll(elapsed) || isPointLimit ) ) {
@@ -200,7 +203,10 @@ void TController::tableUpdateTarget( TableUpdateState &state, TSpeedPos const &p
 
 // how far the speed limit in force reaches, and whether it reaches through the whole table
 void TController::tableUpdateSpeedLimitEnd( TableUpdateState &state, TSpeedPos const &point, bool const isPointLimit ) {
-    using SpeedPointFlag::track, SpeedPointFlag::switchTrack, SpeedPointFlag::passengerStop, SpeedPointFlag::pointSpeed;
+    using SpeedPointFlag::track;
+    using SpeedPointFlag::switchTrack;
+    using SpeedPointFlag::passengerStop;
+    using SpeedPointFlag::pointSpeed;
     // potentially update our current speed limit
     // a point limit binds only the head at its point, it neither extends nor breaks a limit over a stretch of the line
     if( false == isPointLimit
@@ -240,7 +246,8 @@ bool TController::tableUpdatePointSpeed( TableUpdateState &state, TSpeedPos cons
 
 // the signal the speed target comes from. returns true when the positions after this one don't matter any more
 bool TController::tableUpdateNextSignal( TableUpdateState const &state, TSpeedPos const &point ) {
-    using SpeedPointFlag::enabled, SpeedPointFlag::pointSpeed;
+    using SpeedPointFlag::enabled;
+    using SpeedPointFlag::pointSpeed;
     if (state.targetVelocity >= 0.0)
     { // jeśli ograniczenie
         if( (point.flags & (enabled | SpeedPointFlag::event)) == (enabled | SpeedPointFlag::event) && false == point.flags.HasAny(pointSpeed) && eSignNext == nullptr ) { // tylko sygnał przypisujemy (a point limit isn't one)
@@ -256,8 +263,11 @@ bool TController::tableUpdateNextSignal( TableUpdateState const &state, TSpeedPo
 
 // a position of the speed table. returns true when the positions after it don't matter any more
 bool TController::tableUpdatePoint( TableUpdateState &state, std::size_t const idx ) {
-    using SpeedPointFlag::enabled, SpeedPointFlag::switchTrack, SpeedPointFlag::trackEnd, SpeedPointFlag::passengerStop,
-        SpeedPointFlag::pointSpeed;
+    using SpeedPointFlag::enabled;
+    using SpeedPointFlag::switchTrack;
+    using SpeedPointFlag::trackEnd;
+    using SpeedPointFlag::passengerStop;
+    using SpeedPointFlag::pointSpeed;
     // o ile dana pozycja tabelki jest istotna
     if( false == sSpeedTable[ idx ].flags.HasAny(enabled) ) { return false; }
 
@@ -751,7 +761,8 @@ TController::held_road_velocity_beyond( TSpeedPos const &Point ) const {
 
     auto lowest { -1.0 };
     for( auto const &held : sSpeedTable ) {
-        using SpeedPointFlag::enabled, SpeedPointFlag::roadSpeed;
+        using SpeedPointFlag::enabled;
+        using SpeedPointFlag::roadSpeed;
         if( ( held.flags & ( enabled | roadSpeed ) ) != ( enabled | roadSpeed )
          || held.fDist >= 0.0
          || held.fDist <= Point.fDist ) {
