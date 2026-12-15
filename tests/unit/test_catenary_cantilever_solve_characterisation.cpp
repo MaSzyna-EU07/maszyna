@@ -1901,7 +1901,302 @@ std::vector<PoleCase> poleCases() {
 	};
 }
 
+// what is put on a finished cantilever: the brace 6506 of an entry and the We indicator
+std::vector<Case> fittingCases() {
+	std::string const base{"line strut strut_mount toward messenger line steady wire toward strut_mount place strut strut_mount strut -y place steady wire steady -y"};
+	std::string const roles{"strut tube steady steadytube"};
+	std::string const braced{roles + " link tbarshort link_clamp bnone link_cord_clamp bnone"};
+	std::string const link{" endassembly assembly brace line link steady@0.9 toward strut@1.9 place link steady@0.9 link +y "};
+	std::string const stay{"line strut strut_mount toward messenger line stay stay_mount toward messenger place strut strut_mount strut -y place stay stay_mount stay -y"};
+	auto const sign{[](std::map<std::string, std::string> const &Values) {
+		return [Values](catenary::cantilever_input &Input) {
+			Input.overrides["#sign"] = "1";
+			Input.overrides["#sign_height"] = "0.9";
+			Input.overrides["#sign_model"] = "znaki/we";
+			Input.overrides["sign_cord_clamp"] = "clamp";
+			Input.overrides["sign_clamp"] = "clamp";
+			for (auto const &[name, value] : Values) {
+				Input.overrides[name] = value;
+			}
+		};
+	}};
+	return {
+	    {"a brace on a cantilever without a steady arm", "strut tube link tbarshort", "line strut strut_mount toward messenger"},
+	    {"a brace without its assembly", braced, base},
+	    {"a brace which can't be put together", braced, base + " endassembly assembly brace place link nowhere strut +y"},
+	    {"a brace with parts missing", braced, base + link},
+	    {"a brace which fits", braced, base + link + "place link_clamp link@link.length link.up +z place link_cord_clamp steady@0.9 link.up +z"},
+	    {"a brace off its lower clamp", braced, base + link + "place link_clamp link@link.length link.up +z place link_cord_clamp steady@0.8 link.up +z"},
+	    {"a brace off its upper clamp", braced, base + link + "place link_clamp link@0.5 link.up +z place link_cord_clamp steady@0.9 link.up +z"},
+	    {"a brace clamped off the strut", "strut insulator steady steadytube link tbarshort link_clamp bnone link_cord_clamp bnone",
+	     base + link + "place link_clamp link@link.length link.up +z place link_cord_clamp steady@0.9 link.up +z"},
+	    {"an indicator under the strut", roles, base, sign({})},
+	    {"an indicator seen from the other side, with a bulge", roles, base, sign({{"#sign", "-1"}, {"#sign_bulge", "0.02"}})},
+	    {"an indicator whose plate is taller than its diamond", roles, base, sign({{"#sign_height", "1.35"}, {"#sign_romb", "0.9"}})},
+	    {"an indicator too small for the gap", roles, base, sign({{"#sign_height", "0.5"}})},
+	    {"an indicator above the strut, on a rod", "strut tube stay bar", stay, sign({{"#sign_above", "1"}})},
+	    {"an indicator above the strut, on a tube", "strut tube stay tube", stay, sign({{"#sign_above", "1"}})},
+	    {"an indicator with the clamps of the catalogue, which it hasn't got", roles, base, [](catenary::cantilever_input &Input) { Input.overrides["#sign"] = "1"; }},
+	    {"an indicator without a steady arm", "strut tube", "line strut strut_mount toward messenger place strut strut_mount strut -y", sign({})},
+	};
+}
+
+// poles which lean or are turned and the mounts of a pull-off
+std::vector<PoleCase> leanCases() {
+	std::string const basic{"line strut strut_mount toward messenger place strut strut_mount strut -y export stay_mount export strut_mount"};
+	return {
+	    {"a leaning pole", "P", "strut tube", basic, {}, [](PoleSetup &Setup) { Setup.umbrella.lean = 1.5; }},
+	    {"a leaning pole with mounts shared with the other side", "P", "strut tube", basic, {},
+	     [](PoleSetup &Setup) {
+		     Setup.umbrella.lean = 1.5;
+		     Setup.umbrella.shared = {{"stay", 7.3}};
+	     }},
+	    {"a pole turned around its axis", "P", "strut tube", basic, {}, [](PoleSetup &Setup) { Setup.umbrella.turn = 4.0; }},
+	    {"a pole which leans and is turned, spread cantilevers", "P", "strut tube", basic, {},
+	     [](PoleSetup &Setup) {
+		     Setup.umbrella.lean = 1.5;
+		     Setup.umbrella.turn = -3.0;
+		     Setup.umbrella.spread = true;
+		     Setup.umbrella.console_x = 0.4;
+	     }},
+	    {"a pull-off", "P", "strut tube", basic + " export steady_mount", "mount steady 0.05 pulloff"},
+	    {"a pull-off with two ropes", "P", "strut tube", basic + " export steady_mount export upper_mount", "mount steady 0.05 mount upper 1.6"},
+	};
+}
+
+// what the solver made of the two sets above before it was restructured
+std::string const expectedFittings{R"==(== a brace on a cantilever without a steady arm
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  warning cantilever 1001-1: the brace 6506 needs a strut and a steady arm, this cantilever has none; left out
+== a brace without its assembly
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1002-1: the brace 6506 needs the assembly "brace" in traction_cantilevers.txt; left out
+== a brace which can't be put together
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1003-1: the brace 6506 doesn't fit, left out (cantilever 1003-1: unknown point "nowhere")
+== a brace with parts missing
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1004-1: the brace 6506 doesn't fit, left out (parts missing)
+== a brace which fits
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  part link tbarshort model= at=[0 0.895533 0.089553] rotation=[1 0 0 0 0.347701 -0.937606 0 0.937606 0.347701] scale=[1 1 1]
+  part link_clamp bnone model= at=[0 1.208464 0.933398] rotation=[1 0 0 0 0.347701 -0.937606 0 0.937606 0.347701] scale=[1 1 1]
+  part link_cord_clamp bnone model= at=[0 0.895533 0.089553] rotation=[1 0 0 0 0.347701 -0.937606 0 0.937606 0.347701] scale=[1 1 1]
+== a brace off its lower clamp
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1006-1: the brace 6506 doesn't fit, left out (its lower hole isn't at the clamp on the steady arm)
+== a brace off its upper clamp
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1007-1: the brace 6506 doesn't fit, left out (its upper hole isn't at the clamp on the strut)
+== a brace clamped off the strut
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut insulator model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1008-1: the brace 6506 doesn't fit, left out (the clamp would be off the strut)
+== an indicator under the strut
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  part sign_cord_clamp clamp model= at=[0 0.769401 0.07694] rotation=[1 0 0 0 0.995037 -0.099504 0 0.099504 0.995037] scale=[1 1 1]
+  part sign_clamp clamp model= at=[0 0.779191 1.114297] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part sign_bar sign_bar model= at=[0 0.765421 0.101742] rotation=[0 -1 0 1 0 0 0 0 1] scale=[0 0 0.99]
+  part sign sign model=znaki/we at=[0.001 0.765421 0.146742] rotation=[0 -1 0 1 0 0 0 0 1] scale=[1 1 1]
+== an indicator seen from the other side, with a bulge
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  part sign_cord_clamp clamp model= at=[0 0.769401 0.07694] rotation=[1 0 0 0 0.995037 -0.099504 0 0.099504 0.995037] scale=[1 1 1]
+  part sign_clamp clamp model= at=[0 0.779191 1.114297] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part sign_bar sign_bar model= at=[0 0.765421 0.101742] rotation=[0 1 0 -1 0 0 0 0 1] scale=[0 0 0.99]
+  part sign sign model=znaki/we at=[-0.021 0.765421 0.146742] rotation=[0 1 0 -1 0 0 0 0 1] scale=[1 1 1]
+== an indicator whose plate is taller than its diamond
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  part sign_cord_clamp clamp model= at=[0 0.897972 0.089797] rotation=[1 0 0 0 0.995037 -0.099504 0 0.099504 0.995037] scale=[1 1 1]
+  part sign_clamp clamp model= at=[0 0.907762 1.067154] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part sign_bar sign_bar model= at=[0.039 0.893992 0.114599] rotation=[0 -1 0 1 0 0 0 0 1] scale=[0 0 0.93]
+  part sign sign model=znaki/we at=[0.04 0.893992 0.129599] rotation=[0 -1 0 1 0 0 0 0 1] scale=[1 1 1]
+== an indicator too small for the gap
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1012-1: the indicator doesn't fit, left out (the gap between the steady and the strut never fits the plate on the steady)
+== an indicator above the strut, on a rod
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part stay bar model= at=[0 3 1.9] rotation=[1 0 0 0 0.986394 -0.164399 0 0.164399 0.986394] scale=[1 1 1]
+  part sign_cord_clamp clamp model= at=[0 1.866113 0.715759] rotation=[1 0 0 0 -0.938876 -0.344255 0 0.344255 -0.938876] scale=[1 1 1]
+)=="
+                              R"==(  part sign_bar sign_bar model= at=[0.0079 1.879883 0.738314] rotation=[0 -1 0 1 0 0 0 0 1] scale=[0.0079 0.166667 0.975]
+  part sign sign model=znaki/we at=[0.0089 1.879883 0.783314] rotation=[0 -1 0 1 0 0 0 0 1] scale=[1 1 1]
+== an indicator above the strut, on a tube
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part stay tube model= at=[0 3 1.9] rotation=[1 0 0 0 0.986394 -0.164399 0 0.164399 0.986394] scale=[1 1 1]
+  part sign_cord_clamp clamp model= at=[0 1.942147 0.687879] rotation=[1 0 0 0 -0.938876 -0.344255 0 0.344255 -0.938876] scale=[1 1 1]
+  part sign_clamp clamp model= at=[0 1.949341 1.72489] rotation=[1 0 0 0 0.986394 -0.164399 0 0.164399 0.986394] scale=[1 1 1]
+  part sign_bar sign_bar model= at=[0 1.955917 0.710434] rotation=[0 -1 0 1 0 0 0 0 1] scale=[0 0 0.99]
+  part sign sign model=znaki/we at=[0.001 1.955917 0.755434] rotation=[0 -1 0 1 0 0 0 0 1] scale=[1 1 1]
+== an indicator with the clamps of the catalogue, which it hasn't got
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  part steady steadytube model= at=[0 0 0] rotation=[1 0 0 0 -0.995037 0.099504 0 -0.099504 -0.995037] scale=[1 1 1]
+  warning cantilever 1015-1: the indicator doesn't fit, left out (parts 4210-02 / 4760-01 missing from the catalogue)
+== an indicator without a steady arm
+solved=true strut_angle=0.351445 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 3 0.3] rotation=[1 0 0 0 0.938876 0.344255 0 -0.344255 0.938876] scale=[1 1 1]
+  warning cantilever 1016-1: the indicator doesn't fit, left out (it needs a strut and a steady arm)
+)=="};
+std::string const expectedLeaning{R"==(== a leaning pole
+solved=true strut_angle=0.39084 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.696738 0.288844] rotation=[1 0 0 0 0.924589 0.380965 0 -0.380965 0.924589] scale=[1 1 1]
+  part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part foundation P_foundation model=slupy/f at=[0 3.2 -5.6] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part stay_mount M2 model= at=[0 2.835278 1.853007] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part stay_back M2b model= at=[0 3.174162 1.861881] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part stay_rod R model= at=[0 2.714272 1.889852] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part strut_mount M1 model= at=[0 2.846948 0.282774] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part strut_back M1b model= at=[0 3.244687 0.293189] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  part strut_hinge H model= at=[0 2.746197 0.310146] rotation=[1 0 0 0 0.999657 -0.026177 0 0.026177 0.999657] scale=[1 1 1]
+  value mount.stay 7.46
+  value mount.strut 5.89
+  value pole.lean 1.5
+  value stay_mount.y 2.714272
+  value stay_mount.z 1.889852
+  value strut_mount.y 2.696738
+  value strut_mount.z 0.288844
+  value tube.raise 0
+== a leaning pole with mounts shared with the other side
+solved=true strut_angle=0.368224 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.851063 0.3] rotation=[1 0 0 0 0.932968 0.359959 0 -0.359959 0.932968] scale=[1 1 1]
+  part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part foundation P_foundation model=slupy/f at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_mount M2 model= at=[0 3.0275 1.7] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_rod R model= at=[0 2.9075 1.74] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_mount M1 model= at=[0 3.001063 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_back M1b model= at=[0 3.398938 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_hinge H model= at=[0 2.901063 0.32] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.3
+  value mount.strut 5.89
+  value stay_mount.y 2.9075
+  value stay_mount.z 1.74
+  value strut_mount.y 2.851063
+  value strut_mount.z 0.3
+  value tube.raise 0
+== a pole turned around its axis
+solved=true strut_angle=0.368224 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.851063 0.3] rotation=[1 0 0 0 0.932968 0.359959 0 -0.359959 0.932968] scale=[1 1 1]
+  part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part foundation P_foundation model=slupy/f at=[0 3.2 -5.6] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part stay_mount M2 model= at=[0.011824 3.030913 1.86] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part stay_back M2b model= at=[-0.011824 3.369087 1.86] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part stay_rod R model= at=[0.020194 2.911205 1.9] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part strut_mount M1 model= at=[0.013877 3.001547 0.29] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part strut_back M1b model= at=[-0.013877 3.398453 0.29] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  part strut_hinge H model= at=[0.020853 2.901791 0.32] rotation=[0.997564 -0.069756 0 0.069756 0.997564 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.46
+  value mount.strut 5.89
+  value pole.turn 4
+  value stay_mount.y 2.9105
+  value stay_mount.z 1.9
+  value strut_mount.y 2.851063
+  value strut_mount.z 0.3
+  value tube.raise 0
+== a pole which leans and is turned, spread cantilevers
+solved=true strut_angle=0.386738 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.701063 0.3] rotation=[1 0 0 0 0.926144 0.37717 0 -0.37717 0.926144] scale=[1 1 1]
+  part pole P model=slupy/p at=[0.4 3.2 -5.6] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part foundation P_foundation model=slupy/f at=[0.4 3.2 -5.6] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part stay_console K model= at=[0.391129 3.030732 1.86] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part stay_console_back Kb model= at=[0.408871 3.369268 1.86] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part stay_mount M2-06 model= at=[-0.016173 2.901872 1.86] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part stay_rod R model= at=[-0.022453 2.782037 1.9] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part strut_console K model= at=[0.389588 3.001335 0.29] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part strut_console_back Kb model= at=[0.410412 3.398665 0.29] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part strut_mount M1-06 model= at=[-0.017714 2.872475 0.29] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  part strut_hinge H model= at=[-0.022947 2.772612 0.32] rotation=[0.99863 0.052336 0 -0.052336 0.99863 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.46
+  value mount.strut 5.89
+  value pole.turn -3
+  value stay_mount.y 2.7605
+  value stay_mount.z 1.9
+  value strut_mount.y 2.701063
+  value strut_mount.z 0.3
+  value tube.raise 0
+== a pull-off
+solved=true strut_angle=0.368224 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.851063 0.3] rotation=[1 0 0 0 0.932968 0.359959 0 -0.359959 0.932968] scale=[1 1 1]
+  part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part foundation P_foundation model=slupy/f at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_mount M2 model= at=[0 3.0305 1.86] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_back M2b model= at=[0 3.3695 1.86] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_rod R model= at=[0 2.9105 1.9] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_mount M1 model= at=[0 3.001063 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_back M1b model= at=[0 3.398938 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_hinge H model= at=[0 2.901063 0.32] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_mount M3 model= at=[0 2.99225 -0.18] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.46
+  value mount.steady 5.42
+  value mount.strut 5.89
+  value pulloff.drop 0.17
+  value stay_mount.y 2.9105
+  value stay_mount.z 1.9
+  value steady_mount.y 2.89225
+  value steady_mount.z -0.17
+  value strut_mount.y 2.851063
+  value strut_mount.z 0.3
+  value tube.raise 0
+== a pull-off with two ropes
+solved=true strut_angle=0.368224 strut_overhang=0 stay_hole=-1 stay_gap=0 steady_overhang=0 cord_length=0
+  part strut tube model= at=[0 2.851063 0.3] rotation=[1 0 0 0 0.932968 0.359959 0 -0.359959 0.932968] scale=[1 1 1]
+  part pole P model=slupy/p at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+)=="
+                              R"==(  part foundation P_foundation model=slupy/f at=[0 3.2 -5.6] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_mount M2 model= at=[0 3.0305 1.86] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_back M2b model= at=[0 3.3695 1.86] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part stay_rod R model= at=[0 2.9105 1.9] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_mount M1 model= at=[0 3.001063 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_back M1b model= at=[0 3.398938 0.29] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part strut_hinge H model= at=[0 2.901063 0.32] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part steady_mount M3 model= at=[0 2.996375 0.04] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  part upper_mount M3 model= at=[0 3.025438 1.59] rotation=[1 0 0 0 1 0 0 0 1] scale=[1 1 1]
+  value mount.stay 7.46
+  value mount.steady 5.64
+  value mount.strut 5.89
+  value mount.upper 7.19
+  value stay_mount.y 2.9105
+  value stay_mount.z 1.9
+  value steady_mount.y 2.896375
+  value steady_mount.z 0.05
+  value strut_mount.y 2.851063
+  value strut_mount.z 0.3
+  value tube.raise 0
+  value upper_mount.y 2.925438
+  value upper_mount.z 1.6
+)=="};
+
 } // namespace
+
+TEST_CASE("cantilever solver: the brace and the indicator put on a cantilever") {
+	CHECK(solved(fittingCases()) == expectedFittings);
+}
+
+TEST_CASE("cantilever solver: leaning and turned poles and pull-offs") {
+	CHECK(solvedOnPole(leanCases()) == expectedLeaning);
+}
 
 TEST_CASE("cantilever solver: points, lines and the positions on them") {
 	CHECK(solved(lineCases()) == expectedLines);
