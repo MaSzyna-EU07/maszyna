@@ -35,3 +35,5 @@ __pycache__/
 
 # reviews of other pull requests, kept locally
 /pr-reviews/
+.crash-work/
+.crash-cache/

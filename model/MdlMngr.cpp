@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
 // wczytanie modelu do kontenerka
@@ -68,7 +69,8 @@ TModelsManager::memory() {
 // wczytanie modelu do tablicy
 TModel3d *
 TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic, bool const Streamable) {
-    
+    // the model a crash in the loading happened on, for the crash report
+    crashdump::ActivityScope const loading{crashdump::Activity::model, Name};
     m_models.emplace_back();
     auto model = m_models.back().LoadModel( Name, dynamic, Streamable );
     if( model != nullptr ) {

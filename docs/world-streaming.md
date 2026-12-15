@@ -162,9 +162,12 @@ the ring whose shapes are made, the nearest first, a cell at a time, while a mil
 (`basic_section::MakeGeometry()`), and with the walks held off meanwhile (`gfx::walk_sync`). A section of the ring is drawn once its
 cells are all made too (`basic_section::ShapesReady()`); the loading screen makes those of the start ring all at once. A section a walk
 reaches outside the ring (the debug camera away from the main one, a view whose range is above the main view's) isn't made ahead, so
-its walk makes its geometry as before rather than leave it out. A cell can't be split, so a large one still takes more than the
-millisecond (4.6 ms the most below). As a section can be made in part across frames, what adds a track or a span to it (the regions
-of the logic loaded, the sleepers laid anew, a buckle, the catenary) makes its geometry on the spot only where its cell is made
+its walk makes its geometry as before rather than leave it out. The sections without streaming shapes (no block of the cache holds
+shapes of theirs, or the section was drawn before the cache was attached) have none to wait for, so the ring makes their geometry as
+soon as it holds them (`basic_section::ShapesMade()`), and the route passes over them without taking a place of the four for the
+streamer; such a section is still drawn as before when a walk gets to it first, the walk making what is left of it. A cell can't be
+split, so a large one still takes more than the millisecond (4.6 ms the most below). As a section can be made in part across
+frames, what adds a track or a span to it (the regions of the logic loaded, the sleepers laid anew, a buckle, the catenary) makes its geometry on the spot only where its cell is made
 (`basic_section::GeometryMadeAt()`); in a cell not made yet it's made with the cell, once. After a jump of the camera the whole ring
 is new: its shapes come from the threads of the streamer, and its geometry at a millisecond a frame, the nearest first. At about 2 ms
 a section with tracks (line 53), a ring of 20 such sections takes some 40 frames; meanwhile the far terrain stands in for them where
@@ -190,10 +193,35 @@ prefetch is the path of the camera (the same 60 s and 200 m). 420 s on Vulkan, t
 | the geometry made between frames: all of it, the most in one frame (ms) | | 70.2, 3.6 | | 148.6, 4.6 |
 | private memory, mean after 60 s / peak (MB) | 7427 / 7789 | 7373 / 7700 | 7755 / 8301 | 7747 / 8302 |
 
-The frames over 33 ms are the same few with S3 and S4. The walks still made the geometry of 5 and 8 sections: the ring passes over
-the sections without a block of shapes of their own, whose geometry is made in the walks as before, and some passes may reach past
-the ring; which sections these were wasn't looked into. The route ahead holds no more memory than the ring did: the peak is that of
-S3.
+The frames over 33 ms are the same few with S3 and S4. The route ahead holds no more memory than the ring did: the peak is that of
+S3. The walks still made the geometry of 5 and 8 sections. The measurement patch logged each: all of them were sections without a
+block of shapes, which the ring passed over then, all in the main view, at 2.45 to 2.86 km from the camera (the edge of its range),
+the same sections at the same places of the line in both drives. With those sections in the ring (`basic_section::ShapesMade()`),
+the same drives, after the review fixes of #778:
+
+| | before, 160 km/h | after, 160 km/h | before, 300 km/h | after, 300 km/h |
+| --- | --- | --- | --- | --- |
+| sections whose geometry a walk made | 5 | 0 | 8 | 0 |
+| that geometry: all of it, the most in one frame (ms) | 5.2, 2.9 | 0 | 7.7, 2.4 | 0 |
+| the geometry made between frames: all of it, the most in one frame (ms) | 75.7, 3.6 | 76.2, 3.6 | 143.4, 4.5 | 151.4, 4.5 |
+| frames with a section in view not made yet | 0 | 0 | 0 | 0 |
+| p50 / p95 / p99 (ms) | 9.9 / 14.4 / 18.1 | 10.1 / 14.6 / 18.5 | 10.0 / 14.0 / 17.3 | 9.9 / 13.9 / 17.3 |
+| frames over 33 / 50 ms | 6 / 2 | 3 / 2 | 5 / 4 | 5 / 4 |
+| private memory, mean after 60 s / peak (MB) | 7390 / 7701 | 7402 / 7735 | 7737 / 8255 | 7768 / 8304 |
+
+The frame times move within the spread of the runs (p50 9.6 to 10.1 ms in four drives at 160 km/h, two before and two after this
+change, before the merge of the review fixes). The ring now also makes the geometry of sections without a block that the walks never reached (behind the
+camera, in the corners of the square), some 10 to 30 MB more on average. Screenshots on Vulkan at five places of wrzosy along the
+drive, where those sections came into view, and at the six of l053 and of calkowo, the switch off, on and off again:
+
+| Scenario | off against on: pixels / over 16 levels / most | off against off |
+| --- | --- | --- |
+| wrzosy_eie2620 | 3.80% / 451 / 114 | 4.69% / 437 / 151 |
+| l053_poludnie | 0.32% / 16 / 51 | 0.30% / 53 / 51 |
+| calkowo_v2_osoba_jar_poranek | 0.03% / 0 / 1 | 0.03% / 0 / 1 |
+
+With the null renderer the physics logs of `wrzosy_eie2620` (288) and of `l053_poludnie` (76) are the same byte for byte with the
+switch off, off again and on, and so are the logic cache and the cache of the shapes.
 
 The AI driving for 420 s on Vulkan with S4, as for S3 above: two runs off and two on, in the order off, on, on, off, the first 5 s
 left out. The section loading in the walks is the time of `create_geometry()` there (with `RestoreShapes()` in it when the switch is
@@ -306,5 +334,6 @@ and the simulation is the same; what changes is when the shapes are held in RAM 
 | S1 (#763) | the spill of the first load (3) | unit tests: a shape through the spill bit for bit in every field; a failed write read back from the file and the buffer; the materials of a section in the order of the block. Line 107 and `zwierzyniec_sm42`, null renderer: the logic cache, the cache of the shapes and the physics logs the same bit for bit with the switch off and on and as on `staging`; the peak of the first load and of a cached load |
 | S2 (#764) | the height layer made of the spill | `<scenario>.heights.eu07` the same off and on; the peak of the first load with `world.terrain.heights` |
 | S3 (#774) | the shapes of the sections made of their blocks on the threads of the streamer, their meshes in streamed banks let go of by its sweep (4); the ring around the camera and the start ring | unit tests: the data a block gives the bank is the meshes of its shapes; a block read apart is the block `Read()` gives, also while both read at once, and a file cut short gives none; a job of the streamer runs once, and again after `stop()` and `resume()`; a bank given its data goes when unused and is read again, a long frame doesn't let go of the banks in use, the banks of the sections don't count against `modelstreaming.budget`, and a bank whose load failed isn't waited for. Vulkan and OpenGL: screenshots of l053, line 107 and calkowo the same off and on; the frame times of a drive and the time of section loading on the thread that draws (#735, point 1); the memory over a drive (above) |
-| S4 (this PR) | the prefetch of the route ahead, the ring as the square the walks go through, and the geometry of the tracks and the traction of a section made between frames ahead of the drawing (not on a worker thread, see above) | unit tests of the order of the requests along the route, of the route along a graph of tracks (switches, the end of a line, a loop, reversing) and of the ring against the square of the walks; no frame with a section in view without its data on a drive at 300 km/h and at 160 km/h (a counter in the log); the section loading on the thread that draws, the frame times and the memory of an AI drive; screenshots and physics logs off and on |
+| S4 (#778) | the prefetch of the route ahead, the ring as the square the walks go through, and the geometry of the tracks and the traction of a section made between frames ahead of the drawing (not on a worker thread, see above) | unit tests of the order of the requests along the route, of the route along a graph of tracks (switches, the end of a line, a loop, reversing) and of the ring against the square of the walks; no frame with a section in view without its data on a drive at 300 km/h and at 160 km/h (a counter in the log); the section loading on the thread that draws, the frame times and the memory of an AI drive; screenshots and physics logs off and on |
+| S4, the sections without a block (this PR) | the ring makes the geometry of the sections without streaming shapes ahead too, and the route passes over them | no geometry made in the walks on the drives at 160 and 300 km/h (the measurement patch logs each section a walk makes), no frame with a section in view not made yet; screenshots on Vulkan and physics logs off and on |
 | S5 | far sections let go of whole (nodes, cells, the cache of the ground), and the memory budget of the test mode (`world.memorybudget`, section 9) | the memory flat over the laps of the acceptance test (step 7); a self-test past the budget ends with an error |

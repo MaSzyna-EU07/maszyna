@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
@@ -631,6 +632,8 @@ void
 texture_source::load() {
 	if (data_state == resource_state::good)
 		return;
+	// the texture a crash in the loading happened on, for the crash report
+	crashdump::ActivityScope const loading{crashdump::Activity::texture, name};
 
     if( type == "make:" || type == "internalsrc:" ) {
         // for generated texture we delay data creation until texture is bound

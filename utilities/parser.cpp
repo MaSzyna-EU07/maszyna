@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
@@ -112,6 +113,11 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	if (Type == buffertype::buffer_FILE)
 	{
 		mFile = Stream;
+		// the file being parsed (a scenery, a vehicle's .fiz, a .mmd...), for a crash report of the loading; the file it
+		// was included from comes back when this parser is done
+		mPreviousFileActivity = crashdump::ActivityText(crashdump::Activity::file);
+		mFileActivitySet = true;
+		crashdump::SetActivity(crashdump::Activity::file, Stream);
 	}
 	mName = mPath + mFile;
 	// reset pointers and attach proper type of buffer
@@ -221,6 +227,11 @@ cParser::~cParser()
 		// what the files still open did as they closed
 		replaySideEffects();
 	}
+	if (mFileActivitySet)
+	{
+		crashdump::SetActivity(crashdump::Activity::file, mPreviousFileActivity);
+	}
+
 	if (true == mIncFile)
 	{
 		// wrap up the node group holding content of processed file
@@ -1202,6 +1213,24 @@ bool cParser::InLayerFile() const
 		return replayState().layer_file;
 	}
 	return mIncludeParser ? mIncludeParser->InLayerFile() : (false == mFile.empty() && false == mIncFile);
+}
+
+cParser::TemplateInstance cParser::RootTemplate()
+{
+	for (auto *parser{this}; parser != nullptr; parser = parser->mIncludeParser.get())
+	{
+		if (false == parser->mIncFile)
+		{
+			continue;
+		}
+		// a parser opened for the file is a new instance of it: the first time it's asked about, it gets the next number
+		if (parser->templateNumber == 0)
+		{
+			parser->templateNumber = ++templatesNumbered;
+		}
+		return {parser->templateNumber, parser->mFile};
+	}
+	return {};
 }
 
 std::string_view cParser::remainingText(std::vector<std::string const *> *Parameters) const

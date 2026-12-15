@@ -12,8 +12,9 @@ http://mozilla.org/MPL/2.0/.
 // fig. 3-11): the flux by the current of its field, which the shunting of a stage takes a share of and the reaction of the
 // armature weakens; the resistance of its circuit by the stage and the temperature of the windings; the losses of its iron,
 // bearings and commutation taken off the moment. the temperature of the windings follows the heat of the current.
-// held by physics::DieselElectricCircuit as `motor`. as the parts of the main circuit (maincircuit.h): the definition in
-// `config`, no state of its own: the motors of the groups keep theirs (motorgroups.h)
+// shared by the main circuits of diesel-electrics of each model (dieselelectricmaincircuit.h), held by the ST43's as `motor`
+// (st43/dieselcircuit.h). as the parts of the main circuit (maincircuit.h): the definition in `config`, no state of its
+// own: the motors keep theirs in the circuit (st43/motorgroups.h)
 
 #pragma once
 
