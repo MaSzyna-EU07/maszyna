@@ -203,7 +203,7 @@ inline int sign_skins( sign_kind const &Kind ) {
 
 // rozbiórka: nazwy stanów w pliku (0..3) i odczyt; -1 - nie ma takiej nazwy
 char const *dismantled_name( int State );
-int dismantled_of( std::string const &Name );
+int dismantled_of( std::string_view Name );
 // rozbiórka kotwienia (wpis "dismantled" kotwienia, 0..4): intact, cut, looted, gone, construction; -1 - nie ma takiej nazwy
 std::string anchor_wreck_name( int State );
 int anchor_wreck_of( std::string const &Name );

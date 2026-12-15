@@ -891,7 +891,7 @@ char const *dismantled_name( int const State ) {
     }
 }
 
-int dismantled_of( std::string const &Name ) {
+int dismantled_of( std::string_view const Name ) {
     if( Name == "intact" ) { return 0; }
     if( Name == "wires" ) { return 1; }
     if( Name == "looted" ) { return 2; }
