@@ -89,13 +89,13 @@ struct fold_times {
 	float hold{0.f};
 };
 
-// the times of a folding door over Range at the speeds of the .fiz, with Hold seconds of hold on closing; a speed of
+// the times of a folding door over Range at the speeds of the .fiz, with Holdtime seconds of hold on closing; a speed of
 // zero leaves the door where it is, as it did at the constant speed
-inline fold_times fold_times_of(float const Range, float const Openspeed, float const Closespeed, float const Hold) {
+inline fold_times fold_times_of(float const Range, float const Openspeed, float const Closespeed, float const Holdtime) {
 	fold_times times;
 	times.open = Openspeed > 0.f ? Range / Openspeed : 0.f;
 	times.close = Closespeed > 0.f ? Range / Closespeed : 0.f;
-	times.hold = std::max(0.f, Hold);
+	times.hold = std::max(0.f, Holdtime);
 	return times;
 }
 
@@ -204,11 +204,11 @@ inline bool fold_move_towards(float &Position, float const Target, float const R
 	return false;
 }
 
-// the rocking of the wings at the time Held since they began to hold for Hold seconds: towards the closed door (a
+// the rocking of the wings at the time Held since they began to hold for Holdtime seconds: towards the closed door (a
 // negative angle) and back, swelling and fading over the hold
-inline float fold_rock(fold_rocking const &Rocking, float const Held, float const Hold) {
+inline float fold_rock(fold_rocking const &Rocking, float const Held, float const Holdtime) {
 	constexpr auto pi{std::numbers::pi_v<float>};
-	auto const swell{std::sin(pi * std::clamp(Held / Hold, 0.f, 1.f))};
+	auto const swell{std::sin(pi * std::clamp(Held / Holdtime, 0.f, 1.f))};
 	return -Rocking.amplitude * swell * (0.5f - 0.5f * std::cos(2.f * pi * Rocking.frequency * Held + Rocking.phase));
 }
 
