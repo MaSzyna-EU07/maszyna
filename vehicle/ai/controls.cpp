@@ -322,8 +322,9 @@ bool TController::DecBrake() {
             if( fBrake_a0[0] != 0.0
              || fBrake_a1[0] != 0.0 ) {
                 auto const pos_diff { ( is_dmu() ? 0.25 : 1.0 ) };
-                // a distributor applied at all gives at least its minimum stage, about what the first position does, so
-                // a position short of the first one brakes no weaker than that
+                // a position short of the first one is taken as the first one. the distributors follow the drop of the
+                // pipe in proportion (#734 took the minimum stage of the ESt3 away), so this overstates how much such
+                // a position brakes
                 deltaAcc = -AccDesired * BrakeAccFactor() - ( fBrake_a0[ 0 ] + 4 * std::max( 0.0, BrakeCtrlPosition - pos_diff ) * fBrake_a1[ 0 ] );
             }
             if( uphillStart.IsHolding() ) {

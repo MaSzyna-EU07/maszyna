@@ -198,12 +198,9 @@ class TNESt3 : public TBrake {
     void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
     double GetCRP() override;
     double GetRapidRatio(double const Vel) const override;
-    double CelBCP(double const CVP, double const VVP) const; // docelowe cisnienie w cylindrze
-    double GetBrakeRatio(double const Ratio) const override; // udzial cisnienia w cylindrze dla udzialu spadku w PG
     void CheckState(double const BCP, double &dV1); // glowny przyrzad rozrzadczy
     void CheckReleaser(double const dt); // odluzniacz
     double CVs(double const BP) const; // napelniacz sterujacego
-    void ScaleNozzlesForAL2(); // dysze cylindra przy przekladniku AL2
     double BVs(double const BCP) const; // napelniacz pomocniczego
     void SetSize( int const size, std::string const &params ); // ustawianie dysz (rozmiaru ZR), przekladniki
     void PLC(double const mass) override; // wspolczynnik cisnienia przystawki wazacej

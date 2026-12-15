@@ -256,7 +256,7 @@ the physics kept. The functions are of `physics::Vehicle` unless a class is name
 | `PF`, `PFVa`, `PFVd` (`physics/brakes.cpp`) | in a separate file, LTO off by default (`USE_LTO`) | inline in the header; an early exit at a zero area | A (on GCC an FMA is possible; the golden tests allow 10⁻⁹) |
 | `GetDVc` | the pipe cross-section computed 2× per step; the flow of each coupler computed from both sides | the cross-section at load (A); the flow once per coupler (B) | A / B |
 | `TKE::GetPF` (`physics/brakes.cpp`) | a `typeid` comparison every step | a flag set in `Init` | A |
-| `TNESt3::GetPF` (`physics/oerlikonest.cpp`) | `CVs(BCP)` computed twice (`CelBCP` is computed once on `staging`) | once | A |
+| `TNESt3::GetPF` (`physics/oerlikonest.cpp`) | `CVs(BCP)` computed twice | once | A |
 | `PLC()` of the distributor | called every step, though it depends only on the mass and the load | on a change of mass | A |
 | the brake pipe of the consist | explicit flows (`GetDVc` of each vehicle, exchanged through the hoses once all have stepped, `UpdatePipeCouplers`), in the order of the vehicle table, not of the consist; a step of 10 ms at the edge of stability (6–9 ms) | an implicit solution of the whole consist (Thomas); it doesn't give a longer step, but removes the dependence on order and on FPS | B |
 
