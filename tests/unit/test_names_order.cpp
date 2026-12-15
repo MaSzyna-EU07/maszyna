@@ -78,7 +78,7 @@ TEST_CASE("a repeated name of an item taken out goes to the latest item of it le
 	table_statement_order().reset();
 	REQUIRE(table.find("tor1") == later);
 	// the items of the statement 9 go, as their region of the logic is let go of
-	auto const out{table.take_out([&](named const *Item) { return Item == later || Item == other; })};
+	auto const out{table.take_out([&later, &other](named const *Item) { return Item == later || Item == other; })};
 	CHECK(out.size() == 2);
 	REQUIRE(table.sequence().size() == 1);
 	CHECK(table.find("tor1") == earlier);

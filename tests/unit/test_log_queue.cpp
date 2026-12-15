@@ -59,10 +59,10 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 
 	// what the log service took; checked once every thread has ended, as a failed REQUIRE in a thread would end the run
 	std::vector<log_queue::lines> taken;
-	auto const keep{[&](log_queue::lines &&Taken) { taken.push_back(std::move(Taken)); }};
+	auto const keep{[&taken](log_queue::lines &&Taken) { taken.push_back(std::move(Taken)); }};
 
 	// the log service: takes what there is, as the threads log; after the stop, what is left
-	std::thread service([&] {
+	std::thread service([&queue, &keep] {
 		for (bool last{false}; false == last;)
 		{
 			last = queue.stopped();
@@ -75,7 +75,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 	std::atomic<bool> go{false};
 	std::vector<std::thread> loggers;
 	for (int thread = 0; thread < threads; ++thread)
-		loggers.emplace_back([&, thread] {
+		loggers.emplace_back([&go, &queue, thread] {
 			while (false == go)
 				std::this_thread::yield();
 			for (int number = 0; number < lines_per_thread; ++number)
@@ -131,7 +131,7 @@ TEST_CASE("log queue: the stop ends the wait of the log service at once, rather 
 {
 	log_queue queue;
 	auto const start{std::chrono::steady_clock::now()};
-	std::thread service([&] { queue.wait_for(std::chrono::seconds{30}); });
+	std::thread service([&queue] { queue.wait_for(std::chrono::seconds{30}); });
 	std::this_thread::sleep_for(std::chrono::milliseconds{20});
 	queue.stop();
 	service.join();
