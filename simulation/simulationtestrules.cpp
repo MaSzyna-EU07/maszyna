@@ -268,9 +268,10 @@ test_verdict cache_build_verdict(std::span<std::string const> const Written, std
 	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, kept", joined(Written, ", "), Binaryterrain)};
 }
 
-bool RemovesFoundBinaryTerrain(bool const buildCaches, bool const keepBinaryTerrain)
+bool RemovesFoundBinaryTerrain(global_settings const &Settings)
 {
-	return buildCaches && false == keepBinaryTerrain;
+	return Settings.test.build_caches && false == Settings.test.keep_binary_terrain && Settings.file_binary_terrain && false == Settings.world_terrain
+	       && false == Settings.world_planet;
 }
 
 CacheBuildNext NextCacheBuild(test_result const result, bool const again, bool const pending)

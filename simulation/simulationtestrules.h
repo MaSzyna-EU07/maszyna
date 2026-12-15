@@ -146,8 +146,9 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 // without it would be out of date with it there. the binary terrain file stays either way
 test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false);
 // whether a run of --build-caches removes the binary terrain file it finds before the load, so that the caches stand for a file the run
-// wrote itself: it does unless --keep-binary-terrain trusts the one there
-bool RemovesFoundBinaryTerrain(bool buildCaches, bool keepBinaryTerrain);
+// wrote itself: it does unless --keep-binary-terrain trusts the one there, and only where its load writes one (file.binary.terrain, not
+// on the planet, and not with world.terrain, whose pass without it removes and writes the file)
+bool RemovesFoundBinaryTerrain(global_settings const &Settings);
 // the arguments of a run of --build-caches for the scenario (after the program), as the editor starts it after a save: the player's
 // eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), the
 // unchanged shared segments of the logic cache taken over (--reuse-segments), and --keep-binary-terrain, as the binary terrain file

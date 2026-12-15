@@ -126,7 +126,7 @@ bool scenarioloader_mode::update() {
         Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
         WriteLog( "\nLoading scenario \"" + Global.SceneryFile + "\"..." );
 
-		if (simulation::RemovesFoundBinaryTerrain(Global.test.build_caches, Global.test.keep_binary_terrain) && false == removeFoundBinaryTerrain())
+		if (simulation::RemovesFoundBinaryTerrain(Global) && false == removeFoundBinaryTerrain())
 			return true;
 		if (simulation::source_pass_wanted(Global)) {
 			if (auto const verdict{runSourcePass()}; verdict.has_value()) {

@@ -70,7 +70,8 @@ existing data.
   `.sbt` and keeps it, so the package carries it and the caches are current from a player's first start (before, the
   run removed the `.sbt` at its end and every player's first start wrote one). `--keep-binary-terrain` now means
   that the `.sbt` found is trusted rather than that it isn't removed at the end, and the editor's compile after a
-  save always passes it, so the player's own `.sbt` stays. Notices: a release tool that runs `--build-caches` again
+  save always passes it, so the player's own `.sbt` stays. A run whose load writes no `.sbt` (`file.binary.terrain
+  no`, `world.planet`; with `world.terrain` its pass without it does the removing and the writing) leaves the one there. Notices: a release tool that runs `--build-caches` again
   after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
   with 16 once more). Needs: nothing.
 

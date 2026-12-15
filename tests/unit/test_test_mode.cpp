@@ -331,22 +331,60 @@ TEST_CASE("test mode: the command line of --build-caches the editor starts after
 		CHECK(commandline.player_settings);
 		CHECK(commandline.error.empty());
 		// the binary terrain file there is the player's own: it isn't removed before the load
-		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false == commandline.build_caches.empty(), commandline.keep_binary_terrain));
+		auto const run{std::make_unique<global_settings>()};
+		run->test.build_caches = false == commandline.build_caches.empty();
+		run->test.keep_binary_terrain = commandline.keep_binary_terrain;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*run));
 	}
 }
 
 TEST_CASE("test mode: --build-caches removes the binary terrain file it finds, unless it is trusted")
 {
-	CHECK(simulation::RemovesFoundBinaryTerrain(true, false));
-	CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(true, true));
-	// a game start or a --test run never removes it
-	CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false, false));
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
+	SUBCASE("trusted by --keep-binary-terrain")
+	{
+		settings->test.keep_binary_terrain = true;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("a game start or a --test run never removes it")
+	{
+		settings->test.build_caches = false;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("a load which writes no binary terrain file leaves the one there")
+	{
+		SUBCASE("file.binary.terrain no")
+		{
+			settings->file_binary_terrain = false;
+		}
+		SUBCASE("world.planet")
+		{
+			settings->world_planet = true;
+		}
+		SUBCASE("world.terrain, whose pass without it removes and writes the file")
+		{
+			settings->world_terrain = true;
+			CHECK(simulation::source_pass_wanted(*settings));
+		}
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("the pass of world.terrain removes it, as it writes the file")
+	{
+		settings->world_terrain = true;
+		settings->test.world_source_only = true;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
 	SUBCASE("the release tool's two runs: the first one removes the file, the one after 16 keeps the file the first one wrote")
 	{
 		auto const first{parse({"--build-caches", "td.scn"})};
-		CHECK(simulation::RemovesFoundBinaryTerrain(false == first.build_caches.empty(), first.keep_binary_terrain));
+		settings->test.keep_binary_terrain = first.keep_binary_terrain;
+		CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
 		auto const second{parse({"--build-caches", "td.scn", "--keep-binary-terrain"})};
-		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(false == second.build_caches.empty(), second.keep_binary_terrain));
+		settings->test.keep_binary_terrain = second.keep_binary_terrain;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
 	}
 }
 

@@ -305,7 +305,7 @@ the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), s
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
 too, as the caches stand for a load with it. The run writes that `.sbt` itself: one it finds is removed before
 the load (it may be older than the scenery, or written by an older exe), unless `--keep-binary-terrain` says
-it is to be trusted. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
+it is to be trusted, or the load writes none (`file.binary.terrain no`, `world.planet`), which leaves it there. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
 next run, with `--keep-binary-terrain`, loads the scenery with that `.sbt`, writes the caches, keeps the `.sbt`
 and ends with `pass`, its `test: ...` line naming the `.sbt` kept. So the release tool runs it once, and when
 that ends with 16, once more with `--keep-binary-terrain` added. The editor's compile after a save always

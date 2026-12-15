@@ -1152,7 +1152,7 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    caches for a load with it and keeps it: the null renderer's `.sbt` is the one a player's start writes (td: the same bytes), so the
    package carries it, and the caches are current from a player's first start. An `.sbt` the run finds is removed before the load,
    so that the package carries one the run wrote, unless `--keep-binary-terrain` trusts it (the run after 16, and the editor's
-   compile, which keeps the player's own). A package of the source holds the rotation ahead of its includes. The caches check
+   compile, which keeps the player's own), or the load writes none (`file.binary.terrain no`, `world.planet`). A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,
    `file_stamps.txt` in the folder of the per-user caches, so only the first load after an install or an update reads the files;
