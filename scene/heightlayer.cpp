@@ -178,8 +178,7 @@ std::optional<Tile> finish( world_geometry::tile_id const Id, Grid const &Grid )
     auto previous { static_cast<float>( Grid.heights[ static_cast<std::size_t>( first - Grid.covered.begin() ) ] ) };
     tile.yMin = previous;
     tile.yMax = previous;
-    auto const holes { std::ranges::count( Grid.covered, std::uint8_t { 0 } ) };
-    if( holes > 0 ) { tile.holes.assign( Grid.heights.size(), 0 ); }
+    if( auto const holes { std::ranges::count( Grid.covered, std::uint8_t { 0 } ) }; holes > 0 ) { tile.holes.assign( Grid.heights.size(), 0 ); }
     for( std::size_t node = 0; node < Grid.heights.size(); ++node ) {
         if( Grid.covered[ node ] == 0 ) {
             tile.holes[ node ] = hole;
@@ -807,8 +806,7 @@ private:
         return static_cast<std::size_t>( Iz ) * tile.samples + Ix; }
     // the height of a node, or of the node at the centre where the node is a hole or past the edge of the tile
     double height( int const Ix, int const Iz, int const Centre ) const {
-        auto const cells { tile.samples - 1 };
-        if( ( Ix < 0 ) || ( Iz < 0 ) || ( Ix > cells ) || ( Iz > cells ) || tile.Hole( index( Ix, Iz ) ) ) {
+        if( auto const cells { tile.samples - 1 }; ( Ix < 0 ) || ( Iz < 0 ) || ( Ix > cells ) || ( Iz > cells ) || tile.Hole( index( Ix, Iz ) ) ) {
             return tile.heights[ static_cast<std::size_t>( Centre ) ];
         }
         return tile.heights[ index( Ix, Iz ) ];
