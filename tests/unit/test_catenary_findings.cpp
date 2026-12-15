@@ -8,6 +8,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -39,7 +40,7 @@ std::vector<std::string> wordsOf(std::string const &Text) {
 	return words;
 }
 
-bool mentions(std::vector<std::string> const &Errors, std::string const &Text) {
+bool mentions(std::vector<std::string> const &Errors, std::string_view const Text) {
 	for (auto const &error : Errors) {
 		if (error.find(Text) != std::string::npos) {
 			return true;

@@ -1227,8 +1227,8 @@ std::vector<std::string> replayed_entries(std::vector<world_logic_cache::segment
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{index + 1 < Table.statements.size() && Table.statements[index + 1].segment == item.segment};
 		auto const entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[index + 1].offset) : tape.size() - 1, item.start)};
-		auto const shape{std::ranges::any_of(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); })};
-		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string const &Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
+		auto const shape{std::ranges::any_of(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); })};
+		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string_view const Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
 	}
 	return result;
 }
@@ -1291,8 +1291,8 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	for (auto const &part : segments) {
 		parser_tape::reader reader{part.bytes()};
 		auto const entries{entries_of(reader)};
-		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); }));
-		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); }));
+		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 	}
 	CHECK(headers == 1);
 	// the groups of the two templates, opened and closed
@@ -1333,7 +1333,7 @@ TEST_CASE("with world.terrain the statements the repeated events name are renumb
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{Index + 1 < Table.statements.size() && Table.statements[Index + 1].segment == item.segment};
 		auto entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : tape.size() - 1, item.start)};
-		std::erase_if(entries, [](std::string const &Entry) { return !Entry.starts_with("0 "); });
+		std::erase_if(entries, [](std::string_view const Entry) { return !Entry.starts_with("0 "); });
 		return entries;
 	}};
 	// the first model of the scenario, two of the map (after one and after two hundred shapes of it), and the model of the scenario
@@ -1393,7 +1393,7 @@ TEST_CASE("with world.terrain the shapes of a nested template which end a shared
 		for (auto const &part : Segments) {
 			parser_tape::reader reader{part.bytes()};
 			auto const entries{entries_of(reader)};
-			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 		}
 		return result;
 	}};
@@ -1547,7 +1547,7 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	}
 	auto const files{recorder.files()};
 	auto const listed = [&files](std::string_view const Name) {
-		return std::ranges::any_of(files, [Name](std::string const &File) { return File.ends_with(Name); });
+		return std::ranges::any_of(files, [Name](std::string_view const File) { return File.ends_with(Name); });
 	};
 	CHECK(listed("outer.scm"));
 	CHECK(listed("inner.scm"));
