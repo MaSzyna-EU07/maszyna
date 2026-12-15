@@ -369,7 +369,7 @@ struct path_place
 
 // the place Distance from Track at Offset along it, going the way of Direction (1 towards its end, -1 towards its start), through the
 // connected paths. false where the paths end earlier, or reach a crossing of roads or a switch
-bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance, path_place &Place)
+bool path_ahead(TTrack const *Track, double Offset, double Direction, double Distance, path_place &Place)
 {
 	auto const *track{Track};
 	auto left{Distance};
@@ -420,7 +420,7 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 }
 
 // the way ahead of the train to Distance and Clearpast past it plain track (straight or curved, no switch): Place the place
-bool plain_way(TTrack *Track, double const Offset, double const Direction, double const Distance, path_place &Place)
+bool plain_way(TTrack const *Track, double const Offset, double const Direction, double const Distance, path_place &Place)
 {
 	if ((Track == nullptr) || (Track->eType != tt_Normal))
 	{
