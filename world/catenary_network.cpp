@@ -7,11 +7,13 @@
 #include <map>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <locale>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace catenary {
 
@@ -136,29 +138,56 @@ void type_registry::load_tables() {
     }
 }
 
-std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
-    auto const filename { m_directory + "traction_" + Symbol + ".txt" };
-    std::ifstream file { filename };
-    if( !file ) {
-        report( "Catenary: unknown network type \"" + Symbol + "\", can't open file \"" + filename + "\"" );
-        return nullptr;
+namespace {
+
+// typ sieci z wpisów jego pliku
+class type_reader {
+public:
+    using wire_map = std::map<std::string, wire_data, std::less<>>;
+    using spacing_map = std::map<std::string, std::map<int, std::vector<double>>, std::less<>>;
+
+    type_reader( std::istream &File, wire_map const &Wires, spacing_map const &Spacing, std::function<void( std::string const & )> Warn, network_definition &Definition )
+        : wires( Wires ), spacing( Spacing ), warn( std::move( Warn ) ), definition( Definition ), type( Definition.type ) {
+        std::string line;
+        while( std::getline( File, line ) ) {
+            line = strip_comment( line );
+            auto const colon { line.find( ':' ) };
+            if( colon == std::string::npos ) { continue; } // nawiasy, puste wiersze
+            values[ trim( line.substr( 0, colon ) ) ] = trim( line.substr( colon + 1 ) );
+        }
     }
-    std::map<std::string, std::string, std::less<>> values;
-    std::string line;
-    while( std::getline( file, line ) ) {
-        line = strip_comment( line );
-        auto const colon { line.find( ':' ) };
-        if( colon == std::string::npos ) { continue; } // nawiasy, puste wiersze
-        values[ trim( line.substr( 0, colon ) ) ] = trim( line.substr( colon + 1 ) );
+    // false, gdy typ jest niekompletny albo błędny
+    bool read() {
+        double value { 0.0 };
+        if( number( "traction_code", value, false ) ) { type.code = static_cast<int>( value ); }
+        if( number( "contact_wire_num", value, true ) ) { type.contact_count = static_cast<int>( value ); }
+        if( number( "catenary_wire_num", value, true ) ) { type.messenger_count = static_cast<int>( value ); }
+        if( wire( "contact_wire", definition.contact_wire, true ) ) { type.contact_mass = definition.contact_wire.mass; }
+        if( wire( "catenary_wire", definition.messenger_wire, true ) ) { type.messenger_mass = definition.messenger_wire.mass; }
+        read_messenger_metal();
+        if( number( "catenary_tension", value, true ) ) { type.messenger_tension = value * dan; }
+        number( "contact_wire_spacing", definition.contact_spacing, false );
+        number( "catenary_stack", type.messenger_stack, false );
+        number( "hanger_mass", type.hanger_mass, false );
+        number( "height", type.structure_height, true );
+        number( "y_hanger_correction", type.y_hanger_drop, false );
+        number( "y_junction_drop", type.y_junction_drop, false );
+        number( "y_plan_offset", definition.y_plan_offset, false );
+        if( number( "contact_tension", value, false ) ) { type.contact_tension = value * dan; }
+        read_hanger_wire();
+        read_y();
+        read_hanger_table();
+        if( good ) { check_ranges(); }
+        return good;
     }
-    bool good { true };
-    auto const warn = [ & ]( std::string const &Reason ) { report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason ); };
-    auto const fail = [ & ]( std::string const &Reason ) {
+
+private:
+    void fail( std::string const &Reason ) {
         warn( Reason );
         good = false;
-    };
+    }
     // zły zapis wpisu wymaganego psuje typ; opcjonalnego jest zgłaszany, a typ zostaje z wartością domyślną
-    auto const number = [ & ]( char const *Key, double &Value, bool const Required ) {
+    bool number( char const *Key, double &Value, bool const Required ) {
         auto const lookup { values.find( Key ) };
         if( lookup == values.end() || lookup->second.empty() ) {
             if( Required ) { fail( std::string( "missing entry \"" ) + Key + "\"" ); }
@@ -169,56 +198,41 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         if( Required ) { fail( std::string( "entry \"" ) + Key + "\" is not a number" ); }
         else { warn( std::string( "entry \"" ) + Key + "\" is not a number, it is left out" ); }
         return false;
-    };
-    auto const wire = [ & ]( char const *Key, wire_data &Wire, bool const Required ) {
+    }
+    bool wire( char const *Key, wire_data &Wire, bool const Required ) {
         auto const lookup { values.find( Key ) };
         if( lookup == values.end() || lookup->second.empty() ) {
             if( Required ) { fail( std::string( "missing entry \"" ) + Key + "\"" ); }
             return false;
         }
-        auto const data { m_wires.find( lookup->second ) };
-        if( data == m_wires.end() ) { fail( "wire \"" + lookup->second + "\" isn't listed in traction_tables.txt" ); return false; }
+        auto const data { wires.find( lookup->second ) };
+        if( data == wires.end() ) { fail( "wire \"" + lookup->second + "\" isn't listed in traction_tables.txt" ); return false; }
         Wire = data->second;
         return true;
-    };
-
-    auto definition { std::make_unique<network_definition>() };
-    auto &type { definition->type };
-    type.symbol = Symbol;
-    double value { 0.0 };
-    if( number( "traction_code", value, false ) ) { type.code = static_cast<int>( value ); }
-    if( number( "contact_wire_num", value, true ) ) { type.contact_count = static_cast<int>( value ); }
-    if( number( "catenary_wire_num", value, true ) ) { type.messenger_count = static_cast<int>( value ); }
-    if( wire( "contact_wire", definition->contact_wire, true ) ) { type.contact_mass = definition->contact_wire.mass; }
-    if( wire( "catenary_wire", definition->messenger_wire, true ) ) { type.messenger_mass = definition->messenger_wire.mass; }
-    if( auto const metal { values.find( "catenary_wire_metal" ) }; metal != values.end() ) {
-        if( metal->second == "steel" ) { definition->messenger_metal = rope_metal::steel; }
-        else if( metal->second == "bronze" ) { definition->messenger_metal = rope_metal::bronze; }
+    }
+    void read_messenger_metal() {
+        auto const metal { values.find( "catenary_wire_metal" ) };
+        if( metal == values.end() ) { return; }
+        if( metal->second == "steel" ) { definition.messenger_metal = rope_metal::steel; }
+        else if( metal->second == "bronze" ) { definition.messenger_metal = rope_metal::bronze; }
         else if( metal->second != "copper" ) { fail( "entry \"catenary_wire_metal\" has to be copper, steel or bronze" ); }
     }
-    if( number( "catenary_tension", value, true ) ) { type.messenger_tension = value * dan; }
-    number( "contact_wire_spacing", definition->contact_spacing, false );
-    number( "catenary_stack", type.messenger_stack, false );
-    number( "hanger_mass", type.hanger_mass, false );
-    number( "height", type.structure_height, true );
-    number( "y_hanger_correction", type.y_hanger_drop, false );
-    number( "y_junction_drop", type.y_junction_drop, false );
-    number( "y_plan_offset", definition->y_plan_offset, false );
-    if( number( "contact_tension", value, false ) ) { type.contact_tension = value * dan; }
-    {
-        // linka wieszaków: domyślnie L10, jak na kartach wieszaków; nieznana jest zgłaszana i zostaje L10
+    // linka wieszaków: domyślnie L10, jak na kartach wieszaków; nieznana jest zgłaszana i zostaje L10
+    void read_hanger_wire() {
         auto const lookup { values.find( "hanger_wire" ) };
         auto const name { lookup != values.end() && false == lookup->second.empty() ? lookup->second : std::string( "L10" ) };
-        auto data { m_wires.find( name ) };
-        if( data == m_wires.end() ) {
+        auto data { wires.find( name ) };
+        if( data == wires.end() ) {
             warn( "hanger wire \"" + name + "\" isn't listed in traction_tables.txt, " + ( name != "L10" ? "L10 is used" : "the hangers have no wire data" ) );
-            data = m_wires.find( "L10" );
+            data = wires.find( "L10" );
         }
-        if( data != m_wires.end() ) { definition->hanger_wire = data->second; }
+        if( data != wires.end() ) { definition.hanger_wire = data->second; }
     }
-    if( number( "y_tension", value, false ) && value > 0.0 ) {
+    void read_y() {
+        double value { 0.0 };
+        if( false == ( number( "y_tension", value, false ) && value > 0.0 ) ) { return; }
         type.y_tension = value * dan;
-        if( wire( "y_wire", definition->y_wire, true ) ) { type.y_mass = definition->y_wire.mass; }
+        if( wire( "y_wire", definition.y_wire, true ) ) { type.y_mass = definition.y_wire.mass; }
         // pary: najmniejsza rozpiętość, długość Y; zapisane malejąco wg rozpiętości
         auto const lookup { values.find( "y_length" ) };
         auto const pairs { lookup != values.end() ? to_numbers( lookup->second ) : std::vector<double>{} };
@@ -227,20 +241,44 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         std::sort( type.y_length_by_span.begin(), type.y_length_by_span.end(), []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
         if( type.y_tension >= type.messenger_tension ) { fail( R"("y_tension" has to be lower than "catenary_tension")" ); }
     }
-    {
+    void read_hanger_table() {
         auto const lookup { values.find( "hanger_table" ) };
-        if( lookup == values.end() || lookup->second.empty() ) { fail( "missing entry \"hanger_table\"" ); }
-        else {
-            definition->hanger_table = lookup->second;
-            if( !m_spacing.contains( definition->hanger_table ) ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
+        if( lookup == values.end() || lookup->second.empty() ) {
+            fail( "missing entry \"hanger_table\"" );
+            return;
         }
+        definition.hanger_table = lookup->second;
+        if( !spacing.contains( definition.hanger_table ) ) { fail( "hanger table \"" + definition.hanger_table + "\" isn't listed in traction_tables.txt" ); }
     }
-    if( good ) {
+    void check_ranges() {
         if( type.contact_count < 1 || type.contact_count > 2 ) { fail( "\"contact_wire_num\" has to be 1 or 2" ); }
         if( type.messenger_count < 1 || type.messenger_count > 2 ) { fail( "\"catenary_wire_num\" has to be 1 or 2" ); }
         if( type.messenger_tension <= 0.0 ) { fail( "\"catenary_tension\" has to be greater than zero" ); }
     }
-    if( false == good ) { return nullptr; }
+
+    std::map<std::string, std::string, std::less<>> values;
+    wire_map const &wires;
+    spacing_map const &spacing;
+    std::function<void( std::string const & )> warn;
+    network_definition &definition;
+    network_type &type;
+    bool good { true };
+};
+
+} // namespace
+
+std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
+    auto const filename { m_directory + "traction_" + Symbol + ".txt" };
+    std::ifstream file { filename };
+    if( !file ) {
+        report( "Catenary: unknown network type \"" + Symbol + "\", can't open file \"" + filename + "\"" );
+        return nullptr;
+    }
+    auto definition { std::make_unique<network_definition>() };
+    definition->type.symbol = Symbol;
+    auto const warn = [ & ]( std::string const &Reason ) { report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason ); };
+    type_reader reader { file, m_wires, m_spacing, warn, *definition };
+    if( false == reader.read() ) { return nullptr; }
     return definition;
 }
 
