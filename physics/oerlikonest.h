@@ -197,6 +197,7 @@ class TNESt3 : public TBrake {
     double GetPF( double const PP, double const dt, double const Vel ) override; // przeplyw miedzy komora wstepna i PG
     void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
     double GetCRP() override;
+    bool HasControlReservoir() const override { return true; }
     double GetRapidRatio(double const Vel) const override;
     double CelBCP(double const CVP, double const VVP) const; // docelowe cisnienie w cylindrze
     double GetBrakeRatio(double const Ratio) const override; // udzial cisnienia w cylindrze dla udzialu spadku w PG

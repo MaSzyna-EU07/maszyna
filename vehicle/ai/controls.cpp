@@ -123,6 +123,17 @@ bool hasWorkingTrainBrake( physics::Vehicle const &Vehicle )
         && ( false == TestFlag( Vehicle.brakes.distributor->GetBrakeStatus(), b_dmg ) );
 }
 
+// whether the train brake acts on the vehicle, the pipe being charged to the Working pressure [bar]; a brake cut out
+// doesn't count
+bool trainBrakeActs( physics::Vehicle const &Vehicle, double const Working )
+{
+    auto &distributor { *Vehicle.brakes.distributor };
+    return ( false == hasWorkingTrainBrake( Vehicle ) )
+        || light_engine_brake::TrainBrakeActs(
+            { distributor.GetCRP(), distributor.HasControlReservoir(), TestFlag( distributor.GetBrakeStatus(), b_hld ) },
+            Working );
+}
+
 } // namespace
 
 // whether the AI brakes the consist as a light engine, with the independent brake of the occupied vehicle, rather than with
@@ -157,7 +168,6 @@ bool TController::brakesAsLightEngine() const
             Coupler.Connected != nullptr,
             Coupler.CouplingFlag.HasAny( Coupling::control ),
             Coupler.Connected != nullptr && Coupler.Connected->Power > 1 }; } };
-    // the train brake acts on a vehicle once its control reservoir is charged; a brake cut out doesn't count
     auto const working { std::min( occupied->brakes.driverValve->GetRP(), 5.0 ) };
     auto trainbrakeacts { true };
     for( auto const *vehicle = pVehicles[ front ]; vehicle != nullptr; vehicle = vehicle->Next() ) {
@@ -167,8 +177,7 @@ bool TController::brakesAsLightEngine() const
          || ( false == light_engine_brake::LightEngineSide( side( physics.Couplers[ rear ] ) ) ) ) {
             return false;
         }
-        trainbrakeacts = trainbrakeacts && ( ( false == hasWorkingTrainBrake( physics ) )
-                                          || light_engine_brake::TrainBrakeActs( physics.brakes.distributor->GetCRP(), working ) );
+        trainbrakeacts = trainbrakeacts && trainBrakeActs( physics, working );
     }
     // powered vehicles coupled by control: the independent brake of the occupied one reaches the others only when it
     // has induction motors, which blend its braking over them (eu07/maszyna#733)

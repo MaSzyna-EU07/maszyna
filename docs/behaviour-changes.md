@@ -73,9 +73,10 @@ existing data.
   motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
   the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
   consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
-  application doesn't brake it), they keep the independent brake as before. Notices: AI multiple-unit locomotive pairs,
-  light ET40s (and EMUs whose every car is powered, without induction motors) brake with the train brake. Needs:
-  nothing.
+  application doesn't brake it), they keep the independent brake as before. A Westinghouse distributor (`BrakeValve=K`
+  or `W`, as the EU04's) has no control reservoir and goes by the auxiliary one, which drops as the brake applies, so an
+  applied one counts as acting. Notices: AI multiple-unit locomotive pairs, light ET40s (and EMUs whose every car is
+  powered, without induction motors) brake with the train brake. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
