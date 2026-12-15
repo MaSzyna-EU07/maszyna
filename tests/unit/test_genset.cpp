@@ -42,6 +42,9 @@ double const genset_traction_power{520.0 * 0.85};
 track const no_wire{0.15, 0.0, 0.0};
 track const wire{0.15, 0.0, test::catenary_3kv};
 
+// two locomotives in multiple: the control line, no permanent coupling
+auto const multiple_unit{Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control};
+
 // the battery, the cab and a direction, as the driver begins
 void wake(physics::Vehicle &Cab) {
 	Cab.BatterySwitch(true);
@@ -553,16 +556,10 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 }
 
 TEST_CASE("genset: the selector command travels along the train") {
-	using Coupling::coupler;
-	using Coupling::brakeHose;
-	using Coupling::mainHose;
-	using Coupling::control;
-	// two locomotives in multiple: the control line, no permanent coupling
-	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
-	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
-	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(control));
+	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, multiple_unit).physics()};
+	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control));
 	wake(first);
 	train.run(1.0, no_wire);
 	CHECK(first.TractionModeSwitch(traction_mode::genset, range_t::consist));
@@ -580,14 +577,9 @@ TEST_CASE("genset: the selector command travels along the train") {
 }
 
 TEST_CASE("genset: a selector command refused with the line breaker closed isn't passed on") {
-	using Coupling::coupler;
-	using Coupling::brakeHose;
-	using Coupling::mainHose;
-	using Coupling::control;
-	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
-	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
+	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, multiple_unit).physics()};
 	REQUIRE(test::start_up(test::driving(train), wire));
 	REQUIRE(first.lineBreaker.IsClosed());
 	// the second one's line breaker opened by itself, the lead's is closed
@@ -604,14 +596,9 @@ TEST_CASE("genset: a selector command refused with the line breaker closed isn't
 }
 
 TEST_CASE("genset: a lead which starts its genset on its own passes the start switch on") {
-	using Coupling::coupler;
-	using Coupling::brakeHose;
-	using Coupling::mainHose;
-	using Coupling::control;
-	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47).set("Cntrl", "GensetStart", "Automatic"), 1).physics()};
-	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
+	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, multiple_unit).physics()};
 	wake(first);
 	train.run(1.0, no_wire);
 	// ignored by the lead, so its cab switch doesn't move, but the car behind starts on it

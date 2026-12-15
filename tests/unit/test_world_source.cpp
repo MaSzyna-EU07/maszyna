@@ -730,7 +730,7 @@ void write_made(test::scratch_folder const &Folder, world_source::split_result &
 }
 
 // the files in the folder, by their names in it, with their bytes
-std::map<std::string, std::string, std::less<>> files_in(std::string const &Folder) {
+std::map<std::string, std::string, std::less<>> files_in(std::filesystem::path const &Folder) {
 	std::map<std::string, std::string, std::less<>> files;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (false == entry.is_regular_file())
