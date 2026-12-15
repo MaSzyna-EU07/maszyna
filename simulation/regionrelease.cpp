@@ -186,7 +186,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 std::size_t detach_gone(object_sets const &Sets)
 {
 	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
-	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	auto const regionEvent = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
 	std::size_t detached{0};
 	for (auto *vehicle : Vehicles.sequence())
 	{
@@ -198,7 +198,7 @@ std::size_t detach_gone(object_sets const &Sets)
 			vehicle->Axle1.Detach();
 			++detached;
 		}
-		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, regionEvent))
 			vehicle->Mechanik->forget_route();
 	}
 	return detached;
