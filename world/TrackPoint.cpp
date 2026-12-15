@@ -174,11 +174,11 @@ bool TrackPoint::Bind()
 	{
 		memcell = simulation::Memory.find(definition.memcell);
 		if (memcell == nullptr)
-			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find memcell \"{}\"", m_name, definition.memcell));
+			ErrorLog(std::format(R"(Bad scenario: track point "{}" can't find memcell "{}")", m_name, definition.memcell));
 	}
 	for (auto const *name : {&definition.event, &definition.eventAlong, &definition.eventAgainst})
 		if (false == name->empty() && simulation::Events.FindEvent(*name) == nullptr)
-			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find event \"{}\"", m_name, *name));
+			ErrorLog(std::format(R"(Bad scenario: track point "{}" can't find event "{}")", m_name, *name));
 	return true;
 }
 
