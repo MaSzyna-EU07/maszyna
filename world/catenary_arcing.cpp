@@ -72,12 +72,43 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear )
     return true;
 }
 
+// klucz -> liczby
+using number_map = std::map<std::string, std::pair<float *, int>>;
+
+// liczby jednego klucza; przy złych zostają dotychczasowe
+bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Target ) {
+    float values[ 3 ];
+    auto good { true };
+    for( int index = 0; index < Target.second; ++index ) { good = good && static_cast<bool>( Line >> values[ index ] ); }
+    if( good ) { std::copy( values, values + Target.second, Target.first ); }
+    return good;
+}
+
+// kolor iskier albo rdzenia łuku: kolor sRGB, jasność, alfa
+bool read_spark_color( std::string const &Key, std::istringstream &Line, settings &Result ) {
+    glm::vec3 color;
+    float brightness { 1.f }, alpha { 1.f };
+    auto const good { read_color( Line, color, false ) && static_cast<bool>( Line >> brightness >> alpha ) };
+    auto *target { Key == "core_color" ? &Result.core_color : nullptr };
+    if( Key.size() == 13 && Key[ 11 ] == '_' && Key[ 12 ] >= '1' && Key[ 12 ] <= '4' ) { target = &Result.spark_color[ Key[ 12 ] - '1' ]; }
+    if( target == nullptr || false == good ) { return false; }
+    *target = glm::vec4 { color * brightness, alpha };
+    return true;
+}
+
+// wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
+bool read_key( std::string const &Key, std::istringstream &Line, number_map const &Numbers, settings &Result ) {
+    if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) { return read_numbers( Line, found->second ); }
+    if( Key == "arc_color" ) { return read_color( Line, Result.arc_color[ 0 ], true ) && read_color( Line, Result.arc_color[ 1 ], true ); }
+    if( Key.compare( 0, 11, "spark_color" ) == 0 || Key == "core_color" ) { return read_spark_color( Key, Line, Result ); }
+    return false;
+}
+
 settings load_settings() {
     settings result;
     std::ifstream file { "data/traction_arcing.txt" };
     if( false == file.is_open() ) { return result; }
-    // klucz -> liczby
-    std::map<std::string, std::pair<float *, int>> numbers {
+    number_map numbers {
         { "icing_start", { &result.icing_start, 1 } }, { "icing_peak", { &result.icing_peak, 1 } },
         { "icing_cold_span", { &result.icing_cold_span, 1 } }, { "icing_cold_floor", { &result.icing_cold_floor, 1 } },
         { "icing_fog", { result.icing_fog, 2 } }, { "icing_dry", { &result.icing_dry, 1 } }, { "icing_spread", { result.icing_spread, 2 } },
@@ -103,27 +134,7 @@ settings load_settings() {
         line.imbue( std::locale::classic() );
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
-        auto good { true };
-        if( auto const found { numbers.find( key ) }; found != numbers.end() ) {
-            float values[ 3 ];
-            for( int index = 0; index < found->second.second; ++index ) { good = good && static_cast<bool>( line >> values[ index ] ); }
-            if( good ) { std::copy( values, values + found->second.second, found->second.first ); }
-        }
-        else if( key == "arc_color" ) {
-            good = read_color( line, result.arc_color[ 0 ], true ) && read_color( line, result.arc_color[ 1 ], true );
-        }
-        else if( key.compare( 0, 11, "spark_color" ) == 0 || key == "core_color" ) {
-            // kolor sRGB, jasność, alfa
-            glm::vec3 color;
-            float brightness { 1.f }, alpha { 1.f };
-            good = read_color( line, color, false ) && static_cast<bool>( line >> brightness >> alpha );
-            auto *target { key == "core_color" ? &result.core_color : nullptr };
-            if( key.size() == 13 && key[ 11 ] == '_' && key[ 12 ] >= '1' && key[ 12 ] <= '4' ) { target = &result.spark_color[ key[ 12 ] - '1' ]; }
-            if( target == nullptr ) { good = false; }
-            if( good ) { *target = glm::vec4 { color * brightness, alpha }; }
-        }
-        else { good = false; }
-        if( false == good ) {
+        if( false == read_key( key, line, numbers, result ) ) {
             ErrorLog( "Bad file \"data/traction_arcing.txt\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
         }
     }
@@ -287,44 +298,61 @@ float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
     return strength;
 }
 
+namespace {
+
+// łuk trwający na pantografie; Sustained - siła ciągłego słabego łuku
+void burn( pantograph_state &state, float const sustained, double const Dt ) {
+    auto const &set { parameters() };
+    // łuk migocze: jasność skacze z kroku na krok
+    auto const flicker { uniform( std::clamp( set.arc_flicker, 0.f, 1.f ), 1.f ) };
+    arc item;
+    item.position = state.point;
+    item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
+    // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
+    item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
+    Arcs.push_back( item );
+    if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
+    if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
+    auto const dt { static_cast<float>( Dt ) };
+    state.arctime -= dt;
+    state.sparktime -= dt;
+    if( state.arctime <= 0.f ) { state.arcstrength = 0.f; }
+}
+
+void update_pantographs( double const Dt ) {
+    auto const &set { parameters() };
+    for( auto entry { Pantographs.begin() }; entry != Pantographs.end(); ) {
+        auto &state { entry->second };
+        // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
+        auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
+        if( false == state.touched ) { state.sustain = 0.f; }
+        if( state.arctime > 0.f || sustained > 0.f ) { burn( state, sustained, Dt ); }
+        // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
+        if( false == state.touched && state.arctime <= 0.f ) { entry = Pantographs.erase( entry ); continue; }
+        state.touched = false;
+        ++entry;
+    }
+}
+
+void update_sparks( float const dt ) {
+    auto const &set { parameters() };
+    for( auto &item : Sparks ) {
+        item.previous = item.position;
+        item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
+        item.position += glm::dvec3 { item.velocity * dt };
+        item.age += dt;
+        item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
+    }
+    Sparks.erase( std::remove_if( Sparks.begin(), Sparks.end(), []( spark const &Item ) { return Item.age >= Item.life; } ), Sparks.end() );
+}
+
+} // namespace
+
 void update( double const Dt ) {
     Arcs.clear();
     if( Dt > 0.0 ) {
-        auto const dt { static_cast<float>( Dt ) };
-        auto const &set { parameters() };
-        for( auto entry { Pantographs.begin() }; entry != Pantographs.end(); ) {
-            auto &state { entry->second };
-            // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
-            auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
-            if( false == state.touched ) { state.sustain = 0.f; }
-            if( state.arctime > 0.f || sustained > 0.f ) {
-                // łuk migocze: jasność skacze z kroku na krok
-                auto const flicker { uniform( std::clamp( set.arc_flicker, 0.f, 1.f ), 1.f ) };
-                arc item;
-                item.position = state.point;
-                item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
-                // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
-                item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
-                Arcs.push_back( item );
-                if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
-                if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
-                state.arctime -= dt;
-                state.sparktime -= dt;
-                if( state.arctime <= 0.f ) { state.arcstrength = 0.f; }
-            }
-            // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
-            if( false == state.touched && state.arctime <= 0.f ) { entry = Pantographs.erase( entry ); continue; }
-            state.touched = false;
-            ++entry;
-        }
-        for( auto &item : Sparks ) {
-            item.previous = item.position;
-            item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
-            item.position += glm::dvec3 { item.velocity * dt };
-            item.age += dt;
-            item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
-        }
-        Sparks.erase( std::remove_if( Sparks.begin(), Sparks.end(), []( spark const &Item ) { return Item.age >= Item.life; } ), Sparks.end() );
+        update_pantographs( Dt );
+        update_sparks( static_cast<float>( Dt ) );
     }
     ++Revision;
 }
