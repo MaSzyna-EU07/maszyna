@@ -631,9 +631,9 @@ bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token
     {
         ParseOne(Parser, FreeFlyModeFlag);
         Parser.getTokens(3, false);
-        Parser >> FreeCameraInit[0].x >> FreeCameraInit[0].y >> FreeCameraInit[0].z;
+        Parser >> FreeFlyRead.x >> FreeFlyRead.y >> FreeFlyRead.z;
         // from the config block of a scenery put onto the planet (world.planet), onto the planet as well
-        FreeCameraInit[0] = world_geometry::scenery_point(FreeCameraInit[0]);
+        FreeCameraInit[0] = world_geometry::scenery_point(FreeFlyRead);
         return true;
     }
 
@@ -3055,13 +3055,13 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "vr.enabled", vr );
     export_as_text( Output, "vr.backend", vr_backend );
-    // NOTE: values are changed dynamically during simulation. cache initial settings and export instead
-    // the reader takes the three coordinates after the switch, off as well
+    // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
+    // coordinates after the switch, off as well
     Output
         << "freefly " << yes_no( FreeFlyModeFlag ) << " "
-        << FreeCameraInit[ 0 ].x << " "
-        << FreeCameraInit[ 0 ].y << " "
-        << FreeCameraInit[ 0 ].z << "\n";
+        << FreeFlyRead.x << " "
+        << FreeFlyRead.y << " "
+        << FreeFlyRead.z << "\n";
     export_as_text( Output, "wireframe", bWireFrame );
     export_as_text( Output, "debugmode", DebugModeFlag );
     export_as_text( Output, "soundenabled", bSoundEnabled );
