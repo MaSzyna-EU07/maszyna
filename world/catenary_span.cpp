@@ -222,7 +222,8 @@ solve_joined( TTraction &Traction, catenary::span_solution &Solution ) {
 // odległość punktu w planie od pierwszego końca przęsła, wzdłuż przęsła
 double
 plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
-    auto const dx { Traction.pPoint2.x - Traction.pPoint1.x }, dz { Traction.pPoint2.z - Traction.pPoint1.z };
+    auto const dx { Traction.pPoint2.x - Traction.pPoint1.x };
+    auto const dz { Traction.pPoint2.z - Traction.pPoint1.z };
     auto const length { std::hypot( dx, dz ) };
     if( length < 1e-6 ) { return 0.0; }
     return ( ( Point.x - Traction.pPoint1.x ) * dx + ( Point.z - Traction.pPoint1.z ) * dz ) / length;
@@ -849,9 +850,11 @@ struct clamp_taking {
         std::vector<catenary::span_element> dressed;
         std::erase_if( geometry.elements, [ & ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
-            glm::dvec3 alongfrom, alongto;
+            glm::dvec3 alongfrom;
+            glm::dvec3 alongto;
             if( false == eye_at( Element.from, alongfrom ) || false == eye_at( Element.to, alongto ) ) { return false; }
-            glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z }, to { Element.to.x, Element.to.y, Element.to.z };
+            glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z };
+            glm::dvec3 const to { Element.to.x, Element.to.y, Element.to.z };
             auto const length { glm::length( to - from ) };
             if( length < 2.0 * ( catenary_crimp_at( tip ) + 0.07 ) + 0.05 ) { return false; }
             auto const into { ( to - from ) / length };
@@ -1348,7 +1351,8 @@ catenary_span_point( TTraction &Traction, double const Along, bool const Messeng
     int skip { std::max( 0, Index ) };  // przewody / liny w kolejności z przęsła (liny: górna, potem dolna)
     for( auto const &element : geometry.elements ) {
         if( element.kind != kind ) { continue; }
-        auto const a { plan_along( Traction, element.from ) }, b { plan_along( Traction, element.to ) };
+        auto const a { plan_along( Traction, element.from ) };
+        auto const b { plan_along( Traction, element.to ) };
         if( std::abs( b - a ) < 1e-9 || Along < std::min( a, b ) || Along > std::max( a, b ) ) { continue; }
         if( skip > 0 ) { --skip; continue; }
         auto const t { ( Along - a ) / ( b - a ) };
