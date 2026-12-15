@@ -47,7 +47,7 @@ double side_of(int const Level)
 editor_minimap::~editor_minimap()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -90,7 +90,7 @@ void editor_minimap::worker()
 		done.generation = generation;
 		std::string error;
 		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;
 		if (false == done.ok)
@@ -103,7 +103,7 @@ void editor_minimap::clear()
 {
 	++m_generation;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_queue.clear();
 		m_done.clear();
 		m_error.clear();

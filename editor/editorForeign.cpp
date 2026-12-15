@@ -509,7 +509,7 @@ std::vector<source> sources_for(kind const Kind, area const &Area)
 			north = std::max(north, latitude / degree);
 		}
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	if (false == registry.loaded)
 		load(registry);
 	std::vector<source> result;
@@ -614,7 +614,7 @@ void log_nothing(std::string const &Url)
 	auto const start{Url.find("://")};
 	auto const host{Url.substr(0, Url.find('/', start == std::string::npos ? 0 : start + 3))};
 	{
-		std::lock_guard<std::mutex> lock{mutex};
+		std::scoped_lock lock{mutex};
 		if (++counts[host] > 5)
 			return;
 	}
@@ -1348,7 +1348,7 @@ bool from_puwg(int const Epsg, double const East, double const North, double &X,
 std::string sources_file()
 {
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	if (false == registry.loaded)
 		load(registry);
 	return file_name;
@@ -1357,7 +1357,7 @@ std::string sources_file()
 void reload()
 {
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	load(registry);
 }
 
@@ -1365,7 +1365,7 @@ int generation()
 {
 	auto &registry{sources_registry()};
 	{
-		std::lock_guard<std::mutex> lock{registry.mutex};
+		std::scoped_lock lock{registry.mutex};
 		if (false == registry.loaded)
 			load(registry);
 	}
@@ -1375,7 +1375,7 @@ int generation()
 std::string status()
 {
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	if (false == registry.loaded)
 		load(registry);
 	return registry.status;
@@ -1384,7 +1384,7 @@ std::string status()
 std::string credits(kind const Kind)
 {
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	if (false == registry.loaded)
 		load(registry);
 	std::string result;
@@ -1516,7 +1516,7 @@ bool ortho(editor_http::client &Client, area const &Area, int const Pixels, std:
 std::vector<layer_info> layers()
 {
 	auto &registry{sources_registry()};
-	std::lock_guard<std::mutex> lock{registry.mutex};
+	std::scoped_lock lock{registry.mutex};
 	if (false == registry.loaded)
 		load(registry);
 	std::vector<layer_info> result;
