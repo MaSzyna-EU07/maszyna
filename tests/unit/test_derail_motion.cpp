@@ -616,7 +616,7 @@ std::vector<car> run_train(std::vector<std::pair<dm::start, dm::scatter>> const 
 		std::vector<std::array<dm::end_force, 2>> ends(train.size());
 		for (std::size_t index = 0; index + 1 < train.size(); ++index) {
 			auto &ahead{train[index]};
-			auto &behind{train[index + 1]};
+			auto const &behind{train[index + 1]};
 			auto const rear{dm::meet(end_of(ahead.body, false), end_of(behind.body, true))};
 			auto const front{dm::meet(end_of(behind.body, true), end_of(ahead.body, false))};
 			auto const closing{(ahead.gap - rear.gap) / Dt};
