@@ -218,14 +218,16 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 		return;
 	}
 	// the moving vehicles with an axle in a crossing zone, with those on the other tracks of the zone: most have none
-	roadPairs.clear();
-	for (auto *vehicle : m_items)
-	{
-		if (onItsTrack(*vehicle) && std::abs(vehicle->physics->V()) > 0.01)
+	roadZones->MakeRoom(m_items.size());
+	parallel_checks::InOrder(roadPairs, m_items.size(), vehicle_dynamic::CheckThreads(m_items.size()), Workers(), [this](std::size_t const first, std::size_t const last, auto &pairs) {
+		for (auto index{first}; index < last; ++index)
 		{
-			gatherRoadPairs(vehicle);
+			if (auto *vehicle{m_items[index]}; onItsTrack(*vehicle) && std::abs(vehicle->physics->V()) > 0.01)
+			{
+				gatherRoadPairs(vehicle, pairs);
+			}
 		}
-	}
+	});
 	if (roadPairs.empty() && roadMeetings.empty())
 	{
 		return;
@@ -260,13 +262,13 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 	});
 }
 
-void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle)
+void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs)
 {
 	// the track it is listed on and those of its axles
 	RoadZones::Tracks const tracks{vehicle->MyTrack, vehicle->Axle0.GetTrack(), vehicle->Axle1.GetTrack()};
 	for (auto const *zones : roadZones->ZonesOfVehicle(vehicle->m_tableindex, tracks))
 	{
-		std::ranges::for_each(*zones, [this, vehicle](TTrack const *other) { pairWith(vehicle, *other, roadPairs); });
+		std::ranges::for_each(*zones, [vehicle, &pairs](TTrack const *other) { pairWith(vehicle, *other, pairs); });
 	}
 }
 

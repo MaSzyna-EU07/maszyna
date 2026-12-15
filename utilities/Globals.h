@@ -590,6 +590,10 @@ struct global_settings {
 	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
 	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
+	// physics.parallelchecks: the checks of every vehicle the update of the vehicles makes, for the pairs at the switches and the
+	// crossings, the derailments to tell and the buffer stops ahead, on the threads of performance.multithreading when the
+	// vehicles are many (vehicle/dynamic/parallelchecks.h); the results are those of one thread
+	bool physics_parallelchecks = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;
 	bool gui_showtranscripts = true;

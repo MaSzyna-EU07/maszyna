@@ -270,6 +270,11 @@ derailment::notice const *TDynamicObject::new_derailment() {
     return &*m_derailment;
 }
 
+bool TDynamicObject::DerailmentUntold() const {
+
+    return physics->DamageFlag.HasAll( VehicleDamage::derailed ) != m_derailment.has_value();
+}
+
 double TDynamicObject::off_track_offset() const {
 
     if( false == physics->OffTrack.active() ) {
