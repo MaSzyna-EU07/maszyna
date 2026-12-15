@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <numbers>
 #include <sstream>
+#include <string_view>
 #include <thread>
 
 #ifdef EDITOR_FOREIGN_STANDALONE
@@ -299,7 +300,7 @@ registry &sources_registry()
 	return value;
 }
 
-bool read_number(std::string const &Text, double &Out)
+bool read_number(std::string_view const Text, double &Out)
 {
 	auto const parsed{std::from_chars(Text.data(), Text.data() + Text.size(), Out)};
 	return parsed.ec == std::errc{} && parsed.ptr == Text.data() + Text.size();
@@ -668,7 +669,7 @@ fetched download(editor_http::client &Client, std::string const &Url, fs::path c
 	return fetched::failed;
 }
 
-std::string replace_all(std::string Text, std::string const &What, std::string const &With)
+std::string replace_all(std::string Text, std::string_view const What, std::string_view const With)
 {
 	auto at{Text.find(What)};
 	while (at != std::string::npos)
