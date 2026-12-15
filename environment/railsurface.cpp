@@ -72,7 +72,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 	auto const snowfall{std::clamp(Weather.snowfall, 0.f, 1.f)};
 	auto const humidity{std::clamp(Weather.humidity, 0.f, 1.f)};
 	auto const wind{glm::length(Weather.wind)};
-	auto const daylight{std::clamp(Daylight, 0.f, 1.f)};
+	auto const sunlight{std::clamp(Daylight, 0.f, 1.f)};
 	auto &rail{m_state};
 
 	// the water. the rain wets the rails in a minute or two, the wet snow melting on them a little; the dew comes on a calm humid
@@ -82,7 +82,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 		wetting = std::min(1.f, 0.3f + rain);
 	if ((snowfall > 0.f) && (temperature > 0.5f))
 		wetting = std::max(wetting, 0.5f * snowfall);
-	auto const dew{(temperature > 0.f) ? 0.25f * smoothstep(0.93f, 1.f, humidity) * (1.f - smoothstep(0.1f, 0.4f, daylight)) * (1.f - smoothstep(1.f, 4.f, wind)) : 0.f};
+	auto const dew{(temperature > 0.f) ? 0.25f * smoothstep(0.93f, 1.f, humidity) * (1.f - smoothstep(0.1f, 0.4f, sunlight)) * (1.f - smoothstep(1.f, 4.f, wind)) : 0.f};
 	auto const target{std::max(wetting, dew)};
 	if (rail.water < target)
 	{
@@ -91,7 +91,7 @@ void rail_surface::step(double const Deltatime, snow_weather const &Weather, flo
 	else
 	{
 		// the steel dries in half an hour: faster in dry air, in the wind, in the sun and the warmth
-		auto const evaporation{(0.2f + 2.f * (1.f - humidity)) * (1.f + wind / 4.f) * (0.5f + daylight) * std::clamp(std::exp(temperature / 15.f), 0.3f, 3.f)};
+		auto const evaporation{(0.2f + 2.f * (1.f - humidity)) * (1.f + wind / 4.f) * (0.5f + sunlight) * std::clamp(std::exp(temperature / 15.f), 0.3f, 3.f)};
 		rail.water = approach(rail.water, target, Deltatime, 0.5 * HOUR / std::max(evaporation, 0.05f));
 	}
 
