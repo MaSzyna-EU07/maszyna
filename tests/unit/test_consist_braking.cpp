@@ -6,6 +6,7 @@
 #include "physics/consistbraking.h"
 #include "physics/brakes.h"
 
+#include <array>
 #include <vector>
 
 // the blending of the brakes of a consist driven by induction motors (physics::ConsistBrakeBlending, the MED of the
@@ -55,6 +56,28 @@ struct elf {
 constexpr std::size_t mass{0}; // [t]
 constexpr std::size_t deceleration{1}; // the most of the service braking [m/s2]
 constexpr std::size_t demand{2}; // [kN]
+constexpr std::size_t saturated{7}; // the vehicles taking no more of the EP force
+
+// where the electropneumatic brakes of the cars stand at full braking at a standstill, with the most each takes set to the
+// deceleration given for it [m/s2], and how many of them are over it
+struct limited_braking {
+	explicit limited_braking(std::array<double, 3> const &Decelerations) {
+		elf unit;
+		REQUIRE(unit.ready);
+		REQUIRE(unit.cars.size() == Decelerations.size());
+		for (std::size_t index = 0; index < Decelerations.size(); ++index) {
+			unit.cars[index]->inductionMotor.braking.maxEpDeceleration = Decelerations[index];
+		}
+		unit.cab().SetMainCtrlPos(0);
+		unit.step(2.0);
+		for (auto const *car : unit.cars) {
+			positions.push_back(car->brakes.IndependentPositionEim());
+		}
+		over = unit.blending.Figures()[saturated];
+	}
+	std::vector<double> positions;
+	double over{0.0};
+};
 
 } // namespace
 
@@ -109,4 +132,32 @@ TEST_CASE("consist braking: with the controller at neutral and the train release
 		CAPTURE(car->Name);
 		CHECK(car->brakes.IndependentPositionEim() == doctest::Approx(0.0));
 	}
+}
+
+TEST_CASE("consist braking: the force over what a car takes goes to the other cars") {
+	limited_braking const free{{10.0, 10.0, 10.0}};
+	CHECK(free.over == 0.0);
+	for (auto const position : free.positions) {
+		CHECK(position == doctest::Approx(0.716803));
+	}
+	limited_braking const limited{{10.0, 0.2, 10.0}};
+	CHECK(limited.over == 1.0);
+	CHECK(limited.positions[1] == doctest::Approx(0.166916));
+	CHECK(limited.positions[0] > free.positions[0]);
+	CHECK(limited.positions[2] == doctest::Approx(limited.positions[0]));
+	CHECK(limited.positions[0] == doctest::Approx(1.266691));
+}
+
+TEST_CASE("consist braking: the cars taking the force of another one go no further than they take themselves") {
+	// the force moved from the middle car puts the two others over what they take too
+	limited_braking const limited{{1.5, 0.2, 1.5}};
+	CHECK(limited.over == 3.0);
+	CHECK(limited.positions[0] == doctest::Approx(1.07776));
+	CHECK(limited.positions[1] == doctest::Approx(0.166916));
+	CHECK(limited.positions[2] == doctest::Approx(1.07776));
+	limited_braking const low{{0.2, 0.2, 0.2}};
+	CHECK(low.over == 3.0);
+	CHECK(low.positions[0] == doctest::Approx(0.184425));
+	CHECK(low.positions[1] == doctest::Approx(0.166916));
+	CHECK(low.positions[2] == doctest::Approx(0.184425));
 }
