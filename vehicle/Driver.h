@@ -333,6 +333,7 @@ public:
     door_closure_t ConsistDoorClosure() const { return DoorClosure; }
     bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
     bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    bool ConsistCompressorExplicitlyEnabled() const { return IsAnyCompressorExplicitlyEnabled; } // the automatic ones not counted
     double ConsistLength() const { return fLength; }
     int RadioChannel() const { return iRadioChannel; }
     void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }

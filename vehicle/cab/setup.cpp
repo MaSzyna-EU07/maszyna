@@ -1005,7 +1005,9 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 	ggConverterLocalButton.PutValue(occupied->converter.LocalSwitchOn() ? 1.f : 0.f);
 	// compressor
-	ggCompressorButton.PutValue(controlled->air.compressor.IsAllowed() ? 1.f : 0.f);
+	// in a multiple unit it can be in any of the vehicles, the one occupied and the powered one may have none
+	auto const compressorenabled{occupied->air.compressor.IsAllowed() || (DynamicObject->Mechanik != nullptr && DynamicObject->Mechanik->ConsistCompressorExplicitlyEnabled())};
+	ggCompressorButton.PutValue(compressorenabled ? 1.f : 0.f);
 	ggCompressorLocalButton.PutValue(occupied->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
