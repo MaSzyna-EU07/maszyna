@@ -542,27 +542,24 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 
 	// update heating devices
 	// TBD, TODO: move this to a separate method?
-	if (HeatingPowerSource.SourceType == TPowerSource::Generator)
+	if (HeatingPowerSource.SourceType == TPowerSource::Generator && HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
 	{
-		if (HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
+
+		auto &generator{HeatingPowerSource.EngineGenerator};
+		// TBD, TODO: engine-generator transmission
+		generator.revolutions = *generator.engine_revolutions;
+
+		auto const absrevolutions{std::abs(generator.revolutions)};
+		auto heatingvoltage{0.0};
+		if (trainHeating.IsAllowed())
 		{
-
-			auto &generator{HeatingPowerSource.EngineGenerator};
-			// TBD, TODO: engine-generator transmission
-			generator.revolutions = *generator.engine_revolutions;
-
-			auto const absrevolutions{std::abs(generator.revolutions)};
-			auto heatingvoltage{0.0};
-			if (trainHeating.IsAllowed())
-			{
-				// TODO: add support for desired voltage selector
-				heatingvoltage = absrevolutions < generator.revolutions_min ?
-				                     generator.voltage_min * absrevolutions / generator.revolutions_min :
-				                     std::lerp(generator.voltage_min, generator.voltage_max,
-				                               std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0));
-			}
-			generator.voltage = heatingvoltage * sign(generator.revolutions);
+			// TODO: add support for desired voltage selector
+			heatingvoltage = absrevolutions < generator.revolutions_min ?
+			                     generator.voltage_min * absrevolutions / generator.revolutions_min :
+			                     std::lerp(generator.voltage_min, generator.voltage_max,
+			                               std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0));
 		}
+		generator.voltage = heatingvoltage * sign(generator.revolutions);
 	}
 
 	// quick check first to avoid unnecessary calls...
