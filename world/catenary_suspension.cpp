@@ -1483,6 +1483,39 @@ double support_data::half_width( double const Height ) const {
     return 0.5 * ( width_base + ( width_top - width_base ) * t );
 }
 
+namespace {
+
+// "support <ścieżka modelu> {"; false, jeśli wiersz tak się nie zaczyna
+bool support_opening( std::string const &Line, std::string &Model ) {
+    std::istringstream stream { Line };
+    std::string keyword;
+    std::string brace;
+    stream >> keyword >> Model >> brace;
+    if( keyword != "support" || Model.empty() || brace != "{" ) { return false; }
+    return true;
+}
+
+// co brakuje zamkniętemu wpisowi wspornika; pusty - nic
+std::string support_problem( std::string const &Model, support_data const &Data ) {
+    if( Data.type.empty() ) { return "support \"" + Model + R"(" has no "type")"; }
+    if( Data.height <= 0.0 || Data.width_base <= 0.0 || Data.width_top <= 0.0 ) { return "support \"" + Model + "\" needs positive height, width_base and width_top"; }
+    return {};
+}
+
+// "<klucz>: <wartość>" wpisu wspornika; zwraca komunikat błędu, pusty - wartość przyjęta
+std::string support_value( std::string const &Key, std::string const &Value, support_data &Data ) {
+    if( Key == "type" ) { Data.type = Value; return {}; }
+    if( Key != "height" && Key != "width_base" && Key != "width_top" ) { return "unknown key \"" + Key + "\""; }
+    double number { 0.0 };
+    if( false == to_number( Value, number ) ) { return "\"" + Key + "\" isn't a number"; }
+    if( Key == "height" ) { Data.height = number; }
+    else if( Key == "width_base" ) { Data.width_base = number; }
+    else { Data.width_top = number; }
+    return {};
+}
+
+} // namespace
+
 bool support_registry::load( std::string const &Filename, std::vector<std::string> &Errors ) {
 
     std::ifstream file { Filename };
@@ -1502,18 +1535,13 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         if( line.empty() ) { continue; }
         if( false == inside ) {
             // support <ścieżka modelu> {
-            std::istringstream stream { line };
-            std::string keyword;
-            std::string brace;
-            stream >> keyword >> model >> brace;
-            if( keyword != "support" || model.empty() || brace != "{" ) { report( "expected: support <model path> {" ); continue; }
+            if( false == support_opening( line, model ) ) { report( "expected: support <model path> {" ); continue; }
             data = support_data();
             inside = true;
             continue;
         }
         if( line == "}" ) {
-            if( data.type.empty() ) { report( "support \"" + model + R"(" has no "type")" ); }
-            else if( data.height <= 0.0 || data.width_base <= 0.0 || data.width_top <= 0.0 ) { report( "support \"" + model + "\" needs positive height, width_base and width_top" ); }
+            if( auto const problem { support_problem( model, data ) }; false == problem.empty() ) { report( problem ); }
             else { m_supports[ normalize_path( model ) ] = data; }
             inside = false;
             continue;
@@ -1522,15 +1550,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); continue; }
         auto const key { trim( line.substr( 0, colon ) ) };
         auto const value { trim( line.substr( colon + 1 ) ) };
-        if( key == "type" ) { data.type = value; }
-        else if( key == "height" || key == "width_base" || key == "width_top" ) {
-            double number { 0.0 };
-            if( false == to_number( value, number ) ) { report( "\"" + key + "\" isn't a number" ); continue; }
-            if( key == "height" ) { data.height = number; }
-            else if( key == "width_base" ) { data.width_base = number; }
-            else { data.width_top = number; }
-        }
-        else { report( "unknown key \"" + key + "\"" ); }
+        if( auto const problem { support_value( key, value, data ) }; false == problem.empty() ) { report( problem ); }
     }
     if( inside ) { report( "support \"" + model + R"(" isn't closed with "}")" ); }
     return true;
