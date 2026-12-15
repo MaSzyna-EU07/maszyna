@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #endif
 #include "editor/editorForeign.hpp"
+#include "editor/editorKruger.hpp"
 #include "stb/stb_image.h"
 
 #include <algorithm>
@@ -30,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <mutex>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string_view>
 #include <thread>
@@ -50,9 +52,7 @@ namespace fs = std::filesystem;
 // the systems of coordinates
 
 double constexpr pi{std::numbers::pi};
-double constexpr degree{pi / 180.0};
-double constexpr grs80_a{6378137.0};
-double constexpr grs80_f{1.0 / 298.257222101};
+using editor_kruger::degree;
 double constexpr mercator_radius{6378137.0}; // of the spherical Web Mercator
 
 struct system_of_coordinates
@@ -69,38 +69,6 @@ struct system_of_coordinates
 	double false_east{0.0};
 	double false_north{0.0};
 };
-
-// transverse Mercator on GRS80, Krüger series to the third order of n: millimetres over a zone, centimetres 15 degrees off it
-struct kruger
-{
-	double n;
-	double big_a;
-	double alpha[3];
-	double beta[3];
-	double delta[3];
-	kruger()
-	{
-		n = grs80_f / (2.0 - grs80_f);
-		auto const n2{n * n};
-		auto const n3{n2 * n};
-		big_a = grs80_a / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0);
-		alpha[0] = n / 2.0 - 2.0 * n2 / 3.0 + 5.0 * n3 / 16.0;
-		alpha[1] = 13.0 * n2 / 48.0 - 3.0 * n3 / 5.0;
-		alpha[2] = 61.0 * n3 / 240.0;
-		beta[0] = n / 2.0 - 2.0 * n2 / 3.0 + 37.0 * n3 / 96.0;
-		beta[1] = n2 / 48.0 + n3 / 15.0;
-		beta[2] = 17.0 * n3 / 480.0;
-		delta[0] = 2.0 * n - 2.0 * n2 / 3.0 - 2.0 * n3;
-		delta[1] = 7.0 * n2 / 3.0 - 8.0 * n3 / 5.0;
-		delta[2] = 56.0 * n3 / 15.0;
-	}
-};
-
-kruger const &series()
-{
-	static kruger const value;
-	return value;
-}
 
 system_of_coordinates transverse(double const Meridian, double const Scale, double const FalseEast, double const FalseNorth)
 {
@@ -178,21 +146,7 @@ void to_grid(system_of_coordinates const &System, double const Latitude, double 
 	default:
 		break;
 	}
-	auto const &k{series()};
-	auto const root{2.0 * std::sqrt(k.n) / (1.0 + k.n)};
-	auto const t{std::sinh(std::atanh(std::sin(Latitude)) - root * std::atanh(root * std::sin(Latitude)))};
-	auto const lambda{Longitude - System.meridian};
-	auto const xi{std::atan2(t, std::cos(lambda))};
-	auto const eta{std::atanh(std::sin(lambda) / std::sqrt(1.0 + t * t))};
-	double x{xi};
-	double y{eta};
-	for (int j = 1; j <= 3; ++j)
-	{
-		x += k.alpha[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
-		y += k.alpha[j - 1] * std::cos(2.0 * j * xi) * std::sinh(2.0 * j * eta);
-	}
-	Y = System.false_north + System.scale * k.big_a * x;
-	X = System.false_east + System.scale * k.big_a * y;
+	editor_kruger::to_grid(System, Latitude, Longitude, X, Y);
 }
 
 void to_geographic(system_of_coordinates const &System, double const X, double const Y, double &Latitude, double &Longitude)
@@ -210,21 +164,7 @@ void to_geographic(system_of_coordinates const &System, double const X, double c
 	default:
 		break;
 	}
-	auto const &k{series()};
-	auto const xi{(Y - System.false_north) / (System.scale * k.big_a)};
-	auto const eta{(X - System.false_east) / (System.scale * k.big_a)};
-	double x{xi};
-	double y{eta};
-	for (int j = 1; j <= 3; ++j)
-	{
-		x -= k.beta[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
-		y -= k.beta[j - 1] * std::cos(2.0 * j * xi) * std::sinh(2.0 * j * eta);
-	}
-	auto const chi{std::asin(std::sin(x) / std::cosh(y))};
-	Latitude = chi;
-	for (int j = 1; j <= 3; ++j)
-		Latitude += k.delta[j - 1] * std::sin(2.0 * j * chi);
-	Longitude = System.meridian + std::atan2(std::sinh(y), std::cos(x));
+	editor_kruger::to_geographic(System, X, Y, Latitude, Longitude);
 }
 
 system_of_coordinates const &puwg()
@@ -1196,6 +1136,32 @@ fetched fetch(editor_http::client &Client, source const &Source, target_grid con
 	return Source.type == service::xyz ? fetch_tiles(Client, Source, Grid, Cache, Out, Error, Stop) : fetch_service(Client, Source, Grid, Cache, Out, Error, Stop);
 }
 
+// the four pixels of a raster around a point: their columns and rows, and how far the point is from the first to the second
+struct sample_place
+{
+	int c0;
+	int r0;
+	int c1;
+	int r1;
+	double fc;
+	double fr;
+};
+
+// the pixels of the raster around the middle of a pixel of the target grid, none outside of the raster
+std::optional<sample_place> samples_at(raster const &Raster, placer const &Places, int const Column, int const Row)
+{
+	double x;
+	double y;
+	Places.place(Column, Row, x, y);
+	auto const c{(x - Raster.x) / Raster.step_x - 0.5};
+	auto const r{(Raster.y - y) / Raster.step_y - 0.5};
+	if (c < -0.5 || r < -0.5 || c > Raster.width - 0.5 || r > Raster.height - 0.5)
+		return std::nullopt;
+	auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, std::max(0, Raster.width - 2))};
+	auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, std::max(0, Raster.height - 2))};
+	return sample_place{c0, r0, std::min(c0 + 1, Raster.width - 1), std::min(r0 + 1, Raster.height - 1), std::clamp(c - c0, 0.0, 1.0), std::clamp(r - r0, 0.0, 1.0)};
+}
+
 // the raster of a source sampled at the pixels of the target grid
 void sample_rgba(raster const &Raster, source const &Source, target_grid const &Grid, std::vector<std::uint8_t> &Out)
 {
@@ -1206,25 +1172,16 @@ void sample_rgba(raster const &Raster, source const &Source, target_grid const &
 	for (int row = 0; row < Grid.height; ++row)
 		for (int column = 0; column < Grid.width; ++column)
 		{
-			double x;
-			double y;
-			places.place(column, row, x, y);
-			auto const c{(x - Raster.x) / Raster.step_x - 0.5};
-			auto const r{(Raster.y - y) / Raster.step_y - 0.5};
-			if (c < -0.5 || r < -0.5 || c > Raster.width - 0.5 || r > Raster.height - 0.5)
+			auto const found{samples_at(Raster, places, column, row)};
+			if (false == found.has_value())
 				continue;
-			auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, std::max(0, Raster.width - 2))};
-			auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, std::max(0, Raster.height - 2))};
-			auto const c1{std::min(c0 + 1, Raster.width - 1)};
-			auto const r1{std::min(r0 + 1, Raster.height - 1)};
-			auto const fc{std::clamp(c - c0, 0.0, 1.0)};
-			auto const fr{std::clamp(r - r0, 0.0, 1.0)};
+			auto const [c0, r0, c1, r1, fc, fr]{*found};
 			auto const at = [&](int const C, int const R) { return &Raster.rgba[(static_cast<std::size_t>(R) * Raster.width + C) * 4]; };
-			std::uint8_t const *corners[4]{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
-			double const weights[4]{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
+			std::array<std::uint8_t const *, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
+			std::array<double, 4> const weights{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
 			// with the colours weighted by their alpha, so the transparent ones don't darken the edge
 			double alpha{0.0};
-			double colour[3]{0.0, 0.0, 0.0};
+			std::array<double, 3> colour{0.0, 0.0, 0.0};
 			for (int k = 0; k < 4; ++k)
 			{
 				auto const a{weights[k] * corners[k][3]};
@@ -1251,21 +1208,12 @@ void sample_heights(raster const &Raster, source const &Source, target_grid cons
 	for (int row = 0; row < Grid.height; ++row)
 		for (int column = 0; column < Grid.width; ++column)
 		{
-			double x;
-			double y;
-			places.place(column, row, x, y);
-			auto const c{(x - Raster.x) / Raster.step_x - 0.5};
-			auto const r{(Raster.y - y) / Raster.step_y - 0.5};
-			if (c < -0.5 || r < -0.5 || c > Raster.width - 0.5 || r > Raster.height - 0.5)
+			auto const found{samples_at(Raster, places, column, row)};
+			if (false == found.has_value())
 				continue;
-			auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, std::max(0, Raster.width - 2))};
-			auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, std::max(0, Raster.height - 2))};
-			auto const c1{std::min(c0 + 1, Raster.width - 1)};
-			auto const r1{std::min(r0 + 1, Raster.height - 1)};
-			auto const fc{std::clamp(c - c0, 0.0, 1.0)};
-			auto const fr{std::clamp(r - r0, 0.0, 1.0)};
+			auto const [c0, r0, c1, r1, fc, fr]{*found};
 			auto const at = [&](int const C, int const R) { return Raster.heights[static_cast<std::size_t>(R) * Raster.width + C]; };
-			float const corners[4]{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
+			std::array<float, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			auto &value{Out[static_cast<std::size_t>(row) * Grid.width + column]};
 			if (std::ranges::all_of(corners, [](float const V) { return std::isfinite(V); }))
 				value = static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
