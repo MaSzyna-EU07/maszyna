@@ -160,10 +160,11 @@ double layout_tables::messenger_outward( double const Radius ) const {
     if( Radius <= m_messengeroutward.front().first ) { return m_messengeroutward.front().second; }
     if( Radius >= m_messengeroutward.back().first ) { return 0.0; }
     for( std::size_t row = 1; row < m_messengeroutward.size(); ++row ) {
-        auto const &a { m_messengeroutward[ row - 1 ] }, &b { m_messengeroutward[ row ] };
-        if( Radius > b.first ) { continue; }
-        auto const t { ( Radius - a.first ) / ( b.first - a.first ) };
-        return a.second + ( b.second - a.second ) * t;
+        auto const &[ lowRadius, lowShift ] { m_messengeroutward[ row - 1 ] };
+        auto const &[ highRadius, highShift ] { m_messengeroutward[ row ] };
+        if( Radius > highRadius ) { continue; }
+        auto const t { ( Radius - lowRadius ) / ( highRadius - lowRadius ) };
+        return lowShift + ( highShift - lowShift ) * t;
     }
     return 0.0;
 }
