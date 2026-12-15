@@ -63,7 +63,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
             if( index + 2 <= count && to_number( Tokens[ index ], radius ) && to_number( Tokens[ index + 1 ], outward ) && radius > 0.0 ) {
                 if( false == m_messengeroutwardread ) { m_messengeroutward.clear(); m_messengeroutwardread = true; }
                 m_messengeroutward.emplace_back( radius, outward );
-                std::sort( m_messengeroutward.begin(), m_messengeroutward.end() );
+                std::ranges::sort( m_messengeroutward );
                 index += 2;
             }
             else {
@@ -142,7 +142,7 @@ line_span const *line_tables::find( std::string const &Number, char const Track,
 
     auto const *entry { line( Number ) };
     if( entry == nullptr ) { return nullptr; }
-    auto const lookup { std::find_if( entry->spans.begin(), entry->spans.end(), [Track, Km]( line_span const &Span ) {
+    auto const lookup { std::ranges::find_if( entry->spans, [Track, Km]( line_span const &Span ) {
         return Span.track == Track && Km >= Span.from && Km <= Span.to; } ) };
     return lookup != entry->spans.end() ? &*lookup : nullptr;
 }
