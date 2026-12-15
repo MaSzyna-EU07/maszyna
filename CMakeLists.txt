@@ -127,7 +127,7 @@ else()
 endif()
 option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
-option(WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
+option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
 option(ENABLE_MCC "Enable multicore compilation" ON)
@@ -1149,9 +1149,21 @@ if (COMPILER_HAVE_GNUC)
 	target_compile_options(eu07_settings INTERFACE -fvisibility=hidden)
 endif()
 
-# only the targets of the project link eu07_settings: the libraries of ref/ keep building with their own settings
-if (WARNINGS_AS_ERRORS)
+# only the targets of the project link eu07_settings: the libraries of ref/ keep building with their own settings. the sources of
+# others compiled into our targets take it too, so their warnings are made no errors again, one by one. not WARNINGS_AS_ERRORS:
+# discord-rpc has an option of that name, which would go on with ours
+set(EU07_THIRD_PARTY_SOURCES
+	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/dds-ktx/src/dds-ktx.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
+	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
+if (EU07_WARNINGS_AS_ERRORS)
 	target_compile_options(eu07_settings INTERFACE $<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>)
+	set_source_files_properties(${EU07_THIRD_PARTY_SOURCES} PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/WX-,-Wno-error>")
 endif()
 
 if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
