@@ -23,8 +23,9 @@ double cantilever_rules::pulloff_drop_at( double const A ) const {
     if( A <= pulloff_drop.front().first ) { return pulloff_drop.front().second; }
     if( A >= pulloff_drop.back().first ) { return pulloff_drop.back().second; }
     for( std::size_t k = 1; k < pulloff_drop.size(); ++k ) {
-        auto const &low { pulloff_drop[ k - 1 ] }, &high { pulloff_drop[ k ] };
-        if( A <= high.first ) { return low.second + ( high.second - low.second ) * ( A - low.first ) / std::max( high.first - low.first, 1e-9 ); }
+        auto const &[ lowA, lowDrop ] { pulloff_drop[ k - 1 ] };
+        auto const &[ highA, highDrop ] { pulloff_drop[ k ] };
+        if( A <= highA ) { return lowDrop + ( highDrop - lowDrop ) * ( A - lowA ) / std::max( highA - lowA, 1e-9 ); }
     }
     return pulloff_drop.back().second;
 }
@@ -2494,7 +2495,9 @@ public:
         double romb { 0.762 };          // wysokość rombu i całej tablicy (z tabliczką nad rombem), tył tablicy za zerem modelu
         double height { 0.762 };
         double back { 0.0 };
-        std::string model, foot, top;
+        std::string model;
+        std::string foot;
+        std::string top;
     };
     bool place_sign( sign_input const &Sign, std::string &Reason ) {
         // cała tablica z zapasem na uszy uchwytów; bez zapasu; z tabliczką nad rombem obok górnego członu (4 cm od osi rur)
@@ -2828,7 +2831,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     std::ranges::stable_sort( candidates, []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.contains( pair.first ) || SecondSide.shared.contains( pair.second ) ) { continue; }
-        double a, b;
+        double a;
+        double b;
         height( First, pair.first, a );
         height( Second, pair.second, b );
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)

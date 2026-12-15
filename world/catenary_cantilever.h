@@ -250,8 +250,10 @@ struct earthing_line {
     bool feeder { false };
     std::string description;            // opis w edytorze (np. "AFL 95 - przewód wzmacniający")
     std::vector<std::string> arms;
-    std::string insulator, insulator_new;
-    double insulator_wire { 0.0 }, insulator_new_wire { 0.0 };
+    std::string insulator;
+    std::string insulator_new;
+    double insulator_wire { 0.0 };
+    double insulator_new_wire { 0.0 };
     double diameter { 0.0155 };         // m
     double mass { 0.494 };              // kg/m
     double tension { 200.0 };           // daN
@@ -275,7 +277,8 @@ struct earthing_line {
     // LPN (linia potrzeb nietrakcyjnych, użytkownik 2026-11-28): sekcje jak w uszynieniu, ale na każdym słupie model LPN (wpisy "lpn")
     // z kilkoma kablami; domyślny model przelotowy i odporowy (odporowy na końcach sekcji)
     bool lpn { false };
-    std::string lpn_through, lpn_strain;
+    std::string lpn_through;
+    std::string lpn_strain;
     double jumper_diameter { 0.0 };
     double jumper_along { 0.15 };
     double jumper_rise { 0.25 };
@@ -337,7 +340,9 @@ struct lpn_mount {
 // Układ podstawy: X wzdłuż noża (osi odłącznika), Z w górę, kołyska obraca się od +X ku +Z
 struct disconnector_unit {
     std::string name;
-    std::string base, cradle, insulator;
+    std::string base;
+    std::string cradle;
+    std::string insulator;
     std::array<double, 3> swing { 0.0, 0.0, 0.0 };
     std::array<double, 3> push { 0.0, 0.0, 0.0 };
     std::array<double, 3> push_end { 0.0, 0.0, 0.0 };
@@ -383,7 +388,8 @@ struct gantry_mast {
     std::string steady;
     // konsole pod kilka wysięgników po jednej stronie (jak "console" / "steady_console" słupa): belka 4690-04 rozstawionych wysięgów
     // pomocniczych (karta 33-0519 wyk. 4 - słupy kratowe 600, czyli słupy bramek)
-    std::string console, steady_console;
+    std::string console;
+    std::string steady_console;
     double below_beam { 0.15 };
     // "turn": obrót modelu słupa wokół pionu (stopnie) - półbramki z dźwigarem w modelu i słupy z mocowaniem dźwigara po -X (ESN-541)
     // półbramka (1901): słup z dźwigarem w jednym modelu ("semi <długość dźwigara od ściany słupa>", ściana = "offset" od osi); bramka typu T: dźwigary na dwie strony
