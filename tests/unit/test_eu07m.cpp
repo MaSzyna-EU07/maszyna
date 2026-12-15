@@ -220,7 +220,8 @@ TEST_CASE("eu07m: a table with longer records of a later version is read by its 
 	while (file.size() % eu07m::section_alignment != 0)
 		file.push_back(std::byte{0});
 	entry.offset = file.size();
-	entry.size = entry.stored_size = table.size();
+	entry.stored_size = table.size();
+	entry.size = entry.stored_size;
 	file.insert(file.end(), table.begin(), table.end());
 	put_at(file, entryoffset, entry);
 	auto fileheader{get_at<eu07m::file_header>(file, 0)};
