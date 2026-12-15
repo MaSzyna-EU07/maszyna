@@ -79,8 +79,10 @@ TrackPlace nearestPlace(TSegment const &Segment, glm::dvec3 const &Point)
 	// the nearest place lies within a step of the nearest sample: narrowed down to a millimetre or so
 	auto low{std::max(0.0, (best - 1) * step)};
 	auto high{std::min(length, (best + 1) * step)};
-	for (int i = 0; i < 40 && high - low > 1e-4; ++i)
+	for (int i = 0; i < 40; ++i)
 	{
+		if (false == (high - low > 1e-4))
+			break;
 		auto const left{low + (high - low) / 3.0};
 		auto const right{high - (high - low) / 3.0};
 		if (distance_at(left) < distance_at(right))
