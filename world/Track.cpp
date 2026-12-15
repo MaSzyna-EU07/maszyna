@@ -161,7 +161,7 @@ TSwitchExtension::~TSwitchExtension()
 /*
 TIsolated::TIsolated()
 { // utworznie pustego
-    TIsolated("none", NULL);
+    TIsolated("none", nullptr);
 };
 */
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :
@@ -290,6 +290,8 @@ void TTrack::Init()
     case tt_Table: // oba potrzebne
 		SwitchExtension = std::make_shared<TSwitchExtension>( this, 1 ); // kopia oryginalnego toru
         Segment = std::make_shared<TSegment>(this);
+        break;
+    default:
         break;
     }
 }
@@ -1238,6 +1240,8 @@ void TTrack::init_segments( bool const Initial ) {
         }
         break;
         }
+    default:
+        break;
     }
 }
 
@@ -1876,6 +1880,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
 
             break;
         }
+        default:
+            break;
         }
     } // koniec obsługi torów
     break;
@@ -2084,6 +2090,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             }
             break;
         } // tt_cross
+        default:
+            break;
         } // road
         break;
     case 4: // Ra: rzeki na razie jak drogi, przechyłki na pewno nie mają
@@ -2114,6 +2122,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 vertices.clear();
             }
         }
+        default:
+            break;
         }
         break;
     }
@@ -2219,9 +2229,25 @@ void TTrack::JointsChanged() {
     ++s_layoutstamp;
 }
 
+namespace {
+
+// rozłączenie toru sąsiedniego od obrotnicy, jeśli jest; Direction: 0 - dołączony Point1, 1 - dołączony Point2
+void detachNeighbour( TTrack *Neighbour, int const Direction ) {
+
+    if( Neighbour == nullptr ) { return; }
+    if( Direction != 0 ) {
+        Neighbour->trNext = nullptr; // rozłączamy od Point2
+    }
+    else {
+        Neighbour->trPrev = nullptr; // rozłączamy od Point1
+    }
+}
+
+} // namespace
+
 bool TTrack::Switch(int i, float const t, float const d)
 { // przełączenie torów z uruchomieniem animacji
-    if (SwitchExtension) // tory przełączalne mają doklejkę
+    if (SwitchExtension) { // tory przełączalne mają doklejkę
         if (eType == tt_Switch)
         { // przekładanie zwrotnicy jak zwykle
             if (t > 0.f) // prędkość liniowa ruchu iglic
@@ -2257,16 +2283,8 @@ bool TTrack::Switch(int i, float const t, float const d)
             // RaAnimate() and InMovement() take as 0 locked (not animated), 1 turning
             if (i)
             { // 1: rozłączenie sąsiednich torów od obrotnicy
-                if (trPrev) // jeśli jest tor od Point1 obrotnicy
-                    if (iPrevDirection) // 0:dołączony Point1, 1:dołączony Point2
-                        trPrev->trNext = nullptr; // rozłączamy od Point2
-                    else
-                        trPrev->trPrev = nullptr; // rozłączamy od Point1
-                if (trNext) // jeśli jest tor od Point2 obrotnicy
-                    if (iNextDirection) // 0:dołączony Point1, 1:dołączony Point2
-                        trNext->trNext = nullptr; // rozłączamy od Point2
-                    else
-                        trNext->trPrev = nullptr; // rozłączamy od Point1
+                detachNeighbour( trPrev, iPrevDirection ); // tor od Point1 obrotnicy
+                detachNeighbour( trNext, iNextDirection ); // tor od Point2 obrotnicy
                 trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
                 // the ends leave the lookup directories of their cells before they move, as they're registered there
@@ -2313,6 +2331,7 @@ bool TTrack::Switch(int i, float const t, float const d)
             iPrevDirection = SwitchExtension->iPrevDirection[i];
             return true;
         }
+    }
     if (iCategoryFlag == 1)
         iDamageFlag = (iDamageFlag & 127) + 128 * (i & 1); // przełączanie wykolejenia
     else
@@ -2424,7 +2443,7 @@ bool TTrack::throw_refused( int const State ) {
 
 bool TTrack::SwitchForced(int i, TDynamicObject *o)
 { // rozprucie rozjazdu
-    if (SwitchExtension)
+    if (SwitchExtension) {
         if (eType == tt_Switch)
         { //
             trail_switch( *this, i, o );
@@ -2433,6 +2452,7 @@ bool TTrack::SwitchForced(int i, TDynamicObject *o)
         { // ustawienie wskaźnika na wskazany segment
             Segment = SwitchExtension->Segments[i];
         }
+    }
     return true;
 };
 
@@ -2776,6 +2796,8 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
         // if (trNext==NULL)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(), Point))
             return 5;
+        break;
+    default:
         break;
     }
     return -1;
@@ -3420,7 +3442,7 @@ TTrack * TTrack::Connected(int s, double &d, int const Path) const
     if (eType != tt_Cross)
     { // jeszcze trzeba sprawdzić zgodność
         t = s > 0 ? trNext : trPrev;
-        if (t) // o ile jest na co przejść, zmieniamy znak kierunku na nowym torze
+        if (t) { // o ile jest na co przejść, zmieniamy znak kierunku na nowym torze
             if (t->eType == tt_Cross)
             { // jeśli wjazd na skrzyżowanie, trzeba ustalić segment, bo od tego zależy zmiana
                 // kierunku (d)
@@ -3434,6 +3456,7 @@ TTrack * TTrack::Connected(int s, double &d, int const Path) const
                     d = -d; // następuje zmiana kierunku wózka albo kierunku skanowania
                 // s=((s>0)?iNextDirection:iPrevDirection)?-1:1; //kierunek toru po zmianie
             }
+        }
         return t; // zwrotnica ma odpowiednio ustawione (trNext)
     }
     return crossroads_neighbour( *SwitchExtension, s, d );

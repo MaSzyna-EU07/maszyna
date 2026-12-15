@@ -59,6 +59,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGauge.hpp"
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorParcel.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -782,7 +783,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_brush() const
 	{
 		return m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level || m_terrain_tool == terrain_tool::paint ||
-		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || m_terrain_tool == terrain_tool::grass;
+		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || (m_terrain_tool == terrain_tool::grass && false == m_grass_path);
 	}
 	// the point of the ground of the terrain under the cursor, found along the ray through the cursor, so it's found also over
 	// a hole and behind the grass. returns: false if the ray meets no terrain
@@ -803,8 +804,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		using enum terrain_tool;
 		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
-		       m_terrain_tool == fields;
+		       m_terrain_tool == fields || grass_on_path();
 	}
+	// the 3D grass tool grows the grass under the brush, or (m_grass_path) in a band along a path clicked on the ground
+	bool grass_on_path() const { return m_terrain_tool == terrain_tool::grass && m_grass_path; }
+	// the grass grown (or taken away, Erase) in the band along the path clicked, as one step of the history
+	void grow_grass_along(bool Erase);
+	void render_grass_path_ui();
+	// Alt+LMB with the ground texture or the 3D grass: the material or the kind of grass under the cursor chosen in its palette
+	void pick_terrain_under_cursor();
+	// the kind of grass growing the densest under the cursor
+	bool grass_at_cursor(std::uint16_t &Kind) const;
+	// what's painted at the point of the terrain under the cursor: the materials with their share (%), the slots of the chunk in use
+	bool paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const;
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
 
@@ -826,7 +838,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a field made wavy: rolling hills, furrows of a field, bumps, long waves, a hollow or a mound
 	struct terrain_waves
 	{
-		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, count };
+		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, field, count };
 		// the profile of a wave: rounded as a sine, sharp ridges, sharp valleys, terraces, flat tops; how sharp it goes
 		enum profile { smooth, ridges, valleys, terraces, plateaus, profiles };
 		bool on{false};
@@ -840,8 +852,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float sharpness{0.5f}; // 0..1: 0 the profile still rounded, 1 its corners and edges as sharp as it gets
 		int steps{4}; // of the terraces, from the bottom of a wave to its top
 		float roughness{0.0f}; // 0..1, small bumps over the whole surface, as clods of a field
+		// the cultivated field: the rows (height and length above) along the angle, or along the longest side of the outline
+		bool auto_direction{true};
+		float drift{0.8f}; // metres the rows wander sideways over a hundred, as a tractor drives them
+		float lands{30.0f}; // metres, of the lands ploughed with a crown in the middle and a dead furrow between them; 0: none
+		float land_height{0.12f}; // metres, of the crown of a land over its dead furrows
+		float headland{18.0f}; // metres, of the headland along the edge, where the tractor turns and the rows go round; 0: none
+		float tramlines{24.0f}; // metres between the tramlines, the two ruts of the sprayer; 0: none
+		float ruts{0.07f}; // metres, how deep the ruts of the tramlines go
 	};
 	terrain_waves m_waves;
+	// the crop sown in the field cut out: 0 none (the material of the palette, the grass chosen), else a preset of
+	// editormodefields.cpp which gives the material, the 3D grass and the layout of the field
+	int m_crop{0};
+	float m_crop_sown{0.f}; // stalks per square metre of the crop sown in the field cut out, "dens=" of its field
+	void render_crop_options();
+	// the preset Crop put in the settings of the Fields: the waves of the ground, the edge
+	void choose_crop(int Crop);
+	// the kinds of the grass palette named as the crops take the plants of the presets as they are now
+	void update_crop_kinds();
+	void render_field_layout();
+	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
+	void sow_crop(heightmap::surface_patch &Patch);
+	// From data: the outline of the field taken from the cadastral parcels of ULDK (GUGiK), a click on the ground or the number
+	bool m_parcel_click{false};
+	std::array<char, 64> m_parcel_number{};
+	std::vector<std::vector<glm::dvec2>> m_parcels; // taken so far, joined into the outline
+	std::vector<std::string> m_parcel_ids;
+	std::string m_parcel_status;
+	void render_parcel_options();
+	parcel::request m_parcel_request; // the parcel being fetched, in a thread of its own
+	bool m_parcel_add{false}; // what's being fetched is joined to those taken
+	// the parcel under World (or of Number when it isn't empty) asked for; Add: joined to those taken, or taken away when it's one
+	// of them. The answer is taken by parcel_answer() once it has come
+	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
+	void parcel_answer();
+	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
+	void grow_patch_grass(heightmap::surface_patch const &Patch);
+	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned
+	void paint_tramlines(heightmap::surface_patch const &Patch);
 	heightmap::modifier::natural_shape m_natural{0.8, 15.0, 0.15, 0.3, 0.08};
 	int m_patch_selected{-1}; // field chosen in the list
 	heightmap::surface_patch m_patch_edit; // its copy the widgets edit, kept while one of them is held
@@ -1010,6 +1059,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_terrain_stroke{false}; // a stroke of the brush is under way
 	bool m_terrain_picking{false}; // the next click picks the target height
 	int m_terrain_layer{0};               // entry of the palette painted
+	bool m_grass_path{false};             // the 3D grass along a path clicked, not under the brush
+	std::vector<glm::dvec3> m_grass_path_points;
+	scatter::band_settings m_grass_band{1.0, 1.0, 1.0}; // the band of the 3D grass along the path
 	int m_grass_kind{0};                  // entry of the grass palette grown
 	heightmap::grass_def m_grass_edit;    // the chosen kind of grass while it's edited
 	int m_grass_edit_of{-1};              // the kind in m_grass_edit, -1: none

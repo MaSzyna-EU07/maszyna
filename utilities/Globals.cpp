@@ -1928,6 +1928,18 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "gpu.policy")
+    {
+        ParseOne(Parser, gpu_policy);
+        return true;
+    }
+
+    if (token == "crashdump.wer")
+    {
+        ParseOne(Parser, crashdump_wer);
+        return true;
+    }
+
     if (token == "showsystemconsole")
     {
         ParseOne(Parser, ShowSystemConsole);
@@ -2416,6 +2428,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_grass_density;
         gfx_grass_density = std::clamp(gfx_grass_density, 0.f, 4.f);
+    }
+    else if (Token == "gfx.grass.crops")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_crops;
+        gfx_grass_crops = std::clamp(gfx_grass_crops, 0.f, 4.f);
     }
     else if (Token == "catenary.arcing")
     {
@@ -3067,6 +3085,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "debuglog", iWriteLogEnabled );
     export_as_text( Output, "multiplelogs", MultipleLogs );
     export_as_text( Output, "crashdump.full", crashdump_full );
+    export_as_text( Output, "crashdump.wer", crashdump_wer );
+    export_as_text( Output, "gpu.policy", gpu_policy );
     export_as_text( Output, "showsystemconsole", ShowSystemConsole );
     export_as_text( Output, "logs.filter", DisabledLogTypes );
     export_as_text( Output, "logs.filecase", FileCaseLog );
@@ -3367,6 +3387,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
+    export_as_text( Output, "gfx.grass.crops", gfx_grass_crops );
     export_as_text( Output, "catenary.arcing", CatenaryArcing );
     export_as_text( Output, "catenary.arcing.scale", CatenaryArcingScale );
     export_as_text( Output, "gfx.smoke.gpu", gfx_smoke_gpu );

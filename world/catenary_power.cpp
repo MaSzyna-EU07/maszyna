@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <locale>
 #include <map>
 #include <mutex>
@@ -169,6 +170,18 @@ bool circuit::island_fed( int const Node ) const {
     auto const which { island( Node ) };
     if( which < 0 || which >= static_cast<int>( m_islandsources.size() ) ) { return false; }
     return std::ranges::any_of( m_islandsources[ which ], [ this ]( int const Source ) { return false == m_sources[ Source ].earth; } );
+}
+
+std::string circuit::island_feed( int const Node ) const {
+    auto const which { island( Node ) };
+    if( which < 0 || which >= static_cast<int>( m_islandsources.size() ) ) { return {}; }
+    std::string feed;
+    for( auto const index : m_islandsources[ which ] ) {
+        auto const &item { m_sources[ index ] };
+        if( item.earth ) { continue; }
+        if( feed.empty() || item.name < feed ) { feed = item.name; }
+    }
+    return feed;
 }
 
 bool circuit::island_earthed( int const Node ) const {
@@ -562,6 +575,30 @@ double distance( double const *A, double const *B ) {
     return std::sqrt( ( A[ 0 ] - B[ 0 ] ) * ( A[ 0 ] - B[ 0 ] ) + ( A[ 1 ] - B[ 1 ] ) * ( A[ 1 ] - B[ 1 ] ) + ( A[ 2 ] - B[ 2 ] ) * ( A[ 2 ] - B[ 2 ] ) );
 }
 
+// bieżnia wspólna zwartych przęseł A i B (numery ItemA, ItemB): końce do 3 m od siebie łączone w jeden węzeł; gdy żadne nie są
+// tak blisko (przęsła naprężenia na słupach przesuniętych względem siebie, użytkownik 2026-12-13: łącznik 0640 był, prąd nie szedł) -
+// najbliższa para końców, jak łącznik między nimi
+template <typename Join_>
+void join_parallel( span_input const &A, std::size_t const ItemA, span_input const &B, std::size_t const ItemB, Join_ const &Join ) {
+    auto joined { false };
+    auto nearest { std::numeric_limits<double>::max() };
+    std::pair<int, int> pair { 0, 0 };
+    for( int end = 0; end < 2; ++end ) {
+        for( int otherend = 0; otherend < 2; ++otherend ) {
+            auto const gap { distance( A.ends[ end ], B.ends[ otherend ] ) };
+            if( gap < 3.0 ) {
+                Join( ItemA * 2 + end, ItemB * 2 + otherend );
+                joined = true;
+            }
+            if( gap < nearest ) {
+                nearest = gap;
+                pair = { end, otherend };
+            }
+        }
+    }
+    if( false == joined ) { Join( ItemA * 2 + pair.first, ItemB * 2 + pair.second ); }
+}
+
 } // namespace
 
 void build( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, mapping &Result, std::vector<source> const &Previous, std::vector<link_input> const &Links, std::vector<breaker> const &PreviousBreakers ) {
@@ -605,11 +642,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
         }
         for( auto const other : span.parallel ) {
             if( other < 0 || other >= static_cast<int>( count ) || other == static_cast<int>( item ) || false == shorted( span, Spans[ other ] ) ) { continue; }
-            for( int end = 0; end < 2; ++end ) {
-                for( int otherend = 0; otherend < 2; ++otherend ) {
-                    if( distance( span.ends[ end ], Spans[ other ].ends[ otherend ] ) < 3.0 ) { join( item * 2 + end, static_cast<std::size_t>( other ) * 2 + otherend ); }
-                }
-            }
+            join_parallel( span, item, Spans[ other ], static_cast<std::size_t>( other ), join );
         }
     }
     std::map<std::size_t, int> nodes;

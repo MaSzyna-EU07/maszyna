@@ -660,6 +660,7 @@ void TController::tableRescanFrom( int const index, double const scanDistance ) 
 
 // a track or an event of the speed table the train has run past stops counting
 void TController::tableCheckPassedPoint( int const index ) {
+    auto const &point { sSpeedTable[ index ] };
     if (sSpeedTable[index].flags & SpeedPointFlag::track) // jeśli odcinek
     {
         if( sSpeedTable[ index ].fDist + sSpeedTable[ index ].trTrack->Length() < -fLength ) // a skład wyjechał całą długością poza
@@ -672,7 +673,7 @@ void TController::tableCheckPassedPoint( int const index ) {
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
         }
     }
-    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*sSpeedTable[index].evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
+    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*point.evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
              sSpeedTable[index].fDist < -0.75) // jeśli event
     {
         // jeśli jest z tyłu

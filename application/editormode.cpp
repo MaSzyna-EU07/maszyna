@@ -27,7 +27,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #ifndef _WIN32
 #include <spawn.h>
 #include <unistd.h>
@@ -55,7 +54,6 @@ extern char **environ;
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
-#include "vehicle/DynObj.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"
@@ -82,6 +80,7 @@ extern char **environ;
 #include "imgui/ImGuizmo.h"
 #include "utilities/Logs.h"
 #include "application/uidescription.h"
+#include "utilities/crashdump.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -2170,7 +2169,10 @@ void editor_mode::render_terrain_ui()
     }
 
     if (ImGui::CollapsingHeader(STR_C("Grass"), m_terrain_tool == terrain_tool::grass ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+    {
+        render_grass_path_ui();
         render_grass_ui();
+    }
 
     if (ImGui::CollapsingHeader(STR_C("Holes"), m_terrain_tool == terrain_tool::holes ? ImGuiTreeNodeFlags_DefaultOpen : 0))
     {
@@ -2585,6 +2587,19 @@ void editor_mode::draw_terrain_overlay()
                 drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(250, 200, 90, 255));
         }
     }
+    if (grass_on_path() && false == m_grass_path_points.empty())
+    {
+        std::vector<glm::dvec3> path;
+        for (auto const &point : m_grass_path_points)
+            path.emplace_back(point.x, ground(point.x, point.z, point.y) + 0.15, point.z);
+        polyline(path, IM_COL32(170, 255, 90, 255), false, 2.0f);
+        for (auto const &point : path)
+        {
+            ImVec2 dot;
+            if (projection.project(point, dot))
+                drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(170, 255, 90, 255));
+        }
+    }
     if (m_terrain_tool == terrain_tool::water && false == m_water_points.empty())
     {
         std::vector<glm::dvec3> outline;
@@ -2793,7 +2808,7 @@ void editor_mode::render_orthophoto_ui()
         }
     }
     if (config.north == 0.0 && config.east == 0.0)
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), STR_C("Enter the origin of this scenery first"));
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Enter the origin of this scenery first"));
     else
         ImGui::TextDisabled(STR_C("Camera at X %.1f  Y %.1f"), config.north + Camera.Pos.z, config.east - Camera.Pos.x);
 
@@ -2913,7 +2928,7 @@ void editor_mode::render_orthophoto_ui()
         changed |= ImGui::SliderFloat(STR_C("Opacity"), &config.opacity, 0.0f, 1.0f, "%.2f");
         persist |= ImGui::IsItemDeactivatedAfterEdit();
         if (config.in_scene && ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
+            ImGui::SetTooltip("%s", STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
                               "shortly after the slider stops, which takes a moment."));
 
         // newest imagery, or the newest imagery taken up to the end of the selected year
@@ -2946,19 +2961,19 @@ void editor_mode::render_orthophoto_ui()
             persist = true;
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
+            ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
                               "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
 
         ImGui::Separator();
         if (stats.failed == 0)
             ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
         if (!editor_orthophoto::can_download())
-            ImGui::TextDisabled(STR_C("This build has no HTTP client, only cached tiles are shown"));
+            ImGui::TextDisabled("%s", STR_C("This build has no HTTP client, only cached tiles are shown"));
         ImGui::TextDisabled(STR_C("Cache: %s"), editor_orthophoto::cache_directory().c_str());
         if (ImGui::Button(STR_C("Clear cache")))
             m_orthophoto.clear_cache();
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
+            ImGui::SetTooltip("%s", STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
         ImGui::SameLine();
         if (ImGui::Button(STR_C("Reload other sources")))
         {
@@ -2976,7 +2991,7 @@ void editor_mode::render_orthophoto_ui()
     if (persist)
         save_orthophoto_settings();
 
-    ImGui::TextDisabled(STR_C("Imagery: GUGiK, geoportal.gov.pl"));
+    ImGui::TextDisabled("%s", STR_C("Imagery: GUGiK, geoportal.gov.pl"));
     if (auto const credits{editor_foreign::credits(editor_foreign::kind::ortho)}; false == credits.empty())
         ImGui::TextDisabled(STR_C("Outside Poland: %s"), credits.c_str());
 }
@@ -3205,6 +3220,12 @@ void editor_mode::handle_terrain_click(bool const Shift)
     case terrain_tool::fill:
     case terrain_tool::fields:
     {
+        // the field from the cadastre: the parcel under the click, Shift adds the next one or takes one away
+        if (m_terrain_tool == terrain_tool::fields && m_parcel_click)
+        {
+            parcel_fetch(world, {}, Shift);
+            return;
+        }
         if (Shift)
         {
             if (false == m_paint_outline.empty())
@@ -3212,6 +3233,18 @@ void editor_mode::handle_terrain_click(bool const Shift)
             return;
         }
         m_paint_outline.push_back(placement_on_ground(world));
+        break;
+    }
+    case terrain_tool::grass:
+    {
+        // the path of the 3D grass: a point of it, Shift takes the last one back
+        if (Shift)
+        {
+            if (false == m_grass_path_points.empty())
+                m_grass_path_points.pop_back();
+            return;
+        }
+        m_grass_path_points.push_back(placement_on_ground(world));
         break;
     }
     case terrain_tool::water:
@@ -5681,7 +5714,7 @@ void editor_mode::draw_area_fill_outline() const
 
 void editor_mode::render_area_fill()
 {
-    ImGui::TextDisabled(STR_C("LMB: add outline point   Backspace: remove last point   Enter: fill and finish   Esc: drop the outline"));
+    ImGui::TextDisabled("%s", STR_C("LMB: add outline point   Backspace: remove last point   Enter: fill and finish   Esc: drop the outline"));
     if (false == m_fill_editing.empty())
         if (auto const *editing{fill_store::find(m_fill_editing)})
             ImGui::TextColored(ImVec4(0.47f, 0.9f, 1.0f, 1.0f), STR_C("Changing: %s"), editing->label.c_str());
@@ -6101,7 +6134,7 @@ void editor_mode::render_array()
         selected = nullptr;
 
     ImGui::PushID("array");
-    ImGui::TextDisabled(STR_C("Copies of the selected model, set out in a row"));
+    ImGui::TextDisabled("%s", STR_C("Copies of the selected model, set out in a row"));
     ImGui::RadioButton(STR_C("Fixed count"), &settings.fit, 0);
     ImGui::SameLine();
     ImGui::RadioButton(STR_C("Fit length"), &settings.fit, 1);
@@ -6163,7 +6196,7 @@ void editor_mode::render_array()
     if (array_live())
     {
         // NOTE: kept away from the place of the other button, a click too many on which would make the array twice
-        ImGui::TextDisabled(STR_C("The array follows the settings"));
+        ImGui::TextDisabled("%s", STR_C("The array follows the settings"));
         ImGui::SameLine();
         if (ImGui::Button(STR_C("Done")))
             m_array.base = nullptr;
@@ -6177,7 +6210,7 @@ void editor_mode::render_array()
     }
     else
     {
-        ImGui::TextDisabled(STR_C("Select a model to make an array of"));
+        ImGui::TextDisabled("%s", STR_C("Select a model to make an array of"));
     }
     if (false == m_array.status.empty())
         ImGui::TextUnformatted(m_array.status.c_str());
@@ -6475,6 +6508,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0x86c447 : 0x4f8a1f;
 	case work_area::catenary:
 		return Dark ? 0xb48cff : 0x7447d1;
+	default:
+		break;
 	}
 	return -1;
 }
@@ -7626,7 +7661,7 @@ void editor_mode::render_gizmo_options()
         return;
     if (terrain_brush() || terrain_clicking())
     {
-        ImGui::TextDisabled(STR_C("Suspended while editing terrain"));
+        ImGui::TextDisabled("%s", STR_C("Suspended while editing terrain"));
         return;
     }
 
@@ -7648,7 +7683,7 @@ void editor_mode::render_gizmo_options()
                                                                  STR_C("Include selected, axes as its template allows"));
     }
     else if (!m_node && ui()->mode() != nodebank_panel::TRACK)
-        ImGui::TextDisabled(STR_C("No node selected"));
+        ImGui::TextDisabled("%s", STR_C("No node selected"));
 }
 
 void editor_mode::render_gizmo()
@@ -8131,6 +8166,7 @@ void editor_mode::ride_enter()
 
 void editor_mode::enter()
 {
+	crashdump::SetPhase(crashdump::Phase::editor);
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
     Global.editor_open = true;
     m_cabview = false; // the view from outside to start with, the cab is drawn again once it's edited
@@ -8678,6 +8714,12 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             m_brush_line.clear();
             break;
         }
+        // the path of the 3D grass being clicked given up, unless a field of text is being typed in
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+        {
+            m_grass_path_points.clear();
+            break;
+        }
         // area fill: the outline dropped, an area picked up for a change left as it was
         if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && (false == m_fill_points.empty() || false == m_fill_editing.empty()))
         {
@@ -8780,6 +8822,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the line of the brush: the last point taken back
         if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
             m_brush_line.pop_back();
+        // the path of the 3D grass: the last point taken back, unless a field of text is being typed in
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+            m_grass_path_points.pop_back();
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
             lay_back();
         if (is_press(Action) && m_route.trace.active && route_active() && !m_route.trace.points.empty())
@@ -8809,6 +8854,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // the models of the brush put along the line clicked
         if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
             brush_line_finish();
+        // the 3D grass grown along the path clicked, Shift+Enter: taken away
+        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+            grow_grass_along(Global.shiftState);
         if (is_press(Action) && m_route.trace.active && route_active())
             route_trace_end(true);
         break;
@@ -8890,6 +8938,16 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
             area_click(Global.shiftState);
         else
             m_area_drawing.dragged = -1;
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
+    // Alt+LMB with the ground texture or the 3D grass picks what's under the cursor instead of painting
+    if (Global.altState && Button == GLFW_MOUSE_BUTTON_LEFT && (m_terrain_tool == terrain_tool::paint || m_terrain_tool == terrain_tool::grass))
+    {
+        if (is_press(Action))
+            pick_terrain_under_cursor();
+        mouseHold = false;
         m_input.mouse.button(Button, Action);
         return;
     }
