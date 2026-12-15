@@ -114,7 +114,7 @@ eu07m::model sample_model() {
 
 	// a vertex group of the hose with metadata, and an unknown section of a later version
 	model.vertex_group_items = {4, 2};
-	model.vertex_groups.push_back({model.intern("rigid head"), 1, 0, 1, eu07m::vertex_group_flags::ranges, 4, 1, 0});
+	model.vertex_groups.emplace_back(model.intern("rigid head"), 1, 0, 1, eu07m::vertex_group_flags::ranges, 4, 1, 0);
 	eu07m::payload::property property;
 	property.key = model.intern("rigid");
 	property.type = eu07m::payload::value_type::boolean;

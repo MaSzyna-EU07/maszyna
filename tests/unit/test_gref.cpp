@@ -30,7 +30,7 @@ eu07m::model variant(int const Size, float const Shift, float const QuadHeight) 
 	model.nodes[root].subtree_end = 3;
 	model.nodes[body].subtree_end = 2;
 	model.nodes[plate].subtree_end = 3;
-	model.materials.push_back({});
+	model.materials.emplace_back();
 	auto const add_primitive = [&model](std::uint32_t const Node, std::uint32_t const First, std::uint32_t const Base, std::uint32_t const Vertices, std::uint32_t const Indices) {
 		eu07m::primitive_record primitive;
 		primitive.first_index = First;

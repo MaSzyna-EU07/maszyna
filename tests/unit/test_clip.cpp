@@ -39,7 +39,7 @@ eu07m::model clip_model() {
 	model.meshes.push_back({0, 0, -1, 0});
 	model.positions.push_back({0.f, 0.f, 0.f});
 	model.vertex_attributes.push_back({});
-	model.materials.push_back({});
+	model.materials.emplace_back();
 	eu07m::clip_record clip;
 	clip.name = model.intern("swing");
 	clip.flags = eu07m::clip_flags::loop | eu07m::clip_flags::autoplay;

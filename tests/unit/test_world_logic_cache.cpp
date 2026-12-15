@@ -43,8 +43,8 @@ TEST_CASE("the FNV-1a hash is the standard one") {
 TEST_CASE("a cache file holds package blocks next to the tiles") {
 	world_cache::file_contents contents;
 	contents.header.layer = world_cache::layer_kind::logic;
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7})});
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7}));
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	std::ostringstream output;
 	REQUIRE(world_cache::write(output, contents).empty());
 	std::istringstream input{output.str()};
@@ -65,8 +65,8 @@ TEST_CASE("a package block referring to its bytes is written as one holding them
 	world_cache::file_contents held;
 	held.header.layer = world_cache::layer_kind::logic;
 	auto referring{held};
-	held.package.push_back({world_logic_cache::tape_tag, bytes});
-	held.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	held.package.emplace_back(world_logic_cache::tape_tag, bytes);
+	held.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	world_cache::package_block block;
 	block.tag = world_logic_cache::tape_tag;
 	block.view = bytes;
@@ -1046,14 +1046,14 @@ void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::
 			std::vector<std::byte> data;
 			REQUIRE(cache.read_package_block(input, entry, data).empty());
 			if (entry.tag != Tag) {
-				contents.package.push_back({entry.tag, std::move(data)});
+				contents.package.emplace_back(entry.tag, std::move(data));
 				continue;
 			}
 			if (replaced)
 				continue;
 			replaced = true;
 			auto const bytes{std::as_bytes(std::span{Bytes.data(), Bytes.size()})};
-			contents.package.push_back({Tag, std::vector<std::byte>{bytes.begin(), bytes.end()}});
+			contents.package.emplace_back(Tag, std::vector<std::byte>{bytes.begin(), bytes.end()});
 		}
 	}
 	std::ofstream output{std::filesystem::path{Name}, std::ios::binary | std::ios::trunc};

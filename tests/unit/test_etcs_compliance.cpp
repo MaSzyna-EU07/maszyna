@@ -650,8 +650,8 @@ TEST_CASE("etcs: temporary restrictions replaced and revoked by their numbers (p
 	Run run{unit};
 	run(1.0, 0.0);
 	auto telegram{balise(3000.0, 120.0)};
-	telegram.etcs->restrictions.push_back({500.0, 200.0, 40.0, 7});
-	telegram.etcs->restrictions.push_back({1500.0, 200.0, 60.0, 0});
+	telegram.etcs->restrictions.emplace_back(500.0, 200.0, 40.0, 7);
+	telegram.etcs->restrictions.emplace_back(1500.0, 200.0, 60.0, 0);
 	REQUIRE(unit.Read(telegram));
 	auto const lowest = [&unit]() {
 		auto const speeds{unit.Display().speeds};
