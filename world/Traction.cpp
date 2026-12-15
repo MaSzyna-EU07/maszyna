@@ -155,7 +155,8 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
 
     // dopiski: "parallel" (jawne wskazanie innego przęsła, na które może przestawić się pantograf), "type" (symbol typu sieci,
     // np. YwsC120-2C; starsze wersje symulatora pomijają ten dopisek), "rope2" (koniec drugiej liny nośnej przy kotwieniu),
-    // "tension" (naciąg liny nośnej i przewodów jezdnych w daN inny niż w typie sieci, brakujące ciężary w kotwieniu)
+    // "tension" (naciąg liny nośnej i przewodów jezdnych w daN inny niż w typie sieci, brakujące ciężary w kotwieniu),
+    // "noy start|end" (słup bez Y na końcu przęsła)
     traction_tail tail;
     tail.parallel = asParallel;
     read_traction_tail( *parser, pOrigin, tail );
@@ -166,6 +167,7 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     Init(); // przeliczenie parametrów
     catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data(), tail.spread.data(), tail.pulled ? tail.pull.data() : nullptr );
     catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
+    catenary_span_no_y( *this, tail.no_y[ 0 ], tail.no_y[ 1 ] );
 
     // calculate traction location
     location( glm::mix( pPoint2, pPoint1, 0.5 ) );

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
+#include "application/scriptedinput.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
@@ -112,6 +113,20 @@ VkSurfaceFormatKHR choose_format(std::vector<VkSurfaceFormatKHR> const &Formats,
 	auto const chosen{Formats.front()};
 	log_warning(std::format("{}: no {} 8 bit format of the surface, using format {}", Name, (Srgb ? "srgb" : "unorm"), static_cast<int>(chosen.format)));
 	return chosen;
+}
+
+bool isEightBit(VkFormat const format)
+{
+	switch (format)
+	{
+	case VK_FORMAT_B8G8R8A8_SRGB:
+	case VK_FORMAT_B8G8R8A8_UNORM:
+	case VK_FORMAT_R8G8B8A8_SRGB:
+	case VK_FORMAT_R8G8B8A8_UNORM:
+		return true;
+	default:
+		return false;
+	}
 }
 
 // the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
@@ -296,6 +311,11 @@ bool swapchain::build(std::string &Reason)
 	create.imageArrayLayers = 1;
 	// drawn into as a colour attachment; the frame is copied into it at the end (flipped, see K8 of the plan)
 	create.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	// read back only for the screenshots of the diagnostic channel, so that a player's swapchain is made as before; the
+	// screenshot copies 4 bytes a pixel, so only the 8 bit formats
+	readableImages = (selftest_script("EU07_DIAGNOSTICS_PORT") != nullptr) && ((capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0) && isEightBit(chosen.format);
+	if (readableImages)
+		create.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	create.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	create.preTransform = capabilities.currentTransform;
 	create.compositeAlpha = compositealpha;

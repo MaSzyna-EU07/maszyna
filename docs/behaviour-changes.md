@@ -71,6 +71,14 @@ existing data.
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
+  looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
+  game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
+  already did: it doesn't open the doors, and it may leave before the departure time if its signal allows. The driver
+  panel marks these stops as always valid to depart from. Example: Przystanek on td.scn, where every td timetable case
+  leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
+  a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
+  missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
@@ -271,6 +279,28 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.regions yes`: the statements of a trainset load together** (#767; `world.regions` is off by default). The statements
+  of a trainset (`trainset`, `reversed`, `assignment`, its vehicles, `endtrainset`) now load together: those of a consist standing
+  with no driver in the region of its tracks, unless the trainset holds a statement of a region other than those of its vehicles;
+  every other trainset with the whole package. Before, a vehicle that made a track at the free end of its own
+  (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made and the log
+  got `placed on nonexistent path` and `Bad trainset: empty trainset`. A consist with no driver whose trainset holds a statement of
+  another region still loads with the whole package, and is made only when the region of its track is loaded at the start.
+  Notices: on wrzosy_roj34800 the road car `auto_155` is there and drives, as with `world.regions no`, so it gets a
+  physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
+  before the next `trainset`) ends with the statement ahead of the next one.
+  Needs: nothing.
+- **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
+  `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
+  let go of stay, and the rest of the statement table goes. The tapes of the segments they are on move from memory into
+  temporary files next to the logic cache of the scenario, `<scenario>.logic.eu07.<hex>.tape.tmp` (`.trainsets.logic.eu07.` with
+  trainsets chosen in the launcher), tens of MB on the large
+  sceneries, mapped read-only from there; the memory they held becomes pages backed by those files, which the system can drop and
+  read again. The files go when the scenery is unloaded or the game ends; those a crash left go when a later load of that scenario
+  writes its own or records its cache. When no region waits and none can be let go of, nothing is written and the state of
+  the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
+  on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
+  and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -314,6 +344,14 @@ existing data.
   - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
     with the log line `Logic cache not recorded`.
   - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **With `world.terrain yes` an included `.sbt` that gives the geometry of the scenery is used** (#766; off by default
+  until #772): where the load without the key takes the file of a `terrain x.sbt` directive (line 107), the key gives
+  way to it, and the load goes on as without the key from there, with the default `.sbt` of the scenario where there is
+  one; the log says `Included SBT file: ...: world.terrain gives way to it`. Such a scenery gets no cache of the shapes,
+  and so no height layer (`world.terrain.heights`) and no far terrain (`gfx.terrain.far`). Two cases decide apart from
+  the load without the key, and the key doesn't give way there: text shapes ahead of the directive while the scenario
+  has its own `.sbt` (without the key they're skipped for it), and `FirstInit` ahead of the directive with no `.sbt` of
+  the scenario. The only sceneries of the SVN with such a directive, the two of line 107, have neither. Needs: nothing.
 - **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
   regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
   emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).
@@ -359,6 +397,45 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
+  `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
+  the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
+  on the other side. Before, both stood in front of the pole, towards the track, which there practically never is. The
+  leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to the length of the span or short of a section insulator in it, negative
+  - in the span on the other side of the pole); without them 1.5 m as before. A disconnector the editor puts between two
+  chains starts open. One with "from" and "to" at the same point bridges the section insulator at it (its leads before and after it, closed); without an insulator there the editor won't add it and the log says it does nothing. On a gantry its lead runs along the beam on the supports on its top chord. In the editor a disconnector can be renamed (the outlets of the substations follow it, events of the scenery switching it by name don't), a section insulator can get a name (`name <name>` at the end of its `insulator` entry, written only when set), and after renaming a chain the editor offers to name its poles after it (`<chain>_S1`, `_S2`, ... in their order, with every reference in the file, the shared running and the pull-offs going on from them included; it drops the undo steps, so it asks; a pole already named after another chain stays, a chain with its default name changes nothing), and new poles put into such a chain get such names. Chain names differing only in case are refused: the spans are named in lower case. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
+  at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
+  the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
+  ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the
+  overlaps of chains with other power sources that aren't insulated. The editor's Power page places a disconnector,
+  feeder or between two chains, from lists of chains and poles (or the pole selected), and moves the ends of one already
+  placed the same way; its lists of disconnectors and section insulators fold, filter and scroll, and the Wires page lists
+  the chains, with the name of the selected one editable (its disconnectors and connections follow). The insulators of an
+  insulated overlap can be left out of the drawing ("isolated start|end ... hidden"; on the line there is nothing left to
+  short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
+  authors of the new catenary (#703).
+  Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
+  the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
+  shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
+  execution 7) rather than the one by the span; the catalogue has its tables for 1.70 m only. A suspension can also have
+  no Y at all: `no_y` in its `node … suspension` entry, set in the editor ("No Y suspension here", under Adjustments),
+  writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
+  hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
+  Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+
+## Sound
+
+- **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
+  by the track hears the rail next to them ring with the trains coming or going along it, from up to 1500 m, and the wheels
+  of a near train, heard from where they are, with the pitch dropping as they pass (the Doppler effect of `sound.doppler`).
+  A camera moving with a train hears its wheels steadily, as a listener riding along would. In a closed cab it loses 20 dB,
+  as measured cab levels say a cab takes, and the cab's own train is heard through it; before #786 the own train wasn't
+  heard and the others came from a point at the listener. The volume follows CNOSSOS-EU (Directive (EU) 2015/996): it
+  rises with the speed about as 30 lg(v), every axle of the train adds to it, and a heavier axle is a little quieter; no
+  sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from 50 km/h. Needs: nothing; the
+  sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before it; the other
+  `sound.railsinging.*` keys set its volume, range and losses.
 
 ## Rendering
 
@@ -403,3 +480,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
 | `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |
+| `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
