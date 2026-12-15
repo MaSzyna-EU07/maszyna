@@ -4,6 +4,7 @@
 #include "vehicle.h"
 
 #include <algorithm>
+#include <string_view>
 
 // a word where the .fiz has a number in a list of numbers (LoadMinOffset, DoorPermitList, SpeedButtons): the vehicle
 // loads, the word is logged as bad data and a default stands in for it, rather than the exception of std::stoi /
@@ -14,7 +15,7 @@ using test::vehicle;
 
 namespace {
 
-bool logged(std::vector<std::string> const &Lines, std::string const &Text)
+bool logged(std::vector<std::string> const &Lines, std::string_view const Text)
 {
 	return std::ranges::any_of(Lines, [&](std::string const &Line) { return Line.find(Text) != std::string::npos; });
 }
