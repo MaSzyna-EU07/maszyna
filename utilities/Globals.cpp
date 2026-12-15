@@ -3014,6 +3014,12 @@ char const *yes_no( bool const Value ) {
     return ( Value ? "yes" : "no" );
 }
 
+// the frames per second of the frame time a limit is kept as (fpslimit, python.fpslimit), rounded off the float error
+float frame_rate( std::chrono::duration<float> const Frametime ) {
+
+    return std::round( 1.f / Frametime.count() * 1000.f ) / 1000.f;
+}
+
 } // namespace
 
 void
@@ -3325,7 +3331,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << UITextColor.g * 255 << " "
         << UITextColor.b * 255 << "\n";
     export_as_text( Output, "ui.bg.opacity", UIBgOpacity );
+    export_as_text( Output, "ui.fontsize", ui_fontsize );
+    export_as_text( Output, "ui.scale", ui_scale );
     export_as_text( Output, "ui.viewports", ui_viewports );
+    export_as_text( Output, "gui.defaultwindows", gui_defaultwindows );
+    export_as_text( Output, "gui.showtranscripts", gui_showtranscripts );
+    export_as_text( Output, "gui.trainingdefault", gui_trainingdefault );
+    export_as_text( Output, "map.manualswitchcontrol", map_manualswitchcontrol );
+    export_as_text( Output, "map.highlightdistance", map_highlight_distance );
     export_as_text( Output, "input.gamepad", InputGamepad );
     if( false == headtrack_conf.joy.empty() ) {
         Output
@@ -3402,8 +3415,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "compresstex", compress_tex );
     export_as_text( Output, "gfx.shadowmap.enabled", gfx_shadowmap_enabled );
     if( minframetime.count() > 0.f ) {
-        // the settings keep the frame time the limit makes: back to frames per second, rounded off the float error
-        export_as_text( Output, "fpslimit", std::round( 1.f / minframetime.count() * 1000.f ) / 1000.f );
+        export_as_text( Output, "fpslimit", frame_rate( minframetime ) );
     }
     export_as_text( Output, "randomseed", Global.random_seed );
     export_as_text( Output, "test.timeout", test.timeout );
@@ -3613,6 +3625,19 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "python.threadedupload", python_threadedupload );
     export_as_text( Output, "python.uploadmain", python_uploadmain );
     export_as_text( Output, "python.mipmaps", python_mipmaps );
+    export_as_text( Output, "python.displaywindows", python_displaywindows );
+    export_as_text( Output, "python.sharectx", python_sharectx );
+    export_as_text( Output, "python.vsync", python_vsync );
+    export_as_text( Output, "python.fpslimit", frame_rate( python_minframetime ) );
+    for( auto const &viewport : python_viewports ) {
+        Output
+            << "python.viewport "
+            << viewport.surface << " "
+            << viewport.monitor << " "
+            << viewport.size.x << " " << viewport.size.y << " "
+            << viewport.offset.x << " " << viewport.offset.y << " "
+            << viewport.scale.x << " " << viewport.scale.y << "\n";
+    }
     export_as_text( Output, "luascreens.enabled", luascreens_enabled );
     export_as_text( Output, "lua.fulllibraries", lua_fulllibraries );
     export_as_text( Output, "wasm.enabled", wasm_enabled );
