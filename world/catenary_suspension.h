@@ -536,7 +536,8 @@ struct substation {
 double constexpr kSubstationTrip { 3000.0 };
 double constexpr kCabinTrip { 2400.0 };
 inline double outlet_trip( substation const &Station, substation_outlet const &Outlet ) {
-    return Outlet.trip > 0.0 ? Outlet.trip : ( Station.cabin ? kCabinTrip : kSubstationTrip );
+    if( Outlet.trip > 0.0 ) { return Outlet.trip; }
+    return Station.cabin ? kCabinTrip : kSubstationTrip;
 }
 
 struct suspension_file {
