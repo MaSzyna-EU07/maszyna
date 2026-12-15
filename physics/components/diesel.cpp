@@ -484,7 +484,10 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 }
 
 // the engine held at the revolutions of no power whatever the controller: by the pressure switch of the brake pipe (unless
-// it takes only the excitation), by its temperatures, or by the main circuit
+// it takes only the excitation), by its temperatures, or by the main circuit. this differs from excitationHeld of the
+// circuit's inputs on purpose: that one takes the excitation, this one idles the engine. made one, the ST44 (whose
+// PressureSwitchExcitation=Yes and OilExcitationPressure take only the excitation) would pull at full excitation with
+// the brake pipe empty or the oil pressure low
 bool physics::Vehicle::dieselEngineHeldIdle() const
 {
 	return (protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling());
@@ -784,7 +787,10 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
 	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
-	    // the pressure switch of the brake pipe (RDW), the oil pressure (RDM2), the load taken off by the temperatures
+	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
+	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
+	    // switch which takes only the excitation; with it the ST44 would keep its excitation with the brake pipe empty or the
+	    // oil pressure low
 	    .excitationHeld = protection.PressureSwitchTripped() ||
 	                      (engineGuard.oilExcitationPressure > 0.0 && OilPump.pressure < engineGuard.oilExcitationPressure) || loadShed,
 	    .emergencyExcitation = emergencyExcitation,
