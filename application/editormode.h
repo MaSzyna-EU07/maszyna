@@ -1218,6 +1218,41 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
+	// what the window of File / Open scenery shows of the scenery chosen: its working description and the journal of its saves, kept
+	// beside it by the editor (editor/sceneryJournal.hpp), with going back to a save and the deletion asked about
+	// (editormodeopenscenery.cpp)
+	struct open_scenery_line
+	{
+		int number{0};
+		std::string time;
+		std::string summary;
+		std::string files;
+		std::array<char, 512> note{};
+	};
+	struct open_scenery_state
+	{
+		std::string read; // the choice the description and the journal were read for
+		std::array<char, 4096> notes{};
+		std::vector<open_scenery_line> journal;
+		int restore{0}; // the entry to go back to, asked about
+		bool restore_asked{false}; // the question is to be opened
+		std::vector<std::string> doomed; // what goes to the recycle bin with the scenery, asked about
+		std::string error;
+	};
+	open_scenery_state m_openscenery;
+	void open_scenery_scan();
+	void open_scenery_read(std::string const &Name);
+	void render_open_scenery_list(std::string const &Search);
+	void render_open_scenery_details();
+	void render_open_scenery_journal();
+	void render_open_scenery_buttons();
+	void render_open_scenery_restore();
+	void render_open_scenery_delete();
+	bool open_scenery_is_current(std::string const &Name) const;
+	// the journal of the saves: the steps of the history counted from the last save, and the entry the save makes
+	std::size_t m_journal_mark{0};
+	std::string journal_summary() const;
+	void journal_record(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();

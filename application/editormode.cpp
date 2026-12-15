@@ -3822,6 +3822,7 @@ bool editor_mode::save()
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+        journal_record(result.files, result.previous);
     }
     if (result.success && controls)
         m_turntable_included = true;
@@ -5146,7 +5147,8 @@ void editor_mode::render_new_scenery_popup()
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button(STR_C("Cancel")))
+    // Esc leaves it as Cancel does: the keyboard navigation of ImGui, which would close it, is off
+    if (ImGui::Button(STR_C("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -5195,82 +5197,6 @@ bool editor_mode::restart_editor(std::string const &Scenery)
     WriteLog(Scenery.empty() ? std::string{"Editor: started again for a new scenery"} : "Editor: started again with scenery " + Scenery);
     Application.queue_quit(true);
     return true;
-}
-
-void editor_mode::render_open_scenery_popup()
-{
-    auto const lower = [](std::string Text) {
-        std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-        return Text;
-    };
-    if (m_openscenery_asked)
-    {
-        m_openscenery_asked = false;
-        m_openscenery_list.clear();
-        m_openscenery_choice.clear();
-        std::error_code error;
-        for (std::filesystem::directory_iterator entry{Global.asCurrentSceneryPath, error}, end; entry != end; entry.increment(error))
-        {
-            std::string name;
-            try
-            {
-                name = entry->path().filename().string();
-            }
-            catch (std::exception const &)
-            {
-                continue;
-            }
-            std::error_code status;
-            if (entry->is_regular_file(status) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".scn" && name.front() != '$')
-                m_openscenery_list.emplace_back(name);
-        }
-        std::sort(m_openscenery_list.begin(), m_openscenery_list.end(), [&](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
-        ImGui::OpenPopup(STR_C("Open scenery##restart"));
-    }
-    if (false == ImGui::BeginPopupModal(STR_C("Open scenery##restart"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-        return;
-    ImGui::TextUnformatted(STR_C("The editor starts again with the scenery chosen below."));
-    ImGui::SetNextItemWidth(360.0f);
-    if (ImGui::IsWindowAppearing())
-        ImGui::SetKeyboardFocusHere();
-    ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search, sizeof(m_openscenery_search));
-    std::string const text{lower(m_openscenery_search)};
-    ImGui::BeginChild("##openlist", ImVec2(360.0f, ImGui::GetTextLineHeightWithSpacing() * 14.0f), true);
-    for (auto const &name : m_openscenery_list)
-    {
-        if (false == text.empty() && lower(name).find(text) == std::string::npos)
-            continue;
-        if (ImGui::Selectable(name.c_str(), name == m_openscenery_choice, ImGuiSelectableFlags_AllowDoubleClick))
-        {
-            m_openscenery_choice = name;
-            if (ImGui::IsMouseDoubleClicked(0) && false == restart_editor(name))
-                ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        }
-    }
-    ImGui::EndChild();
-    auto const editsession{false == scene::Layers.empty()};
-    if (false == m_history.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("What isn't saved of this scenery is lost."));
-    auto const chosen{false == m_openscenery_choice.empty()};
-    if (chosen && editsession && ImGui::Button(STR_C("Save and open")))
-    {
-        if (save() && false == restart_editor(m_openscenery_choice))
-            ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        ImGui::CloseCurrentPopup();
-    }
-    if (chosen && editsession)
-        ImGui::SameLine();
-    if (chosen && ImGui::Button(STR_C("Open")))
-    {
-        if (false == restart_editor(m_openscenery_choice))
-            ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        ImGui::CloseCurrentPopup();
-    }
-    if (chosen)
-        ImGui::SameLine();
-    if (ImGui::Button(STR_C("Cancel")))
-        ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
 }
 
 void editor_mode::terrain_workspace(bool const Open)

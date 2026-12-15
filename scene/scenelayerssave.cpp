@@ -1693,10 +1693,15 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				std::filesystem::remove(path(leftover) + ".tmp", error);
 			}
 			result.files.clear();
+			result.previous.clear();
 			return fail(format(STR_C("can't replace file \"%s\": %s"), layer(output).name.c_str(), cause.c_str()));
 		}
 		replaced.emplace_back(output);
 		result.files.emplace_back(layer(output).name);
+		if (auto const before{state.content.find(output)}; before != state.content.end())
+			result.previous.emplace_back(before->second);
+		else
+			result.previous.emplace_back(std::nullopt);
 	}
 	for (auto const &file : result.files)
 	{
