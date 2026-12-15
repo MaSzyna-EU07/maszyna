@@ -510,19 +510,19 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 
 TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back")
 {
-	auto const pneumatic{definition::fiz("4e_v1/4e")
-	                         .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
-	                         .set("WiperList", "Size", 2)
-	                         .set("WiperList", "Drive", "Pneumatic")
-	                         .set("WiperList", "Control", "Single")};
-	vehicle first{pneumatic};
+	auto const pneumaticwipers{definition::fiz("4e_v1/4e")
+	                                .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                                .set("WiperList", "Size", 2)
+	                                .set("WiperList", "Drive", "Pneumatic")
+	                                .set("WiperList", "Control", "Single")};
+	vehicle first{pneumaticwipers};
 	first->wipers.StepSelector(1, 1);
 	first->wipers.ToggleCutOff(3);
 	auto const saved{through_text(state_of(first.physics()))};
 	CHECK(saved.text("wiperswitchpos2") == "1");
 	CHECK(saved.text("wipercutoff4") == "1");
 
-	vehicle second{pneumatic};
+	vehicle second{pneumaticwipers};
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->wipers.SelectorPosition(1) == 1);
 	CHECK(second->wipers.SelectorPosition(0) == 0);
