@@ -914,7 +914,11 @@ int anchor_wreck_of( std::string const &Name ) {
 }
 
 char const *disconnector_state_name( int const State ) {
-    return State == 1 ? "open" : State == 2 ? "earthed" : "closed";
+    switch( State ) {
+        case 1: return "open";
+        case 2: return "earthed";
+        default: return "closed";
+    }
 }
 
 std::string write_disconnector( disconnector const &Entry ) {
