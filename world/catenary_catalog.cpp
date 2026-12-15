@@ -271,68 +271,106 @@ int structure_catalog::contacts_of( cantilever_scheme const &Scheme ) const {
     return arms != Scheme.roles.end() ? arms_contacts( arms->second ) : 0;
 }
 
+namespace {
+
+// dobór karty w rodzinach grupy
+class card_search {
+public:
+    // wymagania: karta i wykonanie wybrane przez użytkownika, położenie słupa i sieć
+    struct wanted {
+        int card;
+        bool anyfamily;         // rodzina dobiera się z położenia, nie wskazana
+        bool curve;
+        bool toward;
+        int execution;
+        double reach;
+        int contacts;
+    };
+
+    card_search( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, catalog_group const &Group, wanted const &Wanted )
+        : catalog( Catalog ), cantilevers( Cantilevers ), group( Group ), want( Wanted ) {}
+
+    // pierwsza karta rodziny, której pasmo A obejmuje położenie
+    bool within( catalog_family const &Candidate, catalog_pick &Pick ) const {
+        for( auto const card : Candidate.cards ) {
+            if( want.card > 0 && card != want.card ) { continue; }
+            if( want.anyfamily && want.card <= 0 && false == Candidate.fits( want.curve, want.toward, card ) ) { continue; }
+            if( false == execution_of( card, Pick ) ) { continue; }
+            Pick.family = &Candidate;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    // wykonanie karty: wybrane, a gdy takiego nie ma, pierwsze inne z tym pasmem A
+    bool execution_of( int const Card, catalog_pick &Pick ) const {
+        cantilever_scheme const *other { nullptr };
+        for( auto const &entry : cantilevers.schemes() ) {
+            if( entry.first.first != Card || false == in_band( entry.second ) || false == holds_wires( entry.second ) ) { continue; }
+            if( false == group.execution_user || entry.second.execution == want.execution ) {
+                Pick.scheme = &entry.second;
+                return true;
+            }
+            if( other == nullptr ) { other = &entry.second; }
+        }
+        if( other == nullptr ) { return false; }
+        Pick.scheme = other;
+        Pick.execution_changed = true;
+        return true;
+    }
+    // pasmo A: od dolnej granicy włącznie do górnej wyłącznie (jak w kartach: 1,45-1,75 i 1,75-2,05 nie zachodzą na siebie)
+    bool in_band( cantilever_scheme const &Scheme ) const {
+        // karta z jednym A (peronowe: 4,70 / 5,00 / 5,30) - A w odległości do 0,15 m
+        if( Scheme.reach_max - Scheme.reach_min < 1e-6 ) { return std::abs( want.reach - Scheme.reach_min ) <= 0.15; }
+        return want.reach >= Scheme.reach_min && want.reach < Scheme.reach_max;
+    }
+    // ramiona na inną liczbę przewodów jezdnych niż sieć: to wykonanie nie wchodzi w grę
+    bool holds_wires( cantilever_scheme const &Scheme ) const {
+        if( want.contacts <= 0 ) { return true; }
+        auto const holds { catalog.contacts_of( Scheme ) };
+        return holds <= 0 || holds == want.contacts;
+    }
+
+    structure_catalog const &catalog;
+    cantilever_catalog const &cantilevers;
+    catalog_group const &group;
+    wanted want;
+};
+
+// położenie w komunikacie o braku karty
+std::string place_text( bool const Curve, bool const Toward ) {
+    return std::string( Curve ? " on a curve" : " on a straight" ) + ( Toward ? ", wires towards the pole" : ", wires away from the pole" );
+}
+
+} // namespace
+
 catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog const &Cantilevers, std::string const &Group, std::string const &Family,
     int const Card, bool const Curve, bool const Toward, int const Execution, double const Reach, int const Contacts ) {
 
     catalog_pick result;
     auto const *group { Catalog.group( Group ) };
     if( group == nullptr ) { result.problem = "no group \"" + Group + "\" in the catalogue"; return result; }
-    // pasmo A: od dolnej granicy włącznie do górnej wyłącznie (jak w kartach: 1,45-1,75 i 1,75-2,05 nie zachodzą na siebie)
-    auto const in_band = [ & ]( cantilever_scheme const &Scheme ) {
-        // karta z jednym A (peronowe: 4,70 / 5,00 / 5,30) - A w odległości do 0,15 m
-        if( Scheme.reach_max - Scheme.reach_min < 1e-6 ) { return std::abs( Reach - Scheme.reach_min ) <= 0.15; }
-        return Reach >= Scheme.reach_min && Reach < Scheme.reach_max;
-    };
-    auto const within = [ & ]( catalog_family const &Candidate, catalog_pick &Pick ) {
-        for( auto const card : Candidate.cards ) {
-            if( Card > 0 && card != Card ) { continue; }
-            if( Family.empty() && Card <= 0 && false == Candidate.fits( Curve, Toward, card ) ) { continue; }
-            cantilever_scheme const *other { nullptr };
-            for( auto const &entry : Cantilevers.schemes() ) {
-                if( entry.first.first != card || false == in_band( entry.second ) ) { continue; }
-                // ramiona na inną liczbę przewodów jezdnych niż sieć: to wykonanie nie wchodzi w grę
-                if( Contacts > 0 ) {
-                    auto const holds { Catalog.contacts_of( entry.second ) };
-                    if( holds > 0 && holds != Contacts ) { continue; }
-                }
-                if( false == group->execution_user || entry.second.execution == Execution ) {
-                    Pick.family = &Candidate;
-                    Pick.scheme = &entry.second;
-                    return true;
-                }
-                if( other == nullptr ) { other = &entry.second; }
-            }
-            if( other != nullptr ) {
-                Pick.family = &Candidate;
-                Pick.scheme = other;
-                Pick.execution_changed = true;
-                return true;
-            }
-        }
-        return false;
-    };
+    card_search const search { Catalog, Cantilevers, *group, { Card, Family.empty(), Curve, Toward, Execution, Reach, Contacts } };
     // rodziny grupy: najpierw te, które dają wybrane wykonanie
     catalog_pick fallback;
     auto anyfamily { false };
     for( auto const &family : Catalog.families() ) {
-        if( family.group != Group ) { continue; }
-        if( false == Family.empty() && family.id != Family ) { continue; }
+        if( family.group != Group || ( false == Family.empty() && family.id != Family ) ) { continue; }
         anyfamily = true;
         catalog_pick pick;
-        if( false == within( family, pick ) ) { continue; }
+        if( false == search.within( family, pick ) ) { continue; }
         if( false == pick.execution_changed ) { return pick; }
         if( fallback.scheme == nullptr ) { fallback = pick; }
     }
     if( fallback.scheme != nullptr ) { return fallback; }
-    if( false == anyfamily ) { result.problem = "no family of the group fits"; }
-    else {
-        char text[ 32 ];
-        std::snprintf( text, sizeof( text ), "%.2f", Reach );
-        result.problem = std::string( "no card of the group covers A = " ) + text + " m" + ( Family.empty() ? std::string( Curve ? " on a curve" : " on a straight" ) + ( Toward ? ", wires towards the pole" : ", wires away from the pole" ) : std::string() );
-        // bez filtra liczby przewodów karta by była: brakuje tylko wykonania z ramionami na tyle przewodów, ile ma sieć
-        if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
-            result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
-        }
+    if( false == anyfamily ) { result.problem = "no family of the group fits"; return result; }
+    char text[ 32 ];
+    std::snprintf( text, sizeof( text ), "%.2f", Reach );
+    result.problem = std::string( "no card of the group covers A = " ) + text + " m" + ( Family.empty() ? place_text( Curve, Toward ) : std::string() );
+    // bez filtra liczby przewodów karta by była: brakuje tylko wykonania z ramionami na tyle przewodów, ile ma sieć
+    if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
+        result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
     }
     return result;
 }
