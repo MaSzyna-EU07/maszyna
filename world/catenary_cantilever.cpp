@@ -2529,7 +2529,7 @@ private:
         auto const &S { upperline->second };
         auto const &T { lowerline->second };
         auto const eye { hook ? 0.0 : toppart->eye };
-        // S.o - S.n*e2 + S.d*s = T.o + T.n*e1 + (0, Gap) + T.d*t
+        // the clamps meet where S.o - S.n*e2 + S.d*s equals T.o + T.n*e1 + (0, Gap) + T.d*t
         auto const R { T.origin + T.normal * footpart->eye + vec2 { 0.0, Gap } - S.origin + S.normal * eye };
         auto const determinant { T.direction.y * S.direction.z - S.direction.y * T.direction.z };
         if( std::abs( determinant ) < 1e-6 ) { Reason = "the " + lowerrole + " and the " + upperrole + " are parallel"; return false; }
