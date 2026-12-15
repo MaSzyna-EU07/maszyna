@@ -6508,6 +6508,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0x86c447 : 0x4f8a1f;
 	case work_area::catenary:
 		return Dark ? 0xb48cff : 0x7447d1;
+	default:
+		break;
 	}
 	return -1;
 }
