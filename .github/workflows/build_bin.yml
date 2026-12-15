@@ -44,10 +44,11 @@ jobs:
   # documentation or the data of the scenario tests (which the binaries don't contain) builds nothing either: the
   # download of the branch stays at its last build, of the same binaries. Pushes to staging and master and manual runs
   # always build. A merge group of the queue is compared with staging, as a new branch is, so the comparison covers the
-  # pull requests queued ahead of it too (`merge_group.base_sha` can be the group ahead). The checks are job-level conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped
-  # job counts as passed, a workflow that doesn't start would leave a required check pending for ever (a skipped matrix
-  # job shows under its unexpanded name, `${{ matrix.variant.name }}`, so the required check is the `Build binaries` job
-  # at the end). Anything this job can't decide builds.
+  # pull requests queued ahead of it too (`merge_group.base_sha` can be the group ahead). The checks are job-level
+  # conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped job counts as passed, a workflow that
+  # doesn't start would leave a required check pending for ever (a skipped matrix job shows under its unexpanded name,
+  # `${{ matrix.variant.name }}`, so the required check is the `Build binaries` job at the end). Anything this job can't
+  # decide builds.
   #
   # The variant without AVX2 (CPUs older than Haswell, 2013) is the same sources with one compiler switch: it is built
   # for master only (pushes to master, pull requests into master, so every staging into master) and by a manual run.
@@ -1153,9 +1154,11 @@ jobs:
   # The one check the ruleset of staging requires, on pull requests and in the merge queue. It always runs, so it is
   # reported under this name whatever the jobs above did: skipped builds (nothing to build) pass, a failed or cancelled
   # build, its unit tests or the walk of the crash self-test fail it. A job that merely `needs` the builds would be
-  # skipped when one fails, and a skipped check counts as passed. macOS is left out, as in the publish job.
+  # skipped when one fails, and a skipped check counts as passed. macOS is left out, as in the publish job. The pull
+  # request run of a branch of this repository builds nothing (its push run builds the commit), so it reports under
+  # another name, and only the push run gives the required check.
   result:
-    name: Build binaries
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'master' && 'Build binaries (built by the push run)' || 'Build binaries' }}
     needs: [changes, windows, symbols, linux]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
