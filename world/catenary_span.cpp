@@ -335,8 +335,7 @@ fetch_solid_material() {
     if( SolidMaterialFetched ) { return; }
     SolidMaterialFetched = true;
     // własny materiał tylko gdy jest w danych gry: brak pliku dałby teksturę błędu
-    std::error_code error;
-    if( std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { SolidMaterial = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
+    if( std::error_code error; std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { SolidMaterial = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
     if( SolidMaterial == null_handle ) { SolidMaterial = GfxRenderer->Fetch_Material( "colored" ); }
 }
 
@@ -923,16 +922,14 @@ struct clamp_taking {
     }
     // uchwyt odległościowy (5310): w miejscu bryły zastępczej (w połowie między przewodami)
     bool spacer( catenary::span_fitting const &Fitting ) {
-        glm::dvec3 side;
-        if( false == point( kSpacerModel, "wire_1", side ) ) { return false; }
+        if( glm::dvec3 side; false == point( kSpacerModel, "wire_1", side ) ) { return false; }
         add( kSpacerModel, place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) );
         return true;
     }
     // zacisk łączący dwie liny (5430): zero w osi górnej liny (bryła zastępcza była w połowie między linami); łącznik między linami
     // w tym miejscu znika - zacisk go zastępuje
     bool link_clamp( catenary::span_fitting const &Fitting ) {
-        glm::dvec3 lower;
-        if( false == point( kLinkClampModel, "wire", lower ) ) { return false; }
+        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
         glm::dvec3 const top { Fitting.position.x, Fitting.position.y + 0.5 * stack, Fitting.position.z };
         add( kLinkClampModel, catenary_fitting_place { top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
@@ -1256,9 +1253,8 @@ catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> c
     Traction.m_catenaryspan->attached_alu = Alu;
     // linki z daleka: linie przęsła od nowa, gdy się zmieniły (powstają raz, przy tworzeniu geometrii)
     auto &lines { Traction.m_catenaryspan->attached_lines };
-    auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {
-        return A.x == B.x && A.y == B.y && A.z == B.z; } ) };
-    if( false == same ) {
+    if( auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {
+        return A.x == B.x && A.y == B.y && A.z == B.z; } ) }; false == same ) {
         lines = Lines;
         if( Traction.m_geometry != null_handle ) {
             gfx::vertex_array vertices;
@@ -1318,17 +1314,15 @@ catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool cons
     // ZAŁOŻENIE: kształt liny jak z przewodami (bez nich zwisałaby trochę mniej) - na oko wystarcza
     catenary::span_geometry kept;
     for( auto element : geometry.elements ) {
-        auto const take { element.kind == catenary::element_kind::messenger || element.kind == catenary::element_kind::y_rope
-                       || ( Hangers && element.kind == catenary::element_kind::hanger ) };
-        if( false == take ) { continue; }
+        if( auto const take { element.kind == catenary::element_kind::messenger || element.kind == catenary::element_kind::y_rope
+                       || ( Hangers && element.kind == catenary::element_kind::hanger ) }; false == take ) { continue; }
         element.from.y += Lift;
         element.to.y += Lift;
         kept.elements.push_back( element );
     }
     for( auto fitting : geometry.fittings ) {
-        auto const take { fitting.kind == catenary::fitting_kind::y_clamp || fitting.kind == catenary::fitting_kind::link_clamp
-                       || ( Hangers && ( fitting.kind == catenary::fitting_kind::rope_clamp || fitting.kind == catenary::fitting_kind::wire_clamp ) ) };
-        if( false == take ) { continue; }
+        if( auto const take { fitting.kind == catenary::fitting_kind::y_clamp || fitting.kind == catenary::fitting_kind::link_clamp
+                       || ( Hangers && ( fitting.kind == catenary::fitting_kind::rope_clamp || fitting.kind == catenary::fitting_kind::wire_clamp ) ) }; false == take ) { continue; }
         fitting.position.y += Lift;
         kept.fittings.push_back( fitting );
     }
