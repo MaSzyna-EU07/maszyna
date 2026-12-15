@@ -271,6 +271,28 @@ existing data.
   l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
   are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
   changes them.
+- **`world.regions yes`: the statements of a trainset load together** (#767; `world.regions` is off by default). The statements
+  of a trainset (`trainset`, `reversed`, `assignment`, its vehicles, `endtrainset`) now load together: those of a consist standing
+  with no driver in the region of its tracks, unless the trainset holds a statement of a region other than those of its vehicles;
+  every other trainset with the whole package. Before, a vehicle that made a track at the free end of its own
+  (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made and the log
+  got `placed on nonexistent path` and `Bad trainset: empty trainset`. A consist with no driver whose trainset holds a statement of
+  another region still loads with the whole package, and is made only when the region of its track is loaded at the start.
+  Notices: on wrzosy_roj34800 the road car `auto_155` is there and drives, as with `world.regions no`, so it gets a
+  physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
+  before the next `trainset`) ends with the statement ahead of the next one.
+  Needs: nothing.
+- **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
+  `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
+  let go of stay, and the rest of the statement table goes. The tapes of the segments they are on move from memory into
+  temporary files next to the logic cache of the scenario, `<scenario>.logic.eu07.<hex>.tape.tmp` (`.trainsets.logic.eu07.` with
+  trainsets chosen in the launcher), tens of MB on the large
+  sceneries, mapped read-only from there; the memory they held becomes pages backed by those files, which the system can drop and
+  read again. The files go when the scenery is unloaded or the game ends; those a crash left go when a later load of that scenario
+  writes its own or records its cache. When no region waits and none can be let go of, nothing is written and the state of
+  the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
+  on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
+  and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
@@ -346,6 +368,32 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
+  `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
+  the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
+  on the other side. Before, both stood in front of the pole, towards the track, which there practically never is. The
+  leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to the length of the span or short of a section insulator in it, negative
+  - in the span on the other side of the pole); without them 1.5 m as before. A disconnector the editor puts between two
+  chains starts open. One with "from" and "to" at the same point bridges the section insulator at it (its leads before and after it, closed); without an insulator there the editor won't add it and the log says it does nothing. On a gantry its lead runs along the beam on the supports on its top chord. In the editor a disconnector can be renamed (the outlets of the substations follow it, events of the scenery switching it by name don't), a section insulator can get a name (`name <name>` at the end of its `insulator` entry, written only when set), and after renaming a chain the editor offers to name its poles after it (`<chain>_S1`, `_S2`, ... in their order, with every reference in the file, the shared running and the pull-offs going on from them included; it drops the undo steps, so it asks; a pole already named after another chain stays, a chain with its default name changes nothing), and new poles put into such a chain get such names. Chain names differing only in case are refused: the spans are named in lower case. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
+  at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
+  the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
+  ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the
+  overlaps of chains with other power sources that aren't insulated. The editor's Power page places a disconnector,
+  feeder or between two chains, from lists of chains and poles (or the pole selected), and moves the ends of one already
+  placed the same way; its lists of disconnectors and section insulators fold, filter and scroll, and the Wires page lists
+  the chains, with the name of the selected one editable (its disconnectors and connections follow). The insulators of an
+  insulated overlap can be left out of the drawing ("isolated start|end ... hidden"; on the line there is nothing left to
+  short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
+  authors of the new catenary (#703).
+  Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
+  the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
+  shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
+  execution 7) rather than the one by the span; the catalogue has its tables for 1.70 m only. A suspension can also have
+  no Y at all: `no_y` in its `node … suspension` entry, set in the editor ("No Y suspension here", under Adjustments),
+  writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
+  hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
+  Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
 
 ## Sound
 

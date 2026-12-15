@@ -345,6 +345,7 @@ struct disconnector_unit {
     // zaciski na podstawie (2026-11-29, "wire_in / wire_out / wire_ground"): linka "od" (zasilanie), "do" (strona kołyski, uszyniana),
     // zacisk uszyniający (przewód do uszynienia); bez nich - zaciski zaślepki
     bool wires { false };
+    bool ground { false };     // zacisk uszyniający (wire_ground): tylko odłącznik ze stykiem uszyniającym (7430), 7420 go nie ma
     std::array<double, 3> wire_in { 0.0, 0.0, 0.0 };
     std::array<double, 3> wire_out { 0.0, 0.0, 0.0 };
     std::array<double, 3> wire_ground { 0.0, 0.0, 0.0 };

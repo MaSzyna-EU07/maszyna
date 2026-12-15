@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <format>
+#include <string_view>
 
 // 101206 Ra: trapezoidalne drogi i tory
 // 110720 Ra: rozprucie zwrotnicy i odcinki izolowane
@@ -580,6 +581,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         *parser >> str; // railtex
         replace_slashes(str);
         m_material1 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
+        unloadedMaterials[0] = (m_material1 == null_handle && str != "none") ? str : std::string{};
         parser->getTokens();
         *parser >> fTexLength; // tex tile length
         if (fTexLength < 0.01)
@@ -588,6 +590,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         *parser >> str; // sub || railtex
         replace_slashes(str);
         m_material2 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
+        unloadedMaterials[1] = (m_material2 == null_handle && str != "none") ? str : std::string{};
         parser->getTokens(3);
         *parser
             >> fTexHeight1
@@ -2866,6 +2869,21 @@ void export_piece_as_text( std::ostream &Output, segment_data const &Piece ) {
         << Piece.radius << ' ';
 }
 
+// a texture of the track as the scenery file has it: without the textures folder, and one which couldn't be loaded by the name
+// the scenery gave it (Unloaded), which would otherwise be written as none and lost
+std::string exportedMaterial( material_handle const Material, std::string_view const Unloaded ) {
+
+    if( Material == null_handle ) {
+        return Unloaded.empty() ? std::string{ "none" } : std::string{ Unloaded };
+    }
+    auto name { GfxRenderer->Material( Material )->GetName() };
+    if( name.starts_with( paths::textures ) ) {
+        // don't include 'textures/' in the path
+        name.erase( 0, std::string_view{ paths::textures }.size() );
+    }
+    return name;
+}
+
 } // namespace
 
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
@@ -2898,24 +2916,10 @@ TTrack::export_as_text_( std::ostream &Output ) const {
     Output << ( m_visible ? "vis" : "unvis" ) << ' ';
     if( m_visible ) {
         // texture parameters are supplied only if the path is set as visible
-        auto texturefile { (
-            m_material1 != null_handle ?
-                GfxRenderer->Material( m_material1 )->GetName() :
-                "none" ) };
-        if( texturefile.find( paths::textures ) == 0 ) {
-            // don't include 'textures/' in the path
-            texturefile.erase( 0, std::string{ paths::textures }.size() );
-        }
         Output
-            << texturefile << ' '
-            << fTexLength << ' ';
-
-        texturefile = m_material2 != null_handle ? GfxRenderer->Material(m_material2)->GetName() : "none";
-        if( texturefile.find( paths::textures ) == 0 ) {
-            // don't include 'textures/' in the path
-            texturefile.erase( 0, std::string{ paths::textures }.size() );
-        }
-        Output << texturefile << ' ';
+            << exportedMaterial( m_material1, unloadedMaterials[ 0 ] ) << ' '
+            << fTexLength << ' '
+            << exportedMaterial( m_material2, unloadedMaterials[ 1 ] ) << ' ';
 
         Output
             << (fTexHeight1 - fTexHeightOffset ) * ( iCategoryFlag & 4 ? -1 : 1 ) << ' '

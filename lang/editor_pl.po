@@ -16743,11 +16743,11 @@ msgstr "W scenerii nie ma zasilaczy (node ... tractionpowersource)"
 msgid "The power sources (substations, section cabins) of the scenery"
 msgstr "Zasilacze scenerii (podstacje, kabiny sekcyjne)"
 
-msgid "Tension overlap with %s: %zu shared spans, connected (the same power source)"
-msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, zwarte (ten sam zasilacz)"
+msgid "Tension overlap with %s: %zu shared spans, connected (connectors 0640)"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, zwarte (łączniki 0640)"
 
-msgid "Tension overlap with %s: %zu shared spans, insulated (other power sources)"
-msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, izolowane (różne zasilacze)"
+msgid "Tension overlap with %s: %zu shared spans, insulated"
+msgstr "Przęsło naprężenia z %s: %zu wspólnych przęseł, izolowane"
 
 msgid "crossing poles: %s"
 msgstr "słupy krzyżowe: %s"
@@ -17943,8 +17943,8 @@ msgstr "Zamknięty: obie strony połączone. Otwarty: przerwa. Uszyniony: przerw
 msgid "Disconnector %s %s: the circuit is made anew"
 msgstr "Odłącznik %s %s: obwód liczony od nowa"
 
-msgid "No disconnectors yet: \"Disconnector\" at a section insulator above adds one across it. Between two chains (a supply limit) - in the catenary file for now"
-msgstr "Nie ma jeszcze odłączników: \"Odłącznik\" przy izolatorze sekcyjnym wyżej dodaje go przez izolator. Między dwoma łańcuchami (granica zasilania) - na razie w pliku sieci"
+msgid "No disconnectors yet: \"New disconnector\" above, or \"Disconnector\" at a section insulator"
+msgstr "Nie ma jeszcze odłączników: „Nowy odłącznik” wyżej albo „Odłącznik” przy izolatorze sekcyjnym"
 
 msgid "Disconnector %s across the insulator after %s, closed: the section after it now takes power only through it"
 msgstr "Odłącznik %s przez izolator za %s, zamknięty: sekcja za izolatorem bierze teraz prąd tylko przez niego"
@@ -21548,6 +21548,69 @@ msgstr "Działka z katastru (kliknij ją)##parcel"
 msgid "Asking for the parcel..."
 msgstr "Pytam o działkę..."
 
+msgid "Under the brush##grasspath"
+msgstr "Pod pędzlem##grasspath"
+
+msgid "Along a path##grasspath"
+msgstr "Wzdłuż ścieżki##grasspath"
+
+msgid "Along a path: LMB clicks its points, Shift+LMB or Backspace takes the last one back. Enter grows the grass in a band along it, Shift+Enter takes the grass away along it, Esc drops the path. Alt+LMB picks the kind of grass under the cursor"
+msgstr "Wzdłuż ścieżki: LPM wskazuje jej punkty, Shift+LPM albo Backspace cofa ostatni. Enter wysiewa trawę pasem wzdłuż niej, Shift+Enter usuwa trawę wzdłuż niej, Esc porzuca ścieżkę. Alt+LPM wybiera rodzaj trawy spod kursora"
+
+msgid "Width each side##grasspath"
+msgstr "Szerokość z każdej strony##grasspath"
+
+msgid "How far to each side of the path the grass grows fully"
+msgstr "Jak daleko w każdą stronę od ścieżki trawa rośnie w pełni"
+
+msgid "Soft edge##grasspath"
+msgstr "Miękka krawędź##grasspath"
+
+msgid "Metres beyond the width over which the grass thins out to nothing; 0: a sharp edge"
+msgstr "Metry za szerokością, na których trawa rzednie do zera; 0: ostra krawędź"
+
+msgid "Fullness##grasspath"
+msgstr "Pełność##grasspath"
+
+msgid "100%: the full density of the kind, the other kinds there giving way; less: part of the way there. With Shift+Enter: how much of the grass is taken away"
+msgstr "100%: pełna gęstość rodzaju, inne rodzaje ustępują; mniej: częściowo. Z Shift+Enter: ile trawy jest usuwane"
+
+msgid "Points of the path: %zu"
+msgstr "Punkty ścieżki: %zu"
+
+msgid "3D grass: a path needs two points at least"
+msgstr "Trawa 3D: ścieżka potrzebuje co najmniej dwóch punktów"
+
+msgid "3D grass: no grass along the path to take away"
+msgstr "Trawa 3D: wzdłuż ścieżki nie ma trawy do usunięcia"
+
+msgid "3D grass: nothing grown, no chunk of the terrain under the path, or no room for another kind of grass"
+msgstr "Trawa 3D: nic nie wyrosło, pod ścieżką nie ma kawałka terenu albo brak miejsca na kolejny rodzaj trawy"
+
+msgid "3D grass taken away along the path; Ctrl+Z puts it back"
+msgstr "Trawa 3D usunięta wzdłuż ścieżki; Ctrl+Z ją przywraca"
+
+msgid "3D grass grown along the path: %s; Ctrl+Z takes it back"
+msgstr "Trawa 3D wysiana wzdłuż ścieżki: %s; Ctrl+Z cofa"
+
+msgid "3D grass: no grass under the cursor to pick"
+msgstr "Trawa 3D: pod kursorem nie ma trawy do wybrania"
+
+msgid "3D grass: picked %s"
+msgstr "Trawa 3D: wybrano %s"
+
+msgid "Ground texture: no terrain under the cursor to pick a material from"
+msgstr "Tekstura gruntu: pod kursorem nie ma terenu, z którego można wybrać materiał"
+
+msgid "Ground texture: picked %s"
+msgstr "Tekstura gruntu: wybrano %s"
+
+msgid "LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"
+msgstr "LPM maluje materiałem wybranym w palecie, Shift+LPM pierwszym materiałem palety, Alt+LPM wybiera materiał spod kursora"
+
+msgid "LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. In the tool options the grass can be grown along a path instead"
+msgstr "LPM wysiewa rodzaj trawy wybrany w palecie trawy, Shift+LPM usuwa trawę, Alt+LPM wybiera rodzaj spod kursora. W opcjach narzędzia trawę można zamiast tego wysiać wzdłuż ścieżki"
+
 msgid "Surface image laid over the world"
 msgstr "Obraz nawierzchni rozłożony na świecie"
 
@@ -21830,3 +21893,131 @@ msgstr "Źródło i cache scenerii są zrobione na nowo"
 
 msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
 msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"
+
+msgid "Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"
+msgstr "Gdzie linka przyłącza się do przewodów: metry od słupa wzdłuż przęsła, ujemne - w przęśle po drugiej stronie słupa"
+
+msgid "Lead \"from\" from the pole (m)"
+msgstr "Przyłącze „od” od słupa (m)"
+
+msgid "Lead \"to\" from the pole (m)"
+msgstr "Przyłącze „do” od słupa (m)"
+
+msgid "On the other side of the pole"
+msgstr "Na drugim boku słupa"
+
+msgid "A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"
+msgstr "Odłącznik równoległy do toru stoi na boku słupa: to przekłada go na drugi bok. Poprzeczny stoi z tyłu słupa"
+
+msgid "\"from\" and \"to\" are the same point: this disconnector bridges nothing"
+msgstr "„od” i „do” to ten sam punkt: ten odłącznik niczego nie łączy"
+
+msgid "%s  %zu poles, %s, %s"
+msgstr "%s  %zu słupów, %s, %s"
+
+msgid "A feeder one starts closed and becomes the way of the feeder picked into the catenary; one between two chains starts open, its \"to\" another pole than its \"from\""
+msgstr "Zasilający powstaje zamknięty i staje się wejściem wybranego odpływu do sieci; między dwoma łańcuchami powstaje otwarty, jego „do” to inny słup niż „od”"
+
+msgid "Add the disconnector"
+msgstr "Dodaj odłącznik"
+
+msgid "Between two chains"
+msgstr "Między dwoma łańcuchami"
+
+msgid "Chain %s is %s now, with its disconnectors and connections"
+msgstr "Łańcuch %s nazywa się teraz %s, razem z jego odłącznikami i połączeniami"
+
+msgid "Chains"
+msgstr "Łańcuchy"
+
+msgid "Disconnector %s between the chains, open"
+msgstr "Odłącznik %s między łańcuchami, otwarty"
+
+msgid "Disconnector %s with the feeder cable, closed"
+msgstr "Odłącznik %s z kablem zasilacza, zamknięty"
+
+msgid "Enter takes it: the spans get it (name_1, name_2, ...), the disconnectors and the connections of other chains pointing at this one too, and its poles can be named after it (name_S1, name_S2, ...; a pole already named after another chain stays)"
+msgstr "Enter zatwierdza: przęsła dostają ją (nazwa_1, nazwa_2, ...), a także odłączniki i połączenia innych łańcuchów, które wskazują ten, a słupy łańcucha można nazwać od niej (nazwa_S1, nazwa_S2, ...; słup nazwany już od innego łańcucha zostaje)"
+
+msgid "Feeder (to the cable)"
+msgstr "Zasilający (do kabla)"
+
+msgid "Feeder"
+msgstr "Odpływ"
+
+msgid "From"
+msgstr "Od"
+
+msgid "Name##chain"
+msgstr "Nazwa##chain"
+
+msgid "New disconnector"
+msgstr "Nowy odłącznik"
+
+msgid "Selected pole"
+msgstr "Wybrany słup"
+
+msgid "filter: chain, pole, name"
+msgstr "filtr: łańcuch, słup, nazwa"
+
+msgid "filter: name, number, chain"
+msgstr "filtr: nazwa, numer, łańcuch"
+
+msgid "filter: name, power source"
+msgstr "filtr: nazwa, zasilacz"
+
+msgid "feeder cable"
+msgstr "kabel zasilacza"
+
+msgid "The name is empty, has a space or another chain of the file has it"
+msgstr "Nazwa jest pusta, ma spację albo ma ją już inny łańcuch pliku"
+
+msgid "Insulators of %s drawn"
+msgstr "Izolatory %s rysowane"
+
+msgid "Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"
+msgstr "Wyłączone: bez izolatorów i przerwy w drutach odchodzących do kotwy, przęsło dalej izolowane (na szlaku nie ma się tam już gdzie zewrzeć)"
+
+msgid "No section insulator at this point: a disconnector from it to itself would do nothing"
+msgstr "Przy tym punkcie nie ma izolatora sekcyjnego: odłącznik z punktu do niego samego nic by nie robił"
+
+msgid "Disconnector %s across the section insulator at %s, closed"
+msgstr "Odłącznik %s na izolatorze sekcyjnym przy %s, zamknięty"
+
+msgid "Power: LMB on a pole selects it, LMB on a disconnector selects it"
+msgstr "Zasilanie: LPM na słupie go zaznacza, LPM na odłączniku go zaznacza"
+
+msgid "poles renamed after the chain: %d (the undo steps before this are gone)"
+msgstr "słupy przemianowane od łańcucha: %d (wcześniejsze kroki cofania przepadły)"
+
+msgid "Name##disconnector"
+msgstr "Nazwa##disconnector"
+
+msgid "Disconnector %s is %s now; events switching it by the old name need changing by hand"
+msgstr "Odłącznik %s nazywa się teraz %s; eventy przełączające go po starej nazwie trzeba poprawić ręcznie"
+
+msgid "The name is empty, has a space or another disconnector of the file has it"
+msgstr "Nazwa jest pusta, ma spację albo ma ją już inny odłącznik w pliku"
+
+msgid "Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"
+msgstr "Enter zatwierdza: odpływy podstacji, które go wskazują, idą za nią; eventy scenerii przełączające go po nazwie nie"
+
+msgid "The name of a section insulator can't have a space, ';' or quotes"
+msgstr "Nazwa izolatora sekcyjnego nie może mieć spacji, ';' ani cudzysłowów"
+
+msgid "The name of the section insulator, only to tell it apart on the lists; Enter takes it"
+msgstr "Nazwa izolatora sekcyjnego, tylko do odróżniania go na listach; Enter zatwierdza"
+msgid "No Y suspension here"
+msgstr "Bez podwieszenia Y przy tym słupie"
+
+msgid "The spans on both sides of this suspension get no Y wire, though their type of net has one. Below 1 m of system height the shortest Y of the type is used anyway"
+msgstr "Przęsła po obu stronach tego podwieszenia nie dostają linki Y, choć ich typ sieci ją ma. Przy wysokości konstrukcyjnej poniżej 1 m i tak jest najkrótszy Y typu"
+
+msgid "Name the poles of the chain after it (%d)? The undo steps before this go."
+msgstr "Nazwać słupy łańcucha od niego (%d)? Wcześniejsze kroki cofania przepadną."
+
+msgid "Name the poles"
+msgstr "Nazwij słupy"
+
+msgid "Leave them"
+msgstr "Zostaw"
