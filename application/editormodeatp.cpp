@@ -1715,8 +1715,7 @@ bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events
 	item_tooltip("Pick one of the scenery, by a part of its name");
 	ImGui::SameLine();
 	ImGui::TextUnformatted(Label);
-	auto const known{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)};
-	if (false == known)
+	if (auto const present{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)}; false == present)
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
 	if (ImGui::BeginPopup("pick"))
 	{
