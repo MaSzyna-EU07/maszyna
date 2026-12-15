@@ -668,6 +668,9 @@ struct global_settings {
     float treegenx_share = 1.f;
     // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6); off, they stand still
     bool treegenx_wind = true;
+    // treegenx.translucency: the sun shines through the leaves of the trees of TreeGenX (mat_leaves.frag); off, they are drawn as
+    // any textured model (mat_default)
+    bool treegenx_translucency = false;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
     // treegenx.generate: the game makes the models of the trees a scenery asks for and doesn't find (models/treegenx/, with

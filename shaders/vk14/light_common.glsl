@@ -290,6 +290,13 @@ float spec_roughness = 0.5;
 // a matte material (mat_default) reflects nothing: neither the surroundings nor the sun and the lamps, only the diffuse light
 bool matte = false;
 
+// the share of the sun a leaf lets through (mat_leaves): seen against the sun, it glows with the light coming through it
+float translucency = 0.0;
+// how narrow the glow is round the direction of the sun: a power of the cosine of the angle from it
+const float LEAF_TRANSLUCENCY_FOCUS = 2.0;
+// the share of the light through the leaves the shadow of the crown holds back
+const float LEAF_TRANSLUCENCY_SHADOW = 0.5;
+
 // light of a light from Light_dir reflected by the surface, in the units of the diffuse shading (a white lambertian surface
 // facing the light reflects 1 of it): pi times the cook-torrance brdf with schlick's fresnel of F0, times n.l. Limit caps the
 // brdf without the n.l
@@ -1213,6 +1220,11 @@ vec3 shade_surface(vec3 fragcolor, vec3 fragnormal, vec3 texturecolor, float ref
     // nothing to the highlight
     if (!sunless)
         fragcolor += sunlight * (sun_NdotL * (1.0 - (1.0 - shadowtone) * shadow));
+    // the sun through a leaf, the more the nearer the sun is behind it as seen. the leaves seen against the sun are on the far
+    // side of the crown, in its shadow, which the light still comes through: the shadow holds back only a share of it
+    if (!sunless && translucency > 0.0)
+        fragcolor += sunlight * (translucency * pow(max(dot(-view_dir, light_dir), 0.0), LEAF_TRANSLUCENCY_FOCUS)
+                                 * (1.0 - LEAF_TRANSLUCENCY_SHADOW * shadow));
     vec3 specular = matte ? vec3(0.0) : sunlight * specular_light(light_dir, fragnormal, f0, roughness, SUN_BRDF_LIMIT) * (1.0 - shadow);
 
     vec3 lampspecular = vec3(0.0);

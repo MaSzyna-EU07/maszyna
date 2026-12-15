@@ -47,6 +47,9 @@ bool is_tree_model(std::string_view Filename);
 // a submodel of a model drawn from both sides, its faces not culled: the leaves of a tree of TreeGenX (seen_from_both_sides()).
 // every submodel of any other model is culled as it always was. Filename: of the model, as is_tree_model() takes it
 bool two_sided_submodel(std::string_view Filename, std::string_view Submodel);
+// a texture of the leaves of a tree of TreeGenX (<species>_leaves<shade> in its folder), with or without the extension: the
+// material made for it lets the sun through (treegenx.translucency, mat_leaves.frag). no texture of any other model is
+bool translucent_leaves(std::string_view Texture);
 
 // a variant of the pool
 struct variant

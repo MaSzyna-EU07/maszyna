@@ -37,6 +37,9 @@ void main()
 	vec3 fragcolor = ambient;
 	vec3 fragnormal = normalize(f_normal);
 	matte = true;
+#ifdef LEAF_TRANSLUCENCY
+	translucency = LEAF_TRANSLUCENCY;
+#endif
 	
 	fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, 0.0, 0.0, shadow_tone);
 	vec4 color = vec4(apply_fog(fragcolor), tex_color.a * alpha_mult);
