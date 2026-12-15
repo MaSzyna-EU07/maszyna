@@ -483,7 +483,7 @@ void load(registry &Registry)
 			WriteLog(std::format("Editor: {}, line {} skipped: {}", file_name, number, problem));
 		}
 	}
-	std::stable_sort(Registry.sources.begin(), Registry.sources.end(), [](source const &Left, source const &Right) { return Left.priority < Right.priority; });
+	std::ranges::stable_sort(Registry.sources, [](source const &Left, source const &Right) { return Left.priority < Right.priority; });
 	int counts[3]{0, 0, 0};
 	for (auto const &item : Registry.sources)
 		++counts[static_cast<int>(item.what)];
@@ -1272,7 +1272,7 @@ void sample_heights(raster const &Raster, source const &Source, target_grid cons
 			auto const at = [&](int const C, int const R) { return Raster.heights[static_cast<std::size_t>(R) * Raster.width + C]; };
 			float const corners[4]{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			auto &value{Out[static_cast<std::size_t>(row) * Grid.width + column]};
-			if (std::all_of(std::begin(corners), std::end(corners), [](float const V) { return std::isfinite(V); }))
+			if (std::ranges::all_of(corners, [](float const V) { return std::isfinite(V); }))
 				value = static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
 			else
 				value = corners[(fr > 0.5 ? 2 : 0) + (fc > 0.5 ? 1 : 0)];
@@ -1539,7 +1539,7 @@ bool layer(editor_http::client &Client, std::string const &Name, area const &Are
            std::string &Error, editor_http::stop_check const &Stop, bool const Plain)
 {
 	auto sources{sources_for(kind::map, Area)};
-	sources.erase(std::remove_if(sources.begin(), sources.end(), [&](source const &Item) { return Item.name != Name; }), sources.end());
+	std::erase_if(sources, [&Name](source const &Item) { return Item.name != Name; });
 	if (Plain)
 		for (auto &item : sources)
 			item.magnify = 1;
