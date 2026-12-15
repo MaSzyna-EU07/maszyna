@@ -27,7 +27,7 @@ namespace
 
 std::string lowered(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
@@ -74,7 +74,7 @@ std::optional<glm::dvec2> origin_of_files()
 				std::string name;
 				if ((words >> name) && (name.find("//") != 0))
 				{
-					std::replace(name.begin(), name.end(), '\\', '/');
+					std::ranges::replace(name, '\\', '/');
 					files.emplace_back(scenery_file(name));
 				}
 			}
