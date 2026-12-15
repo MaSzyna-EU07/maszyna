@@ -1101,8 +1101,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_update.start();
     // physics.parallelupdate: not in an update with consists going kinematically (physics.lod), whose vehicles the stages don't
     // know: that update goes one vehicle after another
-    auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
-    if( Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
+    if( auto const kinematics { std::ranges::any_of( coarse, []( std::uint8_t const Mark ) { return Mark >= kinematicTick; } ) };
+        Global.physics_parallelupdate && ( false == network ) && ( false == kinematics ) ) {
         update_staged( Deltatime, totaltime, coarse, counted );
         for( std::size_t index = 0; index < m_updatetimes.size(); ++index ) {
             Timer::subsystem.vehicles_update_kind[ kinds[ index ] ].add( m_updatetimes[ index ] );
