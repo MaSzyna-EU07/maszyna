@@ -358,7 +358,7 @@ struct named_item {
 };
 
 struct named_table {
-	std::map<std::string, named_item *> items;
+	std::map<std::string, named_item *, std::less<>> items;
 	named_item *find(std::string const &Name) const {
 		auto const lookup{items.find(Name)};
 		return lookup != items.end() ? lookup->second : nullptr;
