@@ -732,9 +732,9 @@ std::vector<profile_edge> contact_profile_edges( double const Diameter, double c
     points.emplace_back( 0.0, radius ); round.push_back( true );
     std::vector<profile_edge> edges;
     // spód (płaski, gdy starty) - od lewej do prawej
-    if( wearx > 1e-6 && bottom > -radius + 1e-6 ) { edges.push_back( { -wearx, bottom, wearx, bottom, false } ); }
+    if( wearx > 1e-6 && bottom > -radius + 1e-6 ) { edges.emplace_back( -wearx, bottom, wearx, bottom, false ); }
     for( std::size_t k = 0; k + 1 < points.size(); ++k ) {
-        edges.push_back( { points[ k ].first, points[ k ].second, points[ k + 1 ].first, points[ k + 1 ].second, round[ k ] } );
+        edges.emplace_back( points[ k ].first, points[ k ].second, points[ k + 1 ].first, points[ k + 1 ].second, round[ k ] );
     }
     // lewa połowa: lustro prawej, od wierzchu do spodu
     auto const right { edges.size() };
@@ -945,7 +945,7 @@ void build_crossing_limiter( crossing_point const &Crossing, double const Radius
     if( Profile != nullptr && Profile->profiled ) {
         for( auto const &edge : contact_profile_edges( 2.0 * Radius, 0.0 ) ) {
             // lustro w poziomie odwraca obieg - końce zamienione, żeby został przeciwny do ruchu wskazówek zegara
-            flipped.push_back( { edge.u1, -edge.v1, edge.u0, -edge.v0, edge.round } );
+            flipped.emplace_back( edge.u1, -edge.v1, edge.u0, -edge.v0, edge.round );
         }
     }
     auto const segment = [ &Wires, &flipped, Radius ]( vec3 const &From, vec3 const &To ) {
