@@ -894,7 +894,7 @@ void AtpTool::Click()
 	}
 	if (target == nullptr)
 		return;
-	auto *point{place(*target, targetOffset, facingOf(targetWay))};
+	auto const *point{place(*target, targetOffset, facingOf(targetWay))};
 	if (point == nullptr)
 		return;
 	if (point->Definition().signal.empty())
