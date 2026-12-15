@@ -181,8 +181,8 @@ public:
 
 private:
 // types
-    typedef std::vector<opengl_material> material_sequence;
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    using material_sequence = std::vector<opengl_material>;
+    using index_map = std::unordered_map<std::string, std::size_t>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:
