@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
+#include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -2250,6 +2251,8 @@ bool TTrack::Switch(int i, float const t, float const d)
         }
         else if (eType == tt_Table)
         { // blokowanie (0, szukanie torów) lub odblokowanie (1, rozłączenie) obrotnicy
+            // the thread laying out the sleepers reads the directories of the cells and the links of the tracks with no lock
+            track_sleepers::settle_background();
             // 1 releases the turntable to turn and 0 locks it, as the comment above says: the state is kept in CurrentIndex, which
             // RaAnimate() and InMovement() take as 0 locked (not animated), 1 turning
             if (i)
