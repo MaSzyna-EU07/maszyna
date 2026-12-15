@@ -15,7 +15,7 @@ on:
 permissions: {}
 
 # A newer push to a pull request makes the run for its older commit pointless, so that run is
-# cancelled (sonar.yml then marks the analysis of the older commit as skipped). A push to master
+# cancelled (sonar.yml then cancels the analysis of the older commit too, if one is going). A push to master
 # gets a group of its own, its commit, so the runs on master are neither cancelled nor held back
 # by one another.
 concurrency:
