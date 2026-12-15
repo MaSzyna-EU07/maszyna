@@ -160,7 +160,7 @@ bool renderLowerLevels(EtcsBaliseLevelOrder &Order, std::array<char const *, 4> 
 	}
 	item_tooltip("The order lists the levels in their priority (packet 41): a train takes the first one it is fitted for, as level 2, else level 1, else SHP. A train fitted for none of them leaves the order");
 	// a level twice: the later one is never taken
-	std::vector<physics::EtcsLevel> seen{Order.level};
+	std::vector seen{Order.level};
 	std::erase_if(Order.alternatives, [&seen](physics::EtcsLevel const Level) {
 		if (std::ranges::find(seen, Level) != seen.end())
 			return true;
