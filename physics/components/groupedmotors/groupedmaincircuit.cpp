@@ -201,6 +201,10 @@ std::string physics::GroupedMainCircuit::missingOfVehicle(Definition const &vehi
 	{
 		return "DieselTorqueModel=Yes";
 	}
+	if (auto what{fieldsAheadMissing()}; false == what.empty())
+	{
+		return what;
+	}
 	if (grouped().config.schedule.empty())
 	{
 		return "LoadSchedule:";
@@ -208,6 +212,16 @@ std::string physics::GroupedMainCircuit::missingOfVehicle(Definition const &vehi
 	if (static_cast<int>(grouped().groups.Motors()) != vehicle.poweredAxles)
 	{
 		return std::format("as many motors in MotorGroups: as powered axles, {}", vehicle.poweredAxles);
+	}
+	return {};
+}
+
+std::string physics::GroupedMainCircuit::fieldsAheadMissing() const
+{
+	// the fields ahead of the armatures are worked out for two groups, a group to a bogie
+	if (auto const &groups{grouped().groups}; groups.HasFieldsAhead() && (groups.config.groups != 2 || false == groups.config.byBogie))
+	{
+		return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
 	}
 	return {};
 }

@@ -320,10 +320,9 @@ std::string physics::sm41::MainCircuit::missing(Definition const &vehicle) const
 	{
 		return "DieselTorqueModel=Yes";
 	}
-	// the fields ahead of the armatures are worked out for two groups, a group to a bogie
-	if (auto const &groups{circuit.groups}; groups.HasFieldsAhead() && (groups.config.groups != 2 || false == groups.config.byBogie))
+	if (auto what{fieldsAheadMissing()}; false == what.empty())
 	{
-		return "two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes";
+		return what;
 	}
 	// the regulator of the exciter holds the revolutions of the position against the stop of the governor's rack
 	if (vehicle.fillSteps == 0)

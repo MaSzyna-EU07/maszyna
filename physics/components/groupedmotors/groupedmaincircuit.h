@@ -76,6 +76,8 @@ class GroupedMainCircuit : public DieselElectricMainCircuit
 	void readLoadScheduleRow(cParser &parser);
 	// what the circuit misses of the rest of the definition, besides its own parts; empty, nothing
 	std::string missingOfVehicle(Definition const &vehicle) const;
+	// what the fields ahead of the armatures (FieldShuntRes, BridgeRes) need of MotorGroups:; empty, nothing
+	std::string fieldsAheadMissing() const;
 
 	// the inputs of a step of the circuit by those of the vehicle
 	GroupedCircuit::Inputs circuitInputs(Inputs const &in) const;
