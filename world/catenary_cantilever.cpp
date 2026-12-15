@@ -1155,7 +1155,7 @@ public:
         if( Registration != nullptr ) { m_points[ "registration" ] = { Registration->clamp, Registration->tube }; }
         for( auto const &[ pointName, inputPoint ] : Input.points ) { m_points[ pointName ] = to_vec( inputPoint ); }
         // obejma linki na wysięgu pomocniczym (6011, 6111) przesunięta wzdłuż niego (korekta z terenu, użytkownik 2026-11-18)
-        if( auto const shift { Input.overrides.find( "#cord_shift" ) }; shift != Input.overrides.end() && m_points.count( "registration" ) ) {
+        if( auto const shift { Input.overrides.find( "#cord_shift" ) }; shift != Input.overrides.end() && m_points.contains( "registration" ) ) {
             m_points[ "registration" ].y += std::stod( shift->second );
         }
     }
@@ -1403,7 +1403,7 @@ private:
         auto const band { m_input.overrides.find( "#cord_band" ) };
         auto const at { m_input.overrides.find( "#cord_band_at" ) };
         auto const strut { m_lines.find( "strut" ) };
-        if( band == m_input.overrides.end() || at == m_input.overrides.end() || strut == m_lines.end() || 0 == strut->second.stations.count( "head_clamp" ) ) { return false; }
+        if( band == m_input.overrides.end() || at == m_input.overrides.end() || strut == m_lines.end() || false == strut->second.stations.contains( "head_clamp" ) ) { return false; }
         auto const *bandpart { m_catalog.part( band->second ) };
         if( bandpart == nullptr ) { m_result.warnings.push_back( "cantilever " + m_label + ": cord band \"" + band->second + "\" isn't in the catalogue" ); return false; }
         auto const station { strut->second.stations.at( "head_clamp" ) - std::stod( at->second ) };
