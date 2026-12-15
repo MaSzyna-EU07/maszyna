@@ -103,7 +103,7 @@ fitting_point( std::string const &Model, std::string const &Name, glm::dvec3 &Po
     if( auto const found { entry.points.find( Name ) }; found != entry.points.end() ) { Point = found->second; return true; }
     auto const *submodel { entry.model->GetFromName( Name ) };
     Point = submodel != nullptr ? glm::dvec3( submodel->offset() ) : glm::dvec3 { 0.0 };
-    entry.points.emplace( Name, Point );
+    entry.points.try_emplace( Name, Point );
     return true;
 }
 
