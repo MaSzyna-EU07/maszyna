@@ -466,7 +466,7 @@ struct earthing {
     }
     // zapisuje ustawienia słupa (domyślne usuwają wpis)
     void set_holder( earthing_holder const &Holder ) {
-        holders.erase( std::remove_if( holders.begin(), holders.end(), [ & ]( earthing_holder const &H ) { return H.pole == Holder.pole; } ), holders.end() );
+        std::erase_if( holders, [ &Holder ]( earthing_holder const &H ) { return H.pole == Holder.pole; } );
         if( false == Holder.plain() ) { holders.push_back( Holder ); }
     }
 };
