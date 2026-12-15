@@ -186,7 +186,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	message.authority = authority;
 	yieldToTracks(walk.signalSpeeds, Facts, walk.end);
 	// the speed in force: the least of the track, the speed events and the signals passed
-	std::vector<double> places{0.0};
+	std::vector places{0.0};
 	std::array<std::vector<RouteSpeed> const *, 3> const layers{&Facts.trackSpeeds, &walk.eventSpeeds, &walk.signalSpeeds};
 	for (auto const *layer : layers)
 		for (auto const &step : *layer)
