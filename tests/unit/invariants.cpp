@@ -2,7 +2,6 @@
 #include "invariants.h"
 
 #include <cmath>
-#include <cstdio>
 #include <initializer_list>
 #include <utility>
 
