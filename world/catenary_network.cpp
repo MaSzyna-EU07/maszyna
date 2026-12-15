@@ -106,14 +106,17 @@ void type_registry::load_tables() {
         if( line.empty() || line[ 0 ] == '#' ) { continue; }
         std::istringstream stream { line };
         stream.imbue( std::locale::classic() );
-        std::string kind, key;
+        std::string kind;
+        std::string key;
         stream >> kind >> key;
         if( kind == "wire" ) {
-            double mass { 0.0 }, diameter { 0.0 };
+            double mass { 0.0 };
+            double diameter { 0.0 };
             stream >> mass >> diameter;
             if( stream.fail() || mass <= 0.0 ) { report( std::format( "Catenary: bad wire entry in \"{}\" (line {})", filename, linenumber ) ); continue; }
             // dalej opcjonalnie: przekrój mm² i moduł sprężystości GPa
-            double area { 0.0 }, modulus { 0.0 };
+            double area { 0.0 };
+            double modulus { 0.0 };
             if( stream >> area ) { stream >> modulus; }
             m_wires[ key ] = { mass, diameter * 0.001, std::max( 0.0, area ) * 1e-6, std::max( 0.0, modulus ) * 1e9 };
         }
@@ -639,8 +642,10 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
     auto const u { cross( v, axis ) };  // cross( axis, u ) == v, jak w add_prism
     auto const unit = []( vec3 const &Vector ) { auto const n { norm( Vector ) }; return n > 1e-12 ? Vector * ( 1.0 / n ) : Vector; };
     for( auto const &edge : Edges ) {
-        auto const p0 { u * edge.u0 + v * edge.v0 }, p1 { u * edge.u1 + v * edge.v1 };
-        vec3 n0, n1;
+        auto const p0 { u * edge.u0 + v * edge.v0 };
+        auto const p1 { u * edge.u1 + v * edge.v1 };
+        vec3 n0;
+        vec3 n1;
         if( edge.round ) {
             n0 = unit( p0 );
             n1 = unit( p1 );
@@ -650,7 +655,10 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
             n0 = unit( u * ( edge.v1 - edge.v0 ) - v * ( edge.u1 - edge.u0 ) );
             n1 = n0;
         }
-        solid_vertex const f0 { From + p0, n0 }, f1 { From + p1, n1 }, t0 { To + p0, n0 }, t1 { To + p1, n1 };
+        solid_vertex const f0 { From + p0, n0 };
+        solid_vertex const f1 { From + p1, n1 };
+        solid_vertex const t0 { To + p0, n0 };
+        solid_vertex const t1 { To + p1, n1 };
         Output.insert( Output.end(), { f0, f1, t0,  f1, t1, t0 } );
         // przekrój obiega się przeciwnie do ruchu wskazówek patrząc od strony osi (u × v = oś); profil gwiaździsty względem osi
         if( CapTo ) { Output.insert( Output.end(), { { To, axis }, { t0.position, axis }, { t1.position, axis } } ); }
@@ -690,18 +698,23 @@ std::vector<profile_edge> contact_profile_edges( double const Diameter, double c
     constexpr double pi { 3.14159265358979323846 };
     auto const radius { 0.5 * Diameter };
     auto const scale { Diameter / 0.012 };
-    auto const neckx { 0.5 * ( 0.0087 - 0.0025 ) * scale }, necky { 0.00138 * scale };
+    auto const neckx { 0.5 * ( 0.0087 - 0.0025 ) * scale };
+    auto const necky { 0.00138 * scale };
     auto const headx { 0.5 * 0.0087 * scale };
     auto const heady { std::sqrt( std::max( 0.0, radius * radius - headx * headx ) ) };
     // dolna ścianka rowka od szyjki na zewnątrz i w dół pod 27°, do koła
-    auto const dx { std::cos( 27.0 * pi / 180.0 ) }, dy { -std::sin( 27.0 * pi / 180.0 ) };
+    auto const dx { std::cos( 27.0 * pi / 180.0 ) };
+    auto const dy { -std::sin( 27.0 * pi / 180.0 ) };
     auto const b { neckx * dx + necky * dy };
     auto const t { -b + std::sqrt( std::max( 0.0, b * b - ( neckx * neckx + necky * necky - radius * radius ) ) ) };
-    auto const meetx { neckx + t * dx }, meety { necky + t * dy };
+    auto const meetx { neckx + t * dx };
+    auto const meety { necky + t * dy };
     // spód starty: cięciwa na wysokości -R + Wear (najwyżej do 40% średnicy)
     auto const bottom { -radius + std::clamp( Wear, 0.0, 0.4 * Diameter ) };
     auto const wearx { std::sqrt( std::max( 0.0, radius * radius - bottom * bottom ) ) };
-    auto const start { std::atan2( bottom, wearx ) }, meet { std::atan2( meety, meetx ) }, head { std::atan2( heady, headx ) };
+    auto const start { std::atan2( bottom, wearx ) };
+    auto const meet { std::atan2( meety, meetx ) };
+    auto const head { std::atan2( heady, headx ) };
     // prawa połowa od spodu do wierzchu: punkty i czy odcinek do następnego jest łukiem
     std::vector<std::pair<double, double>> points;
     std::vector<bool> round;
@@ -747,7 +760,8 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
         return std::array<long long, 3> { std::llround( P.x * 1e4 ), std::llround( P.y * 1e4 ), std::llround( P.z * 1e4 ) }; };
     for( auto const &element : Geometry.elements ) { ++ends[ key( element.from ) ]; ++ends[ key( element.to ) ]; }
     for( auto const &element : Geometry.elements ) {
-        auto const capfrom { ends[ key( element.from ) ] == 1 }, capto { ends[ key( element.to ) ] == 1 };
+        auto const capfrom { ends[ key( element.from ) ] == 1 };
+        auto const capto { ends[ key( element.to ) ] == 1 };
         switch( element.kind ) {
             case element_kind::contact: {
                 if( profile.empty() ) { add_prism( Wires, element.from, element.to, contactradius, 6, capfrom, capto ); }
@@ -838,15 +852,18 @@ void crossing_points( span_geometry const &Mine, span_geometry const &Other, dou
 
     for( auto const &a : Mine.elements ) {
         if( a.kind != element_kind::contact ) { continue; }
-        auto const ax { a.to.x - a.from.x }, az { a.to.z - a.from.z };
+        auto const ax { a.to.x - a.from.x };
+        auto const az { a.to.z - a.from.z };
         auto const length { std::sqrt( ax * ax + az * az ) };
         if( length < 1e-6 ) { continue; }
         for( auto const &b : Other.elements ) {
             if( b.kind != element_kind::contact ) { continue; }
-            auto const bx { b.to.x - b.from.x }, bz { b.to.z - b.from.z };
+            auto const bx { b.to.x - b.from.x };
+            auto const bz { b.to.z - b.from.z };
             auto const denominator { ax * bz - az * bx };
             if( std::abs( denominator ) < 1e-9 ) { continue; }
-            auto const cx { b.from.x - a.from.x }, cz { b.from.z - a.from.z };
+            auto const cx { b.from.x - a.from.x };
+            auto const cz { b.from.z - a.from.z };
             auto const t { ( cx * bz - cz * bx ) / denominator };
             auto const u { ( cx * az - cz * ax ) / denominator };
             if( t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0 ) { continue; }
@@ -947,7 +964,8 @@ void build_crossing_limiter( crossing_point const &Crossing, double const Radius
     };
     if( Crossing.spread ) {
         // od przed pierwszym do za ostatnim przejściem: odcinek przewodu 1,0 m poza skrajne przejścia, zaciski 0,9 m poza nie
-        auto first { Crossing.position - along * 1.0 }, second { Crossing.last + along * 1.0 };
+        auto first { Crossing.position - along * 1.0 };
+        auto second { Crossing.last + along * 1.0 };
         first.y += lift; second.y += lift;
         segment( first, second );
         clamp( Crossing.position - along * 0.9 );
