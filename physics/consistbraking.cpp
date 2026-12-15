@@ -151,7 +151,7 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
          || Lead.Doors.instances[ VehicleSide::right ].open_permit ) );
     state.doorisopen &= !(Lead.brakes.spring.releasesParkingWithDoorOpen && Lead.brakes.spring.isActive);
 
-    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || Lead.brakes.distributor->GetEDBCP()))
+    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || static_cast<bool>(Lead.brakes.distributor->GetEDBCP())))
     {
         Lead.ShuntMode = true;
     }
