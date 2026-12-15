@@ -267,8 +267,10 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 	// the level whose pixel is closest to that of the screen
 	auto const level{std::clamp(static_cast<int>(std::lround(std::log2(std::max(1.0, View.scale)))), 0, max_level)};
 	auto const side{side_of(level)};
-	auto const first_x{static_cast<int>(std::floor(west / side))}, last_x{static_cast<int>(std::floor(east / side))};
-	auto const first_y{static_cast<int>(std::floor(south / side))}, last_y{static_cast<int>(std::floor(north / side))};
+	auto const first_x{static_cast<int>(std::floor(west / side))};
+	auto const last_x{static_cast<int>(std::floor(east / side))};
+	auto const first_y{static_cast<int>(std::floor(south / side))};
+	auto const last_y{static_cast<int>(std::floor(north / side))};
 	// too many tiles for the view: the map is too small at this scale, nothing asked for
 	if (static_cast<long long>(last_x - first_x + 1) * (last_y - first_y + 1) > static_cast<long long>(kept_tiles / 2))
 		return;
@@ -306,12 +308,15 @@ void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::func
 	for (int up = 1; up <= 3 && level + up <= max_level; ++up)
 	{
 		auto const coarse{side_of(level + up)};
-		auto const cx{static_cast<int>(std::floor(ix * side / coarse))}, cy{static_cast<int>(std::floor(iy * side / coarse))};
+		auto const cx{static_cast<int>(std::floor(ix * side / coarse))};
+		auto const cy{static_cast<int>(std::floor(iy * side / coarse))};
 		auto const *shown{ready({level + up, cx, cy})};
 		if (shown == nullptr)
 			continue;
-		auto const u0{static_cast<float>((ix * side - cx * coarse) / coarse)}, u1{static_cast<float>(((ix + 1) * side - cx * coarse) / coarse)};
-		auto const v0{static_cast<float>(((cy + 1) * coarse - (iy + 1) * side) / coarse)}, v1{static_cast<float>(((cy + 1) * coarse - iy * side) / coarse)};
+		auto const u0{static_cast<float>((ix * side - cx * coarse) / coarse)};
+		auto const u1{static_cast<float>(((ix + 1) * side - cx * coarse) / coarse)};
+		auto const v0{static_cast<float>(((cy + 1) * coarse - (iy + 1) * side) / coarse)};
+		auto const v1{static_cast<float>(((cy + 1) * coarse - iy * side) / coarse)};
 		quad(shown->texture, ImVec2(u0, v0), ImVec2(u1, v1));
 		return;
 	}
