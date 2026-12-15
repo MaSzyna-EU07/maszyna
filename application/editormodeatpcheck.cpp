@@ -321,8 +321,7 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 	if (Definition.kind == kEtcsMarkerKind)
 		return;
 	auto const variants{EtcsBaliseVariants(Definition)};
-	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
-	if (byCell && Definition.memcell.empty())
+	if (auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })}; byCell && Definition.memcell.empty())
 		Problems.emplace_back(false, STR("It has variants but no memory cell: it sends only what it always sends"));
 	// a track condition of a kind the trains don't know is dropped as the group is read
 	for (auto const &[key, value] : Definition.data)
@@ -348,8 +347,7 @@ void AtpTool::etcsProblems(TrackPoint const &Point, TrackPointDefinition const &
 		Problems.emplace_back(false, STR("It sends nothing: no authority, no level transition, no announcements"));
 	else if (Definition.facing == TrackPointFacing::both)
 		Problems.emplace_back(false, STR("It's read both ways: a train running against it takes what it sends for its own way ahead. Make it face the trains it is for"));
-	auto const level1{always.levelOrder.has_value() && always.levelOrder->Orders(physics::EtcsLevel::level1)};
-	if (always.authority && Definition.signal.empty() && false == level1)
+	if (auto const level1{always.levelOrder.has_value() && always.levelOrder->Orders(physics::EtcsLevel::level1)}; always.authority && Definition.signal.empty() && false == level1)
 		Problems.emplace_back(false, STR("It gives the authority of the route ahead but belongs to no signal: bind it to the signal it stands at"));
 	plkProblems(Point, Definition, always, Problems);
 }
