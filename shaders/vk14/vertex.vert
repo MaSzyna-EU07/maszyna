@@ -48,7 +48,8 @@ void main()
 	f_coord = v_coord;
 	f_pos = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// the velocity takes the vertex to where it swayed in the frame the future points to (tree_wind_past)
+	f_clip_future_pos = (projection * future) * (mv * vec4(v_vert, 1.0) + vec4(tree_sway_at(v_userdata, mv, tree_wind_past), 0.0));
 
 	gl_Position = f_clip_pos;
 	gl_PointSize = param[1].x;

@@ -664,7 +664,7 @@ struct global_settings {
     // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
     // kept apart for each share
     float treegenx_share = 1.f;
-    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6); off, they stand still
+    // treegenx.wind: the trees of TreeGenX sway in the wind of the simulation (tree_sway.glsl, opengl 4.6 and vulkan); off, they stand still
     bool treegenx_wind = true;
     // the time of the year the trees of TreeGenX are made for: auto (from the date the scenery starts at), spring, summer, autumn, winter
     std::string treegenx_season{"auto"};
