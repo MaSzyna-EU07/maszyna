@@ -978,10 +978,7 @@ bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string const &
 
 bool cantilever_catalog::drops_interchangeable( std::string const &First, std::string const &Second ) const {
     if( First == Second ) { return false == First.empty(); }
-    for( auto const &beam : m_beams ) {
-        if( drop_fits( beam.second, First ) && drop_fits( beam.second, Second ) ) { return true; }
-    }
-    return false;
+    return std::ranges::any_of( m_beams | std::views::values, [ &First, &Second ]( gantry_beam const &Beam ) { return drop_fits( Beam, First ) && drop_fits( Beam, Second ); } );
 }
 
 gantry_beam const *cantilever_catalog::beam( std::string const &Name ) const {
