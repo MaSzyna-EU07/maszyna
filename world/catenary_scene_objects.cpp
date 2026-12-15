@@ -180,7 +180,7 @@ bool
 catenary_span_reload( TTraction *Span, std::string const &Name, std::string const &Body ) {
 
     if( Span == nullptr || Span->m_geometry == null_handle || Span->name() != Name ) { return false; }
-    auto const location { Span->location() };
+    auto const &location { Span->location() };
     if( false == simulation::Region->point_inside( location ) ) { return false; }
     auto const *const section { &simulation::Region->section( location ) };
     auto const parallel { Span->asParallel };
