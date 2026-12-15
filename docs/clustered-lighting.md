@@ -39,7 +39,7 @@ when the lights are not clustered; then only headlights are written, from slot 1
 
 ## Frame order
 
-In `Render_pass()` for the color pass of a view (`opengl46_renderer.cpp`):
+In `Render_pass()` for the color pass of a view (`rendering/opengl46/opengl46renderer.cpp`):
 
 1. `Update_Clusters(vp)`: `cluster_grid::update()` compares the projection and near / far plane with those the
    boxes were built for. When they differ, `cluster_build.comp` recomputes the boxes (one invocation per
