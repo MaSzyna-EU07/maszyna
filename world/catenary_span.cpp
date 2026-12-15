@@ -230,18 +230,40 @@ plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
     return ( ( Point.x - Traction.pPoint1.x ) * dx + ( Point.z - Traction.pPoint1.z ) * dz ) / length;
 }
 
+// czy miejsce leży w przerwie na izolator sekcyjny: Which 0 - przewodów jezdnych, 1 - liny nośnej
+bool
+in_gap( catenary_span const &Span, int const Which, double const At ) {
+    return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
+}
+
+// odcinek przewodu albo liny bez części w przerwie; A, B - położenie jego końców wzdłuż przęsła
+void
+keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
+    auto const lo { std::min( a, b ) }, hi { std::max( a, b ) };
+    if( hi <= g0 || lo >= g1 || hi - lo < 1e-9 ) { kept.push_back( element ); return; }
+    auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
+        return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
+    };
+    // części odcinka przed przerwą i za nią
+    auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
+    if( lo < g0 ) {
+        auto piece { element };
+        if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
+        kept.push_back( piece );
+    }
+    if( hi > g1 ) {
+        auto piece { element };
+        if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
+        kept.push_back( piece );
+    }
+}
+
 // przerwy na izolator sekcyjny: odcinki przewodów jezdnych i liny nośnej w przerwie wycięte, wieszaki i ich uchwyty w przerwach usunięte
 void
 cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto const &span { *Traction.m_catenaryspan };
     if( false == span.gapped[ 0 ] && false == span.gapped[ 1 ] ) { return; }
-    auto const inside = [ & ]( int const Which, double const At ) {
-        return span.gapped[ Which ] && At > span.gap[ Which ][ 0 ] && At < span.gap[ Which ][ 1 ];
-    };
-    auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
-        return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
-    };
     std::vector<catenary::span_element> kept;
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
@@ -249,32 +271,18 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
         auto const a { plan_along( Traction, element.from ) }, b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
             // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
-            if( element.kind == catenary::element_kind::hanger && ( inside( 0, a ) || inside( 1, a ) ) ) { continue; }
+            if( element.kind == catenary::element_kind::hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
             kept.push_back( element );
             continue;
         }
         if( false == span.gapped[ which ] ) { kept.push_back( element ); continue; }
-        auto const g0 { span.gap[ which ][ 0 ] }, g1 { span.gap[ which ][ 1 ] };
-        auto const lo { std::min( a, b ) }, hi { std::max( a, b ) };
-        if( hi <= g0 || lo >= g1 || hi - lo < 1e-9 ) { kept.push_back( element ); continue; }
-        // części odcinka przed przerwą i za nią
-        auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
-        if( lo < g0 ) {
-            auto piece { element };
-            if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
-            kept.push_back( piece );
-        }
-        if( hi > g1 ) {
-            auto piece { element };
-            if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
-            kept.push_back( piece );
-        }
+        keep_outside_gap( element, a, b, span.gap[ which ][ 0 ], span.gap[ which ][ 1 ], kept );
     }
     Geometry.elements.swap( kept );
     Geometry.fittings.erase(
         std::remove_if( Geometry.fittings.begin(), Geometry.fittings.end(), [ & ]( catenary::span_fitting const &F ) {
             auto const d { plan_along( Traction, F.position ) };
-            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( inside( 0, d ) || inside( 1, d ) ); } ),
+            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); } ),
         Geometry.fittings.end() );
 }
 
@@ -923,46 +931,53 @@ struct clamp_taking {
             return true; } );
         geometry.elements.insert( geometry.elements.end(), dressed.begin(), dressed.end() );
     }
+    // model zacisku linki Y z miejscami, w których linka z niego wychodzi
+    struct y_clamp_part {
+        std::string model;
+        glm::dvec3 yend, ystart;
+        bool flip { false };    // model obrócony: wyjście linki leży przy jego zerze
+    };
+    // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
+    // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
+    bool old_y_clamp( y_clamp_part &Part ) {
+        glm::dvec3 a, b;
+        if( false == point( Part.model, "wire_2_start", a ) || false == point( Part.model, "wire_2_end", b ) || false == ( glm::length( a - b ) > 1e-6 ) ) { return false; }
+        Part.yend = a.y < b.y ? a : b;
+        Part.ystart = a.y < b.y ? b : a;
+        Part.flip = glm::dot( Part.yend - Part.ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X modelu (silnik: -x)
+        return true;
+    }
+    bool find_y_clamp( y_clamp_part &Part ) {
+        Part.model = y_clamp_model( definition.messenger_wire, old );
+        // dawny zacisk opisany jak nowe ("y_start" / "y_end", Jan 2026-12-06 przerabia modele) - jak nowe
+        auto const described { old && point( Part.model, "y_end", Part.yend ) };
+        if( old && false == described && false == old_y_clamp( Part ) ) { Part.model = y_clamp_model( definition.messenger_wire, false ); }
+        if( described || Part.model == y_clamp_model( definition.messenger_wire, false ) ) {
+            if( false == point( Part.model, "y_end", Part.yend ) ) { return false; }
+            if( false == point( Part.model, "y_start", Part.ystart ) ) { Part.ystart = Part.yend; }
+        }
+        return true;
+    }
     // zacisk linki Y (5520): +X modelu w stronę podwieszenia (przy początku przęsła -along, przy końcu +along); linka Y od podwieszenia
     // kończy się w "y_end". Tylko przy jednej linie nośnej (przy dwóch linka Y przechodzi w dolną linę)
     bool y_clamp( catenary::span_fitting const &Fitting ) {
         if( definition.type.messenger_count > 1 ) { return false; }
-        auto model { y_clamp_model( definition.messenger_wire, old ) };
-        glm::dvec3 yend, ystart;
-        auto flip { false };
-        // dawny zacisk opisany jak nowe ("y_start" / "y_end", Jan 2026-12-06 przerabia modele) - jak nowe
-        auto const described { old && point( model, "y_end", yend ) };
-        if( old && false == described ) {
-            // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
-            // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
-            glm::dvec3 a, b;
-            if( point( model, "wire_2_start", a ) && point( model, "wire_2_end", b ) && glm::length( a - b ) > 1e-6 ) {
-                yend = a.y < b.y ? a : b;
-                ystart = a.y < b.y ? b : a;
-                flip = glm::dot( yend - ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X modelu (silnik: -x)
-            }
-            else { model = y_clamp_model( definition.messenger_wire, false ); }
-        }
-        if( described || model == y_clamp_model( definition.messenger_wire, false ) ) {
-            if( false == point( model, "y_end", yend ) ) { return false; }
-            if( false == point( model, "y_start", ystart ) ) { ystart = yend; }
-        }
+        y_clamp_part part;
+        if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
         // przy którym końcu przęsła: linka Y kończy się tu ("to") - przy początku, zaczyna ("from") - przy końcu
-        auto atstart { false };
-        for( auto const &element : geometry.elements ) {
-            if( element.kind == catenary::element_kind::y_rope && same_point( element.to, position ) ) { atstart = true; break; }
-        }
+        auto const atstart { std::any_of( geometry.elements.begin(), geometry.elements.end(), [ &position ]( catenary::span_element const &Element ) {
+            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
         auto const toward { atstart ? along * -1.0 : along };
         // X modelu (silnik: -x) w stronę podwieszenia: "wzdłuż" części = góra × kierunek do podwieszenia
         // dawny zacisk z wyjściem linki przy zerze - X od podwieszenia
-        auto const place { place_along_x( position, flip ? toward * -1.0 : toward ) };
-        add( model, place );
-        auto const exit { fitting_point( place, yend ) };
+        auto const place { place_along_x( position, part.flip ? toward * -1.0 : toward ) };
+        add( part.model, place );
+        auto const exit { fitting_point( place, part.yend ) };
         trim_y( position, toward, exit );
         // kierunek wyjścia z zacisku; bez "y_start" (albo w tym samym miejscu) - poziomo w stronę podwieszenia
-        auto direction { exit - fitting_point( place, ystart ) };
+        auto direction { exit - fitting_point( place, part.ystart ) };
         if( glm::length( direction ) < 1e-6 ) { direction = toward; }
         bend_y( exit, direction );
         return true;
