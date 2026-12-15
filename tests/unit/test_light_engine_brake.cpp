@@ -17,6 +17,10 @@ auto const wagonByControl{Neighbour{true, true, false}};
 auto const poweredByScrew{Neighbour{true, false, true}};
 } // namespace
 
+// constexpr in earnest: Clang takes a constexpr function which no constant expression can call for an error
+static_assert(TrainBrakeActs(5.0, 5.0));
+static_assert(false == IndependentBrake(false, TrainBrakeActs(5.0, 5.0)));
+
 TEST_CASE("light engine brake: nothing coupled, or a powered vehicle coupled by control, keeps a light engine") {
 	CHECK(LightEngineSide(none));
 	CHECK(LightEngineSide(poweredByControl));
