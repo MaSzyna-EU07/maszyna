@@ -1242,7 +1242,7 @@ if (WITH_DISCORD_RPC)
 	add_subdirectory(ref/discord-rpc)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
 	# discord-rpc builds itself with /Wall (MSVC) or -Wall -Wextra -Wpedantic, which the rapidjson it includes doesn't stand:
-	# some 80 lines of the build log on Windows and the rest. It is built with the warnings of the project's default level instead
+	# some 80 lines of the build log on Windows and the rest. It is built with the compiler's default level instead, as the project sets none
 	get_target_property(EU07_DISCORD_OPTIONS discord-rpc COMPILE_OPTIONS)
 	if (EU07_DISCORD_OPTIONS)
 		list(REMOVE_ITEM EU07_DISCORD_OPTIONS /Wall -Wall -Wextra -Wpedantic)
