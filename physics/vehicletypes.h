@@ -171,13 +171,15 @@ constexpr std::array VehicleSides{VehicleSide::right, VehicleSide::left};
 /// <summary>The other end of the vehicle.</summary>
 constexpr VehicleEnd Opposite(VehicleEnd const vehicleEnd)
 {
-	return vehicleEnd == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front;
+	using enum VehicleEnd;
+	return vehicleEnd == front ? rear : front;
 }
 
 /// <summary>The other side of the vehicle.</summary>
 constexpr VehicleSide Opposite(VehicleSide const vehicleSide)
 {
-	return vehicleSide == VehicleSide::right ? VehicleSide::left : VehicleSide::right;
+	using enum VehicleSide;
+	return vehicleSide == right ? left : right;
 }
 
 /// <summary>The number of the end or the side, where a format or a count needs it.</summary>

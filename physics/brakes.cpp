@@ -368,19 +368,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	using enum weather_physics::brake_material;
 	switch (i_mat)
 	{
 	case bp_FR513:
 	case bp_FR510:
 	case bp_Cosid:
-		Material = weather_physics::brake_material::composite;
+		Material = composite;
 		break;
 	case bp_D1:
 	case bp_D2:
-		Material = weather_physics::brake_material::disc;
+		Material = disc;
 		break;
 	default:
-		Material = weather_physics::brake_material::cast_iron;
+		Material = cast_iron;
 	}
 }
 
