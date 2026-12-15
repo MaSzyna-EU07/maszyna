@@ -2975,10 +2975,6 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // duplicates of named tracks are currently experimentally allowed
         if( false == insert_named( simulation::Paths, path ) ) {
             ErrorLog( "Bad scenario: duplicate track name \"" + path->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
-/*
-            delete path;
-            delete pathnode;
-*/
         }
         scene::Groups.insert( scene::Groups.handle(), path );
         simulation::Region->insert_and_register( path );
@@ -4444,60 +4440,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
     return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
 }
 
-/*
 // stores class data in specified file, in legacy (text) format
-void
-state_serializer::export_as_text(std::string const &Scenariofile) const {
-
-    if( Scenariofile == "$.scn" ) {
-        ErrorLog( "Bad file: scenery export not supported for file \"$.scn\"" );
-    }
-    else {
-        WriteLog( "Scenery data export in progress..." );
-    }
-
-	auto filename { Scenariofile };
-	while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-		filename.erase( 0, 1 );
-    }
-	erase_extension( filename );
-	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
-
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
-	export_nodes_to_stream(scmdirtyfile, true);
-
-	std::ofstream scmfile { absfilename + ".scm" };
-	export_nodes_to_stream(scmfile, false);
-
-	// sounds
-	// NOTE: sounds currently aren't included in groups
-	scmfile << "// sounds\n";
-	Region->export_as_text( scmfile );
-
-	// heightmap terrain: the directive which opens its folder, so the scenery streams it on load (in every mode)
-	if( EditorTerrain.active() ) {
-		scmfile << "// heightmap terrain\nheightmap_terrain " << EditorTerrain.name() << " endheightmap_terrain\n";
-	}
-
-	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
-
-	std::ofstream ctrfile { absfilename + ".ctr" };
-	// mem cells
-	ctrfile << "// memory cells\n";
-	for( auto const *memorycell : Memory.sequence() ) {
-		if( ( true == memorycell->is_exportable )
-		 && ( memorycell->group() == null_handle ) ) {
-			memorycell->export_as_text( ctrfile );
-		}
-	}
-
-	// events
-	Events.export_as_text( ctrfile );
-
-    WriteLog( "Scenery data export done." );
-}
-*/
 void
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 

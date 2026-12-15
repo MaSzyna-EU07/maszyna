@@ -60,13 +60,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             // on the far end the crossfade section extends to the threshold point of the next chunk...
             for( std::size_t idx = 0; idx < m_soundchunks.size() - 1; ++idx ) {
                 m_soundchunks[ idx ].second.fadeout = static_cast<float>(m_soundchunks[ idx + 1 ].second.threshold);
-/*
-                m_soundchunks[ idx ].second.fadeout =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx + 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
@@ -74,13 +67,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
-/*
-                m_soundchunks[ idx ].second.fadein =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx - 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
 //            m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
@@ -361,13 +347,6 @@ sound_source::play( int const Flags ) {
     if( m_pitchvariation == 0.f ) {
         m_pitchvariation = 0.01f * static_cast<float>( LocalRandom( 97.5, 102.5 ) );
     }
-/*
-    if( ( ( m_flags & sound_flags::exclusive ) != 0 )
-     && ( sound( sound_id::end ).playing > 0 ) ) {
-        // request termination of the optional ending bookend for single instance sounds
-        m_stopend = true;
-    }
-*/
     // determine sound category
     // TBD, TODO: user-configurable
     m_properties.category = m_owner ? sound_category::vehicle : m_range < 0 ? sound_category::ambient : sound_category::local;
@@ -552,18 +531,6 @@ sound_source::update_basic( audio::openal_source &Source ) {
             m_stop = is_playing(); // end the stop mode when all active sounds are dead
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         // check and update if needed current sound properties
         update_location();
         update_soundproofing();
@@ -641,18 +608,6 @@ sound_source::update_combined( audio::openal_source &Source ) {
             }
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         if( ( soundhandle & sound_id::chunk ) != 0 ) {
             // for sound chunks, test whether the chunk should still be active given current value of the controlling variable
             if( ( m_flags & ( sound_flags::exclusive | sound_flags::looping ) ) != 0 ) {
@@ -969,7 +924,6 @@ sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 void
 sound_source::update_counter( sound_handle const Sound, int const Value ) {
 
-//    sound( Sound ).playing = std::max( 0, sound( Sound ).playing + Value );
     sound( Sound ).playing += Value;
     if( Value > 0 // a sound which starts, not one of two which ends
      && m_properties.gain > 0.f
@@ -979,7 +933,6 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
             ui::Transcripts.Add( buffer.caption );
         }
     }
-//    assert( sound( Sound ).playing >= 0 );
     if( sound( Sound ).playing < 0 ) {
         // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
         // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),

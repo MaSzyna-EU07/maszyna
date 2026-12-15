@@ -355,7 +355,6 @@ TTrack * TTrack::NullCreate(int dir)
 			p2 = p1 - 450.0 * glm::normalize(SwitchExtension->Segments[1]->GetDirection2()); // przedłużenie na wprost
 			trk->Segment->Init(p1, p2, 5, glm::degrees(r2), 70.0); // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
             ConnectNextPrev(trk, 0);
-            // trk->ConnectPrevNext(trk,dir);
             SetConnections(1); // skopiowanie połączeń
             Switch(1); // bo się przełączy na 0, a to coś chce się przecież wykoleić na bok
             break; // do drugiego zwrotnicy... nie zadziała?
@@ -2479,25 +2478,20 @@ int TTrack::CrossSegment(int from, int into)
     switch (into)
     {
     case 0: // stop
-//        WriteLog( "Stopping in P" + to_string( from + 1 ) + " on " + name() );
         break;
     case 1: // left
-//        WriteLog( "Turning left from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iLewo4[from] : iLewo3[from];
         break;
     case 2: // right
-//        WriteLog( "Turning right from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iPrawo4[from] : iPrawo3[from];
         break;
     case 3: // stright
-//        WriteLog( "Going straight from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iProsto4[from] : iProsto3[from];
         break;
     }
     if (i)
     {
         Segment = SwitchExtension->Segments[abs(i) - 1];
-        // WriteLog("Selected segment: "+AnsiString(abs(i)-1));
     }
     return i;
 };
@@ -4312,13 +4306,11 @@ void join_plain_finish( TTrack &Track, TTrack *Matching, int const Connection ) 
             Matching->Switch( 1 );
             Track.ConnectNextPrev( Matching, 2 );
             Matching->SetConnections( 1 ); // robi też Switch(0)
-            // tmp->Switch(0);
             break;
         case 5:
             Matching->Switch( 1 );
             Track.ConnectNextNext( Matching, 3 );
             Matching->SetConnections( 1 ); // robi też Switch(0)
-            // tmp->Switch(0);
             break;
         default:
             break;

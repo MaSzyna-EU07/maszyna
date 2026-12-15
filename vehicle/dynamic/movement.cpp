@@ -309,9 +309,6 @@ void TDynamicObject::place_by_axles()
             // można by pobrać wektory normalne z toru...
 			mMatrix = glm::rotate(glm::dmat4(1.0), roll * 0.5, vFront); // ta macierz jest potrzebna głównie do wyświetlania // obrót wzdłuż osi o przechyłkę
 			vUp = glm::dvec3(mMatrix * glm::dvec4(vUp, 0.0)); // wektor w górę pojazdu (przekręcenie na przechyłce)
-            // vLeft=mMatrix*DynamicObject->vLeft;
-            // vUp=CrossProduct(vFront,vLeft); //wektor w górę
-            // vLeft=Normalize(CrossProduct(vWorldUp,vFront)); //wektor w lewo
             vLeft = glm::normalize(glm::cross(vUp, vFront)); // wektor w lewo
             // vUp=CrossProduct(vFront,vLeft); //wektor w górę
         }
@@ -380,28 +377,6 @@ void TDynamicObject::place_by_axles()
                         default: {break; }
                     }
                     fShade = std::lerp( shadefrom, shadeto, static_cast<float>( d ) );
-/*
-                    switch (t0->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // drugi tor ma e_flat
-                    case e_canyon:
-                        fShade = (d * 0.65) + (1.0 - d);
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = (d * 0.20) + (1.0 - d);
-                        break; // zacienienie w tunelu
-                    }
-                    switch (t1->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // pierwszy tor ma e_flat
-                    case e_canyon:
-                        fShade = d + (1.0 - d) * 0.65;
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = d + (1.0 - d) * 0.20;
-                        break; // zacienienie w tunelu
-                    }
-*/
                 }
             }
         }
