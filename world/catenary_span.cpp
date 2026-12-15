@@ -377,7 +377,7 @@ give_back_solid( catenary_span &Span, bool const Keep ) {
         release( Span.solid.copper );
         release( Span.solid.bronze );
         release( Span.solid.textured );
-        for( auto &alu : Span.solid.alu ) { release( alu ); }
+        for( auto const &alu : Span.solid.alu ) { release( alu ); }
     }
     Span.solid = {};
     Span.solidloaded = false;
@@ -1215,7 +1215,7 @@ drop_solid( TTraction const &Traction ) {
     release( span.solid.copper );
     release( span.solid.bronze );
     release( span.solid.textured );
-    for( auto &alu : span.solid.alu ) { release( alu ); }
+    for( auto const &alu : span.solid.alu ) { release( alu ); }
     span.solid = {};
     span.solidloaded = false;
 }
