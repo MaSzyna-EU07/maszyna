@@ -294,8 +294,10 @@ void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
 	back.way = -Start.way;
 	// [m] from the place back to the end of the track it is on
 	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path).GetLength() - Start.offset};
-	for (int tracks = 0; tracks < kMostTracks && behind < kSignalSearch && stepOn(back); ++tracks)
+	for (int tracks = 0; tracks < kMostTracks; ++tracks)
 	{
+		if (false == (behind < kSignalSearch) || false == stepOn(back))
+			break;
 		auto const length{segmentOf(*back.track, back.path).GetLength()};
 		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
 		RoutePlace const along{back.track, back.path, back.way > 0 ? length : 0.0, -back.way};
