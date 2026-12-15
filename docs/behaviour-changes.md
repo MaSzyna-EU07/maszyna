@@ -71,6 +71,14 @@ existing data.
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
+  looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
+  game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
+  already did: it doesn't open the doors, and it may leave before the departure time if its signal allows. The driver
+  panel marks these stops as always valid to depart from. Example: Przystanek on td.scn, where every td timetable case
+  leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
+  a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
+  missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
