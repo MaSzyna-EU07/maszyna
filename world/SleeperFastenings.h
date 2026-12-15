@@ -102,6 +102,14 @@ private:
     friend void forget_rails( TTrack const &Track );
     // the rails of the track, in their parts between the cuts, and its guard rails
     static std::vector<rail> rails_of( TTrack &Track );
+    // what rails_of() lays the rails of a track by
+    struct track_layout;
+    // the rails of the side of the path in their parts between the cuts, and its guard rails
+    static void side_rails( track_layout const &Layout, std::vector<rail> &Result, int Path, int Side, double Length );
+    // the rail of the side of the path from and to along it, by points the given way out from the middle of the path
+    static rail sampled( track_layout const &Layout, int Path, int Side, double From, double To, double Middle, knots::line const &Offsets );
+    // what the rail is along the path: a blade, the stock rail of a blade, checked
+    static void mark_roles( track_layout const &Layout, rail &Line, int Path, int Side );
 
     // the rails lying on the timber, in the order along it, one where several lie on one another, but the blades
     std::vector<hit> rails_on( beam const &Beam ) const;

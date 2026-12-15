@@ -79,6 +79,16 @@ void forget_rails( TTrack const &Track ) {
     fastened_rails::kept().erase( &Track );
 }
 
+// what rails_of() lays the rails of a track by
+struct fastened_rails::track_layout {
+    TTrack &track;
+    track_rails::rail_size size;
+    double middle; // of the path to the middle of its rails
+    bool cut; // the rails cut at the crossings
+    bool switched;
+    double rise; // of the wing rails, raised as the blades
+};
+
 std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
 
     std::vector<rail> result;
@@ -87,48 +97,7 @@ std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
     auto const cut { track_rails::cut_rails( Track ) };
     auto const switched { Track.eType == tt_Switch && Track.SwitchExtension != nullptr };
     auto const rise { wing_rise( Track ) };
-    // what the rail is along the path: a blade, the stock rail of a blade, checked
-    auto const add = [&]( rail &&Line, int const Path, int const Side ) {
-        if( switched ) {
-            if( auto const heel { blade_heel( Track, Path, Side ) }; heel > 0.0 ) {
-                Line.blade = { 0.0, heel };
-            }
-            Line.stock = stock_stretch( Track, Path, Side );
-        }
-        if( cut ) {
-            for( auto const &check : track_rails::rail_checks( Track )[ Path ][ Side > 0 ? 1 : 0 ] ) {
-                Line.checks.emplace_back( check.from, check.to );
-            }
-            Line.guards = Track.m_railguards[ Path ][ Side > 0 ? 1 : 0 ];
-        }
-        result.emplace_back( std::move( Line ) ); };
-    // the rail of the side of the path from and to along it, by points the given way out from the middle of the path
-    auto const sampled = [&]( int const Path, int const Side, double const From, double const To, double const Middle, knots::line const &Offsets ) {
-        auto const *segment { path_segment( Track, Path ) };
-        auto const count { std::max( 1, static_cast<int>( std::ceil( ( To - From ) / fastening_step ) ) ) };
-        rail line;
-        line.track = &Track;
-        line.path = Path;
-        line.side = Side;
-        line.foot = size.web - size.low;
-        line.low = glm::dvec2 { std::numeric_limits<double>::max() };
-        line.high = glm::dvec2 { std::numeric_limits<double>::lowest() };
-        for( int step = 0; step <= count; ++step ) {
-            auto const distance { From + ( To - From ) * step / count };
-            glm::dvec3 point;
-            glm::dvec3 across;
-            segment->plan_frame( distance, point, across );
-            auto const flat { plan( across ) };
-            auto const inward { glm::length( flat ) > 1e-9 ? glm::normalize( flat ) * static_cast<double>( -Side ) : glm::dvec2 { 1.0, 0.0 } };
-            auto const position { plan( point ) - inward * ( Middle + knots::sample( Offsets, distance, 0.0 ) ) };
-            line.points.push_back( position );
-            line.heights.push_back( point.y );
-            line.inward.push_back( inward );
-            line.distances.push_back( distance );
-            line.low = glm::min( line.low, position );
-            line.high = glm::max( line.high, position );
-        }
-        return line; };
+    track_layout const layout { Track, size, middle, cut, switched, rise };
     for( int path = 0; path < path_count( Track ); ++path ) {
         auto const *segment { path_segment( Track, path ) };
         if( segment == nullptr ) {
@@ -136,36 +105,88 @@ std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
         }
         auto const length { segment->GetLength() };
         for( auto const side : { -1, 1 } ) {
-            // the rail in its parts between the cuts at the crossings, as they're laid: a wing rail bent out from the path; on over the
-            // gap at an obtuse crossing, where its check rail lies
-            auto cuts { cut ? Track.m_railplans[ path ][ side > 0 ].cuts : std::vector<track_rails::rail_cut> {} };
-            std::ranges::stable_sort( cuts, []( track_rails::rail_cut const &A, track_rails::rail_cut const &B ) { return A.at < B.at; } );
-            for( std::size_t part = 0; part <= cuts.size(); ++part ) {
-                auto const *before { part > 0 ? &cuts[ part - 1 ] : nullptr };
-                auto const *after { part < cuts.size() ? &cuts[ part ] : nullptr };
-                auto const from { std::max( 0.0, before != nullptr ? before->start : 0.0 ) };
-                auto const to { std::min( length, after != nullptr ? std::max( after->end, after->start ) : length ) };
-                if( to - from < fastening_merge ) {
-                    continue;
-                }
-                auto line { sampled( path, side, from, to, middle, track_rails::part_offsets( before, after ) ) };
-                line.rises = track_rails::part_rises( rise > 0.0 ? track_rails::wing_shares( before, after, stock_stretch( Track, path, side ) ) : knots::line {}, rise, blade_heel( Track, path, side ) );
-                add( std::move( line ), path, side );
-            }
-            // the guard rails of the crossings at wide angles inside the rail, the flangeway from it
-            for( auto const &guard : cut ? Track.m_railguards[ path ][ side > 0 ] : std::vector<glm::dvec2> {} ) {
-                auto const from { std::max( 0.0, guard.x ) };
-                auto const to { std::min( length, guard.y ) };
-                if( to - from < fastening_merge ) {
-                    continue;
-                }
-                auto line { sampled( path, side, from, to, middle - ( track_rails::flangeway + size.head ), {} ) };
-                line.guard = true;
-                result.emplace_back( std::move( line ) );
-            }
+            side_rails( layout, result, path, side, length );
         }
     }
     return result;
+}
+
+void fastened_rails::side_rails( track_layout const &Layout, std::vector<rail> &Result, int const path, int const side, double const length ) {
+
+    auto &Track { Layout.track };
+    // the rail in its parts between the cuts at the crossings, as they're laid: a wing rail bent out from the path; on over the
+    // gap at an obtuse crossing, where its check rail lies
+    auto cuts { Layout.cut ? Track.m_railplans[ path ][ side > 0 ].cuts : std::vector<track_rails::rail_cut> {} };
+    std::ranges::stable_sort( cuts, []( track_rails::rail_cut const &A, track_rails::rail_cut const &B ) { return A.at < B.at; } );
+    for( std::size_t part = 0; part <= cuts.size(); ++part ) {
+        auto const *before { part > 0 ? &cuts[ part - 1 ] : nullptr };
+        auto const *after { part < cuts.size() ? &cuts[ part ] : nullptr };
+        auto const from { std::max( 0.0, before != nullptr ? before->start : 0.0 ) };
+        auto const to { std::min( length, after != nullptr ? std::max( after->end, after->start ) : length ) };
+        if( to - from < fastening_merge ) {
+            continue;
+        }
+        auto line { sampled( Layout, path, side, from, to, Layout.middle, track_rails::part_offsets( before, after ) ) };
+        line.rises = track_rails::part_rises( Layout.rise > 0.0 ? track_rails::wing_shares( before, after, stock_stretch( Track, path, side ) ) : knots::line {}, Layout.rise, blade_heel( Track, path, side ) );
+        mark_roles( Layout, line, path, side );
+        Result.emplace_back( std::move( line ) );
+    }
+    // the guard rails of the crossings at wide angles inside the rail, the flangeway from it
+    for( auto const &guard : Layout.cut ? Track.m_railguards[ path ][ side > 0 ] : std::vector<glm::dvec2> {} ) {
+        auto const from { std::max( 0.0, guard.x ) };
+        auto const to { std::min( length, guard.y ) };
+        if( to - from < fastening_merge ) {
+            continue;
+        }
+        auto line { sampled( Layout, path, side, from, to, Layout.middle - ( track_rails::flangeway + Layout.size.head ), {} ) };
+        line.guard = true;
+        Result.emplace_back( std::move( line ) );
+    }
+}
+
+fastened_rails::rail fastened_rails::sampled( track_layout const &Layout, int const Path, int const Side, double const From, double const To, double const Middle, knots::line const &Offsets ) {
+
+    auto const *segment { path_segment( Layout.track, Path ) };
+    auto const count { std::max( 1, static_cast<int>( std::ceil( ( To - From ) / fastening_step ) ) ) };
+    rail line;
+    line.track = &Layout.track;
+    line.path = Path;
+    line.side = Side;
+    line.foot = Layout.size.web - Layout.size.low;
+    line.low = glm::dvec2 { std::numeric_limits<double>::max() };
+    line.high = glm::dvec2 { std::numeric_limits<double>::lowest() };
+    for( int step = 0; step <= count; ++step ) {
+        auto const distance { From + ( To - From ) * step / count };
+        glm::dvec3 point;
+        glm::dvec3 across;
+        segment->plan_frame( distance, point, across );
+        auto const flat { plan( across ) };
+        auto const inward { glm::length( flat ) > 1e-9 ? glm::normalize( flat ) * static_cast<double>( -Side ) : glm::dvec2 { 1.0, 0.0 } };
+        auto const position { plan( point ) - inward * ( Middle + knots::sample( Offsets, distance, 0.0 ) ) };
+        line.points.push_back( position );
+        line.heights.push_back( point.y );
+        line.inward.push_back( inward );
+        line.distances.push_back( distance );
+        line.low = glm::min( line.low, position );
+        line.high = glm::max( line.high, position );
+    }
+    return line;
+}
+
+void fastened_rails::mark_roles( track_layout const &Layout, rail &Line, int const Path, int const Side ) {
+
+    if( Layout.switched ) {
+        if( auto const heel { blade_heel( Layout.track, Path, Side ) }; heel > 0.0 ) {
+            Line.blade = { 0.0, heel };
+        }
+        Line.stock = stock_stretch( Layout.track, Path, Side );
+    }
+    if( Layout.cut ) {
+        for( auto const &check : track_rails::rail_checks( Layout.track )[ Path ][ Side > 0 ? 1 : 0 ] ) {
+            Line.checks.emplace_back( check.from, check.to );
+        }
+        Line.guards = Layout.track.m_railguards[ Path ][ Side > 0 ? 1 : 0 ];
+    }
 }
 
 namespace {
