@@ -75,7 +75,7 @@ void editor_minimap::worker()
 		std::pair<key, std::string> job;
 		std::uint32_t generation;
 		{
-			std::unique_lock<std::mutex> lock{m_mutex};
+			std::unique_lock lock{m_mutex};
 			m_wake.wait(lock, [this]() { return m_stop || false == m_queue.empty(); });
 			if (m_stop)
 				return;
