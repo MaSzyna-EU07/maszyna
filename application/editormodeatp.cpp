@@ -431,8 +431,7 @@ std::optional<double> distanceTo(Walker At, standing_signal const &Signal, doubl
 		return std::nullopt;
 	std::optional<double> result;
 	walk(At, Reach, [&place, &result](Walker const &Stretch, double const To, double const Walked) {
-		auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
-		if (Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset, behind))
+		if (auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack}; Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset, behind))
 			return false;
 		result = Walked + std::max(0.0, (place->offset - Stretch.offset) * Stretch.way);
 		return true;
@@ -907,8 +906,7 @@ void AtpTool::Drag(TTrack const *Track, glm::dvec3 const &Point)
 {
 	if (false == grab.active || selected == nullptr)
 		return;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (false == grab.moved && glm::distance(glm::dvec2{mouse.x, mouse.y}, grab.pressed) <= kDragStart)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; false == grab.moved && glm::distance(glm::dvec2{mouse.x, mouse.y}, grab.pressed) <= kDragStart)
 		return;
 	grab.moved = true;
 	// off the rail tracks it stays where it was over one last
@@ -989,8 +987,7 @@ void AtpTool::commit()
 {
 	if (selected == nullptr || selected->m_editorremoved || draft == selected->Definition())
 		return;
-	std::string reason;
-	if (false == scene::Layers.editable(selected, &reason))
+	if (std::string reason; false == scene::Layers.editable(selected, &reason))
 	{
 		refuse(format(STR_C("The point can't be changed: %s"), reason.c_str()));
 		select(selected);
@@ -1010,8 +1007,7 @@ void AtpTool::removeSelected()
 {
 	if (selected == nullptr)
 		return;
-	std::string reason;
-	if (false == scene::Layers.editable(selected, &reason))
+	if (std::string reason; false == scene::Layers.editable(selected, &reason))
 	{
 		refuse(format(STR_C("The point can't be removed: %s"), reason.c_str()));
 		return;
@@ -1041,9 +1037,8 @@ void AtpTool::TracksChanged(std::vector<TTrack *> const &Tracks)
 	{
 		if (point == nullptr || point->m_editorremoved)
 			continue;
-		auto *track{point->Track()};
 		// a point follows a track changed, and one whose track is gone looks for another where it was
-		if (track != nullptr && false == Tracks.empty() && false == track->m_editorremoved && std::ranges::find(Tracks, track) == Tracks.end())
+		if (auto *track{point->Track()}; track != nullptr && false == Tracks.empty() && false == track->m_editorremoved && std::ranges::find(Tracks, track) == Tracks.end())
 			continue;
 		point->Hide();
 		point->Bind();
@@ -1104,8 +1099,7 @@ std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, do
 				auto const &signal{known[index]};
 				auto const &place{knownPlaces[index]};
 				// a signal where the point stands is ahead of it, though the place found for it be a little behind (kPlaceSlack)
-				auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
-				if (place.way != Stretch.way || false == wanted(signal) || false == onStretch(Stretch, To, place.offset, behind))
+				if (auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack}; place.way != Stretch.way || false == wanted(signal) || false == onStretch(Stretch, To, place.offset, behind))
 					continue;
 				if (auto const distance{Walked + std::max(0.0, (place.offset - Stretch.offset) * Stretch.way)}; false == best.has_value() || distance < best->distance)
 					best = SignalAhead{&signal, distance, way};
@@ -1145,8 +1139,7 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 			if (false == distance.has_value())
 				distance = distanceTo({point->Track(), -1, point->Offset(), way}, Before, kBindReach);
 		Walker at;
-		std::vector<TTrack *> passed;
-		if (false == distance.has_value() || false == walkBack(After, *distance, at, passed))
+		if (std::vector<TTrack *> passed; false == distance.has_value() || false == walkBack(After, *distance, at, passed))
 			continue;
 		auto definition{point->Definition()};
 		definition.position = pointAt(*at.track, at.offset);
@@ -1397,8 +1390,7 @@ void AtpTool::autobind()
 			continue;
 		auto definition{point->Definition()};
 		bind(definition, *point->Track(), point->Offset());
-		auto const editable{scene::Layers.editable(point)};
-		if (definition.signal.empty() || false == editable)
+		if (auto const editable{scene::Layers.editable(point)}; definition.signal.empty() || false == editable)
 		{
 			auto &entry{unbound.emplace_back(nearestSignal(*point))};
 			entry.locked = false == definition.signal.empty();
