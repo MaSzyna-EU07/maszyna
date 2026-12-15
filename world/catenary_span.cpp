@@ -718,7 +718,7 @@ struct clamp_taking {
         auto const key { Model + "|" + Name };
         if( auto const found { points.find( key ) }; found != points.end() ) { Point = found->second; return true; }
         if( false == CatenaryFittings.point( Model, Name, Point ) ) { return false; }
-        points.emplace( key, Point );
+        points.try_emplace( key, Point );
         return true;
     }
     void add( std::string const &Model, catenary_fitting_place const &Place ) {
