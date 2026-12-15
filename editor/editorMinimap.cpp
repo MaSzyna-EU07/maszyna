@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cfloat>
 #include <cmath>
 #include <filesystem>
+#include <format>
 
 namespace
 {
@@ -34,7 +35,7 @@ int constexpr uploads_per_frame{8};
 std::string slot_name(int const Index)
 {
 	// generated, no file behind it: the content comes through update_from_memory()
-	return "internal_src:editor_minimap_" + std::to_string(Index);
+	return std::format("internal_src:editor_minimap_{}", Index);
 }
 
 double side_of(int const Level)
