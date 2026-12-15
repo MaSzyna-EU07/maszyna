@@ -253,7 +253,7 @@ struct wing_spec {
 // the kind of wing animation with the given name of DoorOpenMethod, in any letter case
 inline std::optional<int> type_from_name(std::string_view const Name) {
 	std::string name{Name};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	if (name == "shift") {
 		return shift_type;
 	}
@@ -288,7 +288,7 @@ inline std::optional<float> number_from_text(std::string const &Text) {
 inline std::string parse_spec(std::vector<std::string> const &Tokens, wing_spec &Spec) {
 	for (std::size_t index = 0; index < Tokens.size(); index += 2) {
 		std::string key{Tokens[index]};
-		std::transform(key.begin(), key.end(), key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+		std::ranges::transform(key, key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 		if (index + 1 >= Tokens.size()) {
 			return "no value for \"" + key + "\"";
 		}
@@ -317,7 +317,7 @@ inline std::string parse_spec(std::vector<std::string> const &Tokens, wing_spec 
 // whether the token is one of the keys of an animdoor block, in any letter case
 inline bool is_spec_key(std::string const &Token) {
 	std::string key{Token};
-	std::transform(key.begin(), key.end(), key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(key, key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return key == "type:" || key == "range:" || key == "rangeout:";
 }
 
@@ -359,13 +359,13 @@ std::string read_spec(Parser_ &Parser, wing_spec &Spec) {
 
 // the spec given for the wing with the given number, or null when the wing animates as the .fiz says
 inline wing_spec const *find(std::vector<wing_spec> const &Specs, int const Number) {
-	auto const lookup{std::find_if(Specs.begin(), Specs.end(), [Number](wing_spec const &Spec) { return Spec.number == Number; })};
+	auto const lookup{std::ranges::find_if(Specs, [Number](wing_spec const &Spec) { return Spec.number == Number; })};
 	return lookup != Specs.end() ? &(*lookup) : nullptr;
 }
 
 // keeps the spec of a wing; a later entry for the same wing replaces the earlier one
 inline void store(std::vector<wing_spec> &Specs, wing_spec const &Spec) {
-	auto lookup{std::find_if(Specs.begin(), Specs.end(), [&Spec](wing_spec const &Stored) { return Stored.number == Spec.number; })};
+	auto lookup{std::ranges::find_if(Specs, [&Spec](wing_spec const &Stored) { return Stored.number == Spec.number; })};
 	if (lookup != Specs.end()) {
 		*lookup = Spec;
 	}
