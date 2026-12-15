@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "utilities/Classes.h"
 #include "audio/sound.h"
@@ -53,6 +54,9 @@ class TTrainParameters
     std::string NextStationName;
     double LastStationLatency;
     int Direction; /*kierunek jazdy w/g kilometrazu*/
+    // the text the timetable was read from by LoadTTtext(), for a snapshot to read it again; empty for a timetable
+    // of a file, which is read again from its file
+    std::string sourceText;
     double CheckTrainLatency() const;
     /*todo: str hh:mm to int i z powrotem*/
     std::string ShowRelation() const;
@@ -79,6 +83,9 @@ class TTrainParameters
     void NewName(std::string_view NewTrainName);
     void UpdateVelocity(int StationCount, double vActual);
     bool LoadTTfile(std::string const &scnpath, int iPlus, double vmax);
+    // reads the timetable from Text, as LoadTTfile() reads it from its file, and keeps the text (sourceText).
+    // returns: the conversion error, 0 when read
+    int LoadTTtext(std::string_view Text, int iPlus);
     bool DirectionChange() const;
     void StationIndexInc();
     void serialize( dictionary_source *Output ) const;
@@ -92,6 +99,8 @@ class TTrainParameters
     timetable::service_flags const &run_flags() const;
 private:
     void load_sounds();
+    // what follows the reading of a timetable, from a file or a text. returns: true when ConversionError is 0
+    bool finishLoading(int ConversionError, int iPlus);
 };
 
 class TMTableTime
