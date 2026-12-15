@@ -54,6 +54,20 @@ std::filesystem::path scenery_file(std::string const &Name)
 	return path;
 }
 
+// the file an include <file> ... end line names, with the slashes made forward; nullopt for any other line
+std::optional<std::string> included_name(std::string const &Line)
+{
+	auto const start{Line.find_first_not_of(" \t")};
+	if ((start == std::string::npos) || (lowered(Line.substr(start, 8)) != "include "))
+		return std::nullopt;
+	std::istringstream words(Line.substr(start + 8));
+	std::string name;
+	if ((false == static_cast<bool>(words >> name)) || (name.find("//") == 0))
+		return std::nullopt;
+	std::ranges::replace(name, '\\', '/');
+	return name;
+}
+
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
@@ -67,17 +81,10 @@ std::optional<glm::dvec2> origin_of_files()
 			if (auto const origin{georeference::parse_line(line)})
 				return origin;
 			// include <file> ... end, from the scenery file only
-			auto const start{line.find_first_not_of(" \t")};
-			if ((index == 0) && (files.size() < 8) && (start != std::string::npos) && (lowered(line.substr(start, 8)) == "include "))
-			{
-				std::istringstream words(line.substr(start + 8));
-				std::string name;
-				if ((words >> name) && (name.find("//") != 0))
-				{
-					std::ranges::replace(name, '\\', '/');
-					files.emplace_back(scenery_file(name));
-				}
-			}
+			if ((index != 0) || (files.size() >= 8))
+				continue;
+			if (auto const name{included_name(line)})
+				files.emplace_back(scenery_file(*name));
 		}
 	}
 	return std::nullopt;
