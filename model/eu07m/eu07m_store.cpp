@@ -39,7 +39,7 @@ static_assert(sizeof(store_header) == 32);
 
 constexpr std::uint32_t entry_zstd{0x1};
 constexpr int store_level{9};
-constexpr std::uint64_t second_seed{0x84222325cbf29ce4ull};
+constexpr std::uint64_t second_seed{0x84222325cbf29ce4ULL};
 
 // the vertex streams of the model, in the order of the bits of a block, each with its bit
 template <typename Model_, typename Visit_> void each_stream(Model_ &Model, Visit_ &&Visit) {
