@@ -201,8 +201,8 @@ bool TrackPoint::ReadBy(bool const Along) const
 void TrackPoint::RunEvents(bool const Along, bool const Read, TDynamicObject const *Owner) const
 {
 	for (auto const &name : TrackPointEvents(definition, Along, Read))
-		if (auto *event{simulation::Events.FindEvent(name)}; event != nullptr)
-			simulation::Events.AddToQuery(event, Owner);
+		if (auto *found{simulation::Events.FindEvent(name)}; found != nullptr)
+			simulation::Events.AddToQuery(found, Owner);
 }
 
 std::string TrackPoint::Variant() const
