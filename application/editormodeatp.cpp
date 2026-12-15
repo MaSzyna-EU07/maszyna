@@ -250,11 +250,11 @@ std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known,
 		nearest.emplace_back(distance, name);
 	std::ranges::sort(nearest);
 	std::vector<std::string> names;
-	for (auto const &entry : nearest)
+	for (auto const &[distance, name] : nearest)
 	{
 		if (names.size() >= limit)
 			break;
-		names.push_back(entry.second);
+		names.push_back(name);
 	}
 	return names;
 }
@@ -455,8 +455,8 @@ std::vector<int> waysOf(TrackPointFacing const Facing)
 bool olderResonator(TTrack &Track)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(Track, list))
-			if (ToLower(event.first).ends_with("_shp"))
+		for (auto const &[name, handler] : editor_track::events(Track, list))
+			if (ToLower(name).ends_with("_shp"))
 				return true;
 	return false;
 }
@@ -1268,8 +1268,8 @@ void AtpTool::Restore(TrackPointChanges const &Changes, bool const Undo, TrackPo
 {
 	// what the points are like now is what the opposite step brings back
 	Opposite = Changes;
-	for (auto &entry : Opposite.changed)
-		entry.second = entry.first->Definition();
+	for (auto &[point, definition] : Opposite.changed)
+		definition = point->Definition();
 	remove(Undo ? Changes.created : Changes.removed);
 	for (auto const &[point, definition] : Changes.changed)
 		apply(*point, definition);
