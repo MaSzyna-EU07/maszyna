@@ -47,7 +47,7 @@ In `Render_pass()` for the color pass of a view (`opengl46_renderer.cpp`):
 2. `Update_Lights(...)`: with clusters, writes the cab lamp first (slot 1), when it is on. Then it sorts the lights of
    the scene (`simulation::Lights`) by distance squared over intensity, skips the lights that are off or farther than
    1 km and writes each lit headlight to `lights[]` in view space. With clusters the lamps of models and vehicles follow
-   (`opengl46_local_lights`, in their order of importance), those whose sphere is in the view frustum of the pass, while
+   (`gfx::local_lights`, in their order of importance), those whose sphere is in the view frustum of the pass, while
    there is room. Then it uploads the header and the part of the array in use.
 3. `Cull_Lights(vp)`: the CPU zeroes the counters, then `cluster_cull.comp` runs (one invocation per cluster, 54
    work groups of 64): it tests every light against the box of its cluster and writes the indices of the ones
@@ -85,7 +85,7 @@ reverse-Z with the far plane at infinity, so the `znear` / `zfar` of the pass bo
 
 ## Lamps
 
-`opengl46_local_lights` (`rendering/opengl46/opengl46locallights.*`) gathers the other lights once per frame, in
+`gfx::local_lights` (`rendering/common/locallights.*`, shared with the Vulkan renderer) gathers the other lights once per frame, in
 `Render()`, before the views are drawn, within `gfx.lights.range` of the camera:
 
 - light points (`TP_FREESPOTLIGHT`) of scenery models: the instances on the translucent lists of the cells around the camera
