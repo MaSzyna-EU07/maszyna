@@ -63,133 +63,178 @@ bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
     catch( ... ) { return false; }
 }
 
-} // namespace
+// wpisy katalogu, do których czytane są pliki
+struct catalog_entries {
+    std::vector<catalog_category> &categories;
+    std::vector<catalog_group> &groups;
+    std::vector<catalog_family> &families;
+    std::vector<catalog_polegroup> &polegroups;
+    std::map<std::string, int, std::less<>> &arms;
+};
 
-void structure_catalog::parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors ) {
-    // do którego wpisu dopisuje się "text"
-    std::string *text { nullptr };
-    catalog_group *lastgroup { nullptr };
-    for( std::size_t number = 0; number < Lines.size(); ++number ) {
-        auto line { Lines[ number ] };
+// czyta wpisy jednego pliku katalogu, wiersz po wierszu
+class catalog_reader {
+public:
+    catalog_reader( catalog_entries const &Entries, std::string const &Source, std::vector<std::string> &Errors ) : entries( Entries ), source( Source ), errors( Errors ) {}
+
+    void read( std::string const &Line, std::size_t const Number ) {
+        number = Number;
+        line = Line;
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         line = trimmed( line );
-        if( line.empty() ) { continue; }
-        auto const report = [ & ]( std::string const &Reason ) {
-            Errors.push_back( "Catenary: file \"" + Source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
-        };
-        // słowa przed " : " i tytuł za nim
+        if( line.empty() ) { return; }
+        split();
+        if( words.empty() ) { return; } // same \v, \f, \r to też pusta linia
+        auto const &keyword { words.front() };
+        if( keyword == "text" ) { read_text(); return; }
+        if( keyword == "exec" ) { read_execution(); return; }
+        if( keyword == "arms" ) { read_arms(); return; }
+        if( words.size() < 2 ) { report( "\"" + keyword + "\" without an id" ); return; }
+        if( keyword == "category" ) { read_category( words[ 1 ] ); return; }
+        if( keyword == "group" ) { read_group( words[ 1 ] ); return; }
+        if( keyword == "family" ) { read_family( words[ 1 ] ); return; }
+        if( keyword == "polegroup" ) { read_polegroup( words[ 1 ] ); return; }
+        report( "unknown keyword \"" + keyword + "\"" );
+        text = nullptr;
+    }
+
+private:
+    void report( std::string const &Reason ) {
+        errors.push_back( "Catenary: file \"" + source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
+    }
+    // słowa przed " : " i tytuł za nim
+    void split() {
         std::string head { line };
-        std::string title;
+        title.clear();
         if( auto const colon { line.find( " : " ) }; colon != std::string::npos ) {
             head = line.substr( 0, colon );
             title = trimmed( line.substr( colon + 3 ) );
         }
         std::istringstream stream { head };
-        std::vector<std::string> words;
+        words.clear();
         for( std::string word; stream >> word; ) { words.push_back( word ); }
-        if( words.empty() ) { continue; } // same \v, \f, \r to też pusta linia
-        auto const &keyword { words.front() };
-        if( keyword == "text" ) {
-            auto const body { trimmed( line.substr( 4 ) ) };
-            if( text == nullptr ) { report( "\"text\" before any entry" ); continue; }
-            *text += ( text->empty() ? "" : " " ) + body;
-            continue;
-        }
-        if( keyword == "exec" ) {
-            if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); continue; }
-            try { lastgroup->executions.emplace_back( std::stoi( words[ 1 ] ), title ); }
-            catch( ... ) { report( "bad execution number" ); }
-            continue;
-        }
-        if( keyword == "arms" ) {
-            // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
-            int contacts { 0 };
-            try { contacts = words.size() >= 3 ? std::stoi( words[ 1 ] ) : 0; }
-            catch( ... ) { contacts = 0; }
-            if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); continue; }
-            for( std::size_t k = 2; k < words.size(); ++k ) { m_arms[ words[ k ] ] = contacts; }
-            continue;
-        }
-        if( words.size() < 2 ) { report( "\"" + keyword + "\" without an id" ); continue; }
-        auto const &id { words[ 1 ] };
-        if( keyword == "category" ) {
-            m_categories.push_back( { id, title, {} } );
-            text = &m_categories.back().text;
-            lastgroup = nullptr;
-            continue;
-        }
-        if( keyword == "group" ) {
-            if( words.size() < 3 ) { report( "group \"" + id + "\" needs its category" ); continue; }
-            catalog_group group;
-            group.id = id;
-            group.category = words[ 2 ];
-            group.title = title;
-            for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
-                if( words[ k ] == "execution" ) { group.execution_user = ( words[ k + 1 ] != "reach" ); }
-                else if( words[ k ] == "stagger" ) {
-                    try { group.stagger = std::stod( words[ k + 1 ] ); }
-                    catch( std::exception const & ) { report( "group \"" + id + "\": stagger \"" + words[ k + 1 ] + "\" isn't a number" ); }
-                }
-                else { report( "group \"" + id + "\": unknown keyword \"" + words[ k ] + "\"" ); }
-            }
-            if( std::none_of( m_categories.begin(), m_categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
-                report( "group \"" + id + "\" is in category \"" + group.category + "\" which isn't defined before it" );
-            }
-            m_groups.push_back( group );
-            lastgroup = &m_groups.back();
-            text = &lastgroup->text;
-            continue;
-        }
-        if( keyword == "family" ) {
-            if( words.size() < 3 ) { report( "family \"" + id + "\" needs its group" ); continue; }
-            catalog_family family;
-            family.id = id;
-            family.group = words[ 2 ];
-            family.title = title;
-            auto good { true };
-            for( std::size_t k = 3; k < words.size() && good; ) {
-                auto const &key { words[ k++ ] };
-                if( key == "cards" ) {
-                    while( good && k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
-                        if( false == cards_of( words[ k++ ], family.cards ) ) { report( "family \"" + id + "\": bad card \"" + words[ k - 1 ] + "\"" ); good = false; }
-                    }
-                }
-                else if( key == "curve" && k < words.size() ) { family.curve = ( words[ k++ ] == "yes" ? 1 : 0 ); }
-                else if( key == "toward" && k < words.size() ) { auto const &value { words[ k++ ] }; family.toward = ( value == "yes" ? 1 : value == "no" ? 0 : 2 ); }
-                else if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; }
-                else if( key == "stagger" && k < words.size() ) {
-                    try { family.stagger = std::stod( words[ k++ ] ); }
-                    catch( std::exception const & ) { report( "family \"" + id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); good = false; }
-                }
-                else { report( "family \"" + id + "\": unknown keyword \"" + key + "\"" ); good = false; }
-            }
-            if( false == good ) { text = nullptr; continue; }
-            if( family.cards.empty() ) { report( "family \"" + id + "\" has no cards" ); text = nullptr; continue; }
-            if( group( family.group ) == nullptr ) { report( "family \"" + id + "\" is in group \"" + family.group + "\" which isn't defined before it" ); }
-            m_families.push_back( family );
-            text = &m_families.back().text;
-            continue;
-        }
-        if( keyword == "polegroup" ) {
-            catalog_polegroup polegroup;
-            polegroup.id = id;
-            polegroup.title = title;
-            for( std::size_t k = 2; k < words.size(); ) {
-                auto const &key { words[ k++ ] };
-                if( key == "foundation" && k < words.size() ) { polegroup.foundation = words[ k++ ]; }
-                else if( key == "site" && k < words.size() ) { polegroup.site = words[ k++ ]; }
-                else if( key == "no_switch" ) { polegroup.no_switch = true; }
-                else if( key == "poles" ) { while( k < words.size() ) { polegroup.poles.push_back( words[ k++ ] ); } }
-                else { report( "polegroup \"" + id + "\": unknown keyword \"" + key + "\"" ); break; }
-            }
-            m_polegroups.push_back( polegroup );
-            text = &m_polegroups.back().text;
-            lastgroup = nullptr;
-            continue;
-        }
-        report( "unknown keyword \"" + keyword + "\"" );
-        text = nullptr;
     }
+    void read_text() {
+        auto const body { trimmed( line.substr( 4 ) ) };
+        if( text == nullptr ) { report( "\"text\" before any entry" ); return; }
+        *text += ( text->empty() ? "" : " " ) + body;
+    }
+    void read_execution() {
+        if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); return; }
+        try { lastgroup->executions.emplace_back( std::stoi( words[ 1 ] ), title ); }
+        catch( ... ) { report( "bad execution number" ); }
+    }
+    // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
+    void read_arms() {
+        int contacts { 0 };
+        try { contacts = words.size() >= 3 ? std::stoi( words[ 1 ] ) : 0; }
+        catch( ... ) { contacts = 0; }
+        if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); return; }
+        for( std::size_t k = 2; k < words.size(); ++k ) { entries.arms[ words[ k ] ] = contacts; }
+    }
+    void read_category( std::string const &id ) {
+        entries.categories.push_back( { id, title, {} } );
+        text = &entries.categories.back().text;
+        lastgroup = nullptr;
+    }
+    void read_group( std::string const &id ) {
+        if( words.size() < 3 ) { report( "group \"" + id + "\" needs its category" ); return; }
+        catalog_group group;
+        group.id = id;
+        group.category = words[ 2 ];
+        group.title = title;
+        for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) { read_group_option( words[ k ], words[ k + 1 ], group ); }
+        if( std::none_of( entries.categories.begin(), entries.categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
+            report( "group \"" + id + "\" is in category \"" + group.category + "\" which isn't defined before it" );
+        }
+        entries.groups.push_back( group );
+        lastgroup = &entries.groups.back();
+        text = &lastgroup->text;
+    }
+    void read_group_option( std::string const &Key, std::string const &Value, catalog_group &group ) {
+        if( Key == "execution" ) { group.execution_user = ( Value != "reach" ); }
+        else if( Key == "stagger" ) {
+            try { group.stagger = std::stod( Value ); }
+            catch( std::exception const & ) { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
+        }
+        else { report( "group \"" + group.id + "\": unknown keyword \"" + Key + "\"" ); }
+    }
+    void read_family( std::string const &id ) {
+        if( words.size() < 3 ) { report( "family \"" + id + "\" needs its group" ); return; }
+        catalog_family family;
+        family.id = id;
+        family.group = words[ 2 ];
+        family.title = title;
+        std::size_t k { 3 };
+        while( k < words.size() ) {
+            if( false == read_family_option( k, family ) ) { text = nullptr; return; }
+        }
+        if( family.cards.empty() ) { report( "family \"" + id + "\" has no cards" ); text = nullptr; return; }
+        if( false == has_group( family.group ) ) { report( "family \"" + id + "\" is in group \"" + family.group + "\" which isn't defined before it" ); }
+        entries.families.push_back( family );
+        text = &entries.families.back().text;
+    }
+    bool has_group( std::string const &Id ) const { return std::ranges::any_of( entries.groups, [ &Id ]( catalog_group const &G ) { return G.id == Id; } ); }
+    // wpis rodziny od słowa K i jego wartości; false, gdy jest zły
+    bool read_family_option( std::size_t &k, catalog_family &family ) {
+        auto const &key { words[ k++ ] };
+        if( key == "cards" ) { return read_cards( k, family ); }
+        if( key == "curve" && k < words.size() ) { family.curve = ( words[ k++ ] == "yes" ? 1 : 0 ); return true; }
+        if( key == "toward" && k < words.size() ) { family.toward = toward_of( words[ k++ ] ); return true; }
+        if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; return true; }
+        if( key == "stagger" && k < words.size() ) {
+            try { family.stagger = std::stod( words[ k++ ] ); return true; }
+            catch( std::exception const & ) { report( "family \"" + family.id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); return false; }
+        }
+        report( "family \"" + family.id + "\": unknown keyword \"" + key + "\"" );
+        return false;
+    }
+    // karty rodziny: kolejne słowa od cyfry
+    bool read_cards( std::size_t &k, catalog_family &family ) {
+        while( k < words.size() && false == words[ k ].empty() && std::isdigit( static_cast<unsigned char>( words[ k ][ 0 ] ) ) ) {
+            if( false == cards_of( words[ k++ ], family.cards ) ) { report( "family \"" + family.id + "\": bad card \"" + words[ k - 1 ] + "\"" ); return false; }
+        }
+        return true;
+    }
+    static int toward_of( std::string const &Value ) {
+        if( Value == "yes" ) { return 1; }
+        return ( Value == "no" ? 0 : 2 );
+    }
+    void read_polegroup( std::string const &id ) {
+        catalog_polegroup polegroup;
+        polegroup.id = id;
+        polegroup.title = title;
+        for( std::size_t k = 2; k < words.size(); ) {
+            auto const &key { words[ k++ ] };
+            if( key == "foundation" && k < words.size() ) { polegroup.foundation = words[ k++ ]; }
+            else if( key == "site" && k < words.size() ) { polegroup.site = words[ k++ ]; }
+            else if( key == "no_switch" ) { polegroup.no_switch = true; }
+            else if( key == "poles" ) { while( k < words.size() ) { polegroup.poles.push_back( words[ k++ ] ); } }
+            else { report( "polegroup \"" + id + "\": unknown keyword \"" + key + "\"" ); break; }
+        }
+        entries.polegroups.push_back( polegroup );
+        text = &entries.polegroups.back().text;
+        lastgroup = nullptr;
+    }
+
+    catalog_entries entries;
+    std::string const &source;
+    std::vector<std::string> &errors;
+    // do którego wpisu dopisuje się "text"
+    std::string *text { nullptr };
+    catalog_group *lastgroup { nullptr };
+    // czytany wiersz
+    std::size_t number { 0 };
+    std::string line;
+    std::vector<std::string> words;
+    std::string title;
+};
+
+} // namespace
+
+void structure_catalog::parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors ) {
+    catalog_reader reader { { m_categories, m_groups, m_families, m_polegroups, m_arms }, Source, Errors };
+    for( std::size_t number = 0; number < Lines.size(); ++number ) { reader.read( Lines[ number ], number ); }
 }
 
 catalog_group const *structure_catalog::group( std::string_view Id ) const {
