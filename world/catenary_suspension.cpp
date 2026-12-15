@@ -1078,63 +1078,118 @@ void check_chain_references( suspension_file &File, std::string const &Source, s
     }
 }
 
-std::string write_suspension( suspension const &Entry ) {
+namespace {
 
-    auto const number = []( double const Value, int const Precision ) {
-        std::ostringstream stream;
-        stream.imbue( std::locale::classic() );
-        stream.setf( std::ios::fixed );
-        stream.precision( Precision );
-        stream << Value;
-        return stream.str();
-    };
-    auto const point = [ & ]( double const *Point ) { return number( Point[ 0 ], 3 ) + " " + number( Point[ 1 ], 3 ) + " " + number( Point[ 2 ], 3 ); };
-    auto const join = []( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; };
-    std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " suspension" };
+// liczba z Precision cyframi po kropce
+std::string fixed_number( double const Value, int const Precision ) {
+    std::ostringstream stream;
+    stream.imbue( std::locale::classic() );
+    stream.setf( std::ios::fixed );
+    stream.precision( Precision );
+    stream << Value;
+    return stream.str();
+}
+
+// liczba w domyślnej postaci strumienia, z kropką
+std::string plain_number( double const Value ) {
+    std::ostringstream stream;
+    stream.imbue( std::locale::classic() );
+    stream << Value;
+    return stream.str();
+}
+
+std::string fixed_point( double const *Point ) { return fixed_number( Point[ 0 ], 3 ) + " " + fixed_number( Point[ 1 ], 3 ) + " " + fixed_number( Point[ 2 ], 3 ); }
+
+std::string joined_names( std::vector<std::string> const &Names ) { std::string list; for( auto const &name : Names ) { list += " " + name; } return list; }
+
+// konstrukcja podwieszenia: wspornik, karta, przęsła, izolatory, części i tekstury
+std::string written_suspension_parts( suspension const &Entry ) {
+    std::string text;
     if( false == Entry.support.empty() ) { text += " support " + Entry.support; }
     if( Entry.card != 0 ) { text += std::format( " scheme {} {}", Entry.card, Entry.execution ); }
-    if( false == Entry.messenger.empty() ) { text += " messenger" + join( Entry.messenger ); }
-    if( false == Entry.contact.empty() ) { text += " contact" + join( Entry.contact ); }
+    if( false == Entry.messenger.empty() ) { text += " messenger" + joined_names( Entry.messenger ); }
+    if( false == Entry.contact.empty() ) { text += " contact" + joined_names( Entry.contact ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
     for( auto const &[ overrideRole, overridePart ] : Entry.overrides ) { text += " override " + overrideRole + " " + overridePart; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( false == Entry.pole_skin.empty() ) { text += " pole_skin " + Entry.pole_skin; }
-    if( Entry.has_at ) { text += " at " + point( Entry.at ); }
-    if( Entry.has_rope ) { text += " rope " + point( Entry.rope ); }
-    if( Entry.has_attach ) { text += " attach " + point( Entry.attach ); }
-    if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + point( Entry.pole ); }
+    return text;
+}
+
+// punkty podane wprost, słup i jego odmiany
+std::string written_suspension_points( suspension const &Entry ) {
+    std::string text;
+    if( Entry.has_at ) { text += " at " + fixed_point( Entry.at ); }
+    if( Entry.has_rope ) { text += " rope " + fixed_point( Entry.rope ); }
+    if( Entry.has_attach ) { text += " attach " + fixed_point( Entry.attach ); }
+    if( Entry.has_pole ) { text += " pole " + Entry.pole_type + " " + fixed_point( Entry.pole ); }
     if( false == Entry.umbrella.empty() ) { text += " umbrella " + Entry.umbrella; }
-    if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
+    if( Entry.has_spread ) { text += " spread " + fixed_point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     if( Entry.above_pole ) { text += " above_pole"; }
     if( Entry.no_y ) { text += " no_y"; }
-    if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + number( Entry.stay_shift, 3 ); }
-    if( Entry.strut_shift != 0.0 ) { text += " strut_shift " + number( Entry.strut_shift, 3 ); }
-    if( Entry.turn_by_hand != 0.0 ) { text += " turn_by_hand " + number( Entry.turn_by_hand, 2 ); }
-    if( Entry.lean != 0.0 ) { text += " lean " + number( Entry.lean, 2 ); }
-    if( Entry.pole_lift != 0.0 ) { text += " pole_lift " + number( Entry.pole_lift, 3 ); }
-    text += write_guys( Entry.guys );
-    text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
-    if( Entry.arrester ) {
-        text += " arrester " + number( Entry.arrester_drop, 2 ) + ( Entry.arrester_away ? " arrester_away" : "" );
-        if( Entry.arrester_earth ) { text += " arrester_earth_at " + number( Entry.arrester_earth_at, 2 ); }
-        if( Entry.arrester_lead_at != 1.0 ) { text += " arrester_lead_at " + number( Entry.arrester_lead_at, 2 ); }
-    }
+    return text;
+}
+
+// przesunięcia mocowań, obrót, pochylenie i podniesienie słupa
+std::string written_suspension_shifts( suspension const &Entry ) {
+    std::string text;
+    if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + fixed_number( Entry.stay_shift, 3 ); }
+    if( Entry.strut_shift != 0.0 ) { text += " strut_shift " + fixed_number( Entry.strut_shift, 3 ); }
+    if( Entry.turn_by_hand != 0.0 ) { text += " turn_by_hand " + fixed_number( Entry.turn_by_hand, 2 ); }
+    if( Entry.lean != 0.0 ) { text += " lean " + fixed_number( Entry.lean, 2 ); }
+    if( Entry.pole_lift != 0.0 ) { text += " pole_lift " + fixed_number( Entry.pole_lift, 3 ); }
+    return text;
+}
+
+std::string written_suspension_arrester( suspension const &Entry ) {
+    if( false == Entry.arrester ) { return {}; }
+    std::string text { " arrester " + fixed_number( Entry.arrester_drop, 2 ) + ( Entry.arrester_away ? " arrester_away" : "" ) };
+    if( Entry.arrester_earth ) { text += " arrester_earth_at " + fixed_number( Entry.arrester_earth_at, 2 ); }
+    if( Entry.arrester_lead_at != 1.0 ) { text += " arrester_lead_at " + fixed_number( Entry.arrester_lead_at, 2 ); }
+    return text;
+}
+
+// stan rozbiórki
+std::string written_suspension_dismantled( suspension const &Entry ) {
+    std::string text;
     if( Entry.dismantled >= 0 ) { text += std::string( " dismantled " ) + dismantled_name( Entry.dismantled ); }
     if( Entry.dismantled_steady >= 0 ) { text += Entry.dismantled_steady == 1 ? " dismantled_steady off" : " dismantled_steady hang"; }
     if( Entry.dismantled_insulators > 0 ) {
         text += Entry.dismantled_insulators == 1 ? " dismantled_insulators strut" : Entry.dismantled_insulators == 2 ? " dismantled_insulators stay" : " dismantled_insulators both";
     }
-    if( Entry.has_dismantled_turn ) { text += " dismantled_turn " + number( Entry.dismantled_turn, 1 ); }
-    if( Entry.has_dismantled_tilt ) { text += " dismantled_tilt " + number( Entry.dismantled_tilt, 1 ); }
-    if( Entry.stay_gap != 0.0 ) { text += " stay_gap " + number( Entry.stay_gap, 3 ); }
-    if( Entry.arms_spread != 0.0 ) { text += " arms_spread " + number( Entry.arms_spread, 3 ); }
-    if( Entry.rope_shift != 0.0 ) { text += " rope_shift " + number( Entry.rope_shift, 3 ); }
-    if( Entry.cord_shift != 0.0 ) { text += " cord_shift " + number( Entry.cord_shift, 3 ); }
+    if( Entry.has_dismantled_turn ) { text += " dismantled_turn " + fixed_number( Entry.dismantled_turn, 1 ); }
+    if( Entry.has_dismantled_tilt ) { text += " dismantled_tilt " + fixed_number( Entry.dismantled_tilt, 1 ); }
+    return text;
+}
+
+// dopasowanie części wysięgnika, następny odciąg i wskaźnik
+std::string written_suspension_fitting( suspension const &Entry ) {
+    std::string text;
+    if( Entry.stay_gap != 0.0 ) { text += " stay_gap " + fixed_number( Entry.stay_gap, 3 ); }
+    if( Entry.arms_spread != 0.0 ) { text += " arms_spread " + fixed_number( Entry.arms_spread, 3 ); }
+    if( Entry.rope_shift != 0.0 ) { text += " rope_shift " + fixed_number( Entry.rope_shift, 3 ); }
+    if( Entry.cord_shift != 0.0 ) { text += " cord_shift " + fixed_number( Entry.cord_shift, 3 ); }
     if( Entry.stay_hole != 0 ) { text += " stay_hole " + std::to_string( Entry.stay_hole ); }
-    if( false == Entry.cord_band.empty() ) { text += " cord_band " + Entry.cord_band + " " + number( Entry.cord_band_at, 3 ); }
+    if( false == Entry.cord_band.empty() ) { text += " cord_band " + Entry.cord_band + " " + fixed_number( Entry.cord_band_at, 3 ); }
     if( false == Entry.pull_from.empty() ) { text += " pull_from " + Entry.pull_from; }
     if( false == Entry.sign.empty() ) { text += " sign " + Entry.sign + ( Entry.sign_skin > 1 ? " " + std::to_string( Entry.sign_skin ) : std::string() ) + ( Entry.sign_back ? " back" : "" ) + ( Entry.sign_above ? " above" : "" ); }
+    return text;
+}
+
+} // namespace
+
+std::string write_suspension( suspension const &Entry ) {
+
+    std::string text { "node " + fixed_number( Entry.range_max, 0 ) + " " + fixed_number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " suspension" };
+    text += written_suspension_parts( Entry );
+    text += written_suspension_points( Entry );
+    text += written_suspension_shifts( Entry );
+    text += write_guys( Entry.guys );
+    text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
+    text += written_suspension_arrester( Entry );
+    text += written_suspension_dismantled( Entry );
+    text += written_suspension_fitting( Entry );
     return text + " endsuspension";
 }
 
@@ -1145,19 +1200,65 @@ std::string const &messenger_holder( chain const &Chain, std::string const &List
     return Listed;
 }
 
+namespace {
+
+// kotwienie środkowe łańcucha: urządzenie, wysokości, stan, tekstura i grunt pod pozostałą liną
+std::string written_chain_middle( chain const &Entry ) {
+    if( Entry.middle.empty() ) { return {}; }
+    std::string text { " middle " + Entry.middle + ( Entry.middle_device != "0406" ? " middle_device " + Entry.middle_device : std::string() ) };
+    if( Entry.middle_heights[ 0 ] > 0.0 || Entry.middle_heights[ 1 ] > 0.0 ) { text += " middle_height " + plain_number( Entry.middle_heights[ 0 ] ) + " " + plain_number( Entry.middle_heights[ 1 ] ); }
+    if( Entry.middle_dismantled >= 0 ) { text += " middle_dismantled " + anchor_wreck_name( Entry.middle_dismantled ); }
+    if( false == Entry.middle_skin.empty() ) { text += " middle_skin " + Entry.middle_skin; }
+    if( Entry.middle_ground[ 0 ].empty() && Entry.middle_ground[ 1 ].empty() ) { return text; }
+    text += " middle_ground";
+    for( auto const &side : Entry.middle_ground ) {
+        text += " " + std::to_string( side.size() );
+        for( auto const height : side ) { text += " " + plain_number( height ); }
+    }
+    return text;
+}
+
+// odcinki izolowane na końcach łańcucha
+std::string written_chain_isolated( chain const &Entry ) {
+    std::string text;
+    for( auto const end : { 0, 1 } ) {
+        if( false == Entry.isolated[ end ] ) { continue; }
+        text += end == 0 ? " isolated start" : " isolated end";
+        if( Entry.isolated_at[ end ] >= 0.0 ) { text += " at " + plain_number( std::round( Entry.isolated_at[ end ] * 100.0 ) / 100.0 ); }
+        if( Entry.isolated_hidden[ end ] ) { text += " hidden"; }
+    }
+    return text;
+}
+
+std::string written_chain_insulators( chain const &Entry ) {
+    std::string text;
+    for( auto const &insulator : Entry.insulators ) {
+        text += " insulator " + insulator.after + " " + insulator.kind + " " + ( insulator.power.empty() ? std::string( "-" ) : insulator.power );
+        if( insulator.at >= 0.0 ) { text += " at " + plain_number( std::round( insulator.at * 100.0 ) / 100.0 ); }
+        if( false == insulator.skin.empty() ) { text += " skin " + insulator.skin; }
+        if( false == insulator.name.empty() ) { text += " name " + insulator.name; }
+    }
+    return text;
+}
+
+std::string written_chain_connections( chain const &Entry ) {
+    std::string text;
+    for( auto const &connection : Entry.connections ) {
+        text += " connection " + connection.after + " " + connection.card + " " + connection.other;
+        if( connection.at >= 0.0 ) { text += " at " + plain_number( std::round( connection.at * 100.0 ) / 100.0 ); }
+    }
+    return text;
+}
+
+} // namespace
+
 std::string write_chain( chain const &Entry ) {
 
-    auto const number = []( double const Value ) {
-        std::ostringstream stream;
-        stream.imbue( std::locale::classic() );
-        stream << Value;
-        return stream.str();
-    };
-    std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " chain" };
-    text += " power " + Entry.power + " voltage " + number( Entry.voltage ) + " current " + number( Entry.current ) + " resistivity " + number( Entry.resistivity );
-    text += std::format( " material {} thickness {} state {}", Entry.material, number( Entry.thickness ), Entry.state );
+    std::string text { "node " + plain_number( Entry.range_max ) + " " + plain_number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " chain" };
+    text += " power " + Entry.power + " voltage " + plain_number( Entry.voltage ) + " current " + plain_number( Entry.current ) + " resistivity " + plain_number( Entry.resistivity );
+    text += std::format( " material {} thickness {} state {}", Entry.material, plain_number( Entry.thickness ), Entry.state );
     if( false == Entry.type.empty() ) { text += " type " + Entry.type; }
-    text += " hangers " + number( Entry.hangers[ 0 ] ) + " " + number( Entry.hangers[ 1 ] ) + " " + number( Entry.hangers[ 2 ] ) + " " + number( Entry.hangers[ 3 ] );
+    text += " hangers " + plain_number( Entry.hangers[ 0 ] ) + " " + plain_number( Entry.hangers[ 1 ] ) + " " + plain_number( Entry.hangers[ 2 ] ) + " " + plain_number( Entry.hangers[ 3 ] );
     if( false == Entry.parallel.empty() ) { text += " parallel " + Entry.parallel; }
     if( false == Entry.anchor_start.empty() ) { text += " anchor_start " + Entry.anchor_start; }
     if( false == Entry.anchor_end.empty() ) { text += " anchor_end " + Entry.anchor_end; }
@@ -1165,38 +1266,13 @@ std::string write_chain( chain const &Entry ) {
     if( false == Entry.anchor_end_contact.empty() ) { text += " anchor_end_contact " + Entry.anchor_end_contact; }
     if( Entry.dismantled > 0 ) { text += std::string( " dismantled " ) + dismantled_name( Entry.dismantled ); }
     if( Entry.dismantled == 5 && false == Entry.dismantled_hangers ) { text += " dismantled_hangers off"; }
-    if( false == Entry.middle.empty() ) {
-        text += " middle " + Entry.middle + ( Entry.middle_device != "0406" ? " middle_device " + Entry.middle_device : std::string() );
-        if( Entry.middle_heights[ 0 ] > 0.0 || Entry.middle_heights[ 1 ] > 0.0 ) { text += " middle_height " + number( Entry.middle_heights[ 0 ] ) + " " + number( Entry.middle_heights[ 1 ] ); }
-        if( Entry.middle_dismantled >= 0 ) { text += " middle_dismantled " + anchor_wreck_name( Entry.middle_dismantled ); }
-        if( false == Entry.middle_skin.empty() ) { text += " middle_skin " + Entry.middle_skin; }
-        if( false == Entry.middle_ground[ 0 ].empty() || false == Entry.middle_ground[ 1 ].empty() ) {
-            text += " middle_ground";
-            for( auto const &side : Entry.middle_ground ) {
-                text += " " + std::to_string( side.size() );
-                for( auto const height : side ) { text += " " + number( height ); }
-            }
-        }
-    }
+    text += written_chain_middle( Entry );
     for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     for( auto const &listed : Entry.second_net ) { text += " second_net " + listed; }
-    for( auto const end : { 0, 1 } ) {
-        if( false == Entry.isolated[ end ] ) { continue; }
-        text += end == 0 ? " isolated start" : " isolated end";
-        if( Entry.isolated_at[ end ] >= 0.0 ) { text += " at " + number( std::round( Entry.isolated_at[ end ] * 100.0 ) / 100.0 ); }
-        if( Entry.isolated_hidden[ end ] ) { text += " hidden"; }
-    }
+    text += written_chain_isolated( Entry );
     for( auto const &shared : Entry.shared ) { text += " shared " + shared.first + ( shared.second ? " on" : " off" ); }
-    for( auto const &insulator : Entry.insulators ) {
-        text += " insulator " + insulator.after + " " + insulator.kind + " " + ( insulator.power.empty() ? std::string( "-" ) : insulator.power );
-        if( insulator.at >= 0.0 ) { text += " at " + number( std::round( insulator.at * 100.0 ) / 100.0 ); }
-        if( false == insulator.skin.empty() ) { text += " skin " + insulator.skin; }
-        if( false == insulator.name.empty() ) { text += " name " + insulator.name; }
-    }
-    for( auto const &connection : Entry.connections ) {
-        text += " connection " + connection.after + " " + connection.card + " " + connection.other;
-        if( connection.at >= 0.0 ) { text += " at " + number( std::round( connection.at * 100.0 ) / 100.0 ); }
-    }
+    text += written_chain_insulators( Entry );
+    text += written_chain_connections( Entry );
     text += " suspensions";
     for( auto const &name : Entry.suspensions ) { text += " " + name; }
     return text + " endchain";
@@ -1289,15 +1365,32 @@ std::string write_substation( substation const &Entry ) {
     return text + " endsubstation";
 }
 
+namespace {
+
+// ustawienia uchwytu uszynienia inne niż domyślne
+std::string written_holder( earthing_holder const &Holder ) {
+    std::string text { " holder " + Holder.pole };
+    if( Holder.arm ) { text += " arm"; }
+    if( Holder.longer ) { text += " long"; }
+    if( Holder.away ) { text += " away"; }
+    if( Holder.raise != 0.0 ) { text += " raise " + plain_number( std::round( Holder.raise * 1000.0 ) / 1000.0 ); }
+    if( Holder.shift != 0.0 ) { text += " shift " + plain_number( std::round( Holder.shift * 1000.0 ) / 1000.0 ); }
+    if( Holder.nojumper ) { text += " nojumper"; }
+    if( Holder.bare ) { text += " bare"; }
+    if( Holder.jumper_shift != 0.0 ) { text += " jumper_shift " + plain_number( std::round( Holder.jumper_shift * 1000.0 ) / 1000.0 ); }
+    if( Holder.limiter != 0 ) { text += Holder.limiter == 1 ? " limiter near" : " limiter far"; }
+    if( false == Holder.feeder_arm.empty() ) { text += " feeder_arm " + Holder.feeder_arm; }
+    if( false == Holder.lpn_model.empty() ) { text += " lpn_model " + Holder.lpn_model; }
+    if( false == Holder.skin.empty() ) { text += " holder_skin " + Holder.skin; }
+    if( Holder.fresh ) { text += " new"; }
+    return text;
+}
+
+} // namespace
+
 std::string write_earthing( earthing const &Entry ) {
 
-    auto const number = []( double const Value ) {
-        std::ostringstream stream;
-        stream.imbue( std::locale::classic() );
-        stream << Value;
-        return stream.str();
-    };
-    std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " earthing" };
+    std::string text { "node " + plain_number( Entry.range_max ) + " " + plain_number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " earthing" };
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( false == Entry.line.empty() ) { text += " line " + Entry.line; }
     if( Entry.wires >= 0 && Entry.wires < 4 ) { text += std::string { " wires " } + kEarthingWires[ static_cast<std::size_t>( Entry.wires ) ]; }
@@ -1312,20 +1405,7 @@ std::string write_earthing( earthing const &Entry ) {
     }
     for( auto const &holder : Entry.holders ) {
         if( holder.plain() ) { continue; }
-        text += " holder " + holder.pole;
-        if( holder.arm ) { text += " arm"; }
-        if( holder.longer ) { text += " long"; }
-        if( holder.away ) { text += " away"; }
-        if( holder.raise != 0.0 ) { text += " raise " + number( std::round( holder.raise * 1000.0 ) / 1000.0 ); }
-        if( holder.shift != 0.0 ) { text += " shift " + number( std::round( holder.shift * 1000.0 ) / 1000.0 ); }
-        if( holder.nojumper ) { text += " nojumper"; }
-        if( holder.bare ) { text += " bare"; }
-        if( holder.jumper_shift != 0.0 ) { text += " jumper_shift " + number( std::round( holder.jumper_shift * 1000.0 ) / 1000.0 ); }
-        if( holder.limiter != 0 ) { text += holder.limiter == 1 ? " limiter near" : " limiter far"; }
-        if( false == holder.feeder_arm.empty() ) { text += " feeder_arm " + holder.feeder_arm; }
-        if( false == holder.lpn_model.empty() ) { text += " lpn_model " + holder.lpn_model; }
-        if( false == holder.skin.empty() ) { text += " holder_skin " + holder.skin; }
-        if( holder.fresh ) { text += " new"; }
+        text += written_holder( holder );
     }
     return text + " endearthing";
 }
