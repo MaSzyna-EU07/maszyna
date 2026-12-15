@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <fstream>
@@ -199,13 +200,17 @@ bool tensioner_catalog::load( std::string const &Filename, std::vector<std::stri
     return true;
 }
 
-void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors ) {
-    tensioner_table *table { nullptr };
-    tensioner_device *device { nullptr };
+namespace {
+
+// czytanie katalogu: plik, numer wiersza i lista błędów
+struct catalog_reader {
+    std::string const &source;
+    std::vector<std::string> &errors;
     int number { 0 };
-    auto const report = [ & ]( std::string const &Text ) { Errors.push_back( Source + ":" + std::to_string( number ) + ": " + Text ); };
+
+    void report( std::string const &Text ) const { errors.push_back( source + ":" + std::to_string( number ) + ": " + Text ); }
     // pary "część długość" od pozycji From
-    auto const links_of = [ & ]( std::vector<std::string> const &Words, std::size_t const From, std::vector<tensioner_link> &Links ) {
+    void links_of( std::vector<std::string> const &Words, std::size_t const From, std::vector<tensioner_link> &Links ) const {
         for( auto k { From }; k + 1 < Words.size(); k += 2 ) {
             tensioner_link link;
             link.name = Words[ k ];
@@ -217,397 +222,580 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             Links.push_back( link );
         }
         if( ( Words.size() - From ) % 2 != 0 ) { report( "\"" + Words[ 0 ] + "\": a part without a length" ); }
-    };
+    }
+};
+
+// koniec tablicy montażowej: wiersze b i s po wartości na każdą temperaturę
+void table_end( catalog_reader const &Reader, tensioner_table const &Table ) {
+    for( auto const &row : Table.b ) {
+        if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of b has a wrong number of values" ); }
+    }
+    for( auto const &row : Table.s ) {
+        if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of s has a wrong number of values" ); }
+    }
+}
+
+void table_temperatures( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
+    Table.temperatures.clear();
+    for( std::size_t k = 1; k < Words.size(); ++k ) {
+        double value;
+        if( number_of( Words[ k ], value ) ) { Table.temperatures.push_back( value ); }
+        else { Reader.report( "bad temperature \"" + Words[ k ] + "\"" ); }
+    }
+}
+
+void table_row( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
+    double distance;
+    if( false == number_of( Words[ 1 ], distance ) ) { Reader.report( "bad distance \"" + Words[ 1 ] + "\"" ); return; }
+    std::vector<double> *target { nullptr };
+    Table.distances.push_back( distance );
+    Table.b.emplace_back();
+    Table.s.emplace_back();
+    for( std::size_t k = 2; k < Words.size(); ++k ) {
+        if( Words[ k ] == "b" ) { target = &Table.b.back(); continue; }
+        if( Words[ k ] == "s" ) { target = &Table.s.back(); continue; }
+        double value;
+        if( target == nullptr || false == number_of( Words[ k ], value ) ) { Reader.report( "bad value \"" + Words[ k ] + "\"" ); continue; }
+        target->push_back( value );
+    }
+}
+
+// wiersz tablicy montażowej; false - koniec tablicy (endtable)
+bool table_line( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_table &Table ) {
+    auto const &keyword { Words[ 0 ] };
+    if( keyword == "endtable" ) { table_end( Reader, Table ); return false; }
+    if( keyword == "temperatures" ) { table_temperatures( Reader, Words, Table ); return true; }
+    if( keyword == "row" && Words.size() > 2 ) { table_row( Reader, Words, Table ); return true; }
+    Reader.report( "unknown keyword \"" + keyword + "\" in a table" );
+    return true;
+}
+
+// wiersz w treści urządzenia
+struct device_context {
+    catalog_reader const &reader;
+    std::vector<std::string> const &words;
+    tensioner_device &device;
+    std::vector<tensioner_weight> const &weights;   // ciężary zdefiniowane do tej pory
+};
+
+void device_series( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder [~]<uchwyt stały>] (~ - odwrócony: zero w zaczepie liny)
+    device.small_pulley = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.small_spacing ) || false == number_of( words[ 3 ], device.dead_end ) ) { Context.reader.report( "series: bad numbers" ); }
+    if( words.size() >= 6 && words[ 4 ] == "holder" ) { device.fixed_holder = words[ 5 ]; }
+}
+
+void device_messenger_equalizer( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // messenger_equalizer <część> <długość> [spread <rozstaw lin>] [z]
+    device.messenger_equalizer.name = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.messenger_equalizer.length ) ) { Context.reader.report( "bad length \"" + words[ 2 ] + "\"" ); }
+    for( std::size_t k = 3; k < words.size(); ++k ) {
+        if( words[ k ] == "spread" && k + 1 < words.size() ) { number_of( words[ ++k ], device.messenger_spread ); }
+        else if( words[ k ] == "z" ) { device.messenger_equalizer_z = true; }
+    }
+}
+
+void device_only( device_context &Context ) {
+    auto const &words { Context.words };
+    if( words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { Context.device.only = words[ 1 ]; }
+    else { Context.reader.report( "only: messenger or contact" ); }
+}
+
+void device_split( device_context &Context ) {
+    Context.device.split_messenger = Context.words[ 1 ];
+    Context.device.split_contact = Context.words[ 2 ];
+}
+
+void device_frame( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.frame = words[ 1 ];
+    double side { -1.0 };
+    if( false == number_of( words[ 2 ], device.frame_length ) || false == number_of( words[ 3 ], device.frame_y ) || false == number_of( words[ 4 ], side ) ) { Context.reader.report( "frame: bad numbers" ); }
+    device.frame_side = side < 0.0 ? -1 : 1;
+    device.frame_owner = words.size() >= 6 && words[ 5 ] == "owner";
+}
+
+void device_guide( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.guide = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.guide_length ) ) { Context.reader.report( "bad guide length \"" + words[ 2 ] + "\"" ); }
+    for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
+        if( words[ k ] == "mount" ) { number_of( words[ k + 1 ], device.guide_mount ); }
+        else if( words[ k ] == "bottom" ) { number_of( words[ k + 1 ], device.guide_bottom ); }
+        else { Context.reader.report( "unknown guide keyword \"" + words[ k ] + "\"" ); }
+    }
+}
+
+// słowo opisu wsporników od K; false - nieznane, dalsze słowa nie są czytane
+bool bracket_key( device_context const &Context, tensioner_device::bracket_set &Set, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K ] };
+    if( ( key == "top" || key == "bottom" ) && K + 2 < words.size() ) {
+        // "-": bez tej części (uchwyt bez tyłu, np. 4570 na słupach przestrzennych)
+        ( key == "top" ? Set.top_front : Set.bottom_front ) = words[ K + 1 ] == "-" ? std::string{} : words[ K + 1 ];
+        ( key == "top" ? Set.top_back : Set.bottom_back ) = words[ K + 2 ] == "-" ? std::string{} : words[ K + 2 ];
+        K += 3;
+        return true;
+    }
+    if( key == "hole" && K + 2 < words.size() ) { number_of( words[ K + 1 ], Set.hole_out ); number_of( words[ K + 2 ], Set.hole_drop ); K += 3; return true; }
+    if( key == "bolt" && K + 1 < words.size() ) { number_of( words[ K + 1 ], Set.bolt ); K += 2; return true; }
+    Context.reader.report( "unknown brackets keyword \"" + key + "\"" );
+    return false;
+}
+
+void device_brackets( device_context &Context ) {
+    auto const &words { Context.words };
+    tensioner_device::bracket_set set;
+    std::size_t k { 1 };
+    for( ; k < words.size() && words[ k ] != "top" && words[ k ] != "bottom" && words[ k ] != "hole" && words[ k ] != "bolt"; ++k ) {
+        set.poles.push_back( words[ k ] );
+    }
+    while( k < words.size() ) {
+        if( false == bracket_key( Context, set, k ) ) { break; }
+    }
+    Context.device.brackets.push_back( set );
+}
+
+// słowo opisu starej prowadnicy od K; false - nieznane, dalsze słowa nie są czytane
+bool old_guide_key( device_context &Context, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    auto const &key { words[ K ] };
+    if( key == "rings" ) {
+        ++K;
+        double z { 0.0 };
+        while( K < words.size() && number_of( words[ K ], z ) ) { device.old_rings.push_back( z ); ++K; }
+        return true;
+    }
+    if( key == "rod" && K + 4 < words.size() ) {
+        device.old_rod = words[ K + 1 ];
+        for( int axis = 0; axis < 3; ++axis ) {
+            if( false == number_of( words[ K + 2 + axis ], device.old_rod_at[ axis ] ) ) { Context.reader.report( "old_guide: bad rod position" ); }
+        }
+        K += 5;
+        return true;
+    }
+    if( key == "count" && K + 1 < words.size() ) {
+        double count { 4.0 };
+        number_of( words[ K + 1 ], count );
+        device.old_rods = std::max( 0, static_cast<int>( count + 0.5 ) );
+        K += 2;
+        return true;
+    }
+    if( key == "turn" && K + 1 < words.size() ) { number_of( words[ K + 1 ], device.old_rod_turn ); K += 2; return true; }
+    Context.reader.report( "unknown old_guide keyword \"" + key + "\"" );
+    return false;
+}
+
+// stara prowadnica 0454: "old_guide <pierścień> <mount> rings <z>... rod <pręt> <x> <y> <z> [count <n>] [turn <stopnie>]"
+void device_old_guide( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.old_ring = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.old_ring_mount ) ) { Context.reader.report( "old_guide: bad ring mount \"" + words[ 2 ] + "\"" ); }
+    device.old_rings.clear();
+    for( std::size_t k = 3; k < words.size(); ) {
+        if( false == old_guide_key( Context, k ) ) { break; }
+    }
+    if( device.old_rings.empty() ) { Context.reader.report( "old_guide: no ring heights (\"rings <z>...\")" ); }
+}
+
+// słowo opisu wsporników pierścieni od K; false - nieznane, dalsze słowa nie są czytane
+bool ring_bracket_key( device_context const &Context, tensioner_device::ring_bracket_set &Set, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K ] };
+    if( ( key == "low" || key == "high" ) && K + 2 < words.size() ) {
+        ( key == "low" ? Set.low_front : Set.high_front ) = words[ K + 1 ] == "-" ? std::string{} : words[ K + 1 ];
+        ( key == "low" ? Set.low_back : Set.high_back ) = words[ K + 2 ] == "-" ? std::string{} : words[ K + 2 ];
+        K += 3;
+        return true;
+    }
+    if( key == "hole" && K + 2 < words.size() ) { number_of( words[ K + 1 ], Set.hole_out ); number_of( words[ K + 2 ], Set.hole_drop ); K += 3; return true; }
+    Context.reader.report( "unknown ring_brackets keyword \"" + key + "\"" );
+    return false;
+}
+
+// wsporniki pierścieni starej prowadnicy: "ring_brackets <słupy...> [hole <przed czołem> <pod zerem>] low <przód> <tył> high <przód> <tył>"
+void device_ring_brackets( device_context &Context ) {
+    auto const &words { Context.words };
+    tensioner_device::ring_bracket_set set;
+    std::size_t k { 1 };
+    for( ; k < words.size() && words[ k ] != "low" && words[ k ] != "high" && words[ k ] != "hole"; ++k ) {
+        set.poles.push_back( words[ k ] );
+    }
+    while( k < words.size() ) {
+        if( false == ring_bracket_key( Context, set, k ) ) { break; }
+    }
+    Context.device.ring_brackets.push_back( set );
+}
+
+void device_pivot( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    number_of( words[ 1 ], device.pivot_top );
+    number_of( words[ 2 ], device.pivot_bottom );
+    if( words.size() >= 5 && words[ 3 ] == "rise" ) { number_of( words[ 4 ], device.mount_rise ); }
+}
+
+void device_ring( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.ring = words[ 1 ];
+    if( false == number_of( words[ 2 ], device.ring_arm ) ) { Context.reader.report( "bad ring arm \"" + words[ 2 ] + "\"" ); }
+    for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
+        if( words[ k ] == "turn" ) { number_of( words[ k + 1 ], device.ring_turn ); }
+        else if( words[ k ] == "at" ) { number_of( words[ k + 1 ], device.ring_at ); }
+        else { Context.reader.report( "unknown ring keyword \"" + words[ k ] + "\"" ); }
+    }
+}
+
+void device_beam( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.beam_clamp = words[ 1 ];
+    device.beam_shackle.name = words[ 3 ];
+    if( false == number_of( words[ 2 ], device.beam_reach ) || false == number_of( words[ 4 ], device.beam_shackle.length ) ) { Context.reader.report( "bad beam fitting" ); }
+}
+
+void device_clamp( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    auto const &keyword { words[ 0 ] };
+    auto &link { keyword == "messenger_clamp" ? device.messenger_clamp : keyword == "contact_clamp" ? device.contact_clamp : keyword == "contact_clamp_old" ? device.contact_clamp_old : device.equalizer };
+    link.name = words[ 1 ];
+    if( false == number_of( words[ 2 ], link.length ) ) { Context.reader.report( "bad length \"" + words[ 2 ] + "\"" ); }
+    if( keyword == "equalizer" && words.size() >= 5 && words[ 3 ] == "spread" ) { number_of( words[ 4 ], device.equalizer_spread ); }
+}
+
+void device_safety( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    // safety <ramię przy rolce stałej> <ramię przy ruchomej> <rozstaw otworów> <odsunięcie w bok>
+    device.safety_fixed = words[ 1 ];
+    device.safety_moving = words[ 2 ];
+    number_of( words[ 3 ], device.safety_arm );
+    number_of( words[ 4 ], device.safety_offset );
+}
+
+void device_safety_series( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.series_arm_fixed = words[ 1 ];
+    device.series_arm_moving = words[ 2 ];
+    device.series_bar = words[ 3 ];
+    number_of( words[ 4 ], device.series_arm );
+    number_of( words[ 5 ], device.series_bar_length );
+    number_of( words[ 6 ], device.safety_offset );
+}
+
+void device_title( device_context &Context ) {
+    auto const &words { Context.words };
+    auto &device { Context.device };
+    device.title.clear();
+    for( std::size_t k = 1; k < words.size(); ++k ) { device.title += ( k > 1 ? " " : "" ) + words[ k ]; }
+}
+
+// "stack <ciężar> <liczba>...": pary, dopóki słowo jest nazwą zdefiniowanego ciężaru
+void type_stack( device_context const &Context, tensioner_type &Type, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &weights { Context.weights };
+    while( K + 1 < words.size() && weights.end() != std::find_if( weights.begin(), weights.end(), [ & ]( tensioner_weight const &W ) { return W.name == words[ K ]; } ) ) {
+        double count;
+        if( false == number_of( words[ K + 1 ], count ) ) { Context.reader.report( "bad count \"" + words[ K + 1 ] + "\"" ); break; }
+        Type.stack.emplace_back( words[ K ], static_cast<int>( count ) );
+        K += 2;
+    }
+}
+
+// słowo opisu typu od K; false - nieznane, dalsze słowa nie są czytane
+bool type_key( device_context const &Context, tensioner_type &Type, std::size_t &K ) {
+    auto const &words { Context.words };
+    auto const &key { words[ K++ ] };
+    if( key == "stack" ) { type_stack( Context, Type, K ); return true; }
+    if( key == "lever" && K + 2 < words.size() ) {
+        Type.messenger_hole = words[ K++ ];
+        Type.contact_hole = words[ K++ ];
+        Type.axis_hole = words[ K++ ];
+        return true;
+    }
+    if( key == "second" && K + 2 < words.size() ) {
+        Type.second_messenger_hole = words[ K++ ];
+        Type.second_contact_hole = words[ K++ ];
+        Type.second_axis_hole = words[ K++ ];
+        return true;
+    }
+    if( key == "rod" && K < words.size() ) { Type.rod = words[ K++ ]; return true; }
+    if( key == "clamp" && K < words.size() ) { Type.messenger_clamp = words[ K++ ]; return true; }
+    Context.reader.report( "type " + words[ 1 ] + ": unknown keyword \"" + key + "\" (a weight has to be defined before the device)" );
+    return false;
+}
+
+void device_type( device_context &Context ) {
+    auto const &words { Context.words };
+    tensioner_type type;
+    double code;
+    if( false == number_of( words[ 1 ], code ) ) { Context.reader.report( "bad type \"" + words[ 1 ] + "\"" ); return; }
+    type.code = static_cast<int>( code );
+    for( std::size_t k = 2; k < words.size(); ) {
+        if( false == type_key( Context, type, k ) ) { break; }
+    }
+    Context.device.types.push_back( type );
+}
+
+// słowo kluczowe urządzenia, najmniejsza liczba słów jego wiersza i to, co je czyta
+struct device_key {
+    std::string_view name;
+    std::size_t words;
+    void ( *read )( device_context & );
+};
+
+constexpr auto kDeviceKeys { std::to_array<device_key>( {
+    { "mount", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.mount ); } },
+    { "holder", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.holder ); } },
+    { "hanger", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.hanger ); } },
+    { "messenger", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger ); } },
+    { "contact", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact ); } },
+    { "cascade", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.cascade ); } },
+    { "series", 4, device_series },
+    { "messenger_each", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger_each ); } },
+    { "contact_each", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact_each ); } },
+    { "messenger_equalizer", 3, device_messenger_equalizer },
+    { "only", 2, device_only },
+    { "split", 3, device_split },
+    { "frame", 5, device_frame },
+    { "messenger2", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger2 ); } },
+    { "guide", 3, device_guide },
+    { "brackets", 2, device_brackets },
+    { "old_guide", 3, device_old_guide },
+    { "ring_brackets", 2, device_ring_brackets },
+    { "pivot", 3, device_pivot },
+    { "ring", 3, device_ring },
+    { "messenger_old", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.messenger_old ); } },
+    { "contact_old", 0, []( device_context &Context ) { Context.reader.links_of( Context.words, 1, Context.device.contact_old ); } },
+    { "beam", 5, device_beam },
+    { "messenger_clamp", 3, device_clamp },
+    { "contact_clamp", 3, device_clamp },
+    { "contact_clamp_old", 3, device_clamp },
+    { "equalizer", 3, device_clamp },
+    { "safety", 5, device_safety },
+    { "safety_series", 7, device_safety_series },
+    { "title", 2, device_title },
+    { "type", 2, device_type },
+} ) };
+
+// wiersz urządzenia; false - koniec urządzenia (enddevice)
+bool device_line( device_context &Context ) {
+    auto const &keyword { Context.words[ 0 ] };
+    if( keyword == "enddevice" ) { return false; }
+    auto const found { std::ranges::find( kDeviceKeys, std::string_view { keyword }, &device_key::name ) };
+    if( found != kDeviceKeys.end() && Context.words.size() >= found->words ) { found->read( Context ); }
+    else { Context.reader.report( "unknown keyword \"" + keyword + "\" in a device" ); }
+    return true;
+}
+
+// wiersz "device <nazwa> <klucz> <wartość>..."
+void device_kind( catalog_reader const &Reader, tensioner_device &Device, std::string const &Value ) {
+    if( Value == "fixed" ) { Device.fixed = true; }
+    else if( Value == "split" ) { Device.split = true; }
+    else if( Value != "weights" ) { Reader.report( "device " + Device.name + ": unknown kind \"" + Value + "\"" ); }
+}
+
+void device_header( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_device &Device ) {
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        auto const &key { Words[ k ] };
+        auto const &value { Words[ k + 1 ] };
+        if( key == "table" ) { Device.table = value; }
+        else if( key == "pulley" ) { Device.pulley = value; }
+        else if( key == "lever" ) { Device.lever = value; }
+        else if( key == "lever2" ) { Device.lever2 = value; }
+        else if( key == "rod" ) { Device.rod = value; }
+        else if( key == "kind" ) { device_kind( Reader, Device, value ); }
+        else if( key == "rope" ) { Device.rope = value; }
+        else if( key == "rope_diameter" ) { number_of( value, Device.rope_diameter ); }
+        else if( key == "rope_eye" && k + 2 < Words.size() ) { Device.rope_eye = value; number_of( Words[ k + 2 ], Device.rope_eye_length ); ++k; }
+        else if( key == "rope_spacer" && k + 2 < Words.size() ) { Device.rope_spacer = value; number_of( Words[ k + 2 ], Device.rope_spacer_length ); ++k; }
+        else { Reader.report( "device " + Device.name + ": unknown keyword \"" + key + "\"" ); }
+    }
+}
+
+// "formula <bn> <sn> <tn> <alfa>": cztery liczby
+void table_formula( catalog_reader const &Reader, std::vector<std::string> const &Words, std::size_t const K, tensioner_table &Entry ) {
+    if( K + 4 < Words.size() && number_of( Words[ K + 1 ], Entry.bn ) && number_of( Words[ K + 2 ], Entry.sn )
+     && number_of( Words[ K + 3 ], Entry.tn ) && number_of( Words[ K + 4 ], Entry.alpha ) ) { Entry.formula = true; }
+    else { Reader.report( "table " + Entry.name + ": formula needs bn sn tn alpha" ); }
+}
+
+// "base <inna>": wartości innej, wcześniejszej tablicy
+void table_base( catalog_reader const &Reader, std::vector<std::string> const &Words, std::size_t const K, tensioner_catalog const &Catalog, tensioner_table &Entry ) {
+    auto const *base { Catalog.table( Words[ K + 1 ] ) };
+    if( base == nullptr ) { Reader.report( "table " + Entry.name + ": no base table " + Words[ K + 1 ] + " before it" ); return; }
+    Entry.temperatures = base->temperatures;
+    Entry.distances = base->distances;
+    Entry.b = base->b;
+    Entry.s = base->s;
+    Entry.formula = base->formula;
+    Entry.bn = base->bn;
+    Entry.sn = base->sn;
+    Entry.tn = base->tn;
+    Entry.alpha = base->alpha;
+}
+
+void table_shift( tensioner_table &Entry, double const ShiftB, double const ShiftS ) {
+    for( auto &row : Entry.b ) { for( auto &value : row ) { value += ShiftB; } }
+    for( auto &row : Entry.s ) { for( auto &value : row ) { value += ShiftS; } }
+    Entry.bn += ShiftB;
+    Entry.sn += ShiftS;
+}
+
+// wiersz "table <nazwa> ..."; true dla tablicy pochodnej, bez własnych wierszy
+bool catalog_table( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_catalog const &Catalog, tensioner_table &Entry ) {
+    // "table <nazwa> base <inna> shift_b <m> shift_s <m> ..." - jednowierszowa, wartości innej tablicy przesunięte
+    // o stałą (tablice 0011-6/-7/-8 różnią się od 0011-1 tylko położeniem nominalnym)
+    Entry.name = Words[ 1 ];
+    double shiftb { 0.0 };
+    double shifts { 0.0 };
+    auto derived { false };
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        auto const &key { Words[ k ] };
+        if( key == "height" ) { number_of( Words[ k + 1 ], Entry.height ); }
+        else if( key == "rod" ) { number_of( Words[ k + 1 ], Entry.rod ); }
+        else if( key == "shift_b" ) { number_of( Words[ k + 1 ], shiftb ); }
+        else if( key == "shift_s" ) { number_of( Words[ k + 1 ], shifts ); }
+        else if( key == "formula" ) {
+            table_formula( Reader, Words, k, Entry );
+            k += 3; // pętla doda jeszcze 2
+        }
+        else if( key == "base" ) {
+            derived = true;
+            table_base( Reader, Words, k, Catalog, Entry );
+        }
+        else { Reader.report( "table " + Entry.name + ": unknown keyword \"" + key + "\"" ); }
+    }
+    if( derived ) { table_shift( Entry, shiftb, shifts ); }
+    return derived;
+}
+
+tensioner_weight catalog_weight( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_weight weight;
+    weight.name = Words[ 1 ];
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        if( Words[ k ] == "height" ) { number_of( Words[ k + 1 ], weight.height ); }
+        else if( Words[ k ] == "mass" ) { number_of( Words[ k + 1 ], weight.mass ); }
+        else if( Words[ k ] == "turn" ) { number_of( Words[ k + 1 ], weight.turn ); }
+        else if( Words[ k ] == "model" ) { weight.model = Words[ k + 1 ]; }
+        else if( Words[ k ] == "offset" ) { double value { 0.0 }; number_of( Words[ k + 1 ], value ); weight.offset = static_cast<int>( value ); }
+        else { Reader.report( "weight " + weight.name + ": unknown keyword \"" + Words[ k ] + "\"" ); }
+    }
+    return weight;
+}
+
+tensioner_pulley catalog_pulley( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_pulley pulley;
+    pulley.name = Words[ 1 ];
+    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+        double value { 0.0 };
+        number_of( Words[ k + 1 ], value );
+        if( Words[ k ] == "diameter" ) { pulley.diameter = value; }
+        else if( Words[ k ] == "width" ) { pulley.width = value; }
+        else if( Words[ k ] == "grooves" ) { pulley.grooves = static_cast<int>( value ); }
+        else if( Words[ k ] == "sheave" ) { pulley.sheave = Words[ k + 1 ]; }
+        else { Reader.report( "pulley " + pulley.name + ": unknown keyword \"" + Words[ k ] + "\"" ); }
+    }
+    return pulley;
+}
+
+tensioner_lever catalog_lever( catalog_reader const &Reader, std::vector<std::string> const &Words ) {
+    tensioner_lever lever;
+    lever.name = Words[ 1 ];
+    for( std::size_t k = 2; k < Words.size(); ) {
+        if( Words[ k ] != "hole" || k + 3 >= Words.size() ) { Reader.report( "lever " + lever.name + ": unknown keyword \"" + Words[ k ] + "\"" ); break; }
+        double along;
+        double aside;
+        if( number_of( Words[ k + 2 ], along ) && number_of( Words[ k + 3 ], aside ) ) { lever.holes[ Words[ k + 1 ] ] = { along, aside }; }
+        else { Reader.report( "lever " + lever.name + ": bad hole \"" + Words[ k + 1 ] + "\"" ); }
+        k += 4;
+    }
+    return lever;
+}
+
+// listy katalogu, do których trafiają wpisy spoza tablic i urządzeń
+struct catalog_lists {
+    std::vector<tensioner_table> &tables;
+    std::vector<tensioner_weight> &weights;
+    std::vector<tensioner_pulley> &pulleys;
+    std::vector<tensioner_lever> &levers;
+    std::vector<tensioner_device> &devices;
+    std::map<std::string, double, std::less<>> &lengths;
+    std::map<std::string, int, std::less<>> &networks;
+};
+
+// wiersz poza tablicą i urządzeniem; Table i Device - otwarte nim tablica albo urządzenie
+void catalog_entry( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_catalog const &Catalog, catalog_lists &Lists, tensioner_table *&Table, tensioner_device *&Device ) {
+    auto const &keyword { Words[ 0 ] };
+    if( keyword == "network" && Words.size() >= 4 && Words[ 2 ] == "as" ) {
+        double code;
+        if( false == number_of( Words[ 3 ], code ) ) { Reader.report( "bad network code \"" + Words[ 3 ] + "\"" ); return; }
+        Lists.networks[ Words[ 1 ] ] = static_cast<int>( code );
+        return;
+    }
+    if( keyword == "table" && Words.size() >= 2 ) {
+        tensioner_table entry;
+        auto const derived { catalog_table( Reader, Words, Catalog, entry ) };
+        Lists.tables.push_back( entry );
+        if( false == derived ) { Table = &Lists.tables.back(); }
+        return;
+    }
+    if( keyword == "weight" && Words.size() >= 2 ) { Lists.weights.push_back( catalog_weight( Reader, Words ) ); return; }
+    if( keyword == "pulley" && Words.size() >= 2 ) { Lists.pulleys.push_back( catalog_pulley( Reader, Words ) ); return; }
+    if( keyword == "lever" && Words.size() >= 2 ) { Lists.levers.push_back( catalog_lever( Reader, Words ) ); return; }
+    if( keyword == "part" && Words.size() >= 4 && Words[ 2 ] == "length" ) {
+        if( double value; number_of( Words[ 3 ], value ) ) { Lists.lengths[ Words[ 1 ] ] = value; }
+        else { Reader.report( "part " + Words[ 1 ] + ": bad length" ); }
+        return;
+    }
+    if( keyword == "device" && Words.size() >= 2 ) {
+        Lists.devices.emplace_back();
+        Device = &Lists.devices.back();
+        Device->name = Words[ 1 ];
+        device_header( Reader, Words, *Device );
+        return;
+    }
+    Reader.report( "unknown keyword \"" + keyword + "\"" );
+}
+
+} // namespace
+
+void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors ) {
+    tensioner_table *table { nullptr };
+    tensioner_device *device { nullptr };
+    catalog_reader reader { Source, Errors };
+    catalog_lists lists { m_tables, m_weights, m_pulleys, m_levers, m_devices, m_lengths, m_networks };
     for( auto const &text : Lines ) {
-        ++number;
+        ++reader.number;
         auto const words { words_of( text ) };
         if( words.empty() ) { continue; }
-        auto const &keyword { words[ 0 ] };
         // tablica montażowa
         if( table != nullptr ) {
-            if( keyword == "endtable" ) {
-                for( auto const &row : table->b ) {
-                    if( row.size() != table->temperatures.size() ) { report( "table " + table->name + ": a row of b has a wrong number of values" ); }
-                }
-                for( auto const &row : table->s ) {
-                    if( row.size() != table->temperatures.size() ) { report( "table " + table->name + ": a row of s has a wrong number of values" ); }
-                }
-                table = nullptr;
-                continue;
-            }
-            if( keyword == "temperatures" ) {
-                table->temperatures.clear();
-                for( std::size_t k = 1; k < words.size(); ++k ) {
-                    double value;
-                    if( number_of( words[ k ], value ) ) { table->temperatures.push_back( value ); }
-                    else { report( "bad temperature \"" + words[ k ] + "\"" ); }
-                }
-                continue;
-            }
-            if( keyword == "row" && words.size() > 2 ) {
-                double distance;
-                if( false == number_of( words[ 1 ], distance ) ) { report( "bad distance \"" + words[ 1 ] + "\"" ); continue; }
-                std::vector<double> *target { nullptr };
-                table->distances.push_back( distance );
-                table->b.emplace_back();
-                table->s.emplace_back();
-                for( std::size_t k = 2; k < words.size(); ++k ) {
-                    if( words[ k ] == "b" ) { target = &table->b.back(); continue; }
-                    if( words[ k ] == "s" ) { target = &table->s.back(); continue; }
-                    double value;
-                    if( target == nullptr || false == number_of( words[ k ], value ) ) { report( "bad value \"" + words[ k ] + "\"" ); continue; }
-                    target->push_back( value );
-                }
-                continue;
-            }
-            report( "unknown keyword \"" + keyword + "\" in a table" );
+            if( false == table_line( reader, words, *table ) ) { table = nullptr; }
             continue;
         }
         // urządzenie
         if( device != nullptr ) {
-            if( keyword == "enddevice" ) { device = nullptr; continue; }
-            if( keyword == "mount" ) { links_of( words, 1, device->mount ); continue; }
-            if( keyword == "holder" ) { links_of( words, 1, device->holder ); continue; }
-            if( keyword == "hanger" ) { links_of( words, 1, device->hanger ); continue; }
-            if( keyword == "messenger" ) { links_of( words, 1, device->messenger ); continue; }
-            if( keyword == "contact" ) { links_of( words, 1, device->contact ); continue; }
-            if( keyword == "cascade" ) { links_of( words, 1, device->cascade ); continue; }
-            if( keyword == "series" && words.size() >= 4 ) {
-                // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder [~]<uchwyt stały>] (~ - odwrócony: zero w zaczepie liny)
-                device->small_pulley = words[ 1 ];
-                if( false == number_of( words[ 2 ], device->small_spacing ) || false == number_of( words[ 3 ], device->dead_end ) ) { report( "series: bad numbers" ); }
-                if( words.size() >= 6 && words[ 4 ] == "holder" ) { device->fixed_holder = words[ 5 ]; }
-                continue;
-            }
-            if( keyword == "messenger_each" ) { links_of( words, 1, device->messenger_each ); continue; }
-            if( keyword == "contact_each" ) { links_of( words, 1, device->contact_each ); continue; }
-            if( keyword == "messenger_equalizer" && words.size() >= 3 ) {
-                // messenger_equalizer <część> <długość> [spread <rozstaw lin>] [z]
-                device->messenger_equalizer.name = words[ 1 ];
-                if( false == number_of( words[ 2 ], device->messenger_equalizer.length ) ) { report( "bad length \"" + words[ 2 ] + "\"" ); }
-                for( std::size_t k = 3; k < words.size(); ++k ) {
-                    if( words[ k ] == "spread" && k + 1 < words.size() ) { number_of( words[ ++k ], device->messenger_spread ); }
-                    else if( words[ k ] == "z" ) { device->messenger_equalizer_z = true; }
-                }
-                continue;
-            }
-            if( keyword == "only" && words.size() >= 2 ) {
-                if( words[ 1 ] == "messenger" || words[ 1 ] == "contact" ) { device->only = words[ 1 ]; }
-                else { report( "only: messenger or contact" ); }
-                continue;
-            }
-            if( keyword == "split" && words.size() >= 3 ) { device->split_messenger = words[ 1 ]; device->split_contact = words[ 2 ]; continue; }
-            if( keyword == "frame" && words.size() >= 5 ) {
-                device->frame = words[ 1 ];
-                double side { -1.0 };
-                if( false == number_of( words[ 2 ], device->frame_length ) || false == number_of( words[ 3 ], device->frame_y ) || false == number_of( words[ 4 ], side ) ) { report( "frame: bad numbers" ); }
-                device->frame_side = side < 0.0 ? -1 : 1;
-                device->frame_owner = words.size() >= 6 && words[ 5 ] == "owner";
-                continue;
-            }
-            if( keyword == "messenger2" ) { links_of( words, 1, device->messenger2 ); continue; }
-            if( keyword == "guide" && words.size() >= 3 ) {
-                device->guide = words[ 1 ];
-                if( false == number_of( words[ 2 ], device->guide_length ) ) { report( "bad guide length \"" + words[ 2 ] + "\"" ); }
-                for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
-                    if( words[ k ] == "mount" ) { number_of( words[ k + 1 ], device->guide_mount ); }
-                    else if( words[ k ] == "bottom" ) { number_of( words[ k + 1 ], device->guide_bottom ); }
-                    else { report( "unknown guide keyword \"" + words[ k ] + "\"" ); }
-                }
-                continue;
-            }
-            if( keyword == "brackets" && words.size() >= 2 ) {
-                tensioner_device::bracket_set set;
-                std::size_t k { 1 };
-                for( ; k < words.size() && words[ k ] != "top" && words[ k ] != "bottom" && words[ k ] != "hole" && words[ k ] != "bolt"; ++k ) {
-                    set.poles.push_back( words[ k ] );
-                }
-                for( ; k < words.size(); ) {
-                    auto const &key { words[ k ] };
-                    if( ( key == "top" || key == "bottom" ) && k + 2 < words.size() ) {
-                        // "-": bez tej części (uchwyt bez tyłu, np. 4570 na słupach przestrzennych)
-                        ( key == "top" ? set.top_front : set.bottom_front ) = words[ k + 1 ] == "-" ? std::string{} : words[ k + 1 ];
-                        ( key == "top" ? set.top_back : set.bottom_back ) = words[ k + 2 ] == "-" ? std::string{} : words[ k + 2 ];
-                        k += 3;
-                    }
-                    else if( key == "hole" && k + 2 < words.size() ) { number_of( words[ k + 1 ], set.hole_out ); number_of( words[ k + 2 ], set.hole_drop ); k += 3; }
-                    else if( key == "bolt" && k + 1 < words.size() ) { number_of( words[ k + 1 ], set.bolt ); k += 2; }
-                    else { report( "unknown brackets keyword \"" + key + "\"" ); break; }
-                }
-                device->brackets.push_back( set );
-                continue;
-            }
-            // stara prowadnica 0454: "old_guide <pierścień> <mount> rings <z>... rod <pręt> <x> <y> <z> [count <n>] [turn <stopnie>]"
-            if( keyword == "old_guide" && words.size() >= 3 ) {
-                device->old_ring = words[ 1 ];
-                if( false == number_of( words[ 2 ], device->old_ring_mount ) ) { report( "old_guide: bad ring mount \"" + words[ 2 ] + "\"" ); }
-                device->old_rings.clear();
-                for( std::size_t k = 3; k < words.size(); ) {
-                    auto const &key { words[ k ] };
-                    if( key == "rings" ) {
-                        ++k;
-                        double z { 0.0 };
-                        while( k < words.size() && number_of( words[ k ], z ) ) { device->old_rings.push_back( z ); ++k; }
-                    }
-                    else if( key == "rod" && k + 4 < words.size() ) {
-                        device->old_rod = words[ k + 1 ];
-                        for( int axis = 0; axis < 3; ++axis ) {
-                            if( false == number_of( words[ k + 2 + axis ], device->old_rod_at[ axis ] ) ) { report( "old_guide: bad rod position" ); }
-                        }
-                        k += 5;
-                    }
-                    else if( key == "count" && k + 1 < words.size() ) {
-                        double count { 4.0 };
-                        number_of( words[ k + 1 ], count );
-                        device->old_rods = std::max( 0, static_cast<int>( count + 0.5 ) );
-                        k += 2;
-                    }
-                    else if( key == "turn" && k + 1 < words.size() ) { number_of( words[ k + 1 ], device->old_rod_turn ); k += 2; }
-                    else { report( "unknown old_guide keyword \"" + key + "\"" ); break; }
-                }
-                if( device->old_rings.empty() ) { report( "old_guide: no ring heights (\"rings <z>...\")" ); }
-                continue;
-            }
-            // wsporniki pierścieni starej prowadnicy: "ring_brackets <słupy...> [hole <przed czołem> <pod zerem>] low <przód> <tył> high <przód> <tył>"
-            if( keyword == "ring_brackets" && words.size() >= 2 ) {
-                tensioner_device::ring_bracket_set set;
-                std::size_t k { 1 };
-                for( ; k < words.size() && words[ k ] != "low" && words[ k ] != "high" && words[ k ] != "hole"; ++k ) {
-                    set.poles.push_back( words[ k ] );
-                }
-                for( ; k < words.size(); ) {
-                    auto const &key { words[ k ] };
-                    if( ( key == "low" || key == "high" ) && k + 2 < words.size() ) {
-                        ( key == "low" ? set.low_front : set.high_front ) = words[ k + 1 ] == "-" ? std::string{} : words[ k + 1 ];
-                        ( key == "low" ? set.low_back : set.high_back ) = words[ k + 2 ] == "-" ? std::string{} : words[ k + 2 ];
-                        k += 3;
-                    }
-                    else if( key == "hole" && k + 2 < words.size() ) { number_of( words[ k + 1 ], set.hole_out ); number_of( words[ k + 2 ], set.hole_drop ); k += 3; }
-                    else { report( "unknown ring_brackets keyword \"" + key + "\"" ); break; }
-                }
-                device->ring_brackets.push_back( set );
-                continue;
-            }
-            if( keyword == "pivot" && words.size() >= 3 ) {
-                number_of( words[ 1 ], device->pivot_top );
-                number_of( words[ 2 ], device->pivot_bottom );
-                if( words.size() >= 5 && words[ 3 ] == "rise" ) { number_of( words[ 4 ], device->mount_rise ); }
-                continue;
-            }
-            if( keyword == "ring" && words.size() >= 3 ) {
-                device->ring = words[ 1 ];
-                if( false == number_of( words[ 2 ], device->ring_arm ) ) { report( "bad ring arm \"" + words[ 2 ] + "\"" ); }
-                for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) {
-                    if( words[ k ] == "turn" ) { number_of( words[ k + 1 ], device->ring_turn ); }
-                    else if( words[ k ] == "at" ) { number_of( words[ k + 1 ], device->ring_at ); }
-                    else { report( "unknown ring keyword \"" + words[ k ] + "\"" ); }
-                }
-                continue;
-            }
-            if( keyword == "messenger_old" ) { links_of( words, 1, device->messenger_old ); continue; }
-            if( keyword == "contact_old" ) { links_of( words, 1, device->contact_old ); continue; }
-            if( keyword == "beam" && words.size() >= 5 ) {
-                device->beam_clamp = words[ 1 ];
-                device->beam_shackle.name = words[ 3 ];
-                if( false == number_of( words[ 2 ], device->beam_reach ) || false == number_of( words[ 4 ], device->beam_shackle.length ) ) { report( "bad beam fitting" ); }
-                continue;
-            }
-            if( ( keyword == "messenger_clamp" || keyword == "contact_clamp" || keyword == "contact_clamp_old" || keyword == "equalizer" ) && words.size() >= 3 ) {
-                auto &link { keyword == "messenger_clamp" ? device->messenger_clamp : keyword == "contact_clamp" ? device->contact_clamp : keyword == "contact_clamp_old" ? device->contact_clamp_old : device->equalizer };
-                link.name = words[ 1 ];
-                if( false == number_of( words[ 2 ], link.length ) ) { report( "bad length \"" + words[ 2 ] + "\"" ); }
-                if( keyword == "equalizer" && words.size() >= 5 && words[ 3 ] == "spread" ) { number_of( words[ 4 ], device->equalizer_spread ); }
-                continue;
-            }
-            if( keyword == "safety" && words.size() >= 5 ) {
-                // safety <ramię przy rolce stałej> <ramię przy ruchomej> <rozstaw otworów> <odsunięcie w bok>
-                device->safety_fixed = words[ 1 ];
-                device->safety_moving = words[ 2 ];
-                number_of( words[ 3 ], device->safety_arm );
-                number_of( words[ 4 ], device->safety_offset );
-                continue;
-            }
-            if( keyword == "safety_series" && words.size() >= 7 ) {
-                device->series_arm_fixed = words[ 1 ];
-                device->series_arm_moving = words[ 2 ];
-                device->series_bar = words[ 3 ];
-                number_of( words[ 4 ], device->series_arm );
-                number_of( words[ 5 ], device->series_bar_length );
-                number_of( words[ 6 ], device->safety_offset );
-                continue;
-            }
-            if( keyword == "title" && words.size() >= 2 ) {
-                device->title.clear();
-                for( std::size_t k = 1; k < words.size(); ++k ) { device->title += ( k > 1 ? " " : "" ) + words[ k ]; }
-                continue;
-            }
-            if( keyword == "type" && words.size() >= 2 ) {
-                tensioner_type type;
-                double code;
-                if( false == number_of( words[ 1 ], code ) ) { report( "bad type \"" + words[ 1 ] + "\"" ); continue; }
-                type.code = static_cast<int>( code );
-                for( std::size_t k = 2; k < words.size(); ) {
-                    auto const &key { words[ k++ ] };
-                    if( key == "stack" ) {
-                        while( k + 1 < words.size() && m_weights.end() != std::find_if( m_weights.begin(), m_weights.end(), [ & ]( tensioner_weight const &W ) { return W.name == words[ k ]; } ) ) {
-                            double count;
-                            if( false == number_of( words[ k + 1 ], count ) ) { report( "bad count \"" + words[ k + 1 ] + "\"" ); break; }
-                            type.stack.emplace_back( words[ k ], static_cast<int>( count ) );
-                            k += 2;
-                        }
-                    }
-                    else if( key == "lever" && k + 2 < words.size() ) {
-                        type.messenger_hole = words[ k++ ];
-                        type.contact_hole = words[ k++ ];
-                        type.axis_hole = words[ k++ ];
-                    }
-                    else if( key == "second" && k + 2 < words.size() ) {
-                        type.second_messenger_hole = words[ k++ ];
-                        type.second_contact_hole = words[ k++ ];
-                        type.second_axis_hole = words[ k++ ];
-                    }
-                    else if( key == "rod" && k < words.size() ) { type.rod = words[ k++ ]; }
-                    else if( key == "clamp" && k < words.size() ) { type.messenger_clamp = words[ k++ ]; }
-                    else { report( "type " + words[ 1 ] + ": unknown keyword \"" + key + "\" (a weight has to be defined before the device)" ); break; }
-                }
-                device->types.push_back( type );
-                continue;
-            }
-            report( "unknown keyword \"" + keyword + "\" in a device" );
+            device_context context { reader, words, *device, m_weights };
+            if( false == device_line( context ) ) { device = nullptr; }
             continue;
         }
-        if( keyword == "network" && words.size() >= 4 && words[ 2 ] == "as" ) {
-            double code;
-            if( false == number_of( words[ 3 ], code ) ) { report( "bad network code \"" + words[ 3 ] + "\"" ); continue; }
-            m_networks[ words[ 1 ] ] = static_cast<int>( code );
-            continue;
-        }
-        if( keyword == "table" && words.size() >= 2 ) {
-            // "table <nazwa> base <inna> shift_b <m> shift_s <m> ..." - jednowierszowa, wartości innej tablicy przesunięte
-            // o stałą (tablice 0011-6/-7/-8 różnią się od 0011-1 tylko położeniem nominalnym)
-            tensioner_table entry;
-            entry.name = words[ 1 ];
-            double shiftb { 0.0 };
-            double shifts { 0.0 };
-            auto derived { false };
-            for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-                if( words[ k ] == "height" ) { number_of( words[ k + 1 ], entry.height ); }
-                else if( words[ k ] == "rod" ) { number_of( words[ k + 1 ], entry.rod ); }
-                else if( words[ k ] == "shift_b" ) { number_of( words[ k + 1 ], shiftb ); }
-                else if( words[ k ] == "shift_s" ) { number_of( words[ k + 1 ], shifts ); }
-                else if( words[ k ] == "formula" ) {
-                    // "formula <bn> <sn> <tn> <alfa>": cztery liczby
-                    if( k + 4 < words.size() && number_of( words[ k + 1 ], entry.bn ) && number_of( words[ k + 2 ], entry.sn )
-                     && number_of( words[ k + 3 ], entry.tn ) && number_of( words[ k + 4 ], entry.alpha ) ) { entry.formula = true; }
-                    else { report( "table " + entry.name + ": formula needs bn sn tn alpha" ); }
-                    k += 3; // pętla doda jeszcze 2
-                }
-                else if( words[ k ] == "base" ) {
-                    derived = true;
-                    auto const *base { this->table( words[ k + 1 ] ) };
-                    if( base == nullptr ) { report( "table " + entry.name + ": no base table " + words[ k + 1 ] + " before it" ); continue; }
-                    entry.temperatures = base->temperatures;
-                    entry.distances = base->distances;
-                    entry.b = base->b;
-                    entry.s = base->s;
-                    entry.formula = base->formula;
-                    entry.bn = base->bn;
-                    entry.sn = base->sn;
-                    entry.tn = base->tn;
-                    entry.alpha = base->alpha;
-                }
-                else { report( "table " + entry.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-            }
-            if( derived ) {
-                for( auto &row : entry.b ) { for( auto &value : row ) { value += shiftb; } }
-                for( auto &row : entry.s ) { for( auto &value : row ) { value += shifts; } }
-                entry.bn += shiftb;
-                entry.sn += shifts;
-            }
-            m_tables.push_back( entry );
-            if( false == derived ) { table = &m_tables.back(); }
-            continue;
-        }
-        if( keyword == "weight" && words.size() >= 2 ) {
-            tensioner_weight weight;
-            weight.name = words[ 1 ];
-            for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-                if( words[ k ] == "height" ) { number_of( words[ k + 1 ], weight.height ); }
-                else if( words[ k ] == "mass" ) { number_of( words[ k + 1 ], weight.mass ); }
-                else if( words[ k ] == "turn" ) { number_of( words[ k + 1 ], weight.turn ); }
-                else if( words[ k ] == "model" ) { weight.model = words[ k + 1 ]; }
-                else if( words[ k ] == "offset" ) { double value { 0.0 }; number_of( words[ k + 1 ], value ); weight.offset = static_cast<int>( value ); }
-                else { report( "weight " + weight.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-            }
-            m_weights.push_back( weight );
-            continue;
-        }
-        if( keyword == "pulley" && words.size() >= 2 ) {
-            tensioner_pulley pulley;
-            pulley.name = words[ 1 ];
-            for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-                double value { 0.0 };
-                number_of( words[ k + 1 ], value );
-                if( words[ k ] == "diameter" ) { pulley.diameter = value; }
-                else if( words[ k ] == "width" ) { pulley.width = value; }
-                else if( words[ k ] == "grooves" ) { pulley.grooves = static_cast<int>( value ); }
-                else if( words[ k ] == "sheave" ) { pulley.sheave = words[ k + 1 ]; }
-                else { report( "pulley " + pulley.name + ": unknown keyword \"" + words[ k ] + "\"" ); }
-            }
-            m_pulleys.push_back( pulley );
-            continue;
-        }
-        if( keyword == "lever" && words.size() >= 2 ) {
-            tensioner_lever lever;
-            lever.name = words[ 1 ];
-            for( std::size_t k = 2; k < words.size(); ) {
-                if( words[ k ] == "hole" && k + 3 < words.size() ) {
-                    double along;
-                    double aside;
-                    if( number_of( words[ k + 2 ], along ) && number_of( words[ k + 3 ], aside ) ) { lever.holes[ words[ k + 1 ] ] = { along, aside }; }
-                    else { report( "lever " + lever.name + ": bad hole \"" + words[ k + 1 ] + "\"" ); }
-                    k += 4;
-                }
-                else { report( "lever " + lever.name + ": unknown keyword \"" + words[ k ] + "\"" ); break; }
-            }
-            m_levers.push_back( lever );
-            continue;
-        }
-        if( keyword == "part" && words.size() >= 4 && words[ 2 ] == "length" ) {
-            if( double value; number_of( words[ 3 ], value ) ) { m_lengths[ words[ 1 ] ] = value; }
-            else { report( "part " + words[ 1 ] + ": bad length" ); }
-            continue;
-        }
-        if( keyword == "device" && words.size() >= 2 ) {
-            m_devices.emplace_back();
-            device = &m_devices.back();
-            device->name = words[ 1 ];
-            for( std::size_t k = 2; k + 1 < words.size(); k += 2 ) {
-                auto const &key { words[ k ] };
-                auto const &value { words[ k + 1 ] };
-                if( key == "table" ) { device->table = value; }
-                else if( key == "pulley" ) { device->pulley = value; }
-                else if( key == "lever" ) { device->lever = value; }
-                else if( key == "lever2" ) { device->lever2 = value; }
-                else if( key == "rod" ) { device->rod = value; }
-                else if( key == "kind" ) {
-                    if( value == "fixed" ) { device->fixed = true; }
-                    else if( value == "split" ) { device->split = true; }
-                    else if( value != "weights" ) { report( "device " + device->name + ": unknown kind \"" + value + "\"" ); }
-                }
-                else if( key == "rope" ) { device->rope = value; }
-                else if( key == "rope_diameter" ) { number_of( value, device->rope_diameter ); }
-                else if( key == "rope_eye" && k + 2 < words.size() ) { device->rope_eye = value; number_of( words[ k + 2 ], device->rope_eye_length ); ++k; }
-                else if( key == "rope_spacer" && k + 2 < words.size() ) { device->rope_spacer = value; number_of( words[ k + 2 ], device->rope_spacer_length ); ++k; }
-                else { report( "device " + device->name + ": unknown keyword \"" + key + "\"" ); }
-            }
-            continue;
-        }
-        report( "unknown keyword \"" + keyword + "\"" );
+        catalog_entry( reader, words, *this, lists, table, device );
     }
     resolve_type_clamps();
-    if( table != nullptr ) { report( "table " + table->name + " without endtable" ); }
-    if( device != nullptr ) { report( "device " + device->name + " without enddevice" ); }
+    if( table != nullptr ) { reader.report( "table " + table->name + " without endtable" ); }
+    if( device != nullptr ) { reader.report( "device " + device->name + " without enddevice" ); }
 }
 
 void tensioner_catalog::resolve_type_clamps() {
