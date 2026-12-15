@@ -399,6 +399,40 @@ catenary_metal Metals[ 3 ][ 2 ][ 4 ] {
       { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
 bool MetalsLoaded { false };
 
+// numer słowa z tabeli; -1, gdy go w niej nie ma
+int
+word_index( std::map<std::string, int> const &Words, std::string const &Word ) {
+    auto const found { Words.find( Word ) };
+    return ( found != Words.end() ? found->second : -1 );
+}
+
+// jeden wiersz data/traction_materials.txt, już bez komentarza
+void
+read_metal( std::string const &Line, int const Linenumber ) {
+    std::istringstream stream { Line };
+    stream.imbue( std::locale::classic() );
+    std::string metal;
+    std::string part;
+    std::string state;
+    if( !( stream >> metal ) ) { return; } // pusty wiersz
+    catenary_metal value {};
+    stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
+    static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
+    static std::map<std::string, int> const partindices { { "wire", 0 }, { "fitting", 1 } };
+    static std::map<std::string, int> const stateindices { { "new", 0 }, { "worn", 1 }, { "black", 2 }, { "tarnished", 3 } };
+    auto const metalindex { word_index( metalindices, metal ) };
+    auto const partindex { word_index( partindices, part ) };
+    auto const stateindex { word_index( stateindices, state ) };
+    if( stream.fail() || metalindex < 0 || partindex < 0 || stateindex < 0 ) {
+        ErrorLog( "Bad file \"data/traction_materials.txt\" (line " + std::to_string( Linenumber ) + "): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers" );
+        return;
+    }
+    for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
+        *number = std::clamp( *number, 0.f, 1.f );
+    }
+    Metals[ metalindex ][ partindex ][ stateindex ] = value;
+}
+
 // czyta data/traction_materials.txt, o ile jest. wiersz: <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> r g b metaliczność połysk odbicie
 void
 load_metals() {
@@ -411,27 +445,7 @@ load_metals() {
     while( std::getline( file, line ) ) {
         ++linenumber;
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
-        std::istringstream stream { line };
-        stream.imbue( std::locale::classic() );
-        std::string metal;
-        std::string part;
-        std::string state;
-        if( !( stream >> metal ) ) { continue; } // pusty wiersz
-        catenary_metal value {};
-        stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
-        static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
-        auto const metallookup { metalindices.find( metal ) };
-        auto const metalindex { metallookup != metalindices.end() ? metallookup->second : -1 };
-        auto const partindex { part == "wire" ? 0 : part == "fitting" ? 1 : -1 };
-        auto const stateindex { state == "new" ? 0 : state == "worn" ? 1 : state == "black" ? 2 : state == "tarnished" ? 3 : -1 };
-        if( stream.fail() || metalindex < 0 || partindex < 0 || stateindex < 0 ) {
-            ErrorLog( "Bad file \"data/traction_materials.txt\" (line " + std::to_string( linenumber ) + "): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers" );
-            continue;
-        }
-        for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
-            *number = std::clamp( *number, 0.f, 1.f );
-        }
-        Metals[ metalindex ][ partindex ][ stateindex ] = value;
+        read_metal( line, linenumber );
     }
 }
 
@@ -464,6 +478,39 @@ catenary_span_metal( TTraction const &Traction, bool const Fitting ) {
     if( false == MetalsLoaded ) { load_metals(); }
     return Metals[ Traction.Material == 2 ? 1 : 0 ][ Fitting ? 1 : 0 ][ metal_state( Traction ) ];
 }
+
+namespace {
+
+// naciąg z dopisku "tension" (daN): przęsło liczone z kopią typu
+void
+use_own_tension( catenary_span &Span, double const Messenger, double const Contact ) {
+    if( false == ( Messenger > 0.0 || Contact > 0.0 ) ) { return; }
+    Span.own = std::make_shared<catenary::network_definition>( *Span.definition );
+    if( Messenger > 0.0 ) { Span.own->type.messenger_tension = 10.0 * Messenger; }
+    if( Contact > 0.0 && Span.own->type.contact_tension > 0.0 ) { Span.own->type.contact_tension = 10.0 * Contact; }
+    Span.definition = Span.own.get();
+}
+
+// część rozpiętości przedzielonej odciągami: wieszaki tablicy całej rozpiętości, które wypadają na tym przęśle
+void
+hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
+    Span.pulled = true;
+    Span.pull[ 0 ] = Pull[ 0 ];
+    Span.pull[ 1 ] = Pull[ 1 ];
+    auto const gaps { catenary::types().hanger_gaps( Span.definition->hanger_table, Pull[ 1 ] ) };
+    std::vector<double> inside;
+    double at { 0.0 };
+    for( std::size_t k = 0; k + 1 < gaps.size(); ++k ) {
+        at += gaps[ k ];
+        auto const local { at - Pull[ 0 ] };
+        if( local > 0.05 && local < Length - 0.05 ) { inside.push_back( local ); }
+    }
+    double previous { 0.0 };
+    for( auto const position : inside ) { Span.hangergaps.push_back( position - previous ); previous = position; }
+    Span.hangergaps.push_back( Length - previous );
+}
+
+} // namespace
 
 // przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków
 void
@@ -498,33 +545,13 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     }
     span->definition = registry.find( Symbol );
     if( span->definition == nullptr ) { return; } // brak typu został już zgłoszony, przęsło rysuje się po staremu
-    // naciąg z dopisku "tension" (daN): przęsło liczone z kopią typu
-    if( Messenger > 0.0 || Contact > 0.0 ) {
-        span->own = std::make_shared<catenary::network_definition>( *span->definition );
-        if( Messenger > 0.0 ) { span->own->type.messenger_tension = 10.0 * Messenger; }
-        if( Contact > 0.0 && span->own->type.contact_tension > 0.0 ) { span->own->type.contact_tension = 10.0 * Contact; }
-        span->definition = span->own.get();
-    }
+    use_own_tension( *span, Messenger, Contact );
     // odstęp wieszaków 0 w scenerii oznacza odcinek bez wieszaków (do kotwienia albo urządzenia naprężającego):
     // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
     if( Traction.iNumSections == 0 ) { return; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
     if( Pull != nullptr && Pull[ 1 ] > length + 0.01 ) {
-        // część rozpiętości przedzielonej odciągami: wieszaki tablicy całej rozpiętości, które wypadają na tym przęśle
-        span->pulled = true;
-        span->pull[ 0 ] = Pull[ 0 ];
-        span->pull[ 1 ] = Pull[ 1 ];
-        auto const gaps { registry.hanger_gaps( span->definition->hanger_table, Pull[ 1 ] ) };
-        std::vector<double> inside;
-        double at { 0.0 };
-        for( std::size_t k = 0; k + 1 < gaps.size(); ++k ) {
-            at += gaps[ k ];
-            auto const local { at - Pull[ 0 ] };
-            if( local > 0.05 && local < length - 0.05 ) { inside.push_back( local ); }
-        }
-        double previous { 0.0 };
-        for( auto const position : inside ) { span->hangergaps.push_back( position - previous ); previous = position; }
-        span->hangergaps.push_back( length - previous );
+        hang_pulled( *span, Pull, length );
         return;
     }
     span->hangergaps = registry.hanger_gaps( span->definition->hanger_table, length );
@@ -757,55 +784,67 @@ struct clamp_taking {
             else if( inside( element.from ) ) { element.from = end; }
         }
     }
+    // wieszak kończy się przy tym punkcie linki Y
+    bool near_hanger( catenary::vec3 const &P ) const {
+        return std::ranges::any_of( geometry.elements, [ &P ]( catenary::span_element const &Element ) {
+            if( Element.kind != catenary::element_kind::hanger ) { return false; }
+            auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
+            return close( Element.from ) || close( Element.to ); } );
+    }
+    // odcinki linki Y od zacisku do pierwszego wieszaka na niej
+    struct y_chain {
+        std::vector<std::size_t> elements;   // w kolejności od zacisku
+        glm::dvec3 target;                   // drugi koniec ostatniego z nich
+        bool towardclamp { false };          // linka biegnie w stronę zacisku (koniec "to" w End)
+        bool found { false };
+    };
+    // następny odcinek linki Y z końcem w punkcie At; liczba elementów, gdy nie ma
+    std::size_t next_y( std::vector<std::size_t> const &Chain, glm::dvec3 const &At ) const {
+        for( std::size_t index = 0; index < geometry.elements.size(); ++index ) {
+            auto const &element { geometry.elements[ index ] };
+            if( element.kind != catenary::element_kind::y_rope || std::ranges::find( Chain, index ) != Chain.end() ) { continue; }
+            if( same_point( element.from, At ) || same_point( element.to, At ) ) { return index; }
+        }
+        return geometry.elements.size();
+    }
+    y_chain y_chain_from( glm::dvec3 const &End ) const {
+        y_chain chain;
+        chain.target = End;
+        while( chain.elements.size() < 64 ) {
+            auto const next { next_y( chain.elements, chain.target ) };
+            if( next == geometry.elements.size() ) { break; }
+            auto const &element { geometry.elements[ next ] };
+            auto const tofirst { same_point( element.from, chain.target ) };
+            if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
+            auto const other { tofirst ? element.to : element.from };
+            glm::dvec3 const point { other.x, other.y, other.z };
+            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
+            if( reach > 4.0 ) { break; }
+            chain.elements.push_back( next );
+            chain.target = point;
+            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
+                chain.found = true;
+                break;
+            }
+        }
+        return chain;
+    }
     // linka Y wychodzi z zacisku pod jego kątem (Jan 2026-12-04, 01:22: szła w górę i łamała się w dół do pierwszego wieszaka): odcinki od
     // końca End do pierwszego wieszaka na lince (najwyżej 4 m; bez wieszaka - pierwszy punkt dalej niż 1,5 m) zastąpione prostą do
     // wieszaka z łagodnym wyjściem z kierunku Exit (y_start -> y_end zacisku)
     void bend_y( glm::dvec3 const &End, glm::dvec3 const &Exit ) {
         using catenary::element_kind;
-        auto const near_hanger = [ this ]( catenary::vec3 const &P ) {
-            return std::ranges::any_of( geometry.elements, [ &P ]( catenary::span_element const &Element ) {
-                if( Element.kind != element_kind::hanger ) { return false; }
-                auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
-                return close( Element.from ) || close( Element.to ); } );
-        };
-        std::vector<std::size_t> chain;
-        std::vector<glm::dvec3> points { End };
-        auto towardclamp { false };   // linka biegnie w stronę zacisku (koniec "to" w End)
-        auto current { End };
-        auto found { false };
-        while( chain.size() < 64 ) {
-            auto next { geometry.elements.size() };
-            for( std::size_t index = 0; index < geometry.elements.size(); ++index ) {
-                auto const &element { geometry.elements[ index ] };
-                if( element.kind != element_kind::y_rope || std::ranges::find( chain, index ) != chain.end() ) { continue; }
-                if( same_point( element.from, current ) || same_point( element.to, current ) ) { next = index; break; }
-            }
-            if( next == geometry.elements.size() ) { break; }
-            auto const &element { geometry.elements[ next ] };
-            auto const tofirst { same_point( element.from, current ) };
-            if( chain.empty() ) { towardclamp = false == tofirst; }
-            auto const other { tofirst ? element.to : element.from };
-            glm::dvec3 const point { other.x, other.y, other.z };
-            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { break; }
-            chain.push_back( next );
-            points.push_back( point );
-            current = point;
-            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
-                found = true;
-                break;
-            }
-        }
-        if( false == found || glm::length( Exit ) < 1e-9 ) { return; }
-        auto const target { points.back() };
+        auto chain { y_chain_from( End ) };
+        if( false == chain.found || glm::length( Exit ) < 1e-9 ) { return; }
+        auto const target { chain.target };
         auto const chord { glm::length( target - End ) };
         // linka między zaciskiem a wieszakiem nic nie niesie - prosta; tylko przy zacisku łagodnie przechodzi z jego kierunku w prostą
         // (łuk Béziera End -> Q -> R, Q na kierunku zacisku, R na prostej Q -> wieszak)
         auto const bend { std::min( 0.25, chord / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
         auto const r { q + glm::normalize( target - q ) * bend };
-        std::ranges::sort( chain, std::greater<>() );
-        for( auto const index : chain ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        std::ranges::sort( chain.elements, std::greater<>() );
+        for( auto const index : chain.elements ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
         std::vector<glm::dvec3> curve;
         int constexpr steps { 6 };
         for( int step = 0; step <= steps; ++step ) {
@@ -816,7 +855,7 @@ struct clamp_taking {
         for( std::size_t index = 1; index < curve.size(); ++index ) {
             catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z }, to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
             // kierunek odcinków jak przed zmianą
-            if( towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
+            if( chain.towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
             else { geometry.elements.push_back( { from, to, element_kind::y_rope } ); }
         }
     }
