@@ -1225,6 +1225,7 @@ void TTrain::turnOffLamps()
 	btLampkaNadmSil.Turn(false);
 	btLampkaUkrotnienie.Turn(false);
 	btLampkaHamPosp.Turn(false);
+	btLampkaNadmWent.Turn(false);
 	btLampkaBoczniki.Turn(false);
 	btLampkaBocznik1.Turn(false);
 	btLampkaBocznik2.Turn(false);
