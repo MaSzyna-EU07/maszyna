@@ -872,8 +872,7 @@ void crossing_points( span_geometry const &Mine, span_geometry const &Other, dou
             auto const gap { other.y - mine.y };
             if( std::abs( gap ) >= Limit ) { continue; }
             // ten sam punkt na styku dwóch odcinków przewodu (t = 1 i t = 0) - raz
-            auto const duplicate { std::any_of( Output.begin(), Output.end(), [ & ]( crossing_raw const &P ) { return norm( P.position - mine ) < 1e-3 && std::abs( P.gap - gap ) < 1e-4; } ) };
-            if( duplicate ) { continue; }
+            if( std::ranges::any_of( Output, [ &mine, gap ]( crossing_raw const &P ) { return norm( P.position - mine ) < 1e-3 && std::abs( P.gap - gap ) < 1e-4; } ) ) { continue; }
             Output.push_back( { mine, { ax / length, 0.0, az / length }, gap } );
         }
     }
