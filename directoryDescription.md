@@ -7,7 +7,7 @@
 | ci_shadervalidator/ | Shader validator run by the CI |
 | CMake_modules/ | CMake find modules and helpers |
 | Console/ | Hardware I/O |
-| data/ | Data files shipped with the executable into the game's data/ folder (power line catalogue) |
+| data/ | Data files shipped with the executable into the game's data/ folder (power line catalogue, key bindings for a MacBook keyboard) |
 | docs/ | Documentation |
 | editor/ | Scenery editor: tracks, switches, roads, terrain, catenary, georeference, kilometrage, file formats |
 | environment/ | Sky, sun, moon, stars, skydome, weather |
