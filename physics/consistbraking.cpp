@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 
 #include "physics/vehicle.h"
@@ -195,7 +196,7 @@ void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Le
     if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
-            "MEDLOGS/" + Lead.Name + "_" + std::to_string( ++logCount ) + ".csv",
+            std::format( "MEDLOGS/{}_{}.csv", Lead.Name, ++logCount ),
             std::ios::in | std::ios::out | std::ios::trunc );
         if( false == log.is_open() ) {
             // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.
