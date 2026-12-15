@@ -1002,21 +1002,6 @@ int eu07_application::run()
 			std::this_thread::sleep_until(*nextframe);
 		}
 	}
-	// Handled by application.exit
-	// Global.applicationQuitOrder = true;
-	// auto it = Global.threads.find("LogService");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
-	//
-	// it = Global.threads.find("DiscordRPC");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
 	return 0;
 }
 
@@ -1088,7 +1073,6 @@ void eu07_application::exit()
 	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
 	screenshot_manager::WaitForWriters();
 
-	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();
 	step("the scenery");
@@ -1238,17 +1222,6 @@ void eu07_application::set_cursor_pos(double const Horizontal, double const Vert
 
 	glfwSetCursorPos(m_windows.front(), Horizontal, Vertical);
 }
-
-/*
-// provides keyboard mapping associated with specified control item
-std::string
-eu07_application::get_input_hint( user_command const Command ) const {
-
-    if( m_modestack.empty() ) { return ""; }
-
-    return m_modes[ m_modestack.top() ]->get_input_hint( Command );
-}
-*/
 
 void eu07_application::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {
