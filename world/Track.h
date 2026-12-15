@@ -217,6 +217,9 @@ public:
     // TODO: store material names as strings, for lossless serialization and export
     material_handle m_material1 = 0; // tekstura szyn albo nawierzchni
     material_handle m_material2 = 0; // tekstura automatycznej podsypki albo pobocza
+    // the names the scenery gave materials 1 and 2, kept while the material couldn't be loaded (its handle is null) so that the
+    // export writes them back rather than none; the editor empties one as it sets the material
+    std::array<std::string, 2> unloadedMaterials;
     std::pair<std::string, int> m_profile1 {}; // profile of geometry chunks textured with texture 1
     // sets the rail profile by its name, as railprofile does; empty: none, the default shape
     void rail_profile( std::string const &Name );

@@ -12,13 +12,18 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <exception>
 #include <format>
 #include <istream>
 #include <limits>
 #include <ostream>
+#include <thread>
 #include <tuple>
+#include <vector>
 
 #include "scene/sn_utils.h"
+#include "utilities/workerpool.h"
 #include "zstd.h"
 
 namespace world_cache {
@@ -88,11 +93,10 @@ std::vector<std::byte> raw_block(std::vector<chunk> const &Chunks) {
 	return raw;
 }
 
-// the block packed with zstd, a frame per 64 KB, the frames one after another as zstd reads them
-bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) {
-	Packed.clear();
+// the frames of the block from First up to Last packed with zstd, appended one after another as zstd reads them
+bool pack_frames(std::span<std::byte const> const Raw, std::size_t const First, std::size_t const Last, std::vector<std::byte> &Packed) {
 	std::vector<std::byte> frame;
-	for (std::size_t start = 0; start < Raw.size(); start += frame_size) {
+	for (auto start{First * frame_size}; start < std::min(Last * frame_size, Raw.size()); start += frame_size) {
 		auto const length{std::min(frame_size, Raw.size() - start)};
 		frame.resize(ZSTD_compressBound(length));
 		auto const size{ZSTD_compress(frame.data(), frame.size(), Raw.data() + start, length, compression_level)};
@@ -100,6 +104,80 @@ bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) 
 			return false;
 		Packed.insert(Packed.end(), frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(size));
 	}
+	return true;
+}
+
+// the threads the packs of all the blocks run now besides the threads which asked for them: a block can be packed in a job of the pool,
+// several at once, so their slices share capacity() - 1 threads rather than each block starting as many
+std::atomic<std::size_t> &packing_threads() {
+	static std::atomic<std::size_t> count{0};
+	return count;
+}
+
+// threads taken for the slices of a block from those the packs share (packing_threads()), as many as are left up to the count wanted,
+// and given back when it goes
+class ThreadShare {
+public:
+	explicit ThreadShare(std::size_t const Wanted) {
+		auto &count{packing_threads()};
+		auto const limit{worker_pool::capacity() - 1};
+		auto held{count.load()};
+		do {
+			taken = std::min(Wanted, limit - std::min(limit, held));
+		} while (taken != 0 && !count.compare_exchange_weak(held, held + taken));
+	}
+	~ThreadShare() {
+		if (taken != 0)
+			packing_threads() -= taken;
+	}
+	ThreadShare(ThreadShare const &) = delete;
+	ThreadShare &operator=(ThreadShare const &) = delete;
+
+	std::size_t Taken() const { return taken; }
+
+private:
+	std::size_t taken{0};
+};
+
+// the block packed with zstd, a frame per 64 KB, the frames one after another as zstd reads them. the frames are independent of one
+// another, so those of a large block are packed in slices on threads of their own (a slice of 16 frames at least, on as many threads
+// as the block is worth, up to those left of the capacity() - 1 which the packs of all the blocks share), into the same bytes.
+// threads of their own rather than the pool's, as a block can be packed in a job of the pool, which can't start another one. an
+// exception thrown on a thread (no memory for a frame) is passed on once all of them are done, as the packing on one thread passes it
+bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) {
+	constexpr std::size_t frames_per_thread{16};
+	Packed.clear();
+	auto const frames{(Raw.size() + frame_size - 1) / frame_size};
+	auto const wanted{std::min(worker_pool::capacity(), frames / frames_per_thread)};
+	ThreadShare const share{wanted > 1 ? wanted - 1 : 0};
+	auto const threads{share.Taken() + 1};
+	if (threads <= 1)
+		return pack_frames(Raw, 0, frames, Packed);
+	std::vector<std::vector<std::byte>> slices(threads);
+	// not a std::vector<bool>, whose elements the threads couldn't write at once
+	std::vector<char> packed(threads, 0);
+	std::vector<std::exception_ptr> failures(threads);
+	auto const pack_slice{[Raw, frames, threads, &slices, &packed, &failures](std::size_t const Index) {
+		try {
+			packed[Index] = pack_frames(Raw, frames * Index / threads, frames * (Index + 1) / threads, slices[Index]) ? 1 : 0;
+		}
+		catch (...) {
+			failures[Index] = std::current_exception();
+		}
+	}};
+	{
+		std::vector<std::jthread> workers;
+		workers.reserve(threads - 1);
+		for (std::size_t index = 1; index < threads; ++index)
+			workers.emplace_back(pack_slice, index);
+		pack_slice(0);
+	}
+	if (auto const failure{std::ranges::find_if(failures, [](std::exception_ptr const &Failure) { return Failure != nullptr; })}; failure != failures.end())
+		std::rethrow_exception(*failure);
+	if (std::ranges::find(packed, 0) != packed.end())
+		return false;
+	for (auto const &slice : slices)
+		Packed.insert(Packed.end(), slice.begin(), slice.end());
 	return true;
 }
 
@@ -197,6 +275,10 @@ std::string split_chunks(std::vector<std::byte> const &Raw, std::vector<chunk> &
 }
 
 } // namespace
+
+std::size_t PackThreads() {
+	return packing_threads().load();
+}
 
 std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};

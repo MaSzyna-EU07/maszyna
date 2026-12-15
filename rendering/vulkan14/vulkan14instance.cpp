@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
+#include <vulkan/vulkan_metal.h>
 #endif
 
 namespace vk14
@@ -216,6 +217,16 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 	create.ppEnabledExtensionNames = extensions.empty() ? nullptr : extensions.data();
 
 	void const **tail{&create.pNext};
+#ifdef __APPLE__
+	VkExportMetalObjectCreateInfoEXT exported{};
+	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
+	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT;
+	if (Config.metalDevice)
+	{
+		*tail = &exported;
+		tail = &exported.pNext;
+	}
+#endif
 	// in the chain the messenger sees the creation and the destruction of the instance too
 	VkDebugUtilsMessengerCreateInfoEXT messenger{};
 	if (m_debug_utils_enabled)

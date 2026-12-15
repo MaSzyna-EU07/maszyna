@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -579,6 +580,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
 	editor_map m_nmt_map;
+	// Map, Go to (editormodegoto.cpp): the map with the camera, the towns and villages found, the places of the camera kept
+	struct camera_place
+	{
+		glm::dvec3 position{0.0};
+		glm::dvec3 angle{0.0}; // pitch, yaw, roll
+		std::string name;
+	};
+	bool m_goto_open{false};
+	editor_map m_goto_map;
+	std::array<char, 64> m_goto_query{};
+	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
+	editor_places::search m_goto_towns; // the places found for the name, asked of GUGiK's UUG
+	std::vector<camera_place> m_camera_places;
+	std::string m_camera_places_of; // the scenery they were read for
+	std::array<char, 64> m_camera_place_name{};
+	void go_to_plan(glm::dvec2 const &Plan); // the camera taken to x, z of the scenery
+	void read_camera_places();
+	void write_camera_places() const;
+	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
+	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
+	// the list of the places found; a click shows one on the map, a double click goes there
+	void render_go_to_found(std::optional<glm::dvec2> const &Origin);
+	void render_camera_places();
+	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	void nmt_locate() override;
 	void nmt_fit();
@@ -757,7 +782,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_brush() const
 	{
 		return m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level || m_terrain_tool == terrain_tool::paint ||
-		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || m_terrain_tool == terrain_tool::grass;
+		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || (m_terrain_tool == terrain_tool::grass && false == m_grass_path);
 	}
 	// the point of the ground of the terrain under the cursor, found along the ray through the cursor, so it's found also over
 	// a hole and behind the grass. returns: false if the ray meets no terrain
@@ -778,8 +803,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		using enum terrain_tool;
 		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
-		       m_terrain_tool == fields;
+		       m_terrain_tool == fields || grass_on_path();
 	}
+	// the 3D grass tool grows the grass under the brush, or (m_grass_path) in a band along a path clicked on the ground
+	bool grass_on_path() const { return m_terrain_tool == terrain_tool::grass && m_grass_path; }
+	// the grass grown (or taken away, Erase) in the band along the path clicked, as one step of the history
+	void grow_grass_along(bool Erase);
+	void render_grass_path_ui();
+	// Alt+LMB with the ground texture or the 3D grass: the material or the kind of grass under the cursor chosen in its palette
+	void pick_terrain_under_cursor();
+	// the kind of grass growing the densest under the cursor
+	bool grass_at_cursor(std::uint16_t &Kind) const;
+	// what's painted at the point of the terrain under the cursor: the materials with their share (%), the slots of the chunk in use
+	bool paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const;
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
 
@@ -985,6 +1021,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_terrain_stroke{false}; // a stroke of the brush is under way
 	bool m_terrain_picking{false}; // the next click picks the target height
 	int m_terrain_layer{0};               // entry of the palette painted
+	bool m_grass_path{false};             // the 3D grass along a path clicked, not under the brush
+	std::vector<glm::dvec3> m_grass_path_points;
+	scatter::band_settings m_grass_band{1.0, 1.0, 1.0}; // the band of the 3D grass along the path
 	int m_grass_kind{0};                  // entry of the grass palette grown
 	heightmap::grass_def m_grass_edit;    // the chosen kind of grass while it's edited
 	int m_grass_edit_of{-1};              // the kind in m_grass_edit, -1: none
@@ -3864,6 +3903,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
 		float sag{800.0f}; // m
+		std::optional<std::array<float, 3>> pavedlimits; // the three above as they were before the road was made dirt, to go back to
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with
@@ -3891,6 +3931,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_road_selection();
 	bool render_road_layout(road_node::state &State);
 	bool render_road_material(char const *Label, std::string &Value);
+	static bool render_texture_angle(std::optional<float> &Angle);
+	void road_surface_type_changed(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State);
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it
@@ -3959,6 +4002,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();
+	void render_road_barriers();
+	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
 	void road_cancel();

@@ -600,7 +600,7 @@ using commanddescription_sequence = std::vector<command_description>;
 
 extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
-extern commanddescription_sequence Commands_descriptions;
+extern commanddescription_sequence const Commands_descriptions;
 
 extern std::unordered_map<std::string, user_command> const commandMap;
 }

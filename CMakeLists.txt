@@ -169,6 +169,7 @@ set(SOURCES
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
+"world/RoadBarrier.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/WayCrossing.cpp"
@@ -303,6 +304,7 @@ set(SOURCES
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
+"input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
@@ -355,7 +357,9 @@ set(SOURCES
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
+"editor/editorPlaces.cpp"
 "editor/editorRoadGrade.cpp"
+"editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
@@ -408,6 +412,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -430,6 +435,7 @@ set(SOURCES
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodegrasspath.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodesweep.cpp"
@@ -446,6 +452,8 @@ set(SOURCES
 "application/editormodeselftestrails.cpp"
 "application/editormodeselftestmonkey.cpp"
 "application/scriptedinput.cpp"
+"application/diagnosticchannel.cpp"
+"application/diagnosticserver.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
@@ -696,6 +704,12 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
+	# apple metalfx of the vulkan renderer (gfx.antialiasing metalfx): objective-c++ with automatic reference counting, on macOS only.
+	# compiled as c++ told the language, as enable_language(OBJCXX) would take the .m files of glfw for objective-c++ too
+	if (APPLE)
+		set(SOURCES ${SOURCES} "rendering/vulkan14/vulkan14metalfx.mm")
+		set_source_files_properties("rendering/vulkan14/vulkan14metalfx.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
 
 	# nvidia dlss of the vulkan renderer, from the dlss sdk (github.com/NVIDIA/DLSS) outside the repository: the headers and the
 	# static library of ngx to build with, the dlss library next to the program to run with (rendering/vulkan14/vulkan14dlss.h), and the
@@ -784,6 +798,21 @@ if (GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
 	  OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
 
+	# the whole commit and the branch, for the crash reports (crash.json) to say exactly which build crashed
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_SHA
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse --abbrev-ref HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_BRANCH
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
     execute_process(
 	  COMMAND ${GIT_EXECUTABLE} show -s --format=%cs
 	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -794,6 +823,26 @@ else()
 	string(TIMESTAMP SRC_SHORT_DATE %Y-%m-%d UTC)
 	string(TIMESTAMP SRC_DATE UTC)
 	set(GIT_HASH "(unknown)")
+	set(GIT_SHA "(unknown)")
+	set(GIT_BRANCH "(unknown)")
+endif()
+
+# the run of the CI that built it and the channel it goes out on (release, rc, staging, branch), from the CI; a build made
+# anywhere else is "local", and its crash reports are told apart from those of the builds people got
+if (DEFINED ENV{GITHUB_HEAD_REF} AND NOT "$ENV{GITHUB_HEAD_REF}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_HEAD_REF}")
+elseif (DEFINED ENV{GITHUB_REF_NAME} AND NOT "$ENV{GITHUB_REF_NAME}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_REF_NAME}")
+endif()
+if (DEFINED ENV{GITHUB_RUN_ID})
+	set(BUILD_RUN "$ENV{GITHUB_RUN_ID}")
+else()
+	set(BUILD_RUN "")
+endif()
+if (DEFINED ENV{EU07_BUILD_CHANNEL} AND NOT "$ENV{EU07_BUILD_CHANNEL}" STREQUAL "")
+	set(BUILD_CHANNEL "$ENV{EU07_BUILD_CHANNEL}")
+else()
+	set(BUILD_CHANNEL "local")
 endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/version_info.h.in" "${CMAKE_BINARY_DIR}/geninc/version_info.h")
@@ -948,6 +997,9 @@ set(CORE_SOURCES
 "scene/scenerytext.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+"utilities/crashdump_format.cpp"
+"utilities/sessionstate.cpp"
+"utilities/gpupolicy.cpp"
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
@@ -955,6 +1007,8 @@ set(CORE_SOURCES
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+# which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
+"simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
@@ -1010,6 +1064,8 @@ set(CORE_SOURCES
 "world/worldcache.cpp"
 # and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
 "world/worldlogiccache.cpp"
+# and its tape patched after an edit which changed only numbers, in place of a recording anew
+"world/worldtapepatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
 "utilities/wholefile.cpp"
@@ -1024,6 +1080,8 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and the census of the prefabs the template instances among those shapes would make
+"scene/prefabcensus.cpp"
 # and the spill the shapes wait in while the first load writes that cache (world.streaming)
 "scene/shapespill.cpp"
 # the heightmap terrain: its chunks and packs, which the height layer below is made of too
@@ -1070,6 +1128,9 @@ if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
 	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}" "${VMA_DIR}")
 	target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS} glslang glslang-default-resource-limits)
+	if (APPLE)
+		target_link_libraries(${PROJECT_NAME} "-framework Metal" "-framework MetalFX")
+	endif()
 	if (WITH_DLSS)
 		target_include_directories(${PROJECT_NAME} PRIVATE "${DLSS_SDK_ROOT}/include")
 		target_link_libraries(${PROJECT_NAME} "${DLSS_NGX_LIBRARY}" ${CMAKE_DL_LIBS})
@@ -1104,7 +1165,10 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD /Zi /O2 /DNDEBUG")
 	set(CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO " /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF")
 
-	target_link_options(${PROJECT_NAME} PRIVATE "/MAP")
+	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
+	# folder, on a player's own build), which a crash dump would carry along: symbols are found by name and debug id
+	# (the name is given by CMake: the linker's %_PDB% didn't come through the generator whole)
+	target_link_options(${PROJECT_NAME} PRIVATE "/MAP" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${PROJECT_NAME}>")
 
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
@@ -1507,6 +1571,25 @@ if (MSVC)
 	target_compile_options(eu07_starter PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
 	target_link_libraries(eu07_starter PRIVATE dbghelp version shell32 user32)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
+endif()
+
+# eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
+# ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
+if (MSVC AND WITHDUMPGEN)
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
+	set_target_properties(eu07_wer PROPERTIES
+		MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+		PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+		FOLDER "tools")
+	target_compile_options(eu07_wer PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
+	target_link_libraries(eu07_wer PRIVATE dbghelp psapi)
+	# its PDB by the file name alone, as the simulator's
+	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_wer>")
+	add_dependencies(${PROJECT_NAME} eu07_wer)
 endif()
 
 # the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
