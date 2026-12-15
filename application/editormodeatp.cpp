@@ -233,7 +233,7 @@ std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known,
 	std::string_view constexpr cellSuffix{"_sem_mem"};
 	auto const filter{ToLower(std::string{Filter})};
 	auto const wanted = [&filter](std::string const &Name) { return false == Name.empty() && (filter.empty() || ToLower(Name).find(filter) != std::string::npos); };
-	std::map<std::string, double> found;
+	std::map<std::string, double, std::less<>> found;
 	for (auto const &signal : Known)
 		if (wanted(signal.name))
 			found.emplace(signal.name, glm::distance(signal.position, Point));
