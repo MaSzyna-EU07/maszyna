@@ -616,7 +616,9 @@ rope_clamp_model( catenary::wire_data const &Rope ) {
 std::string
 y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
     auto const area { Rope.area > 0.0 ? Rope.area * 1e6 : 120.0 };
-    auto const variant { area <= 95.0 + 1e-6 ? 0 : area <= 120.0 + 1e-6 ? 1 : 2 };
+    int variant { 2 };
+    if( area <= 95.0 + 1e-6 ) { variant = 0; }
+    else if( area <= 120.0 + 1e-6 ) { variant = 1; }
     std::array<char const *, 3> const fresh { "5520-16", "5520-17", "5520-18" };
     std::array<char const *, 3> const older { "5520-06", "5520-07", "5520-08" };
     return std::string( "siec_trakcyjna/components/" ) + ( Old ? older : fresh )[ variant ] + ".t3d";
@@ -821,7 +823,8 @@ struct clamp_taking {
     // uchwyt wieszaka (5420 na przewodzie, 5440 na linie): wieszak kończy się w uchu
     bool hanger_clamp( catenary::span_fitting const &Fitting ) {
         auto const wire { Fitting.kind == catenary::fitting_kind::wire_clamp };
-        auto const model { wire ? kWireClampModel : rope_clamp_model( Fitting.on_y ? definition.y_wire : definition.messenger_wire ) };
+        auto const &rope { Fitting.on_y ? definition.y_wire : definition.messenger_wire };
+        auto const model { wire ? kWireClampModel : rope_clamp_model( rope ) };
         glm::dvec3 eye;
         if( false == point( model, "eye", eye ) ) { return false; }
         // przewód / lina wzdłuż X modelu (Jan 2026-12-04: z Y stały obrócone o 90°)
