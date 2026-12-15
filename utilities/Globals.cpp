@@ -3020,10 +3020,27 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "height", window_size.y );
     export_as_text( Output, "targetfps", targetfps );
     export_as_text( Output, "basedrawrange", BaseDrawRange );
+    export_as_text( Output, "heightbase", fDistanceFactor );
+    export_as_text( Output, "gfx.drawrange.factor.max", gfx_distance_factor_max );
     export_as_text( Output, "fullscreen", bFullScreen );
     export_as_text( Output, "fullscreenmonitor", fullscreen_monitor );
     export_as_text( Output, "fullscreenwindowed", fullscreen_windowed );
     export_as_text( Output, "vsync", VSync );
+    for( auto const &viewport : extra_viewports ) {
+        auto const &projection { viewport.projection };
+        Output
+            << "extraviewport "
+            << viewport.monitor << " "
+            << viewport.width << " "
+            << viewport.height << " "
+            << viewport.draw_range << " "
+            << projection.pa.x << " " << projection.pa.y << " " << projection.pa.z << " "
+            << projection.pb.x << " " << projection.pb.y << " " << projection.pb.z << " "
+            << projection.pc.x << " " << projection.pc.y << " " << projection.pc.z << " "
+            << projection.pe.x << " " << projection.pe.y << " " << projection.pe.z << "\n";
+    }
+    export_as_text( Output, "vr.enabled", vr );
+    export_as_text( Output, "vr.backend", vr_backend );
     // NOTE: values are changed dynamically during simulation. cache initial settings and export instead
     if( FreeFlyModeFlag ) {
         Output
@@ -3190,6 +3207,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.textures.releasedistance", gfx_texture_releasedistance );
     export_as_text( Output, "gfx.reflections.framerate", 1.0 / reflectiontune.update_interval );
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
+    export_as_text( Output, "gfx.reflections.range_instances", reflectiontune.range_instances );
+    export_as_text( Output, "gfx.reflections.range_vehicles", reflectiontune.range_vehicles );
     export_as_text( Output, "timespeed", fTimeSpeed );
     export_as_text( Output, "multisampling", iMultisampling );
     export_as_text( Output, "gfx.antialiasing", antialiasingName( gfx_antialiasing, gfx_dlss_native, iMultisampling ) );
@@ -3414,6 +3433,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.extraeffects", gfx_extraeffects );
     export_as_text( Output, "gfx.shadergamma", gfx_shadergamma );
     export_as_text( Output, "gfx.shaders.binaries", gfx_shader_binaries );
+    export_as_text( Output, "gfx.gldebug", gfx_gldebug );
     export_as_text( Output, "gfx.vulkan.device", gfx_vulkan_device );
     export_as_text( Output, "gfx.vulkan.validation", gfx_vulkan_validation );
     export_as_text( Output, "gfx.vulkan.framesinflight", gfx_vulkan_framesinflight );
