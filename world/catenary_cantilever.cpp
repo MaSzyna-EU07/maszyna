@@ -1220,6 +1220,111 @@ struct line {
     vec2 at( double const Distance ) const { return origin + direction * Distance; }
 };
 
+// położenie ukośnika peronowego przy danym obniżeniu zaczepu, parze otworów i długości odciągu
+struct platform_pose {
+    bool ok { false };
+    vec2 origin;
+    vec2 direction;
+    vec2 pivot;
+};
+
+// najlepsze znalezione położenie ukośnika peronowego
+struct platform_choice {
+    double score { 1e9 };
+    platform_pose pose;
+    double drop { 0.0 };
+    double station { 0.0 };
+    int hole { -1 };
+};
+
+// ukośnik peronowy wsparty odciągiem: zaczepy, lina i wymiary części, te same dla wszystkich sprawdzanych położeń
+struct platform_frame {
+    vec2 mount;
+    vec2 staymount;
+    vec2 messenger;
+    double lugradius;                   // oko ukośnika - ucho odciągu
+    double lugangle;                    // kąt ucha nad osią rury, widziany z oka
+    double pivotside;                   // oś blachy pod rurą
+    double column;                      // długość kolumny od osi blachy do liny
+
+    platform_pose pose( double const Drop, double const Station, double const Stay ) const {
+        platform_pose result;
+        vec2 const origin { mount.y, mount.z - Drop };
+        auto const between { staymount - origin };
+        auto const distance { length( between ) };
+        if( distance > lugradius + Stay || distance < std::abs( lugradius - Stay ) ) { return result; }
+        auto const along { ( lugradius * lugradius - Stay * Stay + distance * distance ) / ( 2.0 * distance ) };
+        auto const across { std::sqrt( std::max( 0.0, lugradius * lugradius - along * along ) ) };
+        auto const axis { unit( between ) };
+        vec2 const normal { -axis.z, axis.y };
+        // dwa punkty przecięcia; ucho jest po stronie toru (mniejsze Y)
+        auto const first { origin + axis * along + normal * across };
+        auto const second { origin + axis * along - normal * across };
+        auto const lugpoint { ( first.y < second.y ? first : second ) };
+        auto const toward { unit( lugpoint - origin ) };
+        auto const angle { std::atan2( toward.z, toward.y ) + lugangle };
+        // rura idzie w stronę toru (Y maleje); ucho leży nad nią
+        vec2 const direction { std::cos( angle ), std::sin( angle ) };
+        if( direction.y > -0.05 || direction.z < 0.0 ) { return result; }
+        auto const up { upward_normal( direction ) };
+        result.ok = true;
+        result.origin = origin;
+        result.direction = direction;
+        result.pivot = origin + direction * Station - up * pivotside;
+        return result;
+    }
+    // f(drop) = odległość osi blachy od liny - długość kolumny
+    double excess( double const Drop, double const Station, double const Stay ) const {
+        auto const p { pose( Drop, Station, Stay ) };
+        return p.ok ? length( p.pivot - messenger ) - column : 1e9;
+    }
+    // miejsce zerowe f(drop) między Low i High (połowienie); Flow - f(Low)
+    double zero( double Low, double High, double Flow, double const Station, double const Stay ) const {
+        for( int step = 0; step < 50; ++step ) {
+            auto const middle { 0.5 * ( Low + High ) };
+            auto const fmiddle { excess( middle, Station, Stay ) };
+            if( ( fmiddle <= 0.0 ) == ( Flow <= 0.0 ) ) { Low = middle; Flow = fmiddle; } else { High = middle; }
+        }
+        return Low;
+    }
+    // położenie z kolumną sięgającą liny: zostaje, gdy lepsze od dotychczasowego
+    void consider( double const Drop, double const Station, double const Stay, int const Hole, platform_choice &Best ) const {
+        auto const p { pose( Drop, Station, Stay ) };
+        auto const hanging { unit( messenger - p.pivot ) };
+        auto const tilt { std::abs( std::atan2( hanging.y, -hanging.z ) ) };
+        auto const score { std::abs( Drop ) + 0.2 * tilt };
+        if( p.ok && hanging.z < 0.0 && score < Best.score ) { Best = { score, p, Drop, Station, Hole }; }
+    }
+    // szukane miejsca zerowe f(drop) w -1,0 .. 2,5 m
+    void search( double const Station, double const Stay, int const Hole, platform_choice &Best ) const {
+        double previous { -1.0 };
+        double fprevious { excess( previous, Station, Stay ) };
+        double drop { -1.0 + 0.02 };
+        while( drop <= 2.5 ) {
+            auto const fnow { excess( drop, Station, Stay ) };
+            if( fprevious < 1e8 && fnow < 1e8 && ( fprevious <= 0.0 ) != ( fnow <= 0.0 ) ) {
+                consider( zero( previous, drop, fprevious, Station, Stay ), Station, Stay, Hole, Best );
+            }
+            previous = drop; fprevious = fnow;
+            drop += 0.02;
+        }
+    }
+};
+
+// środki par sąsiednich otworów hole_N ukośnika peronowego (pod U-śrubę), wzdłuż rury od oka
+std::vector<double> hole_pairs( cantilever_part const &Strut ) {
+    std::vector<double> marks;
+    for( int index = 1; ; ++index ) {
+        auto const found { Strut.points.find( "hole_" + std::to_string( index ) ) };
+        if( found == Strut.points.end() ) { break; }
+        marks.push_back( -found->second.first );
+    }
+    std::sort( marks.begin(), marks.end() );
+    std::vector<double> pairs;
+    for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
+    return pairs;
+}
+
 // stan składania jednego wysięgnika
 class assembler {
 public:
@@ -1291,6 +1396,12 @@ private:
         auto const *found { m_catalog.part( name ) };
         if( found == nullptr ) { fail( "unknown part \"" + name + "\" for the role \"" + Role + "\"" ); }
         return *found;
+    }
+    // nazwany punkt modelu części (Y, Z)
+    vec2 point_of( cantilever_part const &Part, std::string const &Name ) {
+        auto const found { Part.points.find( Name ) };
+        if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
+        return vec2 { found->second.first, found->second.second };
     }
     // rola z nazwą części do komunikatów
     std::string described( std::string const &Role ) const {
@@ -1894,114 +2005,60 @@ private:
         auto const messenger { point( w[ 2 ] ) };
         auto const &strutpart { part( "strut" ) };
         auto const &endpart { part( "stay_end" ) };
-        auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
-            auto const found { Part.points.find( Name ) };
-            if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
-            return vec2 { found->second.first, found->second.second };
-        };
-        auto const lug { pointof( strutpart, "eye" ) };                     // (Y, Z) w układzie rury: Y wzdłuż -rury
+        auto const lug { point_of( strutpart, "eye" ) };                     // (Y, Z) w układzie rury: Y wzdłuż -rury
         auto const lugstation { -lug.y };
         auto const lugside { lug.z };                                        // ucho odciągu nad osią rury (modele 6010 od 2026-10-16)
-        auto const pivotside { -pointof( part( "hanger_mount" ), "eye" ).z }; // oś blachy pod rurą
+        auto const pivotside { -point_of( part( "hanger_mount" ), "eye" ).z }; // oś blachy pod rurą
         auto const &plate { part( "plate" ) };
         auto const &hanger { part( "hanger" ) };
         auto const &clamp { part( "messenger_clamp" ) };
-        auto const column { ( pointof( plate, "pivot" ).z - pointof( plate, "eye" ).z ) + part( "hanger_insulator" ).length - pointof( hanger, "eye" ).z + clamp.hook[ 1 ] };
-        std::vector<double> pairs;
-        {
-            std::vector<double> marks;
-            for( int index = 1; ; ++index ) {
-                auto const found { strutpart.points.find( "hole_" + std::to_string( index ) ) };
-                if( found == strutpart.points.end() ) { break; }
-                marks.push_back( -found->second.first );
-            }
-            std::sort( marks.begin(), marks.end() );
-            for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
-        }
+        auto const column { ( point_of( plate, "pivot" ).z - point_of( plate, "eye" ).z ) + part( "hanger_insulator" ).length - point_of( hanger, "eye" ).z + clamp.hook[ 1 ] };
+        auto const pairs { hole_pairs( strutpart ) };
         if( pairs.empty() ) { fail( "part \"" + strutpart.name + R"(" has no pairs of "hole_N" points)" ); }
         auto const lugradius { std::sqrt( lugstation * lugstation + lugside * lugside ) };
         auto const lugangle { std::atan2( lugside, lugstation ) };          // kąt ucha nad osią rury, widziany z oka
-        struct pose {
-            bool ok { false };
-            vec2 origin;
-            vec2 direction;
-            vec2 pivot;
-        };
-        auto const solve = [&]( double Drop, double Station, double Stay ) {
-            pose result;
-            vec2 const origin { mount.y, mount.z - Drop };
-            auto const between { staymount - origin };
-            auto const distance { length( between ) };
-            if( distance > lugradius + Stay || distance < std::abs( lugradius - Stay ) ) { return result; }
-            auto const along { ( lugradius * lugradius - Stay * Stay + distance * distance ) / ( 2.0 * distance ) };
-            auto const across { std::sqrt( std::max( 0.0, lugradius * lugradius - along * along ) ) };
-            auto const axis { unit( between ) };
-            vec2 const normal { -axis.z, axis.y };
-            // dwa punkty przecięcia; ucho jest po stronie toru (mniejsze Y)
-            auto const first { origin + axis * along + normal * across };
-            auto const second { origin + axis * along - normal * across };
-            auto const lugpoint { ( first.y < second.y ? first : second ) };
-            auto const toward { unit( lugpoint - origin ) };
-            auto const angle { std::atan2( toward.z, toward.y ) + lugangle };
-            // rura idzie w stronę toru (Y maleje); ucho leży nad nią
-            vec2 const direction { std::cos( angle ), std::sin( angle ) };
-            if( direction.y > -0.05 || direction.z < 0.0 ) { return result; }
-            auto const up { upward_normal( direction ) };
-            result.ok = true;
-            result.origin = origin;
-            result.direction = direction;
-            result.pivot = origin + direction * Station - up * pivotside;
-            return result;
-        };
-        auto bestscore { 1e9 };
-        pose best;
-        double bestdrop { 0.0 };
-        double beststation { 0.0 };
-        int besthole { -1 };
+        platform_frame const frame { mount, staymount, messenger, lugradius, lugangle, pivotside, column };
+        platform_choice best;
         for( auto const station : pairs ) {
             for( std::size_t hole = 0; hole < endpart.holes.size(); ++hole ) {
                 auto const stay { number( "stay.length" ) + endpart.holes[ hole ] };
-                // f(drop) = odległość osi blachy od liny - długość kolumny; szukane miejsce zerowe w -1,0 .. 2,5 m
-                auto f = [&]( double Drop ) { auto const p { solve( Drop, station, stay ) }; return p.ok ? length( p.pivot - messenger ) - column : 1e9; };
-                double previous { -1.0 };
-                double fprevious { f( previous ) };
-                double drop { -1.0 + 0.02 };
-                while( drop <= 2.5 ) {
-                    auto const fnow { f( drop ) };
-                    if( fprevious < 1e8 && fnow < 1e8 && ( fprevious <= 0.0 ) != ( fnow <= 0.0 ) ) {
-                        double low { previous };
-                        double high { drop };
-                        double flow { fprevious };
-                        for( int step = 0; step < 50; ++step ) {
-                            auto const middle { 0.5 * ( low + high ) };
-                            auto const fmiddle { f( middle ) };
-                            if( ( fmiddle <= 0.0 ) == ( flow <= 0.0 ) ) { low = middle; flow = fmiddle; } else { high = middle; }
-                        }
-                        auto const p { solve( low, station, stay ) };
-                        auto const hanging { unit( messenger - p.pivot ) };
-                        auto const tilt { std::abs( std::atan2( hanging.y, -hanging.z ) ) };
-                        auto const score { std::abs( low ) + 0.2 * tilt };
-                        if( p.ok && hanging.z < 0.0 && score < bestscore ) { bestscore = score; best = p; bestdrop = low; beststation = station; besthole = static_cast<int>( hole ); }
-                    }
-                    previous = drop; fprevious = fnow;
-                    drop += 0.02;
-                }
+                frame.search( station, stay, static_cast<int>( hole ), best );
             }
         }
-        if( besthole < 0 ) { fail( "no position of the platform strut \"" + strutpart.name + "\" lets the stay and the hanging column reach the messenger" ); }
-        auto const hanging { unit( messenger - best.pivot ) };
-        make_line( "strut", best.origin, best.direction );
+        if( best.hole < 0 ) { fail( "no position of the platform strut \"" + strutpart.name + "\" lets the stay and the hanging column reach the messenger" ); }
+        auto const hanging { unit( messenger - best.pose.pivot ) };
+        make_line( "strut", best.pose.origin, best.pose.direction );
         auto &strut { line_named( "strut" ) };
-        strut.stations[ "top" ] = beststation;
+        strut.stations[ "top" ] = best.station;
         strut.stations[ "lug" ] = lugstation;
-        m_points[ "strut_pin" ] = best.origin;
-        m_points[ "stay_pin" ] = best.origin + best.direction * lugstation + upward_normal( best.direction ) * lugside;
-        m_points[ "plate_pivot" ] = best.pivot;
-        make_line( "column", best.pivot, hanging );
-        m_result.values[ "strut.drop" ] = bestdrop;
-        m_result.values[ "stay_end.hole" ] = besthole;
+        m_points[ "strut_pin" ] = best.pose.origin;
+        m_points[ "stay_pin" ] = best.pose.origin + best.pose.direction * lugstation + upward_normal( best.pose.direction ) * lugside;
+        m_points[ "plate_pivot" ] = best.pose.pivot;
+        make_line( "column", best.pose.pivot, hanging );
+        m_result.values[ "strut.drop" ] = best.drop;
+        m_result.values[ "stay_end.hole" ] = best.hole;
         m_result.values[ "column.tilt" ] = std::atan2( hanging.y, -hanging.z ) * 180.0 / std::numbers::pi;
         // obniżenie zaczepu nie jest ostrzeżeniem: rura peronowa jest z polimeru, mocowanie może zejść nawet metr nad ziemię (Jan)
+    }
+
+    // punkty, którymi pręt górny łączy się z uchem ukośnika teowego: "eye", otwory hole_N, a bez nich koniec pręta
+    std::vector<std::pair<std::string, vec2>> bar_joints( cantilever_part const &Bar ) {
+        std::vector<std::pair<std::string, vec2>> joints;
+        if( Bar.points.contains( "eye" ) ) { joints.push_back( { "eye", point_of( Bar, "eye" ) } ); }
+        for( int index = 1; index < 20; ++index ) {
+            auto const name { "hole_" + std::to_string( index ) };
+            if( !Bar.points.contains( name ) ) { break; }
+            joints.push_back( { name, point_of( Bar, name ) } );
+        }
+        if( joints.empty() ) { joints.push_back( { "length", vec2 { -Bar.length, 0.0 } } ); }
+        return joints;
+    }
+    // kąt sprowadzony do przedziału -pi .. pi
+    static double normalized( double Angle ) {
+        auto const pi { std::numbers::pi };
+        while( Angle > pi ) { Angle -= 2.0 * pi; }
+        while( Angle < -pi ) { Angle += 2.0 * pi; }
+        return Angle;
     }
 
     void step_tee( std::vector<std::string> const &w ) {
@@ -2016,18 +2073,13 @@ private:
         auto const mount { point( w[ 0 ] ) };
         auto const upper { point( w[ 1 ] ) };
         auto const rope { point( w[ 2 ] ) };
-        auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
-            auto const found { Part.points.find( Name ) };
-            if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
-            return vec2 { found->second.first, found->second.second };
-        };
         auto const &strutpart { part( "strut" ) };
-        auto const slidemin { pointof( strutpart, "slide_min" ) };
-        auto const slidemax { pointof( strutpart, "slide_max" ) };
-        auto const flatmin { pointof( strutpart, "slide_horizontal_min" ) };
-        auto const flatmax { pointof( strutpart, "slide_horizontal_max" ) };
-        auto const eye { pointof( strutpart, "eye" ) };
-        auto const ropez { pointof( part( "messenger_clamp" ), "rope" ).z };
+        auto const slidemin { point_of( strutpart, "slide_min" ) };
+        auto const slidemax { point_of( strutpart, "slide_max" ) };
+        auto const flatmin { point_of( strutpart, "slide_horizontal_min" ) };
+        auto const flatmax { point_of( strutpart, "slide_horizontal_max" ) };
+        auto const eye { point_of( strutpart, "eye" ) };
+        auto const ropez { point_of( part( "messenger_clamp" ), "rope" ).z };
         auto const legdir { unit( slidemax - slidemin ) };                 // skośne ramię w układzie części (w -Y i w górę)
         auto const insulator { part( "strut_insulator" ).length };
         auto const topinsulator { part( "stay_insulator" ).length };
@@ -2037,22 +2089,9 @@ private:
         // (nieprzechylne, 4320; otwór z najmniejszym obrotem bryły, bez preferencji - Jan 2026-10-18); punkt pręta leży
         // o -z pod jego osią. Obrót bryły wokół zaczepu dolnego tak, żeby ucho wypadło o długość pręta przed zaczepem górnym
         auto const &barpart { part( "stay" ) };
-        std::vector<std::pair<std::string, vec2>> joints;
-        if( barpart.points.contains( "eye" ) ) { joints.push_back( { "eye", pointof( barpart, "eye" ) } ); }
-        for( int index = 1; index < 20; ++index ) {
-            auto const name { "hole_" + std::to_string( index ) };
-            if( !barpart.points.contains( name ) ) { break; }
-            joints.push_back( { name, pointof( barpart, name ) } );
-        }
-        if( joints.empty() ) { joints.push_back( { "length", vec2 { -barpart.length, 0.0 } } ); }
+        auto const joints { bar_joints( barpart ) };
         auto const reach { length( body ) };
         auto const alpha { std::atan2( body.z, body.y ) };
-        auto const normalized = []( double Angle ) {
-            auto const pi { std::numbers::pi };
-            while( Angle > pi ) { Angle -= 2.0 * pi; }
-            while( Angle < -pi ) { Angle += 2.0 * pi; }
-            return Angle;
-        };
         auto tilt { 0.0 };
         auto best { -1 };
         vec2 joint;
@@ -2111,20 +2150,15 @@ private:
         auto const mount { point( w[ 0 ] ) };
         auto const upper { point( w[ 1 ] ) };
         auto const rope { point( w[ 2 ] ) };
-        auto const pointof = [&]( cantilever_part const &Part, std::string const &Name ) {
-            auto const found { Part.points.find( Name ) };
-            if( found == Part.points.end() ) { fail( "part \"" + Part.name + "\" has no point \"" + Name + "\"" ); }
-            return vec2 { found->second.first, found->second.second };
-        };
         auto const &strutpart { part( "strut" ) };
         auto const &barpart { part( "stay" ) };
-        auto const joint { pointof( strutpart, w[ 3 ] ) };
+        auto const joint { point_of( strutpart, w[ 3 ] ) };
         auto const axis { ( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) )
-            ? unit( pointof( strutpart, "slide_max" ) - pointof( strutpart, "slide_min" ) ) : unit( joint ) };
-        auto const bareye { pointof( barpart, "eye" ) };
-        auto const flatmin { pointof( barpart, "slide_horizontal_min" ) };
-        auto const flatmax { pointof( barpart, "slide_horizontal_max" ) };
-        auto const ropez { pointof( part( "messenger_clamp" ), "rope" ).z };
+            ? unit( point_of( strutpart, "slide_max" ) - point_of( strutpart, "slide_min" ) ) : unit( joint ) };
+        auto const bareye { point_of( barpart, "eye" ) };
+        auto const flatmin { point_of( barpart, "slide_horizontal_min" ) };
+        auto const flatmax { point_of( barpart, "slide_horizontal_max" ) };
+        auto const ropez { point_of( part( "messenger_clamp" ), "rope" ).z };
         auto const insulator { part( "strut_insulator" ).length };
         auto const topinsulator { part( "stay_insulator" ).length };
         // pręt: oś na wysokości liny minus siodło
@@ -2162,8 +2196,8 @@ private:
         make_line( "stay", stay, toward_track );
         // zakres przesuwu na ukośniku (węzeł 4360 na 6103): człon "leg" od slide_min do slide_max, położenie "end"
         if( strutpart.points.contains( "slide_min" ) && strutpart.points.contains( "slide_max" ) ) {
-            auto const slidemin { pointof( strutpart, "slide_min" ) };
-            auto const slidemax { pointof( strutpart, "slide_max" ) };
+            auto const slidemin { point_of( strutpart, "slide_min" ) };
+            auto const slidemax { point_of( strutpart, "slide_max" ) };
             make_line( "leg", strutpin + rotate( base + slidemin, tilt ), rotate( unit( slidemax - slidemin ), tilt ) ).stations[ "end" ] = length( slidemax - slidemin );
         }
         m_result.values[ "strut.drop" ] = mount.z - strutpin.z;
