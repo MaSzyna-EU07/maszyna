@@ -748,7 +748,7 @@ void check_chain_references( suspension_file &File, std::string const &Source, s
     for( auto chain { File.chains.begin() }; chain != File.chains.end(); ) {
         std::string missing;
         for( auto const &name : chain->suspensions ) {
-            if( std::none_of( File.entries.begin(), File.entries.end(), [ & ]( suspension const &Entry ) { return Entry.name == name; } ) ) { missing = name; break; }
+            if( std::ranges::none_of( File.entries, [ &name ]( suspension const &Entry ) { return Entry.name == name; } ) ) { missing = name; break; }
         }
         if( missing.empty() ) { ++chain; continue; }
         Errors.push_back( "Bad catenary file \"" + Source + "\", suspension \"" + chain->name + "\": chain refers to suspension \"" + missing + "\" which isn't in the file; the chain is left out" );
