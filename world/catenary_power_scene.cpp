@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <numeric>
 #include <iterator>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -73,7 +74,7 @@ void copy_point( glm::dvec3 const &Point, double *Target ) {
 }
 
 // podstacja albo kabina nowej sieci o tej nazwie (pierwsza z plików sieci)
-bool substation_named( std::string const &Name, catenary::substation const *&Station ) {
+bool substation_named( std::string_view const Name, catenary::substation const *&Station ) {
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         if( auto const *item { catenary_substation_get( index ) }; item != nullptr && item->name == Name ) {
             Station = item;
@@ -456,7 +457,7 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
     return static_cast<int>( hash & 0x7fffffffu );
 }
 
-bool catenary_power_outlet_state( std::string const &Name, catenary_power_outlet &Outlet ) {
+bool catenary_power_outlet_state( std::string_view const Name, catenary_power_outlet &Outlet ) {
     for( auto const &item : State.map.network.breakers() ) {
         if( item.name != Name ) { continue; }
         Outlet.current = item.current;

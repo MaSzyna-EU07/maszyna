@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 
 class TTraction;
 
@@ -62,4 +63,4 @@ struct catenary_power_outlet {
     double timer { 0.0 };          // s, od wyłączenia
     int trips { 0 };
 };
-bool catenary_power_outlet_state( std::string const &Name, catenary_power_outlet &Outlet );
+bool catenary_power_outlet_state( std::string_view Name, catenary_power_outlet &Outlet );
