@@ -109,12 +109,12 @@ void editor_minimap::clear()
 		m_done.clear();
 		m_error.clear();
 	}
-	for (auto &entry : m_tiles)
-		if (entry.second.texture != null_handle)
+	for (auto const &[where, entry] : m_tiles)
+		if (entry.texture != null_handle)
 		{
 			std::uint8_t const texel[4]{0, 0, 0, 0};
-			GfxRenderer->Texture(entry.second.texture).update_from_memory(1, 1, texel);
-			m_free.emplace_back(entry.second.slot, entry.second.texture);
+			GfxRenderer->Texture(entry.texture).update_from_memory(1, 1, texel);
+			m_free.emplace_back(entry.slot, entry.texture);
 		}
 	m_tiles.clear();
 }
