@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <ranges>
@@ -93,7 +94,7 @@ bool line_tables::load( std::string const &Filename, std::vector<std::string> &E
         if( false == row.empty() && row.back() == '\r' ) { row.pop_back(); }
         if( row.empty() || row.compare( 0, 2, "//" ) == 0 ) { continue; }
         if( false == parse_row( row ) ) {
-            Errors.push_back( "Bad file of the lines \"" + Filename + "\", row " + std::to_string( number ) + ": \"" + row + "\"" );
+            Errors.push_back( std::format( R"(Bad file of the lines "{}", row {}: "{}")", Filename, number, row ) );
         }
     }
     return true;
