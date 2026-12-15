@@ -910,6 +910,10 @@ private:
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
+    // the track without rails the vehicle runs off: that of the axle it is tied to (MyTrack, the trailing one in the direction
+    // of travel), or the one under either outer axle where the rails are missing (derailment::rails_missing(), a derailer
+    // closed); nullptr on the rails
+    TTrack const *track_without_rails() const;
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );

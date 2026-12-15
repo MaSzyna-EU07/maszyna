@@ -311,6 +311,19 @@ double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, 
 
 } // namespace
 
+TTrack const *TDynamicObject::track_without_rails() const {
+
+    if( ( MyTrack != nullptr ) && ( ( MyTrack->iDamageFlag & dtrack_norail ) != 0 ) ) {
+        return MyTrack;
+    }
+    for( auto const *track : { Axle0.GetTrack(), Axle1.GetTrack() } ) {
+        if( ( track != nullptr ) && derailment::rails_missing( track->iDamageFlag, track->iCategoryFlag ) ) {
+            return track;
+        }
+    }
+    return nullptr;
+}
+
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
 {
@@ -362,6 +375,11 @@ void TDynamicObject::updateTrackParameters()
     rails_on_track( tp );
     tp.CategoryFlag = MyTrack->iCategoryFlag & 15;
     tp.DamageFlag = MyTrack->iDamageFlag;
+    // a derailer closed runs the vehicle off the rails as its leading axle gets onto it, not only once the axle it's tied to,
+    // the trailing one, does, a bogie spacing (some 20 m on a coach) later
+    if( track_without_rails() != nullptr ) {
+        tp.DamageFlag |= dtrack_norail;
+    }
     tp.QualityFlag = MyTrack->iQualityFlag;
     tp.Name = &MyTrack->name();
     snow_on_track( tp );

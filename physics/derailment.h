@@ -119,7 +119,17 @@ inline constexpr int railwear{2};
 inline constexpr int freerail{4};
 inline constexpr int thinrail{8};
 inline constexpr int railbend{16};
+// no rails (dtrack_norail): a derailer its event closed, or a track laid without them; the vehicle runs off it
+inline constexpr int norail{128};
 } // namespace track_damage
+
+// whether an axle on a track of the damage flags (dtrack_*) and the category flag (iCategoryFlag) of the track has no rails
+// under it, so that the vehicle runs off them (physics::Vehicle::ComputeMovement()): a derailer closed, wherever the axle
+// is, the leading one in the direction of travel first. the vehicle runs onto the rest of the tracks without rails by the
+// axle it is tied to only (TDynamicObject::MyTrack, the trailing one, which the events go with): the piece made past the
+// free end of a track (TTrack::NullCreate(), category flag 0x80), so that a vehicle stood over the free end of its track,
+// a trainset reaching past it, isn't put off the rails at the start
+bool rails_missing(int Damage, int Category);
 
 // the track under the vehicle
 struct track_state {
