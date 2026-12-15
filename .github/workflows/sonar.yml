@@ -198,8 +198,10 @@ jobs:
             --define sonar.pullrequest.branch=${{ steps.meta.outputs.head }}
             --define sonar.pullrequest.base=${{ steps.meta.outputs.base }}
 
-      # staging is the main branch of the SonarQube Cloud project: no sonar.branch.name (on the Free plan the
-      # main branch is the only one an analysis may name, and leaving it out sends the analysis there).
+      # staging is the main branch of the SonarQube Cloud project, and the analysis names it. Left out, the scanner
+      # takes the branch from GITHUB_REF, which in a workflow_run is the default branch: it reported "Branch name:
+      # master, type: short", and the Free plan refused it ("not allowed to access data from non main branches"),
+      # so the analysis of staging stayed that of 2026-12-01 (run 49443277171).
       - name: SonarQube Cloud scan (main branch)
         if: steps.meta.outputs.event != 'pull_request' && steps.meta.outputs.branch == 'staging'
         uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
@@ -213,6 +215,7 @@ jobs:
             --define sonar.exclusions=${{ env.SONAR_EXCLUSIONS }}
             --define sonar.qualitygate.wait=true
             --define sonar.scm.revision=${{ github.event.workflow_run.head_sha }}
+            --define sonar.branch.name=${{ steps.meta.outputs.branch }}
 
       - name: Report success
         if: success()
