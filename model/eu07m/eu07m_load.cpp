@@ -951,9 +951,9 @@ bool TModel3d::ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset)
 	gfx::userdata_array userdata{Submodel.Userdata};
 	gfx::index_array indices{GfxRenderer->Indices(geometry)};
 	auto const primitive{Submodel.eType < TP_ROTATOR ? Submodel.eType : GL_POINTS};
-	auto const replaced{indices.empty() ? GfxRenderer->Replace(vertices, userdata, geometry, primitive)
-	                                    : GfxRenderer->Replace_Indexed(indices, vertices, userdata, geometry)};
-	if (false == replaced)
+	if (auto const replaced{indices.empty() ? GfxRenderer->Replace(vertices, userdata, geometry, primitive)
+	                                        : GfxRenderer->Replace_Indexed(indices, vertices, userdata, geometry)};
+	    false == replaced)
 		return false;
 	for (auto &vertex : Submodel.Vertices)
 		vertex.position += Offset;
