@@ -213,11 +213,11 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 	auto const &segment{segmentOf(*At.track, At.path)};
 	auto const low{std::min(At.offset, To)};
 	auto const high{std::max(At.offset, To)};
-	for (auto const &entry : list)
+	for (auto const &[name, linked] : list)
 	{
-		if (entry.second == nullptr)
+		if (linked == nullptr)
 			continue;
-		auto const *event{readEvent(*entry.second)};
+		auto const *event{readEvent(*linked)};
 		auto routeEvent{RouteEventOf(event->input_command(), event->input_value(1), event->input_value(2), 0.0)};
 		if (false == routeEvent.has_value())
 			continue;
