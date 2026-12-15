@@ -960,6 +960,21 @@ TEST_CASE("treegenx: a classic tree is grown as the species its texture shows, a
 	REQUIRE(shrub.has_value());
 	CHECK((*shrub == "tarnina" || *shrub == "mirabelka"));
 	CHECK(trees::classic_species("moje/drzewko7").has_value());
+	// by the name of the file, not of its folder: a conifer, a rose bush and a broadleaved tree in trees/
+	CHECK(trees::classic_species("trees/spruce_m_01") == "swierk_pospolity");
+	CHECK(trees::classic_species("trees/winter/pine_m_01_winter") == "sosna_zwyczajna");
+	CHECK(trees::classic_species("trees/birch_b_01") == "brzoza_brodawkowata");
+	auto const rose{trees::classic_species("moje/rose_b_02")};
+	REQUIRE(rose.has_value());
+	CHECK((*rose == "tarnina" || *rose == "mirabelka"));
+	CHECK_FALSE(trees::classic_species("trees/sign_01").has_value());
+	auto const broadleaved{trees::classic_species("trees/tree_m_01")};
+	REQUIRE(broadleaved.has_value());
+	CHECK(*broadleaved != "sosna_zwyczajna");
+	CHECK(*broadleaved != "swierk_pospolity");
+	// bare dead trunks and a strip of forest stay as they are
+	CHECK_FALSE(trees::classic_species("l61_plants/drzewo512dead1").has_value());
+	CHECK_FALSE(trees::classic_species("drzewa-las2_v2").has_value());
 	// grass, reeds and crops on the quads of tree.inc
 	CHECK_FALSE(trees::classic_species("grass_l61/@18").has_value());
 	CHECK_FALSE(trees::classic_species("rzepak").has_value());

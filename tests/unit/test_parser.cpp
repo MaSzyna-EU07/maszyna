@@ -673,6 +673,27 @@ TEST_CASE("parser: the rewrite of the includes reads another text in place of th
 	CHECK(asked == std::vector<std::string>{"tree.inc", "part.scm", "tree.inc", "other.inc"});
 }
 
+TEST_CASE("parser: the includes kept in a text substituted for a file are rewritten too") {
+	test::scratch_folder const folder{"parser_rewrite_substitute"};
+	folder.write("tree.inc", "quads (p1)\n");
+	folder.write("main.scn", "include map.scm end\n");
+	cParser parser("main.scn", cParser::buffer_FILE, folder.path());
+	// a package of the world source keeps the templates as their include directives
+	parser.substituteIncludes([](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		include_substitute substitute;
+		substitute.length = Text.size();
+		substitute.text = "include tree.inc One end";
+		substitute.name = "map.scm";
+		return substitute;
+	});
+	parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		if (File != "tree.inc")
+			return std::nullopt;
+		return "model " + Parameters.front();
+	});
+	CHECK(rest(parser) == "model|one");
+}
+
 TEST_CASE("parser: an included file includes others, named from the folder of the first file, not from its own") {
 	test::scratch_folder const folder{"parser_nested"};
 	folder.write("outer.inc", "o1 include sub/inner.inc (p1) end o2");

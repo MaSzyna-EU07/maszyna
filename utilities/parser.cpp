@@ -739,6 +739,8 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
+	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
 	return true;
 }

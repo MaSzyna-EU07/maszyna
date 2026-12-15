@@ -25,7 +25,7 @@ namespace
 
 // the textures of the classic trees the sceneries use most (nine in ten of their trees), each told by its picture; the winter ones
 // (zima/...) are of the same trees under snow
-constexpr std::array<std::pair<std::string_view, std::string_view>, 75> classic_textures{{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 81> classic_textures{{
     {"l61_plants/drzewo1024a", "brzoza_brodawkowata"},
     {"l61_plants/drzewo1024b", "klon_zwyczajny"},
     {"l61_plants/drzewo1024c", "buk_zwyczajny"},
@@ -98,14 +98,22 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 75> classic_
     {"zima/plants/drzewo_9", "swierk_pospolity"},
     {"zima/plants/jesion1", "klon_zwyczajny"},
     {"zima/plants/krzaczekleszcz1", "tarnina"},
+    {"trees/pine_m_01", "sosna_zwyczajna"},
+    {"trees/rose_s_01", "tarnina"},
+    {"trees/spruce_s_01", "swierk_pospolity"},
+    // the dead trees are bare trunks, and a strip of forest has many trees on one picture: they stay as they are
+    {"l61_plants/drzewo512dead1", ""},
+    {"l61_plants/drzewo512dead2", ""},
+    {"drzewa-las2_v2", ""},
     {"plants/trava3", ""},
     {"plants/nawloc", ""},
     {"rzepak", ""},
 }};
 
-// the species of a texture not in the table, by the words of its name: those of the kinds of trees first, then a tree or a shrub of
-// no kind told, one of the kind picked by the name; nothing else is a tree
-constexpr std::array<std::pair<std::string_view, std::string_view>, 13> classic_words{{
+// the species of a texture not in the table, by the words of the name of its file (not of its folder, as trees/ holds roses too):
+// those of the kinds of trees first, then a tree or a shrub of no kind told, one of the kind picked by the name; nothing else is a
+// tree
+constexpr std::array<std::pair<std::string_view, std::string_view>, 16> classic_words{{
     {"sosn", "sosna_zwyczajna"},
     {"swierk", "swierk_pospolity"},
     {"jodl", "swierk_pospolity"},
@@ -119,6 +127,9 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 13> classic_
     {"wierzb", "wierzba_placzaca"},
     {"olsz", "olsza_czarna"},
     {"grab", "grab_pospolity"},
+    {"spruce", "swierk_pospolity"},
+    {"pine", "sosna_zwyczajna"},
+    {"birch", "brzoza_brodawkowata"},
 }};
 constexpr std::array<std::string_view, 7> broadleaved{"dab_szypulkowy", "klon_zwyczajny", "lipa_drobnolistna", "grab_pospolity", "buk_zwyczajny", "olsza_czarna", "brzoza_brodawkowata"};
 constexpr std::array<std::string_view, 2> shrubs{"tarnina", "mirabelka"};
@@ -182,12 +193,13 @@ std::optional<std::string_view> classic_species(std::string_view const Texture)
 			return std::nullopt;
 		return known->second;
 	}
-	if (auto const word{std::ranges::find_if(classic_words, [&key](auto const &Entry) { return key.find(Entry.first) != std::string::npos; })}; word != classic_words.end())
+	auto const name{std::string_view{key}.substr(key.rfind('/') + 1)};
+	if (auto const word{std::ranges::find_if(classic_words, [&name](auto const &Entry) { return name.find(Entry.first) != std::string_view::npos; })}; word != classic_words.end())
 		return word->second;
 	auto const hash{text_hash(key)};
-	if (key.find("krza") != std::string::npos || key.find("krzew") != std::string::npos || key.find("bush") != std::string::npos)
+	if (name.find("krza") != std::string_view::npos || name.find("krzew") != std::string_view::npos || name.find("bush") != std::string_view::npos || name.find("rose") != std::string_view::npos)
 		return shrubs[hash % shrubs.size()];
-	if (key.find("drzew") != std::string::npos || key.find("tree") != std::string::npos)
+	if (name.find("drzew") != std::string_view::npos || name.find("tree") != std::string_view::npos)
 		return broadleaved[hash % broadleaved.size()];
 	return std::nullopt;
 }
