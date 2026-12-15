@@ -31,16 +31,16 @@ http://mozilla.org/MPL/2.0/.
 
 std::vector<double> TSecuritySystem::state() const
 {
-	std::vector<double> values{vigilance_timer,
-	                           alert_timer,
-	                           press_timer,
-	                           velocity,
-	                           cabsignal_active ? 1.0 : 0.0,
-	                           pressed ? 1.0 : 0.0,
-	                           enabled ? 1.0 : 0.0,
-	                           cabsignal_lock ? 1.0 : 0.0,
-	                           vigilance_suspended ? 1.0 : 0.0,
-	                           power ? 1.0 : 0.0};
+	std::vector values{vigilance_timer,
+	                   alert_timer,
+	                   press_timer,
+	                   velocity,
+	                   cabsignal_active ? 1.0 : 0.0,
+	                   pressed ? 1.0 : 0.0,
+	                   enabled ? 1.0 : 0.0,
+	                   cabsignal_lock ? 1.0 : 0.0,
+	                   vigilance_suspended ? 1.0 : 0.0,
+	                   power ? 1.0 : 0.0};
 	// the time standing only for a device with StandAwareDelay: the snapshots of the others stay those a build before
 	// it reads
 	if (StandAwareDelay > 0.0)

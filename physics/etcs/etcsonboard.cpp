@@ -456,7 +456,7 @@ std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 		auto const end{area.mode == EtcsMode::shunting ? std::numeric_limits<double>::max() : area.start + area.length};
 		spans.emplace_back(area.start, end, area.speed);
 	}
-	std::vector<double> places{odometer};
+	std::vector places{odometer};
 	for (auto const &span : spans)
 	{
 		places.push_back(span.start);
