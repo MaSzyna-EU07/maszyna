@@ -36,8 +36,8 @@ TEST_CASE("the logic cache is named after the scenario file, with the Rainsted m
 }
 
 TEST_CASE("the FNV-1a hash is the standard one") {
-	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ull);
-	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8Cull);
+	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ULL);
+	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8CULL);
 }
 
 TEST_CASE("a cache file holds package blocks next to the tiles") {
@@ -1485,7 +1485,7 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 	std::size_t index{0};
 	while (writer.position() <= world_logic_cache::mapped_segment_minimum) {
 		state.line = index / 8;
-		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ull, index), folder.path("part.inc"), state);
+		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ULL, index), folder.path("part.inc"), state);
 		++index;
 	}
 	world_logic_cache::segment part;
