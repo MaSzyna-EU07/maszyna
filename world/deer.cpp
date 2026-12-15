@@ -214,8 +214,8 @@ struct ground_probe
 	// a shape of the ground of the logic of a section (world.terrain), in the numbers of an uploaded shape whatever was drawn
 	void storedShape(scene::shape_blocks::GroundShape const &Shape)
 	{
-		auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
-		if (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
+		if (auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
+		    glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
 		{
 			return;
 		}
