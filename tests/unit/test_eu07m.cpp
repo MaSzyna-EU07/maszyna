@@ -348,7 +348,7 @@ eu07m::model merged_model() {
 	for (std::uint32_t idx = first + 4; idx < first + 8; ++idx)
 		model.bindings[idx] = {1, 3, eu07m::slot_role::lit, 0};
 	for (std::uint16_t part = 0; part < 2; ++part) {
-		for (std::uint16_t const corner : {0, 1, 2, 0, 2, 3})
+		for (int const corner : {0, 1, 2, 0, 2, 3})
 			model.indices16.push_back(static_cast<std::uint16_t>(part * 4 + corner));
 	}
 	eu07m::primitive_record merged;

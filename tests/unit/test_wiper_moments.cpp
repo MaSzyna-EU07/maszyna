@@ -42,7 +42,7 @@ TEST_CASE("wiper moments: a blade resting in the park keeps the moment it came t
 	auto last{frame(scene, -1.0, 0.0, 1.f, 10.f)};
 	for (int second = 2; second <= 5; ++second)
 	{
-		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * second);
+		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * static_cast<float>(second));
 	}
 	CHECK(scene.wiper_timer_out[0] == doctest::Approx(1.0));
 	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(10.0));
