@@ -156,4 +156,134 @@ std::vector<Member> SlipWalk( Member const start, std::size_t const limit, Neigh
     return group;
 }
 
+// An axle on the tracks. A Layout tells of the Member tracks: paths( track ), the number of its paths, 2 on a switch, 1 elsewhere;
+// setPath( track ), the path a switch is set to; length( track, path ); and neighbour( track, path, end ), the track joined to the end
+// of a path (0 its start, 1 its end) that the wheels can run onto, Member {} where there is none
+
+// a place along a path of a track
+template <typename Member>
+struct Place {
+    Member track {};
+    int path { 0 };
+    double along { 0.0 };
+};
+
+// the place along a path of a track of its End
+template <typename Member, typename Layout>
+double EndAlong( Layout const &layout, Member const track, int const path, int const end ) {
+
+    return end == 0 ? 0.0 : layout.length( track, path );
+}
+
+// the end of the Path of the Track that the Other is joined to, -1 where it isn't joined to it
+template <typename Member, typename Layout>
+int JoinedEnd( Layout const &layout, Member const track, int const path, Member const other ) {
+
+    if( layout.neighbour( track, path, 0 ) == other ) {
+        return 0;
+    }
+    if( layout.neighbour( track, path, 1 ) == other ) {
+        return 1;
+    }
+    return -1;
+}
+
+// the path of a track that an axle runs onto from the track From, and the end of it the axle comes in at
+struct Entry {
+    int path { -1 }; // -1: the track isn't joined to From
+    int end { 0 };
+};
+
+// the axle runs onto the path joined to the track From. At the points of a switch both paths are: there it keeps the path Known it was on,
+// or else it takes the path the switch is set to
+template <typename Member, typename Layout>
+Entry EntryFrom( Layout const &layout, Member const track, Member const from, int const known ) {
+
+    auto const first { known >= 0 ? known : layout.setPath( track ) };
+    for( auto const path : { first, 1 - first } ) {
+        if( path < 0 || path >= layout.paths( track ) ) {
+            continue;
+        }
+        if( auto const end { JoinedEnd( layout, track, path, from ) }; end >= 0 ) {
+            return { path, end };
+        }
+    }
+    return {};
+}
+
+// the place under the point Along of the Path of the Track, which may lie past one of its ends: one track on at most. Before is the place
+// the axle was at before, whose path it keeps on the same track. No track where none is joined there
+template <typename Member, typename Layout>
+Place<Member> PlaceAt( Layout const &layout, Member const track, int const path, double const along, Place<Member> const &before ) {
+
+    auto const length { layout.length( track, path ) };
+    if( along >= 0.0 && along <= length ) {
+        return { track, path, along };
+    }
+    auto const end { along < 0.0 ? 0 : 1 };
+    auto const other { layout.neighbour( track, path, end ) };
+    if( other == Member {} ) {
+        return {};
+    }
+    auto const entry { EntryFrom( layout, other, track, before.track == other ? before.path : -1 ) };
+    if( entry.path < 0 ) {
+        return {};
+    }
+    auto const past { end == 0 ? -along : along - length };
+    return { other, entry.path, entry.end == 0 ? past : layout.length( other, entry.path ) - past };
+}
+
+// a stretch of a path an axle ran over
+template <typename Member>
+struct Stretch {
+    Member track {};
+    int path { 0 };
+    double from { 0.0 };
+    double to { 0.0 };
+};
+
+// the stretches an axle ran over going from the place Last to the place Next, out of the End of the path of Last through one track between
+// them; none where Next isn't reached so
+template <typename Member, typename Layout>
+std::vector<Stretch<Member>> RouteThrough( Layout const &layout, Place<Member> const &last, Place<Member> const &next, int const end ) {
+
+    auto const between { layout.neighbour( last.track, last.path, end ) };
+    if( between == Member {} ) {
+        return {};
+    }
+    auto const entry { EntryFrom( layout, between, last.track, -1 ) };
+    if( entry.path < 0 || layout.neighbour( between, entry.path, 1 - entry.end ) != next.track ) {
+        return {};
+    }
+    auto const entered { JoinedEnd( layout, next.track, next.path, between ) };
+    if( entered < 0 ) {
+        return {};
+    }
+    return {
+        { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) },
+        { between, entry.path, EndAlong( layout, between, entry.path, entry.end ), EndAlong( layout, between, entry.path, 1 - entry.end ) },
+        { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+}
+
+// the stretches an axle ran over going from the place Last to the place Next, in order: on one track, on two joined to each other, or on
+// three, as where the axle ran over a track shorter than its step. None where they aren't joined so: the vehicle was moved
+template <typename Member, typename Layout>
+std::vector<Stretch<Member>> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next ) {
+
+    if( last.track == next.track ) {
+        return { { next.track, next.path, last.along, next.along } };
+    }
+    auto const left { JoinedEnd( layout, last.track, last.path, next.track ) };
+    auto const entered { JoinedEnd( layout, next.track, next.path, last.track ) };
+    if( left >= 0 && entered >= 0 ) {
+        return {
+            { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, left ) },
+            { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+    }
+    if( auto route { RouteThrough( layout, last, next, 0 ) }; false == route.empty() ) {
+        return route;
+    }
+    return RouteThrough( layout, last, next, 1 );
+}
+
 } // namespace rail_clatter

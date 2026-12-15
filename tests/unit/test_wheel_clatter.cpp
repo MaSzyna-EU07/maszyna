@@ -190,3 +190,95 @@ TEST_CASE("wheel clatter: the trim of the clatter heard inside keeps the power o
 	// with the same fading the trim changes nothing
 	CHECK( rail_clatter::PowerTrim( distances, reference, 1.75, 1.75 ) == doctest::Approx( 1.0 ) );
 }
+
+namespace {
+
+// tracks laid out for an axle to run over: a switch with its points at the end of the approach, its straight path 30 m long on to the main
+// track and its diverging one 31 m long on to the branch; and two tracks joined by a short one between them
+enum class Rails { none, approach, points, main, branch, before, shortOne, after };
+
+struct RailsPath {
+	double length;
+	Rails start;
+	Rails end;
+};
+
+struct RailsLayout {
+	std::vector<std::vector<RailsPath>> tracks {
+		{},
+		{ { 50.0, Rails::none, Rails::points } },
+		{ { 30.0, Rails::approach, Rails::main }, { 31.0, Rails::approach, Rails::branch } },
+		{ { 100.0, Rails::points, Rails::none } },
+		{ { 100.0, Rails::points, Rails::none } },
+		{ { 100.0, Rails::none, Rails::shortOne } },
+		{ { 0.5, Rails::before, Rails::after } },
+		{ { 100.0, Rails::shortOne, Rails::none } } };
+	int set { 0 }; // the path the switch is set to
+
+	RailsPath const &at( Rails const track, int const path ) const { return tracks[ static_cast<std::size_t>( track ) ][ static_cast<std::size_t>( path ) ]; }
+	int paths( Rails const track ) const { return static_cast<int>( tracks[ static_cast<std::size_t>( track ) ].size() ); }
+	int setPath( Rails const track ) const { return track == Rails::points ? set : 0; }
+	double length( Rails const track, int const path ) const { return at( track, path ).length; }
+	Rails neighbour( Rails const track, int const path, int const end ) const { return end == 0 ? at( track, path ).start : at( track, path ).end; }
+};
+
+using RailsPlace = rail_clatter::Place<Rails>;
+
+} // namespace
+
+TEST_CASE("wheel clatter: a wheel set trailing onto a switch set the other way runs onto the path joined to its track")
+{
+	using enum Rails;
+	RailsLayout const layout;
+	// half a metre past the start of the branch, which the switch, set straight, doesn't lead to
+	auto const place { rail_clatter::PlaceAt( layout, branch, 0, -0.5, RailsPlace { branch, 0, 0.3 } ) };
+	CHECK( place.track == points );
+	CHECK( place.path == 1 );
+	CHECK( place.along == doctest::Approx( 30.5 ) );
+	// the joint at the end of the diverging path, and the stretch of it run over
+	auto const route { rail_clatter::Route( layout, RailsPlace { branch, 0, 0.3 }, place ) };
+	REQUIRE( route.size() == 2 );
+	CHECK( route[ 0 ].to == doctest::Approx( 0.0 ) );
+	CHECK( route[ 1 ].path == 1 );
+	CHECK( route[ 1 ].from == doctest::Approx( 31.0 ) );
+	CHECK( route[ 1 ].to == doctest::Approx( 30.5 ) );
+}
+
+TEST_CASE("wheel clatter: a wheel set at the points keeps the path it is on when the switch is thrown, and takes the one set when it runs on")
+{
+	using enum Rails;
+	RailsLayout layout;
+	layout.set = 1;
+	// on the straight path before the throw
+	auto const kept { rail_clatter::PlaceAt( layout, approach, 0, 50.5, RailsPlace { points, 0, 0.2 } ) };
+	CHECK( kept.track == points );
+	CHECK( kept.path == 0 );
+	CHECK( kept.along == doctest::Approx( 0.5 ) );
+	// running onto it now
+	auto const entered { rail_clatter::PlaceAt( layout, approach, 0, 50.5, RailsPlace { approach, 0, 49.9 } ) };
+	CHECK( entered.path == 1 );
+	// and off its far end, on the path it is on
+	CHECK( rail_clatter::PlaceAt( layout, points, 1, 31.5, entered ).track == branch );
+	CHECK( rail_clatter::PlaceAt( layout, points, 0, 30.5, kept ).track == main );
+}
+
+TEST_CASE("wheel clatter: a track shorter than the step of an axle is run over, and a vehicle moved runs over nothing")
+{
+	using enum Rails;
+	RailsLayout const layout;
+	auto const route { rail_clatter::Route( layout, RailsPlace { before, 0, 99.8 }, RailsPlace { after, 0, 0.4 } ) };
+	REQUIRE( route.size() == 3 );
+	CHECK( route[ 0 ].from == doctest::Approx( 99.8 ) );
+	CHECK( route[ 0 ].to == doctest::Approx( 100.0 ) );
+	CHECK( route[ 1 ].track == shortOne );
+	CHECK( route[ 1 ].from == doctest::Approx( 0.0 ) );
+	CHECK( route[ 1 ].to == doctest::Approx( 0.5 ) );
+	CHECK( route[ 2 ].from == doctest::Approx( 0.0 ) );
+	CHECK( route[ 2 ].to == doctest::Approx( 0.4 ) );
+	// the same track: the stretch along it
+	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { main, 0, 3.5 } ).size() == 1 );
+	// tracks not joined, nor through one track
+	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { after, 0, 3.0 } ).empty() );
+	// past an end with nothing joined
+	CHECK( rail_clatter::PlaceAt( layout, main, 0, 100.5, RailsPlace {} ).track == none );
+}

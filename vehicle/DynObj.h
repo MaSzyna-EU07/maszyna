@@ -479,6 +479,7 @@ private:
         sound_source clatter; // clatter emitter
         bool atjoints { false }; // distance comes from TTrack::rail_phase
         TTrack *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        int path { 0 }; // the path of that track the axle runs on
         double along { 0.0 }; // the place of the axle along that track
         double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
     };

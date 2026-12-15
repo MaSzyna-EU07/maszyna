@@ -734,53 +734,37 @@ TDynamicObject::update_shake( double const Timedelta ) {
 
 namespace {
 
-struct AxlePlace {
-    TTrack *track { nullptr };
-    double along { 0.0 };
-};
-
 bool railsPath( TTrack const *track ) {
 
-    return track != nullptr && ( track->eType == tt_Normal || track->eType == tt_Switch );
+    return track != nullptr && ( track->eType == tt_Normal || track->eType == tt_Switch || track->eType == tt_Table );
 }
 
-// the track under the point Along of the Track and the place along it, which may lie past one of the ends of the Track: one track on at most
-AxlePlace placeUnder( TTrack &track, double const along ) {
+// the tracks as the axles run over them (rail_clatter::Place): the paths of a switch, and the tracks with rails joined to their ends
+struct TrackLayout {
+    static int paths( TTrack const *track ) {
+        return track->path_count(); }
+    static int setPath( TTrack const *track ) {
+        return ( track->eType == tt_Switch && track->SwitchExtension != nullptr ) ? ( track->SwitchExtension->CurrentIndex & 1 ) : 0; }
+    static double length( TTrack const *track, int const path ) {
+        auto const *segment { track->path_segment( path ) };
+        return segment != nullptr ? segment->GetLength() : 0.0; }
+    static TTrack *neighbour( TTrack const *track, int const path, int const end ) {
+        auto *other { track->path_neighbour( path, end ) };
+        return railsPath( other ) ? other : nullptr; }
+};
 
-    auto const length { track.Length() };
-    if( along >= 0.0 && along <= length ) {
-        return { &track, along };
+using AxlePlace = rail_clatter::Place<TTrack *>;
+
+// the path of the track the follower is on: on a switch the one it ran onto, whichever way the switch is thrown under it
+int followerPath( TTrackFollower const &follower ) {
+
+    if( follower.GetTrack()->eType != tt_Switch ) {
+        return 0;
     }
-    auto const atStart { along < 0.0 };
-    auto *other { atStart ? track.trPrev : track.trNext };
-    if( false == railsPath( other ) ) {
-        return {};
-    }
-    auto const past { atStart ? -along : along - length };
-    // which end of the other track is joined there: 0 its Point1, 1 its Point2
-    auto const joinedAtEnd { ( ( atStart ? track.iPrevDirection : track.iNextDirection ) & 1 ) != 0 };
-    return { other, joinedAtEnd ? other->Length() - past : past };
+    auto const path { follower.GetPath() };
+    return path >= 0 ? path : TrackLayout::setPath( follower.GetTrack() );
 }
 
-// the place along the Track of its end the Other is joined at; -1 where it isn't joined to it
-double joinedEnd( TTrack const &track, TTrack const &other ) {
-
-    if( track.trPrev == &other ) {
-        return 0.0;
-    }
-    if( track.trNext == &other ) {
-        return track.Length();
-    }
-    return -1.0;
-}
-
-// the gaps along the path the wheels run on the Track
-std::vector<double> const &runGaps( TTrack &track ) {
-
-    return track.ClatterGaps( track.eType == tt_Switch ? track.SwitchExtension->CurrentIndex : 0 );
-}
-
-// whether an axle going from the place From on the track Last onto the track Next, to the place To, ran over a rail joint or a gap
 // whether a boundary between the tracks has rail joints: where a switch or a double slip meets another track, none within a double slip nor
 // between plain tracks
 bool jointBetween( TTrack &last, TTrack &next ) {
@@ -790,18 +774,14 @@ bool jointBetween( TTrack &last, TTrack &next ) {
     return ( ours != nullptr || theirs != nullptr ) && ours != theirs;
 }
 
-bool crossedOnto( TTrack &last, double const from, TTrack &next, double const to ) {
+// whether an axle ran over a rail joint or a gap on the Stretches of the tracks it ran over on a step
+bool ranOverJointOrGap( std::vector<rail_clatter::Stretch<TTrack *>> const &stretches ) {
 
-    auto const leftAt { joinedEnd( last, next ) };
-    auto const enteredAt { joinedEnd( next, last ) };
-    if( leftAt < 0.0 || enteredAt < 0.0 ) {
-        // the tracks aren't joined: the vehicle was moved, and ran over nothing
-        return false;
-    }
-    // the joint, and the gaps run over on the step, on the track left and on the one entered
-    return jointBetween( last, next )
-        || rail_clatter::PassesAny( runGaps( last ), from, leftAt )
-        || rail_clatter::PassesAny( runGaps( next ), enteredAt, to );
+    auto const joint { std::ranges::adjacent_find( stretches, []( auto const &last, auto const &next ) {
+        return jointBetween( *last.track, *next.track ); } ) };
+    return joint != stretches.end()
+        || std::ranges::any_of( stretches, []( auto const &stretch ) {
+            return rail_clatter::PassesAny( stretch.track->ClatterGaps( stretch.path ), stretch.from, stretch.to ); } );
 }
 
 // the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are, and on a track
@@ -827,19 +807,18 @@ bool
 TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset ) {
 
     auto *track { follower.GetTrack() };
-    auto const place { railsPath( track ) ? placeUnder( *track, follower.GetTranslation() + follower.GetDirection() * offset ) : AxlePlace {} };
-    auto *last { axle.under };
-    auto const from { axle.along };
+    AxlePlace const last { axle.under, axle.path, axle.along };
+    auto const place { railsPath( track ) ?
+        rail_clatter::PlaceAt( TrackLayout {}, track, followerPath( follower ), follower.GetTranslation() + follower.GetDirection() * offset, last ) :
+        AxlePlace {} };
     axle.under = place.track;
+    axle.path = place.path;
     axle.along = place.along;
-    if( place.track == nullptr || last == nullptr ) {
+    if( place.track == nullptr || last.track == nullptr ) {
         return false;
     }
-    if( place.track != last ) {
-        return crossedOnto( *last, from, *place.track, place.along );
-    }
-    // the gaps along the path the axle runs, compared on the track under it whichever track the follower is on
-    return rail_clatter::PassesAny( runGaps( *place.track ), from, place.along );
+    // the tracks run over on the step, along the paths the axle runs whichever way their switches are set
+    return ranOverJointOrGap( rail_clatter::Route( TrackLayout {}, last, place ) );
 }
 
 bool
