@@ -292,7 +292,7 @@ struct registry
 	std::atomic<int> generation{0};
 	std::vector<source> sources; // by priority
 	std::string status;
-	std::map<std::string, std::pair<double, double>> shifts; // terrain: sum and weight of the differences seen at the edges, by name
+	std::map<std::string, std::pair<double, double>, std::less<>> shifts; // terrain: sum and weight of the differences seen at the edges, by name
 };
 
 registry &sources_registry()
@@ -611,7 +611,7 @@ std::string loggable(std::string Url)
 void log_nothing(std::string const &Url)
 {
 	static std::mutex mutex;
-	static std::map<std::string, int> counts;
+	static std::map<std::string, int, std::less<>> counts;
 	auto const start{Url.find("://")};
 	auto const host{Url.substr(0, Url.find('/', start == std::string::npos ? 0 : start + 3))};
 	{
