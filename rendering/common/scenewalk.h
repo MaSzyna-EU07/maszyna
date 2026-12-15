@@ -281,7 +281,7 @@ class scene_walk
 	virtual void walk_cull_face(bool const Enabled) = 0;
 	// the draws of a submodel seen from both sides (TSubModel::two_sided()) between true and false: their faces aren't culled, in
 	// whatever way the pass culls them. at false the culling is as it was before
-	virtual void walk_two_sided(bool const Enabled) {}
+	virtual void walk_two_sided(bool const Enabled) { /* nothing to change for a backend whose passes cull no faces */ }
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
 	virtual void walk_decal(bool const Enabled) {}
