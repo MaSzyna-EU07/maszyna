@@ -1450,7 +1450,7 @@ double black_share(std::vector<std::uint8_t> const &Rgba)
 	std::size_t black{0};
 	for (std::size_t i = 0; i + 3 < Rgba.size(); i += 4)
 		black += nearly_black(&Rgba[i], black_level);
-	return black / (Rgba.size() / 4.0);
+	return static_cast<double>(black) / (static_cast<double>(Rgba.size()) / 4.0);
 }
 
 std::size_t clear_black(std::vector<std::uint8_t> &Rgba, int const Width, int const Height, int const Block)
