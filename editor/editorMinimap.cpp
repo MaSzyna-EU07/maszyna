@@ -326,7 +326,7 @@ void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::func
 void editor_minimap::ask(std::vector<key> &Wanted, double const Centre_x, double const Centre_y)
 {
 	// the middle of the view first
-	std::sort(Wanted.begin(), Wanted.end(), [&](key const &Left, key const &Right) {
+	std::ranges::sort(Wanted, [&](key const &Left, key const &Right) {
 		auto const distance = [&](key const &Key) { return std::abs(std::get<1>(Key) - Centre_x) + std::abs(std::get<2>(Key) - Centre_y); };
 		return distance(Left) > distance(Right);
 	});
