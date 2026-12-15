@@ -415,6 +415,13 @@ existing data.
   sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from 50 km/h. Needs: nothing; the
   sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before it; the other
   `sound.railsinging.*` keys set its volume, range and losses.
+- **The wheels clatter axle by axle, at the joints and gaps of switches and double slips** (#575), on by default. Each
+  axle counts the rails of the track under itself, so the axles behind the centre no longer clatter all at once where the
+  rail length changes, as at every switch. On a switch or a double slip the clatter falls on its joints with the other
+  tracks and on the gaps of its frogs and crossings, not every 10 m; a double slip laid as four parts `X_a` … `X_d` is
+  taken as one. Inside a vehicle its far axles are heard louder against the near ones, and all of them together as loud
+  as before. Notices: everyone, on every scenery, at switches and in the cab. Needs: nothing. `sound.switchclatter no`
+  brings back the old clatter on the track and `sound.clatterinside no` the old loudness inside.
 
 ## Rendering
 
