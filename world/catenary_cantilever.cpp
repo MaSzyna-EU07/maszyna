@@ -2551,7 +2551,7 @@ private:
         bar.position[ 0 ] = Sign.facing * aside;
         bar.position[ 1 ] = low.y;
         bar.position[ 2 ] = low.z - kSignBarEnd;
-        std::copy( std::begin( turned ), std::end( turned ), std::begin( bar.rotation ) );
+        std::ranges::copy( turned, std::begin( bar.rotation ) );
         bar.scale[ 0 ] = hook ? aside : 0.0;
         bar.scale[ 1 ] = hook && std::abs( S.direction.y ) > 1e-6 ? Sign.facing * S.direction.z / S.direction.y : 0.0;
         bar.scale[ 2 ] = Gap + kSignBarEnd + ( hook ? 0.0 : kSignBarEnd );
@@ -2563,7 +2563,7 @@ private:
         plate.position[ 0 ] = Sign.facing * ( aside + kSignBarHalf + Sign.back );
         plate.position[ 1 ] = low.y;
         plate.position[ 2 ] = low.z + Low;
-        std::copy( std::begin( turned ), std::end( turned ), std::begin( plate.rotation ) );
+        std::ranges::copy( turned, std::begin( plate.rotation ) );
         m_result.parts.push_back( plate );
         return true;
     }
