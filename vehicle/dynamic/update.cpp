@@ -246,6 +246,8 @@ void TDynamicObject::EndKinematic()
 {
     kinematic.active = false;
     kinematic.resumed = true;
+    // the tracks the axles were on when the consist went kinematically are far behind, and may have been let go of (world.regions)
+    forgetAxlePlaces();
     // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
     // vehicle is (vehicle_table::update_traction())
     for( int i = 0; ( pants != nullptr ) && ( i < iAnimType[ ANIM_PANTS ] ); ++i ) {
