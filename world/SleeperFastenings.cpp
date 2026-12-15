@@ -995,6 +995,54 @@ void fastened_rails::lift( std::vector<fastening> &Fastenings, std::vector<hit> 
     Fastenings.insert( Fastenings.end(), pads.begin(), pads.end() );
 }
 
+namespace {
+
+// the fastenings of the timber counted into the row of its track, with those lying over one another along it and the rails lying over
+// none of them
+void check_beam( fastening_row &Row, fastened_rails const &Rails, beam const &Beam, beam_model const &Model ) {
+
+    auto const start { plan( Beam.from ) };
+    auto const axis { glm::normalize( plan( Beam.to - Beam.from ) ) };
+    struct footprint {
+        double from;
+        double to;
+        int part;
+        glm::dvec3 point;
+    };
+    std::vector<footprint> footprints;
+    auto const fastenings { Rails.on( Beam, Model ) };
+    for( auto const &at : Rails.bare( Beam, Model, fastenings ) ) {
+        Row.bares.push_back( at );
+    }
+    for( auto const &fastening : fastenings ) {
+        if( fastening.pad ) {
+            continue;
+        }
+        ++Row.parts[ fastening.part ];
+        auto const at { glm::dot( plan( fastening.point ) - start, axis ) };
+        auto const turn { glm::dot( fastening.across, axis ) };
+        auto const a { at + turn * fastening.placed( Model.spans[ fastening.part ].x, fastening.scale ) };
+        auto const b { at + turn * fastening.placed( Model.spans[ fastening.part ].y, fastening.scale ) };
+        footprints.emplace_back( std::min( a, b ), std::max( a, b ), fastening.part, fastening.point );
+    }
+    std::sort( footprints.begin(), footprints.end(), []( footprint const &Left, footprint const &Right ) { return Left.from < Right.from; } );
+    for( std::size_t index = 1; index < footprints.size(); ++index ) {
+        auto const over { footprints[ index - 1 ].to - footprints[ index ].from };
+        if( over <= fastening_overlap ) {
+            continue;
+        }
+        ++Row.overlaps;
+        Row.cases.push_back( { { footprints[ index - 1 ].part, footprints[ index ].part }, glm::length( plan( footprints[ index ].point - footprints[ index - 1 ].point ) ), over, footprints[ index ].point } );
+        if( over > Row.worst ) {
+            Row.worst = over;
+            Row.worstat = footprints[ index ].point;
+            Row.worstparts = std::string { part_names[ footprints[ index - 1 ].part ] } + "/" + part_names[ footprints[ index ].part ];
+        }
+    }
+}
+
+} // namespace
+
 std::vector<fastening_row> check_fastenings() {
 
     std::vector<fastening_row> result;
@@ -1018,44 +1066,7 @@ std::vector<fastening_row> check_fastenings() {
                 rails.emplace( *track );
             }
             ++row.beams;
-            auto const start { plan( beam.from ) };
-            auto const axis { glm::normalize( plan( beam.to - beam.from ) ) };
-            struct footprint {
-                double from;
-                double to;
-                int part;
-                glm::dvec3 point;
-            };
-            std::vector<footprint> footprints;
-            auto const fastenings { rails->on( beam, *model ) };
-            for( auto const &at : rails->bare( beam, *model, fastenings ) ) {
-                row.bares.push_back( at );
-            }
-            for( auto const &fastening : fastenings ) {
-                if( fastening.pad ) {
-                    continue;
-                }
-                ++row.parts[ fastening.part ];
-                auto const at { glm::dot( plan( fastening.point ) - start, axis ) };
-                auto const turn { glm::dot( fastening.across, axis ) };
-                auto const a { at + turn * fastening.placed( model->spans[ fastening.part ].x, fastening.scale ) };
-                auto const b { at + turn * fastening.placed( model->spans[ fastening.part ].y, fastening.scale ) };
-                footprints.emplace_back( std::min( a, b ), std::max( a, b ), fastening.part, fastening.point );
-            }
-            std::sort( footprints.begin(), footprints.end(), []( footprint const &Left, footprint const &Right ) { return Left.from < Right.from; } );
-            for( std::size_t index = 1; index < footprints.size(); ++index ) {
-                auto const over { footprints[ index - 1 ].to - footprints[ index ].from };
-                if( over <= fastening_overlap ) {
-                    continue;
-                }
-                ++row.overlaps;
-                row.cases.push_back( { { footprints[ index - 1 ].part, footprints[ index ].part }, glm::length( plan( footprints[ index ].point - footprints[ index - 1 ].point ) ), over, footprints[ index ].point } );
-                if( over > row.worst ) {
-                    row.worst = over;
-                    row.worstat = footprints[ index ].point;
-                    row.worstparts = std::string { part_names[ footprints[ index - 1 ].part ] } + "/" + part_names[ footprints[ index ].part ];
-                }
-            }
+            check_beam( row, *rails, beam, *model );
         }
         if( row.beams > 0 ) {
             result.push_back( std::move( row ) );
