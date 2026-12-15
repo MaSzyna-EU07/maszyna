@@ -835,15 +835,24 @@ struct clamp_taking {
         eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
+    // koniec wieszaka przy uchu: kausza i złączka, oraz linka wokół kauszy
+    std::vector<glm::dvec3> hanger_end( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Along ) {
+        double constexpr eyebar { 0.0055 };
+        double constexpr rope { 0.00205 };      // linka wieszaka 10 mm2 (ok. 4,1 mm)
+        auto const tip { kCatenaryThimbleSmallTip };
+        // wkładka w płaszczyźnie przewodu i wieszaka, sworzeń w poprzek przewodu (Jan 2026-12-04: były obrócone o 90°)
+        auto const side { glm::normalize( Along - Into * glm::dot( Along, Into ) ) };
+        auto const pin { glm::normalize( glm::cross( side, Into ) ) };
+        auto const center { Eye + Into * eyebar };
+        add( kThimbleModel, catenary_fitting_place { center, pin, Into * -1.0 } );
+        add( kCrimpModel, catenary_fitting_place { center + Into * catenary_crimp_at( tip ), pin, Into * -1.0 } );
+        return catenary_thimble_path( center, Into, side, rope, tip, kCatenaryThimbleSmallBend );
+    }
     // kausze wieszaków (Jan 2026-12-04, "co z chomątówkami dla przęseł i wieszaków"): wieszak między dwoma uchami uchwytów obiega na
     // każdym końcu kauszę 6301-01 założoną na pręt ucha (kausza w płaszczyźnie przewodu i wieszaka, sworzeń w poprzek przewodu), przechodzi przez złączkę 6311 i kończy się kutasikiem. Środek kauszy w pręcie ucha: kEyeBar od środka otworu
     // w stronę wieszaka (ZAŁOŻENIE, z wymiarów ucha w modelach)
     void hanger_thimbles() {
         using catenary::element_kind;
-        double constexpr eyebar { 0.0055 };
-        double constexpr rope { 0.00205 };      // linka wieszaka 10 mm2 (ok. 4,1 mm)
-        auto const tip { kCatenaryThimbleSmallTip };
-        auto const bend { kCatenaryThimbleSmallBend };
         auto const eye_at = [ this ]( catenary::vec3 const &P, glm::dvec3 &Along ) {
             auto const found { std::ranges::find_if( eyes, [ &P ]( hanger_eye const &Eye ) { return same_point( P, Eye.at ); } ) };
             if( found == eyes.end() ) { return false; }
@@ -851,7 +860,7 @@ struct clamp_taking {
             return true;
         };
         std::vector<catenary::span_element> dressed;
-        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &eyebar, &rope, &tip, &bend ]( catenary::span_element const &Element ) {
+        std::erase_if( geometry.elements, [ this, &eye_at, &dressed ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
             glm::dvec3 alongfrom;
             glm::dvec3 alongto;
@@ -859,19 +868,10 @@ struct clamp_taking {
             glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z };
             glm::dvec3 const to { Element.to.x, Element.to.y, Element.to.z };
             auto const length { glm::length( to - from ) };
-            if( length < 2.0 * ( catenary_crimp_at( tip ) + 0.07 ) + 0.05 ) { return false; }
+            if( length < 2.0 * ( catenary_crimp_at( kCatenaryThimbleSmallTip ) + 0.07 ) + 0.05 ) { return false; }
             auto const into { ( to - from ) / length };
-            auto const end = [ & ]( glm::dvec3 const &Eye, glm::dvec3 const &Into, glm::dvec3 const &Along ) {
-                // wkładka w płaszczyźnie przewodu i wieszaka, sworzeń w poprzek przewodu (Jan 2026-12-04: były obrócone o 90°)
-                auto const side { glm::normalize( Along - Into * glm::dot( Along, Into ) ) };
-                auto const pin { glm::normalize( glm::cross( side, Into ) ) };
-                auto const center { Eye + Into * eyebar };
-                add( kThimbleModel, catenary_fitting_place { center, pin, Into * -1.0 } );
-                add( kCrimpModel, catenary_fitting_place { center + Into * catenary_crimp_at( tip ), pin, Into * -1.0 } );
-                return catenary_thimble_path( center, Into, side, rope, tip, bend );
-            };
-            auto path { end( from, into, alongfrom ) };
-            auto const other { end( to, into * -1.0, alongto ) };
+            auto path { hanger_end( from, into, alongfrom ) };
+            auto const other { hanger_end( to, into * -1.0, alongto ) };
             path.insert( path.end(), other.rbegin(), other.rend() );
             for( std::size_t index = 1; index < path.size(); ++index ) {
                 dressed.emplace_back( catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },

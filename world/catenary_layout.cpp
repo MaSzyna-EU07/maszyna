@@ -163,8 +163,7 @@ double layout_tables::messenger_outward( double const Radius ) const {
         auto const &[ lowRadius, lowShift ] { m_messengeroutward[ row - 1 ] };
         auto const &[ highRadius, highShift ] { m_messengeroutward[ row ] };
         if( Radius > highRadius ) { continue; }
-        auto const t { ( Radius - lowRadius ) / ( highRadius - lowRadius ) };
-        return lowShift + ( highShift - lowShift ) * t;
+        return std::lerp( lowShift, highShift, ( Radius - lowRadius ) / ( highRadius - lowRadius ) );
     }
     return 0.0;
 }
