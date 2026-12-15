@@ -310,7 +310,7 @@ buffer_manager::create_generated( std::string const &Name, std::vector<std::int1
     // no AL buffer is asked for: there is no context to make it in
     buffer_handle const handle { m_buffers.size() };
     m_buffers.emplace_back( std::move( buffer ) );
-    m_buffermappings.emplace( key, handle );
+    m_buffermappings.try_emplace( key, handle );
     WriteLog( "sound: made \"" + key + "\"" );
     return handle;
 }
