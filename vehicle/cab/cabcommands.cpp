@@ -326,8 +326,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
-			Train->occupied->SecuritySystem.acknowledge_release();
+		// whatever the reverser is set to now, it could have been moved to neutral with the button held down
+		Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }
 
