@@ -2717,6 +2717,73 @@ public:
 } // namespace
 
 namespace {
+// dlaczego dostawiony zastrzał 6506 nie pasuje; pusty tekst, gdy pasuje.
+// klocki nie pilnują końców członów: oba otwory płaskownika w uszach uchwytów, uchwyt 4760 na samej rurze ukośnika
+// (przy ukośniku prawie równoległym do wysięgu pomocniczego wysokość wypada daleko za rurą)
+std::string brace_misfit( cantilever_catalog const &Catalog, assembler const &Builder, cantilever_result const &Result ) {
+    auto const *link { Result.find( "link" ) }, *top { Result.find( "link_clamp" ) }, *foot { Result.find( "link_cord_clamp" ) }, *strut { Result.find( "strut" ) };
+    auto const *linkpart { Catalog.part( link != nullptr ? link->part : std::string() ) };
+    auto const *toppart { Catalog.part( top != nullptr ? top->part : std::string() ) };
+    auto const *footpart { Catalog.part( foot != nullptr ? foot->part : std::string() ) };
+    auto const *strutpart { Catalog.part( strut != nullptr ? strut->part : std::string() ) };
+    if( linkpart == nullptr || toppart == nullptr || footpart == nullptr || strutpart == nullptr ) { return "parts missing"; }
+    auto const gap = []( double const *A, double const *B ) { return std::hypot( A[ 1 ] - B[ 1 ], A[ 2 ] - B[ 2 ] ); };
+    double const upper[ 3 ] { link->position[ 0 ] + link->rotation[ 1 ] * linkpart->length, link->position[ 1 ] + link->rotation[ 4 ] * linkpart->length,
+        link->position[ 2 ] + link->rotation[ 7 ] * linkpart->length };
+    vec2 along;
+    Builder.line_direction( "strut", along );
+    auto const at { ( top->position[ 1 ] - strut->position[ 1 ] ) * along.y + ( top->position[ 2 ] - strut->position[ 2 ] ) * along.z };
+    if( std::abs( gap( link->position.data(), foot->position.data() ) - footpart->eye ) > 0.005 ) { return "its lower hole isn't at the clamp on the steady arm"; }
+    if( std::abs( gap( upper, top->position.data() ) - toppart->eye ) > 0.005 ) { return "its upper hole isn't at the clamp on the strut"; }
+    if( at < 0.0 || at > strutpart->length ) { return "the clamp would be off the strut"; }
+    return {};
+}
+
+// zastrzał 6506 z 102x jako opcja innych wysięgników rurowych (Jan 2026-11-01): role link, link_clamp, link_cord_clamp
+// dokłada wpis (nadpisania), kroki daje złożenie "brace"; złożenia, które stawiają go same (102x), go nie dostają
+void add_brace( cantilever_catalog const &Catalog, std::string const &Label, assembler &Builder, cantilever_result &Result ) {
+    if( vec2 direction; false == Builder.line_direction( "strut", direction ) || false == Builder.line_direction( "steady", direction ) ) {
+        Result.warnings.push_back( "cantilever " + Label + ": the brace 6506 needs a strut and a steady arm, this cantilever has none; left out" );
+        return;
+    }
+    auto const *brace { Catalog.assembly( "brace" ) };
+    if( brace == nullptr ) {
+        Result.warnings.push_back( "cantilever " + Label + ": the brace 6506 needs the assembly \"brace\" in traction_cantilevers.txt; left out" );
+        return;
+    }
+    auto const parts { Result.parts };
+    auto const warnings { Result.warnings };
+    if( false == Builder.run_optional( brace->steps, "the brace 6506 doesn't fit, left out" ) ) { return; }
+    auto const reason { brace_misfit( Catalog, Builder, Result ) };
+    if( reason.empty() ) { return; }
+    Result.parts = parts;
+    Result.warnings = warnings;
+    Result.warnings.push_back( "cantilever " + Label + ": the brace 6506 doesn't fit, left out (" + reason + ")" );
+}
+
+// wskaźnik We (wpis "sign" podwieszenia): "#sign" = 1 / -1 - strona lica; obejmy z podmian albo 4210-02 / 4760-01
+void add_sign( cantilever_input const &Input, std::string const &Label, std::string const &Facing, assembler &Builder, cantilever_result &Result ) {
+    auto const given = [ &Input ]( std::string const &Role, std::string const &Default ) {
+        auto const lookup { Input.overrides.find( Role ) };
+        return lookup != Input.overrides.end() ? lookup->second : Default;
+    };
+    std::string reason;
+    auto const parts { Result.parts };
+    assembler::sign_input plate;
+    plate.facing = Facing == "-1" ? -1.0 : 1.0;
+    plate.above = given( "#sign_above", "0" ) == "1";
+    plate.height = std::stod( given( "#sign_height", "0.762" ) );
+    plate.romb = std::stod( given( "#sign_romb", std::to_string( plate.height ) ) );
+    plate.back = std::stod( given( "#sign_bulge", "0" ) );
+    plate.model = given( "#sign_model", "" );
+    plate.foot = given( "sign_cord_clamp", "4210-02" );
+    plate.top = given( "sign_clamp", "4760-01" );
+    if( false == Builder.place_sign( plate, reason ) ) {
+        Result.parts = parts;
+        Result.warnings.push_back( "cantilever " + Label + ": the indicator doesn't fit, left out (" + reason + ")" );
+    }
+}
+
 bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result ) {
 
     Result = {};
@@ -2733,71 +2800,8 @@ bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme
     }
     assembler builder { Catalog, Scheme, Input, registration, Result };
     if( false == builder.run( assembly->steps ) ) { return false; }
-    // zastrzał 6506 z 102x jako opcja innych wysięgników rurowych (Jan 2026-11-01): role link, link_clamp, link_cord_clamp
-    // dokłada wpis (nadpisania), kroki daje złożenie "brace"; złożenia, które stawiają go same (102x), go nie dostają
-    if( builder.role_given( "link" ) && Result.find( "link" ) == nullptr ) {
-        vec2 direction;
-        if( false == builder.line_direction( "strut", direction ) || false == builder.line_direction( "steady", direction ) ) {
-            Result.warnings.push_back( "cantilever " + label + ": the brace 6506 needs a strut and a steady arm, this cantilever has none; left out" );
-        }
-        else if( auto const *brace { Catalog.assembly( "brace" ) }; brace == nullptr ) {
-            Result.warnings.push_back( "cantilever " + label + ": the brace 6506 needs the assembly \"brace\" in traction_cantilevers.txt; left out" );
-        }
-        else {
-            auto const parts { Result.parts };
-            auto const warnings { Result.warnings };
-            if( builder.run_optional( brace->steps, "the brace 6506 doesn't fit, left out" ) ) {
-                // klocki nie pilnują końców członów: oba otwory płaskownika w uszach uchwytów, uchwyt 4760 na samej rurze ukośnika
-                // (przy ukośniku prawie równoległym do wysięgu pomocniczego wysokość wypada daleko za rurą)
-                auto const *link { Result.find( "link" ) }, *top { Result.find( "link_clamp" ) }, *foot { Result.find( "link_cord_clamp" ) }, *strut { Result.find( "strut" ) };
-                auto const *linkpart { Catalog.part( link != nullptr ? link->part : std::string() ) };
-                auto const *toppart { Catalog.part( top != nullptr ? top->part : std::string() ) };
-                auto const *footpart { Catalog.part( foot != nullptr ? foot->part : std::string() ) };
-                auto const *strutpart { Catalog.part( strut != nullptr ? strut->part : std::string() ) };
-                std::string reason;
-                if( linkpart == nullptr || toppart == nullptr || footpart == nullptr || strutpart == nullptr ) { reason = "parts missing"; }
-                else {
-                    auto const gap = []( double const *A, double const *B ) { return std::hypot( A[ 1 ] - B[ 1 ], A[ 2 ] - B[ 2 ] ); };
-                    double const upper[ 3 ] { link->position[ 0 ] + link->rotation[ 1 ] * linkpart->length, link->position[ 1 ] + link->rotation[ 4 ] * linkpart->length,
-                        link->position[ 2 ] + link->rotation[ 7 ] * linkpart->length };
-                    vec2 along;
-                    builder.line_direction( "strut", along );
-                    auto const at { ( top->position[ 1 ] - strut->position[ 1 ] ) * along.y + ( top->position[ 2 ] - strut->position[ 2 ] ) * along.z };
-                    if( std::abs( gap( link->position.data(), foot->position.data() ) - footpart->eye ) > 0.005 ) { reason = "its lower hole isn't at the clamp on the steady arm"; }
-                    else if( std::abs( gap( upper, top->position.data() ) - toppart->eye ) > 0.005 ) { reason = "its upper hole isn't at the clamp on the strut"; }
-                    else if( at < 0.0 || at > strutpart->length ) { reason = "the clamp would be off the strut"; }
-                }
-                if( false == reason.empty() ) {
-                    Result.parts = parts;
-                    Result.warnings = warnings;
-                    Result.warnings.push_back( "cantilever " + label + ": the brace 6506 doesn't fit, left out (" + reason + ")" );
-                }
-            }
-        }
-    }
-
-    // wskaźnik We (wpis "sign" podwieszenia): "#sign" = 1 / -1 - strona lica; obejmy z podmian albo 4210-02 / 4760-01
-    if( auto const sign { Input.overrides.find( "#sign" ) }; sign != Input.overrides.end() ) {
-        auto const given = [ &Input ]( std::string const &Role, std::string const &Default ) {
-            auto const lookup { Input.overrides.find( Role ) };
-            return lookup != Input.overrides.end() ? lookup->second : Default;
-        };
-        std::string reason;
-        auto const parts { Result.parts };
-        assembler::sign_input plate;
-        plate.facing = sign->second == "-1" ? -1.0 : 1.0;
-        plate.above = given( "#sign_above", "0" ) == "1";
-        plate.height = std::stod( given( "#sign_height", "0.762" ) );
-        plate.romb = std::stod( given( "#sign_romb", std::to_string( plate.height ) ) );
-        plate.back = std::stod( given( "#sign_bulge", "0" ) );
-        plate.model = given( "#sign_model", "" );
-        plate.foot = given( "sign_cord_clamp", "4210-02" );
-        plate.top = given( "sign_clamp", "4760-01" );
-        if( false == builder.place_sign( plate, reason ) ) {
-            Result.parts = parts;
-            Result.warnings.push_back( "cantilever " + label + ": the indicator doesn't fit, left out (" + reason + ")" );
-        }
-    }
+    if( builder.role_given( "link" ) && Result.find( "link" ) == nullptr ) { add_brace( Catalog, label, builder, Result ); }
+    if( auto const sign { Input.overrides.find( "#sign" ) }; sign != Input.overrides.end() ) { add_sign( Input, label, sign->second, builder, Result ); }
 
     // wartości z nazwami używanymi przez wysięgniki przechylne
     if( vec2 strut; builder.line_direction( "strut", strut ) ) { Result.strut_angle = std::atan2( strut.z, -strut.y ); }
