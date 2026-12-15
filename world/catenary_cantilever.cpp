@@ -1063,7 +1063,7 @@ expression_terms( std::string const &Text ) {
     if( auto const found { cache.find( Text ) }; found != cache.end() ) { return found->second; }
     std::vector<term> terms;
     if( false == split_expression( Text, terms ) ) { terms.clear(); }
-    return cache.emplace( Text, std::move( terms ) ).first->second;
+    return cache.try_emplace( Text, std::move( terms ) ).first->second;
 }
 
 bool is_name( std::string const &Text ) {
