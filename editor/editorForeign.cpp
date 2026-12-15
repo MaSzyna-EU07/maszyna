@@ -525,11 +525,11 @@ std::vector<source> sources_for(kind const Kind, area const &Area)
 
 std::uint64_t fnv(std::string const &Text)
 {
-	std::uint64_t hash{1469598103934665603ull};
+	std::uint64_t hash{1469598103934665603ULL};
 	for (unsigned char const letter : Text)
 	{
 		hash ^= letter;
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }
