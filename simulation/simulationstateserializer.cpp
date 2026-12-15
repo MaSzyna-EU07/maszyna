@@ -1319,7 +1319,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
-    auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    // treegenx.classic: the scenario's own binary terrain file holds the quads of the classic trees, or lacks them when written with the
+    // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was
+    auto const classicterrain {
+        true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
@@ -2239,6 +2242,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     world_geometry::clear_scenery_placement();
 
 	if( true == Global.file_binary_terrain
+     && false == Global.treegenx_classic
      && false == state->partial
      && false == state->scratchpad.binary.terrain
      && false == state->scratchpad.binary.terrainBlocks

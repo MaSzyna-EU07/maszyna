@@ -675,7 +675,9 @@ struct global_settings {
     // models are there are drawn and the others left out; for a run which mustn't change the game data
     bool treegenx_generate = true;
     // treegenx.classic: the classic trees of the sceneries (tree.inc, treesmall.inc, treebig.inc) are drawn as trees of TreeGenX of
-    // the species their texture shows (world/trees/treeclassic.h); off, they're the crossed quads they were
+    // the species their texture shows (world/trees/treeclassic.h); off, they're the crossed quads they were. with treegenx.generate
+    // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
+    // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
