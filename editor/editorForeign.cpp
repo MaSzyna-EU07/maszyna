@@ -971,8 +971,10 @@ class placer
 // the rectangle of the system of a source covering the target grid, with a margin of Margin of its units
 void native_bounds(target_grid const &Grid, system_of_coordinates const &System, double const Margin, double &MinX, double &MinY, double &MaxX, double &MaxY)
 {
-	MinX = MinY = 1e300;
-	MaxX = MaxY = -1e300;
+	MinX = 1e300;
+	MinY = 1e300;
+	MaxX = -1e300;
+	MaxY = -1e300;
 	int constexpr steps{8};
 	for (int i = 0; i <= steps; ++i)
 		for (int j = 0; j <= steps; ++j)
