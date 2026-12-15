@@ -3021,6 +3021,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
 
     export_as_text( Output, "sceneryfile", SceneryFile );
     export_as_text( Output, "humanctrlvehicle", local_start_vehicle );
+    export_as_text( Output, "prepend_scn", prepend_scn );
     export_as_text( Output, "fieldofview", FieldOfView );
     export_as_text( Output, "width", window_size.x );
     export_as_text( Output, "height", window_size.y );
@@ -3200,6 +3201,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.collisions.road", collisionsRoad );
     export_as_text( Output, "physics.collisions.road.junctions", collisionsRoadJunctions );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
+    export_as_text( Output, "crashdamage", crash_damage );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );
@@ -3244,6 +3246,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflex", std::string{ gfx_reflex == 2 ? "boost" : gfx_reflex == 1 ? "on" : "off" } );
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
+    export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.terrain", world_terrain );
@@ -3304,6 +3307,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << iPoKeysPWM[ idx ] << "\n";
     }
     export_as_text( Output, "brakestep", fBrakeStep );
+    export_as_text( Output, "brakespeed", brake_speed );
     export_as_text( Output, "joinduplicatedevents", bJoinEvents );
     export_as_text( Output, "hiddenevents", iHiddenEvents );
     export_as_text( Output, "pause", ( iPause & 1 ) != 0 );
@@ -3629,6 +3633,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "execonexit", exec_on_exit );
     export_as_text( Output, "snapshotsdir", snapshot_dir );
+    export_as_text( Output, "screenshotsdir", screenshot_dir );
 }
 
 template <>
