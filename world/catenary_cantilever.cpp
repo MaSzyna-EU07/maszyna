@@ -1101,6 +1101,16 @@ bool is_part_field( std::string const &Field ) {
 // wyrażenie: składniki rozdzielone znakami + i -, bez spacji, np. "strut_insulator.length+rules.clamp_margin", "-steady.hook.y"
 struct term { double sign { 1.0 }; std::string text; double number { 0.0 }; bool constant { false }; };
 
+// koniec składnika zaczętego w Start: następny znak + albo -, który nie jest częścią zapisu wykładnika liczby
+std::size_t term_end( std::string const &Text, std::size_t const Start ) {
+    auto end { Start };
+    while( end < Text.size() ) {
+        if( auto const c { Text[ end ] }; ( c == '+' || c == '-' ) && end > Start && false == ( ( Text[ end - 1 ] == 'e' || Text[ end - 1 ] == 'E' ) && std::isdigit( static_cast<unsigned char>( Text[ Start ] ) ) ) ) { break; }
+        ++end;
+    }
+    return end;
+}
+
 bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
     Terms.clear();
     if( Text.empty() ) { return false; }
@@ -1108,12 +1118,7 @@ bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
     double sign { 1.0 };
     if( Text[ 0 ] == '+' || Text[ 0 ] == '-' ) { sign = ( Text[ 0 ] == '-' ? -1.0 : 1.0 ); start = 1; }
     while( start <= Text.size() ) {
-        // koniec składnika: następny znak + albo -, który nie jest częścią zapisu wykładnika liczby
-        auto end { start };
-        while( end < Text.size() ) {
-            if( auto const c { Text[ end ] }; ( c == '+' || c == '-' ) && end > start && false == ( ( Text[ end - 1 ] == 'e' || Text[ end - 1 ] == 'E' ) && std::isdigit( static_cast<unsigned char>( Text[ start ] ) ) ) ) { break; }
-            ++end;
-        }
+        auto const end { term_end( Text, start ) };
         term item;
         item.sign = sign;
         item.text = Text.substr( start, end - start );
@@ -1305,6 +1310,42 @@ private:
         return lookup->second;
     }
 
+    // reguła podana nazwą (rules.<reguła>)
+    double rule_value( std::string const &Name ) {
+        auto const &rules { m_catalog.rules };
+        // odstęp uchwytu odciągu wymuszony we wpisie (korekta z terenu): najmniejszy, zalecany i największy naraz
+        if( Name.compare( 0, 8, "stay_gap" ) == 0 ) {
+            auto const forced { m_input.overrides.find( "#stay_gap" ) };
+            if( forced != m_input.overrides.end() ) { return std::stod( forced->second ); }
+        }
+        if( Name == "stay_gap_min" ) { return rules.stay_gap_min; }
+        if( Name == "stay_gap" ) { return rules.stay_gap; }
+        if( Name == "stay_gap_max" ) { return rules.stay_gap_max; }
+        if( Name == "clamp_margin" ) { return rules.clamp_margin; }
+        if( Name == "cord_clamp_inset" ) { return rules.cord_clamp_inset; }
+        fail( "unknown rule \"" + Name + "\"" );
+    }
+    // nazwany punkt modelu części: <rola>.<punkt>.y albo .z; false, gdy rola go nie ma
+    bool part_point_value( std::string const &Role, std::string const &Name, double &Result ) {
+        if( false == has_role( Role ) ) { return false; }
+        auto const last { Name.rfind( '.' ) };
+        if( last == std::string::npos ) { return false; }
+        auto const &named { part( Role ).points };
+        auto const found { named.find( Name.substr( 0, last ) ) };
+        if( found == named.end() ) { return false; }
+        if( Name.substr( last + 1 ) == "y" ) { Result = found->second.first; return true; }
+        if( Name.substr( last + 1 ) == "z" ) { Result = found->second.second; return true; }
+        return false;
+    }
+    // współrzędna punktu: <punkt>.y albo <punkt>.z; false, gdy takiej nie ma
+    bool point_value( std::string const &Text, double &Result ) const {
+        auto const last { Text.rfind( '.' ) };
+        auto const pointat { m_points.find( Text.substr( 0, last ) ) };
+        if( pointat == m_points.end() ) { return false; }
+        if( Text.substr( last + 1 ) == "y" ) { Result = pointat->second.y; return true; }
+        if( Text.substr( last + 1 ) == "z" ) { Result = pointat->second.z; return true; }
+        return false;
+    }
     // wartość jednego składnika wyrażenia
     double value( std::string const &Text ) {
         double result;
@@ -1312,20 +1353,7 @@ private:
         if( auto const dot { Text.find( '.' ) }; dot != std::string::npos ) {
             auto const head { Text.substr( 0, dot ) };
             auto const tail { Text.substr( dot + 1 ) };
-            if( head == "rules" ) {
-                auto const &rules { m_catalog.rules };
-                // odstęp uchwytu odciągu wymuszony we wpisie (korekta z terenu): najmniejszy, zalecany i największy naraz
-                if( tail.compare( 0, 8, "stay_gap" ) == 0 ) {
-                    auto const forced { m_input.overrides.find( "#stay_gap" ) };
-                    if( forced != m_input.overrides.end() ) { return std::stod( forced->second ); }
-                }
-                if( tail == "stay_gap_min" ) { return rules.stay_gap_min; }
-                if( tail == "stay_gap" ) { return rules.stay_gap; }
-                if( tail == "stay_gap_max" ) { return rules.stay_gap_max; }
-                if( tail == "clamp_margin" ) { return rules.clamp_margin; }
-                if( tail == "cord_clamp_inset" ) { return rules.cord_clamp_inset; }
-                fail( "unknown rule \"" + tail + "\"" );
-            }
+            if( head == "rules" ) { return rule_value( tail ); }
             if( auto const lineat { m_lines.find( head ) }; lineat != m_lines.end() ) {
                 auto const stationat { lineat->second.stations.find( tail ) };
                 if( stationat != lineat->second.stations.end() ) { return stationat->second; }
@@ -1334,26 +1362,9 @@ private:
                 part_field( part( head ), tail, result );
                 return result;
             }
-            // nazwany punkt modelu części: <rola>.<punkt>.y albo .z
-            if( has_role( head ) ) {
-                auto const last { tail.rfind( '.' ) };
-                if( last != std::string::npos ) {
-                    auto const &named { part( head ).points };
-                    auto const found { named.find( tail.substr( 0, last ) ) };
-                    if( found != named.end() ) {
-                        if( tail.substr( last + 1 ) == "y" ) { return found->second.first; }
-                        if( tail.substr( last + 1 ) == "z" ) { return found->second.second; }
-                    }
-                }
-            }
+            if( part_point_value( head, tail, result ) ) { return result; }
             if( auto const valueat { m_result.values.find( Text ) }; valueat != m_result.values.end() ) { return valueat->second; }
-            // współrzędna punktu: <punkt>.y albo <punkt>.z
-            auto const last { Text.rfind( '.' ) };
-            auto const pointat { m_points.find( Text.substr( 0, last ) ) };
-            if( pointat != m_points.end() ) {
-                if( Text.substr( last + 1 ) == "y" ) { return pointat->second.y; }
-                if( Text.substr( last + 1 ) == "z" ) { return pointat->second.z; }
-            }
+            if( point_value( Text, result ) ) { return result; }
         }
         fail( "unknown value \"" + Text + "\"" );
     }
