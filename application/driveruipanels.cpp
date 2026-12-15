@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/Event.h"
 #include "world/TractionPower.h"
+#include "world/catenary_power_scene.h"
 #include "world/catenary_span.h"
 #include "vehicle/Camera.h"
 #include "world/mtable.h"
@@ -1365,9 +1366,12 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
 void
 debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
 
-    auto textline =
-        "vehicles: " + to_string( Timer::subsystem.sim_dynamics.average(), 2 ) + " msec"
-        + " update total: " + to_string( Timer::subsystem.sim_total.average(), 2 ) + " msec";
+    // the vehicles with the physics on, by the count of vehicle_table::update(), which the debug text of the renderer shows too
+    auto const &counts { Timer::subsystem.vehicleslast };
+    std::string textline { std::format(
+        "vehicles: {:.2f} msec (AI: {:.2f} msec) events: {:.2f} msec update total: {:.2f} msec\nvehicles active: {} of {} enabled",
+        Timer::subsystem.sim_dynamics.average(), Timer::subsystem.vehicles_ai.average(), Timer::subsystem.sim_events.average(),
+        Timer::subsystem.sim_total.average(), counts.active, counts.enabled ) };
 
     Output.emplace_back( textline, Global.UITextColor );
     // current luminance level
@@ -1399,7 +1403,7 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 	while( queuedevent != nullptr
 	    && Output.size() < 30 ) {
 
-		if( false == queuedevent->m_ignored
+		if( false == queuedevent->Ignored()
 		 && false == queuedevent->m_passive
 		 && ( false == m_eventqueueactivevehicleonly
 		   || queuedevent->m_activator == m_input.vehicle ) ) {
@@ -1449,6 +1453,22 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
 			    powerstation->m_name )
 			+ "                              " };
 
+        // zasilacz nowej sieci: stan z obwodu prądu stałego (world/catenary_power_scene.h)
+        if( catenary_power_feeder feeder; catenary_power_feeder_state( powerstation->m_name, feeder ) ) {
+            textline =
+                name.substr( 0, 20 )
+                + " " + to_string( feeder.voltage, 0, 5 )
+                + " " + to_string( feeder.current, 1, 8 )
+                + " " + to_string( feeder.timer, 1, 8 )
+                + ( feeder.trips == 0 ? "" : " (x" + std::to_string( feeder.trips ) + ")" )
+                + ( feeder.locked ? " locked" : "" );
+            Output.emplace_back(
+                textline,
+                feeder.tripped ? nopowercolor :
+                feeder.voltage < 0.8 * powerstation->nominal_voltage() ? lowpowercolor :
+                Global.UITextColor );
+            continue;
+        }
         textline =
             name.substr( 0, 20 )
             + " " + to_string( powerstation->OutputVoltage, 0, 5 )

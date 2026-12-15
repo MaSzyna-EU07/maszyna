@@ -622,7 +622,11 @@ void TTrain::clear_cab_controls()
 	ggBrakeProfileR.Clear();
 	ggBrakeOperationModeCtrl.Clear();
 	ggWiperSw.Clear();
+	std::ranges::for_each(wiperSwitchGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperCutOffGauges, [](TGauge &gauge) { gauge.Clear(); });
+	std::ranges::for_each(wiperDriveGauges, [](TGauge &gauge) { gauge.Clear(); });
 	ggMaxCurrentCtrl.Clear();
+	ggEmergencyMotorsSwitch.Clear();
 	ggAutoRelayButton.Clear();
 	ggMainOffButton.Clear();
 	ggMainOnButton.Clear();
@@ -1006,6 +1010,7 @@ void TTrain::set_cab_controls(int const Cab)
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
 	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
+	ggEmergencyMotorsSwitch.PutValue(controlled->EmergencyMotors() ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
 	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	// lights
@@ -1103,7 +1108,12 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggWiperSw.SubModel != nullptr)
 	{
-		ggWiperSw.PutValue(static_cast<float>(occupied->WiperSwitchPos()));
+		ggWiperSw.PutValue(static_cast<float>(occupied->wipers.SelectorPosition()));
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperSwitchGauges[wiper].PutValue(static_cast<float>(occupied->wipers.SelectorPosition(wiper)));
+		wiperCutOffGauges[wiper].PutValue(occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f);
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
@@ -1425,6 +1435,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"brakeprofiler_sw:", ggBrakeProfileR},
 	                                                          {"brakeopmode_sw:", ggBrakeOperationModeCtrl},
 	                                                          {"maxcurrent_sw:", ggMaxCurrentCtrl},
+	                                                          {"emergencymotors_sw:", ggEmergencyMotorsSwitch},
 	                                                          {"autorelay_sw:", ggAutoRelayButton},
 	                                                          {"main_off_bt:", ggMainOffButton},
 	                                                          {"main_on_bt:", ggMainOnButton},
@@ -1613,7 +1624,19 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"invertertoggle12_bt:", ggInverterToggleButtons[11]},
 	                                                          {"pantvalvesupdate_bt:", ggPantValvesUpdate},
 	                                                          {"pantvalvesoff_bt:", ggPantValvesOff},
-	                                                          {"wipers_sw:", ggWiperSw}};
+	                                                          {"wipers_sw:", ggWiperSw},
+	                                                          {"wiper1_sw:", wiperSwitchGauges[0]},
+	                                                          {"wiper2_sw:", wiperSwitchGauges[1]},
+	                                                          {"wiper3_sw:", wiperSwitchGauges[2]},
+	                                                          {"wiper4_sw:", wiperSwitchGauges[3]},
+	                                                          {"wiper1cutoff_sw:", wiperCutOffGauges[0]},
+	                                                          {"wiper2cutoff_sw:", wiperCutOffGauges[1]},
+	                                                          {"wiper3cutoff_sw:", wiperCutOffGauges[2]},
+	                                                          {"wiper4cutoff_sw:", wiperCutOffGauges[3]},
+	                                                          {"wiper1drive:", wiperDriveGauges[0]},
+	                                                          {"wiper2drive:", wiperDriveGauges[1]},
+	                                                          {"wiper3drive:", wiperDriveGauges[2]},
+	                                                          {"wiper4drive:", wiperDriveGauges[3]}};
 	{
 		auto const lookup{gauges.find(Label)};
 		if (lookup != gauges.end())

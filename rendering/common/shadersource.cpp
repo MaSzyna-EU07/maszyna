@@ -686,6 +686,52 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 	return result;
 }
 
+std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words)
+{
+	constexpr std::uint32_t opVariable{59};
+	constexpr std::uint32_t opDecorate{71};
+	constexpr std::uint32_t decorationLocation{30};
+	constexpr std::uint32_t storageInput{1};
+	if ((Words.size() < 5) || (Words[0] != 0x07230203))
+	{
+		return {};
+	}
+	std::unordered_map<std::uint32_t, std::uint32_t> locationOf; // id -> location
+	std::vector<std::uint32_t> inputs;
+	std::size_t index{5};
+	while (index < Words.size())
+	{
+		auto const count{Words[index] >> 16};
+		auto const opcode{Words[index] & 0xffffu};
+		if ((count == 0) || (index + count > Words.size()))
+		{
+			break;
+		}
+		// OpDecorate %target Location <location>, OpVariable %type %id Input
+		if ((opcode == opDecorate) && (count >= 4) && (Words[index + 2] == decorationLocation))
+		{
+			locationOf[Words[index + 1]] = Words[index + 3];
+		}
+		else if ((opcode == opVariable) && (count >= 4) && (Words[index + 3] == storageInput))
+		{
+			inputs.push_back(Words[index + 2]);
+		}
+		index += count;
+	}
+	std::vector<std::uint32_t> result;
+	for (auto const id : inputs)
+	{
+		if (auto const location{locationOf.find(id)}; location != locationOf.end())
+		{
+			result.push_back(location->second);
+		}
+	}
+	std::ranges::sort(result);
+	auto const duplicates{std::ranges::unique(result)};
+	result.erase(duplicates.begin(), duplicates.end());
+	return result;
+}
+
 std::unordered_map<std::string, std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
 {
 	std::unordered_map<std::string, std::string> result;

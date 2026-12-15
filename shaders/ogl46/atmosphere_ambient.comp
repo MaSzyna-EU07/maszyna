@@ -81,7 +81,8 @@ void main()
 		float azimuth = goldenangle * float(i);
 		vec3 direction = vec3(r * cos(azimuth), y, r * sin(azimuth));
 
-		vec3 radiance = textureLod(atmo_skyview_lut, atmo_skyview_uv_world(direction, sundirection), 0.0).rgb;
+		// the table holds the radiance times its exposure; the result is the radiance itself
+		vec3 radiance = textureLod(atmo_skyview_lut, atmo_skyview_uv_world(direction, sundirection), 0.0).rgb / max(atmo_skyview_exposure, 1e-20);
 		float basis[9];
 		sh_basis(direction, basis);
 		for (int c = 0; c < 9; ++c)
@@ -104,7 +105,7 @@ void main()
 	// the transmittance towards the sun, zero once the planet is in the way
 	float radius = atmo_observer_radius;
 	vec3 origin = vec3(0.0, radius, 0.0);
-	vec3 suntransmittance = texture(atmo_transmittance_lut, atmo_transmittance_uv(radius, sundirection.y)).rgb;
+	vec3 suntransmittance = atmo_to_rgb(texture(atmo_transmittance_lut, atmo_transmittance_uv(radius, sundirection.y)));
 	if (atmo_ray_sphere_nearest(origin, sundirection, atmo_bottom_radius) >= 0.0)
 		suntransmittance = vec3(0.0);
 
@@ -114,7 +115,7 @@ void main()
 	// the band 0 coefficient of the sky alone over the solid angle of the hemisphere
 	vec3 skyaverage = total[0] / (0.282095 * 2.0 * ATMO_PI);
 	vec3 irradiance = suntransmittance * max(sundirection.y, 0.0) + total[9];
-	vec3 groundradiance = atmo_ground.rgb / ATMO_PI * irradiance;
+	vec3 groundradiance = atmo_ground.x / ATMO_PI * irradiance;
 
 	total[0] += groundradiance * (0.282095 * 2.0 * ATMO_PI);
 	total[1] += groundradiance * (0.488603 * -ATMO_PI);
@@ -125,5 +126,5 @@ void main()
 	result_horizon = vec4(total[10] / max(total[11].x, 1.0), 0.0);
 	result_average = vec4(skyaverage, 0.0);
 	// what the sun high in the sky looks like at the observer, for the white balance
-	result_zenith_transmittance = vec4(texture(atmo_transmittance_lut, atmo_transmittance_uv(radius, 1.0)).rgb, 0.0);
+	result_zenith_transmittance = vec4(atmo_to_rgb(texture(atmo_transmittance_lut, atmo_transmittance_uv(radius, 1.0))), 0.0);
 }

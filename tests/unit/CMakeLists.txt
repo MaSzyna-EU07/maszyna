@@ -33,12 +33,16 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# and the radius of a curve read from its plan
+	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
+	# and where the tracks and the roads cross, for the road collisions
+	"${CMAKE_SOURCE_DIR}/world/WayCrossing.cpp"
 	# and the layout of the islands of the light and the dark palettes
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# which textures the shadow maps draw without the alpha test
@@ -54,6 +58,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# and the towns and villages of Poland found by name (test_places.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
+	# and the server of the diagnostic channel, the lines of the tools on this machine
+	"${CMAKE_SOURCE_DIR}/application/diagnosticserver.cpp"
 	# the snow lying, as the weather lays it, drifts and melts it
 	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
 	# and the weather made of the climate of a place
@@ -78,8 +86,24 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
 	# and the types of the catenary with the wires and fittings of a span
 	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
+	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
+	# and the cadastral parcels of ULDK read and joined
+	"${CMAKE_SOURCE_DIR}/editor/editorParcel.cpp"
+	# and what a change of the layout of a piece of a road means for the rest of the road
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
+	# and the safety barriers along the roads
+	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)
+	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
+	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
+	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

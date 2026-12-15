@@ -1728,7 +1728,7 @@ void editor_mode::finish_track_box()
 			m_track_set.push_back(selected);
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || false == rail(*track) || in_track_set(track))
+		if (track == nullptr || false == rail(*track) || in_track_set(track) || false == track_filter_takes(*track))
 			continue;
 		bool inside{false};
 		for (auto const &path : track->m_paths)
@@ -1806,6 +1806,8 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 				queue.push({further, other});
 			}
 	}
+	// the filter of the selection leaves out what it doesn't take, the walk goes on over it
+	std::erase_if(result, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
 	return result;
 }
 

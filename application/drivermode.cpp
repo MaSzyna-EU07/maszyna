@@ -24,22 +24,30 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
 #include "rendering/particles.h"
+#include "environment/snowcover.h"
+#include "physics/weatherphysics.h"
+#include "world/catenary_arcing.h"
+#include "world/catenary_scene.h"
+#include <format>
+#include <typeinfo>
+#include "model/AnimModel.h"
 #include "vehicle/Train.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
 #include "world/Event.h"
 #include "world/deer.h"
+#include "world/TrackPoint.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include "physics/vehicle.h"
 #include "simulation/fixedstep.h"
 #include "simulation/renderposes.h"
 
 #include <algorithm>
-#include <format>
 
 /*
 namespace input {
@@ -172,6 +180,42 @@ bool driver_mode::init()
 
 // mode-specific update of simulation data. returns: false on error, true otherwise
 namespace {
+
+// lód na drutach dla iskrzenia pantografów (catenary_arcing::wire_ice): ile go zrywa styk; -1 bez pogody w fizyce (physics.weather)
+double arcing_wire_ice()
+{
+	auto const &settings{Global.physics_weather};
+	if (false == settings.enabled)
+		return -1.0;
+	auto const &snow{simulation::Environment.weather().snow()};
+	using enum snow_cover::ice_kind;
+	return weather_physics::contact_ice(settings, snow.wire_ice(glaze), snow.wire_ice(rime_hard), snow.wire_ice(rime_soft), snow.wire_ice(wet_snow));
+}
+
+// the state name of a disconnector of the catenary (0 closed, 1 open, 2 earthed), translated
+std::string disconnector_state_text(int const State)
+{
+	if (State == 2)
+		return STR("earthed");
+	return State == 1 ? STR("open") : STR("closed");
+}
+
+// a disconnector of the catenary under the cursor in the free camera (the user 2026-11-29): name, card, its state and the state a click
+// switches it to; empty for any other node
+std::string disconnector_tooltip(scene::basic_node const *Node)
+{
+	if (Node == nullptr || typeid(*Node) != typeid(TAnimModel))
+		return {};
+	std::string name;
+	std::string card;
+	int state{0};
+	int next{0};
+	if (false == catenary_disconnector_info(static_cast<TAnimModel const *>(Node), name, card, state, next))
+		return {};
+	auto const now{disconnector_state_text(state)};
+	auto const then{disconnector_state_text(next)};
+	return std::vformat(STR("Disconnector {} ({}): {} - LMB: {}"), std::make_format_args(name, card, now, then));
+}
 
 // the camera as the black box tells it: where it is and where it looks, as the heading of a vehicle
 blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const Mode, int const View) {
@@ -322,11 +366,16 @@ bool driver_mode::update()
 					set_tooltip(cabcontrol ? cabcontrol->pName : "");
 				}
 			}
-			if (Global.ControlPicking && FreeFlyModeFlag && DebugModeFlag)
+			if (Global.ControlPicking && FreeFlyModeFlag)
 			{
+				// a disconnector of the catenary under the cursor (the user 2026-11-29): its state and what a click does, also outside the debug
+				// mode; otherwise, in the debug mode, the name of the node
 				const auto sceneryNode = GfxRenderer->Pick_Node();
-				const std::string content = sceneryNode ? sceneryNode->tooltip() : "";
-				set_tooltip(content);
+				const auto tip{disconnector_tooltip(sceneryNode)};
+				if (false == tip.empty())
+					set_tooltip(tip);
+				else if (DebugModeFlag)
+					set_tooltip(sceneryNode ? sceneryNode->tooltip() : "");
 			}
 
 			runonce = true;
@@ -376,6 +425,9 @@ bool driver_mode::update()
 	// with physics.fixedstep the smoke comes from where the vehicles are drawn, around Render()
 	if (false == fixed_step_on())
 		update_particles();
+	// iskrzenie pantografów: łuki gasną, iskry lecą (czas symulacji, 0 przy pauzie); lód na drutach z pogody w fizyce, gdy jest włączona
+	catenary_arcing::wire_ice(arcing_wire_ice());
+	catenary_arcing::update(Timer::GetDeltaTime());
 
 	Timer::subsystem.loop_renderer_update.start();
 	GfxRenderer->Update(deltarealtime);
@@ -397,6 +449,9 @@ bool driver_mode::update()
 // maintenance method, called when the mode is activated
 void driver_mode::enter()
 {
+	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
+	crashdump::SetPhase(crashdump::Phase::firstFrame);
+	crashdump::SetVehicle(Global.local_start_vehicle);
 
 	TDynamicObject *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
@@ -707,6 +762,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
+	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();
 	simulation::Lights.update();
@@ -734,16 +790,21 @@ void driver_mode::update_simulation(double const deltatime)
 
 // with physics.fixedstep: the frames of the simulation, each simulation::fixed_step::frame long, the time of the drawn frame gives,
 // with what the frames before left. the clocks go by these frames while they run. the poses of the vehicles before the last of them
-// are kept, for the vehicles to be drawn between them and the poses after it
+// are kept, for the vehicles to be drawn between them and the poses after it. not in the test mode, which draws nothing: without them
+// the vehicles are drawn where they are (render_poses::apply())
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
 	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
-		auto const last{frame + 1 == plan.frames};
+		auto const last{frame + 1 == plan.frames && false == Global.test.enabled};
 		if (last)
+		{
+			Timer::subsystem.sim_poses.start();
 			simulation::RenderPoses().before_frame();
+			Timer::subsystem.sim_poses.stop();
+		}
 		Timer::begin_simulation_frame(simulation::fixed_step::frame);
 		update_simulation(simulation::fixed_step::frame);
 		Timer::end_simulation_frame();

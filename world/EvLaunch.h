@@ -25,8 +25,6 @@ class TEventLauncher : public scene::basic_node {
 public:
 // constructor
     explicit TEventLauncher( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {}
-    // legacy constructor
-    TEventLauncher() = default;
 
 // methods
     bool Load( cParser *parser );

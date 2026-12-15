@@ -93,7 +93,7 @@ void editor_ui::build_default_layout(unsigned int const Dockspace)
 {
 	auto *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
-	ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 	ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 	// widths in pixels the windows need, as parts of the room there is
@@ -294,7 +294,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_autohideshown = 0;
 		auto *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
-		ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 		ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 		ImGui::DockBuilderFinish(Dockspace);
@@ -1053,6 +1053,7 @@ void editor_ui::render_()
 	render_tool_options();
 	render_inspector();
 	render_scene();
+	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
 	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
 	{
@@ -1105,14 +1106,14 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 	switch (Mode)
 	{
 	case nodebank_panel::MODIFY:
-		ImGui::TextDisabled(STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
+		ImGui::TextDisabled("%s", STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
 		break;
 	case nodebank_panel::COPY:
-		ImGui::TextDisabled(STR_C("LMB: copy the clicked model to the node bank"));
+		ImGui::TextDisabled("%s", STR_C("LMB: copy the clicked model to the node bank"));
 		break;
 	case nodebank_panel::ADD:
 	{
-		ImGui::TextDisabled(STR_C("LMB: insert a model at the cursor"));
+		ImGui::TextDisabled("%s", STR_C("LMB: insert a model at the cursor"));
 		ImGui::Checkbox(STR_C("Random model from set"), &m_insertrandom);
 		if (m_insertrandom)
 		{
@@ -1122,7 +1123,7 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 		}
 		else
 		{
-			ImGui::TextDisabled(STR_C("Inserts the template selected in the node bank"));
+			ImGui::TextDisabled("%s", STR_C("Inserts the template selected in the node bank"));
 		}
 		m_functionspanel.render_controls();
 		break;
@@ -1150,7 +1151,12 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	// a field of work without tool options of its own has the window left out
+	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
+	{
+		return;
+	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
 	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
 	if (shown != m_toolmode)
@@ -1189,6 +1195,8 @@ void editor_ui::render_tool_options()
 			name = STR_C("Roads");
 		else if (active == workspace::terrain)
 			name = STR_C("Terrain");
+		else if (active == workspace::models)
+			name = STR_C("Models");
 		if (island)
 			island_heading(STR_C("Tool options"), name);
 		else
@@ -1206,7 +1214,8 @@ void editor_ui::render_tool_options()
 		}
 		else
 			render_mode_options(current);
-		if (ImGui::CollapsingHeader(STR_C("Gizmo")))
+		// the models have a gizmo of their own, over the part picked
+		if (active != workspace::models && ImGui::CollapsingHeader(STR_C("Gizmo")))
 		{
 			if (m_gizmooptions)
 				m_gizmooptions();
@@ -1270,6 +1279,8 @@ void editor_ui::render_inspector()
 			ImGui::End();
 			return;
 		}
+		if (m_editmodel && m_modelpanel.editable(m_node) && ImGui::Button(STR_C("Edit this model (F7)")))
+			m_editmodel();
 		if (ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::Indent();
@@ -1462,6 +1473,10 @@ void editor_ui::render_menu_contents()
 			ImGui::SetTooltip("%s", STR_C("Start the simulator with -edit <scenery file> to save changes to the scenery files"));
 		}
 		ui::rest_description(STR_C("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."));
+		if (ImGui::MenuItem(STR_C("Drive the nearest vehicle"), STR_C("Shift+F11")) && m_drive)
+			m_drive();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Leaves the editor straight into the cab of the vehicle nearest to the camera, within 50 m"));
 		if (ImGui::MenuItem(STR_C("Export scenery dump"), STR_C("Ctrl+Shift+F11")) && m_export)
 		{
 			m_export();

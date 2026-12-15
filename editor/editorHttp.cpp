@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorHttp.hpp"
+#include "version_info.h"
 
 #if defined(_WIN32)
 #include <winhttp.h>
@@ -250,7 +251,8 @@ class transfer
 client::client() :
 	m_platform(std::make_unique<platform>())
 {
-	wchar_t const *agent = L"MaSzyna-editor";
+	// the editor names itself and its build, as the services it asks want to know who asks them
+	wchar_t const *agent = L"MaSzyna-editor/" GIT_HASH;
 #ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 	m_platform->session = ::WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 #endif
@@ -361,10 +363,11 @@ struct curl_library
 };
 
 // the system's libcurl: the name of its runtime package (libcurl4 of Debian and Ubuntu, libcurl of Fedora and Arch), that of
-// the GnuTLS build of Debian and Ubuntu, then that of its development files. null when there's none
+// the GnuTLS build of Debian and Ubuntu, then that of its development files; on macOS the one the system ships. null when there's
+// none
 void *open_curl()
 {
-	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so"})
+	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so", "libcurl.4.dylib"})
 	{
 		if (void *const library{::dlopen(name, RTLD_NOW | RTLD_LOCAL)}; library != nullptr)
 			return library;
@@ -458,7 +461,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 
 	curl.easy_reset(handle);
 	curl.easy_setopt(handle, CURLOPT_URL, Url.c_str());
-	curl.easy_setopt(handle, CURLOPT_USERAGENT, "MaSzyna-editor");
+	curl.easy_setopt(handle, CURLOPT_USERAGENT, "MaSzyna-editor/" GIT_HASH);
 	if (auto const &certificates{certificates_file()}; false == certificates.empty())
 	{
 		curl.easy_setopt(handle, CURLOPT_CAINFO, certificates.c_str());

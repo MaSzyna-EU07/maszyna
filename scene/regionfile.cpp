@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "scene/regionfile.h"
 #include "scene/sn_utils.h"
+#include "utilities/utilities.h"
 
 #include <filesystem>
 #include <format>
@@ -89,6 +90,42 @@ read_section_header( std::istream &Input, std::uint32_t const Sectionlimit, std:
         return std::format( "gives section {} the size of {} bytes, less than its header takes", Index, Size );
     }
     return {};
+}
+
+bool
+reaches_edge( std::istream &Input, std::uint32_t const Side ) {
+
+    // the sections, after the type, the version and their count
+    Input.clear();
+    Input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+    auto sectioncount { sn_utils::ld_uint32( Input ) };
+    while( sectioncount-- > 0 ) {
+        std::uint32_t index { 0 };
+        std::uint32_t size { 0 };
+        if( false == read_section_header( Input, Side * Side, index, size ).empty() ) {
+            return true;
+        }
+        auto const row { index / Side };
+        auto const column { index % Side };
+        if( row == 0 || column == 0 || row == Side - 1 || column == Side - 1 ) {
+            return true;
+        }
+        Input.seekg( static_cast<std::streamoff>( size - section_header_size ), std::ios::cur );
+    }
+    return false;
+}
+
+std::string
+FileToRead( std::string const &Own, std::string const &Classic, std::uint32_t const Header, std::uint32_t const Version, std::uint32_t const Side ) {
+
+    if( true == FileExists( Own ) || false == FileExists( Classic ) ) {
+        return Own;
+    }
+    std::ifstream input( Classic, std::ios::binary );
+    if( check_layout( input, Header, Version, Side * Side ).empty() && false == reaches_edge( input, Side ) ) {
+        return Classic;
+    }
+    return Own;
 }
 
 std::string

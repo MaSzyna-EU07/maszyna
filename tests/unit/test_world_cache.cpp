@@ -1,11 +1,16 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "utilities/workerpool.h"
 #include "world/worldcache.h"
+#include "zstd.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 // the cache file of the new world format (docs/world-format-eu07.md, section 7): the header, the name table, the directory of tiles
@@ -116,6 +121,81 @@ TEST_CASE("a large block is packed in frames of 64 KB and shrinks; the same cont
 	std::vector<chunk> chunks;
 	REQUIRE(cache.read_block(input, *entry, chunks).empty());
 	CHECK(chunks == contents.tiles[1].chunks);
+}
+
+TEST_CASE("a block of many frames, packed in slices on threads, is the frames packed one after another") {
+	auto contents{sample()};
+	// 70 frames and a part of one: slices of 16 frames at least, the last frame short
+	auto block{noise(70 * frame_size + 1234, 11)};
+	for (std::size_t index = 0; index < block.size(); index += 3)
+		block[index] = std::byte{0x20};
+	contents.package.push_back({four_cc('T', 'A', 'P', 'E'), block, {}});
+	auto const file{written(contents)};
+	std::istringstream input{file};
+	reader cache;
+	REQUIRE(cache.open(input).empty());
+	REQUIRE(cache.package().size() == 1);
+	auto const &entry{cache.package().front()};
+	std::vector<std::byte> expected;
+	std::vector<std::byte> frame;
+	for (std::size_t start = 0; start < block.size(); start += frame_size) {
+		auto const length{std::min(frame_size, block.size() - start)};
+		frame.resize(ZSTD_compressBound(length));
+		auto const size{ZSTD_compress(frame.data(), frame.size(), block.data() + start, length, compression_level)};
+		REQUIRE_FALSE(ZSTD_isError(size));
+		expected.insert(expected.end(), frame.begin(), frame.begin() + static_cast<std::ptrdiff_t>(size));
+	}
+	REQUIRE(entry.stored_size == expected.size());
+	CHECK(std::memcmp(file.data() + entry.offset, expected.data(), expected.size()) == 0);
+	std::vector<std::byte> read;
+	REQUIRE(cache.read_package_block(input, entry, read).empty());
+	CHECK(read == block);
+}
+
+TEST_CASE("blocks of many frames packed in jobs of the pool at once share the threads of the machine, into the same bytes") {
+	// as many jobs as the pool has threads, each packing a block of 64 frames: unbounded, each would start capacity() - 1 threads of
+	// its own besides the threads of the pool
+	auto const jobs{worker_pool::capacity()};
+	auto contents{sample()};
+	contents.package.push_back({four_cc('T', 'A', 'P', 'E'), noise(64 * frame_size, 13), {}});
+	auto const alone{written(contents)};
+	std::vector<std::string> files(jobs);
+	std::atomic<bool> done{false};
+	std::size_t most{0};
+	{
+		std::jthread const watch{[&done, &most] {
+			while (!done.load())
+				most = std::max(most, PackThreads());
+		}};
+		Workers().run(jobs, jobs, [&contents, &files](std::size_t const Index) {
+			std::ostringstream output;
+			if (write(output, contents).empty())
+				files[Index] = output.str();
+		});
+		done = true;
+	}
+	CHECK(most <= jobs - 1);
+	CHECK(PackThreads() == 0);
+	CHECK(std::ranges::all_of(files, [&alone](std::string const &File) { return File == alone; }));
+}
+
+TEST_CASE("the tiles packed ahead give the same file as the tiles of the contents, and are refused as they are") {
+	auto contents{sample()};
+	std::vector<PackedTile> packed;
+	for (auto const &tile : contents.tiles)
+		REQUIRE(PackTile(tile, contents.header.lod_count, packed.emplace_back()).empty());
+	auto const tiles{contents.tiles};
+	contents.tiles.clear();
+	std::ostringstream output;
+	REQUIRE(write(output, contents, packed).empty());
+	contents.tiles = tiles;
+	CHECK(output.str() == written(contents));
+	packed.push_back(packed.front());
+	CHECK_FALSE(write(output, contents, packed).empty()); // a tile repeated
+	PackedTile refused;
+	auto beyond{tiles[0]};
+	beyond.lod = 2;
+	CHECK_FALSE(PackTile(beyond, contents.header.lod_count, refused).empty());
 }
 
 TEST_CASE("the writer refuses what the file can't hold") {

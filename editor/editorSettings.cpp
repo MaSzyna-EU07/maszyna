@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -49,6 +50,8 @@ template <typename Type_> void parse(std::string const &Text, Type_ &Out)
 }
 
 const std::string origin_prefix{"ortho_origin@"};
+const std::string sheets_prefix{"nmt_sheets@"};
+const std::string catenary_prefix{"catenary_file@"};
 const std::string offset_prefix{"nmt_offset@"};
 
 // settings are whitespace separated key/value pairs, so the scenery name used in the key can't contain spaces
@@ -165,6 +168,43 @@ bool editorSettings::load()
 			m_terrain_model.area = (value == "1");
 		else if (key == "top_ballast")
 			m_top_tracks = value == "1" ? 0 : 1;
+		else if (key == "catenary_view")
+			m_catenary_view = value;
+		else if (key == "nmt_shallower")
+			parse(value, m_nmt_shallower);
+		else if (key.rfind("terrain_brush_", 0) == 0)
+		{
+			// radius;strength
+			int tool{-1};
+			parse(key.substr(14), tool);
+			auto const separator = value.find(';');
+			if (tool < 0 || separator == std::string::npos)
+				continue;
+			float radius{12.f}, strength{4.f};
+			parse(value.substr(0, separator), radius);
+			parse(value.substr(separator + 1), strength);
+			m_terrain_brushes[tool] = {radius, strength};
+		}
+		else if (key.rfind(sheets_prefix, 0) == 0)
+		{
+			// on;correction;folder, the spaces of the folder written as |
+			auto const first = value.find(';');
+			auto const second = first == std::string::npos ? std::string::npos : value.find(';', first + 1);
+			if (second == std::string::npos)
+				continue;
+			nmt_sheets sheets;
+			sheets.on = value.substr(0, first) == "1";
+			parse(value.substr(first + 1, second - first - 1), sheets.correction);
+			sheets.folder = value.substr(second + 1);
+			std::replace(sheets.folder.begin(), sheets.folder.end(), '|', ' ');
+			m_sheets[key] = sheets;
+		}
+		else if (key.rfind(catenary_prefix, 0) == 0)
+		{
+			// the spaces of the file written as |
+			std::replace(value.begin(), value.end(), '|', ' ');
+			m_catenary_files[key] = value;
+		}
 		else if (key == "top_tracks")
 			m_top_tracks = std::clamp(std::atoi(value.c_str()), 0, 2);
 		else if (key == "top_rails")
@@ -270,6 +310,11 @@ bool editorSettings::save()
 	stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
 	stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
 	stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
+	if (false == m_catenary_view.empty())
+		stream << "catenary_view " << m_catenary_view << "\n";
+	stream << "nmt_shallower " << m_nmt_shallower << "\n";
+	for (auto const &brush : m_terrain_brushes)
+		stream << "terrain_brush_" << brush.first << " " << brush.second.first << ";" << brush.second.second << "\n";
 	stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
 	stream << "nmt_band " << m_terrain_model.band << "\n";
 	stream << "nmt_around " << m_terrain_model.around << "\n";
@@ -289,6 +334,18 @@ bool editorSettings::save()
 		stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
 	for (auto const &offset : m_terrain_model_offsets)
 		stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
+	for (auto const &entry : m_sheets)
+	{
+		auto folder = entry.second.folder;
+		std::replace(folder.begin(), folder.end(), ' ', '|');
+		stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
+	}
+	for (auto const &entry : m_catenary_files)
+	{
+		auto file = entry.second;
+		std::replace(file.begin(), file.end(), ' ', '|');
+		stream << entry.first << " " << file << "\n";
+	}
 	return true;
 }
 
@@ -324,4 +381,60 @@ void editorSettings::terrain_model_offset(std::string const &Scenery, double Off
 		m_terrain_model_offsets.erase(scenery_key(offset_prefix, Scenery));
 	else
 		m_terrain_model_offsets[scenery_key(offset_prefix, Scenery)] = {Offset, Fitted};
+}
+
+editorSettings::nmt_sheets editorSettings::sheets(std::string const &Scenery) const
+{
+	auto key = sheets_prefix + Scenery;
+	for (char &c : key)
+		if (std::isspace(static_cast<unsigned char>(c)))
+			c = '_';
+	auto const lookup = m_sheets.find(key);
+	return lookup == m_sheets.end() ? nmt_sheets{} : lookup->second;
+}
+
+void editorSettings::sheets(std::string const &Scenery, nmt_sheets const &Sheets)
+{
+	auto key = sheets_prefix + Scenery;
+	for (char &c : key)
+		if (std::isspace(static_cast<unsigned char>(c)))
+			c = '_';
+	m_sheets[key] = Sheets;
+}
+
+std::string editorSettings::catenary_file(std::string const &Scenery) const
+{
+	auto key = catenary_prefix + Scenery;
+	for (char &c : key)
+		if (std::isspace(static_cast<unsigned char>(c)))
+			c = '_';
+	auto const lookup = m_catenary_files.find(key);
+	return lookup == m_catenary_files.end() ? std::string{} : lookup->second;
+}
+
+void editorSettings::catenary_file(std::string const &Scenery, std::string const &File)
+{
+	auto key = catenary_prefix + Scenery;
+	for (char &c : key)
+		if (std::isspace(static_cast<unsigned char>(c)))
+			c = '_';
+	if (File.empty())
+		m_catenary_files.erase(key);
+	else
+		m_catenary_files[key] = File;
+}
+
+bool editorSettings::terrain_brush_stored(int const Tool, float &Radius, float &Strength) const
+{
+	auto const lookup = m_terrain_brushes.find(Tool);
+	if (lookup == m_terrain_brushes.end())
+		return false;
+	Radius = lookup->second.first;
+	Strength = lookup->second.second;
+	return true;
+}
+
+void editorSettings::terrain_brush(int const Tool, float const Radius, float const Strength)
+{
+	m_terrain_brushes[Tool] = {Radius, Strength};
 }

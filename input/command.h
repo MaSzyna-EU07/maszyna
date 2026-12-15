@@ -405,6 +405,22 @@ enum class user_command
     quitsimulation,
 	wiperswitchincrease,
 	wiperswitchdecrease,
+	wiper1switchincrease,
+	wiper2switchincrease,
+	wiper3switchincrease,
+	wiper4switchincrease,
+	wiper1switchdecrease,
+	wiper2switchdecrease,
+	wiper3switchdecrease,
+	wiper4switchdecrease,
+	wiper1cutofftoggle,
+	wiper2cutofftoggle,
+	wiper3cutofftoggle,
+	wiper4cutofftoggle,
+	wiper1handle,
+	wiper2handle,
+	wiper3handle,
+	wiper4handle,
 	lightsset,
 	fmradiotoggle,
 	fmradiovolumeincrease,
@@ -466,6 +482,7 @@ enum class user_command
 	// the DMI of the ETCS hands the ETCS a value entered or a request of the driver: etcsdmi;<request>;<value>, the request as
 	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
 	etcsdmi,
+	emergencymotorstoggle, // running on part of the motors (PoweredAxlesEmergency), at the end as the commands above
 	none = -1
 };
 
@@ -578,7 +595,7 @@ using commanddescription_sequence = std::vector<command_description>;
 
 extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
-extern commanddescription_sequence Commands_descriptions;
+extern commanddescription_sequence const Commands_descriptions;
 
 extern std::unordered_map<std::string, user_command> const commandMap;
 }

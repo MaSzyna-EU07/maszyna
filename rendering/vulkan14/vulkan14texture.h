@@ -223,8 +223,13 @@ struct vulkan14_texture : public texture_source
 
 	bool create(bool const Static = false) override;
 	// the texture for a draw of the walks: true when it's made, otherwise it's made by the background threads (or made now, without
-	// them) and the draw goes without it
-	bool request_background();
+	// them) and the draw goes without it. Draw false: asked for ahead of the draws (the loading screen), not counted as a draw without it
+	bool request_background(bool const Draw = true);
+	// the image is made and taken over by the thread of the renderer
+	bool made() const
+	{
+		return m_made;
+	}
 	// the thread of the renderer takes over what a background thread made of the texture. unless Force, one with a copy to the gpu
 	// to make is left for a later frame when the copies of the frame reached their budget (pending_textures::upload_budget)
 	void publish(bool Force = false);
@@ -282,6 +287,10 @@ struct vulkan14_texture : public texture_source
 		done
 	};
 	make_result make(bool const Background);
+	// the image of make(), of the data in a format the gpu samples
+	make_result make_image(texture_format const &format, bool const Background);
+	// make() by a background thread: the texture waits for publish() by the thread of the renderer
+	void make_job();
 	// waits for the thread making the texture, if there's one
 	void wait_job() const;
 	// the making of the texture taken by the calling thread (create()), after another thread making it is done; false when it was made by

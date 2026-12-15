@@ -38,6 +38,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#ifdef __APPLE__
+#include "rendering/vulkan14/vulkan14metalfx.h"
+#endif
 #include "rendering/vulkan14/vulkan14tasks.h"
 #include "utilities/workerpool.h"
 #include "model/material.h"
@@ -66,7 +69,8 @@ enum class vertex_kind : std::uint8_t
 	star, // direction with the magnitude and colour with the phase of the twinkling in one stream, the stars
 	particle, // position, colour and texture coordinates in one stream, the smoke
 	position_uv, // position and texture coordinates in two streams, the precipitation
-	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	particle_instance, // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
 // the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
@@ -105,6 +109,11 @@ struct scene_program : public gfx::shader_program
 	bool multidraw_tried{false};
 	// its shaders are being compiled by the background threads, the draws it's for are left out till then
 	bool multidraw_pending{false};
+	// the variant for the chunks of the compact layout (COMPACT_VERTEX, vertex_kind::scene_compact), made when it's first needed,
+	// as the one of the multi draws
+	std::shared_ptr<scene_program> compact;
+	bool compact_tried{false};
+	bool compact_pending{false};
 	vertex_kind vertices{vertex_kind::scene};
 	// the pipelines made, by the key of bind_scene_pipeline(), and the ones the background threads are making (M5). guarded by the
 	// mutex, as are the variants above made when they're first needed: the walks of the passes and the background threads ask for
@@ -502,6 +511,12 @@ struct scene_state
 	grass_field grass;
 	std::shared_ptr<scene_program> grass_program;
 	bool grass_tried{false};
+	// the butterflies and the flies over the grass (insects.vert, insects.frag)
+	std::shared_ptr<scene_program> insectsProgram;
+	bool insectsTried{false};
+	// the swarms of moths at the lamps (moths.vert, insects.frag)
+	std::shared_ptr<scene_program> mothsProgram;
+	bool mothsTried{false};
 	// the smoke and the rain or snow of the gpu
 	gpu_particles particles;
 	// the water on the windscreens of the cab of the train; its storage is held by the pass sets (WATER_SSBO)
@@ -549,6 +564,11 @@ struct scene_state
 	VkExtent2D screenshot_extent{0, 0};
 	bool screenshot_pending{false};
 	bool screenshot_wanted{false};
+	// the window as shown asked for, the user interface included, rather than the output of the main viewport
+	bool screenshotInterface{false};
+	// what was copied is an image of the window: rows from the top, and blue first where its format is bgra
+	bool screenshotOfWindow{false};
+	bool screenshotBgra{false};
 	// the occlusion queries of the points of light of the lamps, a pool for each frame in flight with the submodels they were made
 	// for; the glare of a lamp is drawn where its point was seen in the frame the gpu was done with last
 	std::vector<VkQueryPool> occlusion_pools;
@@ -622,6 +642,10 @@ struct vulkan14_renderer::context
 	vk14::scene_state scene;
 	// dlss of the main viewport (gfx.antialiasing dlss), with the bias of the mipmaps of the textures of the scene it wants
 	vk14::dlss dlss;
+#ifdef __APPLE__
+	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
+	vk14::MetalFx metalfx;
+#endif
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
@@ -706,6 +730,11 @@ struct vulkan14_renderer::context
 		// the value of the timeline of the frame, and whether part of it goes to the compute queue
 		std::uint64_t value{0};
 		bool async{false};
+#ifdef __APPLE__
+		// metalfx runs between the two submits of the frame, with these inputs
+		bool metal{false};
+		vk14::MetalFx::FrameInputs metalfx;
+#endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;
 		// the windows presented once the frame is submitted (the render thread)
@@ -819,6 +848,7 @@ struct vulkan14_renderer::draw_state
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	VkBuffer vertices{VK_NULL_HANDLE};
 	VkBuffer userdata{VK_NULL_HANDLE};
+	VkBuffer attributes{VK_NULL_HANDLE}; // binding 2, the chunks of the compact layout (vk14::chunk_source::attributes)
 	VkBuffer indices{VK_NULL_HANDLE};
 	VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_MAX_ENUM};
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};

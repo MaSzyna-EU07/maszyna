@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
 #include "audio/sound.h"
@@ -40,6 +41,10 @@ public:
     void Update( bool const Power );
     TGauge &Gauge( int n = -1 ); // pobranie adresu obiektu
     TButton &Button( int n = -1 ); // pobranie adresu obiektu
+    // the submodel the lamp of the cab which follows the state shows when lit; none when no lamp follows it
+    TSubModel const *LampFollowing( bool const *State ) const;
+    // the submodels its lamps show when lit
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
 // members
 	glm::vec3 CabPos1{0, 1, 1};
 	glm::vec3 CabPos2{0, 1, -1};
@@ -179,6 +184,32 @@ class TTrain {
     float universal_position( int const Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
+    // lights of the cab switched as their keys in the game switch them, and the cab shown so at once
+    enum class cab_light : int { cab, cabDimmed, desk, instruments, timetable, compartments };
+    static constexpr std::array<cab_light, 6> cab_lights { cab_light::cab, cab_light::cabDimmed, cab_light::desk, cab_light::instruments, cab_light::timetable, cab_light::compartments };
+    // the command of the key which switches the light in the game
+    static user_command CabLightCommand( cab_light Light );
+    // whether the cab has the switch of the light, and whether it's on
+    bool HasCabLight( cab_light Light ) const;
+    bool CabLightOn( cab_light Light ) const;
+    void ToggleCabLight( cab_light Light );
+    // the lamps and the switches of the cab and its light brought in line with their states, each frame the editor shows the cab: a lamp
+    // shows lit when its switch is on, also in a vehicle whose batteries are off, so that the light sources hung on it can be seen; so
+    // do the lights of the instruments, the desk and the timetable
+    void UpdateCabLightsForEditor();
+    // the submodel of the cab model the lamp of the cab (i-cablight:) shows when it's lit; none when the cab has no such lamp
+    TSubModel const *CabLightSubmodel() const;
+    // the cab taken, by its index (cab_definitions::Index: 0 the engine room, 1 the front cab, 2 the rear one), and those the .mmd
+    // defines
+    int CabIndex() const { return iCabn; }
+    std::array<bool, 3> DefinedCabs() const;
+    // the model and the controls of the cab of the index loaded to be looked at, while the vehicle stays occupied, driven and set as
+    // it was; false when the .mmd defines no such cab or it doesn't load, the cab loaded before staying then
+    bool TakeCab( int Index );
+    // the parts of the cab model its lamps show when lit, the lights of the desk, the instruments and the timetable too (the editor
+    // hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
   private:
     void updateLineBreakerState( double const Deltatime );
@@ -204,6 +235,8 @@ class TTrain {
     void updateMasterControllers( bool const lowvoltagepower );
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
+    void updateWiperGauges();
+    void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
     void updateAuxiliaryButtons( bool const lowvoltagepower );
@@ -291,6 +324,10 @@ class TTrain {
 	static void OnCommand_lightsset(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -453,6 +490,7 @@ class TTrain {
     static void OnCommand_motorconnectorsclose( TTrain *Train, command_data const &Command );
     static void OnCommand_motordisconnect( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdtoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_emergencymotorstoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsetlow( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsethigh( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelayreset( TTrain *Train, command_data const &Command );
@@ -644,8 +682,12 @@ public: // reszta może by?publiczna
 	TGauge ggBrakeOperationModeCtrl; //przełącznik trybu pracy PS/PN/EP/MED
 
     TGauge ggWiperSw; // przelacznik wycieraczek
+    std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
+    std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
+    TGauge ggEmergencyMotorsSwitch; // running on part of the motors (PoweredAxlesEmergency)
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
 
     TGauge ggMainOffButton;

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <vector>
 
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -102,6 +103,7 @@ struct global_settings {
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
+    bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
     struct test_settings {
         bool enabled{ false };
@@ -131,8 +133,15 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        bool keep_binary_terrain{ false };
+        // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
+        // editor's compile after a save); without it the caches are made whole
+        bool reuse_segments{ false };
     };
     test_settings test;
+    // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
+    std::vector<std::string> ini_files;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
@@ -140,8 +149,29 @@ struct global_settings {
     // world.binary: the new world format (docs/world-format-eu07.md), one switch for all of it. the logic of a scenery is kept in a
     // cache file next to it (<scenery>.logic.eu07) and read back from it while it's current, with no include expanded, and the region
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
-    // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
-    bool world_binary{ false };
+    // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
+    bool world_binary{ true };
+    // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
+    // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
+    // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
+    // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
+    bool world_terrain{ false };
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). the first
+    // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
+    // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. a load from the
+    // cache, with the opengl 4.6 or the vulkan renderer: the shapes of a section are made of its block by the threads of the geometry
+    // streamer, in a ring around the camera and along the route of the player's train ahead of it, and their meshes are let go of after
+    // modelstreaming.evictafter seconds out of it; the tracks and the traction of a section are made between frames before it's drawn. off
+    // by default: then nothing changes
+    bool world_streaming{ false };
+    // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
+    // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
+    // by default: then it isn't made, and the caches stay as they are
+    bool world_terrain_heights{ false };
+    // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
+    // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
+    bool gfx_terrain_far{ false };
     // world.source: the maps of a scenario are read from the packages of the source of the new world format (world/worldsource.h)
     // where there are some and they're current: a run of includes of the scenario file from a package next to the file its first
     // include opens (scenery/source/<file>.eu07/), the files of the regions of the logic of the map, in the syntax of .scn. the scenario file is read
@@ -187,9 +217,18 @@ struct global_settings {
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
     // logs
 	bool priorityLoadText3D{false}; // ladowanie T3D priorytetowo
+	bool modelformat_eu07m{false}; // modelformat ng3d: models are loaded from their .ng3d files where there are some
+	// modelstreaming yes: the geometry of the larger scenery models loaded from .ng3d files is read when they're about to be drawn and
+	// let go of when they're unused for a while (rendering/geometrystreamer.h); no: it's read with the models, as before
+	bool modelstreaming{true};
+	int modelstreaming_minsize{256}; // KiB of the .ng3d file, below which a model is loaded whole
+	float modelstreaming_evictafter{30.f}; // seconds a streamed model goes undrawn before its geometry is let go of
+	int modelstreaming_budget{0}; // MB of the geometry of the streamed models above which it's let go of sooner; 0 no limit
     int iWriteLogEnabled{ 3 }; // maska bitowa: 1-zapis do pliku, 2-okienko, 4-nazwy torów
     bool MultipleLogs{ false };
     bool crashdump_full{ false }; // crash dump with the whole memory of the process instead of the small one
+    bool gpu_policy{ true }; // the rules of gpupolicy.json for cards and drivers known to crash (utilities/gpupolicy.h)
+    bool crashdump_wer{ true }; // the crashes past the simulator's own handler (a fail fast) reported through eu07_wer.dll and Windows Error Reporting
     // the black box of the session (blackbox_doc.md): "blackbox yes" writes it whatever the physics logs, "blackbox no"
     // never, and with no entry it is written along with the physics logs
     std::optional<bool> BlackBox;
@@ -221,6 +260,10 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
+    // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
+    // how AI trains drive; 5000 is the distance measured in the PR). see vehicle_table::update()
+    double physics_lod{ 0.0 };
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
     float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
@@ -342,13 +385,16 @@ struct global_settings {
     // iMultisampling 0) or dlss (nvidia dlss of the vulkan renderer, one sample: the image of gfx.buffer.percent upscaled to the
     // window; dlaa is dlss at the full size of the window). the old key multisampling sets msaa or off. read at the start; where dlss
     // can't be had at the start (the opengl renderers, no nvidia rtx, a build without WITH_DLSS) the renderer takes taa instead, a
-    // failure of dlss later leaves the scene stretched to the window without anti-aliasing
-    enum class antialiasing_mode { off, msaa, taa, dlss };
+    // failure of dlss later leaves the scene stretched to the window without anti-aliasing. metalfx is the same with apple's metalfx
+    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log)
+    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx };
     antialiasing_mode gfx_antialiasing{ antialiasing_mode::msaa };
     // the temporal anti-aliasing is on: asked for, and the post-processing which does it is there
     bool gfx_taa() const { return ( gfx_antialiasing == antialiasing_mode::taa ) && ( false == gfx_skippipeline ); }
     // dlss is on: asked for, with the post-processing (the renderer sets gfx_antialiasing to taa where it can't have it)
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
+    // metalfx is on, the same way
+    bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
     // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
     float gfx_buffer_scale{ 1.f };
@@ -380,6 +426,8 @@ struct global_settings {
     bool ResourceSweep{ true }; // gfx resource garbage collection
     bool ResourceMove{ false }; // gfx resources are moved between cpu and gpu side instead of sending a copy
     bool gfx_texture_streaming{ false }; // data of dds textures is read by worker threads, the rest of the loading doesn't wait for it
+    // whether eu07.ini sets gfx.textures.streaming; when it doesn't, the textures are streamed with the vulkan renderer only
+    bool gfx_texture_streaming_set{ false };
     float gfx_texture_releasedistance{ 0.f }; // gl textures of vehicles farther than this many draw ranges are released. 0 = off
     bool compress_tex{ true }; // all textures are compressed on gpu side
     std::string asSky{ "1" };
@@ -394,12 +442,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
     double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
     double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
     double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
     double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
@@ -493,14 +541,16 @@ struct global_settings {
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
-	// monitor is the default until the speed limits of the bundled sceneries are checked against the criteria (some
-	// tracks allow more than the reference vehicle survives there): new is opt-in until then
+	// new is the default: the tracks whose speed limit allows more than a vehicle survives in their curve (144 of them
+	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below; on a curve
+	// without a limit the AI keeps to the one the curve takes (TController::curveSpeedLimit())
 	enum class derailment_model { off, old, physical, monitor };
-	derailment_model derailment = derailment_model::monitor;
-	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
-	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
-	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
-	// derailment::limited_verdict(). no: the criteria decide at any speed
+	derailment_model derailment = derailment_model::physical;
+	// physics.derailment.trustlimits, with new: on a track whose speed limit (and 10 % and 5 km/h over it) the curve and
+	// the cant alone don't take, a defect of the scenery, nothing the curve, the cant and the couplings bring about
+	// derails a vehicle under that speed; the track is told once in the log (derailment monitor: data:). what a buckle or
+	// the damage or unevenness of the track bring about derails at any speed, and so does everything on a track whose
+	// limit the curve takes, see derailment::limit_answers_for(). no: the criteria decide at any speed
 	bool derailment_trust_limits = true;
 	// physics.derailment.runthrough: the damage of a switch run through from its frog end (world/switchfork.h) acts with
 	// new, or is told with monitor: the throws of the events are refused for the rest of the run, and a vehicle running
@@ -511,13 +561,24 @@ struct global_settings {
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
-	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
+	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any, but with new and
+	// physics.collisions.road (below)
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
 	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
 	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
 	// collision monitor:); no: they pass through each other there, as before, untold
 	bool collisions_flank = true;
+	// physics.collisions.road: with physics.collisions new, the road vehicles meet the trains at the level crossings (and one
+	// another at the junctions, with physics.collisions.road.junctions) by their bodies, and run into the one ahead on a lane
+	// by the same model (vehicle/roadcontact.h);
+	// with monitor they pass through each other and the log tells of it (road collision monitor:); no: they pass through each
+	// other, and the one ahead on a lane is hit by the legacy rule, as before
+	bool collisionsRoad = true;
+	// physics.collisions.road.junctions: with physics.collisions.road, the road vehicles meet one another at the crossings of
+	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
+	// they pass through each other there, as before
+	bool collisionsRoadJunctions = false;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -556,6 +617,9 @@ struct global_settings {
 	int screens_cabframes{4}; // the script screens in the cab are refreshed every so many rendered frames
 	int screens_externalframes{30}; // the script screens outside the cab (destination signs) are refreshed every so many rendered frames
 	bool screens_gpupost{true}; // the post-processing of the script screens (image:led_post, image:resize) on the gpu, when the renderer can
+	// screens.display: a lit script screen shows the very image of its script on the monitor, whatever light falls on it and whatever
+	// the exposure and the tonemapping make of the scene (as with the legacy renderer); off, it is lit as any other surface
+	bool screensDisplay{true};
 
     bool gfx_skiprendering = false;
     // the size of the image the scene of the main window is drawn to: -1 until the renderer works it out from the window and
@@ -593,6 +657,12 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // the scenery models with numbered lights (Light_On## / Light_Off##, the lights event) drawn with the instanced draws: the
+    // state of the lights of each instance goes with its matrix, and the shaders hide the parts it doesn't show. no: each one
+    // drawn on its own, as before
+    bool gfx_instancedlights = false;
+    // the skinned parts of EU07M models moved by a compute shader where the renderer can (the vulkan one), else on the cpu
+    bool gfx_skinning_gpu = true;
     // TreeGenX (model/TreeGenXModels.cpp): the share of the leaves of a full tree the trees of the pool carry; the models made are
     // kept apart for each share
     float treegenx_share = 1.f;
@@ -615,6 +685,13 @@ struct global_settings {
     // (opengl 4.6) the geometry of the banks without user data (models, scenery) is kept in a few large buffers shared by them, so
     // the multi draws can take the chunks of many models at once. read when a bank sets its buffers up (load time)
     bool gfx_geometry_shared = true;
+    // (vulkan, opengl 4.6) the shapes of the scenery (the terrain and the triangles of the .scn) go to the card in the compact layout of the EU07M
+    // models, 28 bytes a vertex instead of 48, with their vertices welded where they are the same in every bit (rendering/compactmesh.h).
+    // read when a section makes its geometry
+    bool gfx_geometry_compact = false;
+    // with gfx.geometry.compact and world.binary the welded shapes of the sections are kept in the cache of the shapes of the scenario
+    // (<scenario>.shapes.eu07 beside the logic cache, scene/shapeblocks.h) and read from it at the next start
+    bool gfx_geometry_compact_cache = false;
     // (opengl 4.6) the depth of the whole opaque scene of the main view is drawn before its colour, the instances included
     bool gfx_depthprepass_scene = false;
     // (opengl 4.6) the depth pass of the scene (gfx_depthprepass_scene, or the one of the contact shadows) walks the scene for
@@ -628,8 +705,15 @@ struct global_settings {
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
     float gfx_grass_density = 1.f;
+    // the reach of the crops (the kinds of grass with a reach of their own) is multiplied by this; 0: no crops are drawn, the grass is
+    // drawn as it was before them
+    float gfx_grass_crops = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
+    // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;
+    // mnożnik częstości i liczby iskier
+    bool CatenaryArcing { false };
+    float CatenaryArcingScale { 1.f };
     bool gfx_smoke_gpu = true;
     bool gfx_smoke_lighting = true;
     // (opengl 4.6) the particles of the gpu fade where they near what is behind them, over this share of their size (smoke) or of
@@ -638,6 +722,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
+    // the world, on the tops and the windward sides); false: none, as before
+    bool gfx_catenary_snow = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
@@ -713,6 +800,13 @@ struct global_settings {
     float gfx_atmosphere_ambient { 1.f }; // brightness of the ambient light
     float gfx_atmosphere_sun { 1.f }; // brightness of the sunlight
     float gfx_atmosphere_haze { 1.f }; // amount of aerosols (mie scattering) on a clear day; grows with the overcast
+    // the spectral atmosphere (gfx.atmosphere.spectral): the sky worked out at four wavelengths from the day through the twilight into
+    // the night, the aerosols and the ozone by the place and the season, the blue of the far land, the light of a thick fog; off, the
+    // sky and the fog are as they were
+    bool gfx_atmosphere_spectral { false };
+    // kind of the aerosols of the place, with the spectral atmosphere: auto (rural, polar beyond the polar circles), continental (clean), rural, urban, maritime,
+    // desert, polar. they set the colour and the amount of the haze; the season changes their amount and the ozone
+    std::string gfx_atmosphere_aerosol { "auto" };
     float gfx_atmosphere_altitude { 200.f }; // height of the scenery above the sea level, in metres
     bool gfx_postfx_autoexposure { true }; // the exposure follows the brightness of the image, within limits
     float gfx_postfx_autoexposure_key { 0.3f }; // average luminance of the image the exposure is set for
@@ -826,18 +920,25 @@ struct global_settings {
     // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
     bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
-    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm of ten worked out by the renderers
+    // (their flight and the beats of their wings, the pictures of the atlas fx/butterflies) at a part of the lamps shining downwards,
+    // picked by their places, in the warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // butterflies and flies over the grass (rendering/common/fieldinsects.cpp, insects.vert): the grass of the terrain (heightmap and
+    // classic) and the models of grass and reed of the scenery, flies also over water; on warm days of the year without the winter,
+    // in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    bool insects { true };
+    float insectsDensity { 1.f }; // how many of them, 1: as many as usual, 0-3
+    float insectsRange { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
-    // or the train coming close. off unless turned on
-    bool deer { false };
-    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    // or the train coming close
+    bool deer { true };
+    float deer_interval { 5000.0f }; // metres the train covers between the deer, 0 none
     float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
-    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_chance { 0.3f }; // of a deer at each interval, 0-1
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
@@ -1047,13 +1148,13 @@ inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
         default: { return "marked"; }
     }
 }
-// the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a
-// name it doesn't know)
+// the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
+// off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "new" ) { return global_settings::derailment_model::physical; }
     if( Name == "old" ) { return global_settings::derailment_model::old; }
     if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    return global_settings::derailment_model::monitor;
+    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
+    return global_settings::derailment_model::physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
     switch( Model ) {

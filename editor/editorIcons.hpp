@@ -70,6 +70,17 @@ enum class icon
 	work_catenary,
 	gantry,
 	wires,
+	// the models, after the catenary for the same reason
+	work_models,
+	light,
+	pantograph,
+	parts_tree,
+	animation,
+	// the pages of the catenary that shared an icon (the user 2026-12-13), at the end for the same reason
+	semi_gantry,
+	anchor,
+	earthing,
+	power,
 	count
 };
 

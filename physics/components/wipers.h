@@ -1,0 +1,158 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the windscreen wipers of a vehicle, held by physics::Vehicle as wipers. as the parts of the main circuit (maincircuit.h):
+// the definition (WiperList: of the .fiz) in `config`, the switches and the arms behind queries and operations. the vehicle
+// in the scenery runs their step, turns the arms of its model and plays the sounds from what the step reports
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace physics
+{
+
+// what drives the wipers: an electric motor parks a wiper switched off, the air of a pneumatic drive stops where its valve
+// closes
+enum class WiperDrive
+{
+	electric,
+	pneumatic
+};
+
+// the switches of the wipers: one for all of them, or one (a valve, a knob) for each wiper
+enum class WiperControl
+{
+	common,
+	single
+};
+
+// a position of a wiper switch, a row of WiperList
+struct WiperScheme
+{
+	std::uint8_t mask{0}; // the wipers working, bit n for the wiper n; under a common switch counted from the active cab
+	double strokeTime{0.0}; // of one stroke, out or back [s]
+	double interval{0.0}; // the wait in the park position before the next stroke [s]
+	double outBackDelay{0.0}; // the wait at the far end before the stroke back [s]
+};
+
+// what the wipers need to know in the step
+struct WiperSupply
+{
+	int cabActive{0}; // the cab the common switch is used from, 0 none
+	bool batteryOn{false}; // the power of the electric drive
+	double mainReservoirPressure{0.0}; // the air of the pneumatic drive [bar]
+};
+
+// what a wiper did in the step, for the sounds of the vehicle
+struct WiperMotion
+{
+	bool strokeOut{false}; // went out on its drive
+	bool strokeBack{false}; // went back on its drive (not the return of an electric wiper switched off)
+	bool atEnd{false}; // stands at the far end after the step
+	bool atPark{false}; // stands in the park position after the step
+	bool movedByAir{false}; // a pneumatic wiper moved by its air
+};
+
+class Wipers
+{
+  public:
+	// the wipers with switches, cut-off valves and drive handles of their own in the cab
+	static constexpr int controlCount{4};
+
+	struct Config
+	{
+		std::array<WiperScheme, 16> schemes{}; // the rows of WiperList: the positions of the switches
+		int positions{0}; // Size: how many of the rows the switches go through
+		int defaultPosition{0}; // Default: of the switches as the vehicle is placed
+		double angle{45.0}; // Angle: the sweep [deg], turned the other way for every other wiper
+		std::array<std::optional<double>, controlCount> angles{}; // Angle1 .. Angle4: the sweep of the wiper as given
+		WiperDrive drive{WiperDrive::electric}; // Drive=Electric|Pneumatic
+		WiperControl control{WiperControl::common}; // Control=Common|Single
+		double minPressure{0.0}; // MinPress: of the main reservoir a pneumatic wiper works above [bar]
+		double manualStrokeTime{1.0}; // ManualTime: of one stroke of a pneumatic wiper moved by its handle [s]
+	};
+	Config config;
+
+	// the arms of the model, as many as it animates
+	void Fit(int count);
+	int Count() const { return static_cast<int>(arms.size()); }
+	// of the given wiper: 0 parked .. 1 at the far end, and whether it goes back
+	double const &Position(int wiper) const;
+	bool IsReturning(int wiper) const { return wiper >= 0 && wiper < Count() && arms[wiper].returning; }
+	// the sweep of the given wiper [deg]
+	double Angle(int wiper) const;
+
+	// the switches set as the vehicle is placed
+	void SetToDefault();
+	// the common switch, moved by delta positions within the rows; returns whether it moved
+	int const &SelectorPosition() const { return selector; }
+	bool StepSelector(int delta);
+	// whether the given wiper has a switch of its own (Control=Single, one of the first controlCount wipers)
+	bool HasOwnSwitch(int wiper) const { return config.control == WiperControl::single && wiper >= 0 && wiper < controlCount; }
+	// the switch of the given wiper (0 .. controlCount - 1); under a common switch that one
+	int const &SelectorPosition(int wiper) const;
+	bool StepSelector(int wiper, int delta);
+	// the valve that cuts the given wiper off its drive, or its isolating switch: a wiper cut off stops where it is, electric
+	// or pneumatic
+	bool const &IsCutOff(int wiper) const { return cutOff[wiper]; }
+	void ToggleCutOff(int wiper) { cutOff[wiper] = !cutOff[wiper]; }
+	// the handle on the drive of a pneumatic wiper held: it strokes out and back while held, and ends the stroke it is on
+	// when let go. only a pneumatic wiper whose air doesn't drive it now moves by hand
+	void HoldHandle(int wiper, bool state) { handleHeld[wiper] = state; }
+
+	// the step of the arms, by dt [s]; returns what each did
+	std::vector<WiperMotion> const &Update(WiperSupply const &supply, double dt);
+
+	// what a snapshot of the simulation keeps of them (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		int selector{0};
+		std::array<int, controlCount> selectors{};
+		std::array<bool, controlCount> cutOff{};
+	};
+	Snapshot TakeSnapshot() const { return {selector, selectors, cutOff}; }
+	void RestoreSnapshot(Snapshot const &state);
+
+  private:
+	enum class Handle
+	{
+		none,
+		out,
+		back
+	};
+	struct Arm
+	{
+		double position{0.0};
+		bool returning{false}; // set at the far end, cleared in the park position
+		double outTimer{0.0}; // since it was last parked [s]
+		double parkTimer{0.0}; // since it was last at the far end [s]
+		int workingPosition{0}; // the switch position an electric wiper works by, taken in the park position
+		Handle handle{Handle::none}; // the stroke by hand of a pneumatic wiper
+	};
+
+	int currentPosition(int wiper) const { return HasOwnSwitch(wiper) ? selectors[wiper] : selector; }
+	int lastPosition() const { return std::max(config.positions - 1, 0); }
+	bool isActive(int wiper, WiperSupply const &supply) const;
+	WiperMotion stepDriven(Arm &arm, int wiper, bool active, double dt) const;
+	void stepByHand(Arm &arm, bool held, double dt) const;
+
+	std::vector<Arm> arms;
+	std::vector<WiperMotion> motions;
+	int selector{0};
+	std::array<int, controlCount> selectors{};
+	std::array<bool, controlCount> cutOff{};
+	std::array<bool, controlCount> handleHeld{};
+};
+
+} // namespace physics

@@ -1106,6 +1106,130 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 	}
 }
 
+user_command TTrain::CabLightCommand(cab_light const Light)
+{
+	using enum cab_light;
+	switch (Light)
+	{
+	case cabDimmed:
+		return user_command::interiorlightdimtoggle;
+	case desk:
+		return user_command::dashboardlighttoggle;
+	case instruments:
+		return user_command::instrumentlighttoggle;
+	case timetable:
+		return user_command::timetablelighttoggle;
+	case compartments:
+		return user_command::compartmentlightstoggle;
+	default:
+		return user_command::interiorlighttoggle;
+	}
+}
+
+namespace
+{
+// the switch of a light of the cab other than its lamp, which is bound to the state of the lamp (cablight_sw:)
+TGauge const &cab_light_switch(TTrain::cab_light const Light, TGauge const &Dimmed, TGauge const &Desk, TGauge const &Instruments, TGauge const &Timetable, TGauge const &Compartments)
+{
+	using enum TTrain::cab_light;
+	switch (Light)
+	{
+	case desk:
+		return Desk;
+	case instruments:
+		return Instruments;
+	case timetable:
+		return Timetable;
+	case compartments:
+		return Compartments;
+	default:
+		return Dimmed;
+	}
+}
+} // namespace
+
+bool TTrain::HasCabLight(cab_light const Light) const
+{
+	if (Light == cab_light::cab)
+	{
+		return m_controlmapper.contains("cablight_sw:");
+	}
+	return cab_light_switch(Light, ggCabLightDimButton, ggDashboardLightButton, ggInstrumentLightButton, ggTimetableLightButton, ggCompartmentLightsButton).SubModel != nullptr;
+}
+
+bool TTrain::CabLightOn(cab_light const Light) const
+{
+	using enum cab_light;
+	switch (Light)
+	{
+	case cab:
+		return Cabine[iCabn].bLight;
+	case cabDimmed:
+		return Cabine[iCabn].bLightDim;
+	case desk:
+		return DashboardLightActive;
+	default:
+		// the light follows its switch
+		return cab_light_switch(Light, ggCabLightDimButton, ggDashboardLightButton, ggInstrumentLightButton, ggTimetableLightButton, ggCompartmentLightsButton).GetDesiredValue() > 0.5;
+	}
+}
+
+void TTrain::ToggleCabLight(cab_light const Light)
+{
+	if (auto const handler{m_commandhandlers.find(CabLightCommand(Light))}; handler != m_commandhandlers.end())
+	{
+		command_data command{};
+		command.command = CabLightCommand(Light);
+		command.action = GLFW_PRESS;
+		handler->second(this, command);
+	}
+}
+
+void TTrain::UpdateCabLightsForEditor()
+{
+	Cabine[iCabn].Update(true);
+	updateHeatingAndInstrumentLights();
+	btInstrumentLight.Turn(InstrumentLightActive);
+	btDashboardLight.Turn(DashboardLightActive);
+	btTimetableLight.Turn(TimetableLightActive);
+	updateButtons();
+	updateCabLightLevels();
+}
+
+TSubModel const *TTrain::CabLightSubmodel() const
+{
+	return Cabine[iCabn].LampFollowing(&Cabine[iCabn].bLight);
+}
+
+void TCab::LampParts(std::vector<TSubModel const *> &Parts) const
+{
+	for (auto const &lamp : btList)
+	{
+		if (lamp.ModelOn() != nullptr)
+		{
+			Parts.emplace_back(lamp.ModelOn());
+		}
+	}
+}
+
+void TTrain::LampParts(std::vector<TSubModel const *> &Parts) const
+{
+	Cabine[iCabn].LampParts(Parts);
+	for (auto const *light : {&btInstrumentLight, &btDashboardLight, &btTimetableLight})
+	{
+		if (light->ModelOn() != nullptr)
+		{
+			Parts.emplace_back(light->ModelOn());
+		}
+	}
+}
+
+TSubModel const *TCab::LampFollowing(bool const *State) const
+{
+	auto const lamp{std::ranges::find_if(btList, [State](TButton const &Button) { return Button.Follows(State); })};
+	return lamp != btList.end() ? lamp->ModelOn() : nullptr;
+}
+
 void TTrain::OnCommand_interiorlighttoggle(TTrain *Train, command_data const &Command)
 {
 
