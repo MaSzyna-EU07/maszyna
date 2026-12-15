@@ -103,7 +103,7 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 
 // reads the scenery, recording its tape when one is given and noting its statements as the loader does, the nodes in two regions
 // one after the other
-load read_scenery(cParser &Input, parser_tape::writer *Tape) {
+load read_scenery(cParser &Input, parser_tape::writer const *Tape) {
 	load result;
 	transformations location;
 	auto start{Tape != nullptr ? Tape->position() : 0};
