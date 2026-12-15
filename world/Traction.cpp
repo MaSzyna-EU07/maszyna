@@ -219,6 +219,136 @@ private:
     bool m_active { false };
 };
 
+// the carrier wire of the span in pieces, sagging between its ends; v1: from its first end to the other one, step: the share of the
+// span a piece takes. with four wires its pieces at the ends are left out, the second carrier wire hangs there
+void carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, float const step ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    startvertex.position =
+        glm::vec3(
+            Span.pPoint3.x - Span.m_origin.x,
+            Span.pPoint3.y - Span.m_origin.y,
+            Span.pPoint3.z - Span.m_origin.z );
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        if( Span.Wires < 4
+         || ( i != 0
+           && i != Span.iNumSections - 2 ) ) {
+            endvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            vertices.emplace_back( startvertex );
+            vertices.emplace_back( endvertex );
+            startvertex = endvertex;
+        }
+        f += step;
+    }
+    endvertex.position =
+        glm::vec3(
+            Span.pPoint4.x - Span.m_origin.x,
+            Span.pPoint4.y - Span.m_origin.y,
+            Span.pPoint4.z - Span.m_origin.z );
+    vertices.emplace_back( startvertex );
+    vertices.emplace_back( endvertex );
+}
+
+// the second carrier wire of a span of four wires, under the first one
+void second_carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, float const step ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    startvertex.position =
+        glm::vec3(
+            Span.pPoint3.x - Span.m_origin.x,
+            Span.pPoint3.y - 0.65f * Span.fHeightDifference - Span.m_origin.y,
+            Span.pPoint3.z - Span.m_origin.z );
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        endvertex.position =
+            glm::vec3(
+                pt3.x - Span.m_origin.x,
+                pt3.y - std::sqrt( t ) * Span.fHeightDifference - (
+                    i == 0 || i == Span.iNumSections - 2 ?
+                        0.25f * Span.fHeightDifference :
+                        0.05 )
+                    - Span.m_origin.y,
+                pt3.z - Span.m_origin.z );
+        vertices.emplace_back( startvertex );
+        vertices.emplace_back( endvertex );
+        startvertex = endvertex;
+        f += step;
+    }
+    endvertex.position =
+        glm::vec3(
+            Span.pPoint4.x - Span.m_origin.x,
+            Span.pPoint4.y - 0.65f * Span.fHeightDifference - Span.m_origin.y,
+            Span.pPoint4.z - Span.m_origin.z );
+    vertices.emplace_back( startvertex );
+    vertices.emplace_back( endvertex );
+}
+
+// the droppers from the carrier wire to the contact wires, in turn to the one and the other of two, with four wires the short ones
+// between the carrier wires too
+void droppers( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, glm::dvec3 const &v2, float const step, double const ddp ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    auto const flo { static_cast<float>( Span.Wires == 4 ? 0.25f * Span.fHeightDifference : 0 ) };
+    auto const flo1 { static_cast<float>( Span.Wires == 4 ? +0.05 : 0 ) };
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        glm::dvec3 const pt4 = Span.pPoint1 + v2 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        startvertex.position =
+            glm::vec3(
+                pt3.x - Span.m_origin.x,
+                pt3.y - std::sqrt( t ) * Span.fHeightDifference - ( i == 0 || i == Span.iNumSections - 2 ? flo : flo1 ) - Span.m_origin.y,
+                pt3.z - Span.m_origin.z );
+        if( i % 2 == 0 ) {
+            endvertex.position =
+                glm::vec3(
+                    pt4.x - ( Span.pPoint2.z / ddp - Span.pPoint1.z / ddp ) * Span.WireOffset - Span.m_origin.x,
+                    pt4.y - Span.m_origin.y,
+                    pt4.z - ( -Span.pPoint2.x / ddp + Span.pPoint1.x / ddp ) * Span.WireOffset - Span.m_origin.z );
+        }
+        else {
+            endvertex.position =
+                glm::vec3(
+                    pt4.x + ( Span.pPoint2.z / ddp - Span.pPoint1.z / ddp ) * Span.WireOffset - Span.m_origin.x,
+                    pt4.y - Span.m_origin.y,
+                    pt4.z + ( -Span.pPoint2.x / ddp + Span.pPoint1.x / ddp ) * Span.WireOffset - Span.m_origin.z );
+        }
+        vertices.emplace_back( startvertex );
+        vertices.emplace_back( endvertex );
+        if( Span.Wires == 4 && (i == 1 || i == Span.iNumSections - 3) ) {
+            startvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - 0.05 - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            endvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            vertices.emplace_back( startvertex );
+            vertices.emplace_back( endvertex );
+        }
+        f += step;
+    }
+}
+
 } // namespace
 
 std::size_t
@@ -268,10 +398,6 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
     vertices.emplace_back( startvertex );
     vertices.emplace_back( endvertex );
     // Nie wiem co 'Marcin
-    glm::dvec3 pt1;
-    glm::dvec3 pt2;
-    glm::dvec3 pt3;
-    glm::dvec3 pt4;
     glm::dvec3 v1;
     glm::dvec3 v2;
     v1 = pPoint4 - pPoint3;
@@ -279,40 +405,9 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
     float step = 0;
     if( iNumSections > 0 )
         step = 1.0f / (float)iNumSections;
-    double f = step;
-    float mid = 0.5;
-    float t;
     // Przewod nosny 'Marcin
     if( Wires > 1 ) { // lina nośna w kawałkach
-        startvertex.position =
-            glm::vec3(
-                pPoint3.x - m_origin.x,
-                pPoint3.y - m_origin.y,
-                pPoint3.z - m_origin.z );
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            if( Wires < 4
-             || ( i != 0
-               && i != iNumSections - 2 ) ) {
-                endvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - m_origin.y,
-                        pt3.z - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-                startvertex = endvertex;
-            }
-            f += step;
-        }
-        endvertex.position =
-            glm::vec3(
-                pPoint4.x - m_origin.x,
-                pPoint4.y - m_origin.y,
-                pPoint4.z - m_origin.z );
-        vertices.emplace_back( startvertex );
-        vertices.emplace_back( endvertex );
+        carrier_wire( *this, vertices, v1, step );
     }
     // Drugi przewod jezdny 'Winger
     if( Wires > 2 ) {
@@ -330,93 +425,13 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
         vertices.emplace_back( endvertex );
     }
 
-    f = step;
-
     if( Wires == 4 ) {
-        startvertex.position =
-            glm::vec3(
-                pPoint3.x - m_origin.x,
-                pPoint3.y - 0.65f * fHeightDifference - m_origin.y,
-                pPoint3.z - m_origin.z );
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            endvertex.position =
-                glm::vec3(
-                    pt3.x - m_origin.x,
-                    pt3.y - std::sqrt( t ) * fHeightDifference - (
-                        i == 0 || i == iNumSections - 2 ?
-                            0.25f * fHeightDifference :
-                            0.05 )
-                        - m_origin.y,
-                    pt3.z - m_origin.z );
-            vertices.emplace_back( startvertex );
-            vertices.emplace_back( endvertex );
-            startvertex = endvertex;
-            f += step;
-        }
-        endvertex.position =
-            glm::vec3(
-                pPoint4.x - m_origin.x,
-                pPoint4.y - 0.65f * fHeightDifference - m_origin.y,
-                pPoint4.z - m_origin.z );
-        vertices.emplace_back( startvertex );
-        vertices.emplace_back( endvertex );
+        second_carrier_wire( *this, vertices, v1, step );
     }
-    f = step;
 
     // Przewody pionowe (wieszaki) 'Marcin, poprawki na 2 przewody jezdne 'Winger
     if( Wires > 1 ) {
-        auto const flo { static_cast<float>( Wires == 4 ? 0.25f * fHeightDifference : 0 ) };
-        auto const flo1 { static_cast<float>( Wires == 4 ? +0.05 : 0 ) };
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            pt4 = pPoint1 + v2 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            if( i % 2 == 0 ) {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - ( i == 0 || i == iNumSections - 2 ? flo : flo1 ) - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt4.x - ( pPoint2.z / ddp - pPoint1.z / ddp ) * WireOffset - m_origin.x,
-                        pt4.y - m_origin.y,
-                        pt4.z - ( -pPoint2.x / ddp + pPoint1.x / ddp ) * WireOffset - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            else {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - ( i == 0 || i == iNumSections - 2 ? flo : flo1 ) - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt4.x + ( pPoint2.z / ddp - pPoint1.z / ddp ) * WireOffset - m_origin.x,
-                        pt4.y - m_origin.y,
-                        pt4.z + ( -pPoint2.x / ddp + pPoint1.x / ddp ) * WireOffset - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            if( Wires == 4 && (i == 1 || i == iNumSections - 3) ) {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - 0.05 - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - m_origin.y,
-                        pt3.z - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            f += step;
-        }
+        droppers( *this, vertices, v1, v2, step, ddp );
     }
 
     sway_vertices( vertices, true );
