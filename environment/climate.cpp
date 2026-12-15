@@ -593,7 +593,7 @@ weather_conditions make(station const &Station, int const Month, preset const Pr
 	result.dew_point = psychrometry::dew_point(mean, std::clamp(draft.humidity, 0.2f, 1.f));
 
 	result.wind_described = true;
-	result.wind_direction = draft.wind_direction ? std::fmod(*draft.wind_direction + (hashed(day, 3) - 0.5f) * 40.f + 360.f, 360.f) :
+	result.wind_direction = draft.wind_direction.has_value() ? std::fmod(*draft.wind_direction + (hashed(day, 3) - 0.5f) * 40.f + 360.f, 360.f) :
 	                                               rose_direction(Station.roses[static_cast<std::size_t>(season_of(Month))], hashed(day, 4), hashed(day, 5));
 	result.wind_speed = draft.wind_speed;
 	result.wind_gust = draft.wind_speed * draft.gusts;

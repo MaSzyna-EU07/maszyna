@@ -89,7 +89,7 @@ inline falling falling_kind(float const Temperature, std::optional<float> const 
 	using enum falling;
 
 	auto const reference{Wetbulb.value_or(Temperature)};
-	if (Rain)
+	if (Rain.has_value())
 	{
 		if (*Rain)
 			return (Temperature <= 0.f) ? freezing_rain : rain;
