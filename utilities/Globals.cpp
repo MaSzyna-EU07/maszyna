@@ -767,7 +767,8 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
 
 bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& token)
 {
-    if (token == "async.trainThreads")
+    // the keys come lowercase (cParser::getTokens())
+    if (token == "async.trainthreads")
     {
         ParseOne(Parser, trainThreads);
         return true;
