@@ -440,9 +440,9 @@ EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::
 std::vector<std::string> EtcsBaliseVariants(TrackPointDefinition const &Point)
 {
 	std::vector<std::string> variants;
-	for (auto const &entry : Point.data)
+	for (auto const &[key, value] : Point.data)
 	{
-		auto const split{variantKey(entry.first)};
+		auto const split{variantKey(key)};
 		if (false == split.variant.empty() && etcsKey(split.name) && std::ranges::find(variants, split.variant) == variants.end())
 			variants.emplace_back(split.variant);
 	}
