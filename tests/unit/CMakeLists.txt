@@ -102,6 +102,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
 	# and what tells a shortcut from the switch of the input language
 	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
+	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
+	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

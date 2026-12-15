@@ -83,6 +83,7 @@ extern char **environ;
 #include "utilities/Logs.h"
 #include "application/uidescription.h"
 #include "application/editorcommandmenu.h"
+#include "utilities/crashdump.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -8439,6 +8440,7 @@ void editor_mode::ride_enter()
 
 void editor_mode::enter()
 {
+	crashdump::SetPhase(crashdump::Phase::editor);
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
     Global.editor_open = true;
     m_cabview = false; // the view from outside to start with, the cab is drawn again once it's edited
@@ -9687,6 +9689,7 @@ void editor_mode::orthophoto_hurry()
             high = glm::max(high, hit);
         }
     auto const count{m_orthophoto.hurry(low, high, camera)};
-    ui()->set_status(count > 0 ? format(STR_C("Orthophoto: %zu tiles of the view downloaded first (Ctrl+~)"), count)
-                               : std::string{STR("Orthophoto: the view is all shown already (Ctrl+~)")});
+    auto const key{editor_commands::key_text(editor_commands::command::orthophoto_first)};
+    ui()->set_status(count > 0 ? format(STR_C("Orthophoto: %zu tiles of the view downloaded first (%s)"), count, key)
+                               : format(STR_C("Orthophoto: the view is all shown already (%s)"), key));
 }
