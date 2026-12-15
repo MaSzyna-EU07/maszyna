@@ -3371,7 +3371,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << uart_conf.brakemax << " "
         << uart_conf.brakeuart << " "
         << uart_conf.pantographmax << " "
-        << uart_conf.pipemax << " "
+        << uart_conf.pantographuart << " "
         << uart_conf.hvmax << " "
         << uart_conf.hvuart << " "
         << uart_conf.currentmax << " "
