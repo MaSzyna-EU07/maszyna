@@ -337,8 +337,8 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     // punkty linki w tym przęśle: oś podwieszenia, wieszaki, zacisk
     std::vector stations { 0.0, mine.reach };
     for( auto const &[ loadOffset, loadForce ] : mine.loads ) { stations.push_back( loadOffset ); }
-    std::sort( stations.begin(), stations.end() );
-    stations.erase( std::unique( stations.begin(), stations.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), stations.end() );
+    std::ranges::sort( stations );
+    stations.erase( std::ranges::unique( stations, []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ).begin(), stations.end() );
     std::vector<point2> points;
     for( auto const s : stations ) {
         points.push_back( { Atend ? Length - s : s, rope.height( mine.reach - s ) } );
