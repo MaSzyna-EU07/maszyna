@@ -443,9 +443,9 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::Columns(3, "gaugeoutline", false);
 	ImGui::SetColumnWidth(0, 110.0f);
 	ImGui::SetColumnWidth(1, 110.0f);
-	ImGui::TextDisabled(STR_C("Half-width"));
+	ImGui::TextDisabled("%s", STR_C("Half-width"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("Height"));
+	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
 	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
@@ -927,7 +927,7 @@ bool gauge_tool::render_gauge_outline(int const Index)
 	item_tooltip("The points of the outline of the gauge, to be changed: the left half is the mirror of it");
 	if (false == open)
 		return false;
-	ImGui::TextDisabled(profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
+	ImGui::TextDisabled("%s", profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
 	                                                      : STR_C("PKP PLK standard, volume II; below 1170 mm the limit installation gauge.\nMetres from the track axis and above the rail top, bottom up."));
 	bool edited{edit_points(profile.outline)};
 	auto const restored{ImGui::SmallButton(STR_C("Restore the starting outlines"))};

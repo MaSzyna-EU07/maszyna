@@ -711,6 +711,8 @@ bool TController::IncSpeed()
             cue_action( compressoron );
         }
 		break;
+    default:
+        break;
     }
     return OK;
 }
@@ -786,6 +788,8 @@ bool TController::DecSpeed(bool force)
 			SpeedCntrl(0.0); //wylacz od razu tempomat
 			mvControlling->DecScndCtrl( 2 );
 		}
+        break;
+    default:
         break;
     }
     return OK;

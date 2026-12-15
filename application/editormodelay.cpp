@@ -2520,7 +2520,7 @@ void editor_mode::render_lay_status()
 {
 	auto const &tool{m_lay};
 	if (scene::Layers.active() == null_handle)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), STR_C("The scenery isn't opened for editing: new track won't be saved"));
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("The scenery isn't opened for editing: new track won't be saved"));
 	if (tool.active && false == tool.preview_error.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", tool.preview_error.c_str());
 	if (false == tool.status.empty())

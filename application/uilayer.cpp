@@ -84,7 +84,7 @@ void ui_panel::render_contents()
 {
 	for (auto const &line : text_lines)
 	{
-		ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), line.data.c_str());
+		ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), "%s", line.data.c_str());
 	}
 }
 

@@ -124,7 +124,7 @@ its falloff and the sphere.
 
 ## Shading
 
-`shaders/light_common.glsl`:
+`shaders/ogl46/light_common.glsl` (and its version for the Vulkan renderer, `shaders/vk14/light_common.glsl`):
 
 - `fragment_cluster()` gives the cluster index of the fragment as described above.
 - `add_headlights()` is the single loop over headlights, used by `apply_lights()` and by the normal-map

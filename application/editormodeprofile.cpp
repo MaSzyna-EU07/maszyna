@@ -1969,7 +1969,7 @@ void editor_mode::render_profile_body()
 			item_tooltip("Removes the design kept for this route from its scenery file on save; the track stays as it lies");
 		}
 		else if (state.changed)
-			ImGui::TextDisabled(STR_C("The design goes to the scenery file of the route on save"));
+			ImGui::TextDisabled("%s", STR_C("The design goes to the scenery file of the route on save"));
 	}
 
 	render_profile_grade_line();

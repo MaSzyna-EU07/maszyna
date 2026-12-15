@@ -1634,7 +1634,7 @@ void editor_mode::render_infra_body()
 			infra_rebase();
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Bound objects keep their chainage along the path, the offset from its axis and the height above the rail top;\n"
+		ImGui::SetTooltip("%s", STR_C("Bound objects keep their chainage along the path, the offset from its axis and the height above the rail top;\n"
 		                  "models and includes turn with the path and stay upright. The move is a part of the undo step of the change."));
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Show in 3D"), &state.show);
@@ -1819,7 +1819,7 @@ void editor_mode::render_infra_candidates()
 				auto const &anchor{candidate.binding.anchors.front()};
 				ImGui::PushID(i);
 				if (candidate.bound)
-					ImGui::TextDisabled(STR_C("[bound]"));
+					ImGui::TextDisabled("%s", STR_C("[bound]"));
 				else
 				{
 					ImGui::Checkbox("##chosen", &candidate.chosen);
