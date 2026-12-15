@@ -65,6 +65,8 @@ class track_ride final : public editor_tool
 	// along the track, else it keeps looking where it did. False where it can't
 	bool enter(TTrack *Track, int const Path, glm::dvec3 const &Near, glm::dvec3 const &Look, bool const Orient);
 	void leave();
+	// the way at the next switch ahead, in turn (editor_commands::command::ride_way). returns: false if there is no ride
+	bool choose_way();
 	TTrack const *track() const { return m_place.track; }
 	// a key while riding; true when it was taken. Status is a message to show. The keys driving the ride are taken only with
 	// Driving, the right button held as it is to fly the camera; without it they're the editor's

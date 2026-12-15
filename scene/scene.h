@@ -300,6 +300,9 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
+	void
+	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void

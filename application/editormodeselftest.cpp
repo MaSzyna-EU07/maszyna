@@ -87,6 +87,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        middle, point), height (origin, bottom, top, edge, point), point=<x>,<y>,<z>,
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
+//   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it
@@ -101,6 +102,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
 //   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
 //   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
+//   simtime <seconds>                    the simulation time moved on, which stands in the editor (the sway of the trees goes by it)
 //   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
 //                                        editor doesn't run the events); the animation goes by the simulation time
 //   memcell <name>                       logs the memory cell

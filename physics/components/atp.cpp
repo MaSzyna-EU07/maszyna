@@ -13,10 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/atp.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <optional>
-#include <string_view>
 #include <utility>
 
 namespace physics

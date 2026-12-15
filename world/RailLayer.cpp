@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "world/TrackSleepers.h"
 #include "world/TrackBlend.h"
-#include "rendering/renderer.h"
 #include "world/worldview.h"
 
 namespace track_rails {

@@ -21,7 +21,6 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <set>
 #include <sstream>
-#include <string_view>
 
 namespace fill_store
 {

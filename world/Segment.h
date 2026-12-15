@@ -193,10 +193,6 @@ public:
             return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
-/*
-    Math3D::vector3
-        GetPoint(double const fDistance) const;
-*/
 
 	/// <summary>
 	/// ustalenie pozycji osi na torze, przechyłki, pochylenia i kierunku jazdy
@@ -274,10 +270,6 @@ public:
     void
         set_baked_roll( std::optional<float> const Roll ) {
             m_baked_roll = Roll; }
-/*
-    void
-        Render();
-*/
     inline
     double
         GetLength() const {

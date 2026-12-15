@@ -207,6 +207,18 @@ void warnWantedUnusable(std::string const &wanted, bool const wantedfound)
 	log_warning("gfx.vulkan.device " + wanted + (wantedfound ? " can't be used" : " matches no device") + ", picking the device by itself");
 }
 
+// fsr (gfx.antialiasing fsr) picks the variants of its passes by what the device has, not by what is turned on: the half floats and
+// the subgroups of a size of its choice (64 wide on amd) it may use are turned on where the device has them
+void addFsrFeatures(feature_chain const &Queried, feature_chain &Enabled)
+{
+	Enabled.features2.features.shaderInt16 |= Queried.features2.features.shaderInt16;
+	Enabled.v11.storageBuffer16BitAccess |= Queried.v11.storageBuffer16BitAccess;
+	Enabled.v11.uniformAndStorageBuffer16BitAccess |= Queried.v11.uniformAndStorageBuffer16BitAccess;
+	Enabled.v12.shaderFloat16 |= Queried.v12.shaderFloat16;
+	Enabled.v13.subgroupSizeControl |= Queried.v13.subgroupSizeControl;
+	Enabled.v13.computeFullSubgroups |= Queried.v13.computeFullSubgroups;
+}
+
 } // namespace
 
 bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason)
@@ -479,6 +491,10 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	if ((Global.gfx_reflex > 0) || (Global.gfx_framegeneration > 1))
 	{
 		addLowLatency(extensions, presentid);
+	}
+	if (Global.GfxFsr())
+	{
+		addFsrFeatures(m_queried, enabled);
 	}
 
 	// the ray traced reflections, asked for in eu07.ini (gfx.raytracing), where the device has what they need
