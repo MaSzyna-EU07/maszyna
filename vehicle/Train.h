@@ -491,6 +491,11 @@ class TTrain {
     static void OnCommand_motordisconnect( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdtoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_emergencymotorstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_emergencyexcitationtoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_coolingautomatictoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_watershutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_oilshutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_radiatorfantoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsetlow( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsethigh( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelayreset( TTrain *Train, command_data const &Command );
@@ -688,6 +693,12 @@ public: // reszta może by?publiczna
 
     TGauge ggMaxCurrentCtrl;
     TGauge ggEmergencyMotorsSwitch; // running on part of the motors (PoweredAxlesEmergency)
+    TGauge ggEmergencyExcitationSwitch; // the emergency excitation of the generator (DEExcitation)
+    // the switches of the radiators (CoolingModel=HeatBalance): automatic, water and oil shutters and fan by hand
+    TGauge ggCoolingAutoSwitch;
+    TGauge ggWaterShuttersSwitch;
+    TGauge ggOilShuttersSwitch;
+    TGauge ggRadiatorFanSwitch;
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
 
     TGauge ggMainOffButton;
@@ -927,6 +938,7 @@ public: // reszta może by?publiczna
 	TButton btLampkaSpringBrakeInactive;
     // overheat indicator lamps
     TButton btLampkaOilOverheat;
+    TButton btLampkaLoadOff; // the load taken off the engine (DEExcitation), steady; blinking, the slip relays picked up
     TButton btLampkaWaterOverheat;
     TButton btLampkaWaterAuxOverheat;
     TButton btLampkaEngineOverheat;

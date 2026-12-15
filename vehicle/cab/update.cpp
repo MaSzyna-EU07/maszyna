@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
+#include "physics/components/st44/maincircuit.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -1192,6 +1193,10 @@ void TTrain::updateTrainLamps()
 	btLampkaMalfunction.Turn(controlled->diesel.heat.PA || genset::shown(*controlled).fault);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
+	// the ST44's lamp of the load taken off (lamp 15): steady with the load off by the temperatures, blinking with the slip
+	// relays picked up
+	auto const *st44circuit{dynamic_cast<physics::st44::MainCircuit const *>(controlled->DieselCircuit())};
+	btLampkaLoadOff.Turn(controlled->LoadShed() || (st44circuit != nullptr && st44circuit->MotorCircuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
 	btLampkaWaterAuxOverheat.Turn(controlled->diesel.heat.water_aux.is_hot);
 	btLampkaEngineOverheat.Turn(controlled->diesel.heat.engine_is_hot);
@@ -1258,6 +1263,7 @@ void TTrain::turnOffLamps()
 	btLampkaSpringBrakeInactive.Turn(false);
 	// overheat indicator lamps off
 	btLampkaOilOverheat.Turn(false);
+	btLampkaLoadOff.Turn(false);
 	btLampkaWaterOverheat.Turn(false);
 	btLampkaWaterAuxOverheat.Turn(false);
 	btLampkaEngineOverheat.Turn(false);
@@ -1491,6 +1497,16 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	ggMaxCurrentCtrl.Update();
 	ggEmergencyMotorsSwitch.UpdateValue(controlled->EmergencyMotors() ? 1.f : 0.f);
 	ggEmergencyMotorsSwitch.Update();
+	ggEmergencyExcitationSwitch.UpdateValue(controlled->EmergencyExcitation() ? 1.f : 0.f);
+	ggEmergencyExcitationSwitch.Update();
+	ggCoolingAutoSwitch.UpdateValue(controlled->CoolingControl().automatic ? 1.f : 0.f);
+	ggCoolingAutoSwitch.Update();
+	ggWaterShuttersSwitch.UpdateValue(controlled->CoolingControl().waterShutters ? 1.f : 0.f);
+	ggWaterShuttersSwitch.Update();
+	ggOilShuttersSwitch.UpdateValue(controlled->CoolingControl().oilShutters ? 1.f : 0.f);
+	ggOilShuttersSwitch.Update();
+	ggRadiatorFanSwitch.UpdateValue(controlled->CoolingControl().fan ? 1.f : 0.f);
+	ggRadiatorFanSwitch.Update();
 	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	ggAutoRelayButton.Update();
 	// NBMX wrzesien 2003 - drzwi
