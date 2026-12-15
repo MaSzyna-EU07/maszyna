@@ -386,8 +386,9 @@ struct global_settings {
     // window; dlaa is dlss at the full size of the window). the old key multisampling sets msaa or off. read at the start; where dlss
     // can't be had at the start (the opengl renderers, no nvidia rtx, a build without WITH_DLSS) the renderer takes taa instead, a
     // failure of dlss later leaves the scene stretched to the window without anti-aliasing. metalfx is the same with apple's metalfx
-    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log)
-    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx };
+    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log). fsr is the same with amd fsr 3.1, on any
+    // gpu (fsraa at the full size of the window), in a build with WITH_FSR
+    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx, fsr };
     antialiasing_mode gfx_antialiasing{ antialiasing_mode::msaa };
     // the temporal anti-aliasing is on: asked for, and the post-processing which does it is there
     bool gfx_taa() const { return ( gfx_antialiasing == antialiasing_mode::taa ) && ( false == gfx_skippipeline ); }
@@ -395,11 +396,16 @@ struct global_settings {
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
     // metalfx is on, the same way
     bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
+    // fsr is on, the same way
+    bool GfxFsr() const { return ( gfx_antialiasing == antialiasing_mode::fsr ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
-    // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
+    // (0.5: half its width and half its height). dlss, metalfx and fsr upscale it to the window, the other modes stretch it. read at
+    // the start
     float gfx_buffer_scale{ 1.f };
     // gfx.antialiasing dlaa: dlss at the full size of the window whatever gfx.buffer.percent says
     bool gfx_dlss_native{ false };
+    // gfx.antialiasing fsraa: fsr at the full size of the window (its native anti-aliasing) whatever gfx.buffer.percent says
+    bool gfxFsrNative{ false };
     // gfx.dlss.preset: default, j, k, l or m, the value of NVSDK_NGX_DLSS_Hint_Render_Preset (0, 10, 11, 12, 13)
     int gfx_dlss_preset{ 0 };
     // gfx.dlss.autoexposure: dlss works the exposure out itself instead of taking the one of the tonemapping
