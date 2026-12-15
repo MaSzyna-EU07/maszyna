@@ -1632,6 +1632,22 @@ vehicle_table::flank_state() {
     return *m_flankzones;
 }
 
+namespace {
+
+// the vehicle with those on the tracks
+void pair_on( TDynamicObject *Vehicle, std::vector<TTrack const *> const &Tracks, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) {
+
+    for( auto const *track : Tracks ) {
+        for( auto *other : track->Dynamics ) {
+            if( other != Vehicle ) {
+                Pairs.emplace_back( Vehicle, other );
+            }
+        }
+    }
+}
+
+} // namespace
+
 void
 vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const {
 
@@ -1648,13 +1664,7 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pai
                     Pairs.emplace_back( Vehicle, other );
                 }
             }
-            for( auto const *track : m_flankzones->tracks_of( zone.track, 1 - way ) ) {
-                for( auto *other : track->Dynamics ) {
-                    if( other != Vehicle ) {
-                        Pairs.emplace_back( Vehicle, other );
-                    }
-                }
-            }
+            pair_on( Vehicle, m_flankzones->tracks_of( zone.track, 1 - way ), Pairs );
         }
     }
 }

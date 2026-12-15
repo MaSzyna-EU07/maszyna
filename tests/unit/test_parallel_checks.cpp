@@ -90,8 +90,7 @@ struct table
 		}
 		vehicle.told = true;
 		reports.push_back(index);
-		auto const other{static_cast<std::ptrdiff_t>(index) + vehicle.reaches};
-		if (vehicle.reaches != 0 && other >= 0 && other < static_cast<std::ptrdiff_t>(vehicles.size()))
+		if (auto const other{static_cast<std::ptrdiff_t>(index) + vehicle.reaches}; vehicle.reaches != 0 && other >= 0 && other < static_cast<std::ptrdiff_t>(vehicles.size()))
 		{
 			vehicles[static_cast<std::size_t>(other)].derailed = false == vehicles[static_cast<std::size_t>(other)].derailed;
 		}
@@ -99,7 +98,7 @@ struct table
 	}
 };
 
-table randomTable(std::mt19937 &random, std::size_t const count)
+table randomTable(std::mt19937 &random, std::size_t const count) // NOSONAR(cpp:S2245) made-up tables, not security: they must repeat from the seed
 {
 	table result;
 	result.vehicles.resize(count);
@@ -176,7 +175,7 @@ TEST_CASE("parallel checks: the derailments told are those one loop over the tab
 {
 	multithreading_on const multithreading;
 	worker_pool pool;
-	std::mt19937 random{20261215};
+	std::mt19937 random{20261215}; // NOSONAR(cpp:S2245) made-up tables, not security: they must repeat from the seed
 	std::size_t told{0};
 	for (int round = 0; round < 500; ++round)
 	{

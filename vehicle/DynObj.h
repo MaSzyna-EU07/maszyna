@@ -1553,7 +1553,7 @@ private:
         updateRoadContacts( double const deltaTime );
     // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()
     void
-        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs );
+        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );

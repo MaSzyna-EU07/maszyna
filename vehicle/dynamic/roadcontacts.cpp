@@ -262,7 +262,7 @@ void vehicle_table::updateRoadContacts(double const deltaTime)
 	});
 }
 
-void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs)
+void vehicle_table::gatherRoadPairs(TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs) const
 {
 	// the track it is listed on and those of its axles
 	RoadZones::Tracks const tracks{vehicle->MyTrack, vehicle->Axle0.GetTrack(), vehicle->Axle1.GetTrack()};
