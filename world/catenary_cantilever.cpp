@@ -1529,6 +1529,25 @@ private:
         made.stations.clear();
         return made;
     }
+    // obrót części o 180 stopni wokół pionu
+    static void turn_back( cantilever_placement &Placement ) {
+        for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } }
+    }
+    // obrót wokół osi X przez punkt przewodu: położenie i osie części (Pc, Ps - cosinus i sinus kąta)
+    void tilt_around_wire( cantilever_placement &Placement, double const pc, double const ps ) {
+        auto const &wire { m_points[ "wire" ] };
+        auto const dy { Placement.position[ 1 ] - wire.y }, dz { Placement.position[ 2 ] - wire.z };
+        Placement.position[ 1 ] = wire.y + dy * pc - dz * ps;
+        Placement.position[ 2 ] = wire.z + dy * ps + dz * pc;
+        double rotated[ 9 ];
+        auto const &r { Placement.rotation };
+        for( int column = 0; column < 3; ++column ) {
+            rotated[ 0 + column ] = r[ 0 + column ];
+            rotated[ 3 + column ] = pc * r[ 3 + column ] - ps * r[ 6 + column ];
+            rotated[ 6 + column ] = ps * r[ 3 + column ] + pc * r[ 6 + column ];
+        }
+        std::copy( std::begin( rotated ), std::end( rotated ), std::begin( Placement.rotation ) );
+    }
     // zestaw ramion stawiany zerem w punkcie przewodu "wire"; Flip: zestaw od słupa (obrót o 180 stopni wokół pionu).
     // Zestaw ze składnikami (member) stawia składniki zamiast siebie
     // Tilt [stopnie]: cały zestaw pochylony wokół osi przewodu (wzdłuż toru), dodatnio - koniec z zawieszeniem w górę
@@ -1538,21 +1557,9 @@ private:
         auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
         auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
         auto const turn = [ & ]( cantilever_placement &Placement ) {
-            if( flip ) { for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } } }
+            if( flip ) { turn_back( Placement ); }
             if( pitch_angle == 0.0 ) { return; }
-            // obrót wokół osi X przez punkt przewodu: położenie i osie części
-            auto const &wire { m_points[ "wire" ] };
-            auto const dy { Placement.position[ 1 ] - wire.y }, dz { Placement.position[ 2 ] - wire.z };
-            Placement.position[ 1 ] = wire.y + dy * pc - dz * ps;
-            Placement.position[ 2 ] = wire.z + dy * ps + dz * pc;
-            double rotated[ 9 ];
-            auto const &r { Placement.rotation };
-            for( int column = 0; column < 3; ++column ) {
-                rotated[ 0 + column ] = r[ 0 + column ];
-                rotated[ 3 + column ] = pc * r[ 3 + column ] - ps * r[ 6 + column ];
-                rotated[ 6 + column ] = ps * r[ 3 + column ] + pc * r[ 6 + column ];
-            }
-            std::copy( std::begin( rotated ), std::end( rotated ), std::begin( Placement.rotation ) );
+            tilt_around_wire( Placement, pc, ps );
         };
         if( set.members.empty() ) {
             auto placement { place( setrole, set.name, m_points[ "wire" ], toward_support, toward_support ) };
@@ -2410,6 +2417,47 @@ private:
         m_hung_flip = flip;
     }
 
+    // nazwany punkt modelu części; nullptr, gdy go nie ma
+    static std::pair<double, double> const *find_point( cantilever_part const &Part, char const *Name ) {
+        auto const found { Part.points.find( Name ) };
+        return ( found != Part.points.end() ? &found->second : nullptr );
+    }
+    // głowica wspornika ramion z uchem w podanym punkcie
+    void put_arm_head( std::string const &Role, cantilever_part const *Head, vec2 const &At, bool const Flip ) {
+        if( Head == nullptr ) { return; }
+        auto headplacement { place( Role, Head->name, At, toward_support, toward_support ) };
+        if( Flip ) { turn_back( headplacement ); }
+        put( headplacement );
+    }
+    // wspornik z otworami (4290): otwór najbliższy punktowi zawieszenia Drop pod zerem wspornika
+    std::pair<double, double> const *nearest_arm_hole( cantilever_part const &Bracket, double const Drop, std::string const &Setrole ) {
+        std::pair<double, double> const *best { nullptr };
+        std::string bestname;
+        for( int hole = 1; hole < 20; ++hole ) {
+            auto const name { "hole_" + std::to_string( hole ) };
+            auto const *found { find_point( Bracket, name.c_str() ) };
+            if( found == nullptr ) { break; }
+            if( best == nullptr || std::abs( Drop + found->second ) < std::abs( Drop + best->second ) ) { best = found; bestname = name; }
+        }
+        if( std::abs( Drop + best->second ) > 0.01 ) {
+            warn( "no hole of arm holder \"" + Bracket.name + "\" fits the arms, " + bestname + " is " + to_text( Drop + best->second ) + " m off their hanging point" );
+        }
+        m_result.values[ Setrole + ".hole" ] = std::stod( bestname.substr( 5 ) );
+        return best;
+    }
+    // zwis wspornika regulowany płynnie: uwaga, gdy wypada poza zakres
+    void check_arm_slide( cantilever_part const &Bracket, double const Low, double const High, double const Drop ) {
+        if( Drop < Low - 1e-3 || Drop > High + 1e-3 ) {
+            warn( "arm holder \"" + Bracket.name + "\" would need " + to_text( Drop ) + " m between the tube and the arms, its range is " + to_text( Low ) + "-" + to_text( High ) + " m" );
+        }
+    }
+    // wspornik ramion musi siedzieć na rurze
+    void check_arm_tube( cantilever_part const &Bracket, std::string const &Tube, double const Along ) {
+        if( auto const *tubepart { has_role( Tube ) ? &part( Tube ) : nullptr }; tubepart != nullptr && ( Along < 0.0 || Along > tubepart->length ) ) {
+            warn( "arm holder \"" + Bracket.name + "\" falls " + to_text( Along < 0.0 ? -Along : Along - tubepart->length ) + " m off the " + Tube + " tube" );
+        }
+    }
+
     void step_hangarms( std::vector<std::string> const &w ) {
         // zestaw ramion odciągowych: gotowy model z zerem w osi przewodu jezdnego i punktem "holder" (zawieszenie na wsporniku);
         // wspornik na rurze członu Line: zero na spodzie rury, wprost nad punktem zawieszenia. Wspornik z punktami
@@ -2427,18 +2475,14 @@ private:
         auto const &tube { line_named( w[ 3 ] ) };
         auto const flip { point( w[ 4 ] ).y < 0.0 };
         auto const side { flip ? -1.0 : 1.0 };
-        auto const lookup = [ & ]( cantilever_part const &Part, char const *Name ) -> std::pair<double, double> const * {
-            auto const found { Part.points.find( Name ) };
-            return ( found != Part.points.end() ? &found->second : nullptr );
-        };
-        auto const *hold { lookup( set, "holder" ) };
+        auto const *hold { find_point( set, "holder" ) };
         if( hold == nullptr ) { fail( "part \"" + set.name + R"(" has no "holder" point)" ); }
         // punkt zawieszenia względem przewodu, przy którym stoi zestaw (dwie sieci: przewód sieci B przestawiony na "wire")
         vec2 const hang { m_points[ "wire" ].y + side * hold->first, m_points[ "wire" ].z + hold->second };
         // zero wspornika: przesunięte od punktu zawieszenia o ucho głowicy (w głowicy ucho w -Y, po obróceniu w +Y)
         auto offset { 0.0 };
         if( head != nullptr ) {
-            auto const *eye { lookup( *head, "eye" ) };
+            auto const *eye { find_point( *head, "eye" ) };
             if( eye != nullptr ) { offset = -side * eye->first; }
         }
         auto const bracket_y { hang.y + offset };
@@ -2450,67 +2494,41 @@ private:
         // w poziomie punktu zawieszenia. Przy rurze poziomej wszystko jak dawniej
         vec2 const sup { tube.direction.y < 0.0 ? vec2 { -tube.direction.y, -tube.direction.z } : tube.direction };
         vec2 const up { -sup.z, sup.y };
-        auto const *fixedeye { ( lookup( bracket, "slide_min" ) == nullptr && lookup( bracket, "hole_1" ) == nullptr ) ? lookup( bracket, "eye" ) : nullptr };
+        auto const *fixedeye { ( find_point( bracket, "slide_min" ) == nullptr && find_point( bracket, "hole_1" ) == nullptr ) ? find_point( bracket, "eye" ) : nullptr };
         auto along { ( bracket_y - tube.origin.y ) / tube.direction.y };
         if( fixedeye != nullptr && std::abs( up.y ) > 1e-9 ) {
             along = ( bracket_y - tube.origin.y + up.y * radius - sup.y * side * fixedeye->first - up.y * fixedeye->second ) / tube.direction.y;
         }
         auto const axis { tube.at( along ) };
         vec2 const zero { axis.y - up.y * radius, axis.z - up.z * radius };
-        auto const turn = [ & ]( cantilever_placement &Placement ) {
-            if( flip ) { for( int column : { 0, 1 } ) { for( int row = 0; row < 3; ++row ) { Placement.rotation[ row * 3 + column ] = -Placement.rotation[ row * 3 + column ]; } } }
-        };
         put_arm_set( setrole, set, flip );
-        auto const *slide_min { lookup( bracket, "slide_min" ) };
-        auto const *slide_max { lookup( bracket, "slide_max" ) };
+        auto const *slide_min { find_point( bracket, "slide_min" ) };
+        auto const *slide_max { find_point( bracket, "slide_max" ) };
         auto drop { zero.z - hang.z };
         // ucho wspornika ze stałym uchem na pochylonej rurze: wysokość ucha liczona po przechyle
         if( fixedeye != nullptr ) { drop = zero.z + up.z * fixedeye->second - fixedeye->second - hang.z; }
         if( slide_min != nullptr && slide_max != nullptr ) {
             auto const low { -slide_min->second };
-            if( auto const high { -slide_max->second }; drop < low - 1e-3 || drop > high + 1e-3 ) {
-                warn( "arm holder \"" + bracket.name + "\" would need " + to_text( drop ) + " m between the tube and the arms, its range is " + to_text( low ) + "-" + to_text( high ) + " m" );
-            }
+            auto const high { -slide_max->second };
+            check_arm_slide( bracket, low, high, drop );
             m_result.values[ setrole + ".slide" ] = drop;
-            if( head != nullptr ) {
-                auto headplacement { place( headrole, head->name, vec2 { bracket_y, hang.z }, toward_support, toward_support ) };
-                turn( headplacement );
-                put( headplacement );
-            }
+            put_arm_head( headrole, head, vec2 { bracket_y, hang.z }, flip );
         }
-        else if( lookup( bracket, "hole_1" ) != nullptr ) {
+        else if( find_point( bracket, "hole_1" ) != nullptr ) {
             // wspornik z otworami (4290): głowica w otworze najbliższym punktowi zawieszenia
-            std::pair<double, double> const *best { nullptr };
-            std::string bestname;
-            for( int hole = 1; hole < 20; ++hole ) {
-                auto const name { "hole_" + std::to_string( hole ) };
-                auto const *found { lookup( bracket, name.c_str() ) };
-                if( found == nullptr ) { break; }
-                if( best == nullptr || std::abs( drop + found->second ) < std::abs( drop + best->second ) ) { best = found; bestname = name; }
-            }
-            if( std::abs( drop + best->second ) > 0.01 ) {
-                warn( "no hole of arm holder \"" + bracket.name + "\" fits the arms, " + bestname + " is " + to_text( drop + best->second ) + " m off their hanging point" );
-            }
-            m_result.values[ setrole + ".hole" ] = std::stod( bestname.substr( 5 ) );
-            if( head != nullptr ) {
-                auto headplacement { place( headrole, head->name, vec2 { bracket_y, zero.z + best->second }, toward_support, toward_support ) };
-                turn( headplacement );
-                put( headplacement );
-            }
+            auto const *best { nearest_arm_hole( bracket, drop, setrole ) };
+            put_arm_head( headrole, head, vec2 { bracket_y, zero.z + best->second }, flip );
         }
         else {
-            auto const *eye { lookup( bracket, "eye" ) };
+            auto const *eye { find_point( bracket, "eye" ) };
             if( eye != nullptr && std::abs( drop + eye->second ) > 0.01 ) {
                 warn( "arm holder \"" + bracket.name + "\" holds the arms " + to_text( drop + eye->second ) + " m off their hanging point" );
             }
         }
         auto bracketplacement { place( w[ 1 ], bracket.name, zero, sup, toward_support ) };
-        turn( bracketplacement );
+        if( flip ) { turn_back( bracketplacement ); }
         put( bracketplacement );
-        // wspornik musi siedzieć na rurze
-        if( auto const *tubepart { has_role( w[ 3 ] ) ? &part( w[ 3 ] ) : nullptr }; tubepart != nullptr && ( along < 0.0 || along > tubepart->length ) ) {
-            warn( "arm holder \"" + bracket.name + "\" falls " + to_text( along < 0.0 ? -along : along - tubepart->length ) + " m off the " + w[ 3 ] + " tube" );
-        }
+        check_arm_tube( bracket, w[ 3 ], along );
     }
 
     void step_registration( std::vector<std::string> const & ) {
