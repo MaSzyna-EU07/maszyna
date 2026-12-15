@@ -1357,15 +1357,7 @@ private:
             for( auto index { Begin }; index < End; ) {
                 auto const &step { Steps[ index ] };
                 if( step.op == "repeat" ) {
-                    // powtarzanie do ustalenia się punktu; ostrzeżenia zostają tylko z ostatniego przebiegu
-                    auto const passes { static_cast<int>( number( step.words[ 0 ] ) ) };
-                    auto const warnings { m_result.warnings.size() };
-                    for( int pass = 0; pass < passes; ++pass ) {
-                        m_result.warnings.resize( warnings );
-                        auto const before { point( step.words[ 1 ] ) };
-                        if( false == run( Steps, index + 1, step.end - 1 ) ) { return false; }
-                        if( length( point( step.words[ 1 ] ) - before ) < 1e-6 ) { break; }
-                    }
+                    if( false == repeat( Steps, index ) ) { return false; }
                     index = step.end;
                     continue;
                 }
@@ -1374,6 +1366,19 @@ private:
             }
         }
         catch( failure const & ) { return false; }
+        return true;
+    }
+    // powtarzanie do ustalenia się punktu; ostrzeżenia zostają tylko z ostatniego przebiegu
+    bool repeat( std::vector<cantilever_step> const &Steps, std::size_t const Index ) {
+        auto const &step { Steps[ Index ] };
+        auto const passes { static_cast<int>( number( step.words[ 0 ] ) ) };
+        auto const warnings { m_result.warnings.size() };
+        for( int pass = 0; pass < passes; ++pass ) {
+            m_result.warnings.resize( warnings );
+            auto const before { point( step.words[ 1 ] ) };
+            if( false == run( Steps, Index + 1, step.end - 1 ) ) { return false; }
+            if( length( point( step.words[ 1 ] ) - before ) < 1e-6 ) { break; }
+        }
         return true;
     }
 
