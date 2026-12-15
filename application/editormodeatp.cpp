@@ -1888,7 +1888,7 @@ bool AtpTool::renderVariants()
 	return changed;
 }
 
-bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data)
+bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data) const
 {
 	auto changed{false};
 	if (false == ImGui::TreeNode(STR_C("Data of the point")))
