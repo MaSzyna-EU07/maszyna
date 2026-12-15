@@ -168,6 +168,46 @@ std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
     return result;
 }
 
+namespace {
+
+// one rail where several lie on one another, the stock rail before the rail checked, before a plain one; a blade with no other rail
+// there slides on the chair of its stock rail
+int rail_rank( fastened_rails::role const Kind ) {
+    using enum fastened_rails::role;
+    switch( Kind ) {
+        case stock: { return 3; }
+        case checked: { return 2; }
+        case plain: { return 1; }
+        default: { return 0; }
+    }
+}
+
+// the rails along the timber, one of those lying within fastening_merge of one another as rail_rank() picks it, raised as the
+// most raised of them; the blades left out
+std::vector<fastened_rails::hit> merged_rails( std::vector<fastened_rails::hit> const &hits ) {
+
+    std::vector<fastened_rails::hit> rails;
+    for( std::size_t index = 0; index < hits.size(); ) {
+        auto best { hits[ index ] };
+        auto next { index + 1 };
+        auto rise { best.rise };
+        for( ; next < hits.size() && hits[ next ].at - hits[ next - 1 ].at < fastening_merge; ++next ) {
+            if( rail_rank( hits[ next ].kind ) > rail_rank( best.kind ) ) {
+                best = hits[ next ];
+            }
+            rise = std::max( rise, hits[ next ].rise );
+        }
+        best.rise = rise;
+        if( best.kind != fastened_rails::role::blade ) {
+            rails.push_back( best );
+        }
+        index = next;
+    }
+    return rails;
+}
+
+} // namespace
+
 std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) const {
 
     auto const span { Beam.to - Beam.from };
@@ -212,34 +252,7 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
         }
     }
     std::sort( hits.begin(), hits.end(), []( hit const &Left, hit const &Right ) { return Left.at < Right.at; } );
-    // one rail where several lie on one another, the stock rail before the rail checked, before a plain one; a blade with no
-    // other rail there slides on the chair of its stock rail
-    auto const rank = []( role const Kind ) {
-        using enum role;
-        switch( Kind ) {
-            case stock: { return 3; }
-            case checked: { return 2; }
-            case plain: { return 1; }
-            default: { return 0; }
-        } };
-    std::vector<hit> rails;
-    for( std::size_t index = 0; index < hits.size(); ) {
-        auto best { hits[ index ] };
-        auto next { index + 1 };
-        auto rise { best.rise };
-        for( ; next < hits.size() && hits[ next ].at - hits[ next - 1 ].at < fastening_merge; ++next ) {
-            if( rank( hits[ next ].kind ) > rank( best.kind ) ) {
-                best = hits[ next ];
-            }
-            rise = std::max( rise, hits[ next ].rise );
-        }
-        best.rise = rise;
-        if( best.kind != role::blade ) {
-            rails.push_back( best );
-        }
-        index = next;
-    }
-    return rails;
+    return merged_rails( hits );
 }
 
 std::vector<fastening> fastened_rails::on( beam const &Beam, beam_model const &Model ) const {
