@@ -230,8 +230,8 @@ inline float fold_advance(fold_state &State, float const Position, float const R
 			continue;
 		}
 		auto const end{State.opening ? Range : 0.f};
-		auto const holding{false == State.hold_done};
-		if (false == fold_move_towards(position, holding ? Range * fold_hold_at : end, Range, State.opening, State.times, time) || false == holding) {
+		if (auto const holding{false == State.hold_done};
+		    false == fold_move_towards(position, holding ? Range * fold_hold_at : end, Range, State.opening, State.times, time) || false == holding) {
 			break; // the time ran out on the way, or the door is at the end
 		}
 		State.hold_left = State.times.hold;

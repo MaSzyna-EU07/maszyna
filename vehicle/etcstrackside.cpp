@@ -251,8 +251,7 @@ void markersOf(RouteFacts &Facts, RoutePlace const &At, double const To, double 
 	auto const high{std::max(At.offset, To)};
 	for (auto const *point : *points)
 	{
-		auto const &definition{point->Definition()};
-		if (definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
+		if (auto const &definition{point->Definition()}; definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
 			continue;
 		if (point->Offset() < low - 0.5 || point->Offset() > high + 0.5)
 			continue;
