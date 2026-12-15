@@ -1796,11 +1796,9 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-            // animation size, previously held in param 7
-            m_animationfilesize = size;
-            // animation data, previously held in param 8
-            m_animationfiledata = std::make_unique<char[]>( static_cast<std::size_t>( size ) );
-            file.read( m_animationfiledata.get(), size ); // wczytanie pliku
+            // animation data and its size, previously held in params 8 and 7
+            m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+            file.read( m_animationfiledata.data(), size ); // wczytanie pliku
         }
         Input.getTokens();
         // animation submodel, previously held in param 9

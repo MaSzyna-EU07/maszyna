@@ -516,8 +516,7 @@ private:
     std::string m_animationsubmodel;
 	std::list<std::weak_ptr<TAnimContainer>> m_animationcontainers;
     std::string m_animationfilename;
-    std::size_t m_animationfilesize{ 0 };
-    std::unique_ptr<char[]> m_animationfiledata;
+    std::vector<char> m_animationfiledata;
 };
 
 
