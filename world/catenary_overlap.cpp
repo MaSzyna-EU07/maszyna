@@ -70,7 +70,7 @@ overlap_card::length() const {
 
 bool
 overlap_card::fits( int const Network ) const {
-    return std::find( networks.begin(), networks.end(), Network ) != networks.end();
+    return std::ranges::find( networks, Network ) != networks.end();
 }
 
 void
