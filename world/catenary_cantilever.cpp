@@ -114,9 +114,9 @@ void roll_quarter( cantilever_placement &Placement ) {
 
 // końce i początki wpisów, na których staje pominięcie zepsutego wpisu. Początków lpn, arrester i earthing_arm tu nie ma, bo są
 // też słowami w innych wpisach (earthing_line, lpn, pole): pominięcie stanęłoby w środku zepsutego wpisu
-std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
+std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
     "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
-std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
 
 // opis argumentów klocka sposobu składania; nullptr dla nieznanego
 std::string const *step_signature( std::string const &Op );
@@ -2468,10 +2468,10 @@ private:
     cantilever_registration const *m_registration;
     cantilever_result &m_result;
     std::string m_label;
-    std::map<std::string, vec2> m_points;
+    std::map<std::string, vec2, std::less<>> m_points;
     std::string m_hung_role;            // zestaw ramion postawiony przez "setarms" (na linie)
     bool m_hung_flip { false };
-    std::map<std::string, line> m_lines;
+    std::map<std::string, line, std::less<>> m_lines;
 
 public:
     // kierunek członu, gdy istnieje (do wyników zgodnych z dawnym solverem)

@@ -255,9 +255,9 @@ struct earthing_line {
     double diameter { 0.0155 };         // m
     double mass { 0.494 };              // kg/m
     double tension { 200.0 };           // daN
-    std::map<std::string, std::vector<earthing_link>> chains;
+    std::map<std::string, std::vector<earthing_link>, std::less<>> chains;
     // prowadzenie liny przez część (5180-07: punkty wire_1..3 modelu, od wejścia liny w zacisk do końca zawinięcia) - x y z w układzie modelu
-    std::map<std::string, std::vector<std::array<double, 3>>> guides;
+    std::map<std::string, std::vector<std::array<double, 3>>, std::less<>> guides;
     // uchwyt na dźwigarze bramki (13-0807): część, zero na górze dźwigara = zero zwisu + top, punkt liny względem zera części
     std::string gantry_part;
     double gantry_top { 0.90 };
@@ -431,7 +431,7 @@ public:
     catenary::earthing_line const *earthing_line( std::string const &Name = {} ) const;
     std::vector<catenary::earthing_line> const &earthing_lines() const { return m_earthing_lines; }
     catenary::lpn_model const *lpn_model( std::string const &Name ) const;
-    std::map<std::string, catenary::lpn_model> const &lpn_models() const { return m_lpn_models; }
+    std::map<std::string, catenary::lpn_model, std::less<>> const &lpn_models() const { return m_lpn_models; }
     // mocowanie LPN na słup o grubości Width (wzdłuż kabli; ±5 mm) z rozstawionymi uchwytami (Spread) albo pojedyncze; nullptr - żadne
     catenary::lpn_mount const *lpn_mount_for( double Width, bool Spread ) const;
     // to samo, ale najbliższe grubości (mocowanie z boku słupa na jego głębokość, która się zbiega); nullptr - żadnego
@@ -469,10 +469,10 @@ private:
     std::map<std::pair<int, int>, cantilever_scheme> m_schemes;
     std::map<std::string, cantilever_pole, std::less<>> m_poles;
     std::map<std::string, cantilever_mount, std::less<>> m_mounts;
-    std::map<std::string, catenary::earthing_arm> m_earthing_arms;
-    std::map<std::string, catenary::earthing_arm> m_arresters;
+    std::map<std::string, catenary::earthing_arm, std::less<>> m_earthing_arms;
+    std::map<std::string, catenary::earthing_arm, std::less<>> m_arresters;
     std::vector<catenary::earthing_line> m_earthing_lines;
-    std::map<std::string, catenary::lpn_model> m_lpn_models;
+    std::map<std::string, catenary::lpn_model, std::less<>> m_lpn_models;
     std::vector<catenary::lpn_mount> m_lpn_mounts;
     std::vector<catenary::disconnector_unit> m_disconnector_units;
     std::map<std::string, cantilever_assembly, std::less<>> m_assemblies;
