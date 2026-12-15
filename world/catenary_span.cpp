@@ -202,16 +202,18 @@ bool
 solve_joined( TTraction &Traction, catenary::span_solution &Solution ) {
 
     if( false == solve( Traction, Solution ) ) { return false; }
-    for( int end = 0; end < 2; ++end ) {
-        if( false == y_at( Traction, end ) ) { continue; }
+    int end { 0 };
+    while( end < 2 ) {
+        if( false == y_at( Traction, end ) ) { ++end; continue; }
         catenary::y_half neighbourhalf;
         if( y_half( *Traction.hvNext[ end ], Traction.iNext[ end ], neighbourhalf ) ) {
             catenary::join_y( *definition( Traction ), Solution, end == 1, neighbourhalf );
+            ++end;
         }
         else {
             // sąsiad jednak nie da się policzyć i narysuje się po staremu, więc linki Y tu nie będzie
             if( false == solve( Traction, Solution ) ) { return false; }
-            end = -1; // od nowa, już bez tego sąsiada
+            end = 0; // od nowa, już bez tego sąsiada
         }
     }
     return true;
