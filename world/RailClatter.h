@@ -251,18 +251,22 @@ std::vector<Stretch<Member>> RouteThrough( Layout const &layout, Place<Member> c
     if( between == Member {} ) {
         return {};
     }
-    auto const entry { EntryFrom( layout, between, last.track, -1 ) };
-    if( entry.path < 0 || layout.neighbour( between, entry.path, 1 - entry.end ) != next.track ) {
-        return {};
-    }
     auto const entered { JoinedEnd( layout, next.track, next.path, between ) };
     if( entered < 0 ) {
         return {};
     }
-    return {
-        { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) },
-        { between, entry.path, EndAlong( layout, between, entry.path, entry.end ), EndAlong( layout, between, entry.path, 1 - entry.end ) },
-        { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+    // the path of the track between joined to both, whichever way it is set
+    for( auto path { 0 }; path < layout.paths( between ); ++path ) {
+        auto const in { JoinedEnd( layout, between, path, last.track ) };
+        if( in < 0 || layout.neighbour( between, path, 1 - in ) != next.track ) {
+            continue;
+        }
+        return {
+            { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) },
+            { between, path, EndAlong( layout, between, path, in ), EndAlong( layout, between, path, 1 - in ) },
+            { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+    }
+    return {};
 }
 
 // the stretches an axle ran over going from the place Last to the place Next, in order: on one track, on two joined to each other, or on

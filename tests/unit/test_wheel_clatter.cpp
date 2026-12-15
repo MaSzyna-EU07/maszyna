@@ -275,6 +275,12 @@ TEST_CASE("wheel clatter: a track shorter than the step of an axle is run over, 
 	CHECK( route[ 1 ].to == doctest::Approx( 0.5 ) );
 	CHECK( route[ 2 ].from == doctest::Approx( 0.0 ) );
 	CHECK( route[ 2 ].to == doctest::Approx( 0.4 ) );
+	// through a switch between, on the path joined to both, though it is set the other way
+	auto const across { rail_clatter::Route( layout, RailsPlace { approach, 0, 49.9 }, RailsPlace { branch, 0, 0.2 } ) };
+	REQUIRE( across.size() == 3 );
+	CHECK( across[ 1 ].track == points );
+	CHECK( across[ 1 ].path == 1 );
+	CHECK( across[ 1 ].to == doctest::Approx( 31.0 ) );
 	// the same track: the stretch along it
 	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { main, 0, 3.5 } ).size() == 1 );
 	// tracks not joined, nor through one track
