@@ -851,7 +851,7 @@ struct clamp_taking {
             return true;
         };
         std::vector<catenary::span_element> dressed;
-        std::erase_if( geometry.elements, [ & ]( catenary::span_element const &Element ) {
+        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &eyebar, &rope, &tip, &bend ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
             glm::dvec3 alongfrom;
             glm::dvec3 alongto;
