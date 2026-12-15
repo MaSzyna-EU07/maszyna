@@ -2041,6 +2041,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
+    // the level crossings near the tracks the regions made take them among their rails, and those which lost the memory cell of the
+    // scenery get it back. ahead of settle(), which moves the tracks made anew from the end of the table of the paths
+    simulation::Roadpoints.bind_added( firstpath );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
     if( false == regionsLetGo() ) {
