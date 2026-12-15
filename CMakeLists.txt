@@ -1643,6 +1643,7 @@ add_library(eu07_trees STATIC
 	"world/trees/treemesh.cpp"
 	"world/trees/treeexport.cpp"
 	"world/trees/treepool.cpp"
+	"world/trees/treeclassic.cpp"
 	"world/trees/treemodels.cpp"
 	"world/trees/treehabitat.cpp"
 	"world/trees/treetexture.cpp")

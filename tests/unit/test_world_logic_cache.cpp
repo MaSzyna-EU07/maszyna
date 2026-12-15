@@ -1786,6 +1786,11 @@ TEST_CASE("an include is named by its file, its parameters, the transformations 
 	CHECK(world_logic_cache::settings_hash(settings) == maps);
 	settings.load_traction = false;
 	CHECK(world_logic_cache::settings_hash(settings) != maps);
+	// treegenx.classic gives other tokens to the includes of the trees; off, the caches made before it stay current
+	world_logic_cache::load_settings trees;
+	CHECK(world_logic_cache::settings_hash(trees) == world_logic_cache::settings_hash(world_logic_cache::load_settings{}));
+	trees.classicTrees = true;
+	CHECK(world_logic_cache::settings_hash(trees) != world_logic_cache::settings_hash(world_logic_cache::load_settings{}));
 }
 
 namespace {
