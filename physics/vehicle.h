@@ -815,6 +815,12 @@ class Vehicle
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
+	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
+	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
+	// the SM41 after its S
+	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
+	// the master controller under that position: the line contactors aren't asked for yet
+	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
 	// for the tests: the main circuit set otherwise
 	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
@@ -2031,6 +2037,11 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())
+	int dieselGovernorPosition() const;
+	// the engine held at the revolutions of no power whatever the controller says
+	bool dieselEngineHeldIdle() const;
+	double dieselCompressorLoad() const;
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
@@ -2337,6 +2348,8 @@ class Vehicle
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
+	void openGovernorTable(std::string const &partLoadLine);
+	bool readGovernorTableRow(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

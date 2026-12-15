@@ -68,7 +68,7 @@ class GroupedMainCircuit : public DieselElectricMainCircuit
 	virtual GroupedCircuit &grouped() = 0;
 	virtual GroupedCircuit const &grouped() const = 0;
 	// the position of the controller whose power of LoadSchedule the regulator holds
-	virtual int scheduledPosition(Inputs const &in) const = 0;
+	virtual int scheduledPosition(Inputs const &in) const { return in.position; }
 
 	// reads the line if it begins a section the models read alike; false, it doesn't
 	bool readSharedSection(std::string const &line);
@@ -76,9 +76,13 @@ class GroupedMainCircuit : public DieselElectricMainCircuit
 	void readLoadScheduleRow(cParser &parser);
 	// what the circuit misses of the rest of the definition, besides its own parts; empty, nothing
 	std::string missingOfVehicle(Definition const &vehicle) const;
+	// what the fields ahead of the armatures (FieldShuntRes, BridgeRes) need of MotorGroups:; empty, nothing
+	std::string fieldsAheadMissing() const;
 
 	// the inputs of a step of the circuit by those of the vehicle
 	GroupedCircuit::Inputs circuitInputs(Inputs const &in) const;
+	// the same without those of the field regulator holding the load of LoadSchedule:
+	GroupedCircuit::Inputs sharedInputs(Inputs const &in) const;
 
 	// the numbers the models write alike, added after those of their own
 	void addSharedNumbers(std::vector<double> &numbers) const;

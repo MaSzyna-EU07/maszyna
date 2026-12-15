@@ -1487,6 +1487,13 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	ReadNotNegative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
 	ReadNotNegative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
 	ReadPositive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
+	// a centrifugal governor with a droop and steps of the fill (DieselFillSteps:), and what its engine drives
+	ReadNotNegative(dieselGovernor.config.droop, "GovernorDroop", Input);
+	ReadNotNegative(dieselGovernor.config.deadBand, "GovernorDeadBand", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryCubicPower, "AuxiliaryCubicPower", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryQuadraticPower, "AuxiliaryQuadraticPower", Input);
+	ReadNotNegative(dieselGovernor.config.compressorPower, "CompressorShaftPower", Input);
+	ReadNotNegative(dieselGovernor.config.compressorIdleShare, "CompressorIdleShare", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 

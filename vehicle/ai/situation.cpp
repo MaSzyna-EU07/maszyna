@@ -469,9 +469,10 @@ TController::control_handles() {
     }
     case TEngineType::DieselElectric: {
         // styczniki liniowe rozłączone    yBARC
+        // over the position which closes them (the first; the X of the SM41)
         if( false == mvControlling->lineContactors.IsClosed()
          && false == mvControlling->DelayCtrlFlag()
-         && mvControlling->MainCtrlPowerPos() > 1 ) {
+         && mvControlling->MainCtrlPowerPos() > mvControlling->LineContactorsPosition() ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         // sanity check

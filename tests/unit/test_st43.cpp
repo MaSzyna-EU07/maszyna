@@ -560,6 +560,9 @@ TEST_CASE("st43: the main circuit without what it needs of the rest of the defin
 	    missing{"DieselTorqueModel=Yes", "DieselTorqueModel=No", "MainGenerator: the main circuit needs DieselTorqueModel=Yes, the vehicle runs without it"},
 	    missing{"\nLoadSchedule:\n", "\n// LoadSchedule:\n", "MainGenerator: the main circuit needs LoadSchedule:, the vehicle runs without it"},
 	    missing{"Groups=3 InSeries=2", "Groups=2 InSeries=2", "MainGenerator: the main circuit needs as many motors in MotorGroups: as powered axles, 6, the vehicle runs without it"},
+	    // the SM41's fields ahead of the armatures are only for two groups by bogie
+	    missing{"Groups=3 InSeries=2", "Groups=3 InSeries=2 FieldShuntRes=0.01", "MainGenerator: the main circuit needs two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes, the vehicle runs without it"},
+	    missing{"Groups=3 InSeries=2", "Groups=3 InSeries=2 BridgeRes=0.05", "MainGenerator: the main circuit needs two groups with ByBogie=Yes in MotorGroups: for FieldShuntRes or BridgeRes, the vehicle runs without it"},
 	};
 	for (auto const &change : cases) {
 		CAPTURE(change.from);
