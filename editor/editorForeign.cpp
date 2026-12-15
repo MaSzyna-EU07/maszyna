@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <mutex>
+#include <numbers>
 #include <sstream>
 #include <thread>
 
@@ -46,7 +47,7 @@ namespace fs = std::filesystem;
 // ---------------------------------------------------------------------------------------------
 // the systems of coordinates
 
-double constexpr pi{3.14159265358979323846};
+double constexpr pi{std::numbers::pi};
 double constexpr degree{pi / 180.0};
 double constexpr grs80_a{6378137.0};
 double constexpr grs80_f{1.0 / 298.257222101};
