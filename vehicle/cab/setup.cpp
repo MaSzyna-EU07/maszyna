@@ -347,13 +347,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				}
 				clear_cab_controls();
 			}
-			/*
-			            if (nullptr == DynamicObject->mdKabina)
-			            {
-			                // don't bother with other parts until the cab is initialised
-			                continue;
-			            }
-			*/
 			else if (true == initialize_gauge(parser, token, cabindex))
 			{
 				// matched the token, grab the next one
@@ -476,10 +469,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			}
 		}
 	}
-	/*
-	    if (DynamicObject->mdKabina)
-	    {
-	*/
 	// configure placement of sound emitters which aren't bound with any device model, and weren't placed manually
 	auto const caboffset{glm::dvec3{(Cabine[cabindex].CabPos1 + Cabine[cabindex].CabPos2) * 0.5f} + glm::dvec3{0, 1, 0}};
 	// NOTE: since radiosound is an incomplete template not using std::optional it gets a special treatment
@@ -558,11 +547,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	// set pantograpths (hujhujhuj)
 	change_pantograph_selection(0);
 
-	/*
-	return true;
-}
-return (token == "none");
-*/
 	return true;
 }
 
@@ -735,12 +719,6 @@ void TTrain::clear_cab_controls()
 	ggConverterOffButton.Clear();
 	ggConverterLocalButton.Clear();
 	ggMainButton.Clear();
-	/*
-	    ggPantFrontButton.Clear();
-	    ggPantRearButton.Clear();
-	    ggPantFrontButtonOff.Clear();
-	    ggPantRearButtonOff.Clear();
-	*/
 	ggPantAllDownButton.Clear();
 	ggPantSelectedButton.Clear();
 	ggPantSelectedDownButton.Clear();
@@ -944,36 +922,6 @@ void TTrain::set_cab_controls(int const Cab)
 	// radio
 	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1) - 1));
 	// pantographs
-	/*
-	    if( occupied->PantSwitchType != "impulse" ) {
-	        if( ggPantFrontButton.SubModel ) {
-	            ggPantFrontButton.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::front].valve.is_enabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	        if( ggPantFrontButtonOff.SubModel ) {
-	            ggPantFrontButtonOff.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::front].valve.is_disabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	    }
-	    if( occupied->PantSwitchType != "impulse" ) {
-	        if( ggPantRearButton.SubModel ) {
-	            ggPantRearButton.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_enabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	        if( ggPantRearButtonOff.SubModel ) {
-	            ggPantRearButtonOff.PutValue(
-	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_disabled ?
-	                    1.f :
-	                    0.f ) );
-	        }
-	    }
-	*/
 	// front/end pantograph selection is relative to occupied cab
 	if (ggPantSelectedButton.type() == TGaugeType::toggle)
 	{
