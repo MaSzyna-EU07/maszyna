@@ -3055,16 +3055,12 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "vr.enabled", vr );
     export_as_text( Output, "vr.backend", vr_backend );
     // NOTE: values are changed dynamically during simulation. cache initial settings and export instead
-    if( FreeFlyModeFlag ) {
-        Output
-            << "freefly yes "
-            << FreeCameraInit[ 0 ].x << " "
-            << FreeCameraInit[ 0 ].y << " "
-            << FreeCameraInit[ 0 ].z << "\n";
-    }
-    else {
-        export_as_text( Output, "freefly", FreeFlyModeFlag );
-    }
+    // the reader takes the three coordinates after the switch, off as well
+    Output
+        << "freefly " << yes_no( FreeFlyModeFlag ) << " "
+        << FreeCameraInit[ 0 ].x << " "
+        << FreeCameraInit[ 0 ].y << " "
+        << FreeCameraInit[ 0 ].z << "\n";
     export_as_text( Output, "wireframe", bWireFrame );
     export_as_text( Output, "debugmode", DebugModeFlag );
     export_as_text( Output, "soundenabled", bSoundEnabled );
