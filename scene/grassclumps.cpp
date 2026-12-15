@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <limits>
+#include <ranges>
 
 namespace scene
 {
@@ -203,6 +204,21 @@ void ClassicGrassClumps::Publish(glm::dvec3 const &camera, double const reach, s
 	}
 	auto const first{static_cast<int>(kinds.size())};
 	kinds.insert(kinds.end(), clumpKinds().begin(), clumpKinds().end());
+	if (first != firstKind)
+	{
+		// the kinds given changed in number (a kind of grass added to the heightmap terrain in the editor): the chunks get new
+		// versions, so that the grass takes them again with the kinds where they are now
+		firstKind = first;
+		for (auto &entry : chunks | std::views::values)
+		{
+			auto const current{entry.built == entry.version};
+			entry.version = ++version;
+			if (current)
+			{
+				entry.built = entry.version;
+			}
+		}
+	}
 	for (auto &[place, entry] : chunks)
 	{
 		glm::dvec2 const corner{static_cast<double>(place.first) * chunkSize, static_cast<double>(place.second) * chunkSize};

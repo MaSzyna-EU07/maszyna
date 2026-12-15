@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/catenary_span.h"
@@ -885,6 +886,18 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 	m_modelcpudistances.clear();
 }
 
+namespace
+{
+
+// the planes of the clumps of grass give way to the blades within their reach: a real distance, whatever the zoom and the distance
+// factor, read as the shape is drawn, as the settings may change after its geometry was made
+bool withinBlades(scene::shape_node::shapenode_data const &data, glm::dvec3 const &camera)
+{
+	return data.clumpPlanes && scene::ClassicGrassClumps::Wanted() && glm::distance(data.area.center, camera) < scene::ClassicGrassClumps::Reach();
+}
+
+} // namespace
+
 void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 {
 	auto const &data{Shape.data()};
@@ -925,6 +938,11 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 		}
 		}
 		if ((distancesquared < data.rangesquared_min) || (distancesquared >= data.rangesquared_max))
+		{
+			return;
+		}
+		auto const camera{(m_renderpass.draw_mode == rendermode::shadows) ? m_renderpass.viewport_camera.position() : m_renderpass.pass_camera.position()};
+		if (withinBlades(data, camera))
 		{
 			return;
 		}

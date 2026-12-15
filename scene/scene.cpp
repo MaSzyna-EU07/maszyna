@@ -873,14 +873,13 @@ clumpKind( shape_node const &shape ) {
     return gfx::ModelKind( name );
 }
 
-// the planes of the clumps of grass of the shape moved into planes, one shape for each square of the clumps, drawn from reach on,
-// and the places of the clumps kept. returns: whether the shape has nothing left
+// the planes of the clumps of grass of the shape moved into planes, one shape for each square of the clumps, drawn beyond the reach
+// of the blades (scene_walk), and the places of the clumps kept. returns: whether the shape has nothing left
 bool
-takeClumpsOf( shape_node &shape, double const reach, std::vector<shape_node> &planes ) {
+takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
 
     auto const kind { clumpKind( shape ) };
     if( kind < 0 ) { return false; }
-    auto const farthest { std::sqrt( shape.data().rangesquared_max ) };
     auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
         auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
         if( false == plane.has_value() ) { return std::nullopt; }
@@ -888,7 +887,7 @@ takeClumpsOf( shape_node &shape, double const reach, std::vector<shape_node> &pl
         return ClassicGrassClumps::Square( plane->foot ); } ) };
     if( true == parts.empty() ) { return false; }
     for( auto &part : parts ) {
-        part.range( reach, farthest );
+        part.ClumpPlanes();
         planes.push_back( std::move( part ) );
     }
     return shape.data().vertices.empty();
@@ -899,12 +898,11 @@ takeClumpsOf( shape_node &shape, double const reach, std::vector<shape_node> &pl
 void
 basic_cell::TakeGrassClumps() {
 
-    auto const reach { ClassicGrassClumps::Reach() };
     for( auto *shapes : { &m_shapesopaque, &m_shapestranslucent } ) {
         std::vector<shape_node> planes;
         std::vector<std::size_t> emptied;
         for( std::size_t index = 0; index < shapes->size(); ++index ) {
-            if( takeClumpsOf( ( *shapes )[ index ], reach, planes ) ) {
+            if( takeClumpsOf( ( *shapes )[ index ], planes ) ) {
                 emptied.push_back( index );
             }
         }

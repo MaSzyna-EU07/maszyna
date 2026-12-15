@@ -120,6 +120,8 @@ public:
         // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
         // tape is recorded). not kept by serialize()
         bool terrain { false };
+        // the planes of the clumps of grass (ClassicGrassClumps), drawn only beyond the reach of the blades. not kept by serialize()
+        bool clumpPlanes { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -208,6 +210,9 @@ public:
     // notes whether the shape comes from a terrain file the height layer is made of
     void
         terrain( bool const Terrain ) { m_data.terrain = Terrain; }
+    // notes that the shape holds the planes of clumps of grass (ClassicGrassClumps)
+    void
+        ClumpPlanes() { m_data.clumpPlanes = true; }
     // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
     // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
     shape_node &

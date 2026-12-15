@@ -122,11 +122,19 @@ TEST_CASE("grass clumps: the clumps near the camera make chunks of grass, dense 
 	CHECK(densityAt(chunk, 1, {100.0, 100.0}) == 0);
 
 	// the same version again, so the renderer doesn't make its textures anew
-	std::vector<gfx::grass_kind> again;
+	std::vector<gfx::grass_kind> again(3);
 	std::vector<gfx::grass_chunk> repeated;
 	scene::GrassClumps.Publish({90.0, 8.0, 90.0}, 70.0, again, repeated);
 	REQUIRE(repeated.size() == 1);
 	CHECK(repeated.front().version == chunk.version);
-	CHECK(repeated.front().kinds[0] == 0);
+
+	// a kind of grass added to the heightmap terrain moves the kinds of the clumps: a new version, so the renderer takes them anew
+	std::vector<gfx::grass_kind> more(4);
+	std::vector<gfx::grass_chunk> moved;
+	scene::GrassClumps.Publish({90.0, 8.0, 90.0}, 70.0, more, moved);
+	REQUIRE(moved.size() == 1);
+	CHECK(moved.front().version != chunk.version);
+	CHECK(moved.front().kinds[0] == 4);
+	CHECK(densityAt(moved.front(), 0, {100.0, 100.0}) == 255);
 	scene::GrassClumps.Clear();
 }

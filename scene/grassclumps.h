@@ -83,6 +83,7 @@ class ClassicGrassClumps
 	std::map<Key, std::vector<glm::dvec3>> places; // the clumps by the square metre, to find one there already
 	std::size_t count{0};
 	std::uint64_t version{0};
+	int firstKind{-1}; // where the kinds of the clumps went among the kinds of the last Publish()
 };
 
 extern ClassicGrassClumps GrassClumps;
