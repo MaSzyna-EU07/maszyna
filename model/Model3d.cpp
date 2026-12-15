@@ -562,7 +562,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 
 			token = parser.getToken<std::string>();
 		}
-		if (token == "numindices:") // optional block, potentially preceeding vertex list
+		if (token == "numindices:") // optional block, potentially preceding vertex list
 		{
 			m_geometry.index_count = parser.getToken<int>(false);
 			Indices.resize(m_geometry.index_count);
