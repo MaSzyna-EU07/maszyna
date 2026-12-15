@@ -58,6 +58,8 @@ COL_VELOCITY = 1  # wheel speed: stays at 0 while the wheels are locked in a ski
 COL_TRACTION_FORCE = 5  # N, despite the header saying kN
 COL_BRAKE_PRESS = 8
 COL_MASTER_CONTROLLER = 11  # the position of the master controller
+COL_TRAIN_BRAKE = 13  # the position of the train brake handle, 0 running
+COL_INDEPENDENT_BRAKE = 14  # the position of the independent brake lever, 0 released to 1 full
 COL_COMMAND = 16  # text, read as None
 COL_WHEELSLIP = 20
 COL_VEHICLE_VELOCITY = 25  # signed vehicle speed, km/h; only in builds which log it
@@ -606,6 +608,20 @@ def check_brakes(rows, min_pressure, moving_speed=20):
     return False, f"brake cylinder pressure never reached {min_pressure} bar after moving off"
 
 
+def check_train_brake_alone(rows, min_applications=1, moving_speed=2):
+    """While the train brake is applied on the move, the independent brake isn't applied on top of it."""
+    applications = 0
+    for a, b in zip(rows, rows[1:]):
+        if b[COL_TRAIN_BRAKE] < 0.5 or b[COL_VELOCITY] <= moving_speed:
+            continue
+        if a[COL_TRAIN_BRAKE] < 0.5:
+            applications += 1
+        elif b[COL_INDEPENDENT_BRAKE] > a[COL_INDEPENDENT_BRAKE]:
+            return False, (f"the independent brake went from {a[COL_INDEPENDENT_BRAKE]:.1f} to {b[COL_INDEPENDENT_BRAKE]:.1f} at "
+                           f"t={b[COL_TIME]:.1f}s, v={b[COL_VELOCITY]:.1f} km/h, the train brake applied")
+    return applications >= min_applications, f"{applications} application(s) of the train brake, wanted at least {min_applications}"
+
+
 def check_stops(rows, moving_speed, stop_speed, hold, min_distance=None, max_distance=None, max_time=None, nth=1):
     """The nth stop of `hold` seconds after moving off at `moving_speed` (each stop after the first counts once the
     train is moving at `moving_speed` again)."""
@@ -846,6 +862,7 @@ CHECKS = {
     "starts": check_starts,
     "max_speed": check_max_speed,
     "brakes": check_brakes,
+    "train_brake_alone": check_train_brake_alone,
     "stops": check_stops,
     "stays_stopped": check_stays_stopped,
     "distance": check_distance,
