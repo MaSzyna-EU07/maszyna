@@ -2225,6 +2225,13 @@ private:
         put( placement );
     }
 
+    // część rozciągnięta na długość Span wzdłuż osi spoczynkowej Rest (+y, -z ...), w poprzek pogrubiona
+    static void stretch_part( cantilever_placement &Placement, cantilever_part const &Part, std::string const &Rest, double const Span ) {
+        auto const axis { ( Rest[ 1 ] == 'y' ? 1 : 2 ) };
+        if( Part.length > 1e-6 ) { Placement.scale[ axis ] = Span / Part.length; }
+        for( int across = 0; across < 3; ++across ) { if( across != axis ) { Placement.scale[ across ] *= Part.girth; } }
+    }
+
     void step_vee( std::vector<std::string> const &w ) {
         // dwie jednakowe części rozciągnięte od punktu From do dwóch punktów po obu stronach punktu To, rozsuniętych
         // wzdłuż toru (X) o +-Spread: linka w kształcie V. Druga część dostaje rolę <rola>_2
@@ -2239,9 +2246,7 @@ private:
             auto const span { length( to - from ) };
             m_result.values[ role + ".span" ] = span;
             auto placement { place( role, stretched.name, from, unit( to - from ), rest_axis( w[ 4 ] ) ) };
-            auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
-            if( stretched.length > 1e-6 ) { placement.scale[ axis ] = span / stretched.length; }
-            for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
+            stretch_part( placement, stretched, w[ 4 ], span );
             put( placement );
             return;
         }
@@ -2253,11 +2258,69 @@ private:
         for( auto const side : { -1.0, 1.0 } ) {
             std::array<double, 3> const direction { side * spread / legs, ( to.y - from.y ) / legs, ( to.z - from.z ) / legs };
             auto placement { place_3d( side < 0.0 ? role : role + "_2", stretched.name, from, direction, w[ 4 ] ) };
-            auto const axis { ( w[ 4 ][ 1 ] == 'y' ? 1 : 2 ) };
-            if( stretched.length > 1e-6 ) { placement.scale[ axis ] = legs / stretched.length; }
-            for( int across = 0; across < 3; ++across ) { if( across != axis ) { placement.scale[ across ] *= stretched.girth; } }
+            stretch_part( placement, stretched, w[ 4 ], legs );
             put( placement );
         }
+    }
+
+    // zestaw ramion na linie (127x i podobne, użytkownik 2026-11-18): pochylony wokół osi przewodu tak, żeby ramiona celowały
+    // w ucho liny na ukośniku (gdy ucho nie wypada na wysokości zawieszenia - mocowania przesunięte, ograniczenia na rurze)
+    void tilt_hung_arms( vec2 const &From ) {
+        if( m_hung_role.empty() || false == has_role( m_hung_role ) ) { return; }
+        auto const &set { part( m_hung_role ) };
+        auto const found { set.points.find( "holder" ) };
+        if( found == set.points.end() || false == ( found->second.first > 1e-3 ) ) { return; }
+        auto const side { m_hung_flip ? -1.0 : 1.0 };
+        auto const &wire { m_points[ "wire" ] };
+        auto const across { side * ( From.y - wire.y ) };
+        if( false == ( across > 1e-3 ) ) { return; }
+        auto const target { std::atan2( From.z - wire.z, across ) };
+        auto const natural { std::atan2( found->second.second, found->second.first ) };
+        auto const tilt { ( target - natural ) * 180.0 / 3.14159265358979323846 };
+        m_result.values[ "arms.tilt" ] = tilt;
+        if( std::abs( tilt ) > 0.01 ) { put_arm_set( m_hung_role, set, m_hung_flip, tilt ); }
+    }
+    // postawione ramiona (rola zaczynająca się od arms) z punktem Point; Armsonly: tylko części rodzaju "arms"
+    std::vector<cantilever_placement> placed_arms( std::string const &Point, bool const Armsonly ) const {
+        std::vector<cantilever_placement> arms;
+        for( auto const &placed : m_result.parts ) {
+            if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
+            if( auto const *armpart { m_catalog.part( placed.part ) }; armpart == nullptr || ( Armsonly && armpart->kind != "arms" ) || !armpart->points.contains( Point ) ) { continue; }
+            arms.push_back( placed );
+        }
+        return arms;
+    }
+    // punkt X Y Z układu postawionej części w układzie wysięgnika
+    static void placed_point( cantilever_placement const &Placement, double const X, double const Y, double const Z, double ( &Out )[ 3 ] ) {
+        for( int row = 0; row < 3; ++row ) {
+            Out[ row ] = Placement.position[ row ] + Placement.rotation[ row * 3 + 0 ] * X + Placement.rotation[ row * 3 + 1 ] * Y + Placement.rotation[ row * 3 + 2 ] * Z;
+        }
+    }
+    // linka Cord w przestrzeni od From do To. Turned: obrócona o 90 stopni wokół własnej osi. Za krótkiej nie stawia
+    void put_cord( std::string const &Role, cantilever_part const &Cord, double const ( &From )[ 3 ], double const ( &To )[ 3 ], bool const Turned ) {
+        double d[ 3 ] { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
+        auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
+        if( span < 1e-6 ) { return; }
+        for( auto &value : d ) { value /= span; }
+        // Z części wzdłuż linki, X części: oś toru bez składowej wzdłuż linki
+        double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
+        auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
+        for( auto &value : x ) { value /= size; }
+        double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
+        cantilever_placement placement;
+        placement.role = Role;
+        placement.part = Cord.name;
+        for( int row = 0; row < 3; ++row ) {
+            placement.position[ row ] = From[ row ];
+            // obrót o 90 stopni wokół osi linki: X części = dawne Y, Y części = -dawne X
+            placement.rotation[ row * 3 + 0 ] = Turned ? y[ row ] : x[ row ];
+            placement.rotation[ row * 3 + 1 ] = Turned ? -x[ row ] : y[ row ];
+            placement.rotation[ row * 3 + 2 ] = d[ row ];
+        }
+        if( Cord.length > 1e-6 ) { placement.scale[ 2 ] = span / Cord.length; }
+        placement.scale[ 0 ] *= Cord.girth; placement.scale[ 1 ] *= Cord.girth;
+        m_result.values[ Role + ".span" ] = span;
+        put( placement );
     }
 
     void step_armropes( std::vector<std::string> const &w ) {
@@ -2270,30 +2333,8 @@ private:
         auto const &cord { part( rope ) };
         auto const from2 { point( w[ 1 ] ) };
         double const from[ 3 ] { 0.0, from2.y, from2.z };
-        // zestaw ramion na linie (127x i podobne, użytkownik 2026-11-18): pochylony wokół osi przewodu tak, żeby ramiona celowały
-        // w ucho liny na ukośniku (gdy ucho nie wypada na wysokości zawieszenia - mocowania przesunięte, ograniczenia na rurze)
-        if( false == m_hung_role.empty() && has_role( m_hung_role ) ) {
-            auto const &set { part( m_hung_role ) };
-            auto const found { set.points.find( "holder" ) };
-            if( found != set.points.end() && found->second.first > 1e-3 ) {
-                auto const side { m_hung_flip ? -1.0 : 1.0 };
-                auto const &wire { m_points[ "wire" ] };
-                auto const across { side * ( from2.y - wire.y ) };
-                if( across > 1e-3 ) {
-                    auto const target { std::atan2( from2.z - wire.z, across ) };
-                    auto const natural { std::atan2( found->second.second, found->second.first ) };
-                    auto const tilt { ( target - natural ) * 180.0 / 3.14159265358979323846 };
-                    m_result.values[ "arms.tilt" ] = tilt;
-                    if( std::abs( tilt ) > 0.01 ) { put_arm_set( m_hung_role, set, m_hung_flip, tilt ); }
-                }
-            }
-        }
-        std::vector<cantilever_placement> arms;
-        for( auto const &placed : m_result.parts ) {
-            if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
-            if( auto const *armpart { m_catalog.part( placed.part ) }; armpart == nullptr || armpart->kind != "arms" || !armpart->points.contains( "holder" ) ) { continue; }
-            arms.push_back( placed );
-        }
+        tilt_hung_arms( from2 );
+        auto const arms { placed_arms( "holder", true ) };
         for( std::size_t index = 0; index < arms.size(); ++index ) {
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
@@ -2301,31 +2342,8 @@ private:
             auto const foundx { armpart->points_x.find( "holder" ) };
             auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
             double to[ 3 ];
-            for( int row = 0; row < 3; ++row ) {
-                to[ row ] = arm.position[ row ] + arm.rotation[ row * 3 + 0 ] * holdx + arm.rotation[ row * 3 + 1 ] * hold.first + arm.rotation[ row * 3 + 2 ] * hold.second;
-            }
-            double d[ 3 ] { to[ 0 ] - from[ 0 ], to[ 1 ] - from[ 1 ], to[ 2 ] - from[ 2 ] };
-            auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
-            if( span < 1e-6 ) { continue; }
-            for( auto &value : d ) { value /= span; }
-            double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
-            auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
-            for( auto &value : x ) { value /= size; }
-            double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
-            cantilever_placement placement;
-            placement.role = ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) );
-            placement.part = cord.name;
-            for( int row = 0; row < 3; ++row ) {
-                placement.position[ row ] = from[ row ];
-                // obrót o 90 stopni wokół osi linki: X części = dawne Y, Y części = -dawne X
-                placement.rotation[ row * 3 + 0 ] = y[ row ];
-                placement.rotation[ row * 3 + 1 ] = -x[ row ];
-                placement.rotation[ row * 3 + 2 ] = d[ row ];
-            }
-            if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
-            placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
-            m_result.values[ placement.role + ".span" ] = span;
-            put( placement );
+            placed_point( arm, holdx, hold.first, hold.second, to );
+            put_cord( ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) ), cord, from, to, true );
         }
     }
 
@@ -2343,49 +2361,15 @@ private:
         auto const &clamp { part( clamprole ) };
         auto const to { point( w[ 2 ] ) };
         auto const spread { number( w[ 3 ] ) };
-        std::vector<cantilever_placement> arms;
-        for( auto const &placed : m_result.parts ) {
-            if( placed.role.rfind( "arms", 0 ) != 0 ) { continue; }
-            if( auto const *armpart { m_catalog.part( placed.part ) }; armpart == nullptr || !armpart->points.contains( "cord_nom" ) ) { continue; }
-            arms.push_back( placed );
-        }
+        auto const arms { placed_arms( "cord_nom", false ) };
         if( arms.empty() ) { return; }
-        auto const transform = []( cantilever_placement const &Placement, double const X, double const Y, double const Z, double ( &Out )[ 3 ] ) {
-            for( int row = 0; row < 3; ++row ) {
-                Out[ row ] = Placement.position[ row ] + Placement.rotation[ row * 3 + 0 ] * X + Placement.rotation[ row * 3 + 1 ] * Y + Placement.rotation[ row * 3 + 2 ] * Z;
-            }
-        };
-        auto const stretch = [ & ]( std::string const &Role, double const ( &From )[ 3 ], double const ( &To )[ 3 ] ) {
-            double d[ 3 ] { To[ 0 ] - From[ 0 ], To[ 1 ] - From[ 1 ], To[ 2 ] - From[ 2 ] };
-            auto const span { std::sqrt( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) };
-            if( span < 1e-6 ) { return; }
-            for( auto &value : d ) { value /= span; }
-            // Z części wzdłuż linki, X części: oś toru bez składowej wzdłuż linki
-            double x[ 3 ] { 1.0 - d[ 0 ] * d[ 0 ], -d[ 0 ] * d[ 1 ], -d[ 0 ] * d[ 2 ] };
-            auto const size { std::sqrt( x[ 0 ] * x[ 0 ] + x[ 1 ] * x[ 1 ] + x[ 2 ] * x[ 2 ] ) };
-            for( auto &value : x ) { value /= size; }
-            double const y[ 3 ] { d[ 1 ] * x[ 2 ] - d[ 2 ] * x[ 1 ], d[ 2 ] * x[ 0 ] - d[ 0 ] * x[ 2 ], d[ 0 ] * x[ 1 ] - d[ 1 ] * x[ 0 ] };
-            cantilever_placement placement;
-            placement.role = Role;
-            placement.part = cord.name;
-            for( int row = 0; row < 3; ++row ) {
-                placement.position[ row ] = From[ row ];
-                placement.rotation[ row * 3 + 0 ] = x[ row ];
-                placement.rotation[ row * 3 + 1 ] = y[ row ];
-                placement.rotation[ row * 3 + 2 ] = d[ row ];
-            }
-            if( cord.length > 1e-6 ) { placement.scale[ 2 ] = span / cord.length; }
-            placement.scale[ 0 ] *= cord.girth; placement.scale[ 1 ] *= cord.girth;
-            m_result.values[ Role + ".span" ] = span;
-            put( placement );
-        };
         for( std::size_t index = 0; index < arms.size(); ++index ) {
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
             auto const &nominal { armpart->points.at( "cord_nom" ) };
             auto const foundx { armpart->points_x.find( "cord_nom" ) };
             double at[ 3 ];
-            transform( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
+            placed_point( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
             auto clampplacement { arm };
             clampplacement.role = clamprole + "." + std::to_string( index + 1 );
             clampplacement.part = clamp.name;
@@ -2394,17 +2378,17 @@ private:
             std::copy( std::begin( at ), std::end( at ), std::begin( clampplacement.position ) );
             put( clampplacement );
             double eye[ 3 ];
-            transform( clampplacement, 0.0, 0.0, clamp.eye, eye );
+            placed_point( clampplacement, 0.0, 0.0, clamp.eye, eye );
             auto const suffix { "." + std::to_string( index + 1 ) };
             if( arms.size() == 1 ) {
                 for( auto const side : { -1.0, 1.0 } ) {
                     double const target[ 3 ] { side * spread, to.y, to.z };
-                    stretch( cordrole + suffix + ( side < 0.0 ? "" : "_2" ), eye, target );
+                    put_cord( cordrole + suffix + ( side < 0.0 ? "" : "_2" ), cord, eye, target, false );
                 }
             }
             else {
                 double const target[ 3 ] { ( eye[ 0 ] < 0.0 ? -spread : spread ), to.y, to.z };
-                stretch( cordrole + suffix, eye, target );
+                put_cord( cordrole + suffix, cord, eye, target, false );
             }
         }
     }
