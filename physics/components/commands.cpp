@@ -342,9 +342,6 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 			SecuritySystem.set_cabsignal();
 		OK = true; // true, gdy można usunąć komendę
 	}
-	/*naladunek/rozladunek*/
-	// TODO: have these commands leverage load exchange system instead
-	// TODO: CValue1 defines amount to load/unload
 	else
 	{
 		return false;
@@ -704,6 +701,9 @@ bool setOrClear(DamageSet &damage, int const number)
 } // namespace
 
 // RunCommand() for the load and the damage; returns whether the command is one of them
+// naladunek/rozladunek
+// TODO: have these commands leverage load exchange system instead
+// TODO: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)
