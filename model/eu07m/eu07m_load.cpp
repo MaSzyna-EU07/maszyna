@@ -228,7 +228,7 @@ void submodel_builder::reportUndrawnPrimitives(std::uint32_t const Index) {
 		return;
 	m_meshesreported[meshindex] = true;
 	auto const nodename{node.name != eu07m::no_index ? std::string{m_model.string(node.name)} : std::format("#{}", Index)};
-	ErrorLog(std::format("Bad model: \"{}\": the mesh of the node \"{}\" has {} primitives, only the first one is drawn", m_filename, nodename, mesh.primitive_count),
+	ErrorLog(std::format(R"(Bad model: "{}": the mesh of the node "{}" has {} primitives, only the first one is drawn)", m_filename, nodename, mesh.primitive_count),
 	         logtype::model);
 }
 
