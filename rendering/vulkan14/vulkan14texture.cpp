@@ -179,6 +179,8 @@ void uploader::reset()
 	m_buffercopies = false;
 	m_pending.clear();
 	m_uploaded = 0;
+	frameBytes = 0;
+	lastFrameBytes = 0;
 	m_blittable.clear();
 	m_hostcopy = false;
 	m_hostcopyable.clear();
@@ -324,6 +326,8 @@ void uploader::begin_frame(command_stream *Commands, std::uint64_t Value)
 	m_commands = Commands;
 	m_value = Value;
 	m_recorded = false;
+	lastFrameBytes = frameBytes;
+	frameBytes = 0;
 	auto pending{std::move(m_pending)};
 	m_pending.clear();
 	for (auto &job : pending)
@@ -442,6 +446,7 @@ void uploader::submit(prepared &&Upload)
 
 void uploader::record(job &Job)
 {
+	frameBytes += (Job.staging != nullptr ? Job.staging->size() : 0);
 	if (Job.buffertarget != nullptr)
 	{
 		if (false == m_buffercopies)

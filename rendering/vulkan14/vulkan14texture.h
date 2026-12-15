@@ -85,6 +85,16 @@ class uploader
 	{
 		return m_uploaded;
 	}
+	// the bytes of the staging buffers whose copies the last frame recorded, for the debug panel
+	std::uint64_t UploadedLastFrame() const
+	{
+		return lastFrameBytes;
+	}
+	// whether the device fills the images by the host (hostImageCopy): then only the formats it can't take go through staging buffers
+	bool HostCopy() const
+	{
+		return m_hostcopy;
+	}
 	// whether the format can be filtered by blits (the mipmaps made on the gpu)
 	bool can_blit(VkFormat Format) const;
 	// whether images are filled by the host (hostImageCopy) straight to the layout they're sampled in, without a loss of speed for the
@@ -133,6 +143,9 @@ class uploader
 	bool m_buffercopies{false};
 	std::vector<job> m_pending;
 	std::atomic<std::uint64_t> m_uploaded{0};
+	// the bytes of the staging buffers recorded in the frame being made (under m_mutex), and in the last one
+	std::uint64_t frameBytes{0};
+	std::atomic<std::uint64_t> lastFrameBytes{0};
 	mutable std::unordered_map<VkFormat, bool> m_blittable;
 	bool m_hostcopy{false};
 	mutable std::unordered_map<VkFormat, HostCopyLimits> m_hostcopyable;

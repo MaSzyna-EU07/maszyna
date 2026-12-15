@@ -19,10 +19,16 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/crashreporter.h"
 #include "utilities/utilities.h"
+#include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 #include "imgui/imgui.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <format>
 #include <ranges>
+#include <string_view>
 
 namespace
 {
@@ -112,6 +118,67 @@ std::string memoryUsesInfo(vk14::allocator const &Memory)
 	auto const freeInBlocks{heaps.blocks > heaps.allocations ? heaps.blocks - heaps.allocations : 0};
 	auto const outside{heaps.usage > heaps.blocks ? heaps.usage - heaps.blocks : 0};
 	text += std::format("  free in the blocks of the allocator: {}\n  outside the allocator (swapchain, driver, dlss): {}\n", vk14::memory_size_string(freeInBlocks), vk14::memory_size_string(outside));
+	return text;
+}
+
+// the names of the levels of the settings as eu07.ini writes them (global_settings::export_as_text)
+std::string_view levelName(int const Level)
+{
+	constexpr std::array<std::string_view, 4> names{"no", "low", "medium", "high"};
+	return names[static_cast<std::size_t>(std::clamp(Level, 0, 3))];
+}
+
+std::string_view snowName(int const Level)
+{
+	constexpr std::array<std::string_view, 3> names{"no", "surfaces", "drifts"};
+	return names[static_cast<std::size_t>(std::clamp(Level, 0, 2))];
+}
+
+std::string_view wakeName(int const Level)
+{
+	constexpr std::array<std::string_view, 3> names{"no", "medium", "max"};
+	return names[static_cast<std::size_t>(std::clamp(Level, 0, 2))];
+}
+
+std::string_view yesNo(bool const Value)
+{
+	return (Value ? "yes" : "no");
+}
+
+std::string_view antialiasingName(global_settings::antialiasing_mode const Mode)
+{
+	using enum global_settings::antialiasing_mode;
+	switch (Mode)
+	{
+	case msaa:
+		return "msaa";
+	case taa:
+		return "taa";
+	case dlss:
+		return "dlss";
+	case metalfx:
+		return "metalfx";
+	case off:
+		break;
+	}
+	return "off";
+}
+
+// what the frame is made of, at the top of the panel: the build, the scenery and the settings which decide the cost of the frame, so
+// that a screenshot of the panel tells them without the log
+std::string contextInfo(vk14::uploader const &Uploads)
+{
+	std::string text{std::format("build: {}\nscenery: {}, player vehicle: {}\n", Global.asVersion, Global.SceneryFile, Global.local_start_vehicle)};
+	text += std::format("settings: gfxrenderer {}, shadowtune {} {}, lamp shadows {} ({} slots of {} px), raytracing {}, textures.streaming {}, snow {}, physics.snow {}, snow.wake {}, contactshadows {}, "
+	                    "antialiasing {}, multisampling {}\n",
+	                    Global.GfxRenderer, Global.shadowtune.map_size, Global.shadowtune.range, levelName(Global.gfx_lights_shadows), Global.gfx_lights_shadows_lamps, Global.gfx_lights_shadows_lamps_size,
+	                    yesNo(Global.gfx_raytracing), yesNo(Global.gfx_texture_streaming), snowName(Global.gfx_snow), yesNo(Global.physics_snow), wakeName(Global.gfx_snow_wake), levelName(Global.gfx_contactshadows),
+	                    antialiasingName(Global.gfx_antialiasing), Global.iMultisampling);
+	text += std::format("textures filled {}, staging copies of the last frame: {}\n", Uploads.HostCopy() ? "by the host (staging only for the formats it can't take)" : "through staging buffers",
+	                    vk14::memory_size_string(Uploads.UploadedLastFrame()));
+	auto const *vehicle{(simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr};
+	text += ((vehicle != nullptr) ? std::format("train: {:.0f} km/h", std::abs(vehicle->Speed()) * 3.6) : std::string{"train: none (free camera)"});
+	text += std::format(", precipitation {}\n", (Global.Overcast > 1.f) ? "on" : "off");
 	return text;
 }
 
@@ -1379,7 +1446,7 @@ void vulkan14_renderer::update_info()
 	}
 	auto const &ctx{*m_context};
 	auto const &caps{ctx.device.caps()};
-	m_infotimes = "vulkan " + vk14::version_string(caps.api_version) + ": " + caps.device_name + " (" + caps.driver_name + ")\n" + "frames: " + std::to_string(ctx.framecount) + ", in flight " + std::to_string(ctx.frames.size()) + "\n" +
+	m_infotimes = contextInfo(ctx.uploads) + "vulkan " + vk14::version_string(caps.api_version) + ": " + caps.device_name + " (" + caps.driver_name + ")\n" + "frames: " + std::to_string(ctx.framecount) + ", in flight " + std::to_string(ctx.frames.size()) + "\n" +
 	              "mainloop total: " + to_string(Timer::subsystem.mainloop_total.average(), 2) + " ms, frame cpu: " + to_string(Timer::subsystem.gfx_total.average(), 2) + " ms, ui: " + to_string(Timer::subsystem.gfx_gui.average(), 2) +
 	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
 	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
