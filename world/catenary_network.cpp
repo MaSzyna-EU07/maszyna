@@ -603,7 +603,7 @@ double norm( vec3 const &Vector ) { return std::sqrt( Vector.x * Vector.x + Vect
 // normalne promieniowe, żeby graniastosłup cieniował się jak walec
 // zaślepki końców (Jan 2026-12-04: na końcach linki Y i odcinka ogranicznika widać było dziurę): CapFrom / CapTo - wachlarz z obrzeża
 void add_prism( std::vector<solid_vertex> &Output, vec3 const &From, vec3 const &To, double const Radius, int const Sides, bool const CapFrom = false, bool const CapTo = false ) {
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     auto axis { To - From };
     auto const length { norm( axis ) };
     if( length < 1e-6 ) { return; }
@@ -695,7 +695,7 @@ void add_box( std::vector<solid_vertex> &Output, vec3 const &Center, vec3 const 
 // proporcje (ZAŁOŻENIE: wymiary przeskalowane z Djp 100). Na stronę: łuk spodu w 3 odcinkach, dolna i górna ścianka rowka, łuk
 // główki w 2; spód starty płasko o Wear
 std::vector<profile_edge> contact_profile_edges( double const Diameter, double const Wear ) {
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     auto const radius { 0.5 * Diameter };
     auto const scale { Diameter / 0.012 };
     auto const neckx { 0.5 * ( 0.0087 - 0.0025 ) * scale };
