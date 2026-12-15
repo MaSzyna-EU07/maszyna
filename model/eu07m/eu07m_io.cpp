@@ -575,7 +575,7 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 				unpack_one(idx);
 		}
 	} // the workers join here
-	if (auto const failed{std::ranges::find_if(errors, [](std::string const &Error) { return false == Error.empty(); })}; failed != errors.end())
+	if (auto const failed{std::ranges::find_if(errors, [](std::string_view const Error) { return false == Error.empty(); })}; failed != errors.end())
 		return fail(*failed);
 	return true;
 }
