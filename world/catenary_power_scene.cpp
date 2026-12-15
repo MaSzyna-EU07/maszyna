@@ -94,7 +94,7 @@ bool substation_input( std::string const &Name, catenary_power::source_input &It
     Item.parameters.trip_current = 0.0;
     Item.parameters.recuperation = station->recuperation;
     Item.section = station->cabin;
-    std::copy( std::begin( station->at ), std::end( station->at ), std::begin( Item.location ) );
+    std::ranges::copy( station->at, std::begin( Item.location ) );
     for( auto const &outlet : station->outlets ) {
         catenary_power::breaker breaker;
         breaker.name = Name + "." + outlet.name;
@@ -384,8 +384,8 @@ void catenary_power_update( double const Dt ) {
         // pobór w miejscu wynikającym z części na koniec b (kilka pojazdów na gałęzi - średnie miejsce)
         circuit.add_load( static_cast<int>( item ), State.pending[ item ], State.pending_b[ item ] / State.pending[ item ] );
     }
-    std::fill( State.pending.begin(), State.pending.end(), 0.0 );
-    std::fill( State.pending_b.begin(), State.pending_b.end(), 0.0 );
+    std::ranges::fill( State.pending, 0.0 );
+    std::ranges::fill( State.pending_b, 0.0 );
     circuit.solve( Dt );
 }
 
