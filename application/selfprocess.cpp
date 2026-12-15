@@ -22,6 +22,9 @@ http://mozilla.org/MPL/2.0/.
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 // POSIX leaves the declaration of environ to the program: the <unistd.h> of macOS has none
 extern char **environ; // NOSONAR: declared as POSIX has it, the system writes it
 #endif
@@ -44,6 +47,7 @@ std::optional<SelfProcess> StartSelf(std::span<std::string const> const Argument
 
     std::wstring path(MAX_PATH, L'\0');
     if (GetModuleFileNameW(nullptr, path.data(), MAX_PATH) == 0) {
+        Error = std::format("error {}", GetLastError());
         return std::nullopt;
     }
     path.resize(wcslen(path.c_str()));
@@ -81,14 +85,41 @@ void ReleaseSelfProcess(SelfProcess const Process) {
     CloseHandle(static_cast<HANDLE>(Process));
 }
 #else
-std::optional<SelfProcess> StartSelf(std::span<std::string const> const Arguments, bool const Lowpriority, std::string &Error) {
+namespace {
 
+// the path of the program this process runs, empty with the reason in Error when the system doesn't tell it
+std::string executablePath(std::string &Error) {
+
+#ifdef __APPLE__
+    std::uint32_t size{0};
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) {
+        Error = "the path of the program is unknown";
+        return {};
+    }
+    path.resize(std::char_traits<char>::length(path.c_str()));
+    return path;
+#else
     std::string path(4096, '\0');
     auto const size{readlink("/proc/self/exe", path.data(), path.size() - 1)};
     if (size <= 0) {
-        return std::nullopt;
+        Error = std::format("error {}", errno);
+        return {};
     }
     path.resize(static_cast<std::size_t>(size));
+    return path;
+#endif
+}
+
+} // namespace
+
+std::optional<SelfProcess> StartSelf(std::span<std::string const> const Arguments, bool const Lowpriority, std::string &Error) {
+
+    auto path{executablePath(Error)};
+    if (path.empty()) {
+        return std::nullopt;
+    }
     std::vector<std::string> strings{path};
     strings.insert(strings.end(), Arguments.begin(), Arguments.end());
     std::vector<char *> argv;
@@ -106,7 +137,7 @@ std::optional<SelfProcess> StartSelf(std::span<std::string const> const Argument
     auto const spawned{posix_spawn(&child, path.c_str(), &actions, nullptr, argv.data(), environ)};
     posix_spawn_file_actions_destroy(&actions);
     if (spawned != 0) {
-        Error.clear();
+        Error = std::format("error {}", spawned);
         return std::nullopt;
     }
     if (Lowpriority) {
