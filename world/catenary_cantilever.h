@@ -225,10 +225,10 @@ struct earthing_arm {
     // mocowanie na słup o tej głębokości (Width - szerokość słupa wzdłuż toru, dla "profile"); puste - śruby za krótkie / brak profilu
     std::string mount_for( double const Depth, double const Width = 0.0 ) const {
         if( false == profiles.empty() ) {
-            for( auto const &profile : profiles ) { if( std::abs( Width - profile.second ) < 0.005 ) { return profile.first; } }
+            for( auto const &[ profileMount, profileWidth ] : profiles ) { if( std::abs( Width - profileWidth ) < 0.005 ) { return profileMount; } }
             return {};
         }
-        for( auto const &mount : mounts ) { if( Depth <= mount.second + 1e-6 ) { return mount.first; } }
+        for( auto const &[ mountName, mountDepth ] : mounts ) { if( Depth <= mountDepth + 1e-6 ) { return mountName; } }
         return {};
     }
 };
