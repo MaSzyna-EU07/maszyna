@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -572,6 +573,15 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		simulation::Time.set_time(simulation::Time.year_day(), minute);
 		simulation::Environment.update_moon();
 		WriteLog(format("SELFTEST daytime %d", minute));
+		return selftest_result::handled;
+	}
+	if (command == "simtime")
+	{
+		// the simulation time stands in the editor (Timer::UpdateTimers(true)): moved on by hand, for what goes by it
+		double seconds{0.0};
+		words >> seconds;
+		Timer::set_time(Timer::GetTime() + seconds);
+		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
 	if (command == "fog")
