@@ -337,8 +337,7 @@ void editor_minimap::ask(std::vector<key> &Wanted, double const Centre_x, double
 		while (m_queue.size() > max_queue)
 		{
 			// dropped: asked for again when seen
-			auto const found{m_tiles.find(m_queue.back().first)};
-			if (found != m_tiles.end() && found->second.state == 1)
+			if (auto const found{m_tiles.find(m_queue.back().first)}; found != m_tiles.end() && found->second.state == 1)
 				found->second.state = 0;
 			m_queue.pop_back();
 		}
