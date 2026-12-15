@@ -602,7 +602,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
 
     if (token == "extraviewport")
     {
-        Parser.getTokens(15, false);
+        Parser.getTokens(16, false);
 
         extraviewport_config conf;
         Parser >> conf.monitor >> conf.width >> conf.height
