@@ -736,7 +736,7 @@ std::map<std::string, std::string, std::less<>> files_in(std::string const &Fold
 			continue;
 		std::string bytes;
 		REQUIRE(read_file(entry.path().string(), bytes));
-		files.emplace(std::filesystem::relative(entry.path(), Folder).generic_string(), std::move(bytes));
+		files.try_emplace(std::filesystem::relative(entry.path(), Folder).generic_string(), std::move(bytes));
 	}
 	return files;
 }
