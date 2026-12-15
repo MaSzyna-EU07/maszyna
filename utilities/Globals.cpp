@@ -767,8 +767,10 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
 
 bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& token)
 {
-    // the keys come lowercase (cParser::getTokens())
-    if (token == "async.trainthreads")
+    // never matched, as the keys come lowercase (cParser::getTokens()), and left so on purpose: the value is in the eu07.ini of
+    // players, and train_table::updateAsync() it would switch on isn't safe (the trains share the list of the sounds and the
+    // random engine, with no lock)
+    if (token == "async.trainThreads")
     {
         ParseOne(Parser, trainThreads);
         return true;
