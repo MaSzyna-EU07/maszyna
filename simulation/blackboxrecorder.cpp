@@ -93,16 +93,17 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 }
 
 std::uint8_t engine_of(physics::Vehicle const &Physics) {
+	using enum TEngineType;
 	switch (Physics.EngineType) {
-	case TEngineType::ElectricSeriesMotor:
+	case ElectricSeriesMotor:
 		return blackbox::engines::electric;
-	case TEngineType::ElectricInductionMotor:
+	case ElectricInductionMotor:
 		return blackbox::engines::electric_induction;
-	case TEngineType::DieselEngine:
+	case DieselEngine:
 		return blackbox::engines::diesel;
-	case TEngineType::DieselElectric:
+	case DieselElectric:
 		return blackbox::engines::diesel_electric;
-	case TEngineType::SteamEngine:
+	case SteamEngine:
 		return blackbox::engines::steam;
 	default:
 		return blackbox::engines::none;
