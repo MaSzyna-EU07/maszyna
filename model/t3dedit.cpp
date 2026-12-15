@@ -515,7 +515,7 @@ bool space(char const Character)
 	return (Character == ' ') || (Character == '\t') || (Character == '\r') || (Character == '\n');
 }
 
-// the place is in a comment: after // in its line, or after a /* not closed before it
+// the place is in a comment: after // in its line, or after the opening of a block comment not closed before it
 bool in_comment(std::string_view const Text, std::size_t const At)
 {
 	auto const line{Text.rfind('\n', At)};
