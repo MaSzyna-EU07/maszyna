@@ -163,13 +163,13 @@ void readCondition(std::string const &Value, EtcsBaliseContent &Content)
 	auto const kind{EtcsTrackConditionNamed(bits.front())};
 	if (false == kind.has_value())
 		return;
-	Content.conditions.push_back({*kind, number(bits, 1), number(bits, 2), integer(bits, 3)});
+	Content.conditions.emplace_back(*kind, number(bits, 1), number(bits, 2), integer(bits, 3));
 }
 
 void readRestriction(std::string const &Value, EtcsBaliseContent &Content)
 {
 	auto const bits{parts(Value)};
-	Content.restrictions.push_back({number(bits, 1), number(bits, 2), number(bits, 0), integer(bits, 3)});
+	Content.restrictions.emplace_back(number(bits, 1), number(bits, 2), number(bits, 0), integer(bits, 3));
 }
 
 struct ModeAreaName
