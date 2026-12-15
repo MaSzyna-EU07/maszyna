@@ -404,8 +404,7 @@ TEST_CASE("weather off: the renderers read the weather only through the places t
 	}
 	auto checked{0};
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{rendering}) {
-		auto const extension{entry.path().extension()};
-		if ((false == entry.is_regular_file()) || ((extension != ".cpp") && (extension != ".h")))
+		if (auto const extension{entry.path().extension()}; (false == entry.is_regular_file()) || ((extension != ".cpp") && (extension != ".h")))
 			continue;
 		auto const name{std::filesystem::relative(entry.path(), root).generic_string()};
 		if (std::ranges::find(readers, std::string_view{name}) != readers.end())
