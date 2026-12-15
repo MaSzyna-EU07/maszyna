@@ -1,0 +1,286 @@
+# Power lines: the catalogue of the editor's power line tool (data/powerline_catalog.txt beside the program).
+# This file in the code repository is the one copy: the unit tests check it at every build, and it goes into the data/
+# folder of the game as it is, with the executable.
+# Concrete poles, arms, conductors and luminaires as their makers give them, one entry a line:
+#
+#   <kind> <code> key=value key=value ...
+#
+# A value with spaces goes in double quotes. '#' starts a comment. Every entry names its source (src=, a "source" entry),
+# so each number can be checked against the page it was read from. check="..." marks a value that wasn't in the source
+# as such and is estimated or measured off a drawing: the editor shows these entries with a mark until they're confirmed.
+# Units, as the catalogues give them:
+#   pole_spun      length m; force (nominal top force), break (breaking force) kN; top, base (diameters) mm; mass kg
+#   pole_zn        length m; top_a, top_b, base_c, base_d (section, a and c across the line, b and d along) mm;
+#                  force_x, force_y daN; mass kg; openings: from, to (share of the length from the top), count, tie (mm)
+#   pole_lighting  length m; top, base, upper, lower (diameters: at the top, at the butt, above and below the step) mm;
+#                  step (height of the step above the butt) mm; force, break kN; mass kg; door (height x width, bottom) mm
+#   pole_steel     mount flange (on a concrete foundation: foundation, its name; plinth, the side of its top; bolts, their
+#                  spacing, mm) or buried (depth m, set in the ground); height (above the ground or the plate) m; top, base
+#                  (diameters), wall mm; mass kg; moment (the allowed bending moment at the foot, optional) kNm; door
+#                  (height x width, bottom above the ground) mm
+#   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight
+#                  part) mm; bend (radius) mm
+#   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
+#                  stress (the reference stress) MPa at temperature (C) under load (its weight over the bare
+#                  conductor's: 1 without ice)
+#   luminaire      power W; flux lm (flux_kind: luminaire or lamp); cct K; tilt degrees (0 to 45: one, or the range
+#                  <from>-<to> it's set in on its arm); spigot (diameter range) mm; length, width, height mm; beam
+#                  (wide/narrow, whole cone, each above 0 and up to 180) degrees; lor (light output ratio, above 0 and up
+#                  to 1, optional: the share of the flux of the lamp the luminaire gives out)
+#   clamp          drop, offset m (below the top of the pole, out of its face); width, height, depth mm
+#   crossarm       drop, length m; section mm; positions (of the insulators along the arm, from the pole) m, a/b/c;
+#                  insulator, insulator_diameter mm
+#   photometry     reference cd: the luminous intensity the simulator draws as a light of HotspotPower 100 %
+#   embedment      depth m: how deep a pole of the family is set in the ground
+#   clearance      height m: the least height of a conductor over the ground, a road, a track; of the fittings of a pole
+
+source strunobet_e url="https://www.strunobet.pl/oferta/zerdzie-wirowane-typu-e/" title="Strunobet-Migacz: zerdzie wirowane typu E, tabele TABs16 i TABs17"
+source strunobet_zn url="https://www.strunobet.pl/oferta/zerdzie-zelbetowe-zn/" title="Strunobet-Migacz: zerdzie zelbetowe ZN, tabela i rysunek"
+source strunobet_eop url="https://www.strunobet.pl/oferta/slupy-oswietleniowe-eop/" title="Strunobet-Migacz: slupy oswietleniowe EOP, tabela wymiarow i szkielet"
+source strunobet_w1 url="https://www.strunobet.pl/oferta/slupy-oswietleniowe-eop/" title="Strunobet-Migacz: wysiegnik jednoramienny W1, rysunek i tabela wymiarow"
+source elpar_asxsn url="https://elpar.pl/produkty/getPdf/id/42" title="Elpar: AsXSn 0,6/1 kV, dane techniczne"
+source ensto_lsni url="https://static.ensto.com/files/brochures/en-280-lsni-ensto.pdf" title="Energolinia/Ensto: katalog LSNi + Lnni, sierpien 2021"
+source onninen_afl url="https://onninen.pl/en/product/KABLE-ROZNE-MARKI-Overhead-rope-AFL-6-35-steel-aluminum-bare-G-003248,171972" title="Onninen: AFL-6 35, wymiary i masa"
+source bn83_0325_12 url="https://bc.pollub.pl//Content/8241/PDF/BN_83_0325_12.pdf" title="BN-83/0325-12: srednice obliczeniowe przewodow AFL"
+source philips_sgs102 url="https://www.assets.lighting.philips.com/is/content/PhilipsLighting/fp910925703312-pss-pl_pl" title="Philips Malaga SGS102 SON-T 150 W, karta produktu"
+source philips_sonpia url="https://www.assets.signify.com/is/content/Signify/LP_CF_DSONPIP_EU.pl_PL.PROF.CF" title="Philips MASTER SON PIA Plus, karta rodziny"
+source philips_brp101 url="https://www.assets.signify.com/is/content/Signify/LP_CF_BRP101_EU.pl_PL.PROF.CF" title="Philips CoreLine Malaga LED BRP101/BRP102, karta rodziny"
+source rosa_iskra url="https://chmielnik.biuletyn.net/fls/bip_pliki/2022_04/BIPF5DBD3E0C00A63Z/11.2.1.5._slup_niski_oprawa.pdf" title="Rosa: oprawa ISKRA LED, karta"
+source ledvance_slv url="https://ledvance.com/pl/product-datasheet/9035/136559" title="Ledvance: Streetlight Value 60 W 3000 K, karta produktu"
+source simulator url="https://github.com/MaSzyna-EU07/maszyna" title="A convention of the simulator itself, not of a catalogue"
+source spectrum_streetos url="https://sklep.elektrospark.pl/upload/m/download/18671637/streetos-100w-uliczna-sli027015nw-pw.pdf" title="Spectrum LED: STREETOS 100 W, karta katalogowa"
+source elektromontaz_pc3 url="https://www.elektromontaz.com.pl/storage/file/core_files/2020/7/2/3c71ee6c32ded89180ed8abe580495ff/Katalog_2020A.pdf" title="Elektromontaz Rzeszow: katalog 2020, slupy stalowe okragle S-60...S-120PC-3, strona 32"
+source rms_sso url="https://www.rms.com.pl/obrazki/dokumenty/slupy_oswietleniowe.pdf" title="RMS: slupy oswietleniowe stalowe okragle SSO, tabele i fundamenty FBw/FS"
+
+# Spun prestressed poles of type E: all of them taper 15 mm/m. mark: the colour of the band on the head (the force)
+pole_spun E9/2,5 length=9 force=2.5 break=4.5 top=173 base=308 mass=755 transport_mass=800 mark=bialy src=strunobet_e row=1
+pole_spun E9/4,3 length=9 force=4.3 break=7.7 top=173 base=308 mass=845 transport_mass=800 mark=niebieski src=strunobet_e row=2
+pole_spun E9/6 length=9 force=6 break=10.8 top=218 base=353 mass=1058 transport_mass=1200 mark=czarny src=strunobet_e row=3
+pole_spun E9/10 length=9 force=10 break=18.0 top=218 base=353 mass=1162 transport_mass=1300 mark=czerwony src=strunobet_e row=4
+pole_spun E9/12 length=9 force=12 break=21.6 top=218 base=353 mass=1180 transport_mass=1300 mark=zolty src=strunobet_e row=5
+pole_spun E9/15 length=9 force=15 break=27.0 top=218 base=353 mass=1180 transport_mass=1300 mark=zielony src=strunobet_e row=6
+pole_spun E9/17,5 length=9 force=17.5 break=31.5 top=263 base=398 mass=1500 transport_mass=1600 mark=pomaranczowy src=strunobet_e row=7
+pole_spun E10,5/2,5 length=10.5 force=2.5 break=4.5 top=173 base=330 mass=855 transport_mass=1100 mark=bialy src=strunobet_e row=8
+pole_spun E10,5/4,3 length=10.5 force=4.3 break=7.7 top=173 base=330 mass=1055 transport_mass=1150 mark=niebieski src=strunobet_e row=9
+pole_spun E10,5/4,3(218) length=10.5 force=4.3 break=10.8 top=218 base=375 mass=1308 transport_mass=1500 mark=niebieski src=strunobet_e row=10
+pole_spun E10,5/6c length=10.5 force=6 break=10.8 top=173 base=330 mass=1055 transport_mass=1200 mark=czarny src=strunobet_e row=11
+pole_spun E10,5/6 length=10.5 force=6 break=10.8 top=218 base=375 mass=1308 transport_mass=1550 mark=czarny src=strunobet_e row=12
+pole_spun E10,5/10 length=10.5 force=10 break=18.0 top=218 base=375 mass=1428 transport_mass=1500 mark=czerwony src=strunobet_e row=13
+pole_spun E10,5/12 length=10.5 force=12 break=21.6 top=218 base=375 mass=1543 transport_mass=1500 mark=zolty src=strunobet_e row=14
+pole_spun E10,5/15c length=10.5 force=15 break=27.0 top=240 base=398 mass=1635 transport_mass=1800 mark=zielony src=strunobet_e row=15
+pole_spun E10,5/15 length=10.5 force=15 break=27.0 top=263 base=420 mass=1823 transport_mass=2000 mark=zielony src=strunobet_e row=16
+pole_spun E10,5/17,5 length=10.5 force=17.5 break=31.5 top=263 base=420 mass=1823 transport_mass=2100 mark=pomaranczowy src=strunobet_e row=17
+pole_spun E10,5/20 length=10.5 force=20 break=36.0 top=263 base=420 mass=1823 transport_mass=2000 mark=brazowy src=strunobet_e row=18
+pole_spun E10,5/25 length=10.5 force=25 break=45.0 top=263 base=420 mass=2021 transport_mass=2300 mark=fioletowy src=strunobet_e row=19
+pole_spun E10,5/30 length=10.5 force=30 break=54.0 top=308 base=466 mass=2470 transport_mass=2700 mark=szary src=strunobet_e row=20
+pole_spun E10,5/35 length=10.5 force=35 break=63.0 top=308 base=465 mass=2585 transport_mass=2800 mark=szary src=strunobet_e row=21
+pole_spun E12/2,5 length=12 force=2.5 break=4.5 top=173 base=353 mass=1172 transport_mass=1500 mark=bialy src=strunobet_e row=22
+pole_spun E12/4,3 length=12 force=4.3 break=7.7 top=173 base=353 mass=1298 transport_mass=1400 mark=niebieski src=strunobet_e row=23
+pole_spun E12/4,3(218) length=12 force=4.3 break=10.8 top=218 base=398 mass=1605 transport_mass=1800 mark=niebieski src=strunobet_e row=24
+pole_spun E12/6c length=12 force=6 break=10.8 top=173 base=353 mass=1298 transport_mass=1500 mark=czarny src=strunobet_e row=25
+pole_spun E12/6 length=12 force=6 break=10.8 top=218 base=398 mass=1605 transport_mass=1800 mark=czarny src=strunobet_e row=26
+pole_spun E12/10 length=12 force=10 break=18.0 top=218 base=398 mass=1763 transport_mass=2000 mark=czerwony src=strunobet_e row=27
+pole_spun E12/12 length=12 force=12 break=21.6 top=218 base=398 mass=1907 transport_mass=2000 mark=zolty src=strunobet_e row=28
+pole_spun E12/15c length=12 force=15 break=27.0 top=240 base=420 mass=2010 transport_mass=2200 mark=zielony src=strunobet_e row=29
+pole_spun E12/15 length=12 force=15 break=27.0 top=263 base=443 mass=2225 transport_mass=2400 mark=zielony src=strunobet_e row=30
+pole_spun E12/17,5 length=12 force=17.5 break=31.5 top=263 base=443 mass=2225 transport_mass=2800 mark=pomaranczowy src=strunobet_e row=31
+pole_spun E12/20 length=12 force=20 break=36.0 top=263 base=443 mass=2225 transport_mass=2500 mark=brazowy src=strunobet_e row=32
+pole_spun E12/25 length=12 force=25 break=45.0 top=263 base=443 mass=2472 transport_mass=2400 mark=fioletowy src=strunobet_e row=33
+pole_spun E12/30 length=12 force=30 break=54.0 top=308 base=488 mass=3017 transport_mass=3400 mark=szary src=strunobet_e row=34
+pole_spun E12/35 length=12 force=35 break=63.0 top=308 base=488 mass=3108 transport_mass=3500 mark=szary src=strunobet_e row=35
+pole_spun E13,5/2,5 length=13.5 force=2.5 break=4.5 top=173 base=375 mass=1495 transport_mass=1700 mark=bialy src=strunobet_e row=36
+pole_spun E13,5/4,3c length=13.5 force=4.3 break=7.7 top=173 base=375 mass=1593 transport_mass=1800 mark=niebieski src=strunobet_e row=37
+pole_spun E13,5/4,3 length=13.5 force=4.3 break=7.7 top=218 base=420 mass=1813 transport_mass=2300 mark=niebieski src=strunobet_e row=38
+pole_spun E13,5/6 length=13.5 force=6 break=10.8 top=218 base=420 mass=1817 transport_mass=2500 mark=czarny src=strunobet_e row=39
+pole_spun E13,5/10 length=13.5 force=10 break=18.0 top=218 base=420 mass=2130 transport_mass=2500 mark=czerwony src=strunobet_e row=40
+pole_spun E13,5/12 length=13.5 force=12 break=21.6 top=218 base=420 mass=2356 transport_mass=2700 mark=zolty src=strunobet_e row=41
+pole_spun E13,5/15 length=13.5 force=15 break=27.0 top=263 base=465 mass=2670 transport_mass=3100 mark=zielony src=strunobet_e row=42
+pole_spun E13,5/17,5 length=13.5 force=17.5 break=31.5 top=263 base=465 mass=2735 transport_mass=3000 mark=pomaranczowy src=strunobet_e row=43
+pole_spun E13,5/20 length=13.5 force=20 break=36.0 top=263 base=465 mass=2775 transport_mass=3100 mark=brazowy src=strunobet_e row=44
+pole_spun E13,5/25 length=13.5 force=25 break=45.0 top=263 base=465 mass=3086 transport_mass=3400 mark=fioletowy src=strunobet_e row=45
+pole_spun E13,5/30 length=13.5 force=30 break=54.0 top=308 base=511 mass=3606 transport_mass=4000 mark=szary src=strunobet_e row=46
+pole_spun E13,5/35 length=13.5 force=35 break=63.0 top=308 base=510 mass=3771 transport_mass=4200 mark=szary src=strunobet_e row=47
+pole_spun E15/4,3 length=15 force=4.3 break=7.7 top=218 base=443 mass=2140 transport_mass=2600 mark=niebieski src=strunobet_e row=48
+pole_spun E15/6 length=15 force=6 break=10.8 top=218 base=443 mass=2141 transport_mass=2800 mark=czarny src=strunobet_e row=49
+pole_spun E15/10 length=15 force=10 break=18.0 top=218 base=443 mass=2540 transport_mass=2900 mark=czerwony src=strunobet_e row=50
+pole_spun E15/12 length=15 force=12 break=21.6 top=218 base=443 mass=2809 transport_mass=3000 mark=zolty src=strunobet_e row=51
+pole_spun E15/15 length=15 force=15 break=27.0 top=263 base=488 mass=3131 transport_mass=3500 mark=zielony src=strunobet_e row=52
+pole_spun E15/17,5 length=15 force=17.5 break=31.5 top=263 base=488 mass=3175 transport_mass=3700 mark=pomaranczowy src=strunobet_e row=53
+pole_spun E15/20 length=15 force=20 break=36.0 top=263 base=488 mass=3225 transport_mass=3600 mark=brazowy src=strunobet_e row=54
+pole_spun E15/25 length=15 force=25 break=45.0 top=263 base=488 mass=3609 transport_mass=4000 mark=fioletowy src=strunobet_e row=55
+pole_spun E15/30 length=15 force=30 break=54.0 top=308 base=533 mass=3820 transport_mass=4200 mark=szary src=strunobet_e row=56
+pole_spun E16,5/4,3 length=16.5 force=4.3 break=7.7 top=218 base=465 mass=2410 transport_mass=3100 mark=niebieski src=strunobet_e row=57
+pole_spun E16,5/6 length=16.5 force=6 break=10.8 top=218 base=465 mass=2503 transport_mass=3200 mark=czarny src=strunobet_e row=58
+pole_spun E16,5/10 length=16.5 force=10 break=18.0 top=240 base=488 mass=3576 transport_mass=3600 mark=czerwony src=strunobet_e row=59
+pole_spun E16,5/12 length=16.5 force=12 break=21.6 top=263 base=510 mass=3370 transport_mass=3700 mark=zolty src=strunobet_e row=60
+pole_spun E16,5/15 length=16.5 force=15 break=27.0 top=263 base=510 mass=3670 transport_mass=4000 mark=zielony src=strunobet_e row=61
+pole_spun E16,5/17,5 length=16.5 force=17.5 break=31.5 top=263 base=510 mass=3800 transport_mass=4200 mark=pomaranczowy src=strunobet_e row=62
+pole_spun E16,5/20 length=16.5 force=20 break=36.0 top=308 base=555 mass=4178 transport_mass=4600 mark=brazowy src=strunobet_e row=63
+pole_spun E16,5/25 length=16.5 force=25 break=45.0 top=308 base=555 mass=4325 transport_mass=4700 mark=fioletowy src=strunobet_e row=64
+pole_spun E18/4,3 length=18 force=4.3 break=7.7 top=218 base=488 mass=2785 transport_mass=3200 mark=niebieski src=strunobet_e row=65
+pole_spun E18/6 length=18 force=6 break=10.8 top=218 base=488 mass=2886 transport_mass=3300 mark=czarny src=strunobet_e row=66
+pole_spun E18/10 length=18 force=10 break=18.0 top=240 base=510 mass=3840 transport_mass=4200 mark=czerwony src=strunobet_e row=67
+pole_spun E18/12 length=18 force=12 break=21.6 top=263 base=533 mass=4230 transport_mass=4600 mark=zolty src=strunobet_e row=68
+pole_spun E18/15 length=18 force=15 break=27.0 top=263 base=533 mass=4640 transport_mass=4900 mark=zielony src=strunobet_e row=69
+pole_spun E18/17,5 length=18 force=17.5 break=31.5 top=263 base=533 mass=4900 transport_mass=5000 mark=pomaranczowy src=strunobet_e row=70
+pole_spun E18/20 length=18 force=20 break=36.0 top=308 base=578 mass=4944 transport_mass=5500 mark=brazowy src=strunobet_e row=71
+pole_spun E18/25 length=18 force=25 break=45.0 top=308 base=578 mass=5114 transport_mass=5600 mark=fioletowy src=strunobet_e row=72
+
+# Reinforced concrete two-branch poles of type ZN (nN lines). The openings of the middle part (two branches) are measured
+# off the maker's drawing, which gives no dimensions for them
+pole_zn ZN9/200 length=9.2 top_a=100 top_b=150 base_c=165 base_d=242 force_x=235 force_y=129 mass=540 openings_from=0.21 openings_to=0.70 openings=9 tie=60 src=strunobet_zn check="openings measured off the drawing"
+pole_zn ZN10/200 length=10.0 top_a=100 top_b=150 base_c=170 base_d=250 force_x=246 force_y=135 mass=615 openings_from=0.21 openings_to=0.70 openings=9 tie=60 src=strunobet_zn check="openings measured off the drawing"
+pole_zn ZN12/200 length=12.0 top_a=100 top_b=150 base_c=184 base_d=270 force_x=261 force_y=143 mass=840 openings_from=0.21 openings_to=0.70 openings=9 tie=60 src=strunobet_zn check="openings measured off the drawing"
+pole_zn ZN9/300 length=9.2 top_a=120 top_b=170 base_c=185 base_d=262 force_x=384 force_y=233 mass=710 openings_from=0.21 openings_to=0.70 openings=9 tie=100 src=strunobet_zn check="openings measured off the drawing"
+pole_zn ZN10/300 length=10.0 top_a=120 top_b=170 base_c=190 base_d=270 force_x=376 force_y=224 mass=810 openings_from=0.21 openings_to=0.70 openings=9 tie=100 src=strunobet_zn check="openings measured off the drawing"
+pole_zn ZN12/300 length=12.0 top_a=120 top_b=170 base_c=204 base_d=290 force_x=379 force_y=231 mass=1060 openings_from=0.21 openings_to=0.70 openings=9 tie=100 src=strunobet_zn check="openings measured off the drawing"
+
+# Spun lighting poles EOP with the thickened butt for the fuse and connection box, a head for the arm.
+# The step is 3500 mm above the butt as the drawing gives it; the door of the box is 400 mm high, its bottom 2210 mm
+# above the butt
+pole_lighting EOP9/2,5 length=9.0 top=150 base=330 upper=240 lower=285 step=3500 force=2.5 break=4.5 mass=800 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
+pole_lighting EOP10,5/2,5 length=10.5 top=150 base=352 upper=262 lower=285 step=3500 force=2.5 break=4.5 mass=1000 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
+pole_lighting EOP12/2,5 length=12.0 top=150 base=375 upper=281 lower=330 step=3500 force=2.5 break=4.5 mass=1185 door=400x265 door_bottom=2210 src=strunobet_eop check="door width estimated"
+
+# Round tapered steel lighting poles, hot-dip galvanised. Elektromontaz PC-3: on a flange, wall 3 mm, the foundation F100/200
+# up to 7 m and F150/200 above, its top 0.3 m square, the bolts 200 mm apart
+pole_steel S-60PC-3 mount=flange foundation=F100/200 plinth=300 bolts=200 height=6.0 top=60 base=136 wall=3 mass=48 moment=5.7 door=400x85 door_bottom=400 src=elektromontaz_pc3
+pole_steel S-70PC-3 mount=flange foundation=F100/200 plinth=300 bolts=200 height=7.0 top=60 base=148.5 wall=3 mass=58 moment=7.2 door=400x85 door_bottom=400 src=elektromontaz_pc3
+pole_steel S-80PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=8.0 top=60 base=161 wall=3 mass=69 moment=8.5 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-90PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=9.0 top=60 base=173.5 wall=3 mass=81 moment=10.2 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-100PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=10.0 top=60 base=186 wall=3 mass=94 moment=12.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-110PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=11.0 top=60 base=198.5 wall=3 mass=107 moment=14.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+pole_steel S-120PC-3 mount=flange foundation=F150/200 plinth=300 bolts=200 height=12.0 top=60 base=210 wall=3 mass=122 moment=16.1 door=400x90 door_bottom=600 src=elektromontaz_pc3
+# RMS SSO on a flange (P): the foundation FBw-150 (FBw-100 for the park poles up to 5.5 m), the bolts 220 (190) mm apart.
+# The side of the top of the foundation isn't in the table and is read off the drawing
+pole_steel SSO60/60/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=60 base=120 wall=3 mass=52 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/70/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=60 base=130 wall=3 mass=62 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/80/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=60 base=140 wall=3 mass=72 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/90/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=60 base=150 wall=3 mass=82 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/100/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=60 base=160 wall=3 mass=95 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/110/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=60 base=170 wall=3 mass=107 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/120/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=12.0 top=60 base=180 wall=3 mass=120 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/60/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=76 base=136 wall=3 mass=60 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/70/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=76 base=146 wall=3 mass=71 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/80/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=76 base=156 wall=3 mass=82 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/90/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=76 base=166 wall=3 mass=95 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/100/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=76 base=176 wall=3 mass=108 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/110/3P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=76 base=186 wall=3 mass=121 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/60/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=6.0 top=76 base=136 wall=4 mass=76 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/70/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=7.0 top=76 base=146 wall=4 mass=91 src=rms_sso check="plinth read off the drawing; height printed 7,6 in the table, 7.0 by the code and the base"
+pole_steel SSO76/80/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=8.0 top=76 base=156 wall=4 mass=106 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/90/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=9.0 top=76 base=166 wall=4 mass=123 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/100/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=10.0 top=76 base=176 wall=4 mass=140 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO76/110/4P mount=flange foundation=FBw-150 plinth=350 bolts=220 height=11.0 top=76 base=186 wall=4 mass=158 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/30/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=3.0 top=60 base=90 wall=3 mass=22 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/35/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=3.5 top=60 base=95 wall=3 mass=26 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/40/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=4.0 top=60 base=100 wall=3 mass=30 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/45/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=4.5 top=60 base=105 wall=3 mass=34 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/50/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=5.0 top=60 base=110 wall=3 mass=38 src=rms_sso check="plinth read off the drawing"
+pole_steel SSO60/55/3P mount=flange foundation=FBw-100 plinth=350 bolts=190 height=5.5 top=60 base=115 wall=3 mass=48 src=rms_sso check="plinth read off the drawing"
+# RMS SSO set in the ground: the height above the ground and the depth below it
+pole_steel SSO60/60/3 mount=buried height=6.0 depth=0.9 top=60 base=129 wall=3 mass=50 src=rms_sso
+pole_steel SSO60/70/3 mount=buried height=7.0 depth=1.0 top=60 base=140 wall=3 mass=61 src=rms_sso
+pole_steel SSO60/80/3 mount=buried height=8.0 depth=1.1 top=60 base=151 wall=3 mass=74 src=rms_sso
+pole_steel SSO60/90/3 mount=buried height=9.0 depth=1.2 top=60 base=162 wall=3 mass=87 src=rms_sso
+pole_steel SSO60/100/3 mount=buried height=10.0 depth=1.3 top=60 base=173 wall=3 mass=102 src=rms_sso
+pole_steel SSO60/110/3 mount=buried height=11.0 depth=1.4 top=60 base=184 wall=3 mass=117 src=rms_sso
+pole_steel SSO76/60/3 mount=buried height=6.0 depth=1.0 top=76 base=146 wall=3 mass=59 src=rms_sso
+pole_steel SSO76/70/3 mount=buried height=7.0 depth=1.1 top=76 base=157 wall=3 mass=72 src=rms_sso
+pole_steel SSO76/80/3 mount=buried height=8.0 depth=1.2 top=76 base=168 wall=3 mass=85 src=rms_sso
+pole_steel SSO76/90/3 mount=buried height=9.0 depth=1.3 top=76 base=179 wall=3 mass=100 src=rms_sso
+pole_steel SSO76/100/3 mount=buried height=10.0 depth=1.4 top=76 base=190 wall=3 mass=116 src=rms_sso
+pole_steel SSO76/110/3 mount=buried height=11.0 depth=1.5 top=76 base=200 wall=3 mass=133 src=rms_sso
+pole_steel SSO76/60/4 mount=buried height=6.0 depth=0.9 top=76 base=144 wall=4 mass=78 src=rms_sso
+pole_steel SSO76/70/4 mount=buried height=7.0 depth=1.0 top=76 base=156 wall=4 mass=95 src=rms_sso
+pole_steel SSO76/80/4 mount=buried height=8.0 depth=1.1 top=76 base=167 wall=4 mass=113 src=rms_sso
+pole_steel SSO76/90/4 mount=buried height=9.0 depth=1.2 top=76 base=178 wall=4 mass=132 src=rms_sso
+pole_steel SSO76/100/4 mount=buried height=10.0 depth=1.3 top=76 base=189 wall=4 mass=153 src=rms_sso
+pole_steel SSO76/110/4 mount=buried height=11.0 depth=1.4 top=76 base=200 wall=4 mass=175 src=rms_sso check="height printed 10,0 in the table, 11.0 by the code"
+pole_steel SSO60/30/3 mount=buried height=3.0 depth=0.7 top=60 base=97 wall=3 mass=23 src=rms_sso
+pole_steel SSO60/35/3 mount=buried height=3.5 depth=0.7 top=60 base=102 wall=3 mass=26 src=rms_sso
+pole_steel SSO60/40/3 mount=buried height=4.0 depth=0.8 top=60 base=108 wall=3 mass=31 src=rms_sso
+pole_steel SSO60/45/3 mount=buried height=4.5 depth=0.8 top=60 base=113 wall=3 mass=35 src=rms_sso
+pole_steel SSO60/50/3 mount=buried height=5.0 depth=0.8 top=60 base=118 wall=3 mass=39 src=rms_sso
+pole_steel SSO60/55/3 mount=buried height=5.5 depth=0.9 top=60 base=124 wall=3 mass=45 src=rms_sso
+
+# Single arms W1: a tube 48.3 mm, 300 mm straight on the head, a bend of radius 170 mm, then the reach at its tilt
+arm W1-50/0 reach=50 tilt=0 height=49 mass=2.58 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-50/5 reach=50 tilt=5 height=52 mass=2.58 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-50/10 reach=50 tilt=10 height=55 mass=2.58 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-50/15 reach=50 tilt=15 height=58 mass=2.61 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-50/20 reach=50 tilt=20 height=61 mass=2.64 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-100/0 reach=100 tilt=0 height=39 mass=3.99 tube=48.3 vertical=300 bend=170 src=strunobet_w1 check="H 39 cm w tabeli producenta odstaje od 49 cm pozostalych wysiegnikow 0 stopni"
+arm W1-100/5 reach=100 tilt=5 height=57 mass=4.0 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-100/10 reach=100 tilt=10 height=64 mass=4.03 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-100/15 reach=100 tilt=15 height=71 mass=4.08 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-100/20 reach=100 tilt=20 height=78 mass=4.15 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-150/0 reach=150 tilt=0 height=49 mass=5.41 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-150/5 reach=150 tilt=5 height=61 mass=5.42 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-150/10 reach=150 tilt=10 height=73 mass=5.47 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-150/15 reach=150 tilt=15 height=84 mass=5.54 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-150/20 reach=150 tilt=20 height=95 mass=5.65 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-200/0 reach=200 tilt=0 height=49 mass=8.03 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-200/5 reach=200 tilt=5 height=65 mass=8.05 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-200/10 reach=200 tilt=10 height=81 mass=8.13 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-200/15 reach=200 tilt=15 height=97 mass=8.25 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-200/20 reach=200 tilt=20 height=112 mass=8.43 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-250/0 reach=250 tilt=0 height=49 mass=12.72 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-250/5 reach=250 tilt=5 height=70 mass=12.76 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-250/10 reach=250 tilt=10 height=90 mass=12.88 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-250/15 reach=250 tilt=15 height=110 mass=13.08 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+arm W1-250/20 reach=250 tilt=20 height=130 mass=13.39 tube=48.3 vertical=300 bend=170 src=strunobet_w1
+
+# Self-supporting insulated aerial bundles AsXSn 0,6/1 kV (all the cores carry the tension). The reference stress is the
+# normal tension of the LSNi/Lnni catalogue's worked example for 4x70+35 (4.3 kN), spread over the phase cores; the other
+# sections take the same stress until their tables are copied in
+conductor AsXSn2x16 kind=bundle cores=2 area=16 diameter=13.4 mass=128 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn2x25 kind=bundle cores=2 area=25 diameter=17.0 mass=197 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x16 kind=bundle cores=4 area=16 diameter=16.2 mass=266 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x25 kind=bundle cores=4 area=25 diameter=20.1 mass=394 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x35 kind=bundle cores=4 area=35 diameter=23.2 mass=512 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x50 kind=bundle cores=4 area=50 diameter=27.1 mass=683 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x70 kind=bundle cores=4 area=70 diameter=31.2 mass=941 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="material constants to be confirmed; stress from ensto_lsni 4x70+35, 4.3 kN"
+conductor AsXSn4x95 kind=bundle cores=4 area=95 diameter=36.5 mass=1277 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+conductor AsXSn4x120 kind=bundle cores=4 area=120 diameter=40.2 mass=1564 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=elpar_asxsn check="stress and material constants to be confirmed"
+
+# Bare steel-aluminium conductors AFL-6 for 15 kV lines, one a phase. The reference stress is the normal one, at -5 C
+# under the normal ice, taken as three times the weight of the conductor until the ice of PN-E-05100-1 is copied in
+conductor AFL-6_35 kind=bare cores=1 area=40.1 diameter=8.1 mass=140 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=onninen_afl check="area, stress, ice load and material constants to be confirmed"
+conductor AFL-6_50 kind=bare cores=1 area=56.3 diameter=9.6 mass=196 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=bn83_0325_12 check="diameter, mass, area, stress, ice load and material constants to be confirmed"
+conductor AFL-6_70 kind=bare cores=1 area=79.4 diameter=11.3 mass=275 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=bn83_0325_12 check="mass, area, stress, ice load and material constants to be confirmed"
+
+# Street luminaires. The bodies are drawn in grey, the bowl lit at night. flux_kind=lamp: the flux of the lamp the
+# luminaire takes (the luminaire gives less by its light output ratio, lor=, taken from the photometry of the same variant
+# where it's found). tilt: the standard tilt of the sheet (the SGS102: 15 degrees post-top and side entry)
+luminaire SGS102-150 maker=Philips name="Malaga SGS102 SON-T 150 W" power=150 flux=16600 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia; no photometry of this variant found for its lor: the flux of the lamp as it is"
+luminaire SGS102-100 maker=Philips name="Malaga SGS102 SON-T 100 W" power=100 flux=9500 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia; no photometry of this variant found for its lor: the flux of the lamp as it is"
+luminaire BRP101-LED44 maker=Philips name="CoreLine Malaga LED BRP101 LED44/740" power=25 flux=3784 flux_kind=luminaire cct=4000 tilt=0 spigot=42-60 length=470 width=200 height=90 src=philips_brp101 check="body dimensions estimated"
+luminaire BRP101-LED41 maker=Philips name="CoreLine Malaga LED BRP101 LED41/730" power=28 flux=3526 flux_kind=luminaire cct=3000 tilt=0 spigot=42-60 length=470 width=200 height=90 src=philips_brp101 check="body dimensions estimated"
+luminaire BRP102-LED110 maker=Philips name="CoreLine Malaga LED BRP102 LED110/740" power=69 flux=9680 flux_kind=luminaire cct=4000 tilt=0 spigot=42-60 length=640 width=260 height=100 src=philips_brp101 check="body dimensions estimated"
+luminaire BRP102-LED103 maker=Philips name="CoreLine Malaga LED BRP102 LED103/730" power=69 flux=9240 flux_kind=luminaire cct=3000 tilt=0 spigot=42-60 length=640 width=260 height=100 src=philips_brp101 check="body dimensions estimated"
+luminaire ISKRA-LED24 maker=Rosa name="ISKRA LED 24" power=30 flux=3600 flux_kind=luminaire cct=2700 tilt=0 spigot=42-60 length=450 width=180 height=90 src=rosa_iskra check="body dimensions and spigot estimated"
+luminaire SLV-60 maker=Ledvance name="Streetlight Value 60 W 3000 K" power=60 flux=7200 flux_kind=luminaire cct=3000 tilt=0 spigot=42-60 length=560 width=220 height=90 src=ledvance_slv check="body dimensions and spigot estimated"
+luminaire STREETOS-100 maker="Spectrum LED" name="STREETOS 100 W" power=100 flux=14600 flux_kind=luminaire cct=4000 tilt=0 spigot=42-60 length=600 width=240 height=100 beam=130/80 src=spectrum_streetos check="body dimensions and spigot estimated"
+
+# How deep the poles are set. The LSNi catalogue computes the moments for 2 m in the ground
+embedment spun depth=2.0 src=ensto_lsni
+embedment zn depth=1.8 src=ensto_lsni check="estimated for the ZN poles"
+embedment lighting depth=1.6 src=strunobet_eop check="estimated off the EOP drawing: the cable inlet 1110 mm above the butt goes under ground"
+
+# The least height of a conductor in the middle of a span over the ground (nN, N SEP-E-003: 4.5 m and 0.5 m spare)
+clearance ground_lv height=5.0 src=ensto_lsni
+
+# The clearances the power line tool keeps with the fittings it puts on a pole: the top of an arm with its luminaire this
+# far below the lowest conductor, and nothing a conductor or an arm is fixed with lower than this over the ground
+clearance arm_conductors height=0.6 src=simulator
+clearance fittings_ground height=4.0 src=simulator
+
+# The fittings the conductors are fixed with. Their places and sizes are those of the usual fittings; the cards of the
+# albums give them per pole, which the editor will take once they're copied in
+clamp ABC-bracket drop=0.30 offset=0.12 width=60 height=120 depth=80 src=ensto_lsni check="estimated: a bracket with a suspension clamp of the Ensto system"
+crossarm SN-flat drop=0.25 length=1.90 section=80 positions=-0.80/0.35/0.80 insulator=210 insulator_diameter=120 src=ensto_lsni check="estimated: a flat 15 kV crossarm with pin insulators"
+
+# A light of HotspotPower 100 % is one of 3183 cd: 10 000 lm spread in a cone of 120 degrees. The luminaires get the power of
+# their luminous intensity: their flux spread over their cone
+photometry light reference=3183 src=simulator

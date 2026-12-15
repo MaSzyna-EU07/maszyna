@@ -287,6 +287,34 @@ buffer_manager::create( std::string const &Filename ) {
     return null_handle;
 }
 
+audio::buffer_handle
+buffer_manager::create_generated( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
+
+    auto const key { paths::sounds + ToLower( Name ) };
+    if( auto const lookup { find_buffer( key ) }; lookup != null_handle ) {
+        return lookup;
+    }
+    if( auto const file { find_file( key ) }; false == file.empty() ) {
+        return emplace( file );
+    }
+    openal_buffer buffer;
+    buffer.name = key;
+    buffer.rate = Rate;
+    if( nullptr != ::alcGetCurrentContext() ) {
+        decoded_sound sound;
+        sound.samples = Samples;
+        sound.rate = Rate;
+        buffer.id = upload_sound( sound );
+    }
+    // without an audio device (the sound off, as in a test run) the sound is known by its name, as emplace() keeps a file, but
+    // no AL buffer is asked for: there is no context to make it in
+    buffer_handle const handle { m_buffers.size() };
+    m_buffers.emplace_back( std::move( buffer ) );
+    m_buffermappings.emplace( key, handle );
+    WriteLog( "sound: made \"" + key + "\"" );
+    return handle;
+}
+
 // creates buffer object holding provided 16 bit mono samples made by the code, under specified name. returns: handle to the buffer
 audio::buffer_handle
 buffer_manager::create( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
@@ -382,7 +410,15 @@ audio::buffer_handle
 buffer_manager::emplace( std::string Filename ) {
 
     buffer_handle const handle { m_buffers.size() };
-    if( nullptr == ::alcGetCurrentContext() ) {
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) finds the file but doesn't decode it. the sound is there, silent as
+        // with the sound off: whoever asks whether a vehicle has a sound (the AI waits for the guard's whistle it has) gets
+        // the same answer as with the assets
+        openal_buffer buffer;
+        buffer.name = Filename;
+        m_buffers.emplace_back( std::move( buffer ) );
+    }
+    else if( nullptr == ::alcGetCurrentContext() ) {
         // no audio device (the sound off, as in a test run): the decoded samples would have nowhere to go, upload_sound() makes
         // no buffer without a context. the file is found and its caption read, as with the device, but it isn't decoded:
         // the decoding took a fifth of the loading of a scenery in a test run
@@ -434,15 +470,24 @@ buffer_manager::find_buffer( std::string const &Buffername ) const {
         return null_handle;
 }
 
-std::string
-buffer_manager::find_file( std::string const &Filename ) const {
+void
+buffer_manager::clear_file_lookups() {
 
+    m_filelookups.clear();
+}
+
+std::string
+buffer_manager::find_file( std::string const &Filename ) {
+
+    if( auto const known { m_filelookups.find( Filename ) }; known != m_filelookups.end() ) {
+        return known->second;
+    }
     auto const lookup {
         FileExists(
             { Filename },
             { ".ogg", ".flac", ".wav", ".opus", ".mp3" } ) };
 
-    return lookup.first + lookup.second;
+    return m_filelookups.try_emplace( Filename, lookup.first + lookup.second ).first->second;
 }
 
 } // audio

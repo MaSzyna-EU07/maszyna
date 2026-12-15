@@ -160,7 +160,7 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     return OK; /*czy jest nastepna stacja*/
 }
 
-bool Mtable::TTrainParameters::RewindTimeTable(std::string actualStationName) {
+bool Mtable::TTrainParameters::RewindTimeTable(std::string const &actualStationName) {
 
     // the text of a W4 or a plain name, spelled the way its file has it: with or without the polish letters, in any case
     auto const isstoppoint { actualStationName.starts_with( timetable::stop_point_prefix ) };
@@ -280,7 +280,6 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 // wywoływane z numerem ostatniego przetworzonego przystanku
 {
     int i = StationCount;
-    // TTVmax:=vActual;  {PROWIZORKA!!!}
     while (i >= 0 && TimeTable[i].vmax == -1)
     {
         TimeTable[i].vmax = static_cast<float>(vActual); // prędkość dojazdu do przystanku i
@@ -288,17 +287,73 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
     }
 }
 
-// bool TTrainParameters::LoadTTfile(std::string scnpath, int iPlus, double vmax)
-//{
-//	return false;
-//}
+namespace {
 
-bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double vmax)
-// wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
+// the timetable of the train read from its file next to the scenery, or the speed which a number in place of the name
+// of the timetable gives. returns the conversion error, 0 when there is none
+int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
 {
     std::string s;
     std::ifstream fin;
 
+    int conversionerror = 0;
+    s = scnpath + train.TrainName + ".txt";
+	replace_slashes(s);
+    // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
+    // (kolejny pociąg dostaje numer +2)
+    fin.open(s.c_str()); // otwieranie pliku
+    if (false == fin.is_open())
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        if (auto const cased{FileCased(s)}; false == cased.empty())
+        {
+            fin.clear();
+            fin.open(cased);
+        }
+    }
+	replace_slashes(s);
+
+    if (!fin.is_open())
+    { // jeśli nie ma pliku
+        vmax = atoi(train.TrainName.c_str()); // nie ma pliku ale jest liczba
+        if (vmax > 10 && vmax < 200)
+        {
+            train.TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
+            train.UpdateVelocity(train.StationCount, vmax); // ograniczenie do prędkości startowej
+            conversionerror = 0;
+        }
+        else
+            conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
+    }
+    else
+    { /*analiza rozkładu jazdy*/
+        timetable_data data;
+        data.TrainName = train.TrainName;
+        conversionerror = read_timetable( fin, data );
+        fin.close();
+        train.TrainName = data.TrainName;
+        train.TrainCategory = data.TrainCategory;
+        train.TrainLabel = data.TrainLabel;
+        train.Relation1 = data.Relation1;
+        train.Relation2 = data.Relation2;
+        train.RelationLabel1 = data.RelationLabel1;
+        train.RelationLabel2 = data.RelationLabel2;
+        train.BrakeRatio = data.BrakeRatio;
+        train.LocSeries = data.LocSeries;
+        train.LocLoad = data.LocLoad;
+        train.StationCount = data.StationCount;
+        for( auto i = 0; i <= MaxTTableSize; ++i ) {
+            static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
+        }
+    }
+    return conversionerror;
+}
+
+} // namespace
+
+bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double vmax)
+// wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
+{
     int conversionerror = 0;
     if (TrainName == "")
     { // jeśli pusty rozkład
@@ -306,55 +361,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     }
     else
     {
-        s = scnpath + TrainName + ".txt";
-		replace_slashes(s);
-        // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
-        // (kolejny pociąg dostaje numer +2)
-        fin.open(s.c_str()); // otwieranie pliku
-        if (false == fin.is_open())
-        {
-            // the name of the train comes in lowercase, the file can be named in another case
-            if (auto const cased{FileCased(s)}; false == cased.empty())
-            {
-                fin.clear();
-                fin.open(cased);
-            }
-        }
-		replace_slashes(s);
-
-        if (!fin.is_open())
-        { // jeśli nie ma pliku
-            vmax = atoi(TrainName.c_str()); // nie ma pliku ale jest liczba
-            if (vmax > 10 && vmax < 200)
-            {
-                TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
-                UpdateVelocity(StationCount, vmax); // ograniczenie do prędkości startowej
-                conversionerror = 0;
-            }
-            else
-                conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
-        }
-        else
-        { /*analiza rozkładu jazdy*/
-            timetable_data data;
-            data.TrainName = TrainName;
-            conversionerror = read_timetable( fin, data );
-            fin.close();
-            TrainName = data.TrainName;
-            TrainCategory = data.TrainCategory;
-            TrainLabel = data.TrainLabel;
-            Relation1 = data.Relation1;
-            Relation2 = data.Relation2;
-            RelationLabel1 = data.RelationLabel1;
-            RelationLabel2 = data.RelationLabel2;
-            BrakeRatio = data.BrakeRatio;
-            LocSeries = data.LocSeries;
-            LocLoad = data.LocLoad;
-            StationCount = data.StationCount;
-            for( auto i = 0; i <= MaxTTableSize; ++i ) {
-                static_cast<TMTableEntry &>( TimeTable[ i ] ) = data.TimeTable[ i ];
-            }
-        }
+        conversionerror = loadTimetable( *this, scnpath, vmax );
     }
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
     if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu

@@ -83,8 +83,7 @@ glm::dvec3 facing_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way) {
 }
 
 bool usable(cameraviews::placement const &Place) {
-	auto const finite{[](glm::dvec3 const &Value) { return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z); }};
-	if (false == (finite(Place.eye) && finite(Place.target) && finite(Place.up))) {
+	if (auto const finite{[](glm::dvec3 const &Value) { return std::isfinite(Value.x) && std::isfinite(Value.y) && std::isfinite(Value.z); }}; false == (finite(Place.eye) && finite(Place.target) && finite(Place.up))) {
 		return false;
 	}
 	auto const look{Place.target - Place.eye};
@@ -107,11 +106,13 @@ std::vector<TDynamicObject *> consist_views::train_of(TDynamicObject *Driven) {
 	if (first == nullptr) {
 		first = Driven;
 	}
-	for (auto *vehicle{first}; vehicle != nullptr && train.size() < train_limit; vehicle = vehicle->Next()) {
+	auto *vehicle{first};
+	while (vehicle != nullptr && train.size() < train_limit) {
 		if (std::ranges::find(train, vehicle) != train.end()) {
 			break;
 		}
 		train.push_back(vehicle);
+		vehicle = vehicle->Next();
 	}
 	if (std::ranges::find(train, Driven) == train.end()) {
 		// the controller's list is behind the couplings: the driven vehicle alone, until it catches up
@@ -153,7 +154,7 @@ double consist_views::gap_beyond(TDynamicObject const *Vehicle, VehicleEnd const
 	return std::max(0.0, static_cast<double>(neighbour.distance));
 }
 
-consist_views::coupling_place consist_views::coupling_at(std::vector<TDynamicObject *> const &Train, int const Index) {
+consist_views::coupling_place consist_views::coupling_at(std::span<TDynamicObject *const> const Train, int const Index) {
 	auto const count{static_cast<int>(Train.size())};
 	coupling_place place;
 	if (Index > 0 && Index < count) {
@@ -171,7 +172,10 @@ consist_views::coupling_place consist_views::coupling_at(std::vector<TDynamicObj
 	// an end of the train, perhaps with another vehicle coming closer to it
 	auto const front{Index <= 0};
 	auto *vehicle{front ? Train.front() : Train.back()};
-	auto const *inner{count > 1 ? Train[front ? 1 : count - 2] : nullptr};
+	TDynamicObject const *inner{nullptr};
+	if (count > 1) {
+		inner = Train[front ? 1 : count - 2];
+	}
 	auto const outer{outer_end(vehicle, inner, NumberOf(front ? VehicleEnd::front : VehicleEnd::rear))};
 	place.vehicle = vehicle;
 	place.coupler = coupler_of(vehicle, EndOf(outer));
@@ -228,7 +232,7 @@ cameraviews::placement consist_views::place_orbit(TCamera &Camera, double const 
 	return cameraviews::orbit_placement(m_orbit, pose);
 }
 
-cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven, double const Seconds) {
+cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std::span<TDynamicObject *const> const Train, TDynamicObject const *Driven, double const Seconds) {
 	auto const pose{pose_of(m_vehicle)};
 	auto length{0.0};
 	for (auto const *vehicle : Train) {
@@ -255,8 +259,7 @@ cameraviews::placement consist_views::place_coupling(TCamera const &Camera, std:
 }
 
 cameraviews::placement consist_views::place_trackside(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven) {
-	auto const motion{motion_of(Train, Driven)};
-	if (cameraviews::trackside_expired(m_trackside, motion)) {
+	if (auto const motion{motion_of(Train, Driven)}; cameraviews::trackside_expired(m_trackside, motion)) {
 		m_trackside = cameraviews::trackside_next(m_trackside, motion);
 	}
 	return cameraviews::trackside_placement(m_trackside, cameraviews::orbit_centre(pose_of(m_vehicle)));
@@ -292,19 +295,20 @@ TDynamicObject *consist_views::update(TCamera &Camera, TDynamicObject *Driven, d
 	}
 	pick(train, Driven);
 	cameraviews::placement place;
+	using enum kind;
 	switch (m_view) {
-	case kind::orbit:
+	case orbit:
 		place = place_orbit(Camera, Seconds);
 		break;
-	case kind::shunting:
+	case shunting:
 		// straight down, the mouse would only tilt it off the train
 		Camera.Angle = {};
 		place = place_shunting(Camera, train, Driven, Seconds);
 		break;
-	case kind::coupling:
+	case coupling:
 		place = place_coupling(Camera, train, Seconds);
 		break;
-	case kind::trackside:
+	case trackside:
 		place = place_trackside(train, Driven);
 		break;
 	}

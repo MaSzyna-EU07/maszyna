@@ -166,6 +166,7 @@ std::optional<Supercompression> supercompressionOf(std::uint32_t const Scheme, s
 // what the key/value data says of the first row of the levels
 Origin originOf(std::span<std::uint8_t const> const KeyValues)
 {
+	using enum Origin;
 	std::string_view const orientationKey{"KTXorientation"};
 	std::size_t offset{0};
 	while (offset + 4 <= KeyValues.size())
@@ -175,13 +176,13 @@ Origin originOf(std::span<std::uint8_t const> const KeyValues)
 		if (length > KeyValues.size() - offset)
 		{
 			// a broken entry, nothing after it can be trusted
-			return Origin::unstated;
+			return unstated;
 		}
 		std::string_view const entry{reinterpret_cast<char const *>(KeyValues.data() + offset), length};
 		// each entry is padded to 4 bytes
 		offset += (length + 3) & ~std::size_t{3};
 		auto const keyEnd{entry.find('\0')};
-		if ((keyEnd == std::string_view::npos) || (entry.substr(0, keyEnd) != orientationKey))
+		if ((keyEnd != orientationKey.size()) || (false == entry.starts_with(orientationKey)))
 		{
 			continue;
 		}
@@ -189,15 +190,15 @@ Origin originOf(std::span<std::uint8_t const> const KeyValues)
 		auto const value{entry.substr(keyEnd + 1)};
 		if (value.size() < 2)
 		{
-			return Origin::unstated;
+			return unstated;
 		}
 		if (value[1] == 'u')
 		{
-			return Origin::bottom;
+			return bottom;
 		}
-		return (value[1] == 'd' ? Origin::top : Origin::unstated);
+		return (value[1] == 'd' ? top : unstated);
 	}
-	return Origin::unstated;
+	return unstated;
 }
 
 // the levels of the index, checked against the size of the file and of the image
@@ -221,8 +222,7 @@ bool readLevelIndex(std::istream &Stream, Header const &Head, std::uint64_t cons
 		}
 		auto const expected{LevelBytes(Image.format, LevelExtent(Image.width, level), LevelExtent(Image.height, level))};
 		// the level packed with zstd is unpacked into a buffer of the size the file gives, which has to be the size of the level
-		auto const whole{Image.supercompression == Supercompression::none ? read.length >= expected : read.uncompressedLength == expected};
-		if (false == whole)
+		if (auto const whole{Image.supercompression == Supercompression::none ? read.length >= expected : read.uncompressedLength == expected}; false == whole)
 		{
 			Error = std::format("level {} doesn't hold the {} bytes of its texels", level, expected);
 			return false;
@@ -356,8 +356,7 @@ bool readLevel(std::istream &Stream, Description const &Image, std::size_t const
 		Error = std::format("level {} couldn't be read", Index);
 		return false;
 	}
-	auto const unpacked{ZSTD_decompress(target.data(), target.size(), Packed.data(), Packed.size())};
-	if ((ZSTD_isError(unpacked) != 0) || (unpacked != expected))
+	if (auto const unpacked{ZSTD_decompress(target.data(), target.size(), Packed.data(), Packed.size())}; (ZSTD_isError(unpacked) != 0) || (unpacked != expected))
 	{
 		Data.resize(start);
 		Error = std::format("level {} couldn't be unpacked", Index);
@@ -484,7 +483,8 @@ bool ReadLevels(std::istream &Stream, Description const &Image, std::size_t cons
 
 bool CanFlip(Format const Value)
 {
-	return (Value != Format::bc6h) && (Value != Format::bc6hSigned) && (Value != Format::bc7);
+	using enum Format;
+	return (Value != bc6h) && (Value != bc6hSigned) && (Value != bc7);
 }
 
 void FlipLevels(Format const Value, std::span<std::uint8_t> const Data, std::uint32_t const Width, std::uint32_t const Height, std::size_t const Count)

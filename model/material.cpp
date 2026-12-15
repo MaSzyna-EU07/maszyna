@@ -294,7 +294,7 @@ void opengl_material::finalize(bool Loadnow)
 
     for (auto it : shader->texture_conf)
     {
-        gfx::shader_texture_entry &entry = it.second;
+        gfx::shader_texture_entry const &entry = it.second;
         if( ( textures[ entry.id ] == null_handle ) && ( entry.fallback != gfx::shader_texture_default::none ) ) {
             // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
             auto const fallback { default_texture( entry.fallback ) };
@@ -423,7 +423,10 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
         update_on_weather_change |= is_weather( key );
         update_on_season_change  |= is_season( key );
 
-        if( key == Global.Weather ) {
+        // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
+        // snowfall: a snow: block is skipped like any other which doesn't apply
+        auto const weatherapplies { ( key == Global.Weather ) && ( Global.WinterTextures || ( key != "snow:" ) ) };
+        if( weatherapplies ) {
             // weather textures override generic (pri 0) and seasonal (pri 1) textures
             // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
             // skip the opening bracket

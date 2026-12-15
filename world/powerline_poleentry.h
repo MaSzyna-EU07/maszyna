@@ -1,0 +1,54 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+// Power lines: a pole of the scenery, its entry.
+//   node <max> <min> <name> powerpole <x> <y> <z> <yaw> family <spun|zn|lighting|steel> code <code> [depth <m>]
+//     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]]...
+//     [material <texture>] [lights <state>]
+//   endpowerpole
+// The entry says what the pole is made of; the game makes its model of it from the catalogue (world/powerline_model.h),
+// once, into models/generated/powerline/, named by ModelName(). A "model <file>" an earlier build of the editor wrote is read
+// and passed over. lights is the state of the lights of the model as a lights event sets it (3: on when it's dark, the
+// default).
+// A lamp's tilt, roll and turn (world/powerline_model.h) are written only where they're given.
+// Inside an origin block the pole is moved by its offset alone: a rotate or a scale around the entry isn't applied (the log
+// says so).
+// The release before the power lines doesn't know the entry: it shows up only in sceneries where the editor put a pole.
+
+#include "world/powerline_model.h"
+
+#include <string>
+
+#include <glm/glm.hpp>
+
+class cParser;
+
+namespace powerline
+{
+
+struct PoleEntry
+{
+	glm::dvec3 position{0.0}; // the foot of the pole, on the ground
+	double yaw{0.0}; // degrees, as the model entries turn their models
+	PoleSpec spec;
+	double lights{3.0}; // the state of the lights of the model, ls_Dark
+};
+
+std::string FamilyName(PoleFamily Family);
+
+// reads the content of an entry, past its keyword up to and including endpowerpole. The position is moved by Offset.
+// false and Error set when the entry is broken: the rest of it is skipped up to endpowerpole
+bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::string &Error);
+
+// the content of an entry: the keyword, the place (less Offset), what the pole is made of and endpowerpole
+std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset);
+
+} // namespace powerline

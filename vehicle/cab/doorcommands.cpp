@@ -46,6 +46,87 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+using CommandHandler = void (*)(TTrain *, command_data const &);
+
+// the door buttons of a side of the cab, and the commands which open and close the doors of that side
+struct DoorSide
+{
+	TGauge const &button;
+	TGauge &onButton;
+	TGauge &offButton;
+	CommandHandler open;
+	CommandHandler close;
+};
+
+// closes the doors of the side. false in a two-button setup without a dedicated closing button, where nothing is done
+bool closeDoors(TTrain *train, command_data const &command, DoorSide const &door)
+{
+	if (train->ggDoorAllOffButton.SubModel != nullptr && door.offButton.SubModel == nullptr)
+	{
+		// OnCommand_doorcloseall( Train, Command );
+		// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
+		return false;
+	}
+	door.close(train, command);
+	return true;
+}
+
+// the toggle of the doors of a side pressed
+void doorTogglePressed(TTrain *train, command_data const &command, DoorSide const &door)
+{
+	// NOTE: test how the door state check works with consists where the occupied vehicle doesn't have opening doors
+	if (false == (door.button.GetDesiredValue() > 0.5 || door.onButton.GetDesiredValue() > 0.5))
+	{
+		// open
+		door.open(train, command);
+	}
+	else
+	{
+		// close
+		closeDoors(train, command, door);
+	}
+}
+
+// the toggle of the doors of a side released
+void doorToggleReleased(TTrain *train, command_data const &command, DoorSide const &door)
+{
+	if (true == (door.button.GetDesiredValue() > 0.5 || door.onButton.GetDesiredValue() > 0.5))
+	{
+		// open
+		if (train->Occupied()->Doors.has_autowarning && train->Occupied()->DepartureSignal())
+		{
+			// complete closing the doors
+			if (false == closeDoors(train, command, door))
+			{
+				return;
+			}
+		}
+		else
+		{
+			door.open(train, command);
+		}
+	}
+	else
+	{
+		// close
+		if (false == closeDoors(train, command, door))
+		{
+			return;
+		}
+	}
+	// visual feedback
+	// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
+	// NOTE: temporary arrangement, can be removed when LD system is in place
+	if (door.offButton.SubModel)
+		door.offButton.UpdateValue(0.0, train->dsbSwitch);
+	if (door.onButton.SubModel)
+		door.onButton.UpdateValue(0.0, train->dsbSwitch);
+}
+
+} // namespace
 
 void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command)
 {
@@ -84,75 +165,14 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 void TTrain::OnCommand_doortoggleleft(TTrain *Train, command_data const &Command)
 {
 
+	DoorSide const door{Train->ggDoorLeftButton, Train->ggDoorLeftOnButton, Train->ggDoorLeftOffButton, &OnCommand_dooropenleft, &OnCommand_doorcloseleft};
 	if (Command.action == GLFW_PRESS)
 	{
-		// NOTE: test how the door state check works with consists where the occupied vehicle doesn't have opening doors
-		if (false == (Train->ggDoorLeftButton.GetDesiredValue() > 0.5 || Train->ggDoorLeftOnButton.GetDesiredValue() > 0.5))
-		{
-			// open
-			OnCommand_dooropenleft(Train, Command);
-		}
-		else
-		{
-			// close
-			if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorLeftOffButton.SubModel == nullptr)
-			{
-				// OnCommand_doorcloseall( Train, Command );
-				// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-				return;
-			}
-			else
-			{
-				OnCommand_doorcloseleft(Train, Command);
-			}
-		}
+		doorTogglePressed(Train, Command, door);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
-
-		if (true == (Train->ggDoorLeftButton.GetDesiredValue() > 0.5 || Train->ggDoorLeftOnButton.GetDesiredValue() > 0.5))
-		{
-			// open
-			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal())
-			{
-				// complete closing the doors
-				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorLeftOffButton.SubModel == nullptr)
-				{
-					// OnCommand_doorcloseall( Train, Command );
-					// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-					return;
-				}
-				else
-				{
-					OnCommand_doorcloseleft(Train, Command);
-				}
-			}
-			else
-			{
-				OnCommand_dooropenleft(Train, Command);
-			}
-		}
-		else
-		{
-			// close
-			if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorLeftOffButton.SubModel == nullptr)
-			{
-				// OnCommand_doorcloseall( Train, Command );
-				// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-				return;
-			}
-			else
-			{
-				OnCommand_doorcloseleft(Train, Command);
-			}
-		}
-		// visual feedback
-		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
-		// NOTE: temporary arrangement, can be removed when LD system is in place
-		if (Train->ggDoorLeftOffButton.SubModel)
-			Train->ggDoorLeftOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		if (Train->ggDoorLeftOnButton.SubModel)
-			Train->ggDoorLeftOnButton.UpdateValue(0.0, Train->dsbSwitch);
+		doorToggleReleased(Train, Command, door);
 	}
 }
 
@@ -302,14 +322,11 @@ void TTrain::OnCommand_dooropenleft(TTrain *Train, command_data const &Command)
 			Train->ggDoorLeftButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->ggDoorLeftOnButton.SubModel != nullptr)
 	{
 		// visual feedback
-		if (Train->ggDoorLeftOnButton.SubModel != nullptr)
-		{
-			// two separate impulse switches
-			Train->ggDoorLeftOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// two separate impulse switches
+		Train->ggDoorLeftOnButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 
@@ -373,75 +390,14 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 void TTrain::OnCommand_doortoggleright(TTrain *Train, command_data const &Command)
 {
 
+	DoorSide const door{Train->ggDoorRightButton, Train->ggDoorRightOnButton, Train->ggDoorRightOffButton, &OnCommand_dooropenright, &OnCommand_doorcloseright};
 	if (Command.action == GLFW_PRESS)
 	{
-		// NOTE: test how the door state check works with consists where the occupied vehicle doesn't have opening doors
-		if (false == (Train->ggDoorRightButton.GetDesiredValue() > 0.5 || Train->ggDoorRightOnButton.GetDesiredValue() > 0.5))
-		{
-			// open
-			OnCommand_dooropenright(Train, Command);
-		}
-		else
-		{
-			// close
-			if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorRightOffButton.SubModel == nullptr)
-			{
-				// OnCommand_doorcloseall( Train, Command );
-				// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-				return;
-			}
-			else
-			{
-				OnCommand_doorcloseright(Train, Command);
-			}
-		}
+		doorTogglePressed(Train, Command, door);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
-
-		if (true == (Train->ggDoorRightButton.GetDesiredValue() > 0.5 || Train->ggDoorRightOnButton.GetDesiredValue() > 0.5))
-		{
-			// open
-			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal())
-			{
-				// complete closing the doors
-				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorRightOffButton.SubModel == nullptr)
-				{
-					// OnCommand_doorcloseall( Train, Command );
-					// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-					return;
-				}
-				else
-				{
-					OnCommand_doorcloseright(Train, Command);
-				}
-			}
-			else
-			{
-				OnCommand_dooropenright(Train, Command);
-			}
-		}
-		else
-		{
-			// close
-			if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorRightOffButton.SubModel == nullptr)
-			{
-				// OnCommand_doorcloseall( Train, Command );
-				// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
-				return;
-			}
-			else
-			{
-				OnCommand_doorcloseright(Train, Command);
-			}
-		}
-		// visual feedback
-		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
-		// NOTE: temporary arrangement, can be removed when LD system is in place
-		if (Train->ggDoorRightOffButton.SubModel)
-			Train->ggDoorRightOffButton.UpdateValue(0.0, Train->dsbSwitch);
-		if (Train->ggDoorRightOnButton.SubModel)
-			Train->ggDoorRightOnButton.UpdateValue(0.0, Train->dsbSwitch);
+		doorToggleReleased(Train, Command, door);
 	}
 }
 
@@ -476,14 +432,11 @@ void TTrain::OnCommand_dooropenright(TTrain *Train, command_data const &Command)
 			Train->ggDoorRightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->ggDoorRightOnButton.SubModel != nullptr)
 	{
 		// visual feedback
-		if (Train->ggDoorRightOnButton.SubModel != nullptr)
-		{
-			// two separate impulse switches
-			Train->ggDoorRightOnButton.UpdateValue(0.0, Train->dsbSwitch);
-		}
+		// two separate impulse switches
+		Train->ggDoorRightOnButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 }
 

@@ -26,7 +26,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
 #include "world/Event.h"
-#include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
@@ -99,6 +98,11 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   key <S|W|CTRL|RMB> <press|release> [ctrl]  a key or right button event, as the window gives it
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event
+//   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
+//   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
+//   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
+//   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
+//                                        editor doesn't run the events); the animation goes by the simulation time
 //   memcell <name>                       logs the memory cell
 //   bendpanel                            unfolds the bend section of the toolset
 //   openscenerypopup                     the window of File / Open scenery, its list searched for zz_
@@ -107,6 +111,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   spread <track> <stop 0..2> <reach>   logs the paths the spread from the track takes
 //   newscenery                           the editor starts again with the wizard of a new scenery
 //   mapstate                             logs the orthophoto, the top view and the //$o line of the scenery
+//   palette <0..3>                       the colours of the editor, not saved: 2 and 3 lay out the islands, 0 and 1 the docks
+//   docks                                logs the islands, the kept layout of the docks, the dock of each window of the editor and the free view
 //   trainset <track> <vehicle path> <skin> <facing> [km/h]  the trainset tool puts the vehicle in the middle of the track
 //   vehicles                             logs each vehicle: its head, facing, and what its couplers hold
 //   terrainmode                          the terrain field of work, with its texture browser

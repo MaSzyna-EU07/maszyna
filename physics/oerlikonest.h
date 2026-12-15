@@ -104,7 +104,6 @@ class TRapid : public TPrzekladnik {
   private:
     bool RapidStatus = false; // status rapidu
     double RapidMult = 0.0; // przelozenie (w dol)
-    //        Komora2: real;
     double DN = 0.0;
     double DL = 0.0; // srednice dysz napelniania i luzowania
 
@@ -171,7 +170,7 @@ class TNESt3 : public TBrake {
 	std::shared_ptr<TPrzekED> PrzekED;
 	std::shared_ptr<TPrzekCiagly> PrzekCiagly;
 	std::shared_ptr<TPrzek_PZZ> PrzekPZZ;
-	double Nozzles[ dMAX ]; // dysze
+	std::array<double, dMAX> Nozzles; // dysze
     double BVM = 0.0; // przelozenie PG-CH
     //        ValveFlag: byte;           //polozenie roznych zaworkow
     bool Zamykajacy = true; // pamiec zaworka zamykajacego

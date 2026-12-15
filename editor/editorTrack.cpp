@@ -288,6 +288,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.paths = Track.m_paths;
 	result.velocity = Track.fVelocity;
 	result.switchvelocity = Track.SwitchExtension ? Track.SwitchExtension->fVelocity : -1.f;
+	result.switchstraight = Track.SwitchExtension ? Track.SwitchExtension->straightVelocity : -1.f;
 	result.width = Track.fTrackWidth;
 	result.friction = Track.fFriction;
 	result.sounddistance = Track.fSoundDistance;
@@ -296,6 +297,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.environment = static_cast<int>(Track.eEnvironment);
 	result.material1 = Track.m_material1;
 	result.material2 = Track.m_material2;
+	result.unloadedMaterials = Track.unloadedMaterials;
 	result.material3 = Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	result.frogs = Track.SwitchExtension && Track.SwitchExtension->m_frogs;
 	result.movablenose = Track.SwitchExtension && Track.SwitchExtension->m_movablenose;
@@ -395,6 +397,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	if (Track.SwitchExtension)
 	{
 		Track.SwitchExtension->fVelocity = State.switchvelocity;
+		Track.SwitchExtension->straightVelocity = State.switchstraight;
 		Track.SwitchExtension->m_material3 = State.material3;
 		Track.SwitchExtension->m_frogs = State.frogs;
 		Track.SwitchExtension->m_movablenose = State.movablenose;
@@ -410,6 +413,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.eEnvironment = static_cast<TEnvironmentType>(State.environment);
 	Track.m_material1 = State.material1;
 	Track.m_material2 = State.material2;
+	Track.unloadedMaterials = State.unloadedMaterials;
 	Track.fTexLength = State.texlength;
 	texture_height(Track, State.texheight);
 	Track.fTexWidth = State.texwidth;
@@ -1237,7 +1241,9 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 {
 	if (Track.SwitchExtension && Track.eType == tt_Switch)
 	{
+		// one limit of the whole switch: of both paths, or of the diverging one when negative
 		Track.SwitchExtension->fVelocity = static_cast<float>(Velocity);
+		Track.SwitchExtension->straightVelocity = -1.f;
 		if (Velocity <= -2.0)
 			Track.fVelocity = Track.SwitchExtension->CurrentIndex ? -Velocity : -1.0;
 		else
@@ -1245,6 +1251,24 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 		return;
 	}
 	Track.fVelocity = Velocity;
+}
+
+double editor_track::path_velocity(TTrack const &Track, int const Path)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return Track.fVelocity;
+	return switch_speed::PathLimit(Track.SwitchExtension->Speeds(), Path);
+}
+
+void editor_track::path_velocities(TTrack &Track, double const Main, double const Diverging)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return;
+	auto const limit = [](double const Velocity) { return Velocity < 0.0 ? -1.f : std::max(2.f, static_cast<float>(Velocity)); };
+	auto const entries{switch_speed::EntriesFor(limit(Main), limit(Diverging))};
+	Track.SwitchExtension->fVelocity = entries.velocity;
+	Track.SwitchExtension->straightVelocity = entries.straight;
+	Track.fVelocity = switch_speed::PathLimit(entries, Track.SwitchExtension->CurrentIndex);
 }
 
 void editor_track::damage(TTrack &Track, int const Damage)
@@ -3883,7 +3907,7 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	double constexpr reach{50.0};
 	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(point_at(Piece, nearest_parameter(Piece, Point)), Point); };
 	auto const scanned = [](std::pair<std::string, basic_event *> const &Event) {
-		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->m_ignored;
+		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->Ignored();
 	};
 	// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
 	auto const nearer = [&](std::pair<std::string, basic_event *> const &Event) {

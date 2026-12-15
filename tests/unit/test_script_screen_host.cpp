@@ -407,12 +407,12 @@ TEST_CASE("wasm screens: the commands and the log lines of one call are capped")
 	sent_commands().clear();
 	log_capture const log;
 	script_folder const folder{"wasm_flood"};
-	auto const module{folder.write("flood.wasm", flood_module)};
+	auto const modulePath{folder.write("flood.wasm", flood_module)};
 	script_screen_queue queue;
 	REQUIRE(queue.init());
 
 	recording_texture texture;
-	auto const screen{queue.acquire(request(script_language::wasm, module, "flood", &texture))};
+	auto const screen{queue.acquire(request(script_language::wasm, modulePath, "flood", &texture))};
 	refresh(queue, screen, speed(0.0), 3);
 	REQUIRE(run_until(queue, [] { return false == sent_commands().empty(); }));
 	queue.update();
@@ -423,8 +423,8 @@ TEST_CASE("wasm screens: the commands and the log lines of one call are capped")
 	auto const lines{log.lines_with("aaaaaaaaaa")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
-	CHECK(longest.size() < module.size() + log_line_length + 100);
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
+	CHECK(longest.size() < modulePath.size() + log_line_length + 100);
 	queue.exit();
 }
 
@@ -444,12 +444,12 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 	bytes.resize(bytes.size() + payload, 0);
 
 	script_folder const folder{"wasm_large"};
-	auto const module{folder.write("large.wasm", bytes)};
+	auto const modulePath{folder.write("large.wasm", bytes)};
 	script_screen_queue queue;
 	REQUIRE(queue.init());
 
 	recording_texture texture;
-	auto const screen{queue.acquire(request(script_language::wasm, module, "large", &texture))};
+	auto const screen{queue.acquire(request(script_language::wasm, modulePath, "large", &texture))};
 	refresh(queue, screen, speed(1.0), 1);
 	run_frames(queue);
 	CHECK_FALSE(queue.due(*screen));
@@ -1085,7 +1085,7 @@ TEST_CASE("lua screens: the commands and the log lines of one call are capped") 
 	auto const lines{log.lines_with("yyyyyyyyyy")};
 	REQUIRE(false == lines.empty());
 	CHECK(lines.size() <= log_lines_per_call);
-	auto const longest{std::ranges::max(lines, {}, [](std::string const &Line) { return Line.size(); })};
+	auto const longest{std::ranges::max(lines, {}, [](std::string_view const Line) { return Line.size(); })};
 	CHECK(longest.size() < script.size() + log_line_length + 100);
 	queue.exit();
 }

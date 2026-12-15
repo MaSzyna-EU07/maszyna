@@ -85,7 +85,7 @@ void sky_occlusion_maps::let_go()
 	if ((m_deletions != nullptr) && (m_heights || m_occlusion))
 	{
 		// the frames in flight may still read them
-		m_deletions->push(m_value, [heights = std::move(m_heights), occlusion = std::move(m_occlusion)]() {});
+		m_deletions->push(m_value, [heights = std::move(m_heights), occlusion = std::move(m_occlusion)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_heights.reset();
 	m_occlusion.reset();
@@ -102,7 +102,7 @@ void sky_occlusion_maps::gpu_upload(int const X, int const Y, int const Size, fl
 	m_data.resize(offset + texels * (4 * sizeof(float) + 4 * sizeof(std::uint16_t)));
 	std::memcpy(m_data.data() + offset, Heights, texels * 4 * sizeof(float));
 	std::memcpy(m_data.data() + offset + texels * 4 * sizeof(float), Occlusion, texels * 4 * sizeof(std::uint16_t));
-	m_squares.push_back(square{X, Y, Size, offset});
+	m_squares.emplace_back(X, Y, Size, offset);
 }
 
 void sky_occlusion_maps::flush(command_stream *Commands)
@@ -121,7 +121,8 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 	staging->flush(0, static_cast<VkDeviceSize>(m_data.size()));
 	transition(Commands, *m_heights, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	transition(Commands, *m_occlusion, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-	std::vector<VkBufferImageCopy2> heights, occlusion;
+	std::vector<VkBufferImageCopy2> heights;
+	std::vector<VkBufferImageCopy2> occlusion;
 	for (auto const &entry : m_squares)
 	{
 		VkBufferImageCopy2 region{};
@@ -134,7 +135,7 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 		region.bufferOffset += static_cast<VkDeviceSize>(entry.size) * entry.size * 4 * sizeof(float);
 		occlusion.push_back(region);
 	}
-	auto copy = [&](image &Target, std::vector<VkBufferImageCopy2> const &Regions) {
+	auto copy = [&](image const &Target, std::vector<VkBufferImageCopy2> const &Regions) {
 		VkCopyBufferToImageInfo2 info{};
 		info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
 		info.srcBuffer = staging->handle();
@@ -150,7 +151,7 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 	transition(Commands, *m_occlusion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, READ_STAGES, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	if (m_deletions != nullptr)
 	{
-		m_deletions->push(m_value, [staging]() {});
+		m_deletions->push(m_value, [staging]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	m_squares.clear();
 	m_data.clear();

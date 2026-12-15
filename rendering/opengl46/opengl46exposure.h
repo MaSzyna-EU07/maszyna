@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,7 +52,7 @@ class opengl46_exposure
 	// gfx.postfx.bloom switched off
 	void init();
 	// binds the buffer the tonemapping reads; bindings are context state, so done in every context
-	void bind();
+	void bind() const;
 	// the bloom chain for an image of the given size; null if it could not be made
 	static std::unique_ptr<bloom_chain> make_bloom_chain(int const Width, int const Height);
 	// measures the luminance of the image and adapts the exposure to it. Deltatime: seconds since the last measurement
@@ -66,7 +67,7 @@ class opengl46_exposure
 	// lines for the gpu times of the debug panel
 	std::string info_times();
 	// controls of the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	std::unique_ptr<gl::program> m_histogram_program;
@@ -76,7 +77,7 @@ class opengl46_exposure
 	std::unique_ptr<gl::ssbo> m_exposure_ssbo;
 	// the exposure and luminances, read back for the debug window only
 	gl::readback m_readback{4 * sizeof(float)};
-	float m_readback_data[4]{1.f, 1.f, 1.f, 0.f};
+	std::array<float, 4> m_readback_data{1.f, 1.f, 1.f, 0.f};
 	gl::gpu_timer m_exposure_timer;
 	gl::gpu_timer m_bloom_timer;
 };

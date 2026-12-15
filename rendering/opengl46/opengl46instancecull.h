@@ -63,7 +63,7 @@ class opengl46_instance_cull : public gfx::instance_cull
 	// instances in the output
 	void fill_commands(std::vector<gl::instance_draw_command> const &Commands);
 	// binds the commands to GL_DRAW_INDIRECT_BUFFER and the output in place of the instance buffer of the frame
-	void bind_draw();
+	void bind_draw() const;
 	std::string info_times(std::string const &Label = "instance cull");
 
   protected:
@@ -84,7 +84,7 @@ class opengl46_instance_cull : public gfx::instance_cull
 	};
 
 	// binds the buffers of the culling passes
-	void bind_buffers();
+	void bind_buffers() const;
 
 	std::shared_ptr<shared_data> m_shared;
 	std::unique_ptr<gl::ssbo> m_jobs;

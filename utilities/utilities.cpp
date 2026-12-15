@@ -106,7 +106,7 @@ std::filesystem::path user_config_path(const std::string &filename)
 		{
 			// said once, so whoever set XDG_CONFIG_HOME knows why the settings aren't there
 			static std::once_flag told;
-			std::call_once(told, [&] { WriteLog(std::format("Settings kept in \"{}\", the folder of the earlier releases, since \"{}\" doesn't exist", folder.string(), wanted.string())); });
+			std::call_once(told, [&folder, &wanted] { WriteLog(std::format(R"(Settings kept in "{}", the folder of the earlier releases, since "{}" doesn't exist)", folder.string(), wanted.string())); });
 		}
 		return folder / filename;
 	}
@@ -201,6 +201,27 @@ std::mt19937 &random_engine() // NOSONAR: randomness of the simulation, not of a
 	return t_random_engine != nullptr ? *t_random_engine : Global.random_engine;
 }
 } // namespace
+
+std::uint32_t own_draw_seed(std::uint64_t const Frame, std::uint32_t const Phase)
+{
+	// splitmix64
+	auto value{(static_cast<std::uint64_t>(Global.random_seed) << 32) ^ (Frame * 8 + Phase)};
+	value += 0x9e3779b97f4a7c15ULL;
+	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+	value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+	return static_cast<std::uint32_t>(value ^ (value >> 31));
+}
+
+std::uint32_t own_draw_key(std::string_view const Name)
+{
+	// FNV-1a
+	std::uint32_t key{2166136261u};
+	for (auto const character : Name)
+	{
+		key = (key ^ static_cast<std::uint8_t>(character)) * 16777619u;
+	}
+	return key;
+}
 
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
@@ -382,12 +403,14 @@ std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8(
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
-
-	float minutesintegral;
-	auto const minutesfractional{std::modf(Minutes, &minutesintegral)};
+	// counted in whole tenths, a hundredth of a minute given for the error of the float: 3.99 is 4 minutes, not 3 and ten
+	// tenths. a negative time (CompareTime() of a timetable whose times go back), or not a number, is written as 0
+	auto const time{Minutes > 0.f ? std::min(static_cast<double>(Minutes), 1e9) : 0.0};
+	auto const tenths{static_cast<long long>(std::floor(time * 10.0 + 0.1))};
+	auto const wholeminutes{tenths / 10};
 	auto const width{Width - 1};
-	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + minutesintegral).substr(1, 2) : to_string(minutesintegral, 0));
-	return minutes.substr(minutes.size() - width, width) + fractionlabels[static_cast<int>(std::floor(minutesfractional * 10 + 0.1))];
+	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + wholeminutes).substr(1, 2) : std::to_string(wholeminutes));
+	return minutes.substr(minutes.size() - width, width) + fractionlabels[tenths % 10];
 }
 
 int stol_def(const std::string &str, const int &DefaultValue)
@@ -428,49 +451,6 @@ void win1250_to_ascii(std::string &Input)
 		if ((lookup = charmap.find(input)) != charmap.end())
 			input = lookup->second;
 	}
-}
-
-std::string win1250_to_utf8(const std::string &Input)
-{
-	// the utf-8 sequences written as bytes: the file has a byte order mark and the build doesn't give the compiler /utf-8, so letters
-	// written as letters would end up in the program in windows-1250, the same as the input
-	static std::unordered_map<char, std::string> const charmap{{'\xA5', "\xC4\x84"}, {'\xC6', "\xC4\x86"}, {'\xCA', "\xC4\x98"}, {'\xA3', "\xC5\x81"}, {'\xD1', "\xC5\x83"}, {'\xD3', "\xC3\x93"},
-	                                                           {'\x8C', "\xC5\x9A"}, {'\x8F', "\xC5\xB9"}, {'\xAF', "\xC5\xBB"}, {'\xB9', "\xC4\x85"}, {'\xE6', "\xC4\x87"}, {'\xEA', "\xC4\x99"},
-	                                                           {'\xB3', "\xC5\x82"}, {'\xF1', "\xC5\x84"}, {'\xF3', "\xC3\xB3"}, {'\x9C', "\xC5\x9B"}, {'\x9F', "\xC5\xBA"}, {'\xBF', "\xC5\xBC"}};
-	std::string output;
-	std::unordered_map<char, std::string>::const_iterator lookup;
-	for (auto &input : Input)
-	{
-		if ((lookup = charmap.find(input)) != charmap.end())
-			output += lookup->second;
-		else
-			output += input;
-	}
-	return output;
-}
-
-// counterpart of win1250_to_utf8(). characters outside of the supported set are replaced with question marks
-std::string utf8_to_win1250(std::string const &Text)
-{
-	// polish letters, as utf-8 sequences; the same set win1250_to_utf8() handles
-	static std::unordered_map<std::string, char> const charmap{{"\xC4\x84", '\xA5'}, {"\xC4\x86", '\xC6'}, {"\xC4\x98", '\xCA'}, {"\xC5\x81", '\xA3'}, {"\xC5\x83", '\xD1'}, {"\xC3\x93", '\xD3'},
-	                                                           {"\xC5\x9A", '\x8C'}, {"\xC5\xB9", '\x8F'}, {"\xC5\xBB", '\xAF'}, {"\xC4\x85", '\xB9'}, {"\xC4\x87", '\xE6'}, {"\xC4\x99", '\xEA'},
-	                                                           {"\xC5\x82", '\xB3'}, {"\xC5\x84", '\xF1'}, {"\xC3\xB3", '\xF3'}, {"\xC5\x9B", '\x9C'}, {"\xC5\xBA", '\x9F'}, {"\xC5\xBC", '\xBF'}};
-	std::string output;
-	for (std::size_t idx = 0; idx < Text.size();)
-	{
-		auto const lead{static_cast<unsigned char>(Text[idx])};
-		if (lead < 0x80)
-		{
-			output += Text[idx++];
-			continue;
-		}
-		auto const length{std::min<std::size_t>((lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1, Text.size() - idx)};
-		auto const lookup{charmap.find(Text.substr(idx, length))};
-		output += (lookup != charmap.end() ? lookup->second : '?');
-		idx += length;
-	}
-	return output;
 }
 
 namespace
@@ -583,30 +563,79 @@ void append_utf8(std::string &Output, char32_t const Codepoint)
 }
 } // namespace
 
+std::string win1250_to_utf8(const std::string &Input)
+{
+	std::string output;
+	output.reserve(Input.size() + 8);
+	for (auto const character : Input)
+	{
+		auto const value{static_cast<unsigned char>(character)};
+		if (value < 0x80)
+		{
+			output += character;
+			continue;
+		}
+		// the bytes the code page has no character for come as 0
+		auto const codepoint{win1250_upperhalf[value - 0x80]};
+		append_utf8(output, codepoint != 0 ? codepoint : U'?');
+	}
+	return output;
+}
+
+std::string utf8_to_win1250(std::string const &Text)
+{
+	// the bytes of the upper half of the code page, by the character they stand for
+	static std::unordered_map<char32_t, char> const charmap{[] {
+		std::unordered_map<char32_t, char> map;
+		for (std::size_t idx = 0; idx < win1250_upperhalf.size(); ++idx)
+		{
+			if (win1250_upperhalf[idx] != 0)
+			{
+				map.emplace(win1250_upperhalf[idx], static_cast<char>(0x80 + idx));
+			}
+		}
+		return map;
+	}()};
+
+	std::string output;
+	output.reserve(Text.size());
+	std::u32string decoded;
+	for (std::size_t idx = 0; idx < Text.size();)
+	{
+		auto const lead{static_cast<std::byte>(Text[idx])};
+		if ((lead & std::byte{0x80}) == std::byte{0x00})
+		{
+			output += Text[idx++];
+			continue;
+		}
+		// a malformed sequence is skipped by the length its first byte tells, as far as the text goes
+		auto const length{std::min<std::size_t>(std::max<std::size_t>(utf8_sequence_length(lead), 1), Text.size() - idx)};
+		auto lookup{charmap.end()};
+		if (utf8_to_utf32(Text.substr(idx, length), decoded) && decoded.size() == 1)
+		{
+			lookup = charmap.find(decoded.front());
+		}
+		output += (lookup != charmap.end() ? lookup->second : '?');
+		idx += length;
+	}
+	return output;
+}
+
 std::string data_text_to_utf8(std::string const &Text)
 {
 	if (std::ranges::all_of(Text, [](char const Character) { return static_cast<unsigned char>(Character) < 0x80; }))
 	{
 		return Text;
 	}
-	std::u32string codepoints;
 	// a text in windows-1250 can happen to be valid utf-8 as well: two capital letters with marks in a row, as the bytes
 	// D3 A3 of "WOLKA" with its marks, make a sequence of two bytes. such a pair decodes to a letter between U+0180 and
 	// U+07FF (cyrillic, greek and the like), which the texts of the data files, when they are in utf-8, don't have
-	if (utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
+	if (std::u32string codepoints; utf8_to_utf32(Text, codepoints) && std::ranges::none_of(codepoints, [](char32_t const Codepoint) { return Codepoint >= 0x180 && Codepoint < 0x800; }))
 	{
 		return Text;
 	}
 	// the code page the data files are written in
-	win1250_to_utf32(Text, codepoints);
-	std::string output;
-	output.reserve(Text.size() + 8);
-	for (auto const codepoint : codepoints)
-	{
-		// the bytes the code page has no character for come as 0
-		append_utf8(output, codepoint != 0 ? codepoint : U'?');
-	}
-	return output;
+	return win1250_to_utf8(Text);
 }
 
 std::string data_name_to_utf8(std::string const &Name, bool const Underscorestospaces)
@@ -728,9 +757,105 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 	}
 }
 
+namespace load_cache {
+namespace {
+std::mutex lock;
+// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+std::atomic<bool> active{false};
+std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
+std::unordered_map<std::string, bool> existing;
+} // namespace
+
+void enable(bool const Enable)
+{
+	std::scoped_lock guard{lock};
+	active = Enable;
+	files.clear();
+	existing.clear();
+}
+
+bool enabled()
+{
+	return active;
+}
+
+std::shared_ptr<std::string const> file(std::string const &Name)
+{
+	if (false == active)
+		return {};
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return {};
+	auto const found{files.find(Name)};
+	return found != files.end() ? found->second : nullptr;
+}
+
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+{
+	if (false == active)
+		return;
+	std::scoped_lock guard{lock};
+	if (active)
+		files.insert_or_assign(Name, std::move(Content));
+}
+
+std::optional<bool> exists(std::string const &Name)
+{
+	if (false == active)
+		return std::nullopt;
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return std::nullopt;
+	auto const found{existing.find(Name)};
+	return found != existing.end() ? std::optional<bool>{found->second} : std::nullopt;
+}
+
+void keep_exists(std::string const &Name, bool const Exists)
+{
+	if (false == active)
+		return;
+	std::scoped_lock guard{lock};
+	if (active)
+		existing.insert_or_assign(Name, Exists);
+}
+} // namespace load_cache
+
+#ifdef __APPLE__
+namespace
+{
+// the file systems of macOS name the files in utf-8 only. a name of the data is in 1250 and the folders above it (the game folder of
+// the player) in utf-8, so each part of the path is turned into utf-8 on its own
+std::string utf8Path(std::string_view const Path)
+{
+	std::string result;
+	result.reserve(Path.size());
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find('/', start), Path.size())};
+		result += data_text_to_utf8(std::string{Path.substr(start, end - start)});
+		if (end < Path.size())
+		{
+			result += '/';
+		}
+		start = end + 1;
+	}
+	return result;
+}
+} // namespace
+#endif
+
 bool FileExists(std::string const &Filename)
 {
-	return std::filesystem::exists(Filename);
+	if (auto const known{load_cache::exists(Filename)}; known.has_value())
+		return *known;
+#ifdef __APPLE__
+	auto const result{std::filesystem::exists(utf8Path(Filename))};
+#else
+	auto const result{std::filesystem::exists(Filename)};
+#endif
+	load_cache::keep_exists(Filename, result);
+	return result;
 }
 
 #ifndef _WIN32
@@ -886,8 +1011,20 @@ namespace
 std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] bool const Report)
 {
 	std::error_code error;
+#ifdef _WIN32
+	{
+		auto const name{Filename.string()};
+		if (auto const known{load_cache::exists(name)})
+			return *known ? name : std::string{};
+		auto const found{std::filesystem::exists(Filename, error)};
+		load_cache::keep_exists(name, found);
+		if (found)
+			return name;
+	}
+#else
 	if (std::filesystem::exists(Filename, error))
 		return Filename.string();
+#endif
 #ifdef _WIN32
 	// the names there are found in any case already: no folder to go through for every file missing, nor names outside of the
 	// code page to throw on
@@ -959,7 +1096,12 @@ std::string on_disk_to_write(std::string const &Filename, bool const Report)
 
 std::string FileCased(std::filesystem::path const &Filename)
 {
+#ifdef __APPLE__
+	// a name of the data in 1250 is looked for as its utf-8 (utf8Path())
+	return file_cased(std::filesystem::path{utf8Path(Filename.string())}, true);
+#else
 	return file_cased(Filename, true);
+#endif
 }
 
 std::string FileOnDisk(std::string const &Filename)
@@ -970,7 +1112,12 @@ std::string FileOnDisk(std::string const &Filename)
 
 std::string FileOnDiskToWrite(std::string const &Filename)
 {
+#ifdef __APPLE__
+	// as FileCased(): a new file named in 1250 couldn't even be made there
+	return on_disk_to_write(utf8Path(Filename), true);
+#else
 	return on_disk_to_write(Filename, true);
+#endif
 }
 
 std::size_t FilesInAnotherCase()
@@ -1062,19 +1209,18 @@ bool erase_extension(std::string &Filename)
 {
 
 	auto const extensionpos{Filename.rfind('.')};
+	auto const folderend{Filename.find_last_of("/\\")};
+	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
-	if (extensionpos == std::string::npos)
+	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
+	// folder above (..) aren't an extension
+	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}
-
-	if (extensionpos != Filename.rfind("..") + 1)
-	{
-		// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
-		Filename.erase(extensionpos);
-		return true;
-	}
-	return false;
+	// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
+	Filename.erase(extensionpos);
+	return true;
 }
 
 void erase_leading_slashes(std::string &Filename)

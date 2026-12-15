@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
+#include "utilities/wholefile.h"
 
 #include <algorithm>
 #include <array>
@@ -139,6 +140,7 @@ void node_layers::clear()
 	m_shapeserased = false;
 	m_templates.clear();
 	m_instances.clear();
+	m_directives->clear();
 	m_instance = 0;
 	m_initialized = false;
 	m_terraindirective = false;
@@ -617,9 +619,8 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 		Reason = STR_C("too many layers");
 		return null_handle;
 	}
-	auto const taken{std::any_of(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })};
 	// a file there in another case counts as well, path() would write over it
-	if (taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
+	if (auto const taken{std::any_of(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
 	{
 		Reason = format(STR_C("the file \"%s\" already exists"), Name.c_str());
 		return null_handle;
@@ -925,14 +926,15 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 
 void node_layers::scan(layer_handle const Layer)
 {
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const file{read_whole_file(path(Layer))};
+	scan(Layer, std::string_view{file.data.get(), file.size});
+}
+
+void node_layers::scan(layer_handle const Layer, std::string_view const content)
+{
 	m_marked.erase(Layer);
-	std::ifstream file{path(Layer), std::ios_base::binary};
-	if (false == file.is_open())
-	{
-		return;
-	}
-	std::string content{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-	if (content.find("//$") == std::string::npos)
+	if (content.find("//$") == std::string_view::npos)
 	{
 		return;
 	}
@@ -1151,13 +1153,34 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return included.directive;
 	}
+	if (auto const kept{m_directives->find(Instance)}; kept != m_directives->end())
+	{
+		return kept->second;
+	}
 	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
 	std::ifstream input{path(included.layer), std::ios_base::binary};
 	if (false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
 	{
 		return {};
 	}
+	m_directives->emplace(Instance, text);
 	return text;
+}
+
+void node_layers::forgetDirectives(std::vector<layer_handle> const &layers)
+{
+	if (m_directives->empty() || layers.empty())
+	{
+		return;
+	}
+	// through the includes, not the cache: their vector is walked faster than the nodes of the map
+	for (std::size_t idx = 0; idx < m_instances.size(); ++idx)
+	{
+		if (std::ranges::find(layers, m_instances[idx].layer) != std::end(layers))
+		{
+			m_directives->erase(static_cast<instance_handle>(idx + 1));
+		}
+	}
 }
 
 // replaces the directive of specified include, the scenery file receives it on save

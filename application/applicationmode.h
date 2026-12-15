@@ -52,6 +52,9 @@ public:
     virtual void on_window_resize( int w, int h ) = 0;
     virtual void on_event_poll() = 0;
     virtual bool is_command_processor() const = 0;
+    // the frame is about to be drawn, and has been drawn: what the mode sets only for the drawing goes in between
+    virtual void begin_render() { /* nothing to set by default */ }
+    virtual void end_render() { /* nothing to put back by default */ }
 
 protected:
 // members

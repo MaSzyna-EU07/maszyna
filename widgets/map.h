@@ -122,10 +122,34 @@ class map_panel : public ui_panel
 	enum { MODE_MANUAL = 0, MODE_CAMERA, MODE_VEHICLE } mode = MODE_MANUAL;
 
 	float get_vehicle_rotation();
+	// the paths seen through transform: the tracks of the sections, the route ahead, the switches as set, the tracks occupied
+	// and those of the switch pointed at
+	void collect_paths(glm::mat4 const &transform);
 	void render_map_texture(glm::mat4 transform, glm::vec2 surface_size);
+	// the map drawn with imgui into the window's draw list, the top left corner of the surface at origin
+	void render_map_lines(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size);
 	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size);
 
 	bool init_done = false;
+	// the renderer can't draw the map into an image (not the opengl renderer): the map is drawn as lines of imgui
+	bool m_lines = false;
+
+	// the stations of the scenery, of their W4 stop points (memory cells and events), for the list the camera goes to them by
+	struct station
+	{
+		std::string caption; // as shown, utf-8
+		std::string key; // timetable::station_key(), the stop points of one station gathered by it
+		std::vector<glm::dvec3> stops;
+		std::size_t next{0}; // the stop gone to the next time
+	};
+	std::vector<station> m_stations;
+	std::size_t m_stations_seen{0}; // the count of the memory cells and the events the list was made of
+	bool m_station_list{false};
+	std::array<char, 64> m_station_filter{};
+	void gather_stations();
+	// the list beside the map, the camera taken to the station clicked
+	void render_station_list();
+	void go_to(station &Station);
 
     std::vector<std::pair<TTrack*, int>> highlighted_switches;
 

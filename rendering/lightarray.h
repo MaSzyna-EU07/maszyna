@@ -34,6 +34,9 @@ public:
     // updates records in the collection
     void
         update();
+    // puts the lights where their owners are now, the rest as it was: with physics.fixedstep, in the poses the vehicles are drawn in
+    void
+        update_positions();
 
 // types
     using lightrecord_array = std::vector<light_record>;

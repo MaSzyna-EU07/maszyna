@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Track.h"
 #include "world/Traction.h"
+#include "vehicle/DynObj.h"
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -797,7 +798,9 @@ void editor_mode::infra_store()
 {
 	if (false == m_bindings_loaded || scene::Layers.empty())
 		return;
-	Live.refresh();
+	// the nodes of the scene are gathered only for bindings to check: in a big scenery that takes a tenth of a second
+	if (false == m_bindings.empty())
+		Live.refresh();
 	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == alive(Binding); }), m_bindings.end());
 
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
@@ -1381,11 +1384,14 @@ void editor_mode::track_captured(TTrack const &Track)
 
 void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 {
+	// the fouling zones of the flank contacts follow the switches moved, reshaped, connected or retired
+	simulation::Vehicles.tracks_changed();
 	nmt_track_changed(Tracks);
 	m_joints.tracks_committed(Tracks);
 	sweeps_committed(Tracks);
 	switch_drives_committed(Tracks);
 	grade_lines_committed(Tracks);
+	m_atp.TracksChanged(Tracks);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();
@@ -1515,6 +1521,7 @@ void editor_mode::track_renamed(TTrack const &Track, std::string const &Old)
 
 void editor_mode::track_split(TTrack &Original, TTrack &Created, segment_data const &First)
 {
+	simulation::Vehicles.tracks_changed();
 	sweeps_split(Original, Created);
 	grade_line_split(Original, Created);
 	signal_split(Original, Created);
@@ -1627,7 +1634,7 @@ void editor_mode::render_infra_body()
 			infra_rebase();
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Bound objects keep their chainage along the path, the offset from its axis and the height above the rail top;\n"
+		ImGui::SetTooltip("%s", STR_C("Bound objects keep their chainage along the path, the offset from its axis and the height above the rail top;\n"
 		                  "models and includes turn with the path and stay upright. The move is a part of the undo step of the change."));
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Show in 3D"), &state.show);
@@ -1795,7 +1802,7 @@ void editor_mode::render_infra_candidates()
 				auto const &anchor{candidate.binding.anchors.front()};
 				ImGui::PushID(i);
 				if (candidate.bound)
-					ImGui::TextDisabled(STR_C("[bound]"));
+					ImGui::TextDisabled("%s", STR_C("[bound]"));
 				else
 					ImGui::Checkbox("##chosen", &candidate.chosen);
 				ImGui::SameLine();

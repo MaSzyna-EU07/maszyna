@@ -15,7 +15,7 @@ namespace tc = track_check;
 namespace {
 
 bool has(tc::findings const &Found, tc::kind const Kind) {
-	return std::find(Found.kinds.begin(), Found.kinds.end(), Kind) != Found.kinds.end();
+	return std::ranges::find(Found.kinds, Kind) != Found.kinds.end();
 }
 
 tc::track curve(double const Radius, double const Velocity, double const Cant = 0.0) {
@@ -156,7 +156,7 @@ TEST_CASE("trackcheck: the scan of a scenery") {
 	tracks.back().name = "siding_1";
 
 	std::vector<std::string> log;
-	auto const summary{tc::scan(tracks, [&](std::string const &Line) { log.push_back(Line); })};
+	auto const summary{tc::scan(tracks, [&log](std::string const &Line) { log.push_back(Line); })};
 	CHECK(summary.tracks == 6);
 	// the curves without a speed limit are told apart from the defects
 	CHECK(summary.suspicious == 2);

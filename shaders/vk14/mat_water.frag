@@ -63,7 +63,7 @@ void main()
 	vec2 total_distorted_tex_coord = (texture(dudvmap, distorted_tex_coord).rg * 2.0 - 1.0 ) * param[2].y;
 	texture_coords += total_distorted_tex_coord;
 
-	vec4 tex_color = texture(diffuse, texture_coords);
+	vec4 tex_color = surface_texture(diffuse, texture_coords);
 
 	vec3 fragcolor = ambient * 0.25;
 	

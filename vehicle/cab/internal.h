@@ -46,15 +46,6 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 
-/*
-namespace input {
-
-extern user_command command;
-
-}
-*/
-
-
 auto const EU07_CONTROLLER_BASERETURNDELAY{0.5f};
 
 // what the split parts of TTrain share, kept out of the global namespace
@@ -62,6 +53,8 @@ namespace vehicle_cab
 {
 
 bool is_hold_coil_lever(TGauge const &Button);
+// the state of the ETCS on board for the screens of the cab (etcs_* keys), vehicle/cab/etcsstate.cpp
+void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp);
 
 } // namespace vehicle_cab
 

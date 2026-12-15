@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorKilometrage.hpp"
+#include "simulation/scenerystations.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/stationnames.h"
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cctype>
@@ -35,27 +37,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-
-constexpr char const *stop_prefix{"PassengerStopPoint:"};
-
-// the name of the station out of the text of a stop point, cut at '#' which only makes the text unique
-std::string stop_name(std::string const &Text)
-{
-	auto name{Text.substr(std::string{stop_prefix}.size())};
-	if (auto const hash{name.find('#')}; hash != std::string::npos)
-		name.erase(hash);
-	while (false == name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
-		name.pop_back();
-	return name;
-}
-
-// lower case without the polish letters, of a text in windows-1250
-std::string folded(std::string Text)
-{
-	win1250_to_ascii(Text);
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	return Text;
-}
 
 // the way the camera looks in the plan
 glm::dvec3 camera_look()
@@ -121,45 +102,26 @@ void minimap_tool::gather_stations()
 {
 	if (false == stale(m_stations_seen))
 		return;
-	std::map<std::string, station> found;
-	// the texts are in windows-1250; the stop points of a station can spell it with or without its polish letters
-	std::unordered_set<std::string> lettered;
-	auto const add = [&](std::string const &Text, glm::dvec3 const &Point, TTrack *Track) {
-		auto const name{stop_name(Text)};
-		if (name.empty())
-			return;
-		auto const key{folded(name)};
-		auto &entry{found[key]};
-		entry.key = key;
-		// the station is shown by a spelling with the letters, when any of its stop points has one
-		auto const letters{std::ranges::any_of(name, [](char const Character) { return static_cast<unsigned char>(Character) >= 0x80; })};
-		// the timetables join the words with underscores
-		if (entry.name.empty() || (letters && lettered.insert(key).second))
-		{
-			entry.name = win1250_to_utf8(name);
-			std::replace(entry.name.begin(), entry.name.end(), '_', ' ');
-		}
-		if (Track == nullptr)
-		{
-			int path{0};
-			Track = kilometrage::track_near(Point, 15.0, path);
-		}
-		entry.stops.push_back({Point, Track});
-	};
-	for (auto *cell : simulation::Memory.sequence())
-		if (cell != nullptr && cell->Text().starts_with(stop_prefix))
-			add(cell->Text(), cell->location(), cell->Track);
-	for (auto *event : simulation::Events.sequence())
-		if (auto const *values{dynamic_cast<putvalues_event const *>(event)}; values != nullptr && values->input_command() == TCommandType::cm_PassengerStopPoint)
-			add(values->input_text(), values->input_location(), nullptr);
 	std::vector<station> stations;
-	for (auto &entry : found)
-		stations.push_back(std::move(entry.second));
-	// the next stop kept for the stations still there
-	for (auto &station : stations)
-		for (auto const &old : m_stations)
-			if (old.key == station.key)
-				station.next = old.next;
+	for (auto &found : simulation::SceneryStations())
+	{
+		auto &added{stations.emplace_back()};
+		added.name = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+		{
+			auto *track{stop.track};
+			if (track == nullptr)
+			{
+				int path{0};
+				track = kilometrage::track_near(stop.point, 15.0, path);
+			}
+			added.stops.emplace_back(stop.point, track);
+		}
+		// the next stop kept for the stations still there
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+			added.next = old->next;
+	}
 	m_stations = std::move(stations);
 }
 
@@ -253,7 +215,7 @@ void minimap_tool::render_search()
 		ImGui::TextDisabled("%s", STR_C("No W4 in the scenery"));
 		return;
 	}
-	auto const wanted{folded(utf8_to_win1250(m_search))};
+	auto const wanted{timetable::station_key(utf8_to_win1250(m_search))};
 	std::vector<int> shown;
 	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
 		if (wanted.empty() || m_stations[i].key.find(wanted) != std::string::npos)
@@ -311,15 +273,17 @@ void minimap_tool::render_map(float const Height)
 	auto const &io{ImGui::GetIO()};
 	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
 	glm::dvec2 const middle{origin.x + size.x * 0.5, origin.y + size.y * 0.5};
-	// x to the right, z down: as the top view looking north along -z
-	auto const to_world = [&](glm::vec2 const &Screen) { return glm::dvec2{m_centre.x + (Screen.x - middle.x) * m_scale, m_centre.y + (Screen.y - middle.y) * m_scale}; };
-	auto const to_screen = [&](glm::dvec2 const &World) { return ImVec2(static_cast<float>(middle.x + (World.x - m_centre.x) / m_scale), static_cast<float>(middle.y + (World.y - m_centre.y) / m_scale)); };
+	// north up, east to the right, with the map under it or without (the user 2026-12-06: without the map north was at the bottom):
+	// in the scenery x grows to the west and z to the north, so both are turned round
+	auto const turn{-1.0};
+	auto const to_world = [&](glm::vec2 const &Screen) { return glm::dvec2{m_centre.x + turn * (Screen.x - middle.x) * m_scale, m_centre.y + turn * (Screen.y - middle.y) * m_scale}; };
+	auto const to_screen = [&](glm::dvec2 const &World) { return ImVec2(static_cast<float>(middle.x + turn * (World.x - m_centre.x) / m_scale), static_cast<float>(middle.y + turn * (World.y - m_centre.y) / m_scale)); };
 	if (hovered && io.MouseWheel != 0.0f)
 	{
 		auto const under{to_world(mouse)};
 		m_scale = std::clamp(m_scale * std::pow(0.8, static_cast<double>(io.MouseWheel)), 0.05, 500.0);
 		if (false == m_follow)
-			m_centre = {under.x - (mouse.x - middle.x) * m_scale, under.y - (mouse.y - middle.y) * m_scale};
+			m_centre = {under.x - turn * (mouse.x - middle.x) * m_scale, under.y - turn * (mouse.y - middle.y) * m_scale};
 	}
 	if (ImGui::IsItemActivated())
 	{
@@ -333,8 +297,8 @@ void minimap_tool::render_map(float const Height)
 		if (m_dragging && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
 		{
 			m_follow = false;
-			m_centre.x -= io.MouseDelta.x * m_scale;
-			m_centre.y -= io.MouseDelta.y * m_scale;
+			m_centre.x -= turn * io.MouseDelta.x * m_scale;
+			m_centre.y -= turn * io.MouseDelta.y * m_scale;
 		}
 	}
 	if (ImGui::IsItemDeactivated() && false == m_dragging)
@@ -347,8 +311,16 @@ void minimap_tool::render_map(float const Height)
 	ImVec2 const corner{origin.x + size.x, origin.y + size.y};
 	drawlist->PushClipRect(origin, corner, true);
 	drawlist->AddRectFilled(origin, corner, IM_COL32(28, 32, 36, 255));
-	auto const low{to_world({origin.x, origin.y})};
-	auto const high{to_world({corner.x, corner.y})};
+	auto const first{to_world({origin.x, origin.y})};
+	auto const last{to_world({corner.x, corner.y})};
+	auto const low{glm::min(first, last)};
+	auto const high{glm::max(first, last)};
+	if (m_underlaid)
+	{
+		m_underlay->draw(*drawlist, to_screen, low, high, m_scale);
+		// darkened, so the tracks stand out on the light colours of the map
+		drawlist->AddRectFilled(origin, corner, IM_COL32(0, 0, 0, 110));
+	}
 	auto const *ridden{m_ride.track()};
 	// what's left of the vertices for the tracks, some kept for the stations, the camera and the scale
 	auto const budget{drawlist->VtxBuffer.Size + 56000};
@@ -419,7 +391,7 @@ void minimap_tool::render_map(float const Height)
 	{
 		auto const at{to_screen({camera.x, camera.z})};
 		auto const look{camera_look()};
-		ImVec2 const forward{static_cast<float>(look.x), static_cast<float>(look.z)};
+		ImVec2 const forward{static_cast<float>(turn * look.x), static_cast<float>(turn * look.z)};
 		ImVec2 const side{-forward.y, forward.x};
 		auto const point = [&](float const Ahead, float const Across) { return ImVec2(at.x + forward.x * Ahead + side.x * Across, at.y + forward.y * Ahead + side.y * Across); };
 		drawlist->AddTriangleFilled(point(11.0f, 0.0f), point(-6.0f, 6.0f), point(-6.0f, -6.0f), IM_COL32(255, 60, 60, 255));
@@ -448,7 +420,12 @@ void minimap_tool::render_map(float const Height)
 void minimap_tool::render_windows()
 {
 	if (false == m_open)
+	{
+		if (m_underlaid && m_underlay != nullptr)
+			m_underlay->release();
+		m_underlaid = false;
 		return;
+	}
 	// first in the top right corner of the view, over the scene rather than over the panels
 	ImVec2 const size{340.0f * Global.ui_scale, 460.0f * Global.ui_scale};
 	ImGui::SetNextWindowPos(ImVec2(editor_ui::view_max().x - size.x - 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
@@ -470,7 +447,15 @@ void minimap_tool::render_windows()
 		auto const room{ImGui::GetContentRegionAvail()};
 		m_scale = std::max((m_high.x - m_low.x) / std::max(room.x, 50.0f), (m_high.y - m_low.y) / std::max(room.y, 80.0f)) * 1.05;
 	}
-	render_map(ImGui::GetContentRegionAvail().y);
+	// what's under the tracks, when there's something to draw there
+	auto const underlaid{m_underlay != nullptr && m_underlay->controls()};
+	if (m_underlaid && false == underlaid && m_underlay != nullptr)
+		m_underlay->release();
+	m_underlaid = underlaid;
+	auto const line{m_underlaid ? ImGui::GetTextLineHeightWithSpacing() : 0.0f};
+	render_map(ImGui::GetContentRegionAvail().y - line);
+	if (m_underlaid)
+		ImGui::TextDisabled("%s", m_underlay->status().c_str());
 	ImGui::End();
 }
 
@@ -508,7 +493,7 @@ editor_selftest_result minimap_tool::selftest(std::string const &Command, std::i
 		std::string text;
 		std::getline(Words >> std::ws, text);
 		gather_stations();
-		auto const wanted{folded(utf8_to_win1250(text))};
+		auto const wanted{timetable::station_key(utf8_to_win1250(text))};
 		auto const found{std::find_if(m_stations.begin(), m_stations.end(), [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })};
 		if (found == m_stations.end())
 			WriteLog("SELFTEST station " + text + ": none");

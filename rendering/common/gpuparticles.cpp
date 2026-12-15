@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -50,6 +51,33 @@ precipitation_kind constexpr SNOW{1.1f, 0.01f, 0.85f, 0.25f, 0.9f};
 double constexpr WIND_SHARE{0.5};
 // the camera faster than this from a frame to the next was moved, not driven or flown
 double constexpr CAMERA_JUMP{120.0};
+
+// a step of the camera in the local axes of the body at the camera, which the precipitation falls in; the step itself on the plane
+glm::dvec3 local_step(glm::dvec3 const &Step)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return Step;
+	return world_geometry::local_frame(body, Global.pCamera.Pos) * Step;
+}
+
+// the local axes of the body at the point in the axes of the world, as the columns; the axes of the world on the plane
+glm::dmat3 local_axes(glm::dvec3 const &Point)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::dmat3{1.0};
+	return glm::transpose(world_geometry::local_frame(body, Point));
+}
+
+// the velocity of the camera follows its move since the last frame, a step in the local axes of the body at the camera, unless it
+// was moved rather than driven or flown
+void followCamera(glm::dvec3 &Velocity, glm::dvec3 const &Step, double const Seconds)
+{
+	auto const velocity{Step / Seconds};
+	if (glm::length(velocity) < CAMERA_JUMP)
+		Velocity = glm::mix(Velocity, velocity, 1.0 - std::exp(-10.0 * Seconds));
+}
 
 } // namespace
 
@@ -176,16 +204,24 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		auto &record{m_sourcerecords[i]};
 		auto const spawns{(pool.size > 0) ? std::min(state.spawns, pool.size) : 0u};
 		record.pool = glm::uvec4{pool.first, pool.size, pool.head, spawns};
-		record.location = glm::vec4{glm::vec3{state.location - m_origin}, 0.f};
-		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, 0.f};
+		// w of the location, the previous location and the motion: the velocity added to the particles born (smoke_source::gpu_state::carried)
+		record.location = glm::vec4{glm::vec3{state.location - m_origin}, state.carried.x};
+		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, state.carried.y};
 		record.launch = glm::vec4{state.inclination[0], state.inclination[1], state.velocity[0], state.velocity[1]};
 		record.initial = glm::vec4{state.size[0], state.size[1], state.opacity[0], state.opacity[1]};
 		record.sizechange = glm::vec4{state.sizechange[0], state.sizechange[1], state.sizechange[2], state.spread};
 		record.opacitychange = glm::vec4{state.opacitychange[0], state.opacitychange[1], state.opacitychange[2], 0.f};
-		record.motion = glm::vec4{state.rise, state.damping, state.risemin, 0.f};
+		record.motion = glm::vec4{state.rise, state.damping, state.risemin, state.carried.z};
 		record.settling = glm::vec4{state.settling, state.drag, state.settles ? 1.f : 0.f, state.fadein};
-		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
-		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
+		// w of the colour: what the light of the particles is multiplied by (smoke_source::gpu_state::brightness)
+		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), state.brightness};
+		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight * state.brightness, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
+		record.span = glm::vec4{state.span, state.across ? 1.f : 0.f};
+		// the particles rise and the wind blows in the local axes of the body at the emitter, as on the cpu (smoke_source::update())
+		auto const toworld{local_axes(state.location)};
+		record.axis_x = glm::vec4{glm::vec3{toworld[0]}, 0.f};
+		record.axis_y = glm::vec4{glm::vec3{toworld[1]}, 0.f};
+		record.axis_z = glm::vec4{glm::vec3{toworld[2]}, 0.f};
 		if (pool.size > 0)
 		{
 			pool.head = (pool.head + spawns) % pool.size;
@@ -244,8 +280,7 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	{
 		m_framestarted = true;
 		m_frame = Frame;
-		auto const seconds{Timer::GetDeltaTime()};
-		if (seconds > 0.0)
+		if (auto const seconds{Timer::GetDeltaTime()}; seconds > 0.0)
 		{
 			auto const wind{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE};
 			for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
@@ -257,11 +292,18 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 			m_time = std::fmod(m_time + seconds, 3600.0);
 			if (m_camerastarted)
 			{
-				auto const velocity{(View.camera - m_lastcamera) / seconds};
-				if (glm::length(velocity) < CAMERA_JUMP)
-					m_cameravelocity = glm::mix(m_cameravelocity, velocity, 1.0 - std::exp(-10.0 * seconds));
+				followCamera(m_cameravelocity, local_step(View.camera - m_lastcamera), seconds);
 			}
 		}
+		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them. on the
+		// plane those axes are the world's, and the place is the camera. after a jump of 10 km or more the place starts again from the
+		// camera, a world position in an accumulator of local steps: on a curved body that moves the boxes once, as any jump does
+		if (false == world_geometry::current_body().curved())
+			m_place = View.camera;
+		else if (m_camerastarted && (glm::length(View.camera - m_lastcamera) < 10000.0))
+			m_place += local_step(View.camera - m_lastcamera);
+		else
+			m_place = View.camera;
 		m_lastcamera = View.camera;
 		m_camerastarted = true;
 	}
@@ -284,17 +326,19 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	auto const second{static_cast<std::uint32_t>(count * BOX_SHARE[0])};
 	auto const third{static_cast<std::uint32_t>(count * (BOX_SHARE[0] + BOX_SHARE[1]))};
 	draw.counts = glm::uvec4{second, third, count, Snow ? 1u : 0u};
+	auto const place{world_geometry::current_body().curved() ? m_place + local_step(View.camera - m_lastcamera) : View.camera};
 	for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
 	{
 		auto const size{static_cast<double>(BOX_SIZE[box])};
-		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_drift[box] - glm::mod(View.camera, size), size)}, static_cast<float>(m_fall[box])};
+		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_drift[box] - glm::mod(place, size), size)}, static_cast<float>(m_fall[box])};
 	}
 	draw.sizes = glm::vec4{BOX_SIZE[0], BOX_SIZE[1], BOX_SIZE[2], 0.f};
 	auto const velocity{glm::vec3{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - m_cameravelocity}};
 	draw.velocity = glm::vec4{velocity.x, velocity.y, velocity.z, kind.fall};
 	draw.timing = glm::vec4{static_cast<float>(m_time), kind.exposure, kind.opacity, static_cast<float>(m_precipitationcapacity)};
 	draw.view = View.modelview;
-	draw.options = glm::vec4{1.f, kind.forward, kind.brightness, 0.f};
+	// w: the flakes of the snow drawn as flakes (gfx.precipitation.flakes), as the streaks they always were otherwise
+	draw.options = glm::vec4{1.f, kind.forward, kind.brightness, Global.gfx_precipitation_flakes ? 1.f : 0.f};
 	draw.planes = planes(View);
 	// the width of a pixel a metre in front of the camera, for the least width of a streak
 	auto const pixel{(View.height > 0) && (View.projection[1][1] != 0.f) ? 2.f / (std::abs(View.projection[1][1]) * static_cast<float>(View.height)) : 0.f};

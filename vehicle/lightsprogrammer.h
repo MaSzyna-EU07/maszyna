@@ -29,12 +29,13 @@ struct consist_lights {
 // Coupled: whether another vehicle is coupled at the vehicle's VehicleEnd::front / VehicleEnd::rear; an end with a coupled
 // vehicle stays dark
 inline consist_lights vehicle_lights(ByEnd<int> const &Cablights, bool const Cabfacinghead, int const Direction, ByEnd<bool> const &Coupled) {
-	auto const headlights{Cablights[Cabfacinghead ? VehicleEnd::front : VehicleEnd::rear]};
-	auto const rearlights{Cablights[Cabfacinghead ? VehicleEnd::rear : VehicleEnd::front]};
+	using enum VehicleEnd;
+	auto const headlights{Cablights[Cabfacinghead ? front : rear]};
+	auto const rearlights{Cablights[Cabfacinghead ? rear : front]};
 	// the head lights go to the vehicle's end towards the head of the consist whichever way the cab faces,
 	// so the coupling which keeps them dark is the one at that same end (eu07/maszyna#395)
-	auto const headend{Direction > 0 ? VehicleEnd::front : VehicleEnd::rear};
-	auto const rearend{Direction > 0 ? VehicleEnd::rear : VehicleEnd::front};
+	auto const headend{Direction > 0 ? front : rear};
+	auto const rearend{Direction > 0 ? rear : front};
 	return {Coupled[headend] ? 0 : headlights, Coupled[rearend] ? 0 : rearlights};
 }
 

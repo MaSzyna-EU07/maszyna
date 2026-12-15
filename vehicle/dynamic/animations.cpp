@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -222,7 +221,10 @@ TAnim::~TAnim()
 
 int TDynamicObject::GetPneumatic(bool front, bool red)
 {
-    int x, y, z; // 1=prosty, 2=skośny
+    // 1=prosty, 2=skośny
+    int x;
+    int y;
+    int z;
     if (red)
     {
         if (front)
@@ -257,18 +259,14 @@ int TDynamicObject::GetPneumatic(bool front, bool red)
     return z;
 }
 
-void TDynamicObject::SetPneumatic(bool front, bool red)
+namespace
 {
-	int x = 0,
-		ten = 0,
-		tamten = 0;
-    ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
-    if (front)
-        if (PrevConnected()) // pojazd od strony sprzęgu 0
-            tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
-    if (!front)
-        if (NextConnected()) // pojazd od strony sprzęgu 1
-            tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+
+// the hoses to show at an end of a vehicle, by the hoses it has there (ten) and those of the vehicle coupled there
+// (tamten): 1=lewy skos,2=prawy skos,3=dwa proste
+int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
+{
+	int x = 0;
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {
@@ -279,7 +277,7 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             x = 3;
             break; // mamy prawy skos, dać prawe skosy
         case 3: // wszystkie cztery na prosto
-            if (physics->Couplers[front ? VehicleEnd::front : VehicleEnd::rear].Render)
+            if (coupler.Render)
                 x = 1;
             else
                 x = 4;
@@ -291,12 +289,29 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             x = 4;
         if (ten == 1)
             x = 1;
-        if (ten == 3)
+        if (ten == 3) {
             if (tamten == 1)
                 x = 4;
             else
                 x = 1;
+        }
     }
+    return x;
+}
+
+} // namespace
+
+void TDynamicObject::SetPneumatic(bool front, bool red)
+{
+	int x = 0;
+	int ten = 0;
+	int tamten = 0;
+    ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
+    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
+        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
+        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+    x = shownPneumatic(ten, tamten, physics->Couplers[front ? VehicleEnd::front : VehicleEnd::rear]);
     if (front)
     {
         if (red)
@@ -353,10 +368,20 @@ namespace
 // the position of the door the animated wing belongs to: its shift or angle from closed
 float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
 
-    return Physics.Doors.instances[ (
+    return Physics.Doors.instances[
         door_wings::on_right_side( Animation->iNumber ) ?
             VehicleSide::right :
-            VehicleSide::left ) ].position;
+            VehicleSide::left ].position;
+}
+
+// the same for a folding wing, with the rocking of the wings while they hold on closing
+float fold_door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
+
+    auto const &door { Physics.Doors.instances[
+        door_wings::on_right_side( Animation->iNumber ) ?
+            VehicleSide::right :
+            VehicleSide::left ] };
+    return door.position + door.fold.rock;
 }
 
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
@@ -414,7 +439,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angles { door_wings::fold( door_position( *physics, pAnim ) ) };
+    auto const angles { door_wings::fold( fold_door_position( *physics, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         fold_wing( wing, angles );
     }
@@ -451,7 +476,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
                 break;
             }
             case door_wings::fold_type: {
-                fold_wing( wing, door_wings::fold( position ) );
+                fold_wing( wing, door_wings::fold( door_wings::wing_position( fold_door_position( *physics, pAnim ), physics->Doors.range, Spec.range ) ) );
                 break;
             }
             case door_wings::plug_type: {
@@ -491,7 +516,9 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
-	float a, b, c;
+	float a;
+	float b;
+	float c;
 	a = glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0);
 	b = glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0);
 	c = a + b;
@@ -512,10 +539,10 @@ void TDynamicObject::UpdatePlatformTranslate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetTranslate(
         glm::vec3{
@@ -529,10 +556,10 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetRotate(
         float3( 0, 1, 0 ),
@@ -567,38 +594,18 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 		return;
 
 	int i = pAnim->iNumber; 
-    // odwaramy animacje dla parzystych indexow
-	const double rotateAngle = (i + 1) % 2 == 0 ? -physics->WiperAngle : physics->WiperAngle;
+    // odwaramy animacje dla parzystych indexow (unless the .fiz gives the angle of the wiper)
+	const double rotateAngle = physics->wipers.Angle(i);
+	auto const position{physics->wipers.Position(i)};
 
 	if (pAnim->smElement[0]) // ramie 1
-		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
 	if (pAnim->smElement[1]) // ramie 2
-		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));
+		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
 	if (pAnim->smElement[2]) // pioro
-		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, dWiperPos[i]));
+		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, position));
 }
 
-/*
-void TDynamicObject::UpdateLeverDouble(TAnim *pAnim)
-{ // animacja gałki zależna od double
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fDoubleBase);
-};
-void TDynamicObject::UpdateLeverFloat(TAnim *pAnim)
-{ // animacja gałki zależna od float
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fFloatBase);
-};
-void TDynamicObject::UpdateLeverInt(TAnim *pAnim)
-{ // animacja gałki zależna od int
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->iIntBase);
-};
-void TDynamicObject::UpdateLeverEnum(TAnim *pAnim)
-{ // ustawienie kąta na
-    // wartość wskazaną przez
-    // int z tablicy fParam
-    // pAnim->fParam[0]; - dodać lepkość
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fParam[*pAnim->iIntBase]);
-};
-*/
 // sets light levels for registered interior sections
 void
 TDynamicObject::toggle_lights() {

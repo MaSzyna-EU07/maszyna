@@ -12,12 +12,15 @@ http://mozilla.org/MPL/2.0/.
 // Q: 20160805 - odlaczenie pliku fizyki .pas od kompilacji
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
+#include "physics/weatherphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
+#include "physics/bufferstop.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -30,6 +33,15 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/dieselgovernor.h"
+#include "physics/components/excitationprotection.h"
+#include "physics/components/shuntcurrentrelay.h"
+#include "physics/components/motordisconnector.h"
+#include "physics/components/wheelsetadhesion.h"
+#include "physics/components/dieselgenerator.h"
+#include "physics/components/dieselelectricmaincircuit.h"
+#include "physics/components/wipers.h"
+#include "physics/components/atp.h"
 
 class TractionDrive;
 
@@ -356,15 +368,6 @@ struct TFFScheme
 };
 using TFFSchemeTable = TFFScheme[33];
 
-struct TWiperScheme
-{
-	uint8_t byteSum = 0; // suma bitowa pracujacych wycieraczek
-	double WiperSpeed = 0.0; // predkosc wycieraczki
-	double interval = 0.0; // interwal pracy wycieraczki
-	double outBackDelay = 0.0; // czas po jakim wycieraczka zacznie wracac z konca do poczatku
-};
-using TWiperSchemeTable = TWiperScheme[16];
-
 struct TShuntScheme
 {
 	double Umin = 0.0;
@@ -418,10 +421,12 @@ class TSecuritySystem
 	bool separate_acknowledge = false; // cabsignal reset button is separate from vigilance
 	bool cabsignal_lock = false;
 	bool vigilance_suspended = false; // the vigilance device switched off by the shunt mode of the vehicle, see AwareOffInShuntMode
+	bool neutral = false; // the direction controller in neutral, for StandAwareDelay
 
 	double vigilance_timer = 0.0;
 	double alert_timer = 0.0;
 	double press_timer = 0.0;
+	double stand_timer = 0.0; // since the vigilance device last reset itself, standing in neutral
 
 	double velocity = 0.0;
 	bool power = false;
@@ -434,6 +439,12 @@ class TSecuritySystem
 	double MaxHoldTime = 1.5;
 	bool CabDependent = false;
 	bool AwareOffInShuntMode = false; // the shunt mode of the vehicle switches the vigilance device off, as on the SM42
+	// under StandMaxSpeed [km/h] with the direction controller in neutral the device resets itself every StandAwareDelay [s],
+	// as on the SM31 (S. Weclewski, "Lokomotywy spalinowe serii SM31", p. 102-105); 0, it doesn't
+	double StandAwareDelay = 0.0;
+	double StandMaxSpeed = 0.0;
+
+	void reset_standing(double dt);
 
   public:
 	void set_enabled(bool e);
@@ -444,6 +455,8 @@ class TSecuritySystem
 	void set_cabsignal();
 	void set_cabsignal_lock(bool);
 	void set_shunt_mode(bool State);
+	// the direction controller of the vehicle in neutral
+	void set_neutral(bool State);
 	bool is_blinking() const;
 	bool is_vigilance_blinking() const;
 	bool is_cabsignal_blinking() const;
@@ -452,6 +465,8 @@ class TSecuritySystem
 	bool is_braking() const;
 	bool is_engine_blocked() const;
 	bool radiostop_available() const;
+	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
+	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
@@ -568,6 +583,8 @@ struct TCoupling
 	bool hit_handled{false};
 	double hit_force{0.0};
 	double hit_duration{0.0};
+	// the time since a hit of the pair at this end last crushed [s]: the hit still going on (collision::hit_window)
+	double since_crush{std::numeric_limits<double>::infinity()};
 	// physics.collisions monitor: the log told of the crush of this hit of the pair already
 	bool crush_monitored{false};
 	// the energy the contact of the pair brought to its buffers, for the budget of the crush
@@ -589,6 +606,22 @@ struct TCoupling
 	}
 };
 
+// physics.bufferstops: the buffer stop ahead of an end of the vehicle at a free end of its track, with nothing in
+// between, found at the start of the frame (TDynamicObject::update_track_ends()); see physics/bufferstop.h
+struct track_end_contact
+{
+	std::shared_ptr<bufferstop::installation> stop; // owned by the end of the track, shared by every vehicle meeting it
+	double gap{10000.0}; // from the buffer face of the vehicle to the face of the stop along the track, at the start of the frame [m]
+	// the hit under way: its speed [km/h] at the first touch, the worst it came to, the crush of the end in it, and
+	// whether the log and the scenery were told of it (physics.collisions monitor: what it would be)
+	bool touching{false};
+	double speed{0.0};
+	bufferstop::outcome worst{bufferstop::outcome::none};
+	double vehicle_crush{0.0};
+	bool reported{false};
+	// for the scenery, told on the main thread at the start of the next frame
+	std::optional<bufferstop::notice> pending;
+};
 
 struct speed_control
 {
@@ -677,9 +710,7 @@ class Vehicle
 	double const &Rmin() const { return rMin; } // the tightest curve the vehicle runs through [m] (Wheels: Rmin), 0 when the definition gives none
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
 
-	int const &WiperSwitchPos() const { return wiperSwitchPos; } // pozycja przelacznika wycieraczek
-	void SetWiperSwitchPos(int const Value) { wiperSwitchPos = Value; }
-	double WiperAngle = {45.0}; // kat pracy wycieraczek
+	Wipers wipers; // the windscreen wipers (physics/components/wipers.h)
 
 	LowVoltageSupply lowVoltage; // the battery and the low voltage circuits (physics/components/lowvoltage.h)
 	TrainHeating trainHeating;
@@ -714,7 +745,11 @@ class Vehicle
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
+	// read in every step with the security system (SecuritySystemCheck()), so kept next to it: before the table of the
+	// diesel-electric drive it took a line of the cache which most vehicles read for nothing else
+	bool ShuntMode = false;
 	TSecuritySystem SecuritySystem;
+	Atp atp; // the automatic train protection, the systems which read the points along the track (physics/components/atp.h)
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
 	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
@@ -761,6 +796,22 @@ class Vehicle
 	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
 	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
 	int BackwardsBranchesAllowed = 1;
+	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
+	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
+	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
+	DieselGenerator const &Generator() const { return dieselGenerator; }
+	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
+	// (physics/components/excitationprotection.h)
+	ExcitationProtection const &ExcitationGuard() const { return excitationProtection; }
+	// the revolutions of a diesel-electric's engine from the balance of its moments, DieselTorqueModel=Yes
+	// (physics/components/dieselgovernor.h)
+	DieselGovernor const &Governor() const { return dieselGovernor; }
+	// the main circuit of a diesel-electric by its own parts, that of the model whose sections the .fiz has
+	// (physics/components/dieselelectricmaincircuit.h); none without them
+	DieselElectricMainCircuit const *DieselCircuit() const { return dieselMainCircuit.Get(); }
+	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
+	// controller (EIMCtrlType) takes them
+	bool DieselCircuitInCharge() const;
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -803,11 +854,8 @@ class Vehicle
 	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
 	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
-	bool ShuntMode = false;
 
-	TDESchemeTable DElist;
-	TWiperSchemeTable WiperList;
-	int WiperListSize;
+	TDESchemeTable DElist; // the rows the positions take now: those of WWListEmergency running on part of the motors
 
 	double Vadd = 1.0;
 	int RelayType = 0;
@@ -868,6 +916,7 @@ class Vehicle
 	bool const &CouplerPhysics() const { return couplerPhysics; }
 	void SetCouplerPhysics(bool const Value) { couplerPhysics = Value; }
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
+	ByEnd<track_end_contact> TrackEnds; // the buffer stops ahead of the ends, past the neighbours there
 	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
 	bool EventFlag() const { return eventFlag; }
 	void RaiseEventFlag() { eventFlag = true; }
@@ -960,6 +1009,11 @@ class Vehicle
 
 	TTrackShape RunningShape; /*geometria toru po ktorym jedzie pojazd*/
 	TTrackParam RunningTrack; /*parametry toru po ktorym jedzie pojazd*/
+	// the weather the vehicle runs in (physics/weatherphysics.h), given by the scenery around it every step
+	// (TDynamicObject::weather_on_vehicle()), and the water and the ice it left on the brakes
+	TWeatherParam const &RunningWeather() const { return runningWeather; }
+	void SetRunningWeather(TWeatherParam const &Weather) { runningWeather = Weather; }
+	weather_physics::brake_state const &BrakeWeather() const { return brakeWeather; }
 	double const &OffsetTrackH() const { return offsetTrackH; }
 	void SetOffsetTrackH(double const Value) { offsetTrackH = Value; }
 	double const &OffsetTrackV() const { return offsetTrackV; } /*przesuniecie poz. i pion. w/m osi toru*/
@@ -1092,6 +1146,16 @@ class Vehicle
 	} sleep_brakes;
 
 	/*ABu: stale dla wyznaczania sil (i nie tylko) po optymalizacji*/
+	// the coefficient of V^2 of the drag in calm air, which the definition of the vehicle gives: set outright for a test of the
+	// drag in the weather
+	void SetDragConstForTest(double const Value) { dragConst = Value; }
+	// the speed set outright [km/h], for a test that holds it, as on a roller rig: the next step starts from it
+	void SetSpeedForTest(double const Value)
+	{
+		travelSpeed = Value / 3.6;
+		Vel = std::abs(Value);
+		nrotValue = v2n();
+	}
 	double TotalMassxg = 0.0; /*totalMass*g*/
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
@@ -1184,6 +1248,8 @@ class Vehicle
 	void derail(derailment::verdict const &Verdict, derailment::vehicle_state const &Vehicle, derailment::track_state const &Track, std::string const *TrackName = nullptr);
 	// height of the centre of gravity above the rail with the load [m]
 	double centre_of_gravity() const;
+	// the vehicle as the criteria of derailment.h see it, without the forces of its couplings
+	derailment::vehicle_state DerailmentState() const;
 	// the vehicle is back on the rails (resetconsist, SetDamage taking VehicleDamage::derailed off): not derailed any more, and the
 	// criteria of derailment start from scratch, so a later derailment goes the way its model has it
 	void rerail();
@@ -1213,6 +1279,19 @@ class Vehicle
 	// physics.derailment new: a coupling of a vehicle off the track pulls this one off the rails sideways, to the Side
 	// (1 the left of its front, -1 the right), with the lateral acceleration [m/s2] of the pull on it
 	void pull_off(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions new: hit on the rails by a vehicle on another track at a switch (vehicle/flankcontact.h), its
+	// wheels climbed the rail: it leaves the rails upright, with physics.derailment new sideways to the Side (1 the left of
+	// its front, -1 the right) with the lateral acceleration [m/s2] of the push, the reason told in the log
+	void DerailFlank(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions.road: a road vehicle wrecked in a road collision (vehicle/roadcontact.h), the reason told in the log.
+	// with physics.derailment new it leaves its lane and slides on its tyres, otherwise it stops where it is
+	void WreckOnRoad(std::string_view Why);
+	// whether the vehicle is such a wreck: its driver doesn't drive it any more
+	bool RoadWreck() const;
+	// physics.collisions.road: the end crushed by a road vehicle by the Depth [m] more, as far as it can be, told in the log
+	void CrushEnd(VehicleEnd End, double Depth, std::string_view Why);
+	// the force the end gives at as it is crushed now [N], by its crush curve
+	double EndGivesAt(VehicleEnd End) const;
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;
@@ -1231,6 +1310,10 @@ class Vehicle
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
+	// physics.bufferstops with physics.collisions new: the ends of the vehicle meet the buffer stops ahead of them
+	// (TrackEnds), see physics/bufferstop.h. the velocity takes the hit; a ride-up derails the vehicle onto the stop.
+	// physics.collisions monitor: the log tells what the hit would be, once for a hit, nothing changes
+	void buffer_stop_contact(double dt);
 	// the vehicle leaves the rails in a collision, the reason told in the log, and slides on as the criteria of
 	// derailment.h have it
 	void derail_in_collision(DerailReason Reason, std::string const &Why);
@@ -1238,6 +1321,10 @@ class Vehicle
 	// the rail: it leaves the rails upright, the reason told in the log. Side is the side of its front the way the
 	// switch was thrown to lies on (1 the left, -1 the right, 0 unknown), the way it goes off the track to
 	void derail_forked(int Side, std::string const &Why);
+	// physics.derailment new: the vehicle leaves the rails upright at a switch, as derail_forked() has it, for the
+	// Reason (none: not told, as running forked): it ran through the switch too fast, or the switch run through before
+	// split it (world/switchfork.h). Why goes to the log after "Bad driving: <name> derailed "
+	void derail_at_switch(int Side, derailment::reason Reason, std::string const &Why);
 	bool DirectionForward();
 	bool DirectionBackward(void); /*! kierunek ruchu*/
 	bool EIMDirectionChangeAllow(void) const;
@@ -1251,6 +1338,17 @@ class Vehicle
 	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
+	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
+	bool EmergencyMotorsSwitch(bool State);
+	// running on part of the motors
+	bool EmergencyMotors() const { return motorDisconnector.IsOn(); }
+	// whether the vehicle can run on part of its motors
+	bool HasEmergencyMotors() const { return motorDisconnector.IsAvailable(); }
+	// the motor disconnector: PoweredAxlesEmergency, WWListEmergency (physics/components/motordisconnector.h)
+	MotorDisconnector const &Disconnector() const { return motorDisconnector; }
+	// the position of the controller whose rows of DEGenUI the generator takes: running on part of the motors without
+	// DEGenUIEmergency, the position of WWList with the same row as that of WWListEmergency the controller is on
+	int GeneratorPosition() const;
 	bool IsMotorOverloadRelayHighThresholdOn() const;
 	void UpdateBatteryVoltage(double dt);
 	double BatteryDrain(double dt, bool converteractive) const;
@@ -1260,6 +1358,17 @@ class Vehicle
 	double ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc,
 	                       TRotation const &NewRot); // oblicza przesuniecie pojazdu
 	double FastComputeMovement(double dt, const TTrackShape &Shape, TTrackParam &Track, TLocation const &NewLoc, TRotation const &NewRot); // oblicza przesuniecie pojazdu - wersja zoptymalizowana
+	// physics.lod: the consist of this vehicle going kinematically, far from everyone (vehicle_table::update()). its speed and
+	// acceleration along the axis of this vehicle [m/s, m/s2] are given to each coupled vehicle along its own axis
+	void SetConsistMotionKinematic(double Speed, double Acceleration);
+	// the step of a vehicle going kinematically, at the speed SetConsistMotionKinematic() gave it: the distance, the commands
+	// and the doors, without the forces, the brakes and the circuits. TrackVelmax is the speed limit of the track under it [km/h],
+	// which its driver reads from RunningTrack. returns the distance, as ComputeMovement() does
+	double KinematicMovement(double Deltatime, double TrackVelmax);
+	// physics.lod: the air of the brakes of the consist of this vehicle, the driver's one, stepped with the consist standing till it
+	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
+	// as the valve asks, not released as the kinematic steps, which step no air, left them
+	void SettleConsistBrakes();
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
@@ -1371,6 +1480,15 @@ class Vehicle
 	/*! zbijanie czuwaka/SHP*/
 	void SecuritySystemReset(void);
 	void SecuritySystemCheck(double dt);
+	// a point of the train protection along the track, run over by the antenna of the cab driven from. returns: true if a system
+	// of the vehicle acts on it
+	bool AtpRead(AtpTelegram const &Telegram);
+	// a message of the radio block centre of the ETCS. returns: true if the ETCS takes it
+	bool AtpRadio(EtcsMessage const &Message);
+	// what the DMI of the ETCS hands over
+	void AtpDmi(EtcsRequest const Request, int const Value);
+	// a person drives from the cab of the vehicle, working the DMI of the ETCS; not the AI, nor nobody
+	void AtpPersonDriving(bool const Person);
 
 	bool BatterySwitch(bool State, range_t const Notify = range_t::consist);
 	bool EpFuseSwitch(bool State);
@@ -1427,6 +1545,8 @@ class Vehicle
 	void PantPressureSwitchTrip();
 	// what the air of the pantographs needs to know in the step
 	PantographAirSupply PantographAirSupplyNow() const;
+	// what the wipers need in the step
+	WiperSupply WiperSupplyNow() const;
 	void UpdateScndPipePressure(double dt);
 	void UpdateSpringBrake(double dt);
 	double GetDVc(double dt);
@@ -1441,10 +1561,20 @@ class Vehicle
 	void ComputeMass(void);
 	void ComputeTotalForce(double dt);
 	double Adhesive(double staticfriction) const;
+	// AdhesionModel=Polach: the wheelsets each by the law of Polach, in place of the slip of the vehicle as a whole
+	void UpdateWheelsetAdhesion(double dt);
+	// the wheels slipping: the tractive and the braking force held to what the rails take
+	void LimitForcesToWheels(double Fwheels);
+	// the wheels of the vehicle as a whole slipping, by Adhesive()
+	void UpdateVehicleSlip(double dt);
+	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
+	WheelsetAdhesion const &Wheelsets() const { return wheelsetAdhesion; }
 	double TractionForce(double dt);
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);
 	double DieselElectricTargetRevolutions();
+	double RampEngineRevolutions(double Current, double Target, double dt) const;
+	void DieselElectricGovernedRevolutions(double Target, double dt);
 	void UpdateVentilators(double dt);
 	void UpdateResistorBlowers(double dt);
 	double UpdateEnginePower();
@@ -1454,13 +1584,16 @@ class Vehicle
 	void SeriesMotorTractionForce(double dt);
 	void SeriesMotorDynamicBrake(double dt);
 	void DieselEngineTractionForce(double dt, double dmoment, double dtrans);
-	void DieselElectricTractionForce(double tmp);
+	void DieselElectricTractionForce(double tmp, double dt);
 	void DieselElectricShuntForce(double tmpV, double &tmp);
 	double DieselElectricDigitalForce(double tmpV, double &tempUmax, double &tempImax);
 	double DieselElectricForce(double tmpV, double LinePower, double Ratio, double HyperbolaPower) const;
 	void DieselElectricShuntPower(double tmp);
 	void DieselElectricGenerator(double tmp, double tempUmax, double tempImax);
-	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp);
+	void DieselElectricBalance(double dt);
+	void DieselElectricCircuitStep(double dt);
+	void ShuntFieldRelaysCheck(double tmpV, double PosRatio, double tmp, double dt);
+	void ShuntFieldRelaysType3(double tmpV, double dt);
 	void ShuntFieldRelaysType2(double tmp);
 	void ShuntFieldRelaysType41(double tmpV);
 	void ShuntFieldRelaysType45();
@@ -1485,6 +1618,14 @@ class Vehicle
 	void apply_dieselelectric_dynamic_brake(double dt); // the force in place of the drive's one, over the step dt
 	double dieselelectric_motor_current(double Moment) const; // the current of the motors giving the moment
 	double FrictionForce() const;
+	// the force the snow lying on the track holds the vehicle back with [N]: the snow over the heads of the rails pushed aside, the
+	// snow between them cut by the flanges
+	double SnowForce() const;
+	// the force the wind and the density of the air add to the drag of the calm air at 15 degrees FrictionForce() has [N], towards
+	// the front of the vehicle (RunningWeather(), physics.weather.wind and physics.weather.airdensity); 0 in calm air at 15 degrees
+	double WeatherDragForce() const;
+	// a step of the water and the ice on the brakes, and the friction of the brakes they leave (physics.weather.brakes)
+	void UpdateBrakeWeather(double dt);
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);
@@ -1624,6 +1765,7 @@ class Vehicle
 	double EnginePowerSourceVoltage() const; // returns voltage of defined main engine power source
 	bool TractionModeSwitch(traction_mode const Mode, range_t const Notify = range_t::consist); // traction selector of a dual-mode vehicle
 	bool GensetSwitch(bool const State, range_t const Notify = range_t::consist); // genset start/stop request
+	bool GensetFuel(double const Litres); // the fuel in the tank of the genset, from a scenery; false without a tank
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
@@ -1770,6 +1912,8 @@ class Vehicle
 	double dizel_MomentumRetarder(double n, double dt); // moment hamowania retardera
 	void dizel_HeatSet(float const Value);
 	void dizel_Heat(double const dt);
+	double DieselFuelRate(double Powerfactor) const;
+	void DieselElectricFuel(double dt);
 	bool dizel_StartupCheck();
 	bool dizel_Update(double dt);
 
@@ -1818,9 +1962,21 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// the parts of DieselElectricCircuitStep()
+	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
+	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
+	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
+	// what the train interface did on the orders of the track conditions of the ETCS, undone once they end
+	struct AtpOrdersFollowed
+	{
+		bool pantographsDown{false};
+	};
+	AtpOrdersFollowed atpOrders;
+	bool atpPersonDriving{false}; // AtpPersonDriving()
+	void followAtpOrders();
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
@@ -1861,7 +2017,6 @@ class Vehicle
 	int FFListSize = 0;
 	TFFSchemeTable FFEDlist;
 	int FFEDListSize = 0;
-	int WiperDefaultPos{0};
 	int modernWpierListSize;
 	TMPTRelayTable MPTRelay;
 	TShuntSchemeTable SST;
@@ -1892,6 +2047,9 @@ class Vehicle
 	int PulseForceCount = 0;
 	std::string LoadQuantity; // jednostki miary
 	double FrictConst1 = 0.0;
+	double dragConst = 0.0; // the coefficient of V^2 of the drag in calm air (Cx times the area, a part of FrictConst1)
+	TWeatherParam runningWeather; // the weather the vehicle runs in (physics/weatherphysics.h)
+	weather_physics::brake_state brakeWeather; // the water and the ice on its brakes
 	double FrictConst2s = 0.0;
 	double FrictConst2d = 0.0;
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
@@ -1942,6 +2100,16 @@ class Vehicle
 	double uniCtrlValStep{0.0};
 	int imaxLo = 0;
 	int autoRelayType = 0;
+	ShuntCurrentRelay shuntRelay; // the relays of RelayType=3
+	DieselGenerator dieselGenerator; // the generator of DEGenUI:
+	ExcitationProtection excitationProtection; // the overspeed relay and the security system on the excitation
+	WheelsetAdhesion wheelsetAdhesion; // the wheelsets of AdhesionModel=Polach
+	MotorDisconnector motorDisconnector; // running on part of the motors, PoweredAxlesEmergency
+	DieselGovernor dieselGovernor; // the engine's governor of DieselTorqueModel=Yes
+	DieselElectricCircuitSlot dieselMainCircuit; // the main circuit of a diesel-electric by its own parts, if it has one
+	std::array<double, DieselElectricMainCircuit::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselMainCircuit
+	bool wheelsetForceShared{false}; // the shares are those of the last step
+	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselMainCircuit, which the relay mends dropping out
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -1989,7 +2157,6 @@ class Vehicle
 	bool signalling = false;
 	bool radio = false;
 	bool radioFuse = true;
-	int wiperSwitchPos = 0;
 	bool rventForceOn{false};
 	double anPos = 0.0;
 	bool mirrorForbidden{false};
@@ -2005,12 +2172,16 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
+	bool loadFizCircuitSection(std::string const &inputline);
+	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
+	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	void LoadFIZ_TableRow(std::string const &inputline);
 	void LoadFIZ_Param(std::string const &line);
 	void LoadFIZ_Load(std::string const &line);
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
+	void LoadFIZ_Polach(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2069,6 +2240,16 @@ class Vehicle
 	bool readFFList(std::string const &line);
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
+	bool readWWListEmergency(std::string const &line);
+	bool readDEGenUI(std::string const &line);
+	bool readDEGenUIEmergency(std::string const &line);
+	bool readDieselFullLoad(std::string const &line);
+	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
+	void PutDEListRows();
+	// after the definition is read: what a diesel-electric's keys give only together
+	void CompleteDieselElectricDefinition();
+	// after the definition is read: the main circuit of its own parts only with what it needs of the rest
+	void completeDieselCircuitDefinition();
 	bool readWiperList(std::string const &line);
 	bool readDimmerList(std::string const &line);
 	bool readLightsList(std::string const &Input);

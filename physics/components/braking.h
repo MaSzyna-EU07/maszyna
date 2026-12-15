@@ -97,7 +97,7 @@ struct SpringBrake
 // the electrodynamic brake of the traction motors and its resistors
 struct ElectrodynamicBrake
 {
-	int type = 0; // dbrake_*
+	int type = 0; // one of the dbrake_ constants
 	int ammeters = 2; // the ammeters it shows on
 	bool splitFromPneumatic = false; // its controller is apart from the one of the independent air brake
 	int controllerPositions = 10; // DBPN: the positions of its controller
@@ -195,6 +195,8 @@ struct Braking
 		BrakeCylinders cylinders;
 		double rapidRatio = 1.0; // the ratio of the rapid brake
 		double rapidSpeed = 55.0; // the speed the rapid brake switches at
+		double rapidOnSpeed = 0.0; // RapidOnSpeed: the speed the rapid step of an LSt comes in over [km/h]; 0, at 55 km/h
+		double rapidOffSpeed = 0.0; // RapidOffSpeed: the speed it goes out under [km/h]; 0, at RapidOnSpeed
 		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
 		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
 		TBrakeDelayTable delays; // the delays of applying and releasing

@@ -20,18 +20,19 @@ namespace {
 // the number the traces record for the type of a vehicle: the bit it was before the type became an enum, so the traces
 // recorded before it still compare
 int legacy_code(train_type const Type) {
+	using enum train_type;
 	switch (Type) {
-	case train_type::emu: return 0x1;
-	case train_type::et41: return 0x2;
-	case train_type::et42: return 0x4;
-	case train_type::pseudodiesel: return 0x8;
-	case train_type::et22: return 0x10;
-	case train_type::sn61: return 0x20;
-	case train_type::ep05: return 0x40;
-	case train_type::et40: return 0x80;
-	case train_type::skoda181: return 0x100;
-	case train_type::dmu: return 0x200;
-	case train_type::generic: return 0;
+	case emu: return 0x1;
+	case et41: return 0x2;
+	case et42: return 0x4;
+	case pseudodiesel: return 0x8;
+	case et22: return 0x10;
+	case sn61: return 0x20;
+	case ep05: return 0x40;
+	case et40: return 0x80;
+	case skoda181: return 0x100;
+	case dmu: return 0x200;
+	case generic: return 0;
 	}
 	return 0;
 }

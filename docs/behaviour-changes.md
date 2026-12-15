@@ -63,16 +63,34 @@ existing data.
   (#282 and its review commits). A cut-out skipped on the run is done once the train stands. `ai.brakesetting.cw1 no`
   in eu07.ini restores the earlier behaviour (default yes). Notices: another brake setting of formed freight and
   passenger trains, brakes cut out on some wagons. Needs: nothing.
+- **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
+  train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
+  control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
+  looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
+  game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
+  already did: it doesn't open the doors, and it may leave before the departure time if its signal allows. The driver
+  panel marks these stops as always valid to depart from. Example: Przystanek on td.scn, where every td timetable case
+  leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
+  a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
+  missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
+- **The AI throttles down when the emergency contactor of a diesel-electric's main circuit holds the engine idling**
+  (#768). The latch of `EmergencyContactor:` (the water or the oil too hot, the brake pipe under `PipePressure`, the
+  vigilance device braking, an overcurrent relay of a group) counts as an open motor overload relay: the AI puts the
+  controller back to 0, which drops the latch, and notches up again. Before, only the overcurrent relay reached the AI,
+  and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
+  the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
+  file of #768 goes in). Needs: nothing.
 
 ## Cab controls
 
@@ -107,10 +125,65 @@ existing data.
 - **`physics.collisions` defaults to `new`** (#379, with #377 and #378): rail vehicle collisions past the buffers
   crush the ends, a vehicle may ride up or be pushed off the track; road traffic keeps the old rule. `old` or
   `monitor` in eu07.ini bring back the earlier behaviour. Notices: harder collisions, derailments of struck vehicles,
-  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaults to `monitor` (the
-  legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
-  `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
-  off by default.
+  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaulted to `monitor` then
+  (the legacy draw decides, the log tells what the criteria would do), `new` opt-in; it defaults to `new` since the
+  entry below. `physics.trackcheck` and `couplerphysics` (slack, hysteresis and breaking of the coupler; commits
+  c85aab4f to 226155d4, no PR number) are off by default.
+- **`physics.derailment` defaults to `new`** (#631, after #546): the physical criteria
+  decide (overturning, the flange climbing the rail, a train running forked on a switch thrown under it, a coupling
+  pulling a vehicle off, the end of the track), and a derailed vehicle leaves the track and moves on the ground. The
+  legacy draw of the lateral acceleration is no longer the default. With `physics.derailment.trustlimits` (the default
+  `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
+  5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
+  or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
+  data: ...`). On a curve without a speed limit the AI keeps to the highest limit the guard would take for right
+  there, for the vehicles of its consist: the speed the curve overturns them or lets their flange climb at, less
+  5 km/h, divided by 1.1 (#631; moczniki_eu06_eu07 overturned su46-041 at 94 km/h on such a 220 m curve, it now
+  takes it at 75 km/h). A human driver is left to the criteria there, as before. An unknown name now means `new` as
+  well. The damage of a switch run through from its frog end (#587:
+  its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
+  default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
+  over 60 km/h derails.
+  Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
+  run off the end of a track goes on onto the ground, an AI train slows down for a curve without a limit that it would
+  take too fast. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
+  back the previous default, `old` the legacy draw alone.
+- **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
+  new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and
+  1.5 m (wagon, coach), the force packing down to at most twice the plateau (6 MN and 4 MN); crash zones (EN 15227)
+  keep their 1.2 m. Two alike vehicles meeting level no longer both leave the rails at 0.6 m of crush of both ends,
+  only once one end is crushed past its structure (0.8 m, 0.6 m for a locomotive); the lighter (by 1.3 times) or the
+  higher (by 40 mm) one still climbs past 0.35 m. A vehicle off the rails sits 0.15 m lower, unless it got off them
+  climbing; an anticlimber works for its own end; an end crushed back to its running gear (the outer axle) derails the
+  vehicle, where the `L`, `Ad` and `Bd` of its `.fiz` put the running gear behind the crush zone of the end (0.6 m,
+  0.8 m), the buffers left out. Where they don't (many shunters, steam locomotives and wagons give an `Ad` and a `Bd`
+  that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
+  `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
+  while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
+  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
+  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
+  (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
+  100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
+  New optional `.fiz` key `BuffCoupl: FcrushMax` (kN), the most force the crushed end gives at, packing down to it;
+  never below the peak (`FcrushPeak`) nor the plateau (`FcrushPlateau`). Needs: nothing.
+- **Buffer stops at the free ends of the tracks** (`physics.bufferstops`, feat/buffer-stops, with `physics.collisions
+  new`). A track end marked `bufferstop1 <kind>` or `bufferstop2 <kind>` in the scenery is a stop of that kind:
+  `rigid` (rails bent up or concrete with a beam, BN-79), `buffered`, `hydraulic` or `friction` (sliding on brake
+  elements over a run-out). A vehicle running into it is held by its buffers and the stop up to a few km/h; harder,
+  the frame of the stop deforms, and a rigid stop is ridden up from about 9-12 km/h (Enfield 2021) and demolished past
+  that (Kirkby 2021), the vehicle going on off the end; a sliding stop slides up to its run-out, then is overrun; a
+  hydraulic one takes 336 kJ over 0.6 m and recovers. A `friction` stop whose setback leaves it no run-out is refused
+  with `Bad track: ...`, and its end stays a free one. At load the log counts the stops in one line and lists each one
+  only with `debuglog` (bit 4). A snapshot keeps the stops a vehicle met and the hits under way; older snapshots load
+  with the stops as built. The log tells each hit (`bufferstop: ...`); a scenery that declares the memory cell `__simulation.bufferstop` or `<track>:bufferstop` gets the vehicle, the outcome, the track,
+  the speed and the code of the outcome in it, and its events of those names run. With `physics.bufferstops auto` a
+  free end with a model of a stop (`koziol*`, `*oporow*`, `prellbock*`, `bufferstop*`) standing within 3 m of it is a
+  stop too, unless the track says `bufferstopN none`. The default is `marked`: only the ends the scenery marks; `off`
+  turns the stops off. Any other free end keeps the derailment off the end of the track, and so does every end with
+  `physics.collisions old`; `monitor` keeps it too and logs what the stop would have done. Notices: none until a
+  scenery marks its ends or `auto` is set. Needs: the attribute in the sceneries (SVN), or `auto`.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
@@ -125,6 +198,39 @@ existing data.
   apart along, at about 18 degrees in that case. Notices: fewer neighbours pulled off by a coupling, more of the force
   of the coupling along the vehicles, a derailed train folding a little less (19 of 32 scattered trains of the unit
   test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
+- **Flank collisions at switches** (#591, `physics.collisions.flank`, default `yes`): with `physics.collisions new`, two
+  vehicles on the rails on the two ways of a switch, short of its fouling point, meet by their bodies: they slow down,
+  their sides crush, the corner that strikes may derail (new cause `flank_collision`, 16). Before, they went through each
+  other. Notices: a train running past a vehicle that a scenery placed foul of a switch now hits it. With `monitor` the
+  log tells of such contacts (`flank collision monitor:`) and nothing acts; `physics.trackcheck yes` lists at the start
+  the vehicles standing foul of a switch (`trackcheck: <vehicle>: stands foul of the switch ...`). Needs: nothing;
+  `physics.collisions.flank no` or `physics.collisions old` bring back the earlier behaviour.
+- **Road collisions** (`physics.collisions.road`, default `yes`): with `physics.collisions new`, a road vehicle and a
+  train meet at a level crossing by their bodies; with `physics.collisions.road.junctions yes` (default `no`, as the
+  traffic of the sceneries doesn't give way at junctions and would wreck there) so do two road vehicles at a crossing
+  of two roads. A train slows down a little and keeps to its rails; its end crushes only under a heavy lorry, and a
+  push across it three times the climbing limit derails it. A car a train runs into, or a car in a hit closing in at 15 km/h
+  or more, is a wreck (new derailment cause `road_collision`, 17): with `physics.derailment new` it leaves its lane thrown
+  by the hit and slides to a stop on its tyres, otherwise it stops where it is; its driver no longer drives it. Two cars
+  meeting slower, or a car running slower into the side of a train, only bump on their lanes. A car and a train closing
+  in slower than 0.1 m/s don't hit (a car waiting with its nose a few cm inside a passing train), nor do a car and a train
+  going along each other within 10 degrees (a tram street, a road beside the rails). A wreck thrown onto the road meets
+  the traffic on its lane by the same rules. A car running into the one ahead on its lane at 15 km/h or more makes wrecks of both, whatever
+  their masses (before, the legacy rule weighed by the masses derailed one or both). Before, road vehicles and trains
+  went through each other. Notices: a train running through a crossing that a car stands on, or through road traffic
+  crossing late. With `monitor` the log tells of the contacts (`road collision monitor: <train> would hit <car> at N
+  km/h`) and nothing acts; `crashdamage no` and the debug mode leave only the log lines too. At the start the log says
+  how many crossings the zones were made for (`road collisions: the crossing zones of ...`). Needs: nothing;
+  `physics.collisions.road no` or `physics.collisions old` bring back the earlier behaviour.
+- **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
+  <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
+  and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
+  a run-through over 60 km/h derails the vehicle doing it (cause 14). What the damage does has its own key,
+  `physics.derailment.runthrough`, default `no`: existing sceneries trail through switches set against the train in
+  ordinary play (four td.scn cases do), so the switch obeys the throws and is run over from its points as before. With
+  `yes` and `new` the switch refuses the throws of the events for the rest of the run and a vehicle running onto it from
+  its points splits on its loose blades (cause 15); with `yes` and `monitor` the log tells both, once for a switch.
+  Notices: one log line per run-through. Needs: nothing.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
@@ -138,6 +244,190 @@ existing data.
   `__simulation.derailment`, the simulator writes the vehicle, the cause, the track, the speed and the code of the
   cause into it on each derailment, then runs the event `__simulation.derailment` and the event `<vehicle>:derailed`
   when the scenery has them. Nothing is made or run for a scenery without them. See `tests/scenarios/README.md`.
+- **`physics.fixedstep yes`** (#654, new, on by default; `physics.fixedstep no` brings back the steps split from the frame time): the simulation runs in frames of 20 ms of its own time,
+  whatever the frame rate, and the vehicles, their headlights, the smoke and the cab shake are drawn between two of
+  them, one such frame (20 ms) behind. The physicslog no longer depends on the frame rate. A drawn frame runs at most
+  10 frames of the simulation and the simulation keeps at most 1 s of lag, both times the time acceleration. Off in a
+  network session, whatever eu07.ini says. Notices with it on: the loading frames pass no time, so vehicles don't move
+  while the scenery loads and a scenario can start differently (on td the EP07-424 consist under the entry signal
+  drives into the station instead of out onto the line, and the free camera starts at rail height).
+  The settings dump at the start of log.txt has the new line `physics.fixedstep`. With `test.step` the test mode
+  shows it: the physicslog stays the same whatever the length of its frames.
+- **`physics.lod`** (#657, new, off by default, `physics.lod 0`; `physics.lod 5000` turns it on): AI consists on a train run or shunting
+  farther than this many metres from the player's train and from the camera, and from other vehicles, go kinematically:
+  their driver decides as before, but the consist moves at one speed from the sum of its forces in ticks of 0.2 s, without
+  the forces of each vehicle, the couplers and the brakes. Their axles still pass every track, so track events and isolated
+  sections see them as before; in the fidelity checks the trains reach their stations within seconds of the full physics.
+  Off in a network session, whatever eu07.ini says. The settings dump at the start of log.txt has the new line `physics.lod`.
+  Not switchable, as it is a fix: an isolated section entered and left in one step no longer stays occupied for good (its
+  free event waits in the queue behind its busy event).
+- **`world.regions.release yes`** (new, on by default; acts only with `world.regions yes`, which is off by default;
+  `world.regions.release no` keeps every region loaded, as before): a region of the logic (8192 m) that no vehicle with
+  a driver or in motion has had within one region of it for 300 s of the simulation is let go of. Its tracks, wires,
+  memory cells, models, sounds, events and launchers are deleted, and what the events changed of them (switches,
+  speed limits, memory cells, lights, visibility, launcher timers) is kept; when a vehicle comes near again the region
+  loads anew from the logic cache, gets that state back, and its `onstart` events don't run again. A region is kept,
+  with the reason in the log, while anything outside it points at it: a vehicle or a driver's scan on its tracks, an
+  event in the queue, an outside event, launcher, track or wire referring to it, a moving track, an isolated section
+  shared with outside tracks. Nothing is let go of while a Lua script of the scenery runs. The log gets the lines
+  `Logic regions: N let go of (world.regions), ...` and `Logic regions: N kept (world.regions), as ...`. On the
+  synthetic Poland the physicslog stays the same bit for bit, and memory stays bounded however far the train goes.
+- **`world.regions yes`** (off by default) now gives the vehicles and the events engines of their own for `Random()`,
+  seeded from the run's seed and the frame and keyed by their names, as a test run without the assets already did; a
+  vehicle or a trainset loading draws from one keyed by the name of its vehicle. Before, a consist standing with no
+  driver in a region not loaded left out its draws, and every other vehicle got other random values (on
+  l053_poludnie 74 of 76 physicslogs differed from the whole logic from the first frame). The values stay random, but
+  are other ones than with `world.regions no` for the same seed; which regions are loaded, and when, no longer
+  changes them.
+- **`world.regions yes`: the statements of a trainset load together** (#767; `world.regions` is off by default). The statements
+  of a trainset (`trainset`, `reversed`, `assignment`, its vehicles, `endtrainset`) now load together: those of a consist standing
+  with no driver in the region of its tracks, unless the trainset holds a statement of a region other than those of its vehicles;
+  every other trainset with the whole package. Before, a vehicle that made a track at the free end of its own
+  (`TTrack::NullCreate()`) got the region of that track and loaded apart from its trainset, so the consist wasn't made and the log
+  got `placed on nonexistent path` and `Bad trainset: empty trainset`. A consist with no driver whose trainset holds a statement of
+  another region still loads with the whole package, and is made only when the region of its track is loaded at the start.
+  Notices: on wrzosy_roj34800 the road car `auto_155` is there and drives, as with `world.regions no`, so it gets a
+  physicslog, and in longer runs the road cars near it can drive otherwise than before. A trainset left open (no `endtrainset`
+  before the next `trainset`) ends with the statement ahead of the next one.
+  Needs: nothing.
+- **`world.regions yes`: a load by regions keeps only what its regions can still replay, in temporary files** (#771;
+  `world.regions` is off by default). Once the start is loaded, the statements of the regions waiting and of those that can be
+  let go of stay, and the rest of the statement table goes. The tapes of the segments they are on move from memory into
+  temporary files next to the logic cache of the scenario, `<scenario>.logic.eu07.<hex>.tape.tmp` (`.trainsets.logic.eu07.` with
+  trainsets chosen in the launcher), tens of MB on the large
+  sceneries, mapped read-only from there; the memory they held becomes pages backed by those files, which the system can drop and
+  read again. The files go when the scenery is unloaded or the game ends; those a crash left go when a later load of that scenario
+  writes its own or records its cache. When no region waits and none can be let go of, nothing is written and the state of
+  the load goes. The log line `Logic regions: ... kept for them ...` tells what is kept. With `world.regions.release no`, or
+  on a scenery that runs scripts, a region a snapshot had let go of now stays loaded when the snapshot is put over the scenery,
+  and gets the state the snapshot kept for it, its deferred launches included; before, it was let go of again. Needs: nothing.
+- **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
+  `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
+  threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
+  `modelstreaming.evictafter` seconds (30 by default) away from it, whatever `modelstreaming` says (#774). A section is
+  drawn whole once its shapes are there. If they aren't yet, the far terrain stands in for it in the main view
+  (`gfx.terrain.far` on, on the plane); elsewhere (shadows, reflections, without the far terrain, on a curved world)
+  the section is missing till they come. The ring around the camera and the loading screen make this rare. A block that
+  can't be read again leaves the section drawn without those shapes. The meshes of the sections don't count against
+  `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
+  streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
+  jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
+- **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
+  is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
+  `logic/` beside it), and read back from it while its sources are unchanged. Notices:
+  - The cache is recorded on the first start after every update of the exe (the cache holds the build's identity, as
+    the tokens it holds are the ones the loader of that build asked for), and after a change of the files of the
+    scenery. That start takes longer on large sceneries (calkowo_v2 160 s instead of 63 s, null renderer, Steam data);
+    the next starts are as fast or faster (calkowo_v2 45-60 s, line 107 3 s instead of 10-13 s, with less memory:
+    0.8 GB instead of 2.2 GB). StarterNG starts `$<scenery>.scn`, which has a cache of its own: a start with other
+    consists, time or weather than the last one (a random overcast too) records it again, but only the scenario file:
+    the includes which are as they were (the same file, parameters, transformations and settings at the directive) are
+    taken over from the shared segments of the cache out of date, or of the cache of `<scenery>.scn`, unless
+    `world.terrain` is on (calkowo_v2 37 s
+    instead of 101 s for a whole recording and 32-43 s with `world.binary no`; peak 3.9 GB, against 3.8 GB and 3.3 GB).
+    The cache names the include each shared segment holds in a new block (`INCL`). The trainsets chosen in the
+    built-in launcher go into `<scenery>.trainsets.logic.eu07`, which leaves the cache of the scenario as it comes.
+    With `world.terrain yes` (or `gfx.geometry.compact.cache yes`) the caches of the shapes and of the heights are named
+    the same way (`$<scenery>.shapes.eu07`, `<scenery>.trainsets.shapes.eu07`, `.heights.eu07` alike), one for each
+    cache of the logic, instead of one per scenery shared by all of them, which every other start wrote over.
+  - While the cache is replayed, the table of its statements and the parts of its tape under 64 MB are held until the
+    load ends: calkowo_v2 (2.8 million statements, about 0.3 GB of table) peaks about 0.4 GB higher than without it.
+  - The geometry files get names of their own: `<scenery>.unbounded.sbt` and `<terrain file>.unbounded.btf`. A
+    `<scenery>.sbt` which is there and has nothing in the sections along the edge of the square of +-250 km is read in
+    place of the first; otherwise the first start reads the scenery from its text and writes `<scenery>.unbounded.sbt`,
+    and the cache is recorded on the second start, so a scenery without terrain files and without a usable `.sbt` has
+    two slow starts. A scenery reaching past +-250 km gets no `.sbt`: its geometry is replayed from the cache on every
+    start and loaded whole, with no `.sbt` to defer its sections. It keeps the nodes past +-250 km instead of leaving them out or putting them into
+    the sections at the edge.
+  - Turned off again, the classic `.sbt` and `.btf` files are written next to the `.unbounded` ones, which stay, as do
+    the logic caches.
+  - Where the folder of the sceneries can't be written, the scenery is read from its files as with `world.binary no`,
+    with the log line `Logic cache not recorded`.
+  - On td, Glinojeck, l053_poludnie, calkowo_v2, baltyk_skm1 and line 107 the physicslogs stay the same bit for bit.
+- **With `world.terrain yes` an included `.sbt` that gives the geometry of the scenery is used** (#766; off by default
+  until #772): where the load without the key takes the file of a `terrain x.sbt` directive (line 107), the key gives
+  way to it, and the load goes on as without the key from there, with the default `.sbt` of the scenario where there is
+  one; the log says `Included SBT file: ...: world.terrain gives way to it`. Such a scenery gets no cache of the shapes,
+  and so no height layer (`world.terrain.heights`) and no far terrain (`gfx.terrain.far`). Two cases decide apart from
+  the load without the key, and the key doesn't give way there: text shapes ahead of the directive while the scenario
+  has its own `.sbt` (without the key they're skipped for it), and `FirstInit` ahead of the directive with no `.sbt` of
+  the scenario. The only sceneries of the SVN with such a directive, the two of line 107, have neither. Needs: nothing.
+- **A diesel-electric can have a main circuit of its own parts** (#768): the generator by its windings, the field
+  regulator, the groups of motors with their overcurrent and wheel-slip relays, the relays of the field shunting and the
+  emergency contactor, each from an optional section of the `.fiz` (see the table below and `docs/st43-physics.md`).
+  Without the sections a vehicle runs as before; with some of them but not all it runs as before and the log says what
+  is missing. Notices: nobody until `dynamic/pkp/st43_v1` takes `docs/st43_v1/st43.fiz`. The ST43 then pulls 9 to 16 %
+  less between 20 and 100 km/h (it keeps the book's 1350 kW at the generator, not the engine's whole 2100 KM), its
+  group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
+  on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
+  `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
+- **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
+  speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
+  swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
+  are. Without the new optional `DoorFoldHold=<s>` in the `Doors:` line of the `.fiz` the times are the same as
+  before (range / `OpenSpeed`, range / `CloseSpeed`), only the shape of the motion changes. With it, a closing door
+  holds at half way for that many seconds, the wings rocking a little, and is closed only after the hold, so the AI
+  departs later. With the data proposed for the SVN (the 45 coach `.fiz` files with folding doors in `dynamic/pkp`:
+  `11xa_v2`, `14xa_v1`, `110a_v2`, `111arow_v1`, `11xa-techniczne_v1`, `bdhinu_v1`, going from `OpenSpeed=70
+  CloseSpeed=400` to `OpenSpeed=32 CloseSpeed=53` with `DoorFoldHold=3.3`) every stop of a train with these coaches
+  gets about 1.4 s longer opening, 1.3 s longer closing and the 3.3 s hold, about 6 s in all; worth checking the
+  slack of AI timetables with many stops of them. The rocking draws random numbers only for a hold, so vehicles
+  without the key keep their sequence; with it, the values drawn after the first hold differ, and so do runs compared
+  byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
+  to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
+  folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
+  `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
+  the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
+  on the other side. Before, both stood in front of the pole, towards the track, which there practically never is. The
+  leads clamp onto the wires `from_at` / `to_at` m from the pole along the span (sliders in the editor, up to the length of the span or short of a section insulator in it, negative
+  - in the span on the other side of the pole); without them 1.5 m as before. A disconnector the editor puts between two
+  chains starts open. One with "from" and "to" at the same point bridges the section insulator at it (its leads before and after it, closed); without an insulator there the editor won't add it and the log says it does nothing. On a gantry its lead runs along the beam on the supports on its top chord. In the editor a disconnector can be renamed (the outlets of the substations follow it, events of the scenery switching it by name don't), a section insulator can get a name (`name <name>` at the end of its `insulator` entry, written only when set), and after renaming a chain the editor offers to name its poles after it (`<chain>_S1`, `_S2`, ... in their order, with every reference in the file, the shared running and the pull-offs going on from them included; it drops the undo steps, so it asks; a pole already named after another chain stays, a chain with its default name changes nothing), and new poles put into such a chain get such names. Chain names differing only in case are refused: the spans are named in lower case. A tension overlap of two chains is shorted (connectors 0640, current) unless the ends of the chains
+  at it are insulated, whatever their power sources are called; before, other names kept it apart without insulators, and
+  the insulation of either chain at its other end took the connectors off too. A shorted overlap on staggered poles (no
+  ends within 3 m) now joins the nearest ends in the circuit; before, the current didn't go through it. The log names the
+  overlaps of chains with other power sources that aren't insulated. The editor's Power page places a disconnector,
+  feeder or between two chains, from lists of chains and poles (or the pole selected), and moves the ends of one already
+  placed the same way; its lists of disconnectors and section insulators fold, filter and scroll, and the Wires page lists
+  the chains, with the name of the selected one editable (its disconnectors and connections follow). The insulators of an
+  insulated overlap can be left out of the drawing ("isolated start|end ... hidden"; on the line there is nothing left to
+  short going off to the anchor): no insulators and no break in the wires, the overlap still insulated. Notices: scenery
+  authors of the new catenary (#703).
+  Older builds report the new entries of a disconnector as unexpected tokens. Needs: nothing.
+- **The catenary's Y rope at a low suspension, and a suspension without one** (this branch, `siec-y-niskie-hk`). Where
+  the system height at a suspension (the messenger over the contact wires) is under 1 m, the Y rope there takes the
+  shortest length of the table of its type (`y_length` of `traction_*.txt`: 7 m for YwsC120-2C, after card 23-0587,
+  execution 7) rather than the one by the span; the catalogue has its tables for 1.70 m only. A suspension can also have
+  no Y at all: `no_y` in its `node … suspension` entry, set in the editor ("No Y suspension here", under Adjustments),
+  writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
+  hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
+  Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+
+## Sound
+
+- **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
+  by the track hears the rail next to them ring with the trains coming or going along it, from up to 1500 m, and the wheels
+  of a near train, heard from where they are, with the pitch dropping as they pass (the Doppler effect of `sound.doppler`).
+  A camera moving with a train hears its wheels steadily, as a listener riding along would. In a closed cab it loses 20 dB,
+  as measured cab levels say a cab takes, and the cab's own train is heard through it; before #786 the own train wasn't
+  heard and the others came from a point at the listener. The volume follows CNOSSOS-EU (Directive (EU) 2015/996): it
+  rises with the speed about as 30 lg(v), every axle of the train adds to it, and a heavier axle is a little quieter; no
+  sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from 50 km/h. Needs: nothing; the
+  sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before it; the other
+  `sound.railsinging.*` keys set its volume, range and losses.
+
+## Rendering
+
+- **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
+  `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
+  in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
+  `detail_parallax`, `pbr_parallax`, `trackblend_parallax`) and glass. Before, such a surface took the occlusion of
+  whatever the depth held within 5% of its distance behind it. The parallax skins of the Impuls (EN90, 31WE, 36WEa)
+  showed the seats of their interior through the body (issue 569 on git.eu07.pl). A parallax surface lying just above
+  a surface the depth holds, such as a parallax road over terrain with a non-parallax material, also loses the
+  occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
+  `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
+  parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
 
 ## Data keys that need new data
 
@@ -152,8 +442,19 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` AI `ShuntPantstate=1/2/3` | Pantographs the AI keeps up while shunting. | ET41 files (`203e-a.fiz`, `203e-b.fiz`, `_dsa150`). | #281 |
 | `.fiz` Engine `EDBrake`, `EDBrakeFmax/Pmax/V0/V1/Rate/Blending` | Dynamic brake of diesel-electric vehicles. | BR285 and the like. | #394 |
 | `.fiz` Doors `DoorClosureSignal=Yes` | SOD lamp of the whole consist, see above. | Vehicles with `DoorNeedPermit`. | #291 |
+| `.fiz` Doors `DoorFoldHold=<s>` (default 0) | A closing folding door holds at half way for that long, see Physics and scenery. | The coach files with folding doors in `dynamic/pkp`: `OpenSpeed=32 CloseSpeed=53 DoorFoldHold=3.3`. | #597 |
 | `.fiz` Engine `JointEngineStart=No`, `.mmd` `mainb_*`, `mainc_*` | Separate engine start per vehicle (ST43, SP32, SN61), see above. | Cabs and `.fiz` of those vehicles. | #294 |
 | `.fiz` security system `AwareOffInShuntMode=Yes` | The SM42's vigilance device (CA) is off in the shunt mode. | SM42/SP42 files. | #275 |
 | `.mmd` `animdoor` per door wing | Door wings of different kinds on one side. | Vehicles with mixed doors. | #397 |
 | `.mmd` `i-compartmentlights`, `radioon_sw:` etc. | New lamps and radio fuse switches. | Cabs that have them. | #352, #280 |
+| scenery `track`: `bufferstop1` / `bufferstop2 <kind>[;<a>[;<b>[;<setback>]]]` | A buffer stop at the free end 1 or 2 of the track, see Physics and scenery; `none` keeps the models of `physics.bufferstops auto` off the end. | The tracks of the stubs ending in a stop. | feat/buffer-stops |
+| eu07.ini `physics.bufferstops auto\|marked\|off` | Whether the models of the stops at the free ends make them stops too (`auto`), only the marked ends are (`marked`, the default), or none (`off`). | Optional. | feat/buffer-stops |
+| `.fiz` WiperList `Drive=Pneumatic`, `MinPress=<bar>` | A wiper switched off stops where it is instead of going back to park, a new speed applies at once, and the wipers work on the air of the main reservoir above `MinPress` (default 0) instead of the battery. The pressure is only an on/off threshold: the wipers take no air from the reservoir and stroke at full speed at any pressure above `MinPress` (the air they use is not modelled, as for the doors and the pantographs). | Vehicles with pneumatic wipers (SM31, SM42, SM48/TEM2, GE#545). | feat/pneumatic-wipers |
+| `.fiz` WiperList `Control=Single` | Each of the first four wipers has its own switch (a valve or a knob) going through the rows of WiperList; a row with a mask other than 0 runs it, from either cab. Commands `wiper1switchincrease` .. `wiper4switchdecrease`, cab `wiper1_sw:` .. `wiper4_sw:`. Wipers 5 and up stay on the common switch (`wiperswitchincrease` / `wiperswitchdecrease`, `wipers_sw:`), counted from the active cab. Without `Control=Single` the `wiperN` commands move the common switch. The `N` of `wiperN` in the cab labels and the commands numbers the wipers of the model, not of the cab: the second cab of a two-cab vehicle binds the numbers of its own wipers. | Same. | feat/pneumatic-wipers |
+| `.mmd` cab `wiper1cutoff_sw:` .. `wiper4cutoff_sw:`, commands `wiper1cutofftoggle` .. | A valve (or an isolating switch) that cuts one wiper off its drive, electric or pneumatic. A wiper cut off stops where it is; switched off or without the battery, an electric wiper still goes back to park. | 401Da and the like. | feat/pneumatic-wipers |
+| `.mmd` cab `wiper1drive:` .. `wiper4drive:`, commands `wiper1handle` .. , `.fiz` WiperList `ManualTime=<s>` (default 1; zero or less is ignored) | The handle on the drive turns with the wiper; held, it moves a pneumatic wiper its air doesn't drive out and back, one stroke in `ManualTime`, and ends the stroke when let go. No keys are bound by default. | SM42 (`mech_wyc_raczka01..04`). | feat/pneumatic-wipers |
+| `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
+| `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
+| `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
+| `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |

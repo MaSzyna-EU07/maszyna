@@ -159,3 +159,36 @@ TEST_CASE("smoke: without SmokeDelay in its .fiz a diesel smokes as soon as the 
 		CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) >= 1.f);
 	}
 }
+
+TEST_CASE("smoke: the genset of a dual-mode vehicle puffs only while it runs (#536)") {
+	// the E6ACT (Dragon 2) with the genset of the E6ACTad
+	test::vehicle dragon{test::definition::fiz("e6act_v2/e6acta").set("Power", "GensetPower", 520).set("Power", "GensetIdleRPM", 700).set("Power", "GensetMaxRPM", 1800)};
+	REQUIRE(dragon->Genset.fitted());
+	auto pending{source};
+	pending.pending = 5.f;
+	// stopped, and while the starter turns it
+	CHECK(smoke::vehicle_spawn_count(dragon.physics(), true, pending, update) == 0.f);
+	dragon->Genset.is_cranking = true;
+	CHECK(smoke::vehicle_spawn_count(dragon.physics(), true, pending, update) == 0.f);
+	// running at idle, and giving all its power
+	dragon->Genset.is_cranking = false;
+	dragon->Genset.is_active = true;
+	dragon->Genset.revolutions = dragon->Genset.revolutions_idle;
+	auto const idle{smoke::vehicle_spawn_count(dragon.physics(), true, source, update)};
+	CHECK(idle > source.rate * update);
+	dragon->Genset.output = 520.0;
+	CHECK(smoke::vehicle_spawn_count(dragon.physics(), true, source, update) > idle);
+	// off the tracks none, as any other vehicle
+	CHECK(smoke::vehicle_spawn_count(dragon.physics(), false, pending, update) == 0.f);
+}
+
+TEST_CASE("smoke: a vehicle without a genset spawns as before") {
+	// the same E6ACT without the key: none of the genset's share, nor its stop
+	test::vehicle dragon{test::definition::fiz("e6act_v2/e6acta")};
+	REQUIRE_FALSE(dragon->Genset.fitted());
+	CHECK(smoke::vehicle_spawn_count(dragon.physics(), true, source, update) == doctest::Approx(source.rate * update));
+	// a diesel: the engine's share, as the cases above
+	auto vehicle{diesel()};
+	vehicle->DirAbsolute = 0;
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) > source.rate * update);
+}

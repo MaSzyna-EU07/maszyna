@@ -10,10 +10,55 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 
+#include <algorithm>
 #include <cstring>
+
+#ifdef __APPLE__
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <vulkan/vulkan_metal.h>
+#endif
 
 namespace vk14
 {
+
+#ifdef __APPLE__
+void FindLoader()
+{
+	// the one of MaSzyna.app first, so the package runs with what it was made with
+	std::vector<std::filesystem::path> candidates;
+	std::array<char, PATH_MAX> executable{};
+	if (auto size{static_cast<std::uint32_t>(executable.size())}; _NSGetExecutablePath(executable.data(), &size) == 0)
+	{
+		auto const folder{std::filesystem::path{executable.data()}.parent_path()};
+		candidates.push_back(folder / ".." / "Frameworks" / "libvulkan.1.dylib");
+		candidates.push_back(folder / "libvulkan.1.dylib");
+	}
+	candidates.emplace_back("libvulkan.1.dylib");
+	candidates.emplace_back("/opt/homebrew/lib/libvulkan.1.dylib");
+
+	for (auto const &candidate : candidates)
+	{
+		void *module{dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL)};
+		if (module == nullptr)
+		{
+			continue;
+		}
+		if (auto const getprocaddr{reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(module, "vkGetInstanceProcAddr"))}; getprocaddr != nullptr)
+		{
+			glfwInitVulkanLoader(getprocaddr);
+			volkInitializeCustom(getprocaddr);
+			return;
+		}
+		dlclose(module);
+	}
+}
+#endif
 
 namespace
 {
@@ -22,7 +67,7 @@ char const *const validation_layer_name = "VK_LAYER_KHRONOS_validation";
 
 bool contains(std::vector<char const *> const &List, char const *Name)
 {
-	return std::any_of(List.begin(), List.end(), [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; });
+	return std::ranges::any_of(List, [Name](char const *Entry) { return std::strcmp(Entry, Name) == 0; });
 }
 
 std::vector<VkExtensionProperties> instance_extensions(char const *Layer)
@@ -42,12 +87,20 @@ std::vector<VkExtensionProperties> instance_extensions(char const *Layer)
 
 bool has_extension(std::vector<VkExtensionProperties> const &Extensions, char const *Name)
 {
-	return std::any_of(Extensions.begin(), Extensions.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
+	return std::ranges::any_of(Extensions, [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
+}
+
+// the kind of a message of the validation layers, as the log names it
+char const *debugMessageKind(VkDebugUtilsMessageTypeFlagsEXT const Types)
+{
+	if ((Types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0)
+		return "validation";
+	return (Types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) != 0 ? "performance" : "general";
 }
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT Severity, VkDebugUtilsMessageTypeFlagsEXT Types, VkDebugUtilsMessengerCallbackDataEXT const *Data, void * /*UserData*/)
 {
-	std::string message{(Types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0 ? "validation" : (Types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) != 0 ? "performance" : "general"};
+	std::string message{debugMessageKind(Types)};
 	if ((Data != nullptr) && (Data->pMessageIdName != nullptr))
 	{
 		message += " [";
@@ -87,10 +140,14 @@ void fill_messenger_info(VkDebugUtilsMessengerCreateInfoEXT &Info)
 bool load_vulkan(std::string &Reason)
 {
 	// the loader is loaded once for the run; volk keeps it
-	static VkResult const loaded{volkInitialize()};
-	if (loaded != VK_SUCCESS)
+	// FindLoader() may have given volk the loader already
+	if (static VkResult const loaded{(vkGetInstanceProcAddr != nullptr) ? VK_SUCCESS : volkInitialize()}; loaded != VK_SUCCESS)
 	{
+#ifdef __APPLE__
+		Reason = "no vulkan loader (libvulkan.1.dylib, in Contents/Frameworks of MaSzyna.app)";
+#else
 		Reason = "no vulkan loader (vulkan-1.dll / libvulkan.so.1) on the machine; the graphics driver has no vulkan";
+#endif
 		return false;
 	}
 	if (glfwVulkanSupported() == GLFW_FALSE)
@@ -99,9 +156,8 @@ bool load_vulkan(std::string &Reason)
 		return false;
 	}
 
-	auto const loaderversion{volkGetInstanceVersion()};
 	// an instance of vulkan 1.4 needs a loader of 1.1 or newer; the device has to give 1.4 itself
-	if (loaderversion < VK_API_VERSION_1_1)
+	if (auto const loaderversion{volkGetInstanceVersion()}; loaderversion < VK_API_VERSION_1_1)
 	{
 		Reason = "the vulkan loader is of version " + version_string(loaderversion) + ", update the graphics driver";
 		return false;
@@ -161,6 +217,16 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 	create.ppEnabledExtensionNames = extensions.empty() ? nullptr : extensions.data();
 
 	void const **tail{&create.pNext};
+#ifdef __APPLE__
+	VkExportMetalObjectCreateInfoEXT exported{};
+	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
+	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_DEVICE_BIT_EXT;
+	if (Config.metalDevice)
+	{
+		*tail = &exported;
+		tail = &exported.pNext;
+	}
+#endif
 	// in the chain the messenger sees the creation and the destruction of the instance too
 	VkDebugUtilsMessengerCreateInfoEXT messenger{};
 	if (m_debug_utils_enabled)
@@ -183,11 +249,9 @@ bool instance::create(instance_config const &Config, std::string &Reason)
 		validation.enabledValidationFeatureCount = static_cast<std::uint32_t>(validationfeatures.size());
 		validation.pEnabledValidationFeatures = validationfeatures.data();
 		*tail = &validation;
-		tail = &validation.pNext;
 	}
 
-	auto const result{vkCreateInstance(&create, nullptr, &m_instance)};
-	if (result != VK_SUCCESS)
+	if (auto const result{vkCreateInstance(&create, nullptr, &m_instance)}; result != VK_SUCCESS)
 	{
 		m_instance = VK_NULL_HANDLE;
 		Reason = (result == VK_ERROR_INCOMPATIBLE_DRIVER ? std::string("no installed driver gives vulkan 1.4 (vkCreateInstance: VK_ERROR_INCOMPATIBLE_DRIVER)") : std::string("vkCreateInstance failed with ") + result_string(result));
@@ -231,7 +295,7 @@ bool instance::collect_layers(std::vector<char const *> &Layers, instance_config
 		return false;
 	}
 
-	if (std::any_of(available.begin(), available.end(), [](VkLayerProperties const &Layer) { return std::strcmp(Layer.layerName, validation_layer_name) == 0; }))
+	if (std::ranges::any_of(available, [](VkLayerProperties const &Layer) { return std::strcmp(Layer.layerName, validation_layer_name) == 0; }))
 	{
 		Layers.push_back(validation_layer_name);
 		m_validation_enabled = true;

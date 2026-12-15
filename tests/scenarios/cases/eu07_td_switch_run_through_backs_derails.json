@@ -1,0 +1,69 @@
+{
+  "description": "As eu07_td_switch_run_through_backs, with physics.derailment new and physics.derailment.runthrough yes: backing over zwr02 from its points, run through before, the EU07 pushes its loose blades over with its leading wheel, its rear bogie takes the other way and the locomotive runs forked: past the limit of its bogies it leaves the rails (cause split_switch), and with test.fail_on_derailment the derailment ends the test.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_run_through.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n1734 50.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "node -1 0 autotest_route_launcher eventlauncher 0 0 0 -1 none 1034 keyctrl04 end",
+    "throw": "zwr02_0",
+    "throw_after": "zwr02_0",
+    "order": "Obey_train 0 0"
+  },
+  "track_events": {
+    "tdo_n1734": [
+      "event0 autotest_wake",
+      "event2 autotest_throw"
+    ],
+    "tdo_n145": [
+      "event2 autotest_stop_info",
+      "event0 autotest_reverse"
+    ],
+    "tdo_n1744": [
+      "event1 autotest_back",
+      "event2 autotest_back"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "physics.derailment.runthrough yes"
+  ],
+  "test_config": [
+    "test.timeout 500",
+    "test.standstill 120",
+    "test.fail_on_derailment yes"
+  ],
+  "timeout": 700,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "\\sswitch zwr02 run through by autotest_\\S+ at [0-9]+ km/h$"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "EVENT LAUNCHED.*: autotest_reverse_done$"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Switch \"zwr02\", run through before, gave way under autotest_\\S+ running onto it from its points"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+ derailed running forked on a switch run through before, its bogies on the two ways of switch \"zwr02\""
+    },
+    {
+      "type": "log_contains",
+      "pattern": "test: derailment \\(exit code 15\\) after [0-9.]+ s of simulation time: autotest_\\S+ derailed \\(split_switch\\)"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment monitor: "
+    }
+  ],
+  "expect": "derailment"
+}

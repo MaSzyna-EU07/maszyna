@@ -34,7 +34,9 @@ Knorr/West EP - żeby był
 #pragma once
 
 #include "physics/friction.h" // Pascal unit
+#include "physics/weatherphysics.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -200,10 +202,6 @@ static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
 static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-// double *BPT = zero_based_BPT[2]; //tablica pozycji hamulca dla zakresu -2..6
-// double *BPT_394 = zero_based_BPT_394[1]; //tablica pozycji hamulca dla zakresu -1..5
-//    BPT: array[-2..6] of array [0..1] of real= ((0, 5.0), (12, 5.4), (9, 5.0), (9, 4.6), (9, 4.2), (9, 3.8), (9, 3.4), (9, 2.8), (34, 2.8));
-//       BPT: array[-2..6] of array [0..1] of real= ((0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0));
 //  static double const pi = 3.141592653589793; //definicja w mctools
 
 /// <summary>
@@ -360,6 +358,10 @@ class TBrake
 	int BrakeDelayFlag = 0; // aktualna nastawa
 	/// <summary>Friction material model used for the shoes/discs.</summary>
 	std::shared_ptr<TFricMat> FM; // material cierny
+	/// <summary>What the blocks or the pads are made of, for the weather (physics/weatherphysics.h).</summary>
+	weather_physics::brake_material Material{weather_physics::brake_material::cast_iron};
+	/// <summary>The share of the friction the water and the ice on the brakes leave, set by the vehicle every step.</summary>
+	double WeatherFactor{1.0};
 	/// <summary>Maximum brake cylinder pressure [bar] in service braking.</summary>
 	double MaxBP = 0.0; // najwyzsze cisnienie
 	/// <summary>Number of braked axles on the vehicle.</summary>
@@ -417,6 +419,19 @@ class TBrake
 	/// <param name="N">Normal force on the block [N].</param>
 	/// <returns>Friction coefficient.</returns>
 	double GetFC(double const Vel, double const N); // wspolczynnik tarcia - hamulec wie lepiej
+	/// <summary>What the blocks or the pads are made of, and the share of their friction the weather leaves (physics/weatherphysics.h).</summary>
+	weather_physics::brake_material material() const
+	{
+		return Material;
+	}
+	double weather_factor() const
+	{
+		return WeatherFactor;
+	}
+	void weather_factor(double const Factor)
+	{
+		WeatherFactor = Factor;
+	}
 	/// <summary>
 	/// Advances the brake distributor for one simulation step and returns the net
 	/// volume exchanged with the brake pipe (positive = drawn from the brake pipe).
@@ -500,6 +515,8 @@ class TBrake
 	{
 		RV = RVR;
 	}; // ustalenie przelozenia rapida
+	/// <summary>Sets the speeds the rapid step comes in over and goes out under [km/h]. Default no-op; overridden where supported.</summary>
+	virtual void SetRapidSpeeds(double const /*On*/, double const /*Off*/) { /* no effect for this device type */ }
 	/// <summary>
 	/// Sets the load-weighing parameters (empty/loaded mass, empty-mass cylinder pressure).
 	/// Default no-op; overridden where load-weighing is supported.
@@ -789,6 +806,13 @@ class TLSt : public TESt4R
 
 	// double CylFlowSpeed[2][2]; // zmienna nie używana
 
+	/// <summary>Speed the rapid step comes in over [km/h].</summary>
+	double rapidOnSpeed = 55.0;
+	/// <summary>Speed the rapid step goes out under [km/h]; the same as rapidOnSpeed, no hysteresis.</summary>
+	double rapidOffSpeed = 55.0;
+	/// <summary>The rapid step in, held between the two speeds.</summary>
+	bool rapidStage = false;
+
   protected:
 	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
@@ -808,6 +832,12 @@ class TLSt : public TESt4R
 	/// <summary>Sets the rapid step ratio (RM = 1 - RMR).</summary>
 	/// <param name="RMR">Reduction ratio (0 disables rapid, &gt; 0 enables).</param>
 	void SetRM(double const RMR) override; // ustalenie przelozenia rapida
+	/// <summary>The rapid step with a hysteresis of the speed, as the two-stage LSt1 of the ST43: in over On, out under Off [km/h].</summary>
+	void SetRapidSpeeds(double const On, double const Off) override
+	{
+		rapidOnSpeed = On;
+		rapidOffSpeed = std::min(Off, On);
+	}
 	/// <summary>One-step distributor advance for LSt (DCV + rapid + ED release).</summary>
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Computes the high-pressure inflow (replenishes the auxiliary reservoir from the main line).</summary>
@@ -856,6 +886,8 @@ class TEStED : public TLSt
 
   public:
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
+	/// <summary>The EStED switches its rapid step at RV (CylinderFlow()), so the speeds of the LSt's two stages don't apply to it.</summary>
+	void SetRapidSpeeds(double const /*On*/, double const /*Off*/) override { /* no effect for this device type */ }
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
 	/// <summary>Initialises the EStED — sets up Miedzypoj, ImplsRes and the nozzle characteristics.</summary>
@@ -989,23 +1021,6 @@ class TCV1 : public TBrake
 	}
 };
 
-// class TCV1R : public TCV1
-
-//{
-// private:
-//	TReservoir *ImplsRes;      //komora impulsowa
-//	bool RapidStatus;
-
-// public:
-//	//        function GetPF(PP, dt, Vel: real): real; override;     //przeplyw miedzy komora wstepna i PG
-//	//        procedure Init(PP, HPP, LPP, BP: real; BDF: int); override;
-
-//	inline TCV1R(double i_mbp, double i_bcr, double i_bcd, double i_brc,
-//		int i_bcn, int i_BD, int i_mat, int i_ba, int i_nbpa,
-//		double PP, double HPP, double LPP, double BP, int BDF) : TCV1(i_mbp, i_bcr, i_bcd, i_brc, i_bcn
-//			, i_BD, i_mat, i_ba, i_nbpa, PP, HPP, LPP, BP, BDF) { }
-//};
-
 /// <summary>
 /// CV1-L-TR distributor — locomotive variant of CV1 with auxiliary (local)
 /// brake input, impulse chamber and a high-pressure replenishing path.
@@ -1071,6 +1086,8 @@ class TKE : public TBrake
 	double RM = 0.0; // przelozenie rapida
 	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
+	/// <summary>Disc brakes rather than cast iron blocks, which keeps the rapid step on; set in Init from the friction material.</summary>
+	bool DiscFriction = false; // tarczowki, nie zeliwo
 
 	// the parts of GetPF() and CheckState()
 	double CylinderFlowKE(double IMP, double BCP, double BVP, double Vel, double dt);
@@ -1127,7 +1144,6 @@ class TDriverHandle
 {
 
   protected:
-	//        BCP: integer;
 	/// <summary>True if the handle automatically overcharges in the high-pressure position (e.g. -1).</summary>
 	bool AutoOvrld = false; // czy jest asymilacja automatyczna na pozycji -1
 	/// <summary>True if the handle supports manual overcharge/assimilation via a dedicated button.</summary>
@@ -1451,36 +1467,6 @@ class TMHZ_6P : public TDriverHandle
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 
-/*    FBS2= class(TTDriverHandle)
-          private
-            CP, TP, RP: real;      //zbiornik sterujący, czasowy, redukcyjny
-            XP: real;              //komora powietrzna w reduktorze — jest potrzebna do odwzorowania fali
-                RedAdj: real;          //dostosowanie reduktora cisnienia (krecenie kapturkiem)
-//        Sounds: array[0..4] of real;       //wielkosci przeplywow dla dzwiekow
-                Fala: boolean;
-          public
-                function GetPF(i_bcp:real; pp, hp, dt, ep: real): real; override;
-                procedure Init(press: real); override;
-                procedure SetReductor(nAdj: real); override;
-                function GetSound(i: int): real; override;
-                function GetPos(i: int): real; override;
-          end;                    */
-
-/*    TD2= class(TTDriverHandle)
-              private
-                  CP, TP, RP: real;      //zbiornik sterujący, czasowy, redukcyjny
-                  XP: real;              //komora powietrzna w reduktorze — jest potrzebna do odwzorowania fali
-                RedAdj: real;          //dostosowanie reduktora cisnienia (krecenie kapturkiem)
-//        Sounds: array[0..4] of real;       //wielkosci przeplywow dla dzwiekow
-                Fala: boolean;
-              public
-                function GetPF(i_bcp:real; pp, hp, dt, ep: real): real; override;
-                procedure Init(press: real); override;
-                procedure SetReductor(nAdj: real); override;
-                function GetSound(i: int): real; override;
-                function GetPos(i: int): real; override;
-              end;*/
-
 /// <summary>
 /// Matrosow 394 — Russian/Soviet 5-position cab valve. Uses the BPT_394 table.
 /// </summary>
@@ -1638,8 +1624,6 @@ class TFD1 : public TDriverHandle
 	double GetCP() override;
 	/// <summary>Sets the action speed multiplier.</summary>
 	void SetSpeed(double nSpeed);
-	//        procedure Init(press: real; MaxBP: real); overload;
-
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 
@@ -1663,8 +1647,6 @@ class TH1405 : public TDriverHandle
 	std::vector<double *> pressures() override;
 	/// <summary>Returns the currently commanded cylinder pressure (BP).</summary>
 	double GetCP() override;
-	//        procedure Init(press: real; MaxBP: real); overload;
-
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 

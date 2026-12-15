@@ -61,11 +61,12 @@ TEST_CASE("line contactors interlock: on the converter, they close only with the
 }
 
 TEST_CASE("line contactors interlock: on the motor blowers, they close only with all of them running") {
+	using enum VehicleEnd;
 	auto locomotive{ready("MotorBlowers")};
-	locomotive->MotorBlowers[VehicleEnd::front].is_active = true;
-	locomotive->MotorBlowers[VehicleEnd::rear].is_active = false;
+	locomotive->MotorBlowers[front].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = false;
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
-	locomotive->MotorBlowers[VehicleEnd::rear].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = true;
 	CHECK(locomotive->MotorConnectorsCheck());
 }
 
@@ -262,7 +263,7 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	et42.add(definition::fiz("et42_v2/112e-b").set("Cntrl", "LineContactorsInterlock", "Converter"));
 	auto driven{test::driving(et42)};
 	REQUIRE(test::start_up(driven, line));
-	auto &front{et42[0].physics()};
+	auto const &front{et42[0].physics()};
 	auto &rear{et42[1].physics()};
 	REQUIRE(front.converter.IsRunning());
 	REQUIRE(rear.converter.IsRunning());

@@ -37,8 +37,7 @@ bool rgba8_kept(std::span<std::uint8_t const> const Data)
 bool bc1_kept(std::uint8_t const *Block)
 {
 	auto const colour0{static_cast<unsigned>(Block[0]) | (static_cast<unsigned>(Block[1]) << 8)};
-	auto const colour1{static_cast<unsigned>(Block[2]) | (static_cast<unsigned>(Block[3]) << 8)};
-	if (colour0 > colour1)
+	if (auto const colour1{static_cast<unsigned>(Block[2]) | (static_cast<unsigned>(Block[3]) << 8)}; colour0 > colour1)
 	{
 		return true;
 	}
@@ -199,17 +198,18 @@ bool blocks_kept(std::span<std::uint8_t const> const Data, std::size_t const Siz
 
 bool texels_pass_alpha_test(alpha_layout const Layout, std::span<std::uint8_t const> const Data)
 {
+	using enum alpha_layout;
 	switch (Layout)
 	{
-	case alpha_layout::rgba8:
+	case rgba8:
 		return rgba8_kept(Data);
-	case alpha_layout::bc1:
+	case bc1:
 		return blocks_kept(Data, 8, bc1_kept);
-	case alpha_layout::bc2:
+	case bc2:
 		return blocks_kept(Data, 16, bc2_kept);
-	case alpha_layout::bc3:
+	case bc3:
 		return blocks_kept(Data, 16, bc3_kept);
-	case alpha_layout::bc7:
+	case bc7:
 		return blocks_kept(Data, 16, bc7_kept);
 	default:
 		return false;

@@ -1,0 +1,47 @@
+{
+  "description": "Flank collision at a switch, ends in line (physics.collisions new): two coaches stand on track 2 of Stacja1 on td.scn with the end of the last one at z 368, 2 m short of the frog end of zwr01: there the axes of tracks 1 and 2 are some 1.7 m apart, so the end of the coach and the front of an EU07 running through zwr01 set to track 1 (keyctrl02) at about 25 km/h meet by a pair of their buffers. On the switch the search for the neighbours keeps them in line (flank::EndsMeet()): the collision of the ends takes them (collided, the ends crushed, overriding), not the flank contacts.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_thrown.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n25 75.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none tor2p 51.5 0.0",
+      "node -1 0 {{vehicle}}_foul1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_foul2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "node -1 0 autotest_route_launcher eventlauncher 0 0 0 -1 none 1034 keyctrl02 end",
+    "throw": "zwr01_1",
+    "trigger": "",
+    "order": "Shunt -1 0"
+  },
+  "track_events": {
+    "tdo_n25": "event0 autotest_wake"
+  },
+  "test_config": [
+    "test.standstill 120"
+  ],
+  "duration": 150,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 15,
+      "within": 120
+    },
+    {
+      "type": "log_contains",
+      "pattern": "collided at \\d+ km/h"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "flank collision: .* hit"
+    }
+  ]
+}

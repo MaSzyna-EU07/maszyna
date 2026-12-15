@@ -46,7 +46,7 @@ inline double tightest_bend(road_limits const &Limits, double const Halfwidth)
 
 } // namespace editor_road_limits
 
-inline constexpr road_limits road_limits_for(road_surface_type const Type)
+constexpr road_limits road_limits_for(road_surface_type const Type)
 {
 	return Type == road_surface_type::dirt ? editor_road_limits::dirt : editor_road_limits::paved;
 }

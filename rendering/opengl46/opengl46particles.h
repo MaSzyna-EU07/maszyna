@@ -33,16 +33,9 @@ private:
 		glm::vec4 color; // rgba, unsigned byte format
 		glm::vec2 texture; // uv space
 	};
-/*
-	using sourcedistance_pair = std::pair<smoke_source *, float>;
-	using source_sequence = std::vector<sourcedistance_pair>;
-*/
 	using particlevertex_sequence = std::vector<particle_vertex>;
 // methods
 // members
-/*
-	source_sequence m_sources; // list of particle sources visible in current render pass, with their respective distances to the camera
-*/
 	particlevertex_sequence m_particlevertices; // geometry data of visible particles, generated on the cpu end
 	std::optional<gl::buffer> m_buffer;
 	std::optional<gl::vao> m_vao;

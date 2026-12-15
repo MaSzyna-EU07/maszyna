@@ -6,6 +6,10 @@ ci_shadervalidator/validateshaders
 # Cache folders
 .cache/
 
+# the settings of each user's own Claude Code, and its worktrees
+.claude/settings.local.json
+.claude/worktrees/
+
 # CMake build output
 build/
 bin/
@@ -31,3 +35,5 @@ __pycache__/
 
 # reviews of other pull requests, kept locally
 /pr-reviews/
+.crash-work/
+.crash-cache/

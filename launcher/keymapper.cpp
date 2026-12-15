@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "keymapper.h"
 #include "simulation/simulation.h"
+#include "utilities/translation.h"
 
 ui::keymapper_panel::keymapper_panel()
     : ui_panel(STR("Keymapper"), false)
@@ -49,12 +50,12 @@ void ui::keymapper_panel::render_contents()
 	for (const std::pair<user_command, std::tuple<int, std::string>> &binding : keyboard.bindings()) {
 		// Binding ID
 		ImGui::AlignTextToFramePadding();
-		ImGui::Text(simulation::Commands_descriptions[static_cast<std::size_t>(binding.first)].name.c_str());
+		ImGui::TextUnformatted(simulation::Commands_descriptions[static_cast<std::size_t>(binding.first)].name.c_str());
 
 		// Binding description
 		std::string description = std::get<std::string>(binding.second);
 		ImGui::SameLine(260);
-		ImGui::Text((description.size() > 0 ? description : "(No description)").c_str());
+		ImGui::TextUnformatted((description.size() > 0 ? description : "(No description)").c_str());
 
 		// Binding key button
 		int keycode = std::get<int>(binding.second);

@@ -119,7 +119,7 @@ vec3 particle_light(vec3 position, vec3 world, float forward)
 	vec3 light = ambient * (PARTICLE_AMBIENT_SCALE * skyoccl.x);
 	if (lights_count > 0U)
 	{
-		float sunlit = cloud_shadow(world) * skyoccl.y * (1.0 - particle_sun_shadow(position));
+		float sunlit = cloud_shadow(mat3(world_frame) * world) * skyoccl.y * (1.0 - particle_sun_shadow(position));
 		if (sunlit > 0.0)
 			light += lights[0].color * (0.5 * PARTICLE_SUN_SCALE * lights[0].intensity * sunlit * particle_phase(dot(normalize(lights[0].dir), tocamera), forward));
 	}

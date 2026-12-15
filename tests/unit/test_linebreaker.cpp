@@ -37,14 +37,15 @@ struct lever {
 	}
 	// TTrain::Update()
 	void update() {
-		if (breaker == state::open && physics.lineBreaker.IsClosed()) {
-			breaker = state::closed;
+		using enum linebreaker::state;
+		if (breaker == open && physics.lineBreaker.IsClosed()) {
+			breaker = closed;
 		}
-		if (breaker == state::closed && false == physics.lineBreaker.IsClosed()) {
-			breaker = state::open;
+		if (breaker == closed && false == physics.lineBreaker.IsClosed()) {
+			breaker = open;
 		}
-		if (on && breaker == state::open && physics.MainSwitchCheck()) {
-			breaker = physics.MainSwitch(true) ? state::closed : state::open;
+		if (on && breaker == open && physics.MainSwitchCheck()) {
+			breaker = physics.MainSwitch(true) ? closed : open;
 		}
 	}
 };

@@ -58,7 +58,8 @@ enum class cause {
 	overturned, // the vehicle fell over out of the curve
 	end_of_track, // it ran off the end of the track: straight on
 	pulled_off, // the coupling of a vehicle off the track pulled it off sideways
-	collision // overriding, or pushed off the track in a collision: straight on
+	collision, // overriding, or pushed off the track in a collision: straight on
+	road // a road vehicle wrecked in a road collision (vehicle/roadcontact.h): off its lane on its tyres, as the hit threw it
 };
 
 // ---- the friction [-]
@@ -67,6 +68,9 @@ enum class cause {
 inline constexpr double guided_friction{0.1};
 // of the wheels, or of the body on its side, sliding across the heading
 inline constexpr double lateral_friction{0.5};
+// of the tyres of a road vehicle wrecked in a road collision sliding on dry asphalt, along the heading and across it: the
+// usual value of accident reconstruction for a sliding tyre, some 0.7 (wet some 0.5). not taken from one measured source
+inline constexpr double tyreFriction{0.7};
 // the friction along the heading: upright on its wheels on the sleepers and the ballast, rising to the friction of a
 // vehicle on its side (physics/derailment.h) as it tips over
 double sliding_friction(double Tipping, bool Guided);
@@ -183,7 +187,8 @@ struct footprint {
 	double high{4.0};
 };
 struct pose;
-// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose
+// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose, shorter by the
+// crush of its ends
 footprint footprint_of(pose const &Pose, double Length, double Width, double Height);
 // two bodies in each other: how deep (the least the rectangles overlap across any of their sides), the way out of the
 // first into the second (level), and the point they touch at
@@ -209,6 +214,8 @@ glm::dvec3 velocity_at(contact_body const &Body, glm::dvec3 const &Point);
 // the impulse [N s] on the second body of the contact (the first gets the opposite one): it stops the two closing in on
 // each other at the point, parting them with the restitution, and the friction holds them sliding along each other
 glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second);
+// the same with the Restitution [-] of the hit given
+glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, contact_body const &Second, double Restitution);
 // the change of the velocity [m/s] and of the yaw rate [rad/s] of the body by the impulse at the point
 std::pair<glm::dvec3, double> impulse_change(contact_body const &Body, glm::dvec3 const &Impulse, glm::dvec3 const &Point);
 
@@ -229,6 +236,9 @@ public:
 	virtual ~ground() = default;
 	// the height of the ground at (X, Z): of the highest surface there at or under Ceiling; none where there is none
 	virtual std::optional<double> height(double X, double Z, double Ceiling) const = 0;
+	// whether the ground at (X, Z) is firm, the surface of a road the tyres of a road wreck slide over; not: soft ground,
+	// a verge or a field, their rims dig into and trip the car over. firm unless the ground says otherwise
+	virtual bool Firm(double /*X*/, double /*Z*/) const { return true; }
 };
 
 // level everywhere
@@ -282,6 +292,8 @@ struct formation {
 	double height(double X, double Z) const;
 	// whether the point lies on the top or on the slope of the bed, down to its toe
 	bool reaches(double X, double Z) const;
+	// whether the point lies on the top of the bed, out to its edge
+	bool OnTop(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
@@ -297,6 +309,8 @@ public:
 	void bed(formation const &Bed) { m_bed = Bed; }
 	formation const &bed() const { return m_bed; }
 	std::optional<double> height(double X, double Z, double Ceiling) const override;
+	// the top of the bed is firm (under a road vehicle: the road), the terrain past it soft; with no terrain all of it firm
+	bool Firm(double X, double Z) const override;
 
 private:
 	ground const *m_terrain;
@@ -339,6 +353,10 @@ struct pose {
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 left{1.0, 0.0, 0.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
+	// how much shorter the body is at its front and at its rear, its ends crushed in a collision [m]: the vehicle at
+	// that end crushed into the room, the two bodies don't meet in it (footprint_of())
+	double crushed_front{0.0};
+	double crushed_rear{0.0};
 };
 
 class body {
@@ -350,6 +368,8 @@ public:
 	void step(double Dt, double Distance, double Speed, ground const &Ground, std::array<end_force, 2> const &Ends = {});
 	// back on the rails, or never off them
 	void reset() { *this = body{}; }
+	// the ends of the vehicle crushed by so much [m], for the room its body takes
+	void crushed(double Front, double Rear);
 
 	bool active() const { return m_active; }
 	pose const &current() const { return m_pose; }
@@ -446,6 +466,8 @@ private:
 	// the friction along the body and across it
 	double friction_along() const;
 	double friction_across() const;
+	// of the vehicle sliding sideways down a slope: of its wheels or its side, of the tyres or the rims of a road wreck
+	double sidewaysFriction() const;
 	// the body turns, and the way it travels turns, through the substep
 	void turn(double Dt, double Speed);
 
@@ -482,6 +504,7 @@ private:
 	double m_fallspeed{0.0}; // [m/s], downwards negative
 	// on the ground, not falling. it leaves the rails above the top of the ballast, and drops onto it
 	bool m_grounded{false};
+	bool firm{true}; // the ground under it is firm (ground::Firm()), found anew at each step; in the snapshot, friction() reads it
 	double m_lateral{0.0}; // [m/s], to the left positive
 	double m_grade{0.0}; // along the heading
 	double m_pitch{0.0}; // along the body

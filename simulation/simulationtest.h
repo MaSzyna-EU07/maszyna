@@ -30,8 +30,9 @@ class test_manager {
 public:
 	// name of the memory cell a scenery reports its result to
 	static constexpr std::string_view result_cell { "__test.result" };
-	// fixed simulation time step of one frame in test mode [s]: 3 physics steps of 10 ms
-	static constexpr double frame_step { 0.03 };
+	// fixed simulation time step of one frame in test mode [s]: 3 physics steps of 10 ms, unless test.step says otherwise (see
+	// test_frame_step())
+	static constexpr double frame_step { default_test_frame_step };
 
 	// creates the result cell; called with the other scripting interface cells, before the scenery is read
 	void init_result_cell() const;
@@ -63,6 +64,11 @@ private:
 	bool tested_trains_at_rest() const;
 	// the vehicle is one of the tested trains: in a consist of test.vehicle as it is now, any vehicle without it
 	bool tested(TDynamicObject const &Vehicle) const;
+	// what each train got to at the end: its timetable, the distance run, its speed, to the log
+	void logTrains() const;
+	// where each train is at Time [s] of the test: the distance run, its station, its speed, to the log, for comparing the course of
+	// two runs (physics.lod on and off)
+	void logTrainSamples(double Time) const;
 
 	// the watchdog may end the test from its own thread
 	mutable std::mutex m_lock;
@@ -71,6 +77,7 @@ private:
 	test_result m_result { test_result::error };
 	test_progress m_progress;
 	std::atomic<double> m_walllimit { 0.0 }; // [s] since the start of the simulator, 0 = none
+	double m_nextsample { 0.0 }; // [s] of the test, the time of the next logTrainSamples()
 	std::jthread m_watchdog;
 };
 

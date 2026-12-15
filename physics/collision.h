@@ -51,6 +51,9 @@ struct crush_curve {
 	double onset{0.05}; // the crush past which the peak drops to the plateau [m]
 	double densify{0.8}; // the crush past which the crushed structure packs down and stiffens [m]
 	double hardening{2.0}; // the growth of the force past it, to the plateau for each metre [1/m]
+	// the most force the end gives at [N], never below the peak nor the plateau: the force packing down grows to it, and
+	// the structure behind the end crushes at it on to the limit
+	double ceiling{std::numeric_limits<double>::infinity()};
 	double limit{1.5}; // the end can't be crushed past it, it's rigid from there [m]
 
 	// the force the end gives at with the crush [N]; past the limit there's no force it gives at
@@ -69,7 +72,13 @@ enum class vehicle_kind {
 // the defaults of the kind: a wagon or a coach gives at 1.5 times the force of the proof test of EN 12663 at the
 // height of the buffers (2 MN), a locomotive at 4 MN; the plateau is the 2 MN of the crush of the cab car of the FRA
 // test. the absorbers of a crash zone give a steady 2 MN over 0.8 m, as the deformation tubes and the crash buffers
-// do (2 MN of the crash buffers in service)
+// do (2 MN of the crash buffers in service), and the survival space behind them stays whole (EN 15227).
+// a vehicle without a crash zone has no such space: past its end the body behind crushes on, the cab and the
+// machine room of a locomotive, the compartments of a coach, packing down to at most twice the plateau (6 MN and
+// 4 MN), up to 4 m (Szczekociny 2012, PKBWK 1/2013: the cab and the machine room of the EP09 and the cab of the ET22
+// destroyed, of the first coach of the IR two compartments left). 4 m puts the crush of the head-on collision there on
+// the locomotives and the first coaches, as it was: with 6 m the coaches behind them took too little of it, with 3 m
+// the cascade ran to the fifth coach of the TLK
 crush_curve default_crush(vehicle_kind Kind);
 
 // the buffers of EN 15551, by their category
@@ -88,6 +97,7 @@ struct end_definition {
 	std::optional<double> onset; // CrushOnset [m]
 	std::optional<double> densify; // CrushDensify [m]
 	std::optional<double> hardening; // CrushHardening [1/m]
+	std::optional<double> ceiling; // FcrushMax [N]
 	std::optional<double> limit; // CrushLimit [m]
 	std::optional<bool> crash_zone; // CrashZone: built to EN 15227
 	std::optional<bool> anticlimber; // AntiClimber
@@ -96,6 +106,12 @@ struct end_definition {
 };
 vehicle_kind kind_of(bool Powered, bool Passenger, bool CrashZone);
 crush_curve crush_of(end_definition const &Definition, vehicle_kind Kind);
+// how deep an end crushes before it reaches the running gear [m]: half of the length of the vehicle (Length) past its
+// pivots (Pivots) and the axle base of its bogies (AxleBase), less the buffers in front of the headstock (Buffers).
+// none where the dimensions don't place the running gear behind the crush zone of the end (Zone, its densify): many
+// .fiz give pivots and an axle base that fill the whole length or more (the SM41: 11.30 m, 10.3 m and 1.75 m), and
+// with them the body would be torn off at the first centimetre of crush
+std::optional<double> running_gear_reach(double Length, double Pivots, double AxleBase, double Buffers, double Zone);
 bool anticlimber_of(end_definition const &Definition, vehicle_kind Kind);
 // height of the buffers above the rail [m]: UIC 940 to 1065 mm. without a given one, a wagon has them at the top of
 // the range empty and lower by 125 mm fully loaded on its springs, a locomotive or a coach at 1040 mm
@@ -122,6 +138,10 @@ double buffer_capacity(end_definition const &Definition, vehicle_kind Kind);
 // than a hit could have taken them in a step, are inside each other: a scenery put them down overlapping. no hit the
 // crush could tell anything of, the legacy collision handles them [m]
 inline constexpr double inside_margin{0.5};
+// a pair whose ends crushed within this time is still in its hit, not put down inside each other: in the game the
+// distance to the neighbour lags the movement by the steps of a frame, so for that long it may say more than the crush
+// does. the crush left from an earlier hit doesn't count, nor does a vehicle put down against a crushed end later [s]
+inline constexpr double hit_window{1.0};
 
 // ---- the energy of a hit, for the crush
 
@@ -211,15 +231,26 @@ inline constexpr double draw_gear_crush{0.15};
 
 // ---- override
 
-// the crush of the contact of both ends past which the lighter (or the higher) vehicle climbs onto the other one,
-// and past which both leave the rails [m]
+// an end climbs onto the other one only once something lifts it over the headstock of the other one: the two
+// underframes crushing in line keep each other level as long as the structure of both ends holds. past the crush of
+// the contact of both ends that takes the buffer beams away [m]:
+// - the lighter vehicle climbs, its end lifted more by the pitch of the hit;
+// - or the higher one, the ends of the pair off each other in height by the vertical offset of the design collision of
+//   EN 15227, a vehicle off the rails sitting lower on the sleepers than one on them;
+// - and without either, once the end of one of them is crushed past its densify, the structure there packed down: the
+//   ends no longer held in line, both leave the rails (the 0.6 m of both ends that did it before derailed the whole of
+//   both trains of Szczekociny, where the coaches behind the wreck stayed on the rails).
+// interlocked anticlimbers keep the ends level until the crush zone of one of them is used up, the anticlimber of one
+// end alone until its own crush zone is
 inline constexpr double override_crush{0.35};
-inline constexpr double override_both{0.6};
 // the masses differ enough for the lighter one to climb
 inline constexpr double override_mass_ratio{1.3};
 // the buffers differ in height enough for the higher one to climb: the vertical offset of the design collision of
 // EN 15227 [m]
 inline constexpr double override_height{0.04};
+// how much lower the buffers of a vehicle off the rails are than on them: its wheels on the sleepers, the height of
+// the rail over them less the flange [m]
+inline constexpr double derailed_drop{0.15};
 
 struct override_input {
 	double crush1{0.0}; // of the end of the first vehicle [m]
@@ -228,8 +259,13 @@ struct override_input {
 	double mass2{0.0};
 	double height1{1.0}; // of its buffers [m]
 	double height2{1.0};
-	bool anticlimbers{false}; // both ends have them, interlocked
-	double zone1{0.0}; // the crush zone of the end with the anticlimber, its densify [m]
+	bool derailed1{false}; // off the rails already, its buffers lower (not one that got off them climbing)
+	bool derailed2{false};
+	// the end has anticlimbers: two of them interlock; one alone, of a front built to EN 15227, holds the buffer beam
+	// of the other end down, as its design collision with the buffered wagon of 80 t has it
+	bool anticlimber1{false};
+	bool anticlimber2{false};
+	double zone1{0.0}; // the structure of the end, its densify [m]
 	double zone2{0.0};
 };
 struct override_result {
@@ -237,6 +273,12 @@ struct override_result {
 	bool second{false};
 };
 override_result override_of(override_input const &Input);
+
+// past the override the ends crush on along their curves: the one on top runs through the body of the other one, as the
+// cab car of the FRA train to train test (2002, 48 km/h) lost 6.7 m of its length overriding the locomotive. a vehicle
+// that climbed (or whose end crushed back to its running gear) is carried along the line by the underframe it rides on
+// while the pair still closes in faster than this; then it goes its own way off the track (physics.derailment new) [m/s]
+inline constexpr double carried_closing{0.5};
 
 // ---- pushed off the track
 

@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -246,10 +245,8 @@ bool physics::Vehicle::DirectionBackward(void)
 bool physics::Vehicle::EIMDirectionChangeAllow(void) const
 {
 	bool OK = false;
-	/*
-	    // NOTE: disabled while eimic variables aren't immediately synced with master controller changes inside ai module
-	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimicReal <= 0) && (Vel < 0.1)));
-	*/
+	// NOTE: induction motor vehicles would also need eimic and eimicReal <= 0 and Vel < 0.1 here; that check is disabled
+	// while the eimic variables aren't immediately synced with master controller changes inside the ai module
 	OK = mainCtrlPos <= mainCtrlMaxDirChangePos;
 	return OK;
 }

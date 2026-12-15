@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace vk14
 {
@@ -165,6 +166,11 @@ class swapchain
 	{
 		return m_srgb;
 	}
+	// the images can be copied from (a screenshot of the window as shown)
+	bool Readable() const
+	{
+		return readableImages;
+	}
 
   private:
 	// false: no swapchain, Reason says why (m_devicelost: the device is gone, anything else may be tried again); a minimized window
@@ -181,6 +187,10 @@ class swapchain
 	void destroy_retired(bool Now);
 	// whether the swapchain has to be made anew before the next image
 	bool outdated() const;
+	// the outdated swapchain made anew for acquire(): what acquire() ends with when it can't be had now, nothing when it goes on
+	std::optional<acquire_result> rebuildForAcquire();
+	// the images of the generated frames of the frame, acquired after the one drawn
+	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};
@@ -197,6 +207,7 @@ class swapchain
 	// the settings the swapchain was made for
 	bool m_vsync{false};
 	bool m_srgb{false};
+	bool readableImages{false};
 	bool m_rebuild{false};
 	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
 	// (said in the log once)

@@ -33,7 +33,7 @@ struct elf {
 		for (auto const units : Units) {
 			for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
 				auto cardefinition{definition::fiz(car)};
-				if (HoldingBrakeDelay) {
+				if (HoldingBrakeDelay.has_value()) {
 					cardefinition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
 				}
 				if (units != data::plain) {
@@ -77,8 +77,10 @@ struct elf {
 	// the driver moves the controller notch by notch, which the cab sends on to the coupled vehicles
 	void set_controller(int Position) {
 		while (cab().MainCtrlPos() < Position && cab().IncMainCtrl(1)) {
+			// the condition takes the step
 		}
 		while (cab().MainCtrlPos() > Position && cab().DecMainCtrl(1)) {
+			// the condition takes the step
 		}
 	}
 	void wait(double Seconds) { test::drive(test::driving(unit), line, Seconds); }
@@ -169,7 +171,7 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency leaves DirChangeMaxPos of the fi
 
 TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlMainEmergency") {
 	// the key added to the old files, DirChangeMaxPos=3 in them
-	elf unit{{data::emergency_old_layout}};
+	elf unit({data::emergency_old_layout});
 	REQUIRE(unit.ready);
 	auto &physics{unit.cab()};
 	REQUIRE(physics.MainCtrlPos() == physics.MainCtrlNoPowerPos());
@@ -203,8 +205,8 @@ TEST_CASE("elf controller: an Elf with the emergency brake position leading one 
 	elf unit{{data::emergency, data::plain}};
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
-	auto &lead{unit.cab()};
-	auto &other{unit.car(3)};
+	auto const &lead{unit.cab()};
+	auto const &other{unit.car(3)};
 	REQUIRE_FALSE(other.EIMCtrlMainEmergency());
 	// neutral of the lead is neutral of the other
 	CHECK(lead.MainCtrlPos() == 4);
@@ -233,8 +235,8 @@ TEST_CASE("elf controller: an Elf without the emergency brake position leading o
 	elf unit{{data::plain, data::emergency}};
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
-	auto &lead{unit.cab()};
-	auto &other{unit.car(3)};
+	auto const &lead{unit.cab()};
+	auto const &other{unit.car(3)};
 	REQUIRE(other.EIMCtrlMainEmergency());
 	CHECK(lead.MainCtrlPos() == 3);
 	CHECK(other.MainCtrlPos() == other.MainCtrlNoPowerPos());
@@ -291,7 +293,7 @@ template <typename Action> double release_time(elf &Unit, double Seconds, Action
 // the holding brake of TDynamicObject::Update() at standstill: brakes.holding.deceleration (SBD) times the mass of the train, shared out
 // by the axles, each car's share made a position of its brake valve (LocalBrakePosAEIM) as there. at standstill the
 // electric brake makes no part of it
-void hold(elf &Unit, bool Hold) {
+void hold(elf &Unit, bool holdOn) {
 	auto mass{0.0};
 	auto axles{0};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
@@ -303,7 +305,7 @@ void hold(elf &Unit, bool Hold) {
 		auto &car{Unit.car(i)};
 		auto const nmax{((car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0] - car.brakes.config.cylinders.springForce) * car.brakes.config.cylinders.leverRatio[0] - car.brakes.config.cylinders.slackAdjusterForce) * car.brakes.config.cylinders.count * car.brakes.config.cylinders.riggingEfficiency};
 		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles() * car.brakes.config.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
-		auto position{Hold ? force * car.NAxles() / axles / fmax : 0.0};
+		auto position{holdOn ? force * car.NAxles() / axles / fmax : 0.0};
 		if (position > 0.009) {
 			auto const slack{(car.brakes.config.cylinders.slackAdjusterForce / car.brakes.config.cylinders.leverRatio[0] + car.brakes.config.cylinders.springForce) / (car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0])};
 			position = slack + (1 - slack) * position;
@@ -393,7 +395,7 @@ TEST_CASE("elf holding brake: SBDReleaseDelay holds it for that long of a demand
 
 TEST_CASE("elf holding brake: the controller held at power") {
 	SUBCASE("without SBDReleaseDelay the brake lets go at the first step of the power position, at 1%") {
-		elf unit{{data::plain}};
+		elf unit({data::plain});
 		REQUIRE(unit.ready);
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		CHECK(release == doctest::Approx(0.0));
@@ -402,7 +404,7 @@ TEST_CASE("elf holding brake: the controller held at power") {
 	SUBCASE("with SBDReleaseDelay=1.0 it lets go as the demand starts to ramp up, about 1 s on") {
 		elf unit{{data::plain}, elf_delay};
 		REQUIRE(unit.ready);
-		auto &cab{unit.cab()};
+		auto const &cab{unit.cab()};
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		// the 1% of the first step is all there is until then
 		auto const demand{cab.EimicReal()};
@@ -423,7 +425,7 @@ TEST_CASE("elf holding brake: the controller held at power") {
 TEST_CASE("elf holding brake: the controller flicked to power once and back to holding the power") {
 	elf unit{{data::plain}, elf_delay};
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { flick(unit, Time); })};
 	MESSAGE("flick: release " << release << " s, demand " << cab.EimicReal());
 	CHECK(release == doctest::Approx(1.0).epsilon(0.015));
@@ -434,7 +436,7 @@ TEST_CASE("elf holding brake: the controller flicked to power once and back to h
 TEST_CASE("elf holding brake: a demand dropped to zero before the delay starts the count again") {
 	elf unit{{data::plain}, elf_delay};
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	// power for 0.5 s, the braking position for 0.2 s (no demand), then power again
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { unit.set_controller(Time > 0.495 && Time < 0.695 ? 2 : 4); })};
 	MESSAGE("restart: release " << release << " s");
@@ -459,8 +461,9 @@ TEST_CASE("elf holding brake: it comes back when the demand drops to zero at sta
 }
 
 TEST_CASE("elf holding brake: two Elfs coupled let it go as one does") {
-	elf one{{data::plain}, elf_delay};
-	elf two{{data::plain, data::plain}, elf_delay};
+	using enum data;
+	elf one{{plain}, elf_delay};
+	elf two{{plain, plain}, elf_delay};
 	REQUIRE(one.ready);
 	REQUIRE(two.ready);
 	REQUIRE(two.unit.size() == 6);
@@ -481,7 +484,7 @@ TEST_CASE("elf holding brake: the train doesn't move before the brake lets go, a
 	// the driver and the AI both put the controller to power and keep it there: TController::CheckTimeControllers()
 	// drops it to holding the power once there's a demand, but IncSpeedEIM() puts it back to power in the same update
 	// of the AI, so the physics sees it held
-	elf now{{data::plain}};
+	elf now({data::plain});
 	elf delayed{{data::plain}, elf_delay};
 	REQUIRE(now.ready);
 	REQUIRE(delayed.ready);
@@ -515,9 +518,9 @@ TEST_CASE("elf holding brake: the flick to power doesn't move the train before t
 TEST_CASE("elf holding brake: the force of the motors at 1% against the holding brake") {
 	// the numbers for the report: the holding force of the train (SBD times its mass), and what the motors of the cab
 	// car make at the 1% of the first step of the controller with no brake holding them back
-	elf unit{{data::plain}};
+	elf unit({data::plain});
 	REQUIRE(unit.ready);
-	auto &cab{unit.cab()};
+	auto const &cab{unit.cab()};
 	auto mass{0.0};
 	auto powered{0};
 	for (std::size_t i = 0; i < unit.unit.size(); ++i) {

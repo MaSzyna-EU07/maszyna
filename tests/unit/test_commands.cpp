@@ -449,8 +449,9 @@ struct train {
 	vehicle last{definition::fiz("4e_v1/4e"), 0.0, "last"};
 
 	explicit train(CouplingSet const couplings) {
-		head->Attach(VehicleEnd::rear, VehicleEnd::rear, &middle.physics(), couplings, true, false);
-		middle->Attach(VehicleEnd::front, VehicleEnd::front, &last.physics(), couplings, true, false);
+		using enum VehicleEnd;
+		head->Attach(rear, rear, &middle.physics(), couplings, true, false);
+		middle->Attach(front, front, &last.physics(), couplings, true, false);
 	}
 };
 
@@ -497,12 +498,13 @@ TEST_CASE("commands: travel along the train, turned round for a vehicle facing b
 }
 
 TEST_CASE("commands: don't pass a coupling without the control cable") {
-	train consist{Coupling::coupler | Coupling::brakeHose};
-	consist.head->RunCommand(VehicleCommand::doorLock, 0, 1, Coupling::control);
+	using Coupling::coupler, Coupling::brakeHose, Coupling::control;
+	train consist{coupler | brakeHose};
+	consist.head->RunCommand(VehicleCommand::doorLock, 0, 1, control);
 	CHECK_FALSE(consist.head->Doors.lock_enabled);
 	CHECK(consist.middle->Doors.lock_enabled);
 	// a command of another coupling goes through it
-	consist.head->RunCommand(VehicleCommand::doorStep, 0, 1, Coupling::brakeHose);
+	consist.head->RunCommand(VehicleCommand::doorStep, 0, 1, brakeHose);
 	CHECK_FALSE(consist.middle->Doors.step_enabled);
 }
 

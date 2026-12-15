@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14shadows.h"
 #include "rendering/vulkan14/vulkan14cabprobe.h"
 #include "rendering/vulkan14/vulkan14skyocclusion.h"
+#include "rendering/vulkan14/vulkan14snowwake.h"
 #include "rendering/vulkan14/vulkan14terrain.h"
 #include "rendering/vulkan14/vulkan14grass.h"
 #include "rendering/vulkan14/vulkan14particles.h"
@@ -37,6 +38,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#ifdef __APPLE__
+#include "rendering/vulkan14/vulkan14metalfx.h"
+#endif
 #include "rendering/vulkan14/vulkan14tasks.h"
 #include "utilities/workerpool.h"
 #include "model/material.h"
@@ -65,7 +69,8 @@ enum class vertex_kind : std::uint8_t
 	star, // direction with the magnitude and colour with the phase of the twinkling in one stream, the stars
 	particle, // position, colour and texture coordinates in one stream, the smoke
 	position_uv, // position and texture coordinates in two streams, the precipitation
-	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	particle_instance, // three vec4 of gl::particle_draw for each instance, the particles of the gpu
+	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
 // the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
@@ -104,6 +109,11 @@ struct scene_program : public gfx::shader_program
 	bool multidraw_tried{false};
 	// its shaders are being compiled by the background threads, the draws it's for are left out till then
 	bool multidraw_pending{false};
+	// the variant for the chunks of the compact layout (COMPACT_VERTEX, vertex_kind::scene_compact), made when it's first needed,
+	// as the one of the multi draws
+	std::shared_ptr<scene_program> compact;
+	bool compact_tried{false};
+	bool compact_pending{false};
 	vertex_kind vertices{vertex_kind::scene};
 	// the pipelines made, by the key of bind_scene_pipeline(), and the ones the background threads are making (M5). guarded by the
 	// mutex, as are the variants above made when they're first needed: the walks of the passes and the background threads ask for
@@ -403,6 +413,16 @@ struct glare_point_hash
 	}
 };
 
+// what the occlusion queries of a point of light told last, and how much of its glare is drawn by it
+struct glare_state
+{
+	bool seen{true}; // any of the point was seen by the last query the gpu was done with
+	// the part of the glare drawn with Global.gfx_lights_glare_fade: follows seen over time (gfx::glare_fade()), so that a flake of
+	// snow going past the point doesn't blink the glare
+	float shown{0.f};
+	unsigned int frame{0}; // the frame the last result of the point came in (scene_state::glare_frame)
+};
+
 // what the scene is drawn with
 struct scene_state
 {
@@ -468,6 +488,8 @@ struct scene_state
 	// the shadow maps of the lamps and the headlights (the stage P4), and the programs drawing the cube maps
 	local_shadow_maps lamps;
 	std::shared_ptr<scene_program> cube_shadow, cube_alpha_shadow;
+	// the shadows of the wires of the traction, blown aside by the wind as they are drawn (wire_sway.glsl)
+	std::shared_ptr<scene_program> wire_shadow, cube_wire_shadow;
 	target_formats cube_formats;
 	// the probe of the occupied cab (the stage A4): its maps, the programs and the targets drawing it, the kernel of the spherical
 	// harmonics of the light it reflects and their storage (CAB_PROBE_SSBO), and the stand-in of its maps
@@ -480,12 +502,21 @@ struct scene_state
 	// the occlusion of the sky by the scenery around the camera (the track T): its maps, and their stand-ins while there are none
 	sky_occlusion_maps skyocclusion;
 	std::shared_ptr<image> skyocclusion_heights_empty, skyocclusion_empty;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
+	SnowWakeMap snowwake;
+	std::shared_ptr<image> snowwake_empty;
 	// the materials of the heightmap terrain (the stage P6), made with the bank of the textures
 	std::unique_ptr<terrain_materials> terrain;
 	// the grass of the heightmap terrain, and its program, made when it's first drawn
 	grass_field grass;
 	std::shared_ptr<scene_program> grass_program;
 	bool grass_tried{false};
+	// the butterflies and the flies over the grass (insects.vert, insects.frag)
+	std::shared_ptr<scene_program> insectsProgram;
+	bool insectsTried{false};
+	// the swarms of moths at the lamps (moths.vert, insects.frag)
+	std::shared_ptr<scene_program> mothsProgram;
+	bool mothsTried{false};
 	// the smoke and the rain or snow of the gpu
 	gpu_particles particles;
 	// the water on the windscreens of the cab of the train; its storage is held by the pass sets (WATER_SSBO)
@@ -533,11 +564,27 @@ struct scene_state
 	VkExtent2D screenshot_extent{0, 0};
 	bool screenshot_pending{false};
 	bool screenshot_wanted{false};
+	// the window as shown asked for, the user interface included, rather than the output of the main viewport
+	bool screenshotInterface{false};
+	// what was copied is an image of the window: rows from the top, and blue first where its format is bgra
+	bool screenshotOfWindow{false};
+	bool screenshotBgra{false};
 	// the occlusion queries of the points of light of the lamps, a pool for each frame in flight with the submodels they were made
 	// for; the glare of a lamp is drawn where its point was seen in the frame the gpu was done with last
 	std::vector<VkQueryPool> occlusion_pools;
 	std::vector<std::vector<glare_point>> occlusion_submodels;
-	std::unordered_map<glare_point, bool, glare_point_hash> glare_visible;
+	std::unordered_map<glare_point, glare_state, glare_point_hash> glare_visible;
+	// the frame being drawn (vulkan14_renderer::m_framestamp of the main renderer), which the frames of glare_visible are counted
+	// from, and the frame the points with no results for long were last dropped in
+	unsigned int glare_frame{0};
+	unsigned int glare_pruned{0};
+	// the points of light of the frame which got no query, there being more of them than queries: their glare stays whole
+	std::vector<glare_point> glare_unasked;
+	// the frames a result is good for past those in flight: a point with none for longer may have something else in front of
+	// it now, and starts over unseen (with gfx.lights.glare.fade)
+	static constexpr unsigned int glare_result_frames{2};
+	// the frames after which the points with no results are dropped
+	static constexpr unsigned int glare_keep_frames{600};
 	static constexpr std::uint32_t occlusion_queries{1024};
 	// the images of the scene were put in their layouts (the stand-ins cleared)
 	bool images_ready{false};
@@ -595,6 +642,10 @@ struct vulkan14_renderer::context
 	vk14::scene_state scene;
 	// dlss of the main viewport (gfx.antialiasing dlss), with the bias of the mipmaps of the textures of the scene it wants
 	vk14::dlss dlss;
+#ifdef __APPLE__
+	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
+	vk14::MetalFx metalfx;
+#endif
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
@@ -663,8 +714,9 @@ struct vulkan14_renderer::context
 	// the frame being recorded: its index among the frames in flight, its commands
 	std::uint32_t slot{0};
 	vk14::command_stream *commands{nullptr};
-	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation
-	worker_pool workers;
+	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation.
+	// its one job a frame comes too far after the last for the threads to look out for it: they sleep right after each job
+	worker_pool workers{std::chrono::microseconds::zero()};
 	// the cpu time the command buffers of the last frame took to record, in milliseconds; its calls and chunks
 	std::atomic<double> record_time{0.0};
 	std::atomic<std::size_t> record_calls{0};
@@ -678,6 +730,11 @@ struct vulkan14_renderer::context
 		// the value of the timeline of the frame, and whether part of it goes to the compute queue
 		std::uint64_t value{0};
 		bool async{false};
+#ifdef __APPLE__
+		// metalfx runs between the two submits of the frame, with these inputs
+		bool metal{false};
+		vk14::MetalFx::FrameInputs metalfx;
+#endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;
 		// the windows presented once the frame is submitted (the render thread)
@@ -791,6 +848,7 @@ struct vulkan14_renderer::draw_state
 	VkPipeline pipeline{VK_NULL_HANDLE};
 	VkBuffer vertices{VK_NULL_HANDLE};
 	VkBuffer userdata{VK_NULL_HANDLE};
+	VkBuffer attributes{VK_NULL_HANDLE}; // binding 2, the chunks of the compact layout (vk14::chunk_source::attributes)
 	VkBuffer indices{VK_NULL_HANDLE};
 	VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_MAX_ENUM};
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
@@ -802,6 +860,7 @@ struct vulkan14_renderer::draw_state
 	bool blending{false};
 	bool cullface{true};
 	bool glare{false};
+	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the

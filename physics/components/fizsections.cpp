@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
+#include "physics/components/fizvalues.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -191,6 +193,8 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	BearingType = extract_value("BearingType", line) == "Roll" ? 1 : 0;
 
+	// the adhesion of each wheelset by the law of Polach (physics/components/wheelsetadhesion.h); without it, of the whole
+	wheelsetAdhesion.config.enabled = extract_value("AdhesionModel", line) == "Polach";
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
 	extract_value(rMin, "Rmin", line, "");
@@ -206,6 +210,66 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
 	}
 }
+
+namespace
+{
+
+// the Brake section of a vehicle with brake cylinders: their pressures and sizes, the rigging and the kind of the brake
+void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
+{
+	extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
+	if (brakes.config.maxCylinderPressure[0] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
+	}
+	extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
+	extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
+	if (brakes.config.maxCylinderPressure[4] < 0.01)
+	{
+		brakes.config.maxCylinderPressure[4] = 0.0;
+	}
+
+	extract_value(brakes.config.cylinders.radius, "BCR", line, "");
+	extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
+	extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
+	extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
+	extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
+
+	extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
+	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
+
+	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+
+	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
+	{
+		brakes.loadSetting = 1;
+	}
+	else
+	{
+		brakes.loadSetting = 0;
+	}
+
+	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	extract_value(brakes.config.valveVolume, "BVV", line, "");
+
+	{
+		std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
+		                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
+		auto lookup = brakemethods.find(extract_value("BM", line));
+		brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
+	}
+
+	extract_value(brakes.config.rapidRatio, "RM", line, "1");
+	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+	// the two speeds of the rapid step of an LSt valve (TLSt::SetRapidSpeeds()); the EStED, which derives from it, switches
+	// at RV and doesn't read them
+	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
+	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
+}
+
+} // namespace
 
 void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 {
@@ -227,53 +291,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		extract_value(brakes.config.cylinders.count, "BCN", line, "");
 		if (brakes.config.cylinders.count > 0)
 		{
-
-			extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
-			if (brakes.config.maxCylinderPressure[0] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
-			}
-			extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
-			extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
-			if (brakes.config.maxCylinderPressure[4] < 0.01)
-			{
-				brakes.config.maxCylinderPressure[4] = 0.0;
-			}
-
-			extract_value(brakes.config.cylinders.radius, "BCR", line, "");
-			extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
-			extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
-			extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
-			extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
-
-			extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
-			extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
-
-			brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
-
-			if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
-			{
-				brakes.loadSetting = 1;
-			}
-			else
-			{
-				brakes.loadSetting = 0;
-			}
-
-			brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
-			extract_value(brakes.config.valveVolume, "BVV", line, "");
-
-			{
-				std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
-				                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
-				auto lookup = brakemethods.find(extract_value("BM", line));
-				brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
-			}
-
-			extract_value(brakes.config.rapidRatio, "RM", line, "1");
-			extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+			readBrakeCylinders(brakes, line);
 		}
 	}
 	else
@@ -399,6 +417,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.range, "DoorMaxShiftL", line, "");
 	extract_value(Doors.range, "DoorMaxShiftR", line, "");
 	extract_value(Doors.range_out, "DoorMaxShiftPlug", line, "");
+	// folding doors: the hold at half way on closing [s], none without it
+	extract_value(Doors.foldHold, "DoorFoldHold", line, "");
 
 	std::map<std::string, int, std::less<>> doortypes{
 	    {"Shift", 1},
@@ -441,6 +461,10 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 namespace
 {
 
+
+using physics::fiz::ReadLimited;
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
 
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
@@ -518,6 +542,8 @@ void scale_strength(coupler_physics::link_strength &Link, double const Factor)
 //   FcrushPeak, FcrushPlateau [kN] the force the end starts to crush at, and keeps crushing at
 //   CrushOnset, CrushDensify, CrushLimit [m] the crush the peak drops at, it packs down past, it can't go past
 //   CrushHardening [1/m] the growth of the force past CrushDensify, to the plateau for each metre
+//   FcrushMax [kN] the most force it gives at, never below the peak nor the plateau: it packs down to it, crushing on
+//     at it to CrushLimit
 //   CrashZone [yes/no] built to EN 15227: energy absorbers and anticlimbers; AntiClimber [yes/no] on its own
 //   BufferHeight [m] of the empty vehicle above the rail
 //   BufferCategory [A/B/C/L/P] the buffers of EN 15551 (P those of the coaches) in place of kB and DmaxB
@@ -545,6 +571,7 @@ collision::end_definition collision_definition(std::string const &Line)
 	definition.onset = number("CrushOnset", 1.0);
 	definition.densify = number("CrushDensify", 1.0);
 	definition.hardening = number("CrushHardening", 1.0);
+	definition.ceiling = number("FcrushMax", 1000.0);
 	definition.limit = number("CrushLimit", 1.0);
 	definition.crash_zone = flag("CrashZone");
 	definition.anticlimber = flag("AntiClimber");
@@ -1140,6 +1167,11 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.start_time = std::max(Genset.start_time, 0.0);
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
+	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
+	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
+	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
+	Genset.fuel_capacity = std::max(Genset.fuel_capacity, 0.0);
+	Genset.fuel_level = Genset.fuel_capacity; // the tank starts full
 }
 
 void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
@@ -1349,6 +1381,27 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	}
 }
 
+// Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
+void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
+{
+	auto &config{wheelsetAdhesion.config};
+	extract_value(config.dry.mu0, "DryMu0", line, "");
+	extract_value(config.dry.kA, "DryKA", line, "");
+	extract_value(config.dry.kS, "DryKS", line, "");
+	extract_value(config.dry.A, "DryA", line, "");
+	extract_value(config.dry.B, "DryB", line, "");
+	extract_value(config.wet.mu0, "WetMu0", line, "");
+	extract_value(config.wet.kA, "WetKA", line, "");
+	extract_value(config.wet.kS, "WetKS", line, "");
+	extract_value(config.wet.A, "WetA", line, "");
+	extract_value(config.wet.B, "WetB", line, "");
+	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
+	extract_value(config.couplerHeight, "CouplerHeight", line, "");
+	extract_value(config.pivotHeight, "PivotHeight", line, "");
+	extract_value(config.pivotBase, "PivotBase", line, "");
+	extract_value(config.bogieBase, "BogieBase", line, "");
+}
+
 // Engine: of a diesel-electric
 void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 {
@@ -1361,6 +1414,37 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	Vadd /= 3.6;
 	extract_value(PowerCorRatio, "Cr", Input, "");
 	extract_value(RelayType, "RelayType", Input, "");
+	// the relays of RelayType=3 (physics/components/shuntcurrentrelay.h); without them, no current relay and no delay
+	extract_value(shuntRelay.config.currentBlock, "ShuntCurrentBlock", Input, "");
+	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
+	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
+	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
+	// the excitation at once and no load regulator
+	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
+	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
+	ReadNotNegative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
+	ReadNotNegative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
+	ReadNotNegative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
+	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
+	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	// running on part of the motors (physics/components/motordisconnector.h); without it, none
+	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
+	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
+	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
+	// default, told in the log
+	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
+	ReadPositive(dieselGovernor.config.inertia, "EngineInertia", Input);
+	ReadPositive(dieselGovernor.config.gain, "GovernorGain", Input);
+	ReadPositive(dieselGovernor.config.integralTime, "GovernorTi", Input);
+	ReadNotNegative(dieselGovernor.config.rackTime, "RackTime", Input);
+	ReadPositive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
+	ReadNotNegative(dieselGovernor.config.turboTime, "TurboTime", Input);
+	ReadNotNegative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
+	ReadNotNegative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
+	ReadPositive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 
@@ -1436,6 +1520,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(OilPump.pressure_maximum, "OilMaxPressure", Input, "");
 	// the time the starter turns the engine before it fires and smokes (eu07/maszyna#523)
 	extract_value(diesel.smokeDelay, "SmokeDelay", Input, "0");
+	// the fuel of the heat model and of a diesel-electric; without them, 210 g/kWh and 12 kg/h
+	extract_value(diesel.specificFuelConsumption, "FuelSFC", Input, "");
+	extract_value(diesel.idleFuelConsumption, "FuelIdle", Input, "");
 	diesel.smokeDelay = std::max(0.0, diesel.smokeDelay);
 	// engine cooling factore
 	extract_value(diesel.heat.kw, "HeatKW", Input, "");
@@ -1449,16 +1536,19 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water.config.temp_cooling_off, "WaterCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water.config.shutters, "WaterShutters", Input, "");
 	extract_value(diesel.heat.auxiliary_water_circuit, "WaterAuxCircuit", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_min, "WaterAuxMinTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_max, "WaterAuxMaxTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_cooling, "WaterAuxCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water_aux.config.temp_cooling_off, "WaterAuxCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.shutters, "WaterAuxShutters", Input, "");
 	extract_value(diesel.heat.oil.config.temp_min, "OilMinTemperature", Input, "");
 	extract_value(diesel.heat.oil.config.temp_max, "OilMaxTemperature", Input, "");
 	extract_value(diesel.heat.engine_max_temp, "EngineMaxTemperature", Input, "");
 	extract_value(diesel.heat.fan_speed, "WaterCoolingFanSpeed", Input, "");
+	extract_value(diesel.heat.fan_stages, "CoolingFanStages", Input, "");
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");
@@ -1648,9 +1738,32 @@ void physics::Vehicle::LoadFIZ_FFEDList(std::string const &Input)
 
 void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 {
-	extract_value(WiperListSize, "Size", Input, "");
-	extract_value(WiperAngle, "Angle", Input, "");
-	extract_value(WiperDefaultPos, "Default", Input, "");
+	auto &config{wipers.config};
+	extract_value(config.positions, "Size", Input, "");
+	extract_value(config.angle, "Angle", Input, "");
+	extract_value(config.defaultPosition, "Default", Input, "");
+	// what came with the pneumatic wipers (GE#545); without these keys the wipers are electric, on one switch
+	for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+	{
+		if (double angle{0.0}; extract_value(angle, std::format("Angle{}", wiper + 1), Input, ""))
+		{
+			config.angles[wiper] = angle;
+		}
+	}
+	if (std::string drive; extract_value(drive, "Drive", Input, ""))
+	{
+		config.drive = drive == "Pneumatic" ? WiperDrive::pneumatic : WiperDrive::electric;
+	}
+	if (std::string control; extract_value(control, "Control", Input, ""))
+	{
+		config.control = control == "Single" ? WiperControl::single : WiperControl::common;
+	}
+	extract_value(config.minPressure, "MinPress", Input, "");
+	// a stroke by hand takes some time: without it the arm would jump, or go the wrong way and never come back
+	if (double manualTime{0.0}; extract_value(manualTime, "ManualTime", Input, "") && manualTime > 0.0)
+	{
+		config.manualStrokeTime = manualTime;
+	}
 }
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)

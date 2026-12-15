@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 //---------------------------------------------------------------------------
 
@@ -211,6 +212,10 @@ void TCamera::Update()
         // free movement position update
         auto movement { Velocity };
 		movement = RotateY(movement, (double)Angle.y);
+        // the angles of the free camera are taken in the local axes of the body at the camera; on the plane they're the world's
+        if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+            movement = glm::transpose( world_geometry::local_frame( body, Pos ) ) * movement;
+        }
         Pos += movement * 5.0 * deltatime;
     }
     else {
@@ -249,6 +254,11 @@ bool TCamera::SetMatrix( glm::dmat4 &Matrix ) const {
         Matrix *= glm::lookAt(Pos, LookAt, glm::dvec3{ vUp } );
     }
     else {
+        // the angles of the free camera are in the local axes of the body at the camera (x to the west, y up, z to the north), so
+        // on a curved body the world is turned into them first; on the plane they're the world's and nothing is turned
+        if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+            Matrix *= glm::dmat4 { world_geometry::local_frame( body, Pos ) };
+        }
         Matrix = glm::translate( Matrix, -Pos ); // nie zmienia kierunku patrzenia
     }
 

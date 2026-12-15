@@ -1,0 +1,48 @@
+{
+  "description": "physics.bufferstops (physics/bufferstop.h) on autotest_stub, the 150 m track eu07_td_off_track_end adds to td.scn, its point 2 free: an EU07 with an AI driver and no timetable (so it shunts) starts at 20 km/h 90 m before the free end with a sliding stop (bufferstop2 friction;6;8, its face 8 m before the end). the AI doesn't brake for the end of the track: without the stop it runs off the end at 18 km/h, as it did before the stops. it hits the stop at 19 km/h, the stop slides some 5 m and holds it, it springs back off it by under a metre and stays there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_bufferstop_ai.scn",
+  "vars": {
+    "track": "autotest_stub",
+    "offset": "60",
+    "velocity": "20",
+    "track_nodes": "node -1 0 autotest_stub track normal 150.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n-150.0 0.2 600.0  0.0  //point 1\n0.0 0.0 0.0  //control vector 1\n0.0 0.0 0.0  //control vector 2\n-150.0 0.2 750.0  0.0  //point 2\n0\nbufferstop2 friction;6;8\nendtrack",
+    "consist": ""
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "expect": "timeout",
+  "duration": 180,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "bufferstop",
+      "vehicle": "autotest_\\S+",
+      "track": "autotest_stub",
+      "outcome": "held",
+      "min_speed": 15,
+      "min_slid": 3,
+      "max_slid": 7,
+      "max_crushed": 0.0
+    },
+    {
+      "type": "stops",
+      "moving_speed": 5,
+      "stop_speed": 0.5,
+      "hold": 5
+    },
+    {
+      "type": "distance",
+      "max": 95
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment: autotest_\\S+ leaves the track"
+    }
+  ]
+}

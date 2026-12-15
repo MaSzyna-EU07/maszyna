@@ -290,16 +290,17 @@ class PowerConverter
 		{
 			overloaded |= false == supply.lineBreakerClosed && supply.lowVoltage24v;
 		}
+		using enum start_t;
 		switch (config.start)
 		{
-		case start_t::disabled:
+		case disabled:
 			allow = false;
 			// NOTE: if there's no converter in vehicle we can end the check here
 			return;
-		case start_t::automatic:
+		case automatic:
 			allow = supply.lineBreakerClosed;
 			break;
-		case start_t::direction:
+		case direction:
 			allow = supply.directionActive;
 			break;
 		default:

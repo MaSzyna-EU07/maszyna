@@ -231,10 +231,10 @@ void opengl46_windscreen_water::gpu_setup(std::size_t const Slot, std::vector<gl
 	// the frames before may still draw with the storage
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 	// the drops, the grid, the paths, the header and the counts of the slot cleared, the axes of the map put in
-	for (auto const &part : gl::water_slot_parts(Slot))
-		::glClearNamedBufferSubData(*m_storage, GL_R32UI, static_cast<GLintptr>(part.first), static_cast<GLsizeiptr>(part.second), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
-	auto const axes{gl::water_slot_parts(Slot)[1]};
-	m_storage->update(Axes.data(), static_cast<GLintptr>(axes.first), static_cast<GLsizeiptr>(std::min(axes.second, Axes.size() * sizeof(glm::vec4))));
+	for (auto const &[partoffset, partsize] : gl::water_slot_parts(Slot))
+		::glClearNamedBufferSubData(*m_storage, GL_R32UI, static_cast<GLintptr>(partoffset), static_cast<GLsizeiptr>(partsize), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+	auto const [axesoffset, axessize]{gl::water_slot_parts(Slot)[1]};
+	m_storage->update(Axes.data(), static_cast<GLintptr>(axesoffset), static_cast<GLsizeiptr>(std::min(axessize, Axes.size() * sizeof(glm::vec4))));
 	// where the layer of its snow lies
 	auto const info{layer_info(Slot, Axes)};
 	m_storage->update(info.data(), static_cast<GLintptr>(gl::WATER_LAYER_INFO_OFFSET + gl::WATER_LAYER_INFO_SIZE * Slot), static_cast<GLsizeiptr>(sizeof(info)));
@@ -287,7 +287,7 @@ void opengl46_windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32
 	m_storage->bind_base();
 	m_block->update(Block);
 	m_block->bind_uniform();
-	auto const slots{static_cast<GLuint>(gl::WATER_SLOTS)};
+	auto const slots{gl::WATER_SLOTS};
 	auto const drops{groups(gl::WATER_DROPS)};
 	auto const cells{groups(static_cast<std::size_t>(gl::WATER_GRID) * gl::WATER_GRID)};
 	auto const run = [&](pass const Pass, GLuint const Groups) {

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
@@ -138,6 +139,7 @@ void read_ktx2( texture_request &Request, bool const Check ) {
 
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
 std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
+    using enum gfx::alpha_layout;
     switch( Request.fourcc ) {
         case FOURCC_DXT1: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc1, Request.data ); }
         case FOURCC_DXT3: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc2, Request.data ); }
@@ -157,7 +159,7 @@ public:
 
     void submit( std::shared_ptr<texture_request> Request ) {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             if( m_workers.empty() ) {
                 // reading the data is mostly waiting for the disk, a few threads are enough
                 auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 5 ) - 1 };
@@ -189,12 +191,12 @@ public:
 
     // bytes of the data read for a request, 0 while it isn't there yet
     std::size_t read_size( texture_request const &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         return ( Request.done ? Request.data.capacity() : 0 ); }
 
     // gives back the data read for a request, once it's there. the request can be submitted again then
     bool drop( texture_request &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         if( false == Request.done ) {
             return false;
         }
@@ -206,7 +208,7 @@ public:
 
     ~texture_loader() {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             m_stop = true;
         }
         m_queued.notify_all();
@@ -630,6 +632,8 @@ void
 texture_source::load() {
 	if (data_state == resource_state::good)
 		return;
+	// the texture a crash in the loading happened on, for the crash report
+	crashdump::ActivityScope const loading{crashdump::Activity::texture, name};
 
     if( type == "make:" || type == "internalsrc:" ) {
         // for generated texture we delay data creation until texture is bound
@@ -685,53 +689,6 @@ fail:
     // NOTE: temporary workaround for texture assignment errors
     on_failed();
     return;
-}
-
-void texture_source::load_PNG()
-{
-	//png_image png;
-	//memset(&png, 0, sizeof(png_image));
-	//png.version = PNG_IMAGE_VERSION;
-//
-	//png_image_begin_read_from_file(&png, (name + type).c_str());
-	//if (png.warning_or_error)
-	//{
-	//	data_state = resource_state::failed;
-	//	ErrorLog(name + " error: " + std::string(png.message));
-	//	return;
-	//}
-//
-	//if (png.format & PNG_FORMAT_FLAG_ALPHA)
-	//{
-	//	data_format = GL_RGBA;
-	//	data_components = GL_RGBA;
-	//	png.format = PNG_FORMAT_RGBA;
-	//}
-	//else
-	//{
-	//	data_format = GL_RGB;
-	//	data_components = GL_RGB;
-	//	png.format = PNG_FORMAT_RGB;
-	//}
-	//data_width = png.width;
-	//data_height = png.height;
-//
-	//data.resize(PNG_IMAGE_SIZE(png));
-//
-    //png_image_finish_read(&png, nullptr,
-    //    (void*)&data[0], -data_width * PNG_IMAGE_PIXEL_SIZE(png.format), nullptr);
-	//// we're storing texture data internally with bottom-left origin
-	//// so use negative stride
-//
-    //if (png.warning_or_error)
-    //{
-    //    data_state = resource_state::failed;
-    //    ErrorLog(name + " error: " + std::string(png.message));
-    //    return;
-    //}
-//
-    //data_mapcount = 1;
-    //data_state = resource_state::good;
 }
 
 void texture_source::load_STBI()

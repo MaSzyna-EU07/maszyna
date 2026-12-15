@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -36,7 +37,7 @@ class opengl46_timbers
 	// the instances of the tracks on the gpu, sent again for a track laid anew since; when those to send don't fit in what's left
 	// of the buffer, it's started over for all the tracks, a bigger one when it was started over not long before. without
 	// Restart nothing is sent then, and false returned: the runs of the instances placed before are to be expanded first
-	bool place(std::vector<TTrack *> const &Tracks, bool const Restart);
+	bool place(std::span<TTrack *const> Tracks, bool const Restart);
 	// where the instances of a track placed lie in the buffer: the first of the parts in turn, then of the whole timbers, then of
 	// the plain sleepers
 	std::uint32_t first(TTrack const &Track) const;

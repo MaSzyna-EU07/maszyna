@@ -8,6 +8,8 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/nullrenderer.h"
 #include "application/application.h"
@@ -18,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashreporter.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
+#include "utilities/crashdump.h"
 
 #include <format>
 #include <ranges>
@@ -145,8 +148,11 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 		}
 	}
 
-	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart
-	async_compute = Global.gfx_vulkan_asynccompute && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
+	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart.
+	// shortcut: off with metalfx, which takes the one split of the frame (command_stream::split()); moltenvk has no family of its own
+	// for compute unless MVK_CONFIG_SPECIALIZED_QUEUE_FAMILIES is set, so nothing is lost by default. give the stream two splits
+	// when both are wanted together
+	async_compute = Global.gfx_vulkan_asynccompute && (false == Global.GfxMetalfx()) && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
 	if (async_compute)
 	{
 		if (!VK14_VERIFY(vkCreateSemaphore(handle, &semaphoreinfo, nullptr, &compute_timeline)))
@@ -307,6 +313,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	{
 		return skip_frame(Job, false, "recording a frame", Failure);
 	}
+	std::vector<VkSemaphoreSubmitInfo> waits;
 	if (Job.async)
 	{
 		// the passes of the compute queue, once the graphics queue is done with the frame before, which read what they write
@@ -341,6 +348,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 			}
 			return skip_frame(Job, false, "submitting the async compute of a frame", Failure);
 		}
+		// what the graphics queue draws after the split waits for it
+		waits.push_back(signal);
 	}
 	// the uploads first, in the same submit: their barriers make them done before the frame uses what they copied
 	std::vector<VkCommandBufferSubmitInfo> commands;
@@ -367,20 +376,37 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	std::array<VkSubmitInfo2, 2> submits{};
 	std::uint32_t count{0};
 	auto first{commands.size()};
-	std::vector<VkSemaphoreSubmitInfo> waits;
-	if (Job.async)
+	// with metalfx the part before the split ends with the inputs of the scaler, which runs on the metal queue once it's done, and
+	// the rest waits for it (vulkan14metalfx.h): the values of its semaphore are two for each frame
+#ifdef __APPLE__
+	auto const metal{Job.metal};
+	VkSemaphoreSubmitInfo metalStart{};
+	VkSemaphoreSubmitInfo metalDone{};
+	if (metal)
+	{
+		metalStart.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		metalStart.semaphore = metalfx.Semaphore();
+		metalStart.value = 2 * Job.value - 1;
+		metalStart.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		metalDone = metalStart;
+		metalDone.value = 2 * Job.value;
+		waits.push_back(metalDone);
+	}
+	auto const split{Job.async || metal};
+#else
+	auto const split{Job.async};
+#endif
+	if (split)
 	{
 		first = (Job.uploaded ? 1 : 0) + std::min(frame.commands.split_chunk(), frame.chunks.size());
 		auto &before{submits[count++]};
 		before.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
 		before.commandBufferInfoCount = static_cast<std::uint32_t>(first);
 		before.pCommandBufferInfos = commands.data();
-		VkSemaphoreSubmitInfo compute{};
-		compute.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-		compute.semaphore = compute_timeline;
-		compute.value = Job.value;
-		compute.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		waits.push_back(compute);
+#ifdef __APPLE__
+		before.signalSemaphoreInfoCount = (metal ? 1 : 0);
+		before.pSignalSemaphoreInfos = &metalStart;
+#endif
 	}
 	waits.insert(waits.end(), Job.waits.begin(), Job.waits.end());
 	auto &submit{submits[count++]};
@@ -391,8 +417,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	}
 	submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
 	submit.pWaitSemaphoreInfos = waits.data();
-	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (Job.async ? first : 0));
-	submit.pCommandBufferInfos = commands.data() + (Job.async ? first : 0);
+	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (split ? first : 0));
+	submit.pCommandBufferInfos = commands.data() + (split ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
@@ -404,6 +430,12 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		}
 		return skip_frame(Job, Job.async, "submitting a frame", Failure);
 	}
+#ifdef __APPLE__
+	if (metal)
+	{
+		metalfx.Encode(Job.metalfx, metalStart.value, metalDone.value);
+	}
+#endif
 	if (lowlatency)
 	{
 		main->latency_marker(Job.present_id, VK_LATENCY_MARKER_RENDERSUBMIT_END_NV);
@@ -516,8 +548,8 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	std::vector<VkSwapchainKHR> swapchains;
 	std::vector<std::uint32_t> images;
 	std::vector<std::uint64_t> presentids;
-	std::vector<VkResult> results(Windows.size(), VK_SUCCESS);
-	for (auto *window : Windows)
+	std::vector results(Windows.size(), VK_SUCCESS);
+	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
@@ -562,7 +594,7 @@ void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
 	render_thread = std::thread([this]() {
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		while (true)
 		{
 			render_wake.wait(lock, [this]() { return render_stop || render_queued; });
@@ -589,7 +621,7 @@ void vulkan14_renderer::context::start_render_thread()
 				}
 				present_last = handed;
 				{
-					std::lock_guard<std::mutex> submitted(render_mutex);
+					std::scoped_lock submitted(render_mutex);
 					render_submitted = true;
 				}
 				render_idle.notify_all();
@@ -627,7 +659,7 @@ void vulkan14_renderer::context::stop_render_thread()
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> lock(render_mutex);
+		std::scoped_lock lock(render_mutex);
 		render_stop = true;
 	}
 	render_wake.notify_all();
@@ -637,7 +669,7 @@ void vulkan14_renderer::context::stop_render_thread()
 void vulkan14_renderer::context::hand_over(render_job &&Job)
 {
 	{
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		render_idle.wait(lock, [this]() { return false == render_queued; });
 		render_pending = std::move(Job);
 		render_pending.handed = std::chrono::steady_clock::now();
@@ -654,7 +686,7 @@ void vulkan14_renderer::context::wait_submitted()
 		return;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return (false == render_queued) || render_submitted; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -666,7 +698,7 @@ char const *vulkan14_renderer::context::drain()
 		return nullptr;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return false == render_queued; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	auto const failure{render_failure};
@@ -769,6 +801,9 @@ void vulkan14_renderer::context::destroy()
 	deletions.flush();
 	// the features of dlss released by the deletions above, ngx goes before the device
 	dlss.shutdown();
+#ifdef __APPLE__
+	metalfx.Shutdown();
+#endif
 	pipelines.shutdown();
 	shaders.shutdown();
 	passes.destroy();
@@ -866,6 +901,9 @@ gfx_backend_desc vulkan14_renderer::backend_desc()
 	desc.name = "vulkan 1.4";
 	desc.create = &vulkan14_renderer::create_func;
 	desc.probe = &probe;
+#ifdef __APPLE__
+	desc.beforeGlfwInit = &vk14::FindLoader;
+#endif
 	desc.window_hints = &window_hints;
 	desc.window_failed = &window_failed;
 	desc.gl_context = false;
@@ -916,6 +954,29 @@ void vulkan14_renderer::start_dlss()
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
+#ifdef __APPLE__
+// metalfx on the device made with VK_EXT_metal_objects, and the size the scene of the main window is drawn at; where it can't be
+// had, taa instead
+void vulkan14_renderer::startMetalfx()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.metalfx.Init(ctx.device.handle(), reason) && ctx.metalfx.Plan(output, Global.gfx_buffer_scale, render))
+	{
+		m_dlssrender = render;
+		m_dlssoutput = output;
+		ctx.lod_bias = ctx.metalfx.LodBias();
+		vk14::log_info(std::format("metalfx: the bias of the mipmaps of the scene {}, {} offsets of the jitter", ctx.lod_bias, ctx.metalfx.JitterPhases()));
+		return;
+	}
+	ctx.metalfx.Shutdown();
+	vk14::log_info(std::format("gfx.antialiasing metalfx: {}, using taa", reason));
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+#endif
+
 bool vulkan14_renderer::Init(GLFWwindow *Window)
 {
 	m_contextstore = std::make_unique<context>();
@@ -941,6 +1002,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
 	}
+	config.metalDevice = Global.GfxMetalfx();
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
@@ -949,11 +1011,23 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::dlss::device_extensions(ctx.instance.handle(), ctx.device.physical(), deviceextensions);
 	}
+#ifdef __APPLE__
+	if (Global.GfxMetalfx())
+	{
+		deviceextensions.emplace_back(vk14::MetalFx::DeviceExtension());
+	}
+#endif
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
 	if (ok && Global.gfx_dlss())
 	{
 		start_dlss();
 	}
+#ifdef __APPLE__
+	if (ok && Global.GfxMetalfx())
+	{
+		startMetalfx();
+	}
+#endif
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
 	if (ok)
 	{
@@ -1062,6 +1136,8 @@ void vulkan14_renderer::Shutdown()
 		// a walker has nothing of its own to let go of
 		return;
 	}
+	// the loads of the streamed geometry end before the banks they're for go
+	gfx::geometry_streamer::instance().stop();
 	if (m_context)
 	{
 		join_walks();
@@ -1121,6 +1197,8 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	}
 	vk14::log_error(report);
 	crashreport_add_info("vulkan_device_lost", report);
+	// a report of its own, with the dump of the process at the loss: the stacks of the threads that drew
+	crashdump::ReportFatal("vulkan_device_lost", report);
 }
 
 void vulkan14_renderer::SwapBuffers()
@@ -1258,6 +1336,12 @@ void vulkan14_renderer::Update(double const Deltatime)
 	{
 		update_texture_release();
 	}
+	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
+	{
+		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
+		auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * range);
+	}
 	save_pipeline_cache();
 	update_info();
 }
@@ -1303,7 +1387,8 @@ void vulkan14_renderer::update_info()
 	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
 	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
 	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
-	VkDeviceSize usage{0}, budget{0};
+	VkDeviceSize usage{0};
+	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
 	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
 	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +
@@ -1323,6 +1408,12 @@ void vulkan14_renderer::update_info()
 	{
 		auto const &main{m_viewports.front()};
 		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (dlss_active() ? ", " + ctx.dlss.info() : std::string{}) + "\n";
+#ifdef __APPLE__
+		if (metalfxActive())
+		{
+			m_infostats += std::format("{}\n", ctx.metalfx.Info());
+		}
+#endif
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
@@ -1376,8 +1467,9 @@ bool vulkan14_renderer::Debug_Ui_State(std::optional<bool> State)
 {
 	if (State)
 	{
-		m_debug_ui_active = *State;
+		gfx::debug_windows_all(*State);
 	}
+	m_debug_ui_active = gfx::debug_windows_any();
 	return m_debug_ui_active;
 }
 

@@ -289,10 +289,7 @@ basic_controller::run() -> int {
                         std::get<basic_element::counter>(target.data).count_limit = operation.parameter1;
                         // increase counter value on input activation
                         if( initialstate == 0 && target.input() != 0 ) {
-/*
-                            // TBD: use overflow-prone version instead of safe one?
-                            target.data.counter.count_value += 1;
-*/
+                            // TBD: let the counter overflow instead of stopping at the limit?
                             std::get<basic_element::counter>(target.data).count_value =
                                 std::min<short>(
                                     std::get<basic_element::counter>(target.data).count_limit,
@@ -324,14 +321,6 @@ basic_controller::run() -> int {
                         // NOTE: siemens counter behavior
                         // TODO: check whether this is true for mitsubishi
                         std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
-/*
-                        if( ( initialstate == 0 ) && ( target.input() != 0 ) ) {
-                            target.data.counter.count_value =
-                                std::min<short>(
-                                    target.data.counter.count_limit,
-                                    target.data.counter.count_value + 1 );
-                        }
-*/
                         break;
                     }
                     default:

@@ -94,7 +94,7 @@ bool vulkan14_renderer::init_ao(std::string &Reason)
 		scene.ao_apply->name = "quad.vert + postfx_ssao_apply.frag";
 		for (auto const *name : {"postfx_ssao.frag", "postfx_ssao_blur.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 	}
 	catch (gfx::shader_exception const &e)
@@ -125,8 +125,7 @@ bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) cons
 	{
 		return false;
 	}
-	auto const &targets{m_context->scene.targets};
-	if (targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
+	if (auto const &targets{m_context->scene.targets}; targets.empty() || (false == bool(targets.front().ssao)) || (false == bool(targets.front().ssao_blur)))
 	{
 		return false;
 	}
@@ -140,7 +139,7 @@ bool vulkan14_renderer::compute_ao_lighting(std::size_t const Index)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto const commands{m_commands};
 	if ((false == bool(targets.ssao)) || (false == bool(targets.ssao_blur)) || (false == bool(targets.scene_depth)))
 	{
@@ -186,7 +185,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto const commands{m_commands};
 	if ((false == bool(targets.ssao)) || (false == bool(targets.ssao_blur)))
 	{

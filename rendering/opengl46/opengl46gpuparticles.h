@@ -43,7 +43,7 @@ class opengl46_gpu_particles : public gfx::gpu_particles
   private:
 	// reads back the instances counted by a pass; Drawn is left as it was when nothing came back yet
 	static void collect(gl::readback &Readback, std::size_t &Drawn);
-	void draw(GLuint Output, GLuint Command, gl::program &Program);
+	void draw(GLuint Output, GLuint Command, gl::program &Program) const;
 
 	std::unique_ptr<gl::program> m_smokesimulate;
 	std::unique_ptr<gl::program> m_smokeprepare;

@@ -17,6 +17,13 @@ class scenarioloader_mode : public application_mode {
 	std::chrono::system_clock::time_point timestart;
 	// the scenery is loaded: the loading screen kept while the renderer prepares the programs (gfx_renderer::Prewarm_Shaders())
 	int m_closing{0};
+	// the geometry of the streamed models around the start asked for, when, and how many loads it took (modelstreaming)
+	bool m_geometryasked{false};
+	std::chrono::steady_clock::time_point m_geometrystart;
+	std::size_t m_geometrytotal{0};
+
+	// the geometry of the streamed models around the start loaded before the simulation starts. returns: whether it's done
+	bool geometry_ready();
 
 public:
 // constructors

@@ -54,14 +54,14 @@ double constexpr LONGEST_STEP{0.05};
 // whether the material is a glass of the water: one of mat_rain_windscreen, with a mask of the wipers
 bool is_water_glass(opengl_material const *Material)
 {
-	return (Material != nullptr) && (Material->shader != nullptr) && (Material->shader->texture_conf.count("wipermask") > 0) && (Material->shader->param_conf.count("water_slot") > 0);
+	return (Material != nullptr) && (Material->shader != nullptr) && Material->shader->texture_conf.contains("wipermask") && Material->shader->param_conf.contains("water_slot");
 }
 
 // whether the material is a glass of the snow: one of mat_snow_windscreen, with a mask of the wipers (its param snow_slot is in
 // the place of water_slot)
 bool is_snow_glass(opengl_material const *Material)
 {
-	return (Material != nullptr) && (Material->shader != nullptr) && (Material->shader->texture_conf.count("wipermask") > 0) && (Material->shader->param_conf.count("snow_slot") > 0);
+	return (Material != nullptr) && (Material->shader != nullptr) && Material->shader->texture_conf.contains("wipermask") && Material->shader->param_conf.contains("snow_slot");
 }
 
 // whether the material is a glass, of the water or of the snow
@@ -161,7 +161,7 @@ void windscreen_water::assign(bool const Assigned)
 	}
 }
 
-void windscreen_water::rasterize(TSubModel *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
+void windscreen_water::rasterize(TSubModel const *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
 {
 	if ((Submodel->m_material != Material) || (Submodel->eType != GL_TRIANGLES))
 	{
@@ -206,8 +206,7 @@ void windscreen_water::rasterize(TSubModel *Submodel, material_handle const Mate
 		}
 		// the steps along the glass for the steps of u and v: the edges of the triangle in both spaces
 		glm::mat2 const uvedges{uv[1] - uv[0], uv[2] - uv[0]};
-		auto const det{glm::determinant(uvedges)};
-		if (std::abs(det) < 1e-12f)
+		if (auto const det{glm::determinant(uvedges)}; std::abs(det) < 1e-12f)
 		{
 			continue;
 		}
@@ -233,8 +232,7 @@ void windscreen_water::rasterize(TSubModel *Submodel, material_handle const Mate
 			{
 				// the middle of the texel inside the triangle (barycentric)
 				auto const point{(glm::vec2{static_cast<float>(x), static_cast<float>(y)} + 0.5f) / static_cast<float>(size)};
-				auto const weights{inverse * (point - uv[0])};
-				if ((weights.x < -1e-4f) || (weights.y < -1e-4f) || (weights.x + weights.y > 1.f + 1e-4f))
+				if (auto const weights{inverse * (point - uv[0])}; (weights.x < -1e-4f) || (weights.y < -1e-4f) || (weights.x + weights.y > 1.f + 1e-4f))
 				{
 					continue;
 				}
@@ -258,9 +256,8 @@ void windscreen_water::build(TModel3d &Cab)
 	std::vector<material_handle> materials;
 	glm::vec3 lower{std::numeric_limits<float>::max()};
 	glm::vec3 upper{std::numeric_limits<float>::lowest()};
-	visit_submodels(root, [&](TSubModel *Submodel) {
-		auto const &vertices{submodel_vertices(Submodel)};
-		if (false == vertices.empty())
+	visit_submodels(root, [&](TSubModel const *Submodel) {
+		if (auto const &vertices{submodel_vertices(Submodel)}; false == vertices.empty())
 		{
 			auto const transform{submodel_transform(Submodel)};
 			for (auto const &vertex : vertices)
@@ -276,7 +273,7 @@ void windscreen_water::build(TModel3d &Cab)
 		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && std::ranges::none_of(m_kinds, [material](auto const &Kind) { return Kind.first == material; }))
 		{
 			// every material with a mask of the wipers, what it is kept: it's a glass of another kind when the weather changes
-			if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && (opengl->shader->texture_conf.count("wipermask") > 0))
+			if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
 				m_kinds.emplace_back(material, glass_kind(opengl));
 		}
 		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::find(materials.begin(), materials.end(), material) == materials.end()) && is_glass(m_host.material(material)))
@@ -298,7 +295,7 @@ void windscreen_water::build(TModel3d &Cab)
 	auto const size{static_cast<int>(gl::WATER_MAP)};
 	for (auto const material : materials)
 	{
-		std::vector<glm::vec4> axes(texels * 2, glm::vec4{0.f});
+		std::vector axes(texels * 2, glm::vec4{0.f});
 		visit_submodels(root, [&](TSubModel *Submodel) { rasterize(Submodel, material, inside, axes); });
 		auto &glass{m_glasses[m_glasscount]};
 		glass = windscreen_water::glass{};
@@ -372,8 +369,8 @@ bool windscreen_water::wants_rain_cells()
 	// insects, which don't come with rain), but not one of the snow (snow_slot)
 	return std::ranges::any_of(m_cabmaterials, [this](material_handle const Material) {
 		auto const *opengl{m_host.material(Material)};
-		return (opengl != nullptr) && (opengl->shader != nullptr) && (opengl->shader->texture_conf.count("raindropsatlas") > 0) &&
-		       (opengl->shader->param_conf.count("snow_slot") == 0);
+		return (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("raindropsatlas") &&
+		       !opengl->shader->param_conf.contains("snow_slot");
 	});
 }
 
@@ -384,7 +381,7 @@ bool windscreen_water::wants_glass_requests()
 	// the glasses of the rain, of the insects and of the snow all have the atlas of the drops
 	return std::ranges::any_of(m_cabmaterials, [this](material_handle const Material) {
 		auto const *opengl{m_host.material(Material)};
-		return (opengl != nullptr) && (opengl->shader != nullptr) && (opengl->shader->texture_conf.count("raindropsatlas") > 0);
+		return (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("raindropsatlas");
 	});
 }
 
@@ -398,8 +395,7 @@ void windscreen_water::update(double const Seconds)
 	auto *cab{vehicle != nullptr ? vehicle->mdKabina : nullptr};
 	// a material of the glasses of another kind: the weather changed, the materials have the shaders of the other weather (the
 	// snow comes with the shader of the snow and goes with it)
-	auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })};
-	if ((vehicle != m_vehicle) || (cab != m_cab) || changed)
+	if (auto const changed{std::ranges::any_of(m_kinds, [this](auto const &Kind) { return glass_kind(m_host.material(Kind.first)) != Kind.second; })}; (vehicle != m_vehicle) || (cab != m_cab) || changed)
 	{
 		// another cab: its glasses dry
 		release();
@@ -543,7 +539,7 @@ namespace
 // a texture of the material by its name in the shader, none when the shader has no such texture
 texture_handle material_texture(opengl_material const &Material, std::string const &Name)
 {
-	if ((Material.shader == nullptr) || (Material.shader->texture_conf.count(Name) == 0))
+	if ((Material.shader == nullptr) || !Material.shader->texture_conf.contains(Name))
 	{
 		return null_handle;
 	}

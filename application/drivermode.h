@@ -49,8 +49,17 @@ public:
 	void on_window_resize( int w, int h ) override { ; }
     void on_event_poll() override;
     bool is_command_processor() const override;
+    void begin_render() override;
+    void end_render() override;
 
 private:
+    void update_simulation(double deltatime);
+    void update_simulation_fixed(double Deltatime);
+    // physics.fixedstep in this session
+    static bool fixed_step_on();
+    // the smoke and the other particles
+    void update_particles();
+
 // types
     enum view {
         consistfront,
@@ -113,6 +122,8 @@ private:
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
+	// the free camera moved to Location, out of the cab if it was in it, looking the way it did
+	void teleport_camera( glm::dvec3 const &Location );
 
 // members
     drivermode_input m_input;
@@ -130,6 +141,8 @@ private:
     double m_primaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for core fixed step routines
     double m_secondaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for less important fixed step routines
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
+    double m_fixedstepaccumulator { 0.0 }; // with physics.fixedstep: the simulation time not yet taken by a step of the physics
+    double m_drawnleftover { 0.0 }; // with physics.fixedstep: the accumulator as of the moment the frame is drawn, see fixed_step::drawn_leftover()
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update

@@ -356,8 +356,7 @@ public:
 		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm()) * vehicle.enrot * (2.0 * M_PI / 1000.0);
 		if (vehicle.MainCtrlPowerPos() > 1)
 		{
-			// dodatkowe opory z powodu sprezarki}
-			//                dmoment -= diesel.standingMoment * ( 0.2 * enrot / diesel.maxRevolutions ); //yB: skąd to w ogóle się bierze?!
+			// dodatkowe opory z powodu sprezarki
 		}
 		return 0.0;
 	}
@@ -448,10 +447,16 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		{
+			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
+			// its current and the load of the engine falling away
+			vehicle.DieselElectricCircuitStep(dt);
+		}
 	}
 	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
-		vehicle.DieselElectricTractionForce(step.revolutions);
+		vehicle.DieselElectricTractionForce(step.revolutions, step.dt);
 		if (vehicle.DEDynamicBrake.level > 0.0)
 		{
 			// braking: no power asked for, so the drive above gave no force
@@ -471,14 +476,14 @@ public:
 			vehicle.diesel.fill = 0.0;
 		}
 
-		if (vehicle.enrot != target)
+		if (vehicle.Governor().config.enabled)
 		{
-			vehicle.enrot = safe_clamp(vehicle.enrot + dt / vehicle.diesel.shaftInertia * (vehicle.enrot < target ? 1.0 : -1.0 * vehicle.diesel.revolutionsDecreaseRate), // NOTE: revolutions typically drop faster than they rise
-			                           0.0, std::max(target, vehicle.enrot));
-			if (std::abs(target - vehicle.enrot) < 0.001)
-			{
-				vehicle.enrot = target;
-			}
+			// DieselTorqueModel=Yes: the revolutions from the balance of the moments (physics/components/dieselgovernor.h)
+			vehicle.DieselElectricGovernedRevolutions(target, dt);
+		}
+		else
+		{
+			vehicle.enrot = vehicle.RampEngineRevolutions(vehicle.enrot, target, dt);
 		}
 		return target;
 	}
@@ -492,8 +497,12 @@ public:
 	}
 	void AfterTractionForce(physics::Vehicle &vehicle) const override
 	{
-		// rough approximation of extra effort to overcome friction etc
-		vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
+		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
+		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
+		{
+			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
+		}
 	}
 	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
@@ -509,8 +518,12 @@ public:
 		}
 		updateRadiatorFans(vehicle, dt);
 	}
-	double ShowCurrent(physics::Vehicle const &vehicle, int const /*ammeter*/) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
+		if (vehicle.DieselCircuitInCharge())
+		{
+			return vehicle.DieselCircuit()->AmmeterCurrent(ammeter);
+		}
 		return std::fabs(vehicle.Im);
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
@@ -532,7 +545,9 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
-		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1)
+		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
+		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1 &&
+		    false == vehicle.ExcitationGuard().IsOverspeedTripped())
 		{
 			vehicle.lineContactors.Close();
 		}
@@ -547,7 +562,9 @@ public:
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
-		return vehicle.dizel_Update(dt);
+		auto const relay{vehicle.dizel_Update(dt)};
+		vehicle.DieselElectricFuel(dt);
+		return relay;
 	}
 };
 
@@ -564,24 +581,25 @@ DieselElectricDrive const dieselElectricDrive{};
 
 TractionDrive const &DriveOf(TEngineType const type)
 {
+	using enum TEngineType;
 	switch (type)
 	{
-	case TEngineType::Dumb:
+	case Dumb:
 		return dumbDrive;
-	case TEngineType::WheelsDriven:
+	case WheelsDriven:
 		return wheelsDrivenDrive;
-	case TEngineType::ElectricSeriesMotor:
+	case ElectricSeriesMotor:
 		return seriesMotorDrive;
-	case TEngineType::ElectricInductionMotor:
+	case ElectricInductionMotor:
 		return inductionMotorDrive;
-	case TEngineType::DieselEngine:
+	case DieselEngine:
 		return dieselMechanicalDrive;
-	case TEngineType::DieselElectric:
+	case DieselElectric:
 		return dieselElectricDrive;
-	case TEngineType::None:
+	case None:
 		return noEngineDrive;
-	case TEngineType::SteamEngine:
-	case TEngineType::Main:
+	case SteamEngine:
+	case Main:
 		return unmodelledDrive;
 	}
 	return unmodelledDrive;

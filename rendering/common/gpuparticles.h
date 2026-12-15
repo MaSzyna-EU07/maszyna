@@ -177,6 +177,9 @@ class gpu_particles
 	glm::dvec3 m_lastcamera{0.0};
 	glm::dvec3 m_cameravelocity{0.0};
 	bool m_camerastarted{false};
+	// the place of the camera the boxes of the precipitation go with, in the local axes of the body at the camera: on a curved body
+	// the steps of the camera turned into them (as gfx::weather_state::place()); on the plane the camera itself, which isn't kept here
+	glm::dvec3 m_place{0.0};
 	std::size_t m_precipitationdrawn{0};
 	std::uint32_t m_precipitationcount{0};
 	bool m_precipitationsnow{false};

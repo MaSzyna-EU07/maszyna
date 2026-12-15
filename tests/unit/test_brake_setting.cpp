@@ -29,6 +29,12 @@ constexpr bool moving{false};
 brake_setting::vehicle locomotive(int const Delays = G | P | R) {
 	return {Delays, true, 17.0, 80000.0};
 }
+// a locomotive hauled dead in the train, with no one working it
+brake_setting::vehicle dead_locomotive(int const Delays = G | P | R) {
+	auto dead{locomotive(Delays)};
+	dead.hauled = true;
+	return dead;
+}
 // a freight wagon of the given length [m] and mass [t]
 brake_setting::vehicle freight_wagon(double const Length = 15.0, double const Tonnes = 80.0) {
 	return {G | P, false, Length, Tonnes * 1000.0};
@@ -123,7 +129,7 @@ TEST_CASE("brake setting: a heavy freight train runs on G, a wagon without G has
 TEST_CASE("brake setting: in a train on G a locomotive and the vehicle it's driven from keep a working brake") {
 	auto consist{train(locomotive(P | R), 30, freight_wagon(15.0, 80.0))};
 	// a dead locomotive without G at the end, and a car which tells no settings at all
-	consist.emplace_back(locomotive(P | R));
+	consist.emplace_back(dead_locomotive(P | R));
 	consist.emplace_back(0, false, 20.0, 40000.0);
 	REQUIRE(brake_setting::choose_train_setting(consist) == train_setting::freight_g);
 	auto settings{brake_setting::choose(consist, as_train)};
@@ -585,4 +591,108 @@ TEST_CASE("brake setting: the inspector of the earlier releases counted the loco
 	CHECK(brake_setting::choose(consist, as_train)[1] == P);
 	CHECK(brake_setting::choose_legacy(consist)[1] == G);
 	CHECK(brake_setting::choose_legacy(consist)[6] == P);
+}
+
+TEST_CASE("brake setting: a locomotive hauled dead counts into the length and mass of a freight train (Cw-1 §6, §19.2)") {
+	// 24 wagons of 20 m and 52 t: 480 m and 1248 t, the long locomotive setting
+	auto consist{train(locomotive(), 24, freight_wagon(20.0, 52.0))};
+	REQUIRE(brake_setting::choose_train_setting(consist) == train_setting::freight_gp);
+	// a dead locomotive of 17 m and 80 t at the rear: 497 m and 1328 t, over 1300 t
+	consist.emplace_back(dead_locomotive());
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_g);
+	auto const settings{brake_setting::choose(consist, as_train)};
+	CHECK(settings.front() == G);
+	CHECK(settings.back() == G);
+	// a working one there, a second locomotive with its crew, doesn't count
+	consist.back() = locomotive();
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_gp);
+}
+
+TEST_CASE("brake setting: a dead locomotive isn't one of the five wagons kept on G (Cw-1 §19.3b)") {
+	// 300 m and 600 t of wagons and a dead locomotive behind the working one: 317 m and 680 t
+	auto consist{train(locomotive(), 20, freight_wagon(15.0, 30.0))};
+	consist.insert(consist.begin() + 1, dead_locomotive());
+	REQUIRE(brake_setting::choose_train_setting(consist) == train_setting::freight_gp);
+	auto const settings{brake_setting::choose(consist, as_train)};
+	REQUIRE(settings.size() == consist.size());
+	CHECK(settings[0] == G);
+	CHECK(settings[1] == G); // the dead locomotive
+	for (std::size_t i = 2; i <= 6; ++i) {
+		CAPTURE(i);
+		CHECK(settings[i] == G); // the first five wagons
+	}
+	for (std::size_t i = 7; i < settings.size(); ++i) {
+		CAPTURE(i);
+		CHECK(settings[i] == P);
+	}
+	// with the second locomotive working the wagons alone count: 300 m and 600 t, all of them on P
+	consist[1] = locomotive();
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_p);
+}
+
+TEST_CASE("brake setting: a dead locomotive without G in a train on G brakes on P, it isn't cut out") {
+	auto consist{train(locomotive(), 30, freight_wagon(15.0, 80.0))};
+	consist.emplace_back(dead_locomotive(P | R));
+	REQUIRE(brake_setting::choose_train_setting(consist) == train_setting::freight_g);
+	CHECK(brake_setting::choose(consist, as_train).back() == P);
+}
+
+TEST_CASE("brake setting: a dead locomotive isn't a wagon, a light engine hauling one stays a light engine") {
+	std::vector const consist{locomotive(), dead_locomotive(G | P)};
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::light_engine);
+	auto const settings{brake_setting::choose(consist, as_train)};
+	CHECK(settings[0] == R);
+	CHECK(settings[1] == P);
+}
+
+TEST_CASE("brake setting: the inspector of the earlier releases doesn't tell a dead locomotive from a working one") {
+	auto working{train(locomotive(), 20, freight_wagon(15.0, 30.0))};
+	working.insert(working.begin() + 1, locomotive());
+	auto dead{working};
+	dead[1] = dead_locomotive();
+	CHECK(brake_setting::choose_legacy(dead) == brake_setting::choose_legacy(working));
+	auto heavy{train(locomotive(), 24, freight_wagon(20.0, 52.0))};
+	heavy.emplace_back(locomotive());
+	auto heavydead{heavy};
+	heavydead.back() = dead_locomotive();
+	CHECK(brake_setting::choose_legacy(heavydead) == brake_setting::choose_legacy(heavy));
+}
+
+TEST_CASE("brake setting: describe() takes a powered vehicle not working in the train for one hauled dead") {
+	test::vehicle shunter{test::definition::load("diesel_shunter")};
+	auto const working{brake_setting::describe(shunter.physics(), false)};
+	CHECK(working.powered);
+	CHECK_FALSE(working.hauled);
+	CHECK_FALSE(brake_setting::describe(shunter.physics(), false, true).hauled);
+	auto const dead{brake_setting::describe(shunter.physics(), false, false)};
+	CHECK(dead.powered);
+	CHECK(dead.hauled);
+	// a wagon is never hauled dead, it's a wagon
+	test::vehicle wagon{test::definition::load("wagon")};
+	CHECK_FALSE(brake_setting::describe(wagon.physics(), false, false).hauled);
+	CHECK_FALSE(brake_setting::describe(wagon.physics(), false, true).hauled);
+}
+
+TEST_CASE("brake setting: a locomotive with a crew that doesn't drive it is hauled dead") {
+	constexpr bool driven{true};
+	constexpr bool crewdrives{true};
+	constexpr bool multiplecontrol{true};
+	// the vehicle driven, one whose own crew drives it, one worked from the driven one by multiple control
+	CHECK(brake_setting::works(driven, false, false));
+	CHECK(brake_setting::works(false, crewdrives, false));
+	CHECK(brake_setting::works(false, false, multiplecontrol));
+	// a passenger (the scenery's "p") or a crew made passive is no crew that drives: the locomotive is hauled dead, and
+	// counts into the length and mass of the train
+	CHECK_FALSE(brake_setting::works(false, false, false));
+	test::vehicle shunter{test::definition::load("diesel_shunter")};
+	CHECK(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, false, false)).hauled);
+	CHECK_FALSE(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, crewdrives, false)).hauled);
+	// in a heavy freight train it tips the setting to G, as a dead locomotive does
+	auto consist{train(locomotive(), 24, freight_wagon(20.0, 52.0))};
+	consist.push_back(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, false, false)));
+	consist.back().length = 17.0;
+	consist.back().mass = 80000.0;
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_g);
+	consist.back().hauled = false;
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_gp);
 }
