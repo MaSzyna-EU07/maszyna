@@ -25369,3 +25369,12 @@ msgstr "Nazwij słupy"
 
 msgid "Leave them"
 msgstr "Zostaw"
+
+msgid "Logging to log.txt"
+msgstr "Logowanie do log.txt"
+
+msgid "Debug mode"
+msgstr "Tryb debugowania"
+
+msgid "Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set."
+msgstr "Przeciągany z LPM rozrzuca po gruncie modele wybrane w banku obiektów, tak jak ustawiają opcje narzędzia."

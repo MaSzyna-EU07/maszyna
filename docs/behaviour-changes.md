@@ -71,6 +71,14 @@ existing data.
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
+  looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
+  game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
+  already did: it doesn't open the doors, and it may leave before the departure time if its signal allows. The driver
+  panel marks these stops as always valid to depart from. Example: Przystanek on td.scn, where every td timetable case
+  leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
+  a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
+  missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
@@ -420,6 +428,20 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+
+## Editor
+
+- **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
+  The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
+  editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo
+  Q / W / E / R, the tools 1-5 outside the tracks, the track tools (L, G, C, T, N, U, I, X, B, P, J, M, H, K) and Y
+  (ride along a track) take Ctrl+Shift with the same letter; V of the tracks (speed) is Ctrl+Shift+S; O (top view) is
+  Ctrl+Shift+A; ~ (orthophoto) is F8 and F8 (wireframe) is Ctrl+Shift+O; Ctrl+~ is Ctrl+Shift+~, Ctrl+M (minimap) is
+  F12, Ctrl+Space (unpin the docks) is Ctrl+Shift+Space, Ctrl+G / Ctrl+Shift+G (group / ungroup) are Ctrl+Shift+G /
+  Ctrl+Shift+U. In the Catenary field of work C (continue the chain) is Ctrl+Shift+C, X (swap the cantilevers) is
+  Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
+  everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
+  Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
 
 ## Data keys that need new data
 

@@ -1225,7 +1225,7 @@ void editor_mode::render_turnout_ui()
 	auto const control{glm::length(plan_of(control2)) > 1e-6 ? control2 : diverging.points[segment_data::point::start] - diverging.points[segment_data::point::end]};
 	if (glm::length(chord) < 1e-3 || glm::length(plan_of(control)) < 1e-6)
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("The geometry of this switch is degenerate, it can't be edited here"));
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", STR_C("The geometry of this switch is degenerate, it can't be edited here"));
 		return;
 	}
 	glm::dvec2 const axis{glm::normalize(chord)};
@@ -1625,13 +1625,13 @@ void editor_mode::render_path_ui()
 	auto *track = selected_track();
 	if (track == nullptr)
 	{
-		ImGui::TextDisabled(STR_C("No path selected"));
+		ImGui::TextDisabled("%s", STR_C("No path selected"));
 		return;
 	}
 
 	if (false == editor_track::is_supported(*track))
 	{
-		ImGui::TextDisabled(STR_C("Editing of this path type isn't supported"));
+		ImGui::TextDisabled("%s", STR_C("Editing of this path type isn't supported"));
 		return;
 	}
 	render_track_name(*track);

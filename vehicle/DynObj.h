@@ -275,9 +275,6 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-    // Dev tools
-	void Reload();
-
 	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu

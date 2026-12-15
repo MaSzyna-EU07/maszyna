@@ -27,7 +27,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
 #ifndef _WIN32
 #include <spawn.h>
 #include <unistd.h>
@@ -55,7 +54,6 @@ extern char **environ;
 #include "utilities/Globals.h"
 #include "utilities/glmHelpers.h"
 #include "simulation/simulation.h"
-#include "vehicle/DynObj.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "widgets/weatherpanel.h"
@@ -2950,7 +2948,7 @@ void editor_mode::render_orthophoto_ui()
         }
     }
     if (config.north == 0.0 && config.east == 0.0)
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), STR_C("Enter the origin of this scenery first"));
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Enter the origin of this scenery first"));
     else
         ImGui::TextDisabled(STR_C("Camera at X %.1f  Y %.1f"), config.north + Camera.Pos.z, config.east - Camera.Pos.x);
 
@@ -3126,7 +3124,7 @@ void editor_mode::render_orthophoto_ui()
         if (stats.failed == 0)
             ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
         if (!editor_orthophoto::can_download())
-            ImGui::TextDisabled(STR_C("This build has no HTTP client, only cached tiles are shown"));
+            ImGui::TextDisabled("%s", STR_C("This build has no HTTP client, only cached tiles are shown"));
         ImGui::TextDisabled(STR_C("Cache: %s"), editor_orthophoto::cache_directory().c_str());
         if (ImGui::Button(STR_C("Clear cache")))
             m_orthophoto.clear_cache();
@@ -3149,7 +3147,7 @@ void editor_mode::render_orthophoto_ui()
     if (persist)
         save_orthophoto_settings();
 
-    ImGui::TextDisabled(STR_C("Imagery: GUGiK, geoportal.gov.pl"));
+    ImGui::TextDisabled("%s", STR_C("Imagery: GUGiK, geoportal.gov.pl"));
     if (auto const credits{editor_foreign::credits(editor_foreign::kind::ortho)}; false == credits.empty())
         ImGui::TextDisabled(STR_C("Outside Poland: %s"), credits.c_str());
 }
@@ -5854,7 +5852,7 @@ void editor_mode::draw_area_fill_outline() const
 
 void editor_mode::render_area_fill()
 {
-    ImGui::TextDisabled(STR_C("LMB: add outline point   Backspace: remove last point   Enter: fill and finish   Esc: drop the outline"));
+    ImGui::TextDisabled("%s", STR_C("LMB: add outline point   Backspace: remove last point   Enter: fill and finish   Esc: drop the outline"));
     if (false == m_fill_editing.empty())
         if (auto const *editing{fill_store::find(m_fill_editing)})
             ImGui::TextColored(ImVec4(0.47f, 0.9f, 1.0f, 1.0f), STR_C("Changing: %s"), editing->label.c_str());
@@ -6288,7 +6286,7 @@ void editor_mode::render_array()
         selected = nullptr;
 
     ImGui::PushID("array");
-    ImGui::TextDisabled(STR_C("Copies of the selected model, set out in a row"));
+    ImGui::TextDisabled("%s", STR_C("Copies of the selected model, set out in a row"));
     ImGui::RadioButton(STR_C("Fixed count"), &settings.fit, 0);
     item_tooltip("The array holds as many models as given in Count");
     ImGui::SameLine();
@@ -6356,7 +6354,7 @@ void editor_mode::render_array()
     if (array_live())
     {
         // NOTE: kept away from the place of the other button, a click too many on which would make the array twice
-        ImGui::TextDisabled(STR_C("The array follows the settings"));
+        ImGui::TextDisabled("%s", STR_C("The array follows the settings"));
         ImGui::SameLine();
         if (ImGui::Button(STR_C("Done")))
             m_array.base = nullptr;
@@ -6371,7 +6369,7 @@ void editor_mode::render_array()
     }
     else
     {
-        ImGui::TextDisabled(STR_C("Select a model to make an array of"));
+        ImGui::TextDisabled("%s", STR_C("Select a model to make an array of"));
     }
     if (false == m_array.status.empty())
         ImGui::TextUnformatted(m_array.status.c_str());
@@ -6675,6 +6673,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0xb48cff : 0x7447d1;
 	case work_area::power:
 		return Dark ? 0xf2c230 : 0xb08300;
+	default:
+		break;
 	}
 	return -1;
 }
@@ -7770,106 +7770,6 @@ void editor_mode::render_tutorial_pages()
 	}
 }
 
-namespace
-{
-
-// the key of a command drawn as keys, "Ctrl" "+" "Shift" "+" "L"; the width it took
-float draw_command_key(ImDrawList &List, ImVec2 const At, float const Height, std::string_view const Key)
-{
-	auto const gap{std::round(Height * 0.2f)};
-	auto const plus{ImGui::CalcTextSize("+")};
-	float x{0.0f};
-	std::size_t from{0};
-	while (from < Key.size())
-	{
-		auto const end{std::min(Key.find('+', from), Key.size())};
-		if (x > 0.0f)
-		{
-			List.AddText(ImVec2(At.x + x, std::round(At.y + (Height - plus.y) * 0.5f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), "+");
-			x += plus.x + gap;
-		}
-		x += gesture_key(List, ImVec2(At.x + x, At.y), Height, std::string{Key.substr(from, end - from)}) + gap;
-		from = end + 1;
-	}
-	return std::max(0.0f, x - gap);
-}
-
-std::string lowered(std::string Text)
-{
-	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	return Text;
-}
-
-bool command_matches(editor_commands::entry const &Item, std::string const &Wanted)
-{
-	if (Wanted.empty())
-		return true;
-	return lowered(STR_C(Item.label)).find(Wanted) != std::string::npos || lowered(editor_commands::key_text(Item.id)).find(Wanted) != std::string::npos ||
-	       lowered(STR_C(Item.description)).find(Wanted) != std::string::npos;
-}
-
-// one row of the window of the shortcuts for a command of the table: its icon and its key, its name with the tooltip of what it does
-void command_shortcut_row(editor_commands::entry const &Item, float const Picture)
-{
-	ImGui::TableNextColumn();
-	auto &list{*ImGui::GetWindowDrawList()};
-	auto const at{ImGui::GetCursorScreenPos()};
-	auto const side{editor_icons::size()};
-	editor_icons::draw(&list, Item.picture, ImVec2(at.x + side * 0.5f, at.y + Picture * 0.5f), ImGui::GetColorU32(ImGuiCol_Text));
-	auto const drawn{draw_command_key(list, ImVec2(at.x + side + Picture * 0.3f, at.y), Picture, editor_commands::key_text(Item.id))};
-	ImGui::Dummy(ImVec2(side + Picture * 0.3f + drawn, std::max(side, Picture)));
-	ImGui::TableNextColumn();
-	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((Picture - ImGui::GetTextLineHeight()) * 0.5f));
-	ImGui::TextWrapped("%s", STR_C(Item.label));
-	ui::command_tooltip(Item.id);
-}
-
-// the commands of the table in the window of the shortcuts, a section for each menu or bar they're in
-void command_shortcut_rows(std::string const &Wanted, float const Picture)
-{
-	using enum editor_commands::group;
-	struct section
-	{
-		editor_commands::group in;
-		char const *title;
-	};
-	static constexpr std::array sections{section{help, STRN("Help")},
-	                                     section{work_areas, STRN("Fields of work")},
-	                                     section{file, STRN("File")},
-	                                     section{edit, STRN("Edit")},
-	                                     section{view, STRN("View")},
-	                                     section{map, STRN("Map")},
-	                                     section{windows, STRN("Windows")},
-	                                     section{general, STRN("General")},
-	                                     section{gizmo, STRN("Gizmo")},
-	                                     section{surroundings_tools, STRN("Surroundings")},
-	                                     section{tracks_tools, STRN("Tracks")},
-	                                     section{roads_tools, STRN("Roads")},
-	                                     section{catenary_tools, STRN("Catenary")},
-	                                     section{power_tools, STRN("Power lines")},
-	                                     section{ride, STRN("Ride along the track")}};
-	// the tables apart from those of the mouse, which have some of the same titles
-	ImGui::PushID("##commands");
-	for (auto const &part : sections)
-	{
-		auto const in_part = [&part, &Wanted](editor_commands::entry const &Item) { return Item.in == part.in && command_matches(Item, Wanted); };
-		if (std::ranges::none_of(editor_commands::all(), in_part))
-			continue;
-		ImGui::SeparatorText(STR_C(part.title));
-		if (false == ImGui::BeginTable(part.title, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
-			continue;
-		ImGui::TableSetupColumn("##keys", ImGuiTableColumnFlags_WidthFixed, 250.0f * Global.ui_scale);
-		ImGui::TableSetupColumn("##action", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-		for (auto const &item : editor_commands::all())
-			if (in_part(item))
-				command_shortcut_row(item, Picture);
-		ImGui::EndTable();
-	}
-	ImGui::PopID();
-}
-
-} // namespace
-
 void editor_mode::render_shortcuts_window()
 {
 	if (false == m_shortcuts_open)
@@ -7887,7 +7787,7 @@ void editor_mode::render_shortcuts_window()
 		if (ImGui::Button(STR_C("Tutorial")))
 			m_first_steps_open = true;
 		auto const wanted{editor_shortcuts::lower(filter)};
-		command_shortcut_rows(wanted, std::round(ImGui::GetTextLineHeight() * 1.15f));
+		editor_shortcuts::draw_commands(wanted);
 		ImGui::SeparatorText(STR_C("The mouse and the keys inside the tools"));
 		editor_shortcuts::draw(wanted);
 	}
@@ -7937,7 +7837,7 @@ void editor_mode::render_gizmo_options()
         return;
     if (terrain_brush() || terrain_clicking())
     {
-        ImGui::TextDisabled(STR_C("Suspended while editing terrain"));
+        ImGui::TextDisabled("%s", STR_C("Suspended while editing terrain"));
         return;
     }
 
@@ -7963,7 +7863,7 @@ void editor_mode::render_gizmo_options()
                                                                  STR_C("Include selected, axes as its template allows"));
     }
     else if (!m_node && ui()->mode() != nodebank_panel::TRACK)
-        ImGui::TextDisabled(STR_C("No node selected"));
+        ImGui::TextDisabled("%s", STR_C("No node selected"));
 }
 
 void editor_mode::render_gizmo()

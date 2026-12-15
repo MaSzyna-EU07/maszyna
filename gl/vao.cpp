@@ -25,7 +25,7 @@ void gl::vao::setup_attrib(gl::buffer &buffer, int attrib, int size, int type, i
 	if (use_vao) {
 		bind();
 		buffer.bind(buffer::ARRAY_BUFFER);
-		glVertexAttribPointer(attrib, size, type, normalized ? GL_TRUE : GL_FALSE, stride, reinterpret_cast<void*>(offset));
+		glVertexAttribPointer(attrib, size, type, normalized ? GL_TRUE : GL_FALSE, stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(offset)));
 		glEnableVertexAttribArray(attrib);
 	}
 	else {
@@ -62,7 +62,7 @@ void gl::vao::bind()
 	else {
 		for (attrib_params const &param : params) {
 			param.buffer.bind(gl::buffer::ARRAY_BUFFER);
-			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(param.offset));
+			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(param.offset)));
 			glEnableVertexAttribArray(param.attrib);
 		}
 

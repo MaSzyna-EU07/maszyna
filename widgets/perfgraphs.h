@@ -1,3 +1,5 @@
+#pragma once
+
 #include "application/uilayer.h"
 
 #include <optional>

@@ -297,7 +297,7 @@ void speed_tool::render_options()
 	if (state.results.empty())
 		return;
 	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the check"));
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
 	auto const *const within{STR_C("Within their limits too")};
 	auto const checkbox{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(within).x};
 	ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - checkbox - ImGui::GetStyle().ItemSpacing.x));
@@ -318,7 +318,7 @@ void speed_tool::render_options()
 		if (ImGui::Button(format(STR_P("Set the safe speed on %zu track", "Set the safe speed on %zu tracks", static_cast<long long>(violated.size())), violated.size()).c_str(), ImVec2(-FLT_MIN, 0.0f)))
 			speed_apply(violated, false);
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Lowers the speed limit of each listed path to its safe speed, rounded down to 10 km/h (5 km/h below 40).\n"
+			ImGui::SetTooltip("%s", STR_C("Lowers the speed limit of each listed path to its safe speed, rounded down to 10 km/h (5 km/h below 40).\n"
 			                  "The limits of the switch branches are only warnings and aren't applied here, the button of a single path does.\n"
 			                  "A switch has one velocity for both its tracks: negative limits only the diverging one, the main one keeping no limit.\n"
 			                  "When the main track needs a limit of its own, the lower of the two applies to both"));

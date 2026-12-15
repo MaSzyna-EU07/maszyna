@@ -57,11 +57,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "world/TrackPoint.h"
 #include "vehicle/etcstrackside.h"
-#include "utilities/Timer.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -358,6 +356,8 @@ void TDynamicObject::place_by_axles()
                     case e_tunnel:
                         fShade = 0.20f;
                         break; // zacienienie w tunelu
+                    default:
+                        break;
                     }
                 }
                 else // dwa różne
@@ -463,20 +463,7 @@ bool TDynamicObject::FastUpdate(double dt)
         0.0,
         0.0,
         modelRot.z };
-    // McZapkie: parametry powinny byc pobierane z toru
-    // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(physics->BDist(),physics->ADist());
-    // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
-    // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
-    // tp.Width=MyTrack->fTrackWidth;
-    // McZapkie-250202
-    // tp.friction= MyTrack->fFriction;
-    // tp.CategoryFlag= MyTrack->iCategoryFlag&15;
-    // tp.DamageFlag=MyTrack->iDamageFlag;
-    // tp.QualityFlag=MyTrack->iQualityFlag;
     dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
-    // Move(dDOMoveLen);
-    // ResetdMoveLen();
     FastMove(dDOMoveLen);
 
     if( physics->LoadStatus() ) {

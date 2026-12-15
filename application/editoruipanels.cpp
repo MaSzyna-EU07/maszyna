@@ -481,7 +481,7 @@ void itemproperties_panel::render_name_editor()
 	m_nameactive = ImGui::IsItemActive();
 	if (ImGui::IsItemHovered())
 	{
-		ImGui::SetTooltip(STR_C("Name the events can refer to the node by.\nNodes without a name load quicker, leave it empty unless something needs it"));
+		ImGui::SetTooltip("%s", STR_C("Name the events can refer to the node by.\nNodes without a name load quicker, leave it empty unless something needs it"));
 	}
 	if (entered || ImGui::IsItemDeactivatedAfterEdit())
 	{
@@ -637,7 +637,7 @@ void brush_object_list::render_options(nodebank_panel &Bank)
 	item_tooltip("Each model the brush puts is picked at random from the set chosen below; off: the template selected in the node bank");
 	if (false == useRandom)
 	{
-		ImGui::TextDisabled(STR_C("Paints the template selected in the node bank"));
+		ImGui::TextDisabled("%s", STR_C("Paints the template selected in the node bank"));
 		return;
 	}
 	Bank.set_combo(STR_C("Preset"), source, STR_C("Manual list"));
@@ -1382,11 +1382,11 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 			changed = true;
 		}
 	}
-	ImGui::TextDisabled(STR_C("User sets"));
+	ImGui::TextDisabled("%s", STR_C("User sets"));
 	auto const &sets{EditorModelSets.sets()};
 	if (sets.empty())
 	{
-		ImGui::TextDisabled(STR_C("  (none yet, see Model sets...)"));
+		ImGui::TextDisabled("%s", STR_C("  (none yet, see Model sets...)"));
 	}
 	for (auto const &set : sets)
 	{
@@ -1397,7 +1397,7 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 			changed = true;
 		}
 	}
-	ImGui::TextDisabled(STR_C("Node bank groups"));
+	ImGui::TextDisabled("%s", STR_C("Node bank groups"));
 	auto const groups{group_names()};
 	for (int idx = 0; idx < static_cast<int>(groups.size()); ++idx)
 	{
@@ -1426,7 +1426,7 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 		}
 		if (List.empty())
 		{
-			ImGui::TextDisabled(STR_C("(empty)"));
+			ImGui::TextDisabled("%s", STR_C("(empty)"));
 		}
 		ImGui::EndListBox();
 	}
@@ -1442,7 +1442,7 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 	}
 	if (ImGui::IsItemHovered())
 	{
-		ImGui::SetTooltip(STR_C("Adds the template selected in the node bank list"));
+		ImGui::SetTooltip("%s", STR_C("Adds the template selected in the node bank list"));
 	}
 	same_line_if_fits(STR_C("Remove"));
 	if (ImGui::Button(STR_C("Remove")) && Selected >= 0 && Selected < static_cast<int>(List.size()))
@@ -1586,7 +1586,7 @@ void nodebank_panel::render_sets_window()
 	}
 	if (sets.empty())
 	{
-		ImGui::TextDisabled(STR_C("No sets yet"));
+		ImGui::TextDisabled("%s", STR_C("No sets yet"));
 	}
 	ImGui::EndChild();
 	if (ImGui::Button(STR_C("New")))
@@ -1676,7 +1676,7 @@ void nodebank_panel::render_sets_window()
 		}
 		if (edited->templates.empty())
 		{
-			ImGui::TextDisabled(STR_C("(empty) select a template in the node bank and press \"Add selected\""));
+			ImGui::TextDisabled("%s", STR_C("(empty) select a template in the node bank and press \"Add selected\""));
 			ImGui::TextDisabled("%s", STR_C("or drag models here from the node bank"));
 		}
 		ImGui::EndChild();
@@ -1693,7 +1693,7 @@ void nodebank_panel::render_sets_window()
 		}
 		if (ImGui::IsItemHovered())
 		{
-			ImGui::SetTooltip(STR_C("Adds the template selected in the node bank list"));
+			ImGui::SetTooltip("%s", STR_C("Adds the template selected in the node bank list"));
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Remove")) && m_setsentry >= 0)
@@ -1877,7 +1877,7 @@ void functions_panel::render()
 		render_controls();
 		for (auto const &line : text_lines)
 		{
-			ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), line.data.c_str());
+			ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), "%s", line.data.c_str());
 		}
 	}
 	ImGui::End();
@@ -2010,7 +2010,7 @@ void itemproperties_panel::render_include()
 	}
 	if (include.values.empty())
 	{
-		ImGui::TextDisabled(STR_C("The template takes no parameters."));
+		ImGui::TextDisabled("%s", STR_C("The template takes no parameters."));
 		return;
 	}
 
@@ -2055,7 +2055,7 @@ void itemproperties_panel::render_include()
 	ImGui::PopItemWidth();
 
 	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-	ImGui::TextWrapped(STR_C("Models of the template follow the changes at once, the rest of it once the scenery is saved and loaded again."));
+	ImGui::TextWrapped("%s", STR_C("Models of the template follow the changes at once, the rest of it once the scenery is saved and loaded again."));
 	ImGui::PopStyleColor();
 }
 
@@ -2108,7 +2108,7 @@ void layers_panel::render()
 		if (scene::Layers.empty())
 		{
 			// layers are established only when the scenery is loaded for editing, regular load skips the bookkeeping
-			ImGui::TextDisabled(STR_C("Scenery layers are available in an edit session.\nStart the simulator with: -edit <scenery file>"));
+			ImGui::TextDisabled("%s", STR_C("Scenery layers are available in an edit session.\nStart the simulator with: -edit <scenery file>"));
 		}
 		else
 		{
@@ -2160,7 +2160,7 @@ void layers_panel::render()
 			}
 			if (ImGui::IsItemHovered())
 			{
-				ImGui::SetTooltip(STR_C("Writes changed nodes and layers to the scenery files (Ctrl+S)"));
+				ImGui::SetTooltip("%s", STR_C("Writes changed nodes and layers to the scenery files (Ctrl+S)"));
 			}
 			ImGui::Separator();
 
@@ -2190,7 +2190,7 @@ void layers_panel::render_list()
 {
 	// the list takes the window except for the room left for the status
 	ImGui::BeginChild("##layers", ImVec2(0.0f, -ImGui::GetTextLineHeightWithSpacing() * 2.5f));
-	ImGui::TextDisabled(STR_C("visible, locked, active, layer file"));
+	ImGui::TextDisabled("%s", STR_C("visible, locked, active, layer file"));
 
 	for (auto const handle : scene::Layers.tree())
 	{
@@ -2241,7 +2241,7 @@ void layers_panel::render_list()
 		}
 		if (ImGui::IsItemHovered())
 		{
-			ImGui::SetTooltip(STR_C("Active layer: nodes created in the editor are placed in it"));
+			ImGui::SetTooltip("%s", STR_C("Active layer: nodes created in the editor are placed in it"));
 		}
 		ImGui::SameLine();
 		auto label{std::string(2 * scene::Layers.depth(handle), ' ') + layer_name(handle) + " (" + (layer.binary ? std::string{STR_C("binary terrain")} : std::to_string(layer.item_count())) + ")"};
@@ -2418,7 +2418,7 @@ void layers_panel::render_popups()
 				ImGui::Separator();
 				ImGui::TextUnformatted(STR_C("The layer holds:"));
 				ImGui::TextUnformatted(items.c_str());
-				ImGui::TextDisabled(STR_C("Make sure the rest of the scenery doesn't refer to its tracks, events or memory cells."));
+				ImGui::TextDisabled("%s", STR_C("Make sure the rest of the scenery doesn't refer to its tracks, events or memory cells."));
 			}
 			if (ImGui::Button(STR_C("Remove")))
 			{
@@ -2466,7 +2466,7 @@ void layers_panel::render_popups()
 				}
 				if (targets == 0)
 				{
-					ImGui::TextDisabled(STR_C("no layer can take it"));
+					ImGui::TextDisabled("%s", STR_C("no layer can take it"));
 				}
 				ImGui::EndCombo();
 			}
@@ -2555,7 +2555,7 @@ void includes_panel::render_list()
 	}
 	if (ImGui::IsItemHovered())
 	{
-		ImGui::SetTooltip(STR_C("Looks through the scenery directory again, for the templates added or changed outside of the editor"));
+		ImGui::SetTooltip("%s", STR_C("Looks through the scenery directory again, for the templates added or changed outside of the editor"));
 	}
 
 	if (changed || m_listrevision != EditorIncludes.revision())
@@ -2630,13 +2630,13 @@ void includes_panel::render_description()
 	ImGui::Columns(4, "##parameters", false);
 	ImGui::SetColumnWidth(0, ImGui::CalcTextSize("(p000) ").x);
 	ImGui::SetColumnWidth(1, ImGui::CalcTextSize("texture  ").x + ImGui::GetFrameHeight() * 2.0f);
-	ImGui::TextDisabled(STR_C("param"));
+	ImGui::TextDisabled("%s", STR_C("param"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("role"));
+	ImGui::TextDisabled("%s", STR_C("role"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("label"));
+	ImGui::TextDisabled("%s", STR_C("label"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("default"));
+	ImGui::TextDisabled("%s", STR_C("default"));
 	ImGui::NextColumn();
 	for (auto &parameter : m_info.parameters)
 	{
@@ -2691,7 +2691,7 @@ void includes_panel::render_description()
 	ImGui::PopTextWrapPos();
 	if (ImGui::IsItemHovered())
 	{
-		ImGui::SetTooltip(STR_C("A template placed from the node bank gets the cursor location in the pos.* parameters, the rotation set in the\n"
+		ImGui::SetTooltip("%s", STR_C("A template placed from the node bank gets the cursor location in the pos.* parameters, the rotation set in the\n"
 		                  "Insert tab in rot.y, and a unique name (the default value followed by a random suffix) in the name parameter.\n"
 		                  "The other parameters receive their default values."));
 	}
@@ -2719,7 +2719,7 @@ void includes_panel::render_description()
 		}
 		if (ImGui::IsItemHovered())
 		{
-			ImGui::SetTooltip(STR_C("Sets roles of the parameters still marked as free, where the way the template uses them tells what they are"));
+			ImGui::SetTooltip("%s", STR_C("Sets roles of the parameters still marked as free, where the way the template uses them tells what they are"));
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Add parameter")))
