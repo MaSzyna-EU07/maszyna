@@ -521,12 +521,12 @@ void AtpTool::renderCheckAll()
 		ImGui::PushID(point);
 		auto const error{std::ranges::any_of(problems, &AtpProblem::error)};
 		ImGui::PushStyleColor(ImGuiCol_Text, error ? kErrorText : kWarningText);
-		auto const open{ImGui::TreeNode(format("%s (%d)", point->name().c_str(), static_cast<int>(problems.size())).c_str())};
+		auto const expanded{ImGui::TreeNode(format("%s (%d)", point->name().c_str(), static_cast<int>(problems.size())).c_str())};
 		ImGui::PopStyleColor();
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
 			SelectPoint(point);
 		item_tooltip("RMB: select the point and show it");
-		if (open)
+		if (expanded)
 		{
 			for (auto const &problem : problems)
 				problemRow(problem);
