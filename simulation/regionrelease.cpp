@@ -165,7 +165,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		// one gone for good is let go of the tracks as the region goes (detach_gone_vehicles()). a car of a road spawn point
+		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
 		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
 		if (vehicle == nullptr || left_for_good(*vehicle))
 			continue;
@@ -183,11 +183,10 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 // has its axles count themselves out of the tracks they're on (TTrackFollower::SetCurrentTrack()), and the multiplayer list of the
 // trains reads the section of the track of each driver (multiplayer::WyslijObsadzone()), so they're taken off the tracks which go,
 // both axles
-std::size_t detach_gone(object_sets const &Sets)
+void detach_gone(object_sets const &Sets)
 {
 	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
 	auto const regionEvent = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
-	std::size_t detached{0};
 	for (auto *vehicle : Vehicles.sequence())
 	{
 		if (vehicle == nullptr || false == left_for_good(*vehicle))
@@ -196,12 +195,10 @@ std::size_t detach_gone(object_sets const &Sets)
 		{
 			vehicle->Axle0.Detach();
 			vehicle->Axle1.Detach();
-			++detached;
 		}
 		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, regionEvent))
 			vehicle->Mechanik->forget_route();
 	}
-	return detached;
 }
 
 std::string refusal_of_events(object_sets const &Sets)
@@ -483,11 +480,6 @@ void settle(region_objects const &Objects, region_births const &Births)
 	Sounds.settle(Objects.sounds, Births.sounds);
 	Events.settle(Objects.launchers, Births.launchers);
 	Events.settle(Objects.events, Births.events);
-}
-
-std::size_t detach_gone_vehicles(region_objects const &Objects)
-{
-	return detach_gone(object_sets{Objects});
 }
 
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t const LogicRegion)

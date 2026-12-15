@@ -132,10 +132,6 @@ void settle(region_objects const &Objects, region_births const &Births);
 // not loaded yet are. the isolated sections whose events or memory cell went are returned, to be bound again when the region
 // loads anew
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t LogicRegion);
-// the step of release() for the vehicles gone for good (simulation::left_for_good()), which refusal() lets be: the axles of those on
-// the tracks of the objects are taken off them, and their drivers forget the route they scanned if it has the tracks or the events
-// of the objects, so nothing they keep points at what's deleted. returns: how many vehicles it took off the tracks
-std::size_t detach_gone_vehicles(region_objects const &Objects);
 // puts the kept state over the objects the region made when it loaded anew. returns: false if they don't match the state
 bool restore(region_state const &State, region_objects const &Objects);
 
