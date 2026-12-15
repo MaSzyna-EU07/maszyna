@@ -123,6 +123,12 @@ private:
     // timbers side by side under each of its rails: as far apart as the beams at most, in the room the fastenings of the rails
     // across leave, on the timber with the rail over its middle or over its side toward the next one
     void along( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) const;
+    // where a rail lies over the timber, along it (along())
+    struct stretch;
+    // the stretches of the rails lying along the timber over its middle or over its side toward the next one
+    std::vector<stretch> stretches_along( beam const &Beam ) const;
+    // the fastening At along the timber of the rail of the stretches from the first to the last, under the first of them there
+    static void plate_along( std::vector<fastening> &Fastenings, std::vector<stretch> const &Stretches, std::size_t First, std::size_t Last, double At, beam const &Beam, beam_model const &Model );
 
     std::vector<std::shared_ptr<std::vector<rail> const>> m_kept;
     std::vector<std::reference_wrapper<rail const>> m_rails;

@@ -494,7 +494,57 @@ std::vector<fastening> fastened_rails::on( beam const &Beam, beam_model const &M
     return result;
 }
 
-void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) const {
+// where a rail lies over the timber, along it: a stretch of a chord of the rail
+struct fastened_rails::stretch {
+    rail const *line;
+    std::size_t index; // of the end of the chord
+    double from; // along the timber
+    double to;
+};
+
+namespace {
+
+// the share from and to along a chord from A to B narrowed to where it's within Low and High; to below from where none of it is
+void clip_share( double const A, double const B, double const Low, double const High, double &from, double &to ) {
+
+    if( std::abs( B - A ) < 1e-9 ) {
+        if( A <= Low || A > High ) {
+            to = -1.0;
+        }
+        return;
+    }
+    auto const a { ( Low - A ) / ( B - A ) };
+    auto const b { ( High - A ) / ( B - A ) };
+    from = std::max( from, std::min( a, b ) );
+    to = std::min( to, std::max( a, b ) );
+}
+
+// what is left of the room along the timber clear of the taken stretches
+std::vector<glm::dvec2> free_rooms( glm::dvec2 const &Room, std::vector<glm::dvec2> const &Taken ) {
+
+    std::vector<glm::dvec2> rooms { Room };
+    for( auto const &blocked : Taken ) {
+        std::vector<glm::dvec2> left;
+        for( auto const &room : rooms ) {
+            if( blocked.y <= room.x || blocked.x >= room.y ) {
+                left.push_back( room );
+                continue;
+            }
+            if( blocked.x > room.x ) {
+                left.emplace_back( room.x, blocked.x );
+            }
+            if( blocked.y < room.y ) {
+                left.emplace_back( blocked.y, room.y );
+            }
+        }
+        rooms = std::move( left );
+    }
+    return rooms;
+}
+
+} // namespace
+
+std::vector<fastened_rails::stretch> fastened_rails::stretches_along( beam const &Beam ) const {
 
     auto const span { Beam.to - Beam.from };
     auto const length { glm::length( plan( span ) ) };
@@ -503,13 +553,6 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
     auto const side { glm::normalize( plan( Beam.along ) ) };
     auto const low { glm::min( start, plan( Beam.to ) ) - 2.0 * half_width };
     auto const high { glm::max( start, plan( Beam.to ) ) + 2.0 * half_width };
-    // where the rail lies over the timber, along it: a stretch of a chord of the rail
-    struct stretch {
-        rail const *line;
-        std::size_t index; // of the end of the chord
-        double from; // along the timber
-        double to;
-    };
     std::vector<stretch> stretches;
     for( rail const &line : m_rails ) {
         // a guard rail along the timber lies in the fastening of its running rail
@@ -530,19 +573,8 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
             auto const w1 { glm::dot( line.points[ index ] - start, side ) };
             auto from { 0.0 };
             auto to { 1.0 };
-            auto const clip = [&]( double const A, double const B, double const Low, double const High ) {
-                if( std::abs( B - A ) < 1e-9 ) {
-                    if( A <= Low || A > High ) {
-                        to = -1.0;
-                    }
-                    return;
-                }
-                auto const a { ( Low - A ) / ( B - A ) };
-                auto const b { ( High - A ) / ( B - A ) };
-                from = std::max( from, std::min( a, b ) );
-                to = std::min( to, std::max( a, b ) ); };
-            clip( w0, w1, -half_width + 2.0 * fastening_gap, half_width + 2.0 * fastening_gap );
-            clip( u0, u1, 0.0, length );
+            clip_share( w0, w1, -half_width + 2.0 * fastening_gap, half_width + 2.0 * fastening_gap, from, to );
+            clip_share( u0, u1, 0.0, length, from, to );
             if( to <= from ) {
                 continue;
             }
@@ -551,6 +583,46 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
             stretches.emplace_back( &line, index, std::min( a, b ), std::max( a, b ) );
         }
     }
+    return stretches;
+}
+
+void fastened_rails::plate_along( std::vector<fastening> &Fastenings, std::vector<stretch> const &Stretches, std::size_t const First, std::size_t const Last, double const At, beam const &Beam, beam_model const &Model ) {
+
+    auto const span { Beam.to - Beam.from };
+    auto const length { glm::length( plan( span ) ) };
+    auto const start { plan( Beam.from ) };
+    auto const axis { plan( span ) / length };
+    auto const side { glm::normalize( plan( Beam.along ) ) };
+    for( auto index { First }; index <= Last; ++index ) {
+        auto const &piece { Stretches[ index ] };
+        if( At < piece.from - 1e-6 || At > piece.to + 1e-6 ) {
+            continue;
+        }
+        auto const &line { *piece.line };
+        auto const u0 { glm::dot( line.points[ piece.index - 1 ] - start, axis ) };
+        auto const u1 { glm::dot( line.points[ piece.index ] - start, axis ) };
+        auto const share { std::abs( u1 - u0 ) > 1e-9 ? std::clamp( ( At - u0 ) / ( u1 - u0 ), 0.0, 1.0 ) : 0.0 };
+        auto const offset { glm::dot( glm::mix( line.points[ piece.index - 1 ], line.points[ piece.index ], share ) - start, side ) };
+        auto const inward { glm::normalize( glm::mix( line.inward[ piece.index - 1 ], line.inward[ piece.index ], share ) ) };
+        auto const point { Beam.from + span * ( At / length ) + glm::dvec3 { side.x, 0.0, side.y } * offset };
+        // with its check rail, or the guard rail of the crossing, in the fastening of both
+        if( auto const distance { glm::mix( line.distances[ piece.index - 1 ], line.distances[ piece.index ], share ) }; Model.parts[ part_check ] != nullptr && ( line.at( distance ) == role::checked || line.guarded( distance ) ) ) {
+            Fastenings.emplace_back( part_check, point, inward, 1.f, static_cast<float>( 0.5 * check_seats ) );
+        }
+        else {
+            Fastenings.emplace_back( part_plate, point, inward );
+        }
+        return;
+    }
+}
+
+void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam, beam_model const &Model ) const {
+
+    auto const span { Beam.to - Beam.from };
+    auto const length { glm::length( plan( span ) ) };
+    auto const start { plan( Beam.from ) };
+    auto const axis { plan( span ) / length };
+    auto stretches { stretches_along( Beam ) };
     if( stretches.empty() ) {
         return;
     }
@@ -573,56 +645,17 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
         while( last + 1 < stretches.size() && stretches[ last + 1 ].line == stretches[ first ].line && stretches[ last + 1 ].from <= to + 0.01 ) {
             to = std::max( to, stretches[ ++last ].to );
         }
-        std::vector free { glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) } };
-        for( auto const &blocked : taken ) {
-            std::vector<glm::dvec2> left;
-            for( auto const &room : free ) {
-                if( blocked.y <= room.x || blocked.x >= room.y ) {
-                    left.push_back( room );
-                    continue;
-                }
-                if( blocked.x > room.x ) {
-                    left.emplace_back( room.x, blocked.x );
-                }
-                if( blocked.y < room.y ) {
-                    left.emplace_back( blocked.y, room.y );
-                }
-            }
-            free = std::move( left );
-        }
-        auto const plate = [&]( double const At ) {
-            for( auto index { first }; index <= last; ++index ) {
-                auto const &piece { stretches[ index ] };
-                if( At < piece.from - 1e-6 || At > piece.to + 1e-6 ) {
-                    continue;
-                }
-                auto const &line { *piece.line };
-                auto const u0 { glm::dot( line.points[ piece.index - 1 ] - start, axis ) };
-                auto const u1 { glm::dot( line.points[ piece.index ] - start, axis ) };
-                auto const share { std::abs( u1 - u0 ) > 1e-9 ? std::clamp( ( At - u0 ) / ( u1 - u0 ), 0.0, 1.0 ) : 0.0 };
-                auto const offset { glm::dot( glm::mix( line.points[ piece.index - 1 ], line.points[ piece.index ], share ) - start, side ) };
-                auto const inward { glm::normalize( glm::mix( line.inward[ piece.index - 1 ], line.inward[ piece.index ], share ) ) };
-                auto const point { Beam.from + span * ( At / length ) + glm::dvec3 { side.x, 0.0, side.y } * offset };
-                // with its check rail, or the guard rail of the crossing, in the fastening of both
-                if( auto const distance { glm::mix( line.distances[ piece.index - 1 ], line.distances[ piece.index ], share ) }; Model.parts[ part_check ] != nullptr && ( line.at( distance ) == role::checked || line.guarded( distance ) ) ) {
-                    Fastenings.emplace_back( part_check, point, inward, 1.f, static_cast<float>( 0.5 * check_seats ) );
-                }
-                else {
-                    Fastenings.emplace_back( part_plate, point, inward );
-                }
-                return;
-            } };
-        for( auto const &room : free ) {
+        for( auto const &room : free_rooms( glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) }, taken ) ) {
             if( room.y < room.x ) {
                 continue;
             }
             if( room.y - room.x < 0.5 * pitch ) {
-                plate( 0.5 * ( room.x + room.y ) );
+                plate_along( Fastenings, stretches, first, last, 0.5 * ( room.x + room.y ), Beam, Model );
                 continue;
             }
             auto const count { static_cast<int>( std::ceil( ( room.y - room.x ) / pitch ) ) + 1 };
             for( int index = 0; index < count; ++index ) {
-                plate( glm::mix( room.x, room.y, static_cast<double>( index ) / ( count - 1 ) ) );
+                plate_along( Fastenings, stretches, first, last, glm::mix( room.x, room.y, static_cast<double>( index ) / ( count - 1 ) ), Beam, Model );
             }
         }
         first = last + 1;
