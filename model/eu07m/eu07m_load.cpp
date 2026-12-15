@@ -469,10 +469,11 @@ animation::clip make_clip(eu07m::model const &Model, eu07m::clip_record const &R
 		auto const index{static_cast<int>(clip.tracks.size())};
 		clip.tracks.push_back(make_track(Model, record));
 		auto &node{node_entry(clip, Model, record.node)};
+		using enum eu07m::track_path;
 		switch (record.path) {
-			case eu07m::track_path::translation: node.translation = index; break;
-			case eu07m::track_path::rotation: node.rotation = index; break;
-			case eu07m::track_path::scale: node.scale = index; break;
+			case translation: node.translation = index; break;
+			case rotation: node.rotation = index; break;
+			case scale: node.scale = index; break;
 		}
 	}
 	return clip;
