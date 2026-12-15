@@ -2225,6 +2225,22 @@ void TTrack::JointsChanged() {
     ++s_layoutstamp;
 }
 
+namespace {
+
+// rozłączenie toru sąsiedniego od obrotnicy, jeśli jest; Direction: 0 - dołączony Point1, 1 - dołączony Point2
+void detachNeighbour( TTrack *Neighbour, int const Direction ) {
+
+    if( Neighbour == nullptr ) { return; }
+    if( Direction != 0 ) {
+        Neighbour->trNext = nullptr; // rozłączamy od Point2
+    }
+    else {
+        Neighbour->trPrev = nullptr; // rozłączamy od Point1
+    }
+}
+
+} // namespace
+
 bool TTrack::Switch(int i, float const t, float const d)
 { // przełączenie torów z uruchomieniem animacji
     if (SwitchExtension) { // tory przełączalne mają doklejkę
@@ -2259,18 +2275,8 @@ bool TTrack::Switch(int i, float const t, float const d)
         { // blokowanie (0, szukanie torów) lub odblokowanie (1, rozłączenie) obrotnicy
             if (i) // NOTE: this condition seems opposite to intention/comment? TODO: investigate this
             { // 0: rozłączenie sąsiednich torów od obrotnicy
-                if (trPrev) { // jeśli jest tor od Point1 obrotnicy
-                    if (iPrevDirection) // 0:dołączony Point1, 1:dołączony Point2
-                        trPrev->trNext = nullptr; // rozłączamy od Point2
-                    else
-                        trPrev->trPrev = nullptr; // rozłączamy od Point1
-                }
-                if (trNext) { // jeśli jest tor od Point2 obrotnicy
-                    if (iNextDirection) // 0:dołączony Point1, 1:dołączony Point2
-                        trNext->trNext = nullptr; // rozłączamy od Point2
-                    else
-                        trNext->trPrev = nullptr; // rozłączamy od Point1
-                }
+                detachNeighbour( trPrev, iPrevDirection ); // tor od Point1 obrotnicy
+                detachNeighbour( trNext, iNextDirection ); // tor od Point2 obrotnicy
                 trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
                 if (SwitchExtension->pOwner)
