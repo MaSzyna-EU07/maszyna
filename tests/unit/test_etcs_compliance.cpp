@@ -94,22 +94,23 @@ bool says(physics::EtcsOnboard const &Unit, std::string const &Code) {
 } // namespace
 
 TEST_CASE("etcs track side: a group at its signal at stop sends the authority ending at the signal and stop if in staff responsible") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.group = true;
-	auto const message{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 0.0}, {1500.0, Kind::signal, -1.0, -1.0}}), request)};
+	auto const message{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 0.0}, {1500.0, signal, -1.0, -1.0}}), request)};
 	REQUIRE(message.authority.has_value());
 	CHECK(message.authority->endOfAuthority == doctest::Approx(10.0));
 	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
 	CHECK(message.stopIfInStaffResponsible);
 	// the antenna farther behind the head than the signal is ahead of it: the end behind the head, not moved up to it
 	request.ahead = 15.0;
-	auto const behind{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const behind{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 0.0}}), request)};
 	REQUIRE(behind.authority.has_value());
 	CHECK(behind.authority->endOfAuthority == doctest::Approx(-5.0));
 	request.ahead = 0.0;
 	// a group before its signal, the infill of it: the authority to the signal at stop, with its overlap
 	request.group = false;
-	auto const infill{etcstrackside::RouteMessage(route({{700.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const infill{etcstrackside::RouteMessage(route({{700.0, signal, 0.0, 0.0}}), request)};
 	REQUIRE(infill.authority.has_value());
 	CHECK(infill.authority->endOfAuthority == doctest::Approx(700.0));
 	CHECK(infill.authority->dangerPoint == doctest::Approx(request.overlap));
@@ -299,10 +300,11 @@ TEST_CASE("etcs: the balise group data of the aspect for shunting, read and writ
 }
 
 TEST_CASE("etcs track side: a signal at stop which lets the train on gives on sight to the next signal (Ir-1a 7.3, 7.7)") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.group = true;
 	// the group of an automatic block signal at stop, SetVelocity 0 20: the authority on to the next signal, on sight from here
-	auto const own{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 20.0}, {1200.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const own{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 20.0}, {1200.0, signal, 0.0, 0.0}}), request)};
 	REQUIRE(own.authority.has_value());
 	CHECK(own.authority->endOfAuthority == doctest::Approx(1200.0));
 	CHECK_FALSE(own.stopIfInStaffResponsible);
@@ -313,12 +315,12 @@ TEST_CASE("etcs track side: a signal at stop which lets the train on gives on si
 	CHECK(own.modeAreas[0].speed == doctest::Approx(20.0));
 	// the group of the signal before it: the authority ends at it, the train stops there
 	request.group = false;
-	auto const before{etcstrackside::RouteMessage(route({{900.0, Kind::signal, 0.0, 20.0}, {2000.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const before{etcstrackside::RouteMessage(route({{900.0, signal, 0.0, 20.0}, {2000.0, signal, 0.0, 0.0}}), request)};
 	CHECK(before.authority->endOfAuthority == doctest::Approx(900.0));
 	CHECK(before.modeAreas.empty());
 	// the radio block centre gives the authority past it, on sight from it to the next signal
 	request.radio = true;
-	auto const radio{etcstrackside::RouteMessage(route({{900.0, Kind::signal, 0.0, -1.0}, {2000.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const radio{etcstrackside::RouteMessage(route({{900.0, signal, 0.0, -1.0}, {2000.0, signal, 0.0, 0.0}}), request)};
 	CHECK(radio.authority->endOfAuthority == doctest::Approx(2000.0));
 	REQUIRE(radio.modeAreas.size() == 1);
 	CHECK(radio.modeAreas[0].start == doctest::Approx(900.0));
@@ -417,21 +419,22 @@ TEST_CASE("etcs: a movement back in full supervision over D_NVROLL: the emergenc
 }
 
 TEST_CASE("etcs: the staff responsible mode at the speed and over the distance the driver entered (4.4.11.1.5)") {
+	using enum physics::EtcsRequest;
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
 	run(1.0, 0.0);
 	REQUIRE(unit.Mode() == physics::EtcsMode::staffResponsible);
 	// raised at a standstill, as the PKP PLK does it (Ir-1b 16.5)
-	unit.Request(physics::EtcsRequest::staffResponsibleSpeed, 100);
-	unit.Request(physics::EtcsRequest::staffResponsibleDistance, 2000);
+	unit.Request(staffResponsibleSpeed, 100);
+	unit.Request(staffResponsibleDistance, 2000);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(100.0));
 	run(10.0, 80.0);
 	CHECK_FALSE(run.last.serviceBrake);
 	CHECK_FALSE(run.last.emergencyBrake);
 	CHECK(unit.Display().staffResponsibleDistance < 1800.0);
 	// not while running, nor over 160 km/h
-	unit.Request(physics::EtcsRequest::staffResponsibleSpeed, 60);
+	unit.Request(staffResponsibleSpeed, 60);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(100.0));
 	// past the end of the distance the trip
 	run(240.0, 30.0);
@@ -439,8 +442,8 @@ TEST_CASE("etcs: the staff responsible mode at the speed and over the distance t
 	CHECK(says(unit, "trip_staff_responsible_distance"));
 	// the override starts the staff responsible mode at the national values again
 	run(1.0, 0.0);
-	unit.Request(physics::EtcsRequest::acknowledge, 0);
-	unit.Request(physics::EtcsRequest::overrideEndOfAuthority, 0);
+	unit.Request(acknowledge, 0);
+	unit.Request(overrideEndOfAuthority, 0);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(physics::etcsvalues::overrideSpeed));
 	CHECK(unit.Display().staffResponsibleDistance < 0.0);
 }
@@ -595,16 +598,17 @@ TEST_CASE("etcs: the target speed monitoring lasts while its target is ahead, br
 }
 
 TEST_CASE("etcs: the release speed worked out on board from the danger point (3.13.9.4.8)") {
+	using enum physics::EtcsTarget::Kind;
 	physics::EtcsBrakeModel model;
 	model.train = passengerTrain();
 	physics::EtcsSupervisor supervisor;
-	supervisor.Prepare(model, {{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0, true}, {physics::EtcsTarget::Kind::supervisedLocation, 3200.0, 0.0, true}}, {});
+	supervisor.Prepare(model, {{endOfAuthority, 3000.0, 0.0, true}, {supervisedLocation, 3200.0, 0.0, true}}, {});
 	auto const release{supervisor.ReleaseSpeed()};
 	CHECK(release > 15.0);
 	CHECK(release < 80.0);
 	// a longer overlap allows more
 	physics::EtcsSupervisor longer;
-	longer.Prepare(model, {{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0, true}, {physics::EtcsTarget::Kind::supervisedLocation, 3500.0, 0.0, true}}, {});
+	longer.Prepare(model, {{endOfAuthority, 3000.0, 0.0, true}, {supervisedLocation, 3500.0, 0.0, true}}, {});
 	CHECK(longer.ReleaseSpeed() > release);
 }
 
@@ -750,15 +754,16 @@ TEST_CASE("etcs: a level crossing not protected, its start an end till the train
 }
 
 TEST_CASE("etcs track side: on a line of stop markers the radio block centre ends the authority before an occupied block") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.radio = true;
-	auto facts{route({{400.0, Kind::marker, 0.0, 0.0}, {900.0, Kind::marker, 0.0, 0.0}, {1300.0, Kind::occupied, 0.0, 0.0}, {1400.0, Kind::marker, 0.0, 0.0}})};
+	auto facts{route({{400.0, marker, 0.0, 0.0}, {900.0, marker, 0.0, 0.0}, {1300.0, occupied, 0.0, 0.0}, {1400.0, marker, 0.0, 0.0}})};
 	auto const message{etcstrackside::RouteMessage(facts, request)};
 	REQUIRE(message.authority.has_value());
 	CHECK(message.authority->endOfAuthority == doctest::Approx(900.0));
 	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
 	// a line without markers: the signals decide, the vehicle on the track doesn't
-	auto const plain{etcstrackside::RouteMessage(route({{1300.0, Kind::occupied, 0.0, 0.0}}), request)};
+	auto const plain{etcstrackside::RouteMessage(route({{1300.0, occupied, 0.0, 0.0}}), request)};
 	CHECK(plain.authority->endOfAuthority == doctest::Approx(3000.0));
 }
 

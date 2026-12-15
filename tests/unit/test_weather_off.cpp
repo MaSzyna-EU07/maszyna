@@ -94,12 +94,13 @@ TEST_CASE("weather off: the settings before eu07.ini is read keep the whole weat
 }
 
 TEST_CASE("weather off: the weather section of a scenery is taken by the full model only when asked, the other modes always") {
+	using enum global_settings::weather_mode;
 	auto const settings{std::make_unique<global_settings>()};
 	CHECK_FALSE(settings->weather_model());
 	settings->WeatherSceneryModel = true;
 	CHECK(settings->weather_model());
 	settings->WeatherSceneryModel = false;
-	for (auto const mode : {weather_mode::manual, weather_mode::automatic, weather_mode::preset, weather_mode::live}) {
+	for (auto const mode : {manual, automatic, preset, live}) {
 		settings->WeatherMode = mode;
 		CHECK(settings->weather_model());
 	}

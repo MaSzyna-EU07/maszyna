@@ -266,10 +266,11 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 }
 
 TEST_CASE("derail motion: tipping over goes as far as the overturning went over its limit") {
+	using enum derail_motion::cause;
 	// the curve keeps pushing it out while its outer wheels are on the rail: the further over the limit, the sooner it lies
-	auto const barely{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 1.2 * eu07_tipping), ballast)};
-	auto const well{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 2.0 * eu07_tipping), ballast)};
-	auto const hard{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 5.0 * eu07_tipping), ballast)};
+	auto const barely{slide(leaving(120.0 * kmh, overturned, 1, 1.2 * eu07_tipping), ballast)};
+	auto const well{slide(leaving(120.0 * kmh, overturned, 1, 2.0 * eu07_tipping), ballast)};
+	auto const hard{slide(leaving(120.0 * kmh, overturned, 1, 5.0 * eu07_tipping), ballast)};
 	MESSAGE(std::format("on its side after {:.2f} / {:.2f} / {:.2f} s at a wheel unloading of 1.2 / 2 / 5", barely.lying_at, well.lying_at, hard.lying_at));
 	REQUIRE(barely.lying);
 	REQUIRE(well.lying);
@@ -280,12 +281,12 @@ TEST_CASE("derail motion: tipping over goes as far as the overturning went over 
 	CHECK(hard.lying_at > 0.3);
 
 	SUBCASE("a body on the rails stays upright, on a level ground it isn't tipped by anything") {
-		auto const upright{slide(leaving(120.0 * kmh, dm::cause::off_rails, 1, 2.0 * eu07_tipping), ballast)};
+		auto const upright{slide(leaving(120.0 * kmh, off_rails, 1, 2.0 * eu07_tipping), ballast)};
 		CHECK(upright.tipping == 0.0);
 	}
 	SUBCASE("slowing down below the limit, the curve doesn't tip it any more") {
 		dm::body body;
-		body.begin(leaving(30.0 * kmh, dm::cause::overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
+		body.begin(leaving(30.0 * kmh, overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
 		// stopped at once: the curve pushes it out no more, it falls back on its wheels
 		body.step(0.01, 0.0, 0.0, ballast);
 		for (int step = 0; step < 300; ++step) {
