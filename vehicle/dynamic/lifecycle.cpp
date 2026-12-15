@@ -698,6 +698,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // McZapkie: zmieniono na ilosc osi brane z chk
     // iNumAxles=(physics->NAxles()>3 ? 4 : 2 );
     initial_track = MyTrack;
+    initial_track_name = ( MyTrack != nullptr ? MyTrack->name() : std::string{} );
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
     fAxleDist = safe_clamp(
