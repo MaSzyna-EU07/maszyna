@@ -54,8 +54,7 @@ power_state State;
 // opór przęsła na metr: przewody jezdne i liny nośne równolegle (z typu sieci), bez typu - z wpisu przęsła
 double span_resistivity( TTraction const &Span ) {
     auto const &config { catenary_power::current_settings() };
-    auto const symbol { catenary_span_symbol( Span ) };
-    if( false == symbol.empty() ) {
+    if( auto const symbol { catenary_span_symbol( Span ) }; false == symbol.empty() ) {
         if( auto const *definition { catenary::types().find( symbol ) }; definition != nullptr ) {
             auto const aluminium { Span.Material == 2 };
             // przekroje w mm², opór właściwy w Ω·mm²/m
@@ -441,8 +440,7 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
     auto const length { glm::dot( chord, chord ) };
     auto const along { length > 1e-6 ? std::clamp( glm::dot( Point - Span.pPoint1, chord ) / length, 0.0, 1.0 ) : 0.5 };
     int branch { -1 };
-    double position { 0.5 };
-    if( false == State.map.locate( found->second, along, branch, position ) || branch < 0
+    if( double position { 0.5 }; false == State.map.locate( found->second, along, branch, position ) || branch < 0
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
