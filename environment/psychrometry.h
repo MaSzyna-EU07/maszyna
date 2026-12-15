@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
 
 // the moisture of the air and what follows from it: the humidity from the temperature and the dew point and back, the wet-bulb
@@ -56,7 +57,7 @@ inline float diurnal_temperature(float const Minimum, float const Maximum, float
 {
 	constexpr float coldest{5.f};
 	constexpr float warmest{15.f};
-	constexpr float pi{3.14159265f};
+	constexpr float pi{std::numbers::pi_v<float>};
 	auto hour{std::fmod(Hour, 24.f)};
 	if (hour < 0.f)
 		hour += 24.f;
