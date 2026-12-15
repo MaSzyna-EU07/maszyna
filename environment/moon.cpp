@@ -145,8 +145,8 @@ void cMoon::setPressure( float const Pressure ) {
 
 void cMoon::move() {
 
-	static double radtodeg = 57.295779513; // converts from radians to degrees
-	static double degtorad = 0.0174532925; // converts from degrees to radians
+	double constexpr radtodeg { 180.0 / std::numbers::pi }; // converts from radians to degrees
+	double constexpr degtorad { std::numbers::pi / 180.0 }; // converts from degrees to radians
 
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
@@ -313,7 +313,7 @@ void cMoon::move() {
 
 void cMoon::refract() {
 
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
+	double constexpr degtorad { std::numbers::pi / 180.0 };					// converts from degrees to radians
 
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
@@ -349,7 +349,7 @@ void cMoon::refract() {
 
 void cMoon::irradiance() {
 
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
+	double constexpr degtorad { std::numbers::pi / 180.0 };					// converts from degrees to radians
 
 	m_body.dayang = ( simulation::Time.year_day() - 1 ) * 360.0 / 365.0;
 	double sd = sin( degtorad * m_body.dayang );				// sine of the day angle
