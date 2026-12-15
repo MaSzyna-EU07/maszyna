@@ -535,7 +535,7 @@ void editor_mode::draw_track_labels() const
 		for (auto const ring : kRings)
 			for (int k = 0; k < (ring > 0.0f ? kDirections : 1); ++k)
 			{
-				auto const angle{static_cast<float>(k) * 6.2831853f / kDirections};
+				auto const angle{static_cast<float>(k) * 2.0f * std::numbers::pi_v<float> / kDirections};
 				ImVec2 const middle{nearest.x + std::cos(angle) * ring * 1.6f, nearest.y + std::sin(angle) * ring};
 				ImVec2 const a{middle.x - width * 0.5f, middle.y - height * 0.5f};
 				ImVec2 const b{middle.x + width * 0.5f, middle.y + height * 0.5f};

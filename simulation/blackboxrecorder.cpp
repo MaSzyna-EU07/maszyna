@@ -430,7 +430,7 @@ void blackbox_recorder::write_cab() {
 	// the vehicle itself, if none in the unit is powered
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
-	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
+	sample.wheel_speed_kmh = static_cast<float>(facing * std::numbers::pi * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
 	sample.acceleration = static_cast<float>(controlling->AccS());
 	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {

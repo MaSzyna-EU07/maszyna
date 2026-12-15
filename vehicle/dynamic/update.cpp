@@ -644,10 +644,10 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
     { // McZapkie-050402: krecenie kolami:
         glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
-        dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V() * dt1 /
+        dWheelAngle[0] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
         dWheelAngle[1] += physics->nrot() * dt1 * 360.0; // napędne
-        dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V() * dt1 /
+        dWheelAngle[2] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterT; // tylne toczne
 
 
@@ -797,10 +797,10 @@ void TDynamicObject::updatePantograph( int const i, int const activepantographs,
             p->fAngleL -= 0.2 * dt1; // nieco szybciej niż jak dla opuszczania
         if (p->fAngleL < p->fAngleL0)
             p->fAngleL = p->fAngleL0; // kąt graniczny
-        if (p->fAngleU < M_PI)
+        if (p->fAngleU < std::numbers::pi)
             p->fAngleU += 0.5 * dt1; // górne się musi ruszać szybciej.
-        if (p->fAngleU > M_PI)
-            p->fAngleU = M_PI;
+        if (p->fAngleU > std::numbers::pi)
+            p->fAngleU = std::numbers::pi;
         if (i & 1) // zgłoszono, że po połamaniu potrafi zostać zasilanie
             physics->pantographCircuit.SetRearVoltage(0.0);
         else

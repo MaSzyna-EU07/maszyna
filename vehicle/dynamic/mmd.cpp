@@ -136,7 +136,7 @@ std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
             crack = ( signed_unit( random ) > 0.0 ? 1.0 : -1.0 ) * ( 0.6 + 0.4 * unit( random ) );
         }
         crack *= crackdecay;
-        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * M_PI * 97.0 * t ) };
+        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * std::numbers::pi * 97.0 * t ) };
         auto const value { envelope * ( 0.45 * hiss * flutter + 0.8 * crack ) };
         samples[ i ] = static_cast<std::int16_t>( std::clamp( value, -1.0, 1.0 ) * 0.8 * 32767.0 );
     }

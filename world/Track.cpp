@@ -1230,10 +1230,10 @@ void TTrack::init_segments( bool const Initial ) {
             a1 = atan2(v1.x, v1.z);
             a2 = atan2(v2.x, v2.z);
             a2 = a2 - a1;
-            while (a2 > M_PI)
-                a2 = a2 - 2 * M_PI;
-            while (a2 < -M_PI)
-                a2 = a2 + 2 * M_PI;
+            while (a2 > std::numbers::pi)
+                a2 = a2 - 2 * std::numbers::pi;
+            while (a2 < -std::numbers::pi)
+                a2 = a2 + 2 * std::numbers::pi;
             SwitchExtension->RightSwitch = a2 < 0; // lustrzany układ OXY...
         }
         break;

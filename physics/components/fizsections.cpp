@@ -241,7 +241,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
 	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
 
-	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+	brakes.config.pressureToForce = 100 * std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
 
 	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
 	{
@@ -252,7 +252,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 		brakes.loadSetting = 0;
 	}
 
-	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	brakes.config.cylinderVolume = std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
 	extract_value(brakes.config.valveVolume, "BVV", line, "");
 
 	{
@@ -1792,7 +1792,7 @@ void physics::Vehicle::LoadFIZ_DList(std::string const &Input)
 	}
 
 	// Calculation of fuel consumption coefficient for futher calculation
-	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * M_PI * 2 * 0.001; // power in kW
+	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * std::numbers::pi * 2 * 0.001; // power in kW
 	double dizel_max_energy = dizel_max_power; // energy per one hour in kWh is equal to power in kW times 1 h
 	double fuel_density = 850; // g/l
 	diesel.fuelConsumption = diesel.nominalFuelConsumptionRate * dizel_max_energy / fuel_density / diesel.maxRevolutions;

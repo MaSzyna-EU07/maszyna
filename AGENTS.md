@@ -136,7 +136,7 @@ To keep the gate passing, write new code so that it doesn't raise the rules that
 - **S5421**: no non-const globals.
 - **S6179**: `std::lerp` rather than a hand-written interpolation, in new code. In existing code only where it gives the very same
   result.
-- **S6164**: `std::numbers::pi` rather than a literal, in new code. In existing code only where it gives the very same result.
+- **S6164**: `std::numbers::pi` (`std::numbers::pi_v<float>` for a `float`) rather than a literal or `M_PI`.
 
 The project is C++20 (`CMAKE_CXX_STANDARD 20`), so no C++23 library addition is available on any compiler. That rules out
 `std::ranges::to`, `views::zip`, `views::enumerate`, `ranges::contains`, `std::print` and `std::expected`.

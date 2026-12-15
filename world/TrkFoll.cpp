@@ -512,11 +512,11 @@ bool TTrackFollower::ComputatePosition()
     {
         pCurrentSegment->RaPositionGet(fCurrentDistance, pPosition, vAngles);
         if (fDirection < 0) // kąty zależą jeszcze od zwrotu na torze
-        { // kąty są w przedziale <-M_PI;M_PI>
+        { // kąty są w przedziale <-π;π>
             vAngles.x = -vAngles.x; // przechyłka jest w przecinwą stronę
             vAngles.y = -vAngles.y; // pochylenie jest w przecinwą stronę
             vAngles.z +=
-                vAngles.z >= M_PI ? -M_PI : M_PI; // ale kierunek w planie jest obrócony o 180°
+                vAngles.z >= std::numbers::pi ? -std::numbers::pi : std::numbers::pi; // ale kierunek w planie jest obrócony o 180°
         }
         if (fOffsetH != 0.0)
         { // jeśli przesunięcie względem osi toru, to je doliczyć

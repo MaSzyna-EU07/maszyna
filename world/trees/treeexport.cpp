@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <numbers>
 #include <string>
 #include <unordered_map>
 
@@ -201,7 +202,7 @@ glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float con
 	if (speed < 0.05f)
 		return glm::vec3{0.f};
 	auto const along{Wind / speed};
-	constexpr float turn{6.2831853f / 64.f};
+	constexpr float turn{2.f * std::numbers::pi_v<float> / 64.f};
 	auto const apart{glm::dot(Place, glm::vec2{17.f, 23.f} * turn) + 1.7f * std::sin(glm::dot(Place, glm::vec2{-29.f, 13.f} * turn))};
 	auto const pace{glm::dot(Place, glm::vec2{11.f, -31.f} * turn)};
 	auto const strength{std::min(speed * speed / 100.f, sway_bend_most)};

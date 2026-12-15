@@ -146,7 +146,7 @@ double const kSideMargin{1.0}; // how far past the edge of a road the cursor sti
 double const kMarkerRadius{2.0}; // a level crossing or a traffic point this close to the click is what gets selected
 double const kRailReach{40.0}; // rails crossing the road this close to the cursor are taken for a single level crossing
 double const kLaneReach{2.5}; // a lane with its middle this close to the cursor is the one a traffic point is put on
-double const kFullTurn{6.283185307179586};
+double const kFullTurn{2.0 * std::numbers::pi};
 double const kJoinClearance{15.0}; // a road isn't led into the side of another this close to the point it's led from
 double const kReach{3000.0}; // clicks landing further than this are taken for misses
 double const kDragMinimum{0.3}; // a point moved less than this was clicked, not dragged

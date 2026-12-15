@@ -160,7 +160,7 @@ aerosol_kind const &aerosol_of(std::string const &Name, float const Latitude)
 float season_phase(float const Day, float const Peak, float const Latitude)
 {
 	auto const day{Latitude < 0.f ? Day + 182.5f : Day};
-	return std::cos(2.f * 3.14159265f * (day - Peak) / 365.25f);
+	return std::cos(2.f * std::numbers::pi_v<float> * (day - Peak) / 365.25f);
 }
 float ozone_column(float const Day, float const Latitude)
 {

@@ -276,7 +276,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[3] = Vehicle->physics->Loc().Y; // pozycja Y
     r.fPar[4] = Vehicle->physics->Loc().Z; // pozycja Z
     r.fPar[5] = Vehicle->physics->V(); // prędkość ruchu X
-    r.fPar[6] = Vehicle->physics->nrot() * M_PI *
+    r.fPar[6] = Vehicle->physics->nrot() * std::numbers::pi *
                 Vehicle->physics->WheelDiameter(); // prędkość obrotowa kóŁ
     r.fPar[7] = 0; // prędkość ruchu Z
     r.fPar[8] = Vehicle->physics->AccS(); // przyspieszenie X
