@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -126,721 +127,794 @@ bool valid_step( std::string const &Op, std::vector<std::string> const &Words, s
 
 } // namespace
 
+namespace {
+
+// co zgłosić o zepsutym wpisie, gdy brak wartości: nic, "bad or missing value" zawsze albo tylko bez wcześniejszego komunikatu o nim
+enum class bad_value { never, always, unless_reported };
+
+// czytanie pliku katalogu: słowa, miejsce w nich, czytany wpis i lista błędów
+struct block_reader {
+    std::vector<std::string> const &tokens;
+    std::string const &source;
+    std::vector<std::string> &errors;
+    std::size_t const count { tokens.size() };
+    std::size_t index { 0 };
+    std::string entry;   // czytany wpis, do komunikatów
+
+    void report( std::string const &Entry, std::string const &Reason ) const {
+        errors.push_back( "Bad cantilever file \"" + source + "\"" + ( Entry.empty() ? "" : ", " + Entry ) + ": " + Reason );
+    }
+    // kolejna liczba wpisu; brak albo zły zapis psują wpis
+    void number( double &Value, bool &Good ) {
+        if( index >= count || false == to_number( tokens[ index ], Value ) ) { Good = false; return; }
+        ++index;
+    }
+    // kolejne słowo wpisu; brak psuje wpis
+    void text( std::string &Value, bool &Good ) {
+        if( index < count ) { Value = tokens[ index++ ]; } else { Good = false; }
+    }
+    // nazwa wpisu za słowem Keyword; false (z komunikatem) na końcu pliku
+    bool name( std::string const &Keyword, std::string &Name ) {
+        if( index >= count ) { report( "", "\"" + Keyword + "\" without a name" ); return false; }
+        Name = tokens[ index++ ];
+        return true;
+    }
+    // pominięcie reszty zepsutego wpisu
+    void skip() {
+        while( index < count && !block_ends.contains( tokens[ index ] ) && !block_starts.contains( tokens[ index ] ) ) { ++index; }
+        if( index < count && block_ends.contains( tokens[ index ] ) ) { ++index; }
+    }
+    // wpis zepsuty albo bez słowa Ending: komunikat i pominięcie jego reszty; true dla dobrego, zamkniętego wpisu
+    bool accepted( bool const Good, bool const Closed, std::string const &Ending, bad_value const Bad ) {
+        if( Good && Closed ) { return true; }
+        if( Good ) { report( entry, "missing \"" + Ending + "\"" ); }
+        else if( Bad == bad_value::always || ( Bad == bad_value::unless_reported && ( errors.empty() || errors.back().find( entry ) == std::string::npos ) ) ) { report( entry, "bad or missing value" ); }
+        skip();
+        return false;
+    }
+};
+
+// słowo kluczowe w treści wpisu i to, co czyta jego wartości
+template <typename Item>
+struct item_key {
+    std::string_view name;
+    void ( *read )( block_reader &, Item &, bool & );
+};
+
+// treść wpisu do słowa Ending według tabeli słów; true, jeśli wpis nim zamknięto. Nieznane słowo psuje wpis i zostaje dla pominięcia
+template <typename Item, std::size_t Size>
+bool read_block( block_reader &Reader, std::string_view const Ending, std::array<item_key<Item>, Size> const &Keys, Item &Value, bool &Good ) {
+    while( Reader.index < Reader.count && Good ) {
+        auto const key { Reader.tokens[ Reader.index++ ] };
+        if( key == Ending ) { return true; }
+        auto const found { std::ranges::find( Keys, std::string_view { key }, &item_key<Item>::name ) };
+        if( found != Keys.end() ) { found->read( Reader, Value, Good ); }
+        else { Reader.report( Reader.entry, "unknown keyword \"" + key + "\"" ); Good = false; --Reader.index; }
+    }
+    return false;
+}
+
+// pierwsza definicja zostaje, kolejna z komunikatem
+template <typename Map, typename Key, typename Value>
+void store_first( block_reader const &Reader, Map &Target, Key const &Name, Value const &Item ) {
+    if( Target.contains( Name ) ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); return; }
+    Target.emplace( Name, Item );
+}
+
+void part_point( block_reader &Reader, cantilever_part &Part, bool &Good ) {
+    if( Reader.index >= Reader.count ) { Good = false; return; }
+    auto const name { Reader.tokens[ Reader.index++ ] };
+    double y { 0.0 };
+    double z { 0.0 };
+    Reader.number( y, Good ); Reader.number( z, Good );
+    Part.points[ name ] = { y, z };
+}
+
+void part_point_x( block_reader &Reader, cantilever_part &Part, bool &Good ) {
+    // składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
+    if( Reader.index >= Reader.count ) { Good = false; return; }
+    auto const name { Reader.tokens[ Reader.index++ ] };
+    double x { 0.0 };
+    Reader.number( x, Good );
+    Part.points_x[ name ] = x;
+}
+
+void part_member( block_reader &Reader, cantilever_part &Part, bool &Good ) {
+    cantilever_member member;
+    Reader.text( member.part, Good );
+    for( auto &value : member.position ) { Reader.number( value, Good ); }
+    Reader.number( member.yaw, Good );
+    if( Good ) { Part.members.push_back( member ); }
+}
+
+void part_holes( block_reader &Reader, cantilever_part &Part, bool &Good ) {
+    double value { 0.0 };
+    while( Reader.index < Reader.count && to_number( Reader.tokens[ Reader.index ], value ) ) { Part.holes.push_back( value ); ++Reader.index; }
+    if( Part.holes.empty() ) { Good = false; }
+}
+
+constexpr auto kPartKeys { std::to_array<item_key<cantilever_part>>( {
+    { "kind", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.text( Part.kind, Good ); } },
+    { "length", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.length, Good ); } },
+    { "clearance", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.clearance, Good ); } },
+    { "pin", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.pin, Good ); } },
+    { "radius", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.radius, Good ); } },
+    { "model", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.text( Part.model, Good ); } },
+    { "girth", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.girth, Good ); } },
+    { "solid", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.solid, Good ); } },
+    { "steel", []( block_reader &, cantilever_part &Part, bool & ) { Part.steel = true; } },
+    { "skin", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.text( Part.skin, Good ); } },
+    { "skin_default", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.text( Part.skin_default, Good ); } },
+    { "eye", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.eye, Good ); } },
+    { "hook", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.hook[ 0 ], Good ); Reader.number( Part.hook[ 1 ], Good ); } },
+    { "end", []( block_reader &Reader, cantilever_part &Part, bool &Good ) { Reader.number( Part.end[ 0 ], Good ); Reader.number( Part.end[ 1 ], Good ); } },
+    { "point", part_point },
+    { "pointx", part_point_x },
+    { "member", part_member },
+    { "holes", part_holes },
+} ) };
+
+bool parse_part( block_reader &Reader, std::map<std::string, cantilever_part, std::less<>> &Parts ) {
+    cantilever_part part;
+    if( false == Reader.name( "part", part.name ) ) { return false; }
+    Reader.entry = "part \"" + part.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endpart", kPartKeys, part, good ) };
+    if( false == Reader.accepted( good, closed, "endpart", bad_value::unless_reported ) ) { return true; }
+    store_first( Reader, Parts, part.name, part );
+    return true;
+}
+
+void registration_item( block_reader &Reader, cantilever_registration &Registration, bool &Good ) {
+    cantilever_item item;
+    Reader.text( item.part, Good );
+    for( auto &value : item.position ) { Reader.number( value, Good ); }
+    for( auto &value : item.rotation ) { Reader.number( value, Good ); }
+    if( Good ) { Registration.items.push_back( item ); }
+}
+
+constexpr auto kRegistrationKeys { std::to_array<item_key<cantilever_registration>>( {
+    { "tube", []( block_reader &Reader, cantilever_registration &Registration, bool &Good ) { Reader.number( Registration.tube, Good ); } },
+    { "clamp", []( block_reader &Reader, cantilever_registration &Registration, bool &Good ) { Reader.number( Registration.clamp, Good ); } },
+    { "item", registration_item },
+} ) };
+
+bool parse_registration( block_reader &Reader, std::map<std::string, cantilever_registration, std::less<>> &Registrations ) {
+    cantilever_registration registration;
+    if( false == Reader.name( "registration", registration.name ) ) { return false; }
+    Reader.entry = "registration \"" + registration.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endregistration", kRegistrationKeys, registration, good ) };
+    if( false == Reader.accepted( good, closed, "endregistration", bad_value::unless_reported ) ) { return true; }
+    store_first( Reader, Registrations, registration.name, registration );
+    return true;
+}
+
+void scheme_tube_steps( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) {
+    double value { 0.0 };
+    while( Reader.index < Reader.count && to_number( Reader.tokens[ Reader.index ], value ) ) { Scheme.tube_steps.push_back( value ); ++Reader.index; }
+    if( Scheme.tube_steps.empty() ) { Good = false; }
+    std::sort( Scheme.tube_steps.begin(), Scheme.tube_steps.end() );
+}
+
+void scheme_mount( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) {
+    auto const which { Reader.index < Reader.count ? Reader.tokens[ Reader.index++ ] : std::string() };
+    if( which == "stay" ) { Reader.number( Scheme.mount_stay, Good ); }
+    else if( which == "strut" ) { Reader.number( Scheme.mount_strut, Good ); }
+    else if( which == "steady" ) { Reader.number( Scheme.mount_steady, Good ); Scheme.steady_mounted = true; }
+    else if( which == "upper" ) { Reader.number( Scheme.mount_upper, Good ); Scheme.upper_mounted = true; }
+    else { Reader.report( Reader.entry, "unknown mount \"" + which + "\"" ); Good = false; }
+}
+
+void scheme_role( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) {
+    if( Reader.index + 1 < Reader.count ) { Scheme.roles[ Reader.tokens[ Reader.index ] ] = Reader.tokens[ Reader.index + 1 ]; Reader.index += 2; } else { Good = false; }
+}
+
+constexpr auto kSchemeKeys { std::to_array<item_key<cantilever_scheme>>( {
+    { "reach", []( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) { Reader.number( Scheme.reach_min, Good ); Reader.number( Scheme.reach_max, Good ); } },
+    { "height", []( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) { Reader.number( Scheme.height, Good ); } },
+    { "registration", []( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) { Reader.text( Scheme.registration, Good ); } },
+    { "assembly", []( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) { Reader.text( Scheme.assembly, Good ); } },
+    { "tube_steps", scheme_tube_steps },
+    { "tube_prefer", []( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) { Reader.number( Scheme.tube_prefer, Good ); } },
+    { "mount", scheme_mount },
+    { "role", scheme_role },
+    { "pulloff", []( block_reader &, cantilever_scheme &Scheme, bool & ) { Scheme.pulloff = true; Scheme.steady_mounted = true; } },
+} ) };
+
+void parse_scheme( block_reader &Reader, std::map<std::pair<int, int>, cantilever_scheme> &Schemes ) {
+    auto const &tokens { Reader.tokens };
+    auto const index { Reader.index };
+    cantilever_scheme scheme;
+    auto good { true };
+    double card { 0.0 };
+    double execution { 0.0 };
+    auto const name { ( index < Reader.count ? tokens[ index ] : std::string() ) + ( index + 1 < Reader.count ? " " + tokens[ index + 1 ] : std::string() ) };
+    Reader.entry = "scheme \"" + name + "\"";
+    Reader.number( card, good );
+    Reader.number( execution, good );
+    scheme.card = static_cast<int>( card );
+    scheme.execution = static_cast<int>( execution );
+    auto const closed { read_block( Reader, "endscheme", kSchemeKeys, scheme, good ) };
+    if( false == Reader.accepted( good, closed, "endscheme", bad_value::unless_reported ) ) { return; }
+    auto const key { std::make_pair( scheme.card, scheme.execution ) };
+    store_first( Reader, Schemes, key, scheme );
+}
+
+void line_description( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // description <słowa...> enddescription
+    std::string text;
+    while( Reader.index < Reader.count && Reader.tokens[ Reader.index ] != "enddescription" ) { text += ( text.empty() ? "" : " " ) + Reader.tokens[ Reader.index++ ]; }
+    if( Reader.index < Reader.count ) { ++Reader.index; } else { Good = false; }
+    Line.description = text;
+}
+
+void line_arms( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // arms <wysięgnik> ... (do następnego słowa kluczowego - nazwy wpisów earthing_arm)
+    static std::set<std::string> const keywords { "endearthing_line", "diameter", "feeder", "description", "arms", "insulator", "insulator_new",
+        "mass", "tension", "gantry", "gantry_arm", "brackets", "jumper", "guide", "chain" };
+    while( Reader.index < Reader.count && keywords.count( Reader.tokens[ Reader.index ] ) == 0 ) { Line.arms.push_back( Reader.tokens[ Reader.index++ ] ); }
+    if( Line.arms.empty() ) { Good = false; }
+}
+
+// insulator <część> wire <z>
+void line_insulator( block_reader &Reader, std::string &Part, double &Wire, bool &Good ) {
+    Reader.text( Part, Good );
+    if( Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "wire" ) { ++Reader.index; Reader.number( Wire, Good ); } else { Good = false; }
+}
+
+void line_gantry( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // gantry <część> top <m> wire <x> <y> <z>
+    Reader.text( Line.gantry_part, Good );
+    if( Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "top" ) { ++Reader.index; Reader.number( Line.gantry_top, Good ); }
+    if( Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "wire" ) { ++Reader.index; for( auto &value : Line.gantry_wire ) { Reader.number( value, Good ); } }
+}
+
+void line_gantry_arm( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // gantry_arm <model> drop <m> wire <x> <y> <z>
+    Reader.text( Line.gantry_arm, Good );
+    if( Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "drop" ) { ++Reader.index; Reader.number( Line.gantry_arm_drop, Good ); }
+    if( Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "wire" ) { ++Reader.index; for( auto &value : Line.gantry_arm_wire ) { Reader.number( value, Good ); } }
+}
+
+void line_jumper( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // jumper diameter <m> along <m> drop <m>
+    auto const &tokens { Reader.tokens };
+    while( Reader.index + 1 < Reader.count && ( tokens[ Reader.index ] == "diameter" || tokens[ Reader.index ] == "along" || tokens[ Reader.index ] == "drop" || tokens[ Reader.index ] == "rise" ) ) {
+        auto const which { tokens[ Reader.index++ ] };
+        Reader.number( which == "diameter" ? Line.jumper_diameter : which == "along" ? Line.jumper_along : which == "rise" ? Line.jumper_rise : Line.jumper_drop, Good );
+    }
+}
+
+void line_guide( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    // guide <część> x y z [x y z ...]
+    auto const &tokens { Reader.tokens };
+    std::string part;
+    Reader.text( part, Good );
+    std::array<double, 3> point;
+    while( Reader.index + 2 < Reader.count && to_number( tokens[ Reader.index ], point[ 0 ] ) && to_number( tokens[ Reader.index + 1 ], point[ 1 ] ) && to_number( tokens[ Reader.index + 2 ], point[ 2 ] ) ) {
+        Line.guides[ part ].push_back( point );
+        Reader.index += 3;
+    }
+}
+
+void line_chain( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
+    auto const &tokens { Reader.tokens };
+    std::string kind;
+    if( Reader.index < Reader.count ) { kind = tokens[ Reader.index++ ]; Line.chains[ kind ]; } else { Good = false; }
+    // części do następnego słowa kluczowego: para nazwa - długość
+    double value { 0.0 };
+    while( Reader.index + 1 < Reader.count && to_number( tokens[ Reader.index + 1 ], value ) && tokens[ Reader.index ] != "chain" && tokens[ Reader.index ] != "endearthing_line" ) {
+        catenary::earthing_link link;
+        link.part = tokens[ Reader.index ];
+        if( false == link.part.empty() && link.part.back() == '~' ) { link.reversed = true; link.part.pop_back(); }
+        link.length = value;
+        Line.chains[ kind ].push_back( link );
+        Reader.index += 2;
+    }
+}
+
+constexpr auto kEarthingLineKeys { std::to_array<item_key<catenary::earthing_line>>( {
+    { "diameter", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.number( Line.diameter, Good ); } },
+    { "feeder", []( block_reader &, catenary::earthing_line &Line, bool & ) { Line.feeder = true; } },
+    { "lpn", []( block_reader &, catenary::earthing_line &Line, bool & ) { Line.lpn = true; } },
+    { "lpn_through", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.text( Line.lpn_through, Good ); } },
+    { "lpn_strain", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.text( Line.lpn_strain, Good ); } },
+    { "description", line_description },
+    { "arms", line_arms },
+    { "insulator", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { line_insulator( Reader, Line.insulator, Line.insulator_wire, Good ); } },
+    { "insulator_new", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { line_insulator( Reader, Line.insulator_new, Line.insulator_new_wire, Good ); } },
+    { "mass", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.number( Line.mass, Good ); } },
+    { "tension", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.number( Line.tension, Good ); } },
+    { "gantry", line_gantry },
+    { "gantry_arm", line_gantry_arm },
+    { "brackets", []( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) { Reader.text( Line.brackets, Good ); } },
+    { "jumper", line_jumper },
+    { "guide", line_guide },
+    { "chain", line_chain },
+} ) };
+
+bool parse_earthing_line( block_reader &Reader, cantilever_catalog const &Catalog, std::vector<catenary::earthing_line> &Lines ) {
+    // earthing_line <nazwa> diameter <m> mass <kg/m> tension <daN> chain <rodzaj> <część> <m> ... endearthing_line
+    catenary::earthing_line line;
+    if( false == Reader.name( "earthing_line", line.name ) ) { return false; }
+    Reader.entry = "earthing_line \"" + line.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endearthing_line", kEarthingLineKeys, line, good ) };
+    if( false == Reader.accepted( good, closed, "endearthing_line", bad_value::unless_reported ) ) { return true; }
+    if( Catalog.earthing_line( line.name ) != nullptr ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); return true; }
+    Lines.push_back( line );
+    return true;
+}
+
+void lpn_model_path( block_reader &Reader, catenary::lpn_model &Model, bool &Good ) {
+    if( Reader.index < Reader.count ) { Model.model = Reader.tokens[ Reader.index++ ]; std::replace( Model.model.begin(), Model.model.end(), '\\', '/' ); } else { Good = false; }
+}
+
+void lpn_wire( block_reader &Reader, catenary::lpn_model &Model, bool &Good ) {
+    std::array<double, 3> point {};
+    for( auto &value : point ) { Reader.number( value, Good ); }
+    Model.wires.push_back( point );
+}
+
+void lpn_mount_point( block_reader &Reader, catenary::lpn_model &Model, bool &Good ) {
+    catenary::lpn_model::pivot pivot;
+    for( auto &value : pivot.position ) { Reader.number( value, Good ); }
+    if( Good && Reader.index < Reader.count && Reader.tokens[ Reader.index ] == "axes" ) {
+        ++Reader.index;
+        for( auto &value : pivot.axes ) { Reader.number( value, Good ); }
+    }
+    Model.mounts.push_back( pivot );
+}
+
+constexpr auto kLpnKeys { std::to_array<item_key<catenary::lpn_model>>( {
+    { "model", lpn_model_path },
+    { "through", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.strain = false; } },
+    { "strain", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.strain = true; } },
+    { "high", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.high = true; } },
+    { "arrester", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.arrester = true; } },
+    { "swing", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.swing = true; } },
+    { "terminal", []( block_reader &, catenary::lpn_model &Model, bool & ) { Model.terminal = true; } },
+    { "wire", lpn_wire },
+    { "mount", lpn_mount_point },
+} ) };
+
+bool parse_lpn( block_reader &Reader, std::map<std::string, catenary::lpn_model, std::less<>> &Models ) {
+    // lpn <nazwa> model <ścieżka> through|strain [high] [arrester] wire <x> <y> <z> ... endlpn
+    catenary::lpn_model model;
+    if( false == Reader.name( "lpn", model.name ) ) { return false; }
+    Reader.entry = "lpn \"" + model.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endlpn", kLpnKeys, model, good ) };
+    if( good && closed && ( model.model.empty() || model.wires.empty() || ( ( model.strain || model.terminal ) && model.wires.size() % 2 != 0 ) ) ) {
+        Reader.report( Reader.entry, "needs \"model\" and its wires (a strain one an even number of them)" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "endlpn", bad_value::never ) ) { return true; }
+    store_first( Reader, Models, model.name, model );
+    return true;
+}
+
+constexpr auto kDisconnectorUnitKeys { std::to_array<item_key<catenary::disconnector_unit>>( {
+    { "base", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Reader.text( Unit.base, Good ); } },
+    { "cradle", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Reader.text( Unit.cradle, Good ); } },
+    { "insulator", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Reader.text( Unit.insulator, Good ); } },
+    { "swing", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { for( auto &value : Unit.swing ) { Reader.number( value, Good ); } } },
+    { "push", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { for( auto &value : Unit.push ) { Reader.number( value, Good ); } } },
+    { "push_end", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { for( auto &value : Unit.push_end ) { Reader.number( value, Good ); } } },
+    { "rod", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { for( auto &value : Unit.rod ) { Reader.number( value, Good ); } } },
+    { "wire_in", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Unit.wires = true; for( auto &value : Unit.wire_in ) { Reader.number( value, Good ); } } },
+    { "wire_out", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Unit.wires = true; for( auto &value : Unit.wire_out ) { Reader.number( value, Good ); } } },
+    { "wire_ground", []( block_reader &Reader, catenary::disconnector_unit &Unit, bool &Good ) { Unit.wires = true; Unit.ground = true; for( auto &value : Unit.wire_ground ) { Reader.number( value, Good ); } } },
+} ) };
+
+bool parse_disconnector_unit( block_reader &Reader, std::vector<catenary::disconnector_unit> &Units ) {
+    catenary::disconnector_unit unit;
+    if( false == Reader.name( "disconnector_unit", unit.name ) ) { return false; }
+    Reader.entry = "disconnector_unit \"" + unit.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "enddisconnector_unit", kDisconnectorUnitKeys, unit, good ) };
+    if( good && closed && ( unit.base.empty() || unit.cradle.empty() || unit.insulator.empty() ) ) {
+        Reader.report( Reader.entry, "needs \"base\", \"cradle\" and \"insulator\"" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "enddisconnector_unit", bad_value::never ) ) { return true; }
+    Units.push_back( unit );
+    return true;
+}
+
+void lpn_mount_path( block_reader &Reader, catenary::lpn_mount &Mount, bool &Good ) {
+    if( Reader.index < Reader.count ) { Mount.model = Reader.tokens[ Reader.index++ ]; std::replace( Mount.model.begin(), Mount.model.end(), '\\', '/' ); } else { Good = false; }
+}
+
+constexpr auto kLpnMountKeys { std::to_array<item_key<catenary::lpn_mount>>( {
+    { "model", lpn_mount_path },
+    { "width", []( block_reader &Reader, catenary::lpn_mount &Mount, bool &Good ) { Reader.number( Mount.width, Good ); } },
+    { "spread", []( block_reader &, catenary::lpn_mount &Mount, bool & ) { Mount.spread = true; } },
+    { "gantry", []( block_reader &Reader, catenary::lpn_mount &Mount, bool &Good ) { Mount.gantry = true; for( auto &value : Mount.beam ) { Reader.number( value, Good ); } } },
+} ) };
+
+bool parse_lpn_mount( block_reader &Reader, std::vector<catenary::lpn_mount> &Mounts ) {
+    // lpn_mount <nazwa> model <ścieżka> width <m> [spread] endlpn_mount / lpn_mount <nazwa> model <ścieżka> gantry <x> <y> <z> endlpn_mount
+    catenary::lpn_mount mount;
+    if( false == Reader.name( "lpn_mount", mount.name ) ) { return false; }
+    Reader.entry = "lpn_mount \"" + mount.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endlpn_mount", kLpnMountKeys, mount, good ) };
+    if( good && closed && ( mount.model.empty() || ( false == mount.gantry && mount.width <= 0.0 ) ) ) {
+        Reader.report( Reader.entry, "needs \"model\" and \"width\" or \"gantry\"" );
+        good = false;
+    }
+    if( false == Reader.accepted( good, closed, "endlpn_mount", bad_value::never ) ) { return true; }
+    if( std::ranges::any_of( Mounts, [ & ]( catenary::lpn_mount const &Other ) { return Other.name == mount.name; } ) ) {
+        Reader.report( Reader.entry, "defined more than once, the first definition stays" );
+        return true;
+    }
+    Mounts.push_back( mount );
+    return true;
+}
+
+void arm_mount( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) {
+    std::pair<std::string, double> mount;
+    Reader.text( mount.first, Good );
+    Reader.number( mount.second, Good );
+    if( Good ) { Arm.mounts.push_back( mount ); }
+}
+
+void arm_profile( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) {
+    // profile <mocowanie> <szerokość słupa> - wysięgniki starej normy wg ceownika słupa
+    std::pair<std::string, double> profile;
+    Reader.text( profile.first, Good );
+    Reader.number( profile.second, Good );
+    if( Good ) { Arm.profiles.push_back( profile ); }
+}
+
+void arm_earth( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) {
+    for( auto &value : Arm.earth ) { Reader.number( value, Good ); }
+    Arm.has_earth = true;
+    std::copy( std::begin( Arm.earth ), std::end( Arm.earth ), Arm.earth_end );
+}
+
+constexpr auto kEarthingArmKeys { std::to_array<item_key<catenary::earthing_arm>>( {
+    { "back", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.text( Arm.back, Good ); } },
+    { "body", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.text( Arm.body, Good ); } },
+    { "long", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.text( Arm.longer, Good ); } },
+    { "wire", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { for( auto &value : Arm.wire ) { Reader.number( value, Good ); } } },
+    { "plate", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.number( Arm.plate, Good ); } },
+    { "turn", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.number( Arm.turn, Good ); } },
+    { "back_turn", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.number( Arm.back_turn, Good ); } },
+    { "wire_end", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { for( auto &value : Arm.wire_end ) { Reader.number( value, Good ); } Arm.has_wire_end = true; } },
+    { "earth", arm_earth },
+    { "earth_end", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { for( auto &value : Arm.earth_end ) { Reader.number( value, Good ); } } },
+    { "skin", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.text( Arm.skin, Good ); } },
+    { "skin_default", []( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) { Reader.text( Arm.skin_default, Good ); } },
+    { "mount", arm_mount },
+    { "profile", arm_profile },
+} ) };
+
+using earthing_arms = std::map<std::string, catenary::earthing_arm, std::less<>>;
+
+bool parse_earthing_arm( block_reader &Reader, std::string const &Token, earthing_arms &Arresters, earthing_arms &Arms ) {
+    // earthing_arm <nazwa> [body <wysięgnik>] back <tył> wire <x> <y> <z> plate <m> mount <mocowanie> <głębokość max> ... endearthing_arm
+    // arrester <nazwa> ... endarrester - odgromnik rożkowy 7310, te same pola (wire = punkt wpięcia linki 9812-6)
+    auto const isarrester { Token == "arrester" };
+    auto const ending { "end" + Token };
+    catenary::earthing_arm arm;
+    if( false == Reader.name( Token, arm.name ) ) { return false; }
+    Reader.entry = Token + " \"" + arm.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, ending, kEarthingArmKeys, arm, good ) };
+    if( good && closed && arm.mounts.empty() && arm.profiles.empty() ) { Reader.report( Reader.entry, "needs at least one \"mount\" or \"profile\"" ); return true; }
+    if( false == Reader.accepted( good, closed, ending, bad_value::unless_reported ) ) { return true; }
+    std::sort( arm.mounts.begin(), arm.mounts.end(), []( auto const &A, auto const &B ) { return A.second < B.second; } );
+    store_first( Reader, isarrester ? Arresters : Arms, arm.name, arm );
+    return true;
+}
+
+// ścieżka modelu albo tekstury słupa: ukośniki w jedną stronę
+void pole_path( block_reader &Reader, std::string &Value, bool &Good ) {
+    Reader.text( Value, Good );
+    std::replace( Value.begin(), Value.end(), '\\', '/' );
+}
+
+void pole_guy( block_reader &Reader, cantilever_pole &Pole, bool &Good ) {
+    std::array<double, 3> point { 0.0, 0.0, 0.0 };
+    for( auto &value : point ) { Reader.number( value, Good ); }
+    if( Pole.guys.size() < 4 ) { Pole.guys.push_back( point ); }
+    else { Reader.report( Reader.entry, "takes up to 4 \"guy\" points, the rest are skipped" ); }
+}
+
+constexpr auto kPoleKeys { std::to_array<item_key<cantilever_pole>>( {
+    { "model", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { pole_path( Reader, Pole.model, Good ); } },
+    { "foundation", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { pole_path( Reader, Pole.foundation, Good ); } },
+    { "skin", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { pole_path( Reader, Pole.skin, Good ); } },
+    { "foundation_skin", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { pole_path( Reader, Pole.foundation_skin, Good ); } },
+    { "top", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.top, Good ); } },
+    { "length", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.length, Good ); } },
+    { "depth", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.depth_top, Good ); Reader.number( Pole.depth_base, Good ); } },
+    { "width", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.width, Good ); } },
+    { "mount_max", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.mount_max, Good ); } },
+    { "mount_min", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.mount_min, Good ); Pole.has_mount_min = true; } },
+    { "turn", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.number( Pole.turn, Good ); } },
+    { "drop", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.drop, Good ); } },
+    { "strut", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.strut, Good ); } },
+    { "stay", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.stay, Good ); } },
+    { "steady", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.steady, Good ); } },
+    { "console", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.console, Good ); } },
+    { "steady_console", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.steady_console, Good ); } },
+    { "earthing", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.earthing, Good ); } },
+    { "earthing_back", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.earthing_back, Good ); } },
+    { "earthing_arm", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.earthing_arm, Good ); } },
+    { "arrester", []( block_reader &Reader, cantilever_pole &Pole, bool &Good ) { Reader.text( Pole.arrester, Good ); } },
+    { "feeder", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.feeder = true; } },
+    { "arrester_earth", []( block_reader &, cantilever_pole &Pole, bool & ) { Pole.arrester_earth = true; } },
+    { "guy", pole_guy },
+} ) };
+
+bool parse_pole( block_reader &Reader, std::map<std::string, cantilever_pole, std::less<>> &Poles ) {
+    cantilever_pole pole;
+    if( false == Reader.name( "pole", pole.name ) ) { return false; }
+    Reader.entry = "pole \"" + pole.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endpole", kPoleKeys, pole, good ) };
+    if( good && closed && ( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) ) {
+        Reader.report( Reader.entry, R"(needs "length" and both "depth" values above zero)" ); return true;
+    }
+    if( false == Reader.accepted( good, closed, "endpole", bad_value::unless_reported ) ) { return true; }
+    store_first( Reader, Poles, pole.name, pole );
+    return true;
+}
+
+constexpr auto kMountKeys { std::to_array<item_key<cantilever_mount>>( {
+    { "back", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.text( Mount.back, Good ); } },
+    { "console", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Mount.console = true; Reader.number( Mount.console_x[ 0 ], Good ); Reader.number( Mount.console_x[ 1 ], Good ); Reader.number( Mount.console_face, Good ); } },
+    { "hinge", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.text( Mount.hinge, Good ); Reader.number( Mount.hinge_eye[ 0 ], Good ); Reader.number( Mount.hinge_eye[ 1 ], Good ); } },
+    { "rod", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.text( Mount.rod, Good ); } },
+    { "twin", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.text( Mount.twin, Good ); } },
+    { "axis", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.number( Mount.point[ 0 ], Good ); Reader.number( Mount.point[ 1 ], Good ); } },
+    { "eye", []( block_reader &Reader, cantilever_mount &Mount, bool &Good ) { Reader.number( Mount.point[ 0 ], Good ); Reader.number( Mount.point[ 1 ], Good ); } },
+} ) };
+
+bool parse_mount( block_reader &Reader, std::map<std::string, cantilever_mount, std::less<>> &Mounts ) {
+    cantilever_mount mount;
+    if( false == Reader.name( "mount", mount.name ) ) { return false; }
+    Reader.entry = "mount \"" + mount.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endmount", kMountKeys, mount, good ) };
+    if( false == Reader.accepted( good, closed, "endmount", bad_value::unless_reported ) ) { return true; }
+    store_first( Reader, Mounts, mount.name, mount );
+    return true;
+}
+
+constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
+    { "model", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.model, Good ); std::replace( Mast.model.begin(), Mast.model.end(), '\\', '/' ); } },
+    { "width", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.width, Good ); } },
+    { "length", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.length, Good ); } },
+    { "height", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.height, Good ); } },
+    { "mount", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.mount_low, Good ); Reader.number( Mast.mount_high, Good ); } },
+    { "offset", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.offset, Good ); } },
+    { "through", []( block_reader &, gantry_mast &Mast, bool & ) { Mast.through = true; } },
+    { "end", []( block_reader &, gantry_mast &Mast, bool & ) { Mast.through = false; } },
+    { "strut", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.strut, Good ); } },
+    { "stay", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.stay, Good ); } },
+    { "steady", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.steady, Good ); } },
+    { "console", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.console, Good ); } },
+    { "steady_console", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.steady_console, Good ); } },
+    { "below_beam", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.below_beam, Good ); } },
+    { "semi", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.semi, Good ); } },
+    { "sides", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { double sides { 1.0 }; Reader.number( sides, Good ); Mast.sides = ( sides > 1.5 ? 2 : 1 ); } },
+    { "turn", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.turn, Good ); } },
+    { "drop", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.drop, Good ); } },
+} ) };
+
+// półbramka: dźwigar w modelu słupa - w katalogu pojedynczy element bez modelu, pod nazwą słupa
+void register_semi_beam( block_reader const &Reader, gantry_mast const &Mast, std::map<std::string, gantry_beam, std::less<>> &Beams ) {
+    gantry_beam integrated;
+    integrated.name = Mast.name;
+    integrated.span = Mast.semi;
+    integrated.drop = Mast.drop;
+    integrated.single = true;
+    integrated.semi = true;
+    if( false == Beams.emplace( Mast.name, integrated ).second ) { Reader.report( Reader.entry, "is a semi-gantry with the name of a beam; its beam isn't registered" ); }
+}
+
+// słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
+// bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
+void register_mast_pole( block_reader const &Reader, gantry_mast const &Mast, std::map<std::string, cantilever_pole, std::less<>> &Poles ) {
+    cantilever_pole pole;
+    pole.name = Mast.name;
+    pole.gantry = true;
+    pole.top = Mast.height;
+    pole.length = Mast.height;
+    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
+    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
+    pole.depth_top = pole.depth_base = Mast.offset > 0.0 ? 2.0 * Mast.offset : Mast.length;
+    pole.mast_low = Mast.mount_low;
+    pole.mast_high = Mast.mount_high > 0.0 ? Mast.mount_high : Mast.mount_low;
+    pole.below_beam = Mast.below_beam;
+    pole.mount_max = Mast.mount_low - Mast.below_beam;
+    pole.strut = Mast.strut;
+    pole.stay = Mast.stay;
+    pole.steady = Mast.steady;
+    pole.console = Mast.console;
+    pole.steady_console = Mast.steady_console;
+    if( false == Poles.emplace( Mast.name, pole ).second ) { Reader.report( Reader.entry, "has the name of a pole, it can't carry cantilevers" ); }
+}
+
+// konstrukcje bramek: mast <nazwa> model … endmast
+bool parse_mast( block_reader &Reader, std::map<std::string, gantry_mast, std::less<>> &Masts, std::map<std::string, gantry_beam, std::less<>> &Beams, std::map<std::string, cantilever_pole, std::less<>> &Poles ) {
+    gantry_mast mast;
+    if( false == Reader.name( "mast", mast.name ) ) { return false; }
+    Reader.entry = "mast \"" + mast.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endmast", kMastKeys, mast, good ) };
+    if( false == Reader.accepted( good, closed, "endmast", bad_value::always ) ) { return true; }
+    if( mast.model.empty() || mast.mount_low <= 0.0 ) { Reader.report( Reader.entry, R"(needs "model" and "mount")" ); return true; }
+    if( false == Masts.emplace( mast.name, mast ).second ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); return true; }
+    if( mast.semi > 0.0 ) { register_semi_beam( Reader, mast, Beams ); }
+    if( false == mast.strut.empty() && false == mast.stay.empty() ) { register_mast_pole( Reader, mast, Poles ); }
+    return true;
+}
+
+constexpr auto kBeamKeys { std::to_array<item_key<gantry_beam>>( {
+    { "model", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.model, Good ); std::replace( Beam.model.begin(), Beam.model.end(), '\\', '/' ); } },
+    { "span", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.span, Good ); } },
+    { "drop", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.drop, Good ); } },
+    { "single", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.single = true; } },
+    { "turn", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.turn, Good ); } },
+} ) };
+
+// konstrukcje bramek: beam <nazwa> model … endbeam
+bool parse_beam( block_reader &Reader, std::map<std::string, gantry_beam, std::less<>> &Beams ) {
+    gantry_beam beam;
+    if( false == Reader.name( "beam", beam.name ) ) { return false; }
+    Reader.entry = "beam \"" + beam.name + "\"";
+    auto good { true };
+    auto const closed { read_block( Reader, "endbeam", kBeamKeys, beam, good ) };
+    if( false == Reader.accepted( good, closed, "endbeam", bad_value::always ) ) { return true; }
+    if( beam.model.empty() || beam.span <= 0.0 ) { Reader.report( Reader.entry, R"(needs "model" and "span")" ); return true; }
+    if( false == Beams.emplace( beam.name, beam ).second ) { Reader.report( Reader.entry, "defined more than once, the first definition stays" ); }
+    return true;
+}
+
+// liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów. false dla nieznanego klocka
+bool wanted_arguments( block_reader const &Reader, std::string const &Op, std::size_t &Wanted ) {
+    if( Op == "line" ) {
+        Wanted = 3;
+        if( Reader.index + 2 < Reader.count ) {
+            auto const &how { Reader.tokens[ Reader.index + 2 ] };
+            Wanted += ( how == "dir" ? 2 : ( how == "toward" || how == "along" ? 1 : 0 ) );
+        }
+        return true;
+    }
+    auto const signature { step_signature( Op ) };
+    if( signature == nullptr ) { return false; }
+    Wanted = signature->size();
+    return true;
+}
+
+// klocek sposobu składania z jego argumentami; false psuje wpis
+bool assembly_step( block_reader &Reader, cantilever_step &Step, cantilever_assembly &Assembly, std::vector<std::size_t> &Open ) {
+    std::size_t wanted { 0 };
+    if( false == wanted_arguments( Reader, Step.op, wanted ) ) { Reader.report( Reader.entry, "unknown step \"" + Step.op + "\"" ); return false; }
+    for( std::size_t word = 0; word < wanted && Reader.index < Reader.count; ++word ) { Step.words.push_back( Reader.tokens[ Reader.index++ ] ); }
+    if( std::string reason; Step.words.size() != wanted || false == valid_step( Step.op, Step.words, reason ) ) {
+        Reader.report( Reader.entry, "step \"" + Step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
+        return false;
+    }
+    if( Step.op == "repeat" ) { Open.push_back( Assembly.steps.size() ); }
+    if( Step.op == "endrepeat" ) {
+        if( Open.empty() ) { Reader.report( Reader.entry, R"("endrepeat" without "repeat")" ); return false; }
+        Assembly.steps[ Open.back() ].end = Assembly.steps.size() + 1;
+        Open.pop_back();
+    }
+    Assembly.steps.push_back( Step );
+    return true;
+}
+
+bool parse_assembly( block_reader &Reader, std::map<std::string, cantilever_assembly, std::less<>> &Assemblies ) {
+    cantilever_assembly assembly;
+    if( false == Reader.name( "assembly", assembly.name ) ) { return false; }
+    Reader.entry = "assembly \"" + assembly.name + "\"";
+    auto good { true };
+    auto closed { false };
+    std::vector<std::size_t> open;
+    while( Reader.index < Reader.count && good ) {
+        cantilever_step step;
+        step.op = Reader.tokens[ Reader.index++ ];
+        if( step.op == "endassembly" ) { closed = true; break; }
+        if( false == assembly_step( Reader, step, assembly, open ) ) { good = false; break; }
+    }
+    if( good && closed && false == open.empty() ) { Reader.report( Reader.entry, R"("repeat" without "endrepeat")" ); return true; }
+    if( false == Reader.accepted( good, closed, "endassembly", bad_value::never ) ) { return true; }
+    store_first( Reader, Assemblies, assembly.name, assembly );
+    return true;
+}
+
+bool parse_models( block_reader &Reader, std::string &Models ) {
+    if( Reader.index >= Reader.count ) { Reader.report( "", "\"models\" without a path" ); return false; }
+    Models = Reader.tokens[ Reader.index++ ];
+    std::replace( Models.begin(), Models.end(), '\\', '/' );
+    if( Models.back() != '/' ) { Models += '/'; }
+    return true;
+}
+
+void rules_pulloff_drop( block_reader &Reader, cantilever_rules &Rules, bool &Good ) {
+    // pulloff_drop <liczba par> a b a b ...
+    double pairs { 0.0 };
+    Reader.number( pairs, Good );
+    Rules.pulloff_drop.clear();
+    for( int k = 0; Good && k < static_cast<int>( pairs ); ++k ) {
+        double a { 0.0 }, b { 0.0 };
+        Reader.number( a, Good ); Reader.number( b, Good );
+        Rules.pulloff_drop.emplace_back( a, b );
+    }
+    std::sort( Rules.pulloff_drop.begin(), Rules.pulloff_drop.end() );
+}
+
+constexpr auto kRulesKeys { std::to_array<item_key<cantilever_rules>>( {
+    { "stay_gap", []( block_reader &Reader, cantilever_rules &Rules, bool &Good ) { Reader.number( Rules.stay_gap_min, Good ); Reader.number( Rules.stay_gap, Good ); Reader.number( Rules.stay_gap_max, Good ); } },
+    { "clamp_margin", []( block_reader &Reader, cantilever_rules &Rules, bool &Good ) { Reader.number( Rules.clamp_margin, Good ); } },
+    { "cord_clamp_inset", []( block_reader &Reader, cantilever_rules &Rules, bool &Good ) { Reader.number( Rules.cord_clamp_inset, Good ); } },
+    { "umbrella_spread", []( block_reader &Reader, cantilever_rules &Rules, bool &Good ) { Reader.number( Rules.umbrella_spread, Good ); } },
+    { "pulloff_drop", rules_pulloff_drop },
+} ) };
+
+void parse_rules( block_reader &Reader, cantilever_rules &Rules ) {
+    auto good { true };
+    auto changed { Rules };
+    Reader.entry = "rules";
+    auto const closed { read_block( Reader, "endrules", kRulesKeys, changed, good ) };
+    if( false == Reader.accepted( good, closed, "endrules", bad_value::unless_reported ) ) { return; }
+    Rules = changed;
+}
+
+// spójność: schemat ma wskazywać istniejące części i zestaw ramion
+void check_references( block_reader const &Reader, cantilever_catalog const &Catalog, std::map<std::string, cantilever_registration, std::less<>> const &Registrations,
+    std::map<std::string, cantilever_assembly, std::less<>> const &Assemblies ) {
+    auto const &parts { Catalog.parts() };
+    for( auto const &scheme : Catalog.schemes() ) {
+        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
+        if( false == scheme.second.registration.empty() && !Registrations.contains( scheme.second.registration ) ) { Reader.report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
+        if( !Assemblies.contains( scheme.second.assembly ) ) { Reader.report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
+        for( auto const &role : scheme.second.roles ) {
+            if( !parts.contains( role.second ) ) { Reader.report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
+        }
+    }
+    for( auto const &part : parts ) {
+        for( auto const &member : part.second.members ) {
+            if( !parts.contains( member.part ) ) { Reader.report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
+        }
+    }
+}
+
+} // namespace
+
 void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::string const &Source, std::vector<std::string> &Errors ) {
 
-    auto const count { Tokens.size() };
-    std::size_t index { 0 };
-    auto const report = [ & ]( std::string const &Entry, std::string const &Reason ) {
-        Errors.push_back( "Bad cantilever file \"" + Source + "\"" + ( Entry.empty() ? "" : ", " + Entry ) + ": " + Reason );
-    };
-    // kolejna liczba wpisu; brak albo zły zapis psują wpis
-    auto const number = [ & ]( double &Value, bool &Good ) {
-        if( index >= count || false == to_number( Tokens[ index ], Value ) ) { Good = false; return; }
-        ++index;
-    };
-    // pominięcie reszty zepsutego wpisu
-    auto const skip = [ & ]() {
-        while( index < count && !block_ends.contains( Tokens[ index ] ) && !block_starts.contains( Tokens[ index ] ) ) { ++index; }
-        if( index < count && block_ends.contains( Tokens[ index ] ) ) { ++index; }
-    };
-
-    while( index < count ) {
-        auto const token { Tokens[ index++ ] };
-
-        if( token == "part" ) {
-            if( index >= count ) { report( "", "\"part\" without a name" ); break; }
-            cantilever_part part;
-            part.name = Tokens[ index++ ];
-            auto const entry { "part \"" + part.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endpart" ) { closed = true; break; }
-                if( key == "kind" ) { if( index < count ) { part.kind = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "length" ) { number( part.length, good ); }
-                else if( key == "clearance" ) { number( part.clearance, good ); }
-                else if( key == "pin" ) { number( part.pin, good ); }
-                else if( key == "radius" ) { number( part.radius, good ); }
-                else if( key == "model" ) { if( index < count ) { part.model = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "girth" ) { number( part.girth, good ); }
-                else if( key == "solid" ) { number( part.solid, good ); }
-                else if( key == "steel" ) { part.steel = true; }
-                else if( key == "skin" ) { if( index < count ) { part.skin = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "skin_default" ) { if( index < count ) { part.skin_default = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "eye" ) { number( part.eye, good ); }
-                else if( key == "hook" ) { number( part.hook[ 0 ], good ); number( part.hook[ 1 ], good ); }
-                else if( key == "end" ) { number( part.end[ 0 ], good ); number( part.end[ 1 ], good ); }
-                else if( key == "point" ) {
-                    if( index < count ) {
-                        auto const name { Tokens[ index++ ] };
-                        double y { 0.0 };
-                        double z { 0.0 };
-                        number( y, good ); number( z, good );
-                        part.points[ name ] = { y, z };
-                    }
-                    else { good = false; }
-                }
-                else if( key == "pointx" ) {
-                    // składowa X punktu (wzdłuż toru): pointx <nazwa> <x>
-                    if( index < count ) {
-                        auto const name { Tokens[ index++ ] };
-                        double x { 0.0 };
-                        number( x, good );
-                        part.points_x[ name ] = x;
-                    }
-                    else { good = false; }
-                }
-                else if( key == "member" ) {
-                    cantilever_member member;
-                    if( index < count ) { member.part = Tokens[ index++ ]; } else { good = false; }
-                    for( auto &value : member.position ) { number( value, good ); }
-                    number( member.yaw, good );
-                    if( good ) { part.members.push_back( member ); }
-                }
-                else if( key == "holes" ) {
-                    double value { 0.0 };
-                    while( index < count && to_number( Tokens[ index ], value ) ) { part.holes.push_back( value ); ++index; }
-                    if( part.holes.empty() ) { good = false; }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endpart\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( m_parts.contains( part.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_parts.emplace( part.name, part );
-            continue;
-        }
-
-        if( token == "registration" ) {
-            if( index >= count ) { report( "", "\"registration\" without a name" ); break; }
-            cantilever_registration registration;
-            registration.name = Tokens[ index++ ];
-            auto const entry { "registration \"" + registration.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endregistration" ) { closed = true; break; }
-                if( key == "tube" ) { number( registration.tube, good ); }
-                else if( key == "clamp" ) { number( registration.clamp, good ); }
-                else if( key == "item" ) {
-                    cantilever_item item;
-                    if( index < count ) { item.part = Tokens[ index++ ]; } else { good = false; }
-                    for( auto &value : item.position ) { number( value, good ); }
-                    for( auto &value : item.rotation ) { number( value, good ); }
-                    if( good ) { registration.items.push_back( item ); }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endregistration\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( m_registrations.contains( registration.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_registrations.emplace( registration.name, registration );
-            continue;
-        }
-
-        if( token == "scheme" ) {
-            cantilever_scheme scheme;
-            auto good { true };
-            double card { 0.0 };
-            double execution { 0.0 };
-            auto const name { ( index < count ? Tokens[ index ] : std::string() ) + ( index + 1 < count ? " " + Tokens[ index + 1 ] : std::string() ) };
-            auto const entry { "scheme \"" + name + "\"" };
-            number( card, good );
-            number( execution, good );
-            scheme.card = static_cast<int>( card );
-            scheme.execution = static_cast<int>( execution );
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endscheme" ) { closed = true; break; }
-                if( key == "reach" ) { number( scheme.reach_min, good ); number( scheme.reach_max, good ); }
-                else if( key == "height" ) { number( scheme.height, good ); }
-                else if( key == "registration" ) { if( index < count ) { scheme.registration = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "assembly" ) { if( index < count ) { scheme.assembly = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "tube_steps" ) {
-                    double value { 0.0 };
-                    while( index < count && to_number( Tokens[ index ], value ) ) { scheme.tube_steps.push_back( value ); ++index; }
-                    if( scheme.tube_steps.empty() ) { good = false; }
-                    std::sort( scheme.tube_steps.begin(), scheme.tube_steps.end() );
-                }
-                else if( key == "tube_prefer" ) { number( scheme.tube_prefer, good ); }
-                else if( key == "mount" ) {
-                    auto const which { index < count ? Tokens[ index++ ] : std::string() };
-                    if( which == "stay" ) { number( scheme.mount_stay, good ); }
-                    else if( which == "strut" ) { number( scheme.mount_strut, good ); }
-                    else if( which == "steady" ) { number( scheme.mount_steady, good ); scheme.steady_mounted = true; }
-                    else if( which == "upper" ) { number( scheme.mount_upper, good ); scheme.upper_mounted = true; }
-                    else { report( entry, "unknown mount \"" + which + "\"" ); good = false; }
-                }
-                else if( key == "role" ) {
-                    if( index + 1 < count ) { scheme.roles[ Tokens[ index ] ] = Tokens[ index + 1 ]; index += 2; } else { good = false; }
-                }
-                else if( key == "pulloff" ) { scheme.pulloff = true; scheme.steady_mounted = true; }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endscheme\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            auto const key { std::make_pair( scheme.card, scheme.execution ) };
-            if( m_schemes.contains( key ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_schemes.emplace( key, scheme );
-            continue;
-        }
-
-        if( token == "earthing_line" ) {
-            // earthing_line <nazwa> diameter <m> mass <kg/m> tension <daN> chain <rodzaj> <część> <m> ... endearthing_line
-            if( index >= count ) { report( "", "\"earthing_line\" without a name" ); break; }
-            catenary::earthing_line line;
-            line.name = Tokens[ index++ ];
-            auto const entry { "earthing_line \"" + line.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            std::string kind;
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endearthing_line" ) { closed = true; break; }
-                if( key == "diameter" ) { number( line.diameter, good ); }
-                else if( key == "feeder" ) { line.feeder = true; }
-                else if( key == "lpn" ) { line.lpn = true; }
-                else if( key == "lpn_through" ) { if( index < count ) { line.lpn_through = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "lpn_strain" ) { if( index < count ) { line.lpn_strain = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "description" ) {
-                    // description <słowa...> enddescription
-                    std::string text;
-                    while( index < count && Tokens[ index ] != "enddescription" ) { text += ( text.empty() ? "" : " " ) + Tokens[ index++ ]; }
-                    if( index < count ) { ++index; } else { good = false; }
-                    line.description = text;
-                }
-                else if( key == "arms" ) {
-                    // arms <wysięgnik> ... (do następnego słowa kluczowego - nazwy wpisów earthing_arm)
-                    static std::set<std::string> const keywords { "endearthing_line", "diameter", "feeder", "description", "arms", "insulator", "insulator_new",
-                        "mass", "tension", "gantry", "gantry_arm", "brackets", "jumper", "guide", "chain" };
-                    while( index < count && keywords.count( Tokens[ index ] ) == 0 ) { line.arms.push_back( Tokens[ index++ ] ); }
-                    if( line.arms.empty() ) { good = false; }
-                }
-                else if( key == "insulator" || key == "insulator_new" ) {
-                    // insulator <część> wire <z>
-                    auto &part { key == "insulator" ? line.insulator : line.insulator_new };
-                    auto &wire { key == "insulator" ? line.insulator_wire : line.insulator_new_wire };
-                    if( index < count ) { part = Tokens[ index++ ]; } else { good = false; }
-                    if( index < count && Tokens[ index ] == "wire" ) { ++index; number( wire, good ); } else { good = false; }
-                }
-                else if( key == "mass" ) { number( line.mass, good ); }
-                else if( key == "tension" ) { number( line.tension, good ); }
-                else if( key == "gantry" ) {
-                    // gantry <część> top <m> wire <x> <y> <z>
-                    if( index < count ) { line.gantry_part = Tokens[ index++ ]; } else { good = false; }
-                    if( index < count && Tokens[ index ] == "top" ) { ++index; number( line.gantry_top, good ); }
-                    if( index < count && Tokens[ index ] == "wire" ) { ++index; for( auto &value : line.gantry_wire ) { number( value, good ); } }
-                }
-                else if( key == "gantry_arm" ) {
-                    // gantry_arm <model> drop <m> wire <x> <y> <z>
-                    if( index < count ) { line.gantry_arm = Tokens[ index++ ]; } else { good = false; }
-                    if( index < count && Tokens[ index ] == "drop" ) { ++index; number( line.gantry_arm_drop, good ); }
-                    if( index < count && Tokens[ index ] == "wire" ) { ++index; for( auto &value : line.gantry_arm_wire ) { number( value, good ); } }
-                }
-                else if( key == "brackets" ) { if( index < count ) { line.brackets = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "jumper" ) {
-                    // jumper diameter <m> along <m> drop <m>
-                    while( index + 1 < count && ( Tokens[ index ] == "diameter" || Tokens[ index ] == "along" || Tokens[ index ] == "drop" || Tokens[ index ] == "rise" ) ) {
-                        auto const which { Tokens[ index++ ] };
-                        number( which == "diameter" ? line.jumper_diameter : which == "along" ? line.jumper_along : which == "rise" ? line.jumper_rise : line.jumper_drop, good );
-                    }
-                }
-                else if( key == "guide" ) {
-                    // guide <część> x y z [x y z ...]
-                    std::string part;
-                    if( index < count ) { part = Tokens[ index++ ]; } else { good = false; }
-                    std::array<double, 3> point;
-                    while( index + 2 < count && to_number( Tokens[ index ], point[ 0 ] ) && to_number( Tokens[ index + 1 ], point[ 1 ] ) && to_number( Tokens[ index + 2 ], point[ 2 ] ) ) {
-                        line.guides[ part ].push_back( point );
-                        index += 3;
-                    }
-                }
-                else if( key == "chain" ) {
-                    if( index < count ) { kind = Tokens[ index++ ]; line.chains[ kind ]; } else { good = false; }
-                    // części do następnego słowa kluczowego: para nazwa - długość
-                    double value { 0.0 };
-                    while( index + 1 < count && to_number( Tokens[ index + 1 ], value ) && Tokens[ index ] != "chain" && Tokens[ index ] != "endearthing_line" ) {
-                        catenary::earthing_link link;
-                        link.part = Tokens[ index ];
-                        if( false == link.part.empty() && link.part.back() == '~' ) { link.reversed = true; link.part.pop_back(); }
-                        link.length = value;
-                        line.chains[ kind ].push_back( link );
-                        index += 2;
-                    }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endearthing_line\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( earthing_line( line.name ) != nullptr ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_earthing_lines.push_back( line );
-            continue;
-        }
-
-        if( token == "lpn" ) {
-            // lpn <nazwa> model <ścieżka> through|strain [high] [arrester] wire <x> <y> <z> ... endlpn
-            if( index >= count ) { report( "", "\"lpn\" without a name" ); break; }
-            catenary::lpn_model model;
-            model.name = Tokens[ index++ ];
-            auto const entry { "lpn \"" + model.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endlpn" ) { closed = true; break; }
-                if( key == "model" ) { if( index < count ) { model.model = Tokens[ index++ ]; std::replace( model.model.begin(), model.model.end(), '\\', '/' ); } else { good = false; } }
-                else if( key == "through" ) { model.strain = false; }
-                else if( key == "strain" ) { model.strain = true; }
-                else if( key == "high" ) { model.high = true; }
-                else if( key == "arrester" ) { model.arrester = true; }
-                else if( key == "swing" ) { model.swing = true; }
-                else if( key == "terminal" ) { model.terminal = true; }
-                else if( key == "wire" ) {
-                    std::array<double, 3> point {};
-                    for( auto &value : point ) { number( value, good ); }
-                    model.wires.push_back( point );
-                }
-                else if( key == "mount" ) {
-                    catenary::lpn_model::pivot pivot;
-                    for( auto &value : pivot.position ) { number( value, good ); }
-                    if( good && index < count && Tokens[ index ] == "axes" ) {
-                        ++index;
-                        for( auto &value : pivot.axes ) { number( value, good ); }
-                    }
-                    model.mounts.push_back( pivot );
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( good && closed && ( model.model.empty() || model.wires.empty() || ( ( model.strain || model.terminal ) && model.wires.size() % 2 != 0 ) ) ) {
-                report( entry, "needs \"model\" and its wires (a strain one an even number of them)" );
-                good = false;
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endlpn\"" ); }
-                skip();
-                continue;
-            }
-            if( m_lpn_models.count( model.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_lpn_models.emplace( model.name, model );
-            continue;
-        }
-
-        if( token == "disconnector_unit" ) {
-            if( index >= count ) { report( "", "\"disconnector_unit\" without a name" ); break; }
-            catenary::disconnector_unit unit;
-            unit.name = Tokens[ index++ ];
-            auto const entry { "disconnector_unit \"" + unit.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "enddisconnector_unit" ) { closed = true; break; }
-                if( key == "base" || key == "cradle" || key == "insulator" ) {
-                    if( index >= count ) { good = false; break; }
-                    ( key == "base" ? unit.base : key == "cradle" ? unit.cradle : unit.insulator ) = Tokens[ index++ ];
-                }
-                else if( key == "swing" ) { for( auto &value : unit.swing ) { number( value, good ); } }
-                else if( key == "push" ) { for( auto &value : unit.push ) { number( value, good ); } }
-                else if( key == "push_end" ) { for( auto &value : unit.push_end ) { number( value, good ); } }
-                else if( key == "rod" ) { for( auto &value : unit.rod ) { number( value, good ); } }
-                else if( key == "wire_in" ) { unit.wires = true; for( auto &value : unit.wire_in ) { number( value, good ); } }
-                else if( key == "wire_out" ) { unit.wires = true; for( auto &value : unit.wire_out ) { number( value, good ); } }
-                else if( key == "wire_ground" ) { unit.wires = true; unit.ground = true; for( auto &value : unit.wire_ground ) { number( value, good ); } }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( good && closed && ( unit.base.empty() || unit.cradle.empty() || unit.insulator.empty() ) ) {
-                report( entry, "needs \"base\", \"cradle\" and \"insulator\"" );
-                good = false;
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"enddisconnector_unit\"" ); }
-                skip();
-                continue;
-            }
-            m_disconnector_units.push_back( unit );
-            continue;
-        }
-
-        if( token == "lpn_mount" ) {
-            // lpn_mount <nazwa> model <ścieżka> width <m> [spread] endlpn_mount / lpn_mount <nazwa> model <ścieżka> gantry <x> <y> <z> endlpn_mount
-            if( index >= count ) { report( "", "\"lpn_mount\" without a name" ); break; }
-            catenary::lpn_mount mount;
-            mount.name = Tokens[ index++ ];
-            auto const entry { "lpn_mount \"" + mount.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endlpn_mount" ) { closed = true; break; }
-                if( key == "model" ) { if( index < count ) { mount.model = Tokens[ index++ ]; std::replace( mount.model.begin(), mount.model.end(), '\\', '/' ); } else { good = false; } }
-                else if( key == "width" ) { number( mount.width, good ); }
-                else if( key == "spread" ) { mount.spread = true; }
-                else if( key == "gantry" ) {
-                    mount.gantry = true;
-                    for( auto &value : mount.beam ) { number( value, good ); }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( good && closed && ( mount.model.empty() || ( false == mount.gantry && mount.width <= 0.0 ) ) ) {
-                report( entry, "needs \"model\" and \"width\" or \"gantry\"" );
-                good = false;
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endlpn_mount\"" ); }
-                skip();
-                continue;
-            }
-            if( std::ranges::any_of( m_lpn_mounts, [ & ]( catenary::lpn_mount const &Other ) { return Other.name == mount.name; } ) ) {
-                report( entry, "defined more than once, the first definition stays" );
-                continue;
-            }
-            m_lpn_mounts.push_back( mount );
-            continue;
-        }
-
-        if( token == "earthing_arm" || token == "arrester" ) {
-            // earthing_arm <nazwa> [body <wysięgnik>] back <tył> wire <x> <y> <z> plate <m> mount <mocowanie> <głębokość max> ... endearthing_arm
-            // arrester <nazwa> ... endarrester - odgromnik rożkowy 7310, te same pola (wire = punkt wpięcia linki 9812-6)
-            auto const isarrester { token == "arrester" };
-            auto const ending { "end" + token };
-            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
-            catenary::earthing_arm arm;
-            arm.name = Tokens[ index++ ];
-            auto const entry { token + " \"" + arm.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == ending ) { closed = true; break; }
-                if( key == "back" ) { if( index < count ) { arm.back = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "body" ) { if( index < count ) { arm.body = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "long" ) { if( index < count ) { arm.longer = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "wire" ) { for( auto &value : arm.wire ) { number( value, good ); } }
-                else if( key == "plate" ) { number( arm.plate, good ); }
-                else if( key == "turn" ) { number( arm.turn, good ); }
-                else if( key == "back_turn" ) { number( arm.back_turn, good ); }
-                else if( key == "wire_end" ) { for( auto &value : arm.wire_end ) { number( value, good ); } arm.has_wire_end = true; }
-                else if( key == "earth" ) { for( auto &value : arm.earth ) { number( value, good ); } arm.has_earth = true; std::copy( std::begin( arm.earth ), std::end( arm.earth ), arm.earth_end ); }
-                else if( key == "earth_end" ) { for( auto &value : arm.earth_end ) { number( value, good ); } }
-                else if( key == "skin" ) { if( index < count ) { arm.skin = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "skin_default" ) { if( index < count ) { arm.skin_default = Tokens[ index++ ]; } else { good = false; } }
-                else if( key == "mount" ) {
-                    std::pair<std::string, double> mount;
-                    if( index < count ) { mount.first = Tokens[ index++ ]; } else { good = false; }
-                    number( mount.second, good );
-                    if( good ) { arm.mounts.push_back( mount ); }
-                }
-                else if( key == "profile" ) {
-                    // profile <mocowanie> <szerokość słupa> - wysięgniki starej normy wg ceownika słupa
-                    std::pair<std::string, double> profile;
-                    if( index < count ) { profile.first = Tokens[ index++ ]; } else { good = false; }
-                    number( profile.second, good );
-                    if( good ) { arm.profiles.push_back( profile ); }
-                }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( good && closed && arm.mounts.empty() && arm.profiles.empty() ) { report( entry, "needs at least one \"mount\" or \"profile\"" ); continue; }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            std::sort( arm.mounts.begin(), arm.mounts.end(), []( auto const &A, auto const &B ) { return A.second < B.second; } );
-            auto &target { isarrester ? m_arresters : m_earthing_arms };
-            if( target.find( arm.name ) != target.end() ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            target.emplace( arm.name, arm );
-            continue;
-        }
-
-        if( token == "pole" || token == "mount" ) {
-            auto const ispole { token == "pole" };
-            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
-            cantilever_pole pole;
-            cantilever_mount mount;
-            auto const name { Tokens[ index++ ] };
-            pole.name = name;
-            mount.name = name;
-            auto const entry { token + " \"" + name + "\"" };
-            auto const ending { ispole ? std::string( "endpole" ) : std::string( "endmount" ) };
-            auto good { true };
-            auto closed { false };
-            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == ending ) { closed = true; break; }
-                if( ispole ) {
-                    if( key == "model" ) { text( pole.model ); std::replace( pole.model.begin(), pole.model.end(), '\\', '/' ); }
-                    else if( key == "foundation" ) { text( pole.foundation ); std::replace( pole.foundation.begin(), pole.foundation.end(), '\\', '/' ); }
-                    else if( key == "skin" ) { text( pole.skin ); std::replace( pole.skin.begin(), pole.skin.end(), '\\', '/' ); }
-                    else if( key == "foundation_skin" ) { text( pole.foundation_skin ); std::replace( pole.foundation_skin.begin(), pole.foundation_skin.end(), '\\', '/' ); }
-                    else if( key == "top" ) { number( pole.top, good ); }
-                    else if( key == "length" ) { number( pole.length, good ); }
-                    else if( key == "depth" ) { number( pole.depth_top, good ); number( pole.depth_base, good ); }
-                    else if( key == "width" ) { number( pole.width, good ); }
-                    else if( key == "mount_max" ) { number( pole.mount_max, good ); }
-                    else if( key == "mount_min" ) { number( pole.mount_min, good ); pole.has_mount_min = true; }
-                    else if( key == "turn" ) { number( pole.turn, good ); }
-                    else if( key == "drop" ) { text( pole.drop ); }
-                    else if( key == "strut" ) { text( pole.strut ); }
-                    else if( key == "stay" ) { text( pole.stay ); }
-                    else if( key == "steady" ) { text( pole.steady ); }
-                    else if( key == "console" ) { text( pole.console ); }
-                    else if( key == "steady_console" ) { text( pole.steady_console ); }
-                    else if( key == "earthing" ) { text( pole.earthing ); }
-                    else if( key == "earthing_back" ) { text( pole.earthing_back ); }
-                    else if( key == "earthing_arm" ) { text( pole.earthing_arm ); }
-                    else if( key == "arrester" ) { text( pole.arrester ); }
-                    else if( key == "feeder" ) { pole.feeder = true; }
-                    else if( key == "arrester_earth" ) { pole.arrester_earth = true; }
-                    else if( key == "guy" ) {
-                        std::array<double, 3> point { 0.0, 0.0, 0.0 };
-                        for( auto &value : point ) { number( value, good ); }
-                        if( pole.guys.size() < 4 ) { pole.guys.push_back( point ); }
-                        else { report( entry, "takes up to 4 \"guy\" points, the rest are skipped" ); }
-                    }
-                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-                }
-                else {
-                    if( key == "back" ) { text( mount.back ); }
-                    else if( key == "console" ) { mount.console = true; number( mount.console_x[ 0 ], good ); number( mount.console_x[ 1 ], good ); number( mount.console_face, good ); }
-                    else if( key == "hinge" ) { text( mount.hinge ); number( mount.hinge_eye[ 0 ], good ); number( mount.hinge_eye[ 1 ], good ); }
-                    else if( key == "rod" ) { text( mount.rod ); }
-                    else if( key == "twin" ) { text( mount.twin ); }
-                    else if( key == "axis" || key == "eye" ) { number( mount.point[ 0 ], good ); number( mount.point[ 1 ], good ); }
-                    else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-                }
-            }
-            if( good && closed && ispole && ( pole.length <= 0.0 || pole.depth_top <= 0.0 || pole.depth_base <= 0.0 ) ) {
-                report( entry, R"(needs "length" and both "depth" values above zero)" ); continue;
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else if( Errors.empty() || Errors.back().find( entry ) == std::string::npos ) { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( ispole ) {
-                if( m_poles.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                m_poles.emplace( name, pole );
-            }
-            else {
-                if( m_mounts.contains( name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                m_mounts.emplace( name, mount );
-            }
-            continue;
-        }
-
-        if( token == "mast" || token == "beam" ) {
-            // konstrukcje bramek: mast <nazwa> model … endmast, beam <nazwa> model … endbeam
-            auto const ismast { token == "mast" };
-            if( index >= count ) { report( "", "\"" + token + "\" without a name" ); break; }
-            gantry_mast mast;
-            gantry_beam beam;
-            auto const name { Tokens[ index++ ] };
-            mast.name = beam.name = name;
-            auto const entry { token + " \"" + name + "\"" };
-            auto const ending { ismast ? std::string( "endmast" ) : std::string( "endbeam" ) };
-            auto good { true };
-            auto closed { false };
-            auto const text = [ & ]( std::string &Value ) { if( index < count ) { Value = Tokens[ index++ ]; } else { good = false; } };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == ending ) { closed = true; break; }
-                if( key == "model" ) { text( ismast ? mast.model : beam.model ); auto &model { ismast ? mast.model : beam.model }; std::replace( model.begin(), model.end(), '\\', '/' ); }
-                else if( ismast && key == "width" ) { number( mast.width, good ); }
-                else if( ismast && key == "length" ) { number( mast.length, good ); }
-                else if( ismast && key == "height" ) { number( mast.height, good ); }
-                else if( ismast && key == "mount" ) { number( mast.mount_low, good ); number( mast.mount_high, good ); }
-                else if( ismast && key == "offset" ) { number( mast.offset, good ); }
-                else if( ismast && key == "through" ) { mast.through = true; }
-                else if( ismast && key == "end" ) { mast.through = false; }
-                else if( ismast && key == "strut" ) { text( mast.strut ); }
-                else if( ismast && key == "stay" ) { text( mast.stay ); }
-                else if( ismast && key == "steady" ) { text( mast.steady ); }
-                else if( ismast && key == "console" ) { text( mast.console ); }
-                else if( ismast && key == "steady_console" ) { text( mast.steady_console ); }
-                else if( ismast && key == "below_beam" ) { number( mast.below_beam, good ); }
-                else if( ismast && key == "semi" ) { number( mast.semi, good ); }
-                else if( ismast && key == "sides" ) { double sides { 1.0 }; number( sides, good ); mast.sides = ( sides > 1.5 ? 2 : 1 ); }
-                else if( ismast && key == "turn" ) { number( mast.turn, good ); }
-                else if( ismast && key == "drop" ) { text( mast.drop ); }
-                else if( false == ismast && key == "span" ) { number( beam.span, good ); }
-                else if( false == ismast && key == "drop" ) { text( beam.drop ); }
-                else if( false == ismast && key == "single" ) { beam.single = true; }
-                else if( false == ismast && key == "turn" ) { number( beam.turn, good ); }
-                else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"" + ending + "\"" ); } else { report( entry, "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            if( ismast ) {
-                if( mast.model.empty() || mast.mount_low <= 0.0 ) { report( entry, R"(needs "model" and "mount")" ); continue; }
-                if( false == m_masts.emplace( name, mast ).second ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-                if( mast.semi > 0.0 ) {
-                    // półbramka: dźwigar w modelu słupa - w katalogu pojedynczy element bez modelu, pod nazwą słupa
-                    gantry_beam integrated;
-                    integrated.name = name;
-                    integrated.span = mast.semi;
-                    integrated.drop = mast.drop;
-                    integrated.single = true;
-                    integrated.semi = true;
-                    if( false == m_beams.emplace( name, integrated ).second ) { report( entry, "is a semi-gantry with the name of a beam; its beam isn't registered" ); }
-                }
-                // słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
-                // bramka; głębokość w stronę toru to wymiar wzdłuż dźwigara, mocowania najwyżej pod dźwigarem dolnego poziomu
-                if( false == mast.strut.empty() && false == mast.stay.empty() ) {
-                    cantilever_pole pole;
-                    pole.name = name;
-                    pole.gantry = true;
-                    pole.top = mast.height;
-                    pole.length = mast.height;
-                    // ściana słupa od strony toru tam, gdzie kończy się dźwigar (gantry_beam_ends: oś + offset) - zgłoszenie 2026-10-22:
-                    // z length (0,60) mocowania stały ~0,18 m przed ścianą słupa
-                    pole.depth_top = pole.depth_base = mast.offset > 0.0 ? 2.0 * mast.offset : mast.length;
-                    pole.mast_low = mast.mount_low;
-                    pole.mast_high = mast.mount_high > 0.0 ? mast.mount_high : mast.mount_low;
-                    pole.below_beam = mast.below_beam;
-                    pole.mount_max = mast.mount_low - mast.below_beam;
-                    pole.strut = mast.strut;
-                    pole.stay = mast.stay;
-                    pole.steady = mast.steady;
-                    pole.console = mast.console;
-                    pole.steady_console = mast.steady_console;
-                    if( false == m_poles.emplace( name, pole ).second ) { report( entry, "has the name of a pole, it can't carry cantilevers" ); }
-                }
-            }
-            else {
-                if( beam.model.empty() || beam.span <= 0.0 ) { report( entry, R"(needs "model" and "span")" ); continue; }
-                if( false == m_beams.emplace( name, beam ).second ) { report( entry, "defined more than once, the first definition stays" ); }
-            }
-            continue;
-        }
-
-        if( token == "assembly" ) {
-            if( index >= count ) { report( "", "\"assembly\" without a name" ); break; }
-            cantilever_assembly assembly;
-            assembly.name = Tokens[ index++ ];
-            auto const entry { "assembly \"" + assembly.name + "\"" };
-            auto good { true };
-            auto closed { false };
-            std::vector<std::size_t> open;
-            while( index < count && good ) {
-                cantilever_step step;
-                step.op = Tokens[ index++ ];
-                if( step.op == "endassembly" ) { closed = true; break; }
-                // liczba argumentów z opisu klocka; "line" ma po punkcie początkowym jeden z trzech sposobów
-                std::size_t wanted { 0 };
-                if( step.op == "line" ) {
-                    wanted = 3;
-                    if( index + 2 < count ) {
-                        auto const &how { Tokens[ index + 2 ] };
-                        wanted += ( how == "dir" ? 2 : ( how == "toward" || how == "along" ? 1 : 0 ) );
-                    }
-                }
-                else {
-                    auto const signature { step_signature( step.op ) };
-                    if( signature == nullptr ) { report( entry, "unknown step \"" + step.op + "\"" ); good = false; break; }
-                    wanted = signature->size();
-                }
-                for( std::size_t word = 0; word < wanted && index < count; ++word ) { step.words.push_back( Tokens[ index++ ] ); }
-                if( std::string reason; step.words.size() != wanted || false == valid_step( step.op, step.words, reason ) ) {
-                    report( entry, "step \"" + step.op + "\": " + ( reason.empty() ? std::string( "missing arguments" ) : reason ) );
-                    good = false; break;
-                }
-                if( step.op == "repeat" ) { open.push_back( assembly.steps.size() ); }
-                if( step.op == "endrepeat" ) {
-                    if( open.empty() ) { report( entry, R"("endrepeat" without "repeat")" ); good = false; break; }
-                    assembly.steps[ open.back() ].end = assembly.steps.size() + 1;
-                    open.pop_back();
-                }
-                assembly.steps.push_back( step );
-            }
-            if( good && closed && false == open.empty() ) { report( entry, R"("repeat" without "endrepeat")" ); continue; }
-            if( false == good || false == closed ) {
-                if( good ) { report( entry, "missing \"endassembly\"" ); }
-                skip();
-                continue;
-            }
-            if( m_assemblies.contains( assembly.name ) ) { report( entry, "defined more than once, the first definition stays" ); continue; }
-            m_assemblies.emplace( assembly.name, assembly );
-            continue;
-        }
-
-        if( token == "models" ) {
-            if( index >= count ) { report( "", "\"models\" without a path" ); break; }
-            m_models = Tokens[ index++ ];
-            std::replace( m_models.begin(), m_models.end(), '\\', '/' );
-            if( m_models.back() != '/' ) { m_models += '/'; }
-            continue;
-        }
-
-        if( token == "rules" ) {
-            auto good { true };
-            auto closed { false };
-            auto changed { rules };
-            while( index < count && good ) {
-                auto const key { Tokens[ index++ ] };
-                if( key == "endrules" ) { closed = true; break; }
-                if( key == "stay_gap" ) { number( changed.stay_gap_min, good ); number( changed.stay_gap, good ); number( changed.stay_gap_max, good ); }
-                else if( key == "clamp_margin" ) { number( changed.clamp_margin, good ); }
-                else if( key == "cord_clamp_inset" ) { number( changed.cord_clamp_inset, good ); }
-                else if( key == "umbrella_spread" ) { number( changed.umbrella_spread, good ); }
-                else if( key == "pulloff_drop" ) {
-                    // pulloff_drop <liczba par> a b a b ...
-                    double pairs { 0.0 };
-                    number( pairs, good );
-                    changed.pulloff_drop.clear();
-                    for( int k = 0; good && k < static_cast<int>( pairs ); ++k ) {
-                        double a { 0.0 }, b { 0.0 };
-                        number( a, good ); number( b, good );
-                        changed.pulloff_drop.emplace_back( a, b );
-                    }
-                    std::sort( changed.pulloff_drop.begin(), changed.pulloff_drop.end() );
-                }
-                else { report( "rules", "unknown keyword \"" + key + "\"" ); good = false; --index; }
-            }
-            if( false == good || false == closed ) {
-                if( good ) { report( "rules", "missing \"endrules\"" ); } else if( Errors.empty() || Errors.back().find( "rules" ) == std::string::npos ) { report( "rules", "bad or missing value" ); }
-                skip();
-                continue;
-            }
-            rules = changed;
-            continue;
-        }
-
-        report( "", "unexpected token \"" + token + "\"" );
+    block_reader reader { Tokens, Source, Errors };
+    while( reader.index < reader.count ) {
+        auto const token { Tokens[ reader.index++ ] };
+        auto more { true };
+        if( token == "part" ) { more = parse_part( reader, m_parts ); }
+        else if( token == "registration" ) { more = parse_registration( reader, m_registrations ); }
+        else if( token == "scheme" ) { parse_scheme( reader, m_schemes ); }
+        else if( token == "earthing_line" ) { more = parse_earthing_line( reader, *this, m_earthing_lines ); }
+        else if( token == "lpn" ) { more = parse_lpn( reader, m_lpn_models ); }
+        else if( token == "disconnector_unit" ) { more = parse_disconnector_unit( reader, m_disconnector_units ); }
+        else if( token == "lpn_mount" ) { more = parse_lpn_mount( reader, m_lpn_mounts ); }
+        else if( token == "earthing_arm" || token == "arrester" ) { more = parse_earthing_arm( reader, token, m_arresters, m_earthing_arms ); }
+        else if( token == "pole" ) { more = parse_pole( reader, m_poles ); }
+        else if( token == "mount" ) { more = parse_mount( reader, m_mounts ); }
+        else if( token == "mast" ) { more = parse_mast( reader, m_masts, m_beams, m_poles ); }
+        else if( token == "beam" ) { more = parse_beam( reader, m_beams ); }
+        else if( token == "assembly" ) { more = parse_assembly( reader, m_assemblies ); }
+        else if( token == "models" ) { more = parse_models( reader, m_models ); }
+        else if( token == "rules" ) { parse_rules( reader, rules ); }
+        else { reader.report( "", "unexpected token \"" + token + "\"" ); }
+        if( false == more ) { break; }
     }
-
-    // spójność: schemat ma wskazywać istniejące części i zestaw ramion
-    for( auto const &scheme : m_schemes ) {
-        auto const entry { "scheme \"" + std::to_string( scheme.second.card ) + " " + std::to_string( scheme.second.execution ) + "\"" };
-        if( false == scheme.second.registration.empty() && !m_registrations.contains( scheme.second.registration ) ) { report( entry, "unknown registration \"" + scheme.second.registration + "\"" ); }
-        if( !m_assemblies.contains( scheme.second.assembly ) ) { report( entry, "unknown assembly \"" + scheme.second.assembly + "\"" ); }
-        for( auto const &role : scheme.second.roles ) {
-            if( !m_parts.contains( role.second ) ) { report( entry, "role \"" + role.first + "\" uses unknown part \"" + role.second + "\"" ); }
-        }
-    }
-    for( auto const &part : m_parts ) {
-        for( auto const &member : part.second.members ) {
-            if( !m_parts.contains( member.part ) ) { report( "part \"" + part.first + "\"", "member uses unknown part \"" + member.part + "\"" ); }
-        }
-    }
+    check_references( reader, *this, m_registrations, m_assemblies );
 }
 
 bool cantilever_catalog::load( std::string const &Filename, std::vector<std::string> &Errors ) {
