@@ -901,6 +901,40 @@ void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, 
     Fastenings = std::move( fitted );
 }
 
+namespace {
+
+// where along the timber, from start along axis, the fastening reaches, from and to
+glm::dvec2 fastening_reach( fastening const &Fastening, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model ) {
+
+    auto const at { glm::dot( plan( Fastening.point ) - start, axis ) };
+    auto const turn { glm::dot( Fastening.across, axis ) };
+    auto const &span { Model.spans[ Fastening.part ] };
+    auto const a { at + turn * Fastening.placed( span.x, Fastening.scale ) };
+    auto const b { at + turn * Fastening.placed( span.y, Fastening.scale ) };
+    return glm::dvec2 { std::min( a, b ), std::max( a, b ) };
+}
+
+// the fastening holds the rail: the rail lies within its reach, and it isn't a chair
+bool holds( fastening const &Fastening, fastened_rails::hit const &Rail, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model ) {
+
+    auto const reach { fastening_reach( Fastening, start, axis, Model ) };
+    return Fastening.part != part_chair && Rail.at >= reach.x && Rail.at <= reach.y;
+}
+
+// how far the fastening is moved up: as far as the least raised of the raised rails it holds; 0 for none
+double raised( fastening const &Fastening, std::vector<fastened_rails::hit> const &Rails, glm::dvec2 const &start, glm::dvec2 const &axis, beam_model const &Model ) {
+
+    auto lift { 0.0 };
+    for( auto const &rail : Rails ) {
+        if( rail.rise >= pad_least && holds( Fastening, rail, start, axis, Model ) ) {
+            lift = ( lift > 0.0 ? std::min( lift, rail.rise ) : rail.rise );
+        }
+    }
+    return lift;
+}
+
+} // namespace
+
 void fastened_rails::lift( std::vector<fastening> &Fastenings, std::vector<hit> const &Rails, beam const &Beam, beam_model const &Model ) {
 
     if( std::none_of( Rails.begin(), Rails.end(), []( hit const &Rail ) { return Rail.rise > 0.0; } ) ) {
@@ -920,29 +954,13 @@ void fastened_rails::lift( std::vector<fastening> &Fastenings, std::vector<hit> 
         result.height = ( Top - Bottom ) / std::max( 0.001f, padheights.y - padheights.x );
         result.pad = true;
         return result; };
-    // where along the timber the fastening reaches, from and to
-    auto const footprint = [ &start, &axis, &Model ]( fastening const &Fastening ) {
-        auto const at { glm::dot( plan( Fastening.point ) - start, axis ) };
-        auto const turn { glm::dot( Fastening.across, axis ) };
-        auto const &span { Model.spans[ Fastening.part ] };
-        auto const a { at + turn * Fastening.placed( span.x, Fastening.scale ) };
-        auto const b { at + turn * Fastening.placed( span.y, Fastening.scale ) };
-        return glm::dvec2 { std::min( a, b ), std::max( a, b ) }; };
-    auto const holds = [ &footprint ]( fastening const &Fastening, hit const &Rail ) {
-        auto const reach { footprint( Fastening ) };
-        return Fastening.part != part_chair && Rail.at >= reach.x && Rail.at <= reach.y; };
     std::vector<fastening> pads;
     for( auto &fastening : Fastenings ) {
         if( fastening.pad || fastening.part == part_chair ) {
             continue;
         }
         // moved up on a pad as wide as it as far as the least raised of the raised rails it holds, a rail not raised sunk in it
-        auto lift { 0.0 };
-        for( auto const &rail : Rails ) {
-            if( rail.rise >= pad_least && holds( fastening, rail ) ) {
-                lift = ( lift > 0.0 ? std::min( lift, rail.rise ) : rail.rise );
-            }
-        }
+        auto const lift { raised( fastening, Rails, start, axis, Model ) };
         if( lift <= 0.0 ) {
             continue;
         }
@@ -956,7 +974,7 @@ void fastened_rails::lift( std::vector<fastening> &Fastenings, std::vector<hit> 
     for( std::size_t index = 0; index < Rails.size(); ++index ) {
         auto const &rail { Rails[ index ] };
         auto const under { std::ranges::find_if( Fastenings, [&]( fastening const &Fastening ) {
-            return false == Fastening.pad && holds( Fastening, rail ); } ) };
+            return false == Fastening.pad && holds( Fastening, rail, start, axis, Model ); } ) };
         if( under == Fastenings.end() || rail.rise - under->lift < pad_least ) {
             continue;
         }
