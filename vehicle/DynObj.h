@@ -1137,7 +1137,7 @@ private:
     bool loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName );
     bool loadModelsPantographLowerKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
-    bool loadModelsPantographClipKeyword( cParser &parser, std::string const &token, std::string const &fileName );
+    bool loadModelsPantographClipKeyword( cParser &parser, std::string_view token, std::string const &fileName );
     bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
