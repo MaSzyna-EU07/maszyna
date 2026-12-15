@@ -757,7 +757,7 @@ int drawnSegments( int const Cells, int const Stride ) {
 
 // the indices of the nodes along a side where the lines at multiples of Section metres fall on nodes, the ends included
 std::vector<int> splits( double const Corner, double const Spacing, int const Cells, double const Section ) {
-    std::vector<int> nodes { 0 };
+    std::vector nodes { 0 };
     if( Section > 0.0 ) {
         for( auto node = 1; node < Cells; ++node ) {
             auto const lines { ( Corner + node * Spacing ) / Section };
