@@ -552,13 +552,16 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 			generator.revolutions = *generator.engine_revolutions;
 
 			auto const absrevolutions{std::abs(generator.revolutions)};
-			generator.voltage = (false == trainHeating.IsAllowed() ? 0.0 :
-			                                             // TODO: add support for desired voltage selector
-			                         absrevolutions < generator.revolutions_min ?
-			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
-			                                             std::lerp(generator.voltage_min, generator.voltage_max,
-			                                                         std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0))) *
-			                    sign(generator.revolutions);
+			auto heatingvoltage{0.0};
+			if (trainHeating.IsAllowed())
+			{
+				// TODO: add support for desired voltage selector
+				heatingvoltage = absrevolutions < generator.revolutions_min ?
+				                     generator.voltage_min * absrevolutions / generator.revolutions_min :
+				                     std::lerp(generator.voltage_min, generator.voltage_max,
+				                               std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0));
+			}
+			generator.voltage = heatingvoltage * sign(generator.revolutions);
 		}
 	}
 
@@ -656,9 +659,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 
 		pantographAir.valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                       && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state
-		                       && (valve.is_active || (autostart  ? lowvoltagepower :
-		                                               !autostart ? lowvoltagepower && valve.is_enabled :
-		                                                            false)); // shouldn't ever get this far but, eh
+		                       && (valve.is_active || (autostart ? lowvoltagepower : lowvoltagepower && valve.is_enabled));
 	}
 
 	size_t pant_id = 0;
@@ -820,12 +821,13 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 	    (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
-	light.intensity = (light.is_active ? 1.0f : 0.0f)
-	                  // TODO: bind properly power source when ld is in place
-	                  * (lowVoltage.Is110vAvailable() ? 1.0f :
-	                     lowVoltage.Is24vAvailable()  ? 0.5f :
-	                                            0.0f) *
-	                  light.dimming;
+	// TODO: bind properly power source when ld is in place
+	auto supply{0.0f};
+	if (lowVoltage.Is110vAvailable())
+		supply = 1.0f;
+	else if (lowVoltage.Is24vAvailable())
+		supply = 0.5f;
+	light.intensity = (light.is_active ? 1.0f : 0.0f) * supply * light.dimming;
 }
 
 // *************************************************************************************************
@@ -963,6 +965,35 @@ void physics::Vehicle::MainSwitch_(bool const State)
 	}
 }
 
+namespace
+{
+
+// whether the master controller lets the line breaker close: a camshaft has to be at its position giving no power, and so has
+// the controller where the line breaker closes only at no power
+bool MainCtrlLetsMainSwitchClose(physics::Vehicle const &Vehicle)
+{
+	if (Vehicle.HasCamshaft)
+		return Vehicle.IsMainCtrlActualNoPowerPos();
+	if (Vehicle.lineBreaker.config.closesOnlyAtNoPower)
+		return Vehicle.IsMainCtrlNoPowerPos();
+	return true;
+}
+
+// the circuit of the coupled vehicle the couplings given connect to: the high voltage (with the heating) before 110 V before 24 V,
+// nullptr for none of them
+power_coupling const *ConnectedPowerCoupling(TCoupling const &Coupler, CouplingSet const Couplings)
+{
+	if (Couplings.HasAny(Coupling::highVoltage | Coupling::heating))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_high;
+	if (Couplings.HasAny(Coupling::power110v))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_110v;
+	if (Couplings.HasAny(Coupling::power24v))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_24v;
+	return nullptr;
+}
+
+} // namespace
+
 bool physics::Vehicle::MainSwitchCheck() const
 {
 	using enum TEngineType;
@@ -978,10 +1009,7 @@ bool physics::Vehicle::MainSwitchCheck() const
 
 	return powerisavailable && (scndCtrlPos == 0 || EngineType == ElectricInductionMotor) && lineBreaker.IsInitialised() &&
 	       (converter.IsOverloaded() == false || converter.config.overloadRelayOffWithLineBreaker) && true == protection.GroundHolds() && (true == protection.UndervoltageHolds() || lineBreaker.config.pantographsRequireIt) && true == protection.OvervoltageHolds() &&
-	       LastSwitchingTime > CtrlDelay &&
-	       (HasCamshaft                       ? IsMainCtrlActualNoPowerPos() :
-	        lineBreaker.config.closesOnlyAtNoPower ? IsMainCtrlNoPowerPos() :
-	                                            true) &&
+	       LastSwitchingTime > CtrlDelay && MainCtrlLetsMainSwitchClose(*this) &&
 	       false == DamageFlag.HasAll(VehicleDamage::derailed) && false == equipmentFaults.HasAll(EquipmentFault::differentialRelay) && false == EmergencyBrakeHoldsMainOff();
 }
 
@@ -1101,9 +1129,11 @@ double physics::Vehicle::CatenaryCurrent() const
 double physics::Vehicle::EnginePowerSourceVoltage() const
 {
 
-	return EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? TractionSupplyVoltage() :
-	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? lowVoltage.Voltage24v() :
-	                                                                        0.0;
+	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
+		return TractionSupplyVoltage();
+	if (EnginePowerSource.SourceType == TPowerSource::Accumulator)
+		return lowVoltage.Voltage24v();
+	return 0.0;
 }
 
 // whether the main circuit feeds what runs on it: the converter, a compressor, the heating, the motor and resistor
@@ -1283,10 +1313,7 @@ double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 		{
 			continue;
 		}
-		auto const *connectedpowercoupling = couplings.HasAny(Coupling::highVoltage | Coupling::heating) ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_high :
-		                               couplings.HasAny(Coupling::power110v)                         ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_110v :
-		                               couplings.HasAny(Coupling::power24v)                          ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_24v :
-		                                                                                               nullptr;
+		auto const *connectedpowercoupling = ConnectedPowerCoupling(thiscoupler, couplings);
 		if (connectedpowercoupling != nullptr && connectedpowercoupling->is_live)
 		{
 			voltages[end] = connectedpowercoupling->voltage;
