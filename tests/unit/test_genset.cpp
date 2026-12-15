@@ -553,7 +553,10 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 }
 
 TEST_CASE("genset: the selector command travels along the train") {
-	using enum Coupling;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
+	using Coupling::mainHose;
+	using Coupling::control;
 	// two locomotives in multiple: the control line, no permanent coupling
 	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
@@ -577,7 +580,10 @@ TEST_CASE("genset: the selector command travels along the train") {
 }
 
 TEST_CASE("genset: a selector command refused with the line breaker closed isn't passed on") {
-	using enum Coupling;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
+	using Coupling::mainHose;
+	using Coupling::control;
 	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
@@ -598,7 +604,10 @@ TEST_CASE("genset: a selector command refused with the line breaker closed isn't
 }
 
 TEST_CASE("genset: a lead which starts its genset on its own passes the start switch on") {
-	using enum Coupling;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
+	using Coupling::mainHose;
+	using Coupling::control;
 	auto const coupling{coupler | brakeHose | mainHose | control};
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47).set("Cntrl", "GensetStart", "Automatic"), 1).physics()};
