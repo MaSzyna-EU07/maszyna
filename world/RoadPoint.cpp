@@ -1394,7 +1394,7 @@ void roadpoint_table::create_geometry()
 }
 
 // lets go of what a region of the logic about to go away holds
-void roadpoint_table::let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells)
+void roadpoint_table::let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) const
 {
 	for (auto *point : m_items)
 	{
@@ -1406,7 +1406,7 @@ void roadpoint_table::let_go(std::unordered_set<TTrack const *> const &Tracks, s
 }
 
 // the points the regions of the logic loaded bring something for tie themselves anew
-void roadpoint_table::bind_added(std::size_t const Firstpath)
+void roadpoint_table::bind_added(std::size_t const Firstpath) const
 {
 	auto const &paths{simulation::Paths.sequence()};
 	auto const added{std::ranges::subrange(std::next(paths.begin(), static_cast<std::ptrdiff_t>(std::min(Firstpath, paths.size()))), paths.end())};

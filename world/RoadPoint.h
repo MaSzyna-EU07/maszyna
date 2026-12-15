@@ -242,10 +242,10 @@ class roadpoint_table : public basic_table<roadpoint_node>
 	void create_geometry();
 	// lets go of what a region of the logic about to go away holds (simulation/regionrelease.cpp): the points tied to any of its
 	// tracks or memory cells tie themselves anew to what is left with their next update
-	void let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells);
+	void let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) const;
 	// as regions of the logic load (world.regions): the level crossings the tracks added to the paths from specified place in their
 	// table on come near, and the points whose memory cell came back, tie themselves anew with their next update
-	void bind_added(std::size_t const Firstpath);
+	void bind_added(std::size_t const Firstpath) const;
 	// to be called with each step of the simulation
 	void update(double const Deltatime);
 	// true if specified vehicle stands in the line of vehicles held by a closed level crossing
