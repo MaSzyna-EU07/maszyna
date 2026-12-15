@@ -95,13 +95,19 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	switch (Id)
 	{
 	case save:
-		return false == scene::Layers.empty();
+		// save() itself tells a scenery not opened with -edit how to open it so
+		return true;
 	case undo:
-		return false == dragging && false == m_history.empty();
+		// not only the history: the catenary tool's own steps and a terrain change still pending are taken back too
+		return false == dragging;
 	case redo:
 		return false == dragging && false == g_redo.empty();
 	case delete_selection:
-		return m_node != nullptr || m_instance != 0 || (m_terrain_open && false == m_terrain_selection.empty());
+		// the selections of the roads and the catenary aren't m_node; delete_selected() finds what there is to delete
+		return true;
+	case ride_start:
+		// not with the left button held: a drag going on would lose its release to the ride
+		return m_ride.active() || m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS;
 	case copy:
 		return models;
 	case paste:
