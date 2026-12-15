@@ -34,16 +34,18 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "rendering/screenshot.h"
 #include "utilities/translation.h"
-#include "vehicle/Train.h"
 #include "utilities/Timer.h"
 #include "utilities/memorystats.h"
 #include "utilities/framepacer.h"
 #include "utilities/hardwareprobe.h"
-#include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
+#include "utilities/crashdump.h"
+#include "utilities/sessionstate.h"
+#include "utilities/gpupolicy.h"
+#include "utilities/hardwareinfo.h"
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -52,16 +54,12 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <vector>
-#include "utilities/translation.h"
 #include "physics/vehicle.h"
 
 #if WITH_DISCORD_RPC
 #include "ref/discord-rpc/include/discord_rpc.h"
 #include <discord_rpc.h>
 #endif
-
-#include <chrono>
-#include "utilities/translation.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -193,7 +191,7 @@ void focus_callback(GLFWwindow *window, int focus)
 
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_enter_callback(entered);
 }
@@ -211,7 +209,7 @@ void window_resize_callback(GLFWwindow *, int w, int h)
 
 void cursor_pos_callback(GLFWwindow *window, double x, double y)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	ui_layer::cursor_pos_callback(x, y);
 	Global.cursor_pos = glm::ivec2(x, y);
@@ -220,14 +218,14 @@ void cursor_pos_callback(GLFWwindow *window, double x, double y)
 
 void mouse_button_callback(GLFWwindow *window, int button, int action, int mods)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_mouse_button(button, action, mods);
 }
 
 void scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
 {
-	if (scripted_input::driving())
+	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_scroll(xoffset, yoffset);
 }
@@ -290,6 +288,17 @@ void mark_gfx_start(bool const Starting)
 #endif
 }
 
+// the crash made on purpose for Moment, if armed; -crashtest fatal reports an error first, as a device lost is reported
+// before the crash it leads to
+void trigger_crash_test(crashdump::CrashTestMoment const Moment)
+{
+	if (crashdump::CrashTestReportsFirst(Moment))
+	{
+		crashdump::ReportFatal("crash_test", "crash test: an error reported before the crash");
+	}
+	crashdump::TriggerCrashTest(Moment);
+}
+
 // the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
 // of the question is drawn by the renderer (run_crashgui()), so a crash in its start, which repeats at every start, would never let it
 // show. a box of the system asks instead, on Windows, where the reports are made
@@ -321,9 +330,10 @@ void ask_crash_report_before_gfx()
 
 // public:
 
-void eu07_application::queue_screenshot()
+void eu07_application::queue_screenshot(bool const withInterface)
 {
 	m_screenshot_queued = true;
+	screenshotInterface = withInterface;
 }
 
 int eu07_application::run_crashgui()
@@ -546,6 +556,29 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	// fpslimit is known now
 	begin_timer_period();
+	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
+	// which leaves nothing behind in the registry of whoever runs it
+	crashdump::EnableWerHelper(Global.crashdump_wer && (false == Global.test.enabled));
+	// the marker of the start, which the starter reads when the start doesn't get to the first frame: it offers the safe mode.
+	// a test run starts no marker, nobody is to recover it
+	if (false == Global.test.enabled)
+	{
+		crashdump::SessionInfo session;
+		session.folder = std::filesystem::current_path() / "crashdumps";
+		session.sessionId = crashdump::ReportUuid();
+		session.shortId = crashdump::ShortId();
+		session.gitSha = GIT_SHA;
+		session.renderer = Global.GfxRenderer;
+		auto const *launcherName{std::getenv("EU07_LAUNCHER")};
+		session.launcher = launcherName != nullptr ? launcherName : "";
+		auto const *safemode{std::getenv("EU07_SAFE_MODE")};
+		session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
+		crashdump::BeginSession(session);
+		if (session.safeMode)
+			WriteLog("Started in the safe mode of the starter");
+	}
+	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
+	trigger_crash_test(crashdump::CrashTestMoment::startup);
 
 	// the run's seed, settled once and kept in Globals: the engines come out of it.
 	// narrowed on purpose - mt19937 and seed_of() both work on 32 bits, and that is
@@ -666,6 +699,7 @@ int eu07_application::init(int Argc, char *Argv[])
 
 	if (!init_network())
 		return -1;
+	diagnostics.Open();
 
 	// glfw's errors are told to explain a failed start. once the simulator runs they would only repeat what the
 	// platform can't do (no setting of the cursor position on Wayland) or what a scenery asks for in vain (old key
@@ -893,12 +927,20 @@ int eu07_application::run()
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting.
+		// the shapes of the sections streamed (world.streaming) go the same way, asked for in a ring around the camera and along the route
+		// of the player's train ahead of it, and the geometry of their tracks and traction is made between frames, a millisecond a frame
 		{
 			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			auto const streamsshapes{scene::basic_section::StreamsShapes()};
 			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
 				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			if (streamsgeometry)
+			if (simulation::is_ready && streamsshapes)
+			{
+				auto const route{simulation::Region->RouteAhead(simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr)};
+				simulation::Region->PrefetchShapes(Global.pCamera.Pos, route, std::chrono::milliseconds{1});
+			}
+			if (streamsgeometry || streamsshapes)
 				gfx::geometry_streamer::instance().update();
 		}
 
@@ -921,12 +963,23 @@ int eu07_application::run()
 		if (m_modestack.empty())
 			break;
 
+		// the first frame of the simulation or of the editor is on the screen: the start went well
+		if (auto const shown{m_modestack.top()}; (shown == mode::driver) || (shown == mode::editor))
+		{
+			crashdump::MarkFirstFrame();
+			trigger_crash_test(crashdump::CrashTestMoment::afterLoad);
+		}
+
+		diagnostics.Pump();
 		m_modes[m_modestack.top()]->on_event_poll();
 
 		if (m_screenshot_queued)
 		{
 			m_screenshot_queued = false;
-			GfxRenderer->MakeScreenshot();
+			if (screenshotInterface)
+				GfxRenderer->MakeInterfaceScreenshot();
+			else
+				GfxRenderer->MakeScreenshot();
 		}
 
 		if (m_network)
@@ -943,21 +996,6 @@ int eu07_application::run()
 			std::this_thread::sleep_until(*nextframe);
 		}
 	}
-	// Handled by application.exit
-	// Global.applicationQuitOrder = true;
-	// auto it = Global.threads.find("LogService");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
-	//
-	// it = Global.threads.find("DiscordRPC");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
 	return 0;
 }
 
@@ -990,6 +1028,7 @@ void eu07_application::release_python_lock()
 void eu07_application::exit()
 {
 	Global.applicationQuitOrder = true;
+	crashdump::SetPhase(crashdump::Phase::exit);
 	// each step of the closing in the log, to tell from it where a closing that hangs stops
 	auto const closing{std::chrono::steady_clock::now()};
 	auto const step = [closing](char const *What) {
@@ -997,6 +1036,12 @@ void eu07_application::exit()
 	};
 	// with debug.memorystats: what the run keeps in memory as it closes, the renderer's part with what it sent to the card
 	log_memory_report("as the program closes");
+	if (scene::basic_section::StreamsShapes())
+	{
+		// world.streaming: how often a section in view wasn't there yet, drawn by the far terrain (docs/world-streaming.md, S4)
+		auto const [frames, sections]{scene::basic_section::Waiting()};
+		WriteLog(std::format("Shape cache: sections in view not made yet in {} frames, {} sections in all (world.streaming)", frames, sections));
+	}
 	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
 	// count as well as those loaded with it
 	LogFilesInAnotherCase();
@@ -1018,6 +1063,10 @@ void eu07_application::exit()
 	GfxRenderer->Shutdown();
 	m_network.reset();
 
+	step("the screenshots being written");
+	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
+	screenshot_manager::WaitForWriters();
+
 	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();
@@ -1038,8 +1087,8 @@ void eu07_application::exit()
 	glfwPollEvents(); // TODO: This fixes a segfault on Wayland when closing. Remove after updating glfw to 3.5.
 	glfwTerminate();
 
-	if (!Global.exec_on_exit.empty())
-		system(Global.exec_on_exit.c_str());
+	if (!Global.exec_on_exit.empty() && std::system(Global.exec_on_exit.c_str()) != 0)
+		WriteLog("The command run on exit returned an error: " + Global.exec_on_exit);
 
 	end_timer_period();
 	step("done");
@@ -1613,6 +1662,21 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "-crashtest")
+		{
+			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
+			auto const kind{(i + 1 < Argc) ? std::string_view{Argv[i + 1]} : std::string_view{}};
+			auto const moment{(i + 2 < Argc) ? std::string_view{Argv[i + 2]} : std::string_view{}};
+			auto const withmoment{crashdump::ParseCrashTest(kind, moment)};
+			auto const test{withmoment ? withmoment : crashdump::ParseCrashTest(kind, {})};
+			if (false == test.has_value())
+			{
+				std::cerr << "-crashtest takes av, cpp, abort, stack or fastfail, then startup or afterload" << std::endl;
+				return -1;
+			}
+			i += withmoment ? 2 : 1;
+			crashdump::ArmCrashTest(*test);
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1636,6 +1700,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
@@ -1722,9 +1787,86 @@ int eu07_application::init_glfw()
 		}
 	}
 
+	crashdump::SetPhase(crashdump::Phase::gfxInit);
+	apply_gpu_policy();
 	select_gfx_backend();
 
 	return create_main_window();
+}
+
+namespace
+{
+
+// the card the renderer will most likely run on: of the adapters the system lists, the one with the most memory of its own
+hardware::gpu_adapter const *main_adapter()
+{
+	hardware::gpu_adapter const *best{nullptr};
+	for (auto const &adapter : hardware::adapters())
+	{
+		if (!adapter.software && ((best == nullptr) || (adapter.dedicated_video_memory > best->dedicated_video_memory)))
+		{
+			best = &adapter;
+		}
+	}
+	return best;
+}
+
+std::string running_system()
+{
+#ifdef _WIN32
+	auto const ntdll{::GetModuleHandleW(L"ntdll.dll")};
+	return (ntdll != nullptr) && (::GetProcAddress(ntdll, "wine_get_version") != nullptr) ? "wine" : "windows";
+#else
+	return "linux";
+#endif
+}
+
+} // namespace
+
+void eu07_application::apply_gpu_policy()
+{
+	if (false == Global.gpu_policy)
+	{
+		return;
+	}
+	std::vector<std::string> problems;
+	// the starter's copy, checked against its signature, and the one of the installation: the newer counts
+	auto const policy{gpupolicy::LoadNewest({"starter/gpupolicy.json", "gpupolicy.json"}, problems)};
+	for (auto const &problem : problems)
+	{
+		WriteLog("gpu policy: " + problem + ", not used");
+	}
+	if (!policy)
+	{
+		return;
+	}
+	crashreport_add_info("gpu_policy", std::to_string(policy->version));
+	auto const *adapter{main_adapter()};
+	if (adapter == nullptr)
+	{
+		WriteLog(std::format("gpu policy {}: no graphics adapter listed before the renderer starts, nothing checked", policy->version));
+		return;
+	}
+	gpupolicy::Gpu const gpu{adapter->vendor_id, adapter->device_id, crashdump::DriverVersionFromWindows(adapter->vendor_id, adapter->driver_version),
+	                         Global.GfxRenderer == "vulkan" ? "vulkan" : "opengl", running_system()};
+	auto const verdict{gpupolicy::Evaluate(*policy, gpu)};
+	for (auto const *rule : verdict.matched)
+	{
+		WriteLog(std::format("gpu policy {}: {}, driver {}: rule {} ({}){}{}{}{}", policy->version, adapter->description, gpu.driverVersion, rule->id,
+		                     gpupolicy::ActionName(rule->action), rule->note.empty() ? "" : ": ", rule->note, rule->link.empty() ? "" : " ", rule->link));
+	}
+	// the reports of this run say it ran on a card the project doesn't support, so they don't weigh as the simulator's own bugs
+	if (auto const *unsupported{gpupolicy::FirstOf(verdict, gpupolicy::Action::unsupported)}; unsupported != nullptr)
+	{
+		crashreport_add_info("gpu_unsupported", unsupported->id);
+	}
+	// moved to opengl, the run is on a renderer the project supports: not marked for that
+	if (auto const *opengl{gpupolicy::FirstOf(verdict, gpupolicy::Action::useOpenGl)}; (opengl != nullptr) && (Global.GfxRenderer == "vulkan"))
+	{
+		WriteLog("gfxrenderer vulkan: not used on this card (gpu policy rule " + opengl->id + "), using opengl");
+		crashreport_add_info("gfxrenderer_fallback", "gpu policy rule " + opengl->id);
+		Global.GfxRenderer = "default";
+	}
 }
 
 void eu07_application::select_gfx_backend()

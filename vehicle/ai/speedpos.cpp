@@ -161,8 +161,8 @@ void TSpeedPos::CommandCheck()
         // nie manewrowa, nie przystanek, nie zatrzymać na SBL
         // jak nieznana komenda w komórce sygnałowej, to zatrzymujemy
         fVelNext = 0.0;
-        // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
-        // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
+        // TODO: check whether clearing the shuntSignal flag doesn't cause problems
+        // potentially it can invalidate a shunt signal used to transmit timetable or similar command
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
     }
 };

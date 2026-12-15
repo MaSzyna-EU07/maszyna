@@ -156,11 +156,14 @@ struct global_settings {
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
     // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
     bool world_terrain{ false };
-    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). so far the first
+    // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). the first
     // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
     // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)
-    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. off by
-    // default: then nothing changes
+    // is made of the terrain shapes written to a scratch file of their own as the blocks are made, and is the same too. a load from the
+    // cache, with the opengl 4.6 or the vulkan renderer: the shapes of a section are made of its block by the threads of the geometry
+    // streamer, in a ring around the camera and along the route of the player's train ahead of it, and their meshes are let go of after
+    // modelstreaming.evictafter seconds out of it; the tracks and the traction of a section are made between frames before it's drawn. off
+    // by default: then nothing changes
     bool world_streaming{ false };
     // world.terrain.heights: with world.terrain, the cache of the shapes is written with the height layer of the terrain beside it
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
@@ -224,6 +227,8 @@ struct global_settings {
     int iWriteLogEnabled{ 3 }; // maska bitowa: 1-zapis do pliku, 2-okienko, 4-nazwy torów
     bool MultipleLogs{ false };
     bool crashdump_full{ false }; // crash dump with the whole memory of the process instead of the small one
+    bool gpu_policy{ true }; // the rules of gpupolicy.json for cards and drivers known to crash (utilities/gpupolicy.h)
+    bool crashdump_wer{ true }; // the crashes past the simulator's own handler (a fail fast) reported through eu07_wer.dll and Windows Error Reporting
     // the black box of the session (blackbox_doc.md): "blackbox yes" writes it whatever the physics logs, "blackbox no"
     // never, and with no entry it is written along with the physics logs
     std::optional<bool> BlackBox;
@@ -381,13 +386,16 @@ struct global_settings {
     // iMultisampling 0) or dlss (nvidia dlss of the vulkan renderer, one sample: the image of gfx.buffer.percent upscaled to the
     // window; dlaa is dlss at the full size of the window). the old key multisampling sets msaa or off. read at the start; where dlss
     // can't be had at the start (the opengl renderers, no nvidia rtx, a build without WITH_DLSS) the renderer takes taa instead, a
-    // failure of dlss later leaves the scene stretched to the window without anti-aliasing
-    enum class antialiasing_mode { off, msaa, taa, dlss };
+    // failure of dlss later leaves the scene stretched to the window without anti-aliasing. metalfx is the same with apple's metalfx
+    // temporal scaler, on macOS only (elsewhere the key is ignored with a line in the log)
+    enum class antialiasing_mode { off, msaa, taa, dlss, metalfx };
     antialiasing_mode gfx_antialiasing{ antialiasing_mode::msaa };
     // the temporal anti-aliasing is on: asked for, and the post-processing which does it is there
     bool gfx_taa() const { return ( gfx_antialiasing == antialiasing_mode::taa ) && ( false == gfx_skippipeline ); }
     // dlss is on: asked for, with the post-processing (the renderer sets gfx_antialiasing to taa where it can't have it)
     bool gfx_dlss() const { return ( gfx_antialiasing == antialiasing_mode::dlss ) && ( false == gfx_skippipeline ); }
+    // metalfx is on, the same way
+    bool GfxMetalfx() const { return ( gfx_antialiasing == antialiasing_mode::metalfx ) && ( false == gfx_skippipeline ); }
     // gfx.buffer.percent: the size of the image the scene of the main window is drawn to, as a part of the size of the window
     // (0.5: half its width and half its height). dlss upscales it to the window, the other modes stretch it. read at the start
     float gfx_buffer_scale{ 1.f };
@@ -435,12 +443,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
     double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
     double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
     double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
     double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
@@ -698,6 +706,9 @@ struct global_settings {
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
     float gfx_grass_density = 1.f;
+    // the reach of the crops (the kinds of grass with a reach of their own) is multiplied by this; 0: no crops are drawn, the grass is
+    // drawn as it was before them
+    float gfx_grass_crops = 1.f;
     // (opengl 4.6) the smoke is simulated and drawn on the gpu (opengl46_gpu_particles), lit by the sun, the sky and the lamps
     // when gfx_smoke_lighting; false: simulated on the cpu and drawn as before
     // sieć trakcyjna: iskrzenie pantografu (łuk, iskry) przy oblodzonym przewodzie, oderwaniu pod prądem i przejściu sekcji;

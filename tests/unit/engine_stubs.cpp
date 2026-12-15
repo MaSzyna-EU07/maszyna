@@ -7,6 +7,7 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "input/command.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
@@ -34,6 +35,12 @@ global_settings &global_settings_detail::make() {
 
 namespace Timer {
 subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
+}
+
+// the commands the keyboard posts (input/keyboardinput.cpp), which the tests of its bindings don't press -----------------
+
+void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, std::string const *) const { // NOSONAR signature from input/command.h
+	// nothing to post them to
 }
 
 // logs: quiet, unless EU07_UNIT_TESTS_LOG is set --------------------------------------------------

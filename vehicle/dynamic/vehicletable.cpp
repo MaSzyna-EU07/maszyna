@@ -62,7 +62,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/flankzones.h"
 #include "vehicle/dynamic/roadzones.h"

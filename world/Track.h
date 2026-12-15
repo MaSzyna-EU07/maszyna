@@ -217,6 +217,9 @@ public:
     // TODO: store material names as strings, for lossless serialization and export
     material_handle m_material1 = 0; // tekstura szyn albo nawierzchni
     material_handle m_material2 = 0; // tekstura automatycznej podsypki albo pobocza
+    // the names the scenery gave materials 1 and 2, kept while the material couldn't be loaded (its handle is null) so that the
+    // export writes them back rather than none; the editor empties one as it sets the material
+    std::array<std::string, 2> unloadedMaterials;
     std::pair<std::string, int> m_profile1 {}; // profile of geometry chunks textured with texture 1
     // sets the rail profile by its name, as railprofile does; empty: none, the default shape
     void rail_profile( std::string const &Name );
@@ -561,11 +564,11 @@ private:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
     // locates specified profile in the profile database, potentially loading it from a file

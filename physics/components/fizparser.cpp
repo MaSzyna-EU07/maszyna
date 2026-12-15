@@ -52,8 +52,11 @@ bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
-bool startFIELDRHEOSTAT;
-bool startLOADSCHEDULE;
+bool startCIRCUITLIST; // a list of the main circuit of a diesel-electric (dieselelectricmaincircuit.h)
+bool skipCIRCUITLIST; // the list is one of a main circuit of another model than the vehicle's, left out
+// the lines of the sections of a main circuit, with the rows and the ends of their lists: once the whole definition is
+// read they say the model of the circuit, which reads them then
+std::vector<std::string> circuitLines;
 bool startWiperList;
 bool startDimmerList;
 bool startFFEDLIST;
@@ -572,44 +575,6 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	return true;
 }
 
-// a row of FieldRheostat: the resistance of the rheostat of the field regulator at the next contact [ohm], from that of the
-// most excitation on
-bool physics::Vehicle::readFieldRheostat(std::string const &line)
-{
-	cParser parser(line);
-	if (false == parser.getTokens(1, false))
-	{
-		WriteLog(std::format("Read FieldRheostat: resistance missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	auto resistance{0.0};
-	parser >> resistance;
-	if (resistance < 0.0)
-	{
-		WriteLog(std::format("Read FieldRheostat: the resistance can't be under 0, line {} left out", LISTLINE));
-		return false;
-	}
-	dieselCircuit.regulator.config.steps.emplace_back(resistance);
-	return true;
-}
-
-// a row of LoadSchedule: the power the engine gives its shaft on the next position of the controller [kW], from position 0 on
-bool physics::Vehicle::readLoadSchedule(std::string const &line)
-{
-	cParser parser(line);
-	if (false == parser.getTokens(1, false))
-	{
-		WriteLog(std::format("Read LoadSchedule: power missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	auto power{0.0};
-	parser >> power;
-	dieselCircuit.config.schedule.emplace_back(std::max(power, 0.0));
-	return true;
-}
-
 // a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
 // the air burns without boost and, optionally, the moment of its friction [N m]
 bool physics::Vehicle::readDieselFullLoad(std::string const &line)
@@ -829,8 +794,9 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDEGENUI = false;
 	startDEGENUIEMERGENCY = false;
 	startDIESELFULLLOAD = false;
-	startFIELDRHEOSTAT = false;
-	startLOADSCHEDULE = false;
+	startCIRCUITLIST = false;
+	skipCIRCUITLIST = false;
+	circuitLines.clear();
 	startWiperList = false;
 	startDimmerList = false;
 	startLIGHTSLIST = false;
@@ -875,6 +841,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
+	loadFizCircuit(fizlines);
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
 
@@ -1003,16 +970,11 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDIESELFULLLOAD = false;
 		return true;
 	}
-	if (issection("END-FRH", inputline))
+	if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(inputline))
 	{
+		circuitLines.push_back(inputline);
 		startBPT = false;
-		startFIELDRHEOSTAT = false;
-		return true;
-	}
-	if (issection("END-LSCH", inputline))
-	{
-		startBPT = false;
-		startLOADSCHEDULE = false;
+		startCIRCUITLIST = false;
 		return true;
 	}
 	if (issection("endL", inputline))
@@ -1030,33 +992,77 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 	return false;
 }
 
-// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselcircuit.h), kept in fizlines
-// by its name; returns whether the line is one
-bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+// a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h), of
+// any model: kept with the rows of its list until the definition is read. returns whether the line is one
+bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline)
 {
-	struct section
-	{
-		std::string_view title;
-		std::string_view name;
-		void (Vehicle::*load)(std::string const &);
-	};
-	static constexpr std::array sections{
-	    section{"MainGenerator:", "MainGenerator", &Vehicle::LoadFIZ_MainGenerator},
-	    section{"TractionMotor:", "TractionMotor", &Vehicle::LoadFIZ_TractionMotor},
-	    section{"MotorGroups:", "MotorGroups", &Vehicle::LoadFIZ_MotorGroups},
-	    section{"FieldRegulator:", "FieldRegulator", &Vehicle::LoadFIZ_FieldRegulator},
-	    section{"FieldWeakening:", "FieldWeakening", &Vehicle::LoadFIZ_FieldWeakening},
-	    section{"EmergencyContactor:", "EmergencyContactor", &Vehicle::LoadFIZ_EmergencyContactor},
-	};
-	auto const found{std::ranges::find_if(sections, [&inputline](section const &Section) { return issection(Section.title, inputline); })};
-	if (found == sections.end())
+	auto const kind{DieselElectricCircuitSection(inputline).kind};
+	if (kind == DieselElectricMainCircuit::SectionKind::none)
 	{
 		return false;
 	}
 	startBPT = false;
-	fizlines.try_emplace(std::string{found->name}, inputline);
-	(this->*found->load)(inputline);
+	circuitLines.push_back(inputline);
+	startCIRCUITLIST = startCIRCUITLIST || kind == DieselElectricMainCircuit::SectionKind::list;
 	return true;
+}
+
+// the main circuit of the model its sections say, reading them; none without the section of a generator. one of values
+// is kept in fizlines by its name
+void physics::Vehicle::loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	dieselMainCircuit.Set(MakeDieselElectricCircuit(circuitLines));
+	startCIRCUITLIST = false;
+	skipCIRCUITLIST = false;
+	for (auto const &line : std::exchange(circuitLines, {}))
+	{
+		if (false == static_cast<bool>(dieselMainCircuit))
+		{
+			break;
+		}
+		if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(line))
+		{
+			startCIRCUITLIST = false;
+			skipCIRCUITLIST = false;
+		}
+		else if (DieselElectricCircuitSection(line).kind != DieselElectricMainCircuit::SectionKind::none)
+		{
+			readFizCircuitSection(line, fizlines);
+		}
+		else if (startCIRCUITLIST && false == skipCIRCUITLIST)
+		{
+			dieselMainCircuit->ReadListRow(line);
+		}
+	}
+	startCIRCUITLIST = false;
+	skipCIRCUITLIST = false;
+}
+
+// a section of the vehicle's main circuit; one of values is kept in fizlines by its name
+void physics::Vehicle::readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto const section{dieselMainCircuit->FindSection(inputline)};
+	if (section.kind == DieselElectricMainCircuit::SectionKind::none)
+	{
+		WriteLog(std::format("{}: a section of the main circuit of another model than the vehicle's, left out", inputline.substr(0, inputline.find(':'))));
+		if (DieselElectricCircuitSection(inputline).kind == DieselElectricMainCircuit::SectionKind::list)
+		{
+			startCIRCUITLIST = true;
+			skipCIRCUITLIST = true;
+		}
+		return;
+	}
+	if (section.kind == DieselElectricMainCircuit::SectionKind::values)
+	{
+		fizlines.try_emplace(std::string{section.name}, inputline);
+	}
+	else
+	{
+		startCIRCUITLIST = true;
+		skipCIRCUITLIST = false;
+		LISTLINE = 0;
+	}
+	dieselMainCircuit->ReadSection(inputline);
 }
 
 // a section of the definition giving values, kept in fizlines by its name; returns whether the line is one
@@ -1103,7 +1109,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
-	if (loadFizCircuitSection(inputline, fizlines))
+	if (loadFizCircuitSection(inputline))
 	{
 		return true;
 	}
@@ -1440,25 +1446,6 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
-	if (issection("FieldRheostat:", inputline))
-	{
-		startBPT = false;
-		startFIELDRHEOSTAT = true;
-		LISTLINE = 0;
-		// a section given again replaces the one before
-		dieselCircuit.regulator.config.steps.clear();
-		return true;
-	}
-
-	if (issection("LoadSchedule:", inputline))
-	{
-		startBPT = false;
-		startLOADSCHEDULE = true;
-		LISTLINE = 0;
-		dieselCircuit.config.schedule.clear();
-		return true;
-	}
-
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1592,14 +1579,9 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 		readDieselFullLoad(inputline);
 		return;
 	}
-	if (true == startFIELDRHEOSTAT)
+	if (true == startCIRCUITLIST)
 	{
-		readFieldRheostat(inputline);
-		return;
-	}
-	if (true == startLOADSCHEDULE)
-	{
-		readLoadSchedule(inputline);
+		circuitLines.push_back(inputline);
 		return;
 	}
 	if (true == startWiperList)
