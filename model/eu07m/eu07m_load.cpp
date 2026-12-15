@@ -917,7 +917,7 @@ void TModel3d::SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bo
 		Submodel.iFlags &= ~0x3Fu;
 		editor_material(Submodel, Look.map, NewMap);
 		if (Submodel.m_material > 0) {
-			if (auto const selfillum{GfxRenderer->Material(Submodel.m_material)->GetSelfillum()}; selfillum)
+			if (auto const selfillum{GfxRenderer->Material(Submodel.m_material)->GetSelfillum()}; selfillum.has_value())
 				Submodel.fLight = *selfillum;
 		}
 		// an animation of the kind keeps its matrix, which a part with none is given

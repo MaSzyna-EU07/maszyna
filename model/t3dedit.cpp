@@ -259,7 +259,7 @@ class submodel_reader
 		auto const far_radius{number_of(m_tokens[first + 8].text)};
 		auto const falloff{number_of(m_tokens[first + 10].text)};
 		auto const hotspot{number_of(m_tokens[first + 12].text)};
-		if (!near_start || !near_end || !far_radius || !falloff || !hotspot)
+		if (!near_start.has_value() || !near_end.has_value() || !far_radius.has_value() || !falloff.has_value() || !hotspot.has_value())
 		{
 			return false;
 		}
@@ -335,7 +335,7 @@ class submodel_reader
 		}
 		auto const max_value{number_of(m_tokens[m_at + 1].text)};
 		auto const min_value{number_of(m_tokens[m_at + 3].text)};
-		if (!max_value || !min_value)
+		if (!max_value.has_value() || !min_value.has_value())
 		{
 			return;
 		}
