@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <unordered_map>
 #include <array>
+#include <string>
+#include <string_view>
 #include "input/command.h"
 
 namespace input {
@@ -81,6 +83,8 @@ protected:
         default_bindings() = 0;
     bool
         recall_bindings();
+    bool
+        recall_bindings( std::string_view path );
     // a command added after the players wrote their bindings: where their file doesn't list it and gives the key of its default
     // to another command, the command is left without a key, so that the one of the file goes on working. bind() gives a key
     // two commands share to the one later in user_command, which a new command always is
@@ -92,6 +96,7 @@ protected:
 // members
 	bindingsetup_sequence m_bindingsetups;
     std::set<user_command> m_recalled; // the commands the file of the bindings lists
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
 
 private:
 // types
