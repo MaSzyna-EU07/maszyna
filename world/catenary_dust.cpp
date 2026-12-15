@@ -43,6 +43,36 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color ) {
     return true;
 }
 
+// profil: wysokość ilość, wysokość ilość ... - od 2 do kProfilePoints par, wysokości rosnąco
+bool read_profile( std::istringstream &Line, settings &Result ) {
+    std::vector<glm::vec2> points;
+    glm::vec2 point;
+    while( Line >> point.x ) {
+        if( false == static_cast<bool>( Line >> point.y ) ) { return false; }
+        points.push_back( point );
+    }
+    if( points.size() < 2 || points.size() > static_cast<std::size_t>( kProfilePoints )
+        || false == std::is_sorted( points.begin(), points.end(), []( glm::vec2 const &Left, glm::vec2 const &Right ) { return Left.x < Right.x; } ) ) { return false; }
+    // brakujące punkty jak ostatni: profil w shaderze ma zawsze kProfilePoints punktów
+    for( int index = 0; index < kProfilePoints; ++index ) {
+        Result.profile[ index ] = points[ std::min<std::size_t>( index, points.size() - 1 ) ];
+    }
+    return true;
+}
+
+// wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
+bool read_key( std::string const &Key, std::istringstream &Line, std::map<std::string, float *> const &Numbers, settings &Result ) {
+    if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) {
+        float value;
+        if( false == static_cast<bool>( Line >> value ) ) { return false; }
+        *found->second = value;
+        return true;
+    }
+    if( Key == "color" ) { return read_color( Line, Result.color ); }
+    if( Key == "snow_color" ) { return read_color( Line, Result.snow_color ); }
+    return Key == "profile" && read_profile( Line, Result );
+}
+
 settings load_settings() {
     settings result;
     std::string const filename { "data/traction_dust.txt" };
@@ -63,37 +93,7 @@ settings load_settings() {
         line.imbue( std::locale::classic() );
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
-        auto good { true };
-        if( auto const found { numbers.find( key ) }; found != numbers.end() ) {
-            float value;
-            good = static_cast<bool>( line >> value );
-            if( good ) { *found->second = value; }
-        }
-        else if( key == "color" ) {
-            good = read_color( line, result.color );
-        }
-        else if( key == "snow_color" ) {
-            good = read_color( line, result.snow_color );
-        }
-        else if( key == "profile" ) {
-            // wysokość ilość, wysokość ilość ... - od 2 do kProfilePoints par, wysokości rosnąco
-            std::vector<glm::vec2> points;
-            glm::vec2 point;
-            while( line >> point.x ) {
-                if( false == static_cast<bool>( line >> point.y ) ) { good = false; break; }
-                points.push_back( point );
-            }
-            good = good && points.size() >= 2 && points.size() <= static_cast<std::size_t>( kProfilePoints )
-                && std::is_sorted( points.begin(), points.end(), []( glm::vec2 const &Left, glm::vec2 const &Right ) { return Left.x < Right.x; } );
-            if( good ) {
-                // brakujące punkty jak ostatni: profil w shaderze ma zawsze kProfilePoints punktów
-                for( int index = 0; index < kProfilePoints; ++index ) {
-                    result.profile[ index ] = points[ std::min<std::size_t>( index, points.size() - 1 ) ];
-                }
-            }
-        }
-        else { good = false; }
-        if( false == good ) {
+        if( false == read_key( key, line, numbers, result ) ) {
             ErrorLog( "Bad file \"" + filename + "\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
         }
     }
