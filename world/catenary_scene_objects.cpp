@@ -98,7 +98,7 @@ static void
 refresh_around( std::vector<TTraction *> const &Neighbours, TTraction const *Changed ) {
     std::vector<TTraction *> done;
     auto const refresh = [ & ]( TTraction *Span ) {
-        if( Span == nullptr || Span == Changed || std::find( done.begin(), done.end(), Span ) != done.end() ) { return; }
+        if( Span == nullptr || Span == Changed || std::ranges::find( done, Span ) != done.end() ) { return; }
         done.push_back( Span );
         catenary_span_refresh( *Span );
     };
