@@ -85,12 +85,13 @@ struct Span
 
 ImU32 conditionColour(EtcsTrackConditionKind const Kind)
 {
+	using enum physics::EtcsTrackConditionKind;
 	switch (Kind)
 	{
-	case EtcsTrackConditionKind::mainSwitchOff: return IM_COL32(255, 80, 80, 255);
-	case EtcsTrackConditionKind::lowerPantograph: return IM_COL32(255, 150, 60, 255);
-	case EtcsTrackConditionKind::soundHorn: return IM_COL32(255, 230, 60, 255);
-	case EtcsTrackConditionKind::tractionSystem: return IM_COL32(80, 170, 255, 255);
+	case mainSwitchOff: return IM_COL32(255, 80, 80, 255);
+	case lowerPantograph: return IM_COL32(255, 150, 60, 255);
+	case soundHorn: return IM_COL32(255, 230, 60, 255);
+	case tractionSystem: return IM_COL32(80, 170, 255, 255);
 	default: return IM_COL32(60, 220, 230, 255);
 	}
 }
