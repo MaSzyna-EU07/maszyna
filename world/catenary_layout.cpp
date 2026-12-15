@@ -38,6 +38,13 @@ bool layout_tables::load( std::string const &Filename, std::vector<std::string> 
     return true;
 }
 
+void layout_tables::add_messenger_outward( double const Radius, double const Outward ) {
+
+    if( false == m_messengeroutwardread ) { m_messengeroutward.clear(); m_messengeroutwardread = true; }
+    m_messengeroutward.emplace_back( Radius, Outward );
+    std::ranges::sort( m_messengeroutward );
+}
+
 void layout_tables::parse( std::vector<std::string> const &Tokens, std::string const &Source, std::vector<std::string> &Errors ) {
 
     std::size_t index { 0 };
@@ -62,9 +69,7 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
             double radius { 0.0 };
             double outward { 0.0 };
             if( index + 2 <= count && to_number( Tokens[ index ], radius ) && to_number( Tokens[ index + 1 ], outward ) && radius > 0.0 ) {
-                if( false == m_messengeroutwardread ) { m_messengeroutward.clear(); m_messengeroutwardread = true; }
-                m_messengeroutward.emplace_back( radius, outward );
-                std::ranges::sort( m_messengeroutward );
+                add_messenger_outward( radius, outward );
                 index += 2;
             }
             else {
