@@ -168,8 +168,7 @@ void vr_openvr::begin_frame()
 
                 if (component == -1) {
                     const char *name = controllers[i]->rendermodel.c_str();
-                    strncpy(rendermodel_name, name, sizeof(rendermodel_name) - 1);
-                    rendermodel_name[255] = 0;
+                    std::snprintf(rendermodel_name, sizeof(rendermodel_name), "%s", name);
                 }
                 else {
                     vr::VRRenderModels()->GetComponentName(rendermodel, component, component_name, sizeof(component_name));
