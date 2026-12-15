@@ -46,6 +46,14 @@ put_string( char *Destination, std::size_t const Room, std::string const &Text )
     return length;
 }
 
+// puts Text into a field of Room bytes of a record zeroed before, cut to fit: a text which fills the field goes without the
+// terminating zero, as the field is read whole (a name of 16 characters arrives whole, as it did before the cut)
+void
+put_field( char *Destination, std::size_t const Room, std::string const &Text ) {
+
+    std::memcpy( Destination, Text.data(), std::min( Text.size(), Room ) );
+}
+
 } // namespace
 #endif
 
@@ -376,13 +384,13 @@ WyslijObsadzone()
     for( auto *vehicle : vehiclelist ) {
         if( vehicle->Mechanik ) {
             // the names in fields of 16 bytes, between the floats of the record
-            put_string( r.cString + 64 * i, 16, vehicle->asName );
+            put_field( r.cString + 64 * i, 16, vehicle->asName );
             r.fPar[ 16 * i + 4 ] = vehicle->GetPosition().x;
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
-            put_string( r.cString + 64 * i + 32, 16, vehicle->GetTrack()->RemoteIsolatedName() );
-            put_string( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
+            put_field( r.cString + 64 * i + 32, 16, vehicle->GetTrack()->RemoteIsolatedName() );
+            put_field( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
             i++;
             if( i > 30 ) break;
         }
