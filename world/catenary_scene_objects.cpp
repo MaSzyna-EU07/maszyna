@@ -103,7 +103,7 @@ refresh_around( std::vector<TTraction *> const &Neighbours, TTraction const *Cha
         catenary_span_refresh( *Span );
     };
     for( auto *neighbour : Neighbours ) { refresh( neighbour ); }
-    for( auto *neighbour : Neighbours ) {
+    for( auto const *neighbour : Neighbours ) {
         if( neighbour == nullptr ) { continue; }
         for( auto *further : neighbour->hvNext ) { refresh( further ); }
     }
@@ -182,7 +182,7 @@ catenary_span_reload( TTraction *Span, std::string const &Name, std::string cons
     if( Span == nullptr || Span->m_geometry == null_handle || Span->name() != Name ) { return false; }
     auto const location { Span->location() };
     if( false == simulation::Region->point_inside( location ) ) { return false; }
-    auto *const section { &simulation::Region->section( location ) };
+    auto const *const section { &simulation::Region->section( location ) };
     auto const parallel { Span->asParallel };
     auto const supply { Span->asPowerSupplyName };
     catenary_power_changed();
