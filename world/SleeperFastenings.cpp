@@ -499,7 +499,7 @@ void timber_fastenings::pair( hit const &rail, hit const &other ) {
 
     // a rail of the two with its check rail on the side away from the other one in the fastening with the check rail,
     // the other one in a plate of its own
-    auto const away = [&]( hit const &Rail, double const Toward ) {
+    auto const away = [this]( hit const &Rail, double const Toward ) {
         return Rail.kind == role::checked && glm::dot( Rail.inward, m_axis ) * Toward < 0.0; };
     auto const awayfirst { away( rail, 1.0 ) };
     if( auto const awaysecond { away( other, -1.0 ) }; has( part_check ) && ( awayfirst || awaysecond ) ) {
