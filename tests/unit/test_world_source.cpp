@@ -14,6 +14,7 @@
 #include <map>
 #include <stack>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the source of the world format (world/worldsource.h): the maps of a scenario recorded on its tape are split into their packages,
@@ -664,7 +665,7 @@ TEST_CASE("a package isn't read in place of other includes, out of date, or of a
 		REQUIRE(read_file(written.packagefolder + "/package.eu07", bytes));
 		auto const at{bytes.find("stamp ")};
 		REQUIRE(at != std::string::npos);
-		written.replace_line(bytes.substr(at, bytes.find('\n', at) - at), "stamp 1a 2b");
+		written.replace_line(std::string_view{bytes}.substr(at, bytes.find('\n', at) - at), "stamp 1a 2b");
 		CHECK_FALSE(written.substituted(text, written.settings));
 	}
 }
