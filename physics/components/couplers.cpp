@@ -145,13 +145,13 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
-	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 
 	if (othervehicle == nullptr)
 	{
 		return true;
 	} // nie ma nic, to odczepiono
 
+	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 	auto couplingchange{thiscoupler.CouplingFlag}; // presume we'll uncouple all active flags
 	auto const couplingstate{DettachStatus(ConnectNo)}; // stan sprzęgu
 	if (couplingstate < 0)
