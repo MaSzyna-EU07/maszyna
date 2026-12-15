@@ -285,7 +285,7 @@ void submodel_builder::geometry(eu07m::primitive_record const &Primitive, legacy
 	m_indexoffset += Submodel.m_geometry.index_count;
 	vertex_count += Submodel.m_geometry.vertex_count;
 	index_count += Submodel.m_geometry.index_count;
-	m_jobs.push_back({&Primitive, Parts.stars, &Submodel});
+	m_jobs.emplace_back(&Primitive, Parts.stars, &Submodel);
 }
 
 void submodel_builder::fill(geometry_job const &Job) const {

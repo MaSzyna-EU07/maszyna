@@ -205,7 +205,7 @@ bool vertex_pieces(std::vector<block_view> const &Blocks, std::uint32_t const Bi
 			Error = "a block of the geometry store is cut short";
 			return false;
 		}
-		Pieces.push_back({block.primitive.base_vertex, std::span{block.bytes}.subspan(offset, size)});
+		Pieces.emplace_back(block.primitive.base_vertex, std::span{block.bytes}.subspan(offset, size));
 	}
 	return true;
 }
@@ -220,7 +220,7 @@ bool index_pieces(std::vector<block_view> const &Blocks, std::uint32_t const Siz
 			Error = "a block of the geometry store is cut short";
 			return false;
 		}
-		Pieces.push_back({block.primitive.first_index, std::span{block.bytes}.subspan(offset, size)});
+		Pieces.emplace_back(block.primitive.first_index, std::span{block.bytes}.subspan(offset, size));
 	}
 	std::ranges::sort(Pieces, {}, &piece::offset);
 	return true;

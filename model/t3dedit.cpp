@@ -506,7 +506,7 @@ void range_edit(std::vector<Edit> &Edits, Span const &Where, float const Written
 	auto const old{Written * Written};
 	if (std::abs(Squared - old) > std::max(1e-3f, old * 1e-6f))
 	{
-		Edits.push_back({Where, short_number(std::sqrt(std::max(Squared, 0.f)))});
+		Edits.emplace_back(Where, short_number(std::sqrt(std::max(Squared, 0.f))));
 	}
 }
 
@@ -732,20 +732,20 @@ std::vector<Edit> LightEdits(Submodel const &Record, Light const &Settings, std:
 	{
 		for (int idx = 0; idx < 3; ++idx)
 		{
-			edits.push_back({Record.diffuse[static_cast<std::size_t>(idx)], short_number(Settings.colour[idx] * 255.0)});
+			edits.emplace_back(Record.diffuse[static_cast<std::size_t>(idx)], short_number(Settings.colour[idx] * 255.0));
 		}
 	}
 	if (differs(Settings.cosFalloff, old.cosFalloff, 1e-5f))
 	{
-		edits.push_back({Record.cosFalloff, cone_text(Settings.cosFalloff, Record.degrees)});
+		edits.emplace_back(Record.cosFalloff, cone_text(Settings.cosFalloff, Record.degrees));
 	}
 	if (differs(Settings.cosHotspot, old.cosHotspot, 1e-5f))
 	{
-		edits.push_back({Record.cosHotspot, cone_text(Settings.cosHotspot, Record.degrees)});
+		edits.emplace_back(Record.cosHotspot, cone_text(Settings.cosHotspot, Record.degrees));
 	}
 	if (options_differ(Settings, old))
 	{
-		edits.push_back({Record.options, options_text(Settings, Record.present, Newline)});
+		edits.emplace_back(Record.options, options_text(Settings, Record.present, Newline));
 	}
 	return edits;
 }
@@ -760,7 +760,7 @@ void colour_edits(std::array<Span, 3> const &Spans, glm::vec3 const &Had, glm::v
 		auto const axis{static_cast<int>(idx)};
 		if (differs(Had[axis], Wanted[axis], 1e-4f))
 		{
-			Edits.push_back({Spans[idx], short_number(Wanted[axis] * 255.0)});
+			Edits.emplace_back(Spans[idx], short_number(Wanted[axis] * 255.0));
 		}
 	}
 }
@@ -787,19 +787,19 @@ std::vector<Edit> LookEdits(Submodel const &Record, Look const &Wanted)
 	}
 	if ((Wanted.selfIllum != had.selfIllum) && Writable(Wanted.selfIllum))
 	{
-		edits.push_back({Record.selfIllum, Wanted.selfIllum});
+		edits.emplace_back(Record.selfIllum, Wanted.selfIllum);
 	}
 	if (mesh && differs(Wanted.opacity, had.opacity, 1e-3f))
 	{
-		edits.push_back({Record.opacity, short_number(Wanted.opacity)});
+		edits.emplace_back(Record.opacity, short_number(Wanted.opacity));
 	}
 	if (mesh && (Wanted.map != had.map) && Writable(Wanted.map))
 	{
-		edits.push_back({Record.map, Wanted.map});
+		edits.emplace_back(Record.map, Wanted.map);
 	}
 	if ((Record.animSpan.end > Record.animSpan.begin) && (Wanted.anim != had.anim) && Writable(Wanted.anim))
 	{
-		edits.push_back({Record.animSpan, Wanted.anim});
+		edits.emplace_back(Record.animSpan, Wanted.anim);
 	}
 	return edits;
 }
@@ -812,12 +812,12 @@ std::vector<Edit> RenameEdits(std::vector<Submodel> const &Records, std::size_t 
 		return edits;
 	}
 	auto const &old{Records[Record].name};
-	edits.push_back({Records[Record].nameSpan, std::string{Name}});
+	edits.emplace_back(Records[Record].nameSpan, std::string{Name});
 	for (auto const &record : Records)
 	{
 		if (record.parent == old)
 		{
-			edits.push_back({record.parentSpan, std::string{Name}});
+			edits.emplace_back(record.parentSpan, std::string{Name});
 		}
 	}
 	return edits;
@@ -867,7 +867,7 @@ std::vector<Edit> PositionEdits(Submodel const &Record, glm::vec3 const &Offset)
 		{
 			if (Offset[axis] != 0.f)
 			{
-				edits.push_back({Record.positions[idx][static_cast<std::size_t>(axis)], Number(Record.points[idx][axis] + Offset[axis])});
+				edits.emplace_back(Record.positions[idx][static_cast<std::size_t>(axis)], Number(Record.points[idx][axis] + Offset[axis]));
 			}
 		}
 	}
