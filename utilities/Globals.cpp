@@ -3122,6 +3122,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "showsystemconsole", ShowSystemConsole );
     export_as_text( Output, "logs.filter", DisabledLogTypes );
     export_as_text( Output, "logs.filecase", FileCaseLog );
+    export_as_text( Output, "loadinglog", loading_log );
+    export_as_text( Output, "captureonstart", captureonstart );
+    export_as_text( Output, "ddsupperorigin", dds_upper_origin );
     Output
         << "mousescale "
         << fMouseXScale << " "
