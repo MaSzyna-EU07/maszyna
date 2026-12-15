@@ -3285,7 +3285,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << fCalibrateIn[ idx ][ 4 ] << " "
             << fCalibrateIn[ idx ][ 5 ] << "\n";
     }
-    for( auto idx = 0; idx < 6; ++idx ) {
+    for( auto idx = 0; idx < 7; ++idx ) {
         Output
             << "calibrate5dout "
             << idx << " "
