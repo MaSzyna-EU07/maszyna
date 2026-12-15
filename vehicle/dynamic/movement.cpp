@@ -329,8 +329,9 @@ TDynamicObject::TrackMove TDynamicObject::trackMoveAhead( UpdateStage const Stag
 // values of the tracks it reads which are settled lazily are settled already. ComputatePosition() -> RaPositionGet() on an uneven
 // path reads uneven_at(), which can settle the stray of a switch group (settle_switch_stray()) or a rail run (settle_rail_run()).
 // today these are settled before the movement: the stage before it of the vehicle itself reads the same values (UnevenBend()),
-// and nothing in that stage changes the layout (s_layoutstamp: the instant events only add to memory cells or run Lua, which has
-// no call for the tracks). should that change, two groups could settle the same switch group or rail run at once
+// or takes the shape read ahead (TakeTrackShapeAhead()) only when that found all of them settled already, and nothing in that
+// stage changes the layout (s_layoutstamp: the instant events only add to memory cells or run Lua, which has no call for the
+// tracks). should that change, two groups could settle the same switch group or rail run at once
 void TDynamicObject::moveAhead()
 {
     // Move() of moveByPhysics(), on the track, for axles staying on their paths: move_axles() and place_by_axles(); what follows
