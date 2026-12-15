@@ -1797,8 +1797,13 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation data and its size, previously held in params 8 and 7
-            m_animationfiledata.resize( static_cast<std::size_t>( size ) );
-            file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+            if( size > 0 ) {
+                m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+                file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+            }
+            else {
+                ErrorLog( std::format( "Bad event: \"{}\" (type: {}) can't read the animation file \"{}\"", m_name, type(), m_animationfilename ) );
+            }
         }
         Input.getTokens();
         // animation submodel, previously held in param 9
