@@ -3136,7 +3136,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "loadtraction", bLoadTraction );
     export_as_text( Output, "friction", fFriction );
     export_as_text( Output, "livetraction", bLiveTraction );
-    export_as_text( Output, "skyenabled", asSky );
+    // kept as 1 or 0, read as yes or anything else
+    export_as_text( Output, "skyenabled", asSky == "1" );
     export_as_text( Output, "defaultext", szDefaultExt );
     export_as_text( Output, "newaircouplers", bnewAirCouplers );
     export_as_text( Output, "anisotropicfiltering", AnisotropicFiltering );
