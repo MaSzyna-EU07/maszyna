@@ -51,7 +51,7 @@ overlap_card::first_crossing() const {
 double
 overlap_card::offset( std::size_t const Index ) const {
     double at { 0.0 };
-    std::vector<double> along( poles.size(), 0.0 );
+    std::vector along( poles.size(), 0.0 );
     for( std::size_t index = 0; index < poles.size(); ++index ) {
         if( index > 0 ) { at += poles[ index ].distance; }
         along[ index ] = at;
