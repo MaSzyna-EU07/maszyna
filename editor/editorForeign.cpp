@@ -670,8 +670,12 @@ fetched download(editor_http::client &Client, std::string const &Url, fs::path c
 
 std::string replace_all(std::string Text, std::string const &What, std::string const &With)
 {
-	for (std::size_t at{0}; (at = Text.find(What, at)) != std::string::npos; at += With.size())
+	auto at{Text.find(What)};
+	while (at != std::string::npos)
+	{
 		Text.replace(at, What.size(), With);
+		at = Text.find(What, at + With.size());
+	}
 	return Text;
 }
 
