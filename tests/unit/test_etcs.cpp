@@ -340,21 +340,22 @@ TEST_CASE("etcs: the desk closed ends the mission: the train stands by, its auth
 }
 
 TEST_CASE("etcs: the train data entered anew at a standstill doesn't change the ceiling till confirmed") {
+	using enum physics::EtcsRequest;
 	auto unit{onboard()};
 	Run run{unit};
 	run(9.0, 0.0);
 	enterMissionData(unit);
-	unit.Request(physics::EtcsRequest::maxSpeed, 100);
-	unit.Request(physics::EtcsRequest::confirmTrainData, 0);
+	unit.Request(maxSpeed, 100);
+	unit.Request(confirmTrainData, 0);
 	passBrakeTest(unit, run);
-	unit.Request(physics::EtcsRequest::start, 0);
-	unit.Request(physics::EtcsRequest::acknowledge, 0);
+	unit.Request(start, 0);
+	unit.Request(acknowledge, 0);
 	run(1.0, 30.0);
 	REQUIRE(unit.Read(balise(3000.0, 160.0)));
 	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
 	run(1.0, 0.0);
 	CHECK(unit.Display().supervision.permitted == doctest::Approx(100.0));
-	unit.Request(physics::EtcsRequest::maxSpeed, 140);
+	unit.Request(maxSpeed, 140);
 	run(1.0, 0.0);
 	CHECK_FALSE(unit.Display().trainDataValid);
 	CHECK(unit.Display().supervision.permitted == doctest::Approx(100.0));

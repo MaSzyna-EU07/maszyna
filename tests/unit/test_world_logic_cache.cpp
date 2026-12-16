@@ -36,15 +36,15 @@ TEST_CASE("the logic cache is named after the scenario file, with the Rainsted m
 }
 
 TEST_CASE("the FNV-1a hash is the standard one") {
-	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ull);
-	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8Cull);
+	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ULL);
+	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8CULL);
 }
 
 TEST_CASE("a cache file holds package blocks next to the tiles") {
 	world_cache::file_contents contents;
 	contents.header.layer = world_cache::layer_kind::logic;
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7})});
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7}));
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	std::ostringstream output;
 	REQUIRE(world_cache::write(output, contents).empty());
 	std::istringstream input{output.str()};
@@ -65,8 +65,8 @@ TEST_CASE("a package block referring to its bytes is written as one holding them
 	world_cache::file_contents held;
 	held.header.layer = world_cache::layer_kind::logic;
 	auto referring{held};
-	held.package.push_back({world_logic_cache::tape_tag, bytes});
-	held.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	held.package.emplace_back(world_logic_cache::tape_tag, bytes);
+	held.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	world_cache::package_block block;
 	block.tag = world_logic_cache::tape_tag;
 	block.view = bytes;
@@ -358,7 +358,7 @@ struct named_item {
 };
 
 struct named_table {
-	std::map<std::string, named_item *> items;
+	std::map<std::string, named_item *, std::less<>> items;
 	named_item *find(std::string const &Name) const {
 		auto const lookup{items.find(Name)};
 		return lookup != items.end() ? lookup->second : nullptr;
@@ -1007,11 +1007,13 @@ void put_number(std::string &Output, std::uint64_t Value) {
 
 std::uint64_t get_number(std::string_view const Bytes, std::size_t &Position) {
 	std::uint64_t value{0};
-	for (int shift = 0; Position < Bytes.size(); shift += 7) {
+	int shift{0};
+	while (Position < Bytes.size()) {
 		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
 		value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
 		if ((byte & 0x80) == 0)
 			break;
+		shift += 7;
 	}
 	return value;
 }
@@ -1046,14 +1048,14 @@ void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::
 			std::vector<std::byte> data;
 			REQUIRE(cache.read_package_block(input, entry, data).empty());
 			if (entry.tag != Tag) {
-				contents.package.push_back({entry.tag, std::move(data)});
+				contents.package.emplace_back(entry.tag, std::move(data));
 				continue;
 			}
 			if (replaced)
 				continue;
 			replaced = true;
 			auto const bytes{std::as_bytes(std::span{Bytes.data(), Bytes.size()})};
-			contents.package.push_back({Tag, std::vector<std::byte>{bytes.begin(), bytes.end()}});
+			contents.package.emplace_back(Tag, std::vector<std::byte>{bytes.begin(), bytes.end()});
 		}
 	}
 	std::ofstream output{std::filesystem::path{Name}, std::ios::binary | std::ios::trunc};
@@ -1227,8 +1229,8 @@ std::vector<std::string> replayed_entries(std::vector<world_logic_cache::segment
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{index + 1 < Table.statements.size() && Table.statements[index + 1].segment == item.segment};
 		auto const entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[index + 1].offset) : tape.size() - 1, item.start)};
-		auto const shape{std::ranges::any_of(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); })};
-		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string const &Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
+		auto const shape{std::ranges::any_of(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); })};
+		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string_view const Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
 	}
 	return result;
 }
@@ -1291,8 +1293,8 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	for (auto const &part : segments) {
 		parser_tape::reader reader{part.bytes()};
 		auto const entries{entries_of(reader)};
-		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); }));
-		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); }));
+		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 	}
 	CHECK(headers == 1);
 	// the groups of the two templates, opened and closed
@@ -1333,7 +1335,7 @@ TEST_CASE("with world.terrain the statements the repeated events name are renumb
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{Index + 1 < Table.statements.size() && Table.statements[Index + 1].segment == item.segment};
 		auto entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : tape.size() - 1, item.start)};
-		std::erase_if(entries, [](std::string const &Entry) { return !Entry.starts_with("0 "); });
+		std::erase_if(entries, [](std::string_view const Entry) { return !Entry.starts_with("0 "); });
 		return entries;
 	}};
 	// the first model of the scenario, two of the map (after one and after two hundred shapes of it), and the model of the scenario
@@ -1393,7 +1395,7 @@ TEST_CASE("with world.terrain the shapes of a nested template which end a shared
 		for (auto const &part : Segments) {
 			parser_tape::reader reader{part.bytes()};
 			auto const entries{entries_of(reader)};
-			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 		}
 		return result;
 	}};
@@ -1485,7 +1487,7 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 	std::size_t index{0};
 	while (writer.position() <= world_logic_cache::mapped_segment_minimum) {
 		state.line = index / 8;
-		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ull, index), folder.path("part.inc"), state);
+		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ULL, index), folder.path("part.inc"), state);
 		++index;
 	}
 	world_logic_cache::segment part;
@@ -1547,7 +1549,7 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	}
 	auto const files{recorder.files()};
 	auto const listed = [&files](std::string_view const Name) {
-		return std::ranges::any_of(files, [Name](std::string const &File) { return File.ends_with(Name); });
+		return std::ranges::any_of(files, [Name](std::string_view const File) { return File.ends_with(Name); });
 	};
 	CHECK(listed("outer.scm"));
 	CHECK(listed("inner.scm"));
@@ -1603,7 +1605,7 @@ TEST_CASE("an event goes with the regions of the statements that made what it re
 	world_logic_cache::statement_table table;
 	// 0, 1: cells of the two regions; 2-7: the events, of the whole package as recorded; 8: an event put into a region already
 	table.statements = {statement_in(west), statement_in(east), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(east)};
-	std::vector<world_logic_cache::event_references> const events{
+	std::vector const events{
 		event_of("sem_west", 2, {west}, {1}),
 		event_of("both", 3, {west, east}, {2}),
 		// the cell of a test, built into the simulation, made by no statement

@@ -277,7 +277,8 @@ TEST_CASE("trees: the text model is written as it was")
 	std::string text;
 	for (auto const *species : {&*plum, &evergreen, &oak})
 	{
-		for (auto const time : {trees::season::spring, trees::season::summer, trees::season::autumn, trees::season::winter})
+		using enum trees::season;
+		for (auto const time : {spring, summer, autumn, winter})
 		{
 			for (auto const textured : {false, true})
 			{

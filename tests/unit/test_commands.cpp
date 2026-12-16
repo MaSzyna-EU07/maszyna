@@ -516,7 +516,9 @@ TEST_CASE("commands: travel along the train, turned round for a vehicle facing b
 }
 
 TEST_CASE("commands: don't pass a coupling without the control cable") {
-	using Coupling::coupler, Coupling::brakeHose, Coupling::control;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
+	using Coupling::control;
 	train consist{coupler | brakeHose};
 	consist.head->RunCommand(VehicleCommand::doorLock, 0, 1, control);
 	CHECK_FALSE(consist.head->Doors.lock_enabled);
