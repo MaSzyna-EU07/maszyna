@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -177,7 +178,7 @@ void editor_mode::sweep_scan_models()
 	if (EditorIncludes.scanned() && tool.revision != EditorIncludes.revision())
 	{
 		tool.revision = EditorIncludes.revision();
-		std::erase_if(tool.models, [](std::string const &Model) { return Model.ends_with(".inc"); });
+		std::erase_if(tool.models, [](std::string_view const Model) { return Model.ends_with(".inc"); });
 		for (auto const &entry : EditorIncludes.entries())
 			tool.models.push_back(entry.file);
 		changed = true;

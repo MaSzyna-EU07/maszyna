@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <regex>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -762,7 +763,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	auto &tool{m_turntable};
 	track_intent intent;
 	intent.position = Ground;
-	auto const make = [&](kind const What, std::string const &Action) {
+	auto const make = [&](kind const What, std::string_view const Action) {
 		intent.what = What;
 		intent.action = Action;
 		return intent;

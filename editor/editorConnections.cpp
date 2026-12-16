@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string_view>
 
 namespace connection
 {
@@ -285,7 +286,7 @@ char const *word(kind const Kind)
 	}
 }
 
-bool parse(std::string const &Word, kind &Kind)
+bool parse(std::string_view const Word, kind &Kind)
 {
 	for (int i = 0; i < kind_count; ++i)
 		if (Word == word(static_cast<kind>(i)))

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 
 namespace editor_previews
 {
@@ -86,14 +87,14 @@ std::string entry_preview_path(std::string const &Entry)
 	return preview_path(model, skin);
 }
 
-bool entry_model(std::string const &Entry, std::string &Model, std::string &Skin)
+bool entry_model(std::string_view const Entry, std::string &Model, std::string &Skin)
 {
 	auto const nodestart{Entry.find("node")};
 	if (nodestart == std::string::npos)
 	{
 		return false;
 	}
-	auto const entry{Entry.substr(nodestart)};
+	std::string const entry{Entry.substr(nodestart)};
 	// node <range max> <range min> <name> <type>
 	cParser parser(entry, cParser::buffer_TEXT);
 	parser.getTokens(5);

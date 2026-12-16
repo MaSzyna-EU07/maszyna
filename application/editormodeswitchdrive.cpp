@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -85,14 +86,14 @@ std::string file_name(std::string const &File)
 	return slash != std::string::npos ? File.substr(slash + 1) : File;
 }
 
-int drive_side(std::string const &Side)
+int drive_side(std::string_view const Side)
 {
 	if (Side == "left")
 		return 0;
 	return Side == "right" ? 1 : -1;
 }
 
-std::optional<std::string> pose_value(std::string const &Role, glm::dvec3 const &Local, editor_track::drive_spot const &Spot)
+std::optional<std::string> pose_value(std::string_view const Role, glm::dvec3 const &Local, editor_track::drive_spot const &Spot)
 {
 	if (Role == "pos.x")
 		return editor_includes::number(Local.x);

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <map>
+#include <string_view>
 
 namespace
 {
@@ -30,7 +31,7 @@ namespace
 char const *const material_payload{"EU07_MATERIAL"};
 
 // files the browser shows: textures, and the materials, which are kept with them
-bool texture_file(std::string const &Extension)
+bool texture_file(std::string_view const Extension)
 {
 	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
 }

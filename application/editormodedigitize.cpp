@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -127,7 +128,7 @@ switch_size size_of(segment_data const &Main, segment_data const &Branch)
 }
 
 // the template of the catalogue the size is of: the rail of the track and a movable nose decide between the same shapes
-int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string const &Rail, bool const Movable)
+int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string_view const Rail, bool const Movable)
 {
 	int best{-1};
 	auto score{std::numeric_limits<double>::max()};

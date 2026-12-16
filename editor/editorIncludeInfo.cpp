@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <random>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -732,7 +733,7 @@ void suggest(std::string const &File, include_info &Info)
 
 std::string const directive_mark{"include "};
 
-bool automatic(std::string const &Role)
+bool automatic(std::string_view const Role)
 {
 	return Role == "name" || Role.starts_with("pos.") || Role.starts_with("rot.");
 }

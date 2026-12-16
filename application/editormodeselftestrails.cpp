@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 
 editor_mode::selftest_result editor_mode::selftest_rails(std::string const &command, std::istringstream &words)
 {
@@ -730,7 +731,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 					++parts;
 					bool found[5]{};
 					std::string where[5];
-					auto const fault = [&](int const Kind, std::string const &What) {
+					auto const fault = [&](int const Kind, std::string_view const What) {
 						if (false == found[Kind])
 						{
 							found[Kind] = true;
