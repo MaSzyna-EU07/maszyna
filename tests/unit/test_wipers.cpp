@@ -63,7 +63,7 @@ struct LegacyWipers {
 	void step(std::array<physics::WiperScheme, 4> const &list, int const switchPos, int const cabActive, bool const battery, double const dt) {
 		for (int i = 0; i < static_cast<int>(position.size()); i++) {
 			bool const wipersActive = active(list, i, switchPos, cabActive, battery);
-			auto const params = list[workingSwitchPos[i]];
+			auto const &params = list[workingSwitchPos[i]];
 			outTimer[i] += dt;
 			parkTimer[i] += dt;
 			if (!wipersActive && position[i] <= 0.0) {

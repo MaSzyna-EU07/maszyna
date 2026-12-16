@@ -1067,7 +1067,7 @@ TEST_CASE("parser: the same seed picks the same name of a set") {
 
 TEST_CASE("parser: a map is read a line for a key and its value") {
 	cParser parser("alpha One\nbeta Two Words", cParser::buffer_TEXT);
-	std::map<std::string, std::string> map;
+	std::map<std::string, std::string, std::less<>> map;
 	deserialize_map(map, parser);
 	CHECK(map.size() == 2);
 	// with the case kept, the value being the rest of the line
@@ -1076,7 +1076,7 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 
 	SUBCASE("the values are read as their type") {
 		cParser numbers("a 1.5\nb 2", cParser::buffer_TEXT);
-		std::map<std::string, double> values;
+		std::map<std::string, double, std::less<>> values;
 		deserialize_map(values, numbers);
 		CHECK(values.size() == 2);
 		CHECK(values["a"] == doctest::Approx(1.5));
@@ -1084,21 +1084,21 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 	}
 	SUBCASE("a line end after the last line adds an empty key") {
 		cParser ended("alpha One\nbeta Two\n", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, ended);
 		CHECK(entries.size() == 3);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("and so does an empty text") {
 		cParser empty("", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, empty);
 		CHECK(entries.size() == 1);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("the carriage return of a line ended the Windows way stays in the value") {
 		cParser windows("alpha One\r\nbeta Two", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, windows);
 		CHECK(entries["alpha"] == "One\r");
 		CHECK(entries["beta"] == "Two");

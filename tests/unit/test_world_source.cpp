@@ -304,7 +304,7 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 		CHECK(header.stamps == package.stamps);
 		CHECK(header.source == 0x1234);
 	}
-	std::map<std::string, int> substituted;
+	std::map<std::string, int, std::less<>> substituted;
 	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
 	input.substituteIncludes([&substituted, &folder](std::string const &File, std::string_view const Text) -> std::optional<include_substitute> {
 		auto const packagefolder{world_source::folder_name(folder.path(), File)};
