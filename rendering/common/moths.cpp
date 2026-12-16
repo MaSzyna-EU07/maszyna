@@ -99,7 +99,7 @@ void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Ca
 			m_places.emplace_back(Light.position);
 			++m_count;
 		}
-		lookup = m_lamps.emplace(key, entry).first;
+		lookup = m_lamps.try_emplace(key, entry).first;
 	}
 	lookup->second.seen = Framestamp;
 }
@@ -132,7 +132,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		m_shown += (entry.shown ? 1 : 0);
 		if (entry.shown && (distance <= drawrange))
 		{
-			drawnSwarms.emplace_back(DrawnSwarm{entry.position, swarmSeed(entry.position)});
+			drawnSwarms.emplace_back(entry.position, swarmSeed(entry.position));
 		}
 	}
 }

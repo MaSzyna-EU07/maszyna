@@ -320,11 +320,20 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	// the text isn't needed any more
 	code->source.text = std::string();
 	std::scoped_lock lock(m_mutex);
-	auto const [entry, added]{m_shaders.emplace(key, code)};
+	auto const [entry, added]{m_shaders.try_emplace(key, code)};
 	if (added)
 	{
 		auto const origin{std::string(code->origin)};
-		++(origin == "binary" ? m_frombinary : origin == "cache" ? m_fromcache : m_compiled);
+		auto *counter{&m_compiled};
+		if (origin == "binary")
+		{
+			counter = &m_frombinary;
+		}
+		else if (origin == "cache")
+		{
+			counter = &m_fromcache;
+		}
+		++*counter;
 	}
 	return entry->second;
 }

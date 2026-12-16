@@ -57,7 +57,18 @@ glm::vec3 star_color(float const Temperature)
 	glm::vec3 color;
 	color.r = (t <= 66.f) ? 255.f : 329.698727446f * std::pow(t - 60.f, -0.1332047592f);
 	color.g = (t <= 66.f) ? 99.4708025861f * std::log(t) - 161.1195681661f : 288.1221695283f * std::pow(t - 60.f, -0.0755148492f);
-	color.b = (t >= 66.f) ? 255.f : (t <= 19.f) ? 0.f : 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	if (t >= 66.f)
+	{
+		color.b = 255.f;
+	}
+	else if (t <= 19.f)
+	{
+		color.b = 0.f;
+	}
+	else
+	{
+		color.b = 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	}
 	color = glm::pow(glm::clamp(color / 255.f, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	color /= std::max(luminance(color), 1e-3f);
 	return glm::mix(color, glm::vec3{1.f}, 0.5f);
