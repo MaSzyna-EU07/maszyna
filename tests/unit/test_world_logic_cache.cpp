@@ -783,7 +783,7 @@ TEST_CASE("a segment taken over from the cache written before holds an include w
 	std::vector<world_logic_cache::segment> full;
 	REQUIRE(world_logic_cache::split_tape(edited.tape, edited.files, edited.includes, fulltable, full).empty());
 	REQUIRE(full[1].opening != none);
-	auto const take{[&edited, &folder, engine](std::vector<world_logic_cache::segment> &Taken) {
+	auto const take{[&edited, &folder](std::vector<world_logic_cache::segment> &Taken) {
 		world_logic_cache::earlier_cache earlier;
 		REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine, earlier).empty());
 		auto table{edited.table};
