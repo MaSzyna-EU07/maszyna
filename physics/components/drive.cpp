@@ -447,7 +447,7 @@ public:
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
-		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge())
+		if (vehicle.DirActive == 0 && vehicle.DieselCircuitInCharge() && false == vehicle.DieselCircuit()->InVehicleDrive())
 		{
 			// the reverser in neutral, so no step of the traction: the main circuit runs on with its line contactors open,
 			// its current and the load of the engine falling away
@@ -499,7 +499,7 @@ public:
 	{
 		// rough approximation of extra effort to overcome friction etc. not with the characteristic of the generator
 		// (DEGenUI:), whose power is that of the generator itself, the engine's own losses in the FuelIdle of its fuel
-		if (false == vehicle.Generator().HasTables() && false == vehicle.DieselCircuitInCharge())
+		if (false == vehicle.Generator().HasTables() && (false == vehicle.DieselCircuitInCharge() || vehicle.DieselCircuit()->InVehicleDrive()))
 		{
 			vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 		}
@@ -522,10 +522,7 @@ public:
 	{
 		if (vehicle.DieselCircuitInCharge())
 		{
-			auto const &circuit{vehicle.Circuit()};
-			// the ammeter of each group of motors; the others, the current of the generator
-			auto const group{ammeter > 0 && ammeter <= circuit.groups.config.groups};
-			return std::fabs(group ? circuit.groups.Current(static_cast<std::size_t>(ammeter) - 1) : circuit.Current());
+			return vehicle.DieselCircuit()->AmmeterCurrent(ammeter);
 		}
 		return std::fabs(vehicle.Im);
 	}
@@ -549,7 +546,10 @@ public:
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
 		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
-		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1 &&
+		// the position which closes them: the first one, or that the main circuit of the vehicle's own parts says
+		// (ExcitationSteps:). they close on it only, and stay closed over it
+		auto const closing{vehicle.LineContactorsPosition()};
+		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == closing &&
 		    false == vehicle.ExcitationGuard().IsOverspeedTripped())
 		{
 			vehicle.lineContactors.Close();
@@ -558,7 +558,7 @@ public:
 		{
 			vehicle.lineContactors.Open();
 		}
-		if (false == (vehicle.MainCtrlPowerPos() > 0))
+		if (false == (vehicle.MainCtrlPowerPos() >= closing))
 		{
 			vehicle.lineContactors.Open();
 		}

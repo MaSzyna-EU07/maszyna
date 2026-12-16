@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/catenary_span.h"
@@ -42,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -98,16 +100,10 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 // adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
 void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
 {
-	glm::vec3 const cameraposition{Camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	auto const square{scene::WalkSquare(glm::vec3{Camera.position()}, Range, scene::EU07_SECTIONSIZE, scene::EU07_REGIONSIDESECTIONCOUNT)};
+	for (int row = square.rowFirst; row <= square.rowLast; ++row)
 	{
-		for (int column = originx; column <= originx + segmentcount; ++column)
+		for (int column = square.columnFirst; column <= square.columnLast; ++column)
 		{
 			if (false == scene::section_in_region(row, column))
 			{
@@ -403,6 +399,7 @@ void scene_walk::Render(scene::basic_region *Region)
 {
 
 	m_sectionqueue.clear();
+	m_sectionswaiting.clear();
 	m_cellqueue.clear();
 	// discard last pass's accumulated instance buckets before this pass starts.
 	// the vectors themselves are kept, so their allocations get reused by the following passes
@@ -415,6 +412,11 @@ void scene_walk::Render(scene::basic_region *Region)
 	// build a list of region sections to render
 	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
+	if ((m_renderpass.draw_mode == rendermode::color) && walkMainView())
+	{
+		// the ring of the streaming shapes reaches past it (scene::basic_region::PrefetchShapes())
+		scene::basic_section::NoteDrawRange(section_range);
+	}
 	if (scene::sections_on_tiles())
 	{
 		queue_tile_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
@@ -429,6 +431,10 @@ void scene_walk::Render(scene::basic_region *Region)
 	case rendermode::color:
 	{
 		Render(std::begin(m_sectionqueue), std::end(m_sectionqueue));
+		if (walkMainView())
+		{
+			scene::basic_section::NoteWaiting(m_sectionswaiting.size());
+		}
 		// draw queue is filled while rendering sections
 		if (EditorModeFlag)
 		{
@@ -505,6 +511,14 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 
 		auto *section = *First;
 		gfx::walk_sync::yield();
+		// world.streaming: a section whose shapes or geometry aren't there yet is drawn whole once they are, the far terrain stands in for
+		// it meanwhile
+		if (false == section->ShapesReady(static_cast<float>(std::max(0.0, glm::length(section->area().center - camera) - static_cast<double>(section->area().radius)))))
+		{
+			m_sectionswaiting.emplace_back(section);
+			++First;
+			continue;
+		}
 		{
 			// made by the first walk which needs it, one at a time (walk_sync)
 			gfx::walk_sync::change change{section->geometry_pending()};
@@ -872,6 +886,18 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 	m_modelcpudistances.clear();
 }
 
+namespace
+{
+
+// the planes of the clumps of grass give way to the blades within their reach: a real distance, whatever the zoom and the distance
+// factor, read as the shape is drawn, as the settings may change after its geometry was made
+bool withinBlades(scene::shape_node::shapenode_data const &data, glm::dvec3 const &camera)
+{
+	return data.clumpPlanes && scene::ClassicGrassClumps::Wanted() && glm::distance(data.area.center, camera) < scene::ClassicGrassClumps::Reach();
+}
+
+} // namespace
+
 void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 {
 	auto const &data{Shape.data()};
@@ -912,6 +938,11 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 		}
 		}
 		if ((distancesquared < data.rangesquared_min) || (distancesquared >= data.rangesquared_max))
+		{
+			return;
+		}
+		auto const camera{(m_renderpass.draw_mode == rendermode::shadows) ? m_renderpass.viewport_camera.position() : m_renderpass.pass_camera.position()};
+		if (withinBlades(data, camera))
 		{
 			return;
 		}
@@ -971,7 +1002,13 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 		});
 	};
 	farTerrain.clear();
-	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionqueue, {column, row}, reach, visible), visible, farTerrain);
+	// the sections whose shapes are still on their way weren't drawn (world.streaming): the far terrain stands in for them
+	section_sequence drawn;
+	if (false == m_sectionswaiting.empty())
+	{
+		std::ranges::copy_if(m_sectionqueue, std::back_inserter(drawn), [this](scene::basic_section const *Section) { return std::ranges::find(m_sectionswaiting, Section) == m_sectionswaiting.end(); });
+	}
+	scene::FarTerrain.Collect(camera, leftOutSections(Region, m_sectionswaiting.empty() ? m_sectionqueue : drawn, {column, row}, reach, visible), visible, farTerrain);
 	for (auto const *shape : farTerrain)
 	{
 		::glPushMatrix();

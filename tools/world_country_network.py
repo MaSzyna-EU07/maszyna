@@ -19,7 +19,6 @@ and scaled. A train of an ST44 stands at the start, driven by the AI, and the ca
 packages.
 """
 import argparse
-import bisect
 import math
 import os
 import pathlib

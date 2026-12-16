@@ -57,11 +57,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "world/TrackPoint.h"
 #include "vehicle/etcstrackside.h"
-#include "utilities/Timer.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -381,9 +379,6 @@ void TDynamicObject::place_by_axles()
             // można by pobrać wektory normalne z toru...
 			mMatrix = glm::rotate(glm::dmat4(1.0), roll * 0.5, vFront); // ta macierz jest potrzebna głównie do wyświetlania // obrót wzdłuż osi o przechyłkę
 			vUp = glm::dvec3(mMatrix * glm::dvec4(vUp, 0.0)); // wektor w górę pojazdu (przekręcenie na przechyłce)
-            // vLeft=mMatrix*DynamicObject->vLeft;
-            // vUp=CrossProduct(vFront,vLeft); //wektor w górę
-            // vLeft=Normalize(CrossProduct(vWorldUp,vFront)); //wektor w lewo
             vLeft = glm::normalize(glm::cross(vUp, vFront)); // wektor w lewo
             // vUp=CrossProduct(vFront,vLeft); //wektor w górę
         }
@@ -428,6 +423,8 @@ void TDynamicObject::place_by_axles()
                     case e_tunnel:
                         fShade = 0.20f;
                         break; // zacienienie w tunelu
+                    default:
+                        break;
                     }
                 }
                 else // dwa różne
@@ -450,28 +447,6 @@ void TDynamicObject::place_by_axles()
                         default: {break; }
                     }
                     fShade = std::lerp( shadefrom, shadeto, static_cast<float>( d ) );
-/*
-                    switch (t0->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // drugi tor ma e_flat
-                    case e_canyon:
-                        fShade = (d * 0.65) + (1.0 - d);
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = (d * 0.20) + (1.0 - d);
-                        break; // zacienienie w tunelu
-                    }
-                    switch (t1->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // pierwszy tor ma e_flat
-                    case e_canyon:
-                        fShade = d + (1.0 - d) * 0.65;
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = d + (1.0 - d) * 0.20;
-                        break; // zacienienie w tunelu
-                    }
-*/
                 }
             }
         }
@@ -533,20 +508,7 @@ bool TDynamicObject::FastUpdate(double dt)
         0.0,
         0.0,
         modelRot.z };
-    // McZapkie: parametry powinny byc pobierane z toru
-    // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(physics->BDist(),physics->ADist());
-    // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
-    // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
-    // tp.Width=MyTrack->fTrackWidth;
-    // McZapkie-250202
-    // tp.friction= MyTrack->fFriction;
-    // tp.CategoryFlag= MyTrack->iCategoryFlag&15;
-    // tp.DamageFlag=MyTrack->iDamageFlag;
-    // tp.QualityFlag=MyTrack->iQualityFlag;
     dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
-    // Move(dDOMoveLen);
-    // ResetdMoveLen();
     FastMove(dDOMoveLen);
 
     if( physics->LoadStatus() ) {
@@ -555,14 +517,6 @@ bool TDynamicObject::FastUpdate(double dt)
     update_exchange( dt );
 
     return true; // Ra: chyba tak?
-}
-
-// calculates distance between event-starting axle and front of the vehicle
-double
-TDynamicObject::tracing_offset() const {
-
-    auto const axletoend{ ( GetLength() - fAxleDist ) * 0.5 };
-    return iAxleFirst ? axletoend : axletoend + iDirection * fAxleDist;
 }
 
 // TODO: compute and cache radius during vehicle initialization

@@ -32,12 +32,16 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/trees/treeexport.h"
 #include "utilities/utilities.h"
 #include "rendering/common/fieldinsects.h"
 #include <format>
 #include <string_view>
+#include <utility>
 #include "utilities/color.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/snowwakeview.h"
@@ -198,7 +202,8 @@ VkAccessFlags2 const depth_access{VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 // a depth resolved by a rendering: written in the stage of the colour output
 VkPipelineStageFlags2 const resolve_depth_stage{VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT};
 VkAccessFlags2 const resolve_depth_access{VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
-VkPipelineStageFlags2 const sampled_stage{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT};
+// the compute passes of the weather and of the ambient occlusion read the images too (the shadow map in the fog volume)
+VkPipelineStageFlags2 const sampled_stage{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT};
 VkAccessFlags2 const sampled_access{VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
 
 // the copies to the buffers the cpu reads back, made seen by the host once the gpu is done with the frame
@@ -254,6 +259,31 @@ VkRenderingAttachmentInfo attachment_info(VkImageView View, VkImageLayout Layout
 	return info;
 }
 
+// the image, already a transfer source, copied into a buffer the cpu reads once the gpu is done with the frame value
+void copyScreenshot(vk14::command_stream *commands, vk14::allocator &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
+                    std::uint64_t const value)
+{
+	scene.screenshot = std::make_shared<vk14::buffer>();
+	if (false == scene.screenshot->create(memory, static_cast<VkDeviceSize>(extent.width) * extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "screenshot"))
+		return;
+	VkBufferImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
+	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.imageExtent = {extent.width, extent.height, 1};
+	VkCopyImageToBufferInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2;
+	copy.srcImage = image;
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	copy.dstBuffer = scene.screenshot->handle();
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	commands->copy_image_to_buffer2(&copy);
+	host_read_barrier(commands);
+	scene.screenshot_pending = true;
+	scene.screenshot_value = value;
+	scene.screenshot_extent = extent;
+}
+
 } // namespace
 
 // the data of the frames, prepared once the renderer is there
@@ -289,8 +319,21 @@ void vulkan14_renderer::init_frame_data()
 		Global.gfx_framebuffer_width = size.x;
 		Global.gfx_framebuffer_height = size.y;
 	}
-	WriteLog("main window size: " + std::to_string(Global.fb_size.x) + "x" + std::to_string(Global.fb_size.y) + ", drawn at " + std::to_string(Global.gfx_framebuffer_width) + "x" + std::to_string(Global.gfx_framebuffer_height) +
-	         (m_dlssrender.x > 0 ? " for dlss" : ""));
+	// the upscaler the size was planned for, if any
+	char const *upscaler{""};
+	if ((m_dlssrender.x > 0) && Global.GfxMetalfx())
+	{
+		upscaler = " for metalfx";
+	}
+	else if ((m_dlssrender.x > 0) && Global.GfxFsr())
+	{
+		upscaler = " for fsr";
+	}
+	else if (m_dlssrender.x > 0)
+	{
+		upscaler = " for dlss";
+	}
+	WriteLog(std::format("main window size: {}x{}, drawn at {}x{}{}", Global.fb_size.x, Global.fb_size.y, Global.gfx_framebuffer_width, Global.gfx_framebuffer_height, upscaler));
 
 	m_viewports.clear();
 	auto &main{m_viewports.emplace_back()};
@@ -374,12 +417,16 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	Targets.srgb = Srgb;
 	Targets.reflections = Reflections;
 
+	// metalfx takes the metal textures of the images it reads and writes, which are made for it
+	auto const metal{Dlss && Global.GfxMetalfx()};
+	std::array const scaled{&Targets.colour, &Targets.depth, &Targets.dlss_motion, &Targets.dlss_exposure, &Targets.dlss_output};
 	auto make = [&](std::shared_ptr<vk14::image> &Image, VkFormat Format, VkImageUsageFlags Usage, VkSampleCountFlagBits Samples, char const *Name, VkExtent2D const Size = VkExtent2D{0, 0}) {
 		vk14::image_desc desc;
 		desc.format = Format;
 		desc.extent = {Size.width > 0 ? Size.width : extent.width, Size.height > 0 ? Size.height : extent.height, 1};
 		desc.samples = Samples;
 		desc.usage = Usage;
+		desc.metal = metal && (std::ranges::find(scaled, &Image) != scaled.end());
 		Image = std::make_shared<vk14::image>();
 		if (false == Image->create(Memory, desc, Name))
 		{
@@ -444,7 +491,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	{
 		// what dlss takes besides the scene, and its output, which the post-processing reads (and the history of the reflections is
 		// copied from)
-		ok = ok && make(Targets.dlss_motion, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss velocity") && make(Targets.dlss_exposure, VK_FORMAT_R32_SFLOAT, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss exposure", VkExtent2D{1, 1}) &&
+		ok = ok && make(Targets.dlss_motion, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss velocity") && make(Targets.dlss_exposure, metal ? VK_FORMAT_R16_SFLOAT : VK_FORMAT_R32_SFLOAT, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "dlss exposure", VkExtent2D{1, 1}) &&
 		     make(Targets.dlss_output, hdr, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | historysource, VK_SAMPLE_COUNT_1_BIT, "dlss output", outputextent);
 	}
 	// the ambient occlusion, half the size, when it's on
@@ -625,6 +672,16 @@ bool vulkan14_renderer::Render()
 	{
 		vk14::log_error(error + (ctx.dlss.failed() ? "; dlss is off, the scene is stretched to the window without anti-aliasing" : "; the frame generation is off"));
 	}
+#ifdef __APPLE__
+	if (auto const error{ctx.metalfx.Sync()}; false == error.empty())
+	{
+		vk14::log_error(std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error));
+	}
+#endif
+	if (auto const error{ctx.fsr.Sync()}; false == error.empty())
+	{
+		vk14::log_error(std::format("{}; fsr is off, the scene is stretched to the window without anti-aliasing", error));
+	}
 
 	// the gpu has to be done with the frame which used the slot before
 	if (frame.done > 0)
@@ -781,6 +838,9 @@ bool vulkan14_renderer::Render()
 	// the passes of the sky and the weather go to the compute queue once the images of the scene are in their layouts (cleared by the
 	// graphics queue below the first time) and the noises of the clouds are made (their mipmaps are blitted, which the compute queue
 	// can't do)
+#ifdef __APPLE__
+	metalfxFrame = false;
+#endif
 	m_asyncframe = ctx.async_compute && scene.images_ready && scene.weather.noise_made && simulation::is_ready && (false == Global.gfx_skiprendering);
 
 	// the stand-ins put in place the first time: the empty maps cleared
@@ -1036,6 +1096,16 @@ bool vulkan14_renderer::Render()
 		}
 		m_commands->end_rendering();
 		ctx.passes.end_pass();
+		// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
+		// doesn't allow it) the output of the main viewport below stands in
+		if (ismain && scene.screenshot_wanted && scene.screenshotInterface && window->Readable() && (false == scene.screenshot_pending))
+		{
+			scene.screenshot_wanted = false;
+			vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+			scene.screenshotOfWindow = true;
+			scene.screenshotBgra = (window->format() == VK_FORMAT_B8G8R8A8_UNORM) || (window->format() == VK_FORMAT_B8G8R8A8_SRGB);
+			copyScreenshot(m_commands, ctx.memory, scene, window->image(), window->extent(), value);
+		}
 		vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)});
 	}
 	if (false == uidrawn)
@@ -1048,28 +1118,10 @@ bool vulkan14_renderer::Render()
 	{
 		scene.screenshot_wanted = false;
 		auto &output{*scene.targets.front().output};
-		VkExtent2D const extent{output.desc().extent.width, output.desc().extent.height};
-		scene.screenshot = std::make_shared<vk14::buffer>();
-		if (scene.screenshot->create(ctx.memory, static_cast<VkDeviceSize>(extent.width) * extent.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "screenshot"))
-		{
-			vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
-			VkBufferImageCopy2 region{};
-			region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
-			region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-			region.imageExtent = {extent.width, extent.height, 1};
-			VkCopyImageToBufferInfo2 copy{};
-			copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2;
-			copy.srcImage = output.handle();
-			copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-			copy.dstBuffer = scene.screenshot->handle();
-			copy.regionCount = 1;
-			copy.pRegions = &region;
-			m_commands->copy_image_to_buffer2(&copy);
-			host_read_barrier(m_commands);
-			scene.screenshot_pending = true;
-			scene.screenshot_value = value;
-			scene.screenshot_extent = extent;
-		}
+		vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+		scene.screenshotOfWindow = false;
+		scene.screenshotBgra = false;
+		copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
@@ -1079,6 +1131,10 @@ bool vulkan14_renderer::Render()
 	job.uploaded = ctx.uploads.end_frame();
 	job.value = value;
 	job.async = m_asyncframe;
+#ifdef __APPLE__
+	job.metal = std::exchange(metalfxFrame, false);
+	job.metalfx = metalfxInputs;
+#endif
 	// the stream of the frame is the render thread's now: nothing records into it any more
 	ctx.commands = nullptr;
 	m_commands = nullptr;
@@ -1173,7 +1229,7 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 	auto const *history{targets.taa_history[0].get()};
 	auto const *upscaled{targets.dlss_output.get()};
 	auto const *reflections{targets.ssr_history.get()};
-	if (auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
+	if (auto const dlss{viewport.main && upscalerActive() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
 	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
 	                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
 	{
@@ -1332,11 +1388,6 @@ void vulkan14_renderer::upload_light_header()
 		m_draw->light_offset = static_cast<std::uint32_t>(slice.offset);
 		m_draw->set_dirty = true;
 	}
-}
-
-void vulkan14_renderer::upload_lights()
-{
-	upload_light_header();
 }
 
 void vulkan14_renderer::setup_matrices()
@@ -1597,7 +1648,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	setup_pass(vp, m_renderpass, rendermode::color);
 	// the temporal anti-aliasing or dlss: the projection of the frame moved by a part of a pixel, the velocities pointed to the last
 	// frame. dlss goes through more offsets the smaller the scene is drawn
-	auto const dlss{vp.main && targets.dlss && targets.dlss_output && dlss_active()};
+	auto const dlss{vp.main && targets.dlss && targets.dlss_output && upscalerActive()};
 	auto const taa{(vp.main && targets.taa && Global.gfx_taa()) || dlss};
 	m_motionhistory = taa;
 	m_cabfuture = glm::mat4{1.f};
@@ -1607,7 +1658,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		m_generationcamera.projection = m_renderpass.pass_camera.projection();
 		m_generationcamera.view = glm::mat3{glm::dmat3{m_renderpass.pass_camera.modelview()}};
 		m_generationcamera.position = glm::vec3{m_renderpass.pass_camera.position()};
-		m_taa.set_phases(dlss ? m_context->dlss.jitter_phases() : 8);
+		m_taa.set_phases(dlss ? upscalerJitterPhases() : 8);
 		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
 		m_renderpass.pass_camera.projection() = m_taa.begin_frame(
 		    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
@@ -1625,6 +1676,17 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_colorpass = m_renderpass;
 
 	scene_ubs.time = Timer::GetTime();
+	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
+	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
+	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
+	                                static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
+	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
+	// took them; without it, or without a last frame, the sway gives no velocity
+	scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+	if (vp.main)
+	{
+		m_treewindlast = scene_ubs.tree_wind;
+	}
 	{
 		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
 		scene_ubs.rain_params.x = percipitation_intensity;
@@ -3123,7 +3185,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 			constants.data[0] = tile.tile;
 			constants.data[1] = tile.part;
 			push_constants(&constants);
-			draw.commands->draw(static_cast<std::uint32_t>(tile.segments * 2 + 1), static_cast<std::uint32_t>(tile.count), 0, 0);
+			draw.commands->draw(static_cast<std::uint32_t>(tile.vertices), static_cast<std::uint32_t>(tile.count), 0, 0);
 			++draw.draws;
 		}
 	}
@@ -3848,12 +3910,11 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	commands->end_rendering();
 }
 
-// dlss of the main viewport (gfx.antialiasing dlss): its inputs made (the velocities of the sky, which has none drawn, from the
-// motion of the camera; the exposure of the tonemapping in a texel), then its evaluation into the output of the size of the window
-void vulkan14_renderer::render_dlss(std::size_t const Index)
+// the inputs of dlss, metalfx or fsr of the main viewport: the velocities of the sky, which has none drawn, from the motion of the camera;
+// the exposure of the tonemapping in a texel, where it's asked for
+vk14::image *vulkan14_renderer::renderUpscalerInputs(std::size_t const index, bool const exposure)
 {
-	auto &ctx{*m_context};
-	auto const &targets{ctx.scene.targets[Index]};
+	auto const &targets{m_context->scene.targets[index]};
 	vk14::draw_constants motion;
 	auto const &reprojection{m_taa.reprojection()};
 	for (int column = 0; column < 4; ++column)
@@ -3861,25 +3922,40 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 		motion.data[2 + column] = reprojection[column];
 	}
 	post_pass("postfx_dlss_motion.frag", *targets.dlss_motion, {targets.motion_image.get(), targets.depth.get()}, motion, "dlss inputs");
-	vk14::image *exposure{nullptr};
-	if (false == Global.gfx_dlss_autoexposure)
+	if (false == exposure)
 	{
-		vk14::draw_constants constants;
-		constants.data[0] = gfx::exposure_settings::tonemap_params(0);
-		post_pass("postfx_dlss_exposure.frag", *targets.dlss_exposure, {targets.colour.get()}, constants);
-		exposure = targets.dlss_exposure.get();
+		return nullptr;
 	}
-	// the inputs read and the output written by the passes of the library, whichever stages they are
+	vk14::draw_constants constants;
+	constants.data[0] = gfx::exposure_settings::tonemap_params(0);
+	post_pass("postfx_dlss_exposure.frag", *targets.dlss_exposure, {targets.colour.get()}, constants);
+	return targets.dlss_exposure.get();
+}
+
+// the inputs read and the output written by the passes of the library of an upscaler, whichever stages they are
+void vulkan14_renderer::beginUpscalerPass(char const *name, std::size_t const index, vk14::image *const exposure)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[index]};
 	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
 	std::vector uses{vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
-	                                  vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
-	                                  vk14::use_of(*targets.dlss_motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
-	                                  vk14::use_of(*targets.dlss_output, VK_IMAGE_LAYOUT_GENERAL, stage, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT)};
+	                 vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                 vk14::use_of(*targets.dlss_motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	                 vk14::use_of(*targets.dlss_output, VK_IMAGE_LAYOUT_GENERAL, stage, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT)};
 	if (exposure != nullptr)
 	{
 		uses.push_back(vk14::use_of(*exposure, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT));
 	}
-	ctx.passes.begin_pass("dlss", uses);
+	ctx.passes.begin_pass(name, uses);
+}
+
+// dlss of the main viewport (gfx.antialiasing dlss): its inputs made, then its evaluation into the output of the size of the window
+void vulkan14_renderer::render_dlss(std::size_t const Index)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[Index]};
+	auto *const exposure{renderUpscalerInputs(Index, false == Global.gfx_dlss_autoexposure)};
+	beginUpscalerPass("dlss", Index, exposure);
 	vk14::dlss::frame_inputs inputs;
 	inputs.colour = targets.colour.get();
 	inputs.depth = targets.depth.get();
@@ -3897,6 +3973,83 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 bool vulkan14_renderer::dlss_active() const
 {
 	return (m_dlssrender.x > 0) && Global.gfx_dlss() && m_context && m_context->dlss.available() && (false == m_context->dlss.failed());
+}
+
+#ifdef __APPLE__
+// metalfx of the main viewport (gfx.antialiasing metalfx): its inputs made and put in the states it reads and writes them in, then the
+// frame split: the scaler runs on the metal queue between the two submits (vulkan14metalfx.h)
+void vulkan14_renderer::renderMetalfx(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[index]};
+	auto *const exposure{renderUpscalerInputs(index, true)};
+	beginUpscalerPass("metalfx", index, exposure);
+	ctx.passes.end_pass();
+	m_commands->split();
+	metalfxInputs.colour = targets.colour->handle();
+	metalfxInputs.depth = targets.depth->handle();
+	metalfxInputs.motion = targets.dlss_motion->handle();
+	metalfxInputs.exposure = exposure->handle();
+	metalfxInputs.output = targets.dlss_output->handle();
+	metalfxInputs.jitter = m_taa.jitter();
+	metalfxInputs.reset = m_dlssreset || (false == m_taa.history_valid());
+	metalfxFrame = true;
+	m_dlssreset = false;
+}
+#endif
+
+// fsr of the main viewport (gfx.antialiasing fsr): its inputs made, then its dispatch into the output of the size of the window
+void vulkan14_renderer::renderFsr(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto const &targets{ctx.scene.targets[index]};
+	auto *const exposure{renderUpscalerInputs(index, true)};
+	beginUpscalerPass("fsr", index, exposure);
+	vk14::Fsr::FrameInputs inputs;
+	inputs.colour = targets.colour.get();
+	inputs.depth = targets.depth.get();
+	inputs.motion = targets.dlss_motion.get();
+	inputs.exposure = exposure;
+	inputs.output = targets.dlss_output.get();
+	inputs.jitter = m_taa.jitter();
+	inputs.reset = m_dlssreset || (false == m_taa.history_valid());
+	inputs.frameTime = static_cast<float>(Timer::GetDeltaRenderTime() * 1000.0);
+	inputs.znear = m_colorpass.znear;
+	inputs.zfar = m_colorpass.zfar;
+	auto const yscale{m_generationcamera.projection[1][1]};
+	inputs.fov = (yscale > 0.f ? 2.f * std::atan(1.f / yscale) : glm::radians(45.f));
+	ctx.fsr.Evaluate(*m_commands, inputs, ctx.deletions, ctx.uploads.current_value());
+	m_dlssreset = false;
+	ctx.passes.end_pass();
+}
+
+bool vulkan14_renderer::fsrActive() const
+{
+	return (m_dlssrender.x > 0) && Global.GfxFsr() && m_context && m_context->fsr.Available() && (false == m_context->fsr.Failed());
+}
+
+std::uint32_t vulkan14_renderer::upscalerJitterPhases() const
+{
+	if (fsrActive())
+	{
+		return m_context->fsr.JitterPhases();
+	}
+#ifdef __APPLE__
+	if (metalfxActive())
+	{
+		return m_context->metalfx.JitterPhases();
+	}
+#endif
+	return m_context->dlss.jitter_phases();
+}
+
+bool vulkan14_renderer::metalfxActive() const
+{
+#ifdef __APPLE__
+	return (m_dlssrender.x > 0) && Global.GfxMetalfx() && m_context && m_context->metalfx.Available() && (false == m_context->metalfx.Failed());
+#else
+	return false;
+#endif
 }
 
 namespace
@@ -4221,10 +4374,24 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 		render_ao(Index, aomode);
 	}
 	auto *hdr{targets.colour.get()};
-	// dlss: the scene anti-aliased and upscaled to the window, into the images the rest of the post-processing reads
-	if (m_motionhistory && targets.dlss && targets.dlss_output && targets.dlss_motion && targets.motion_image && dlss_active())
+	// dlss, metalfx or fsr: the scene anti-aliased and upscaled to the window, into the images the rest of the post-processing reads
+	if (m_motionhistory && targets.dlss && targets.dlss_output && targets.dlss_motion && targets.motion_image && upscalerActive())
 	{
-		render_dlss(Index);
+#ifdef __APPLE__
+		if (metalfxActive())
+		{
+			renderMetalfx(Index);
+		}
+		else
+#endif
+		if (fsrActive())
+		{
+			renderFsr(Index);
+		}
+		else
+		{
+			render_dlss(Index);
+		}
 		hdr = targets.dlss_output.get();
 		if ((m_generatedframe > 0) && m_viewports[Index].main)
 		{
@@ -4994,6 +5161,16 @@ void vulkan14_renderer::MakeScreenshot()
 	if (m_context)
 	{
 		m_context->scene.screenshot_wanted = true;
+		m_context->scene.screenshotInterface = false;
+	}
+}
+
+void vulkan14_renderer::MakeInterfaceScreenshot()
+{
+	if (m_context)
+	{
+		m_context->scene.screenshot_wanted = true;
+		m_context->scene.screenshotInterface = true;
 	}
 }
 
@@ -5014,13 +5191,22 @@ void vulkan14_renderer::update_screenshot()
 	auto const height{static_cast<int>(scene.screenshot_extent.height)};
 	scene.screenshot->invalidate(0, VK_WHOLE_SIZE);
 	auto const *rgba{scene.screenshot->mapped()};
-	// rgb rows as glReadPixels() of the opengl renderer gives them: the rows of the images are those of opengl (decision K8)
+	// rgb rows as glReadPixels() of the opengl renderer gives them: the rows of the images are those of opengl (decision K8),
+	// while those of the window, flipped into it, start at the top
 	auto *image = new char[static_cast<std::size_t>(width) * height * 3];
-	for (std::size_t pixel = 0; pixel < static_cast<std::size_t>(width) * height; ++pixel)
+	std::size_t const red{scene.screenshotBgra ? 2u : 0u};
+	std::size_t const blue{2u - red};
+	for (std::size_t row = 0; row < static_cast<std::size_t>(height); ++row)
 	{
-		image[pixel * 3 + 0] = static_cast<char>(rgba[pixel * 4 + 0]);
-		image[pixel * 3 + 1] = static_cast<char>(rgba[pixel * 4 + 1]);
-		image[pixel * 3 + 2] = static_cast<char>(rgba[pixel * 4 + 2]);
+		auto const source{scene.screenshotOfWindow ? static_cast<std::size_t>(height) - 1 - row : row};
+		for (std::size_t column = 0; column < static_cast<std::size_t>(width); ++column)
+		{
+			auto const from{(source * width + column) * 4};
+			auto const to{(row * width + column) * 3};
+			image[to + 0] = static_cast<char>(rgba[from + red]);
+			image[to + 1] = static_cast<char>(rgba[from + 1]);
+			image[to + 2] = static_cast<char>(rgba[from + blue]);
+		}
 	}
 	scene.screenshot.reset();
 	screenshot_manager::save(image, width, height);

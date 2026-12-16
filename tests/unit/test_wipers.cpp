@@ -50,12 +50,12 @@ struct LegacyWipers {
 	std::vector<bool> direction = std::vector<bool>(8, false);
 
 	bool active(std::array<physics::WiperScheme, 4> const &list, int const i, int const switchPos, int const cabActive, bool const battery) const {
-		auto const bytesum = list[switchPos].mask;
+		int const bytesum = list[switchPos].mask;
 		if (cabActive == 1) {
 			return (bytesum & 1 << i) != 0 && battery;
 		}
 		if (cabActive == -1) {
-			return (bytesum & 1 << position.size() - 1 - i) != 0 && battery;
+			return (bytesum & 1 << (position.size() - 1 - i)) != 0 && battery;
 		}
 		return false;
 	}

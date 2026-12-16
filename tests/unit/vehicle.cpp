@@ -8,7 +8,6 @@
 #include <filesystem>
 #include <iterator>
 #include <fstream>
-#include <stdexcept>
 
 #include "utilities/Globals.h"
 

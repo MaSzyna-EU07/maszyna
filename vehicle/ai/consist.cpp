@@ -429,15 +429,6 @@ bool TController::CheckVehicles(DriverOrders user)
         if( brake_setting::inspects_train( OrderCurrentGet(), user == DriverOrder::connect ) ) {
             // nastawianie hamulca do jazdy pociągowej
             AutoRewident();
-/*
-            if( ( true == drivingFlags.connect )
-                && ( true == OrderCurrentGet().HasAll(DriverOrder::connect) ) ) {
-                iCoupler = {}; // dalsza jazda manewrowa już bez łączenia
-                drivingFlags.connect = false; // zdjęcie flagi doczepiania
-                SetVelocity( 0, 0, stopJoin ); // wyłączyć przyspieszanie
-                JumpToNextOrder(); // wykonanie następnej komendy
-            }
-*/
         }
 
         // detect push-pull train configurations and mark them accordingly
@@ -829,7 +820,7 @@ TController::determine_consist_state() {
             IsAnyConverterOverloadRelayOpen |= vehicle->converter.IsOverloaded();
             // the emergency contactor of a diesel-electric's main circuit (EmergencyContactor:) holds the engine idling until the
             // controller is back at 0, like a tripped overload relay, whatever picked it up
-            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag || vehicle->Circuit().IsIdleForced();
+            IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag || (vehicle->DieselCircuit() != nullptr && vehicle->DieselCircuit()->IsIdleForced());
             IsAnyGroundRelayOpen |= !vehicle->protection.GroundHolds();
             IsAnyCompressorPresent |= vehicle->air.compressor.config.speed > 0.0;
             IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == start_t::automatic) && vehicle->air.compressor.LocalSwitchOn() : false;

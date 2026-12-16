@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef TrkFollH
-#define TrkFollH
+#pragma once
 
 #include "utilities/Classes.h"
 #include "world/Segment.h"
@@ -134,4 +133,3 @@ public:
     std::vector<Passage> *passages = nullptr;
 };
 //---------------------------------------------------------------------------
-#endif

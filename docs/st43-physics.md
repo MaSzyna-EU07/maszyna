@@ -20,14 +20,22 @@ drives it against the book.
 | section | part | file |
 |---|---|---|
 | `TractionMotor:` | a series motor by its magnetisation curve, armature reaction, resistance by the stage of shunting and the temperature, and losses | `physics/components/seriesmotor.h` |
-| `MainGenerator:` | the generator by its separately excited, shunt and (differential) series windings and its magnetisation curve; the circuit of the separate winding with its damping resistor and the resistors of the first positions | `compoundgenerator.h/.cpp` |
-| `FieldRegulator:`, `FieldRheostat:`, `LoadSchedule:` | the rheostat of 40 contacts the governor's servomotor turns, holding the fuel rack at the fill of the position | `fieldregulator.h/.cpp` |
-| `MotorGroups:` | groups of motors in series, in parallel on the generator; the balance of each group at the speeds of its own wheelsets; an overcurrent relay and a wheel-slip relay for each group | `motorgroups.h/.cpp` |
-| `FieldWeakening:` | the stages of field shunting let in by the microswitches of the rheostat and taken out by the current of the generator | `fieldweakeningrelays.h` |
-| `EmergencyContactor:` | what takes the excitation off and the engine to idling until the controller is back at 0 | `dieselcircuit.h/.cpp` |
+| `MainGenerator:` | the generator by its separately excited, shunt and (differential) series windings and its magnetisation curve; the circuit of the separate winding with its damping resistor and the resistors of the first positions | `st43/compoundgenerator.h/.cpp` |
+| `FieldRegulator:`, `FieldRheostat:`, `LoadSchedule:` | the rheostat of 40 contacts the governor's servomotor turns, holding the fuel rack at the fill of the position | `st43/fieldregulator.h/.cpp` |
+| `MotorGroups:` | groups of motors in series, in parallel on the generator; the balance of each group at the speeds of its own wheelsets; an overcurrent relay and a wheel-slip relay for each group | `groupedmotors/seriesmotorgroups.h/.cpp`, shared with the SP32 |
+| `FieldWeakening:` | the stages of field shunting let in by the microswitches of the rheostat and taken out by the current of the generator | `st43/fieldweakeningrelays.h` |
+| `EmergencyContactor:` | what takes the excitation off and the engine to idling until the controller is back at 0 | `groupedmotors/groupedcircuit.h/.cpp`, shared with the SP32 |
 
-`physics::DieselElectricCircuit` (`dieselcircuit.h`) holds them and steps them together; `physics::Vehicle` only hands it the
-state of the vehicle and takes the result (`Vehicle::DieselElectricCircuitStep()` in `physics/components/diesel.cpp`). None
+The parts of the ST43's own (all but `seriesmotor.h` and those of `groupedmotors/`) are in `physics/components/st43/`, in
+the namespace `physics::st43`. What the ST43 and the SP32 have alike is in `physics/components/groupedmotors/`, once: the
+groups of motors on a source of voltage (`SeriesMotorGroups`, `VoltageSource`), the traction motor, the emergency contactor
+and `LoadSchedule:` (`GroupedCircuit`), and the readers of `TractionMotor:`, `MotorGroups:`, `EmergencyContactor:` and
+`LoadSchedule:`, the inputs of a step and the part of the record of a snapshot both write (`GroupedMainCircuit`).
+`st43::DieselElectricCircuit` (`st43/dieselcircuit.h`) holds them and steps them together. `st43::MainCircuit`
+(`st43/maincircuit.h`) is the circuit as `physics::Vehicle` takes it (`physics/components/dieselelectricmaincircuit.h`): it
+reads the sections above, checks itself against the rest of the definition, makes the inputs of a step of what the vehicle
+gives it and keeps its record of a snapshot. The vehicle hands it the state of the vehicle and takes the result
+(`Vehicle::DieselElectricCircuitStep()` in `physics/components/diesel.cpp`), the same for the circuit of any model. None
 of the parts knows the vehicle, so the tests drive them alone as well.
 
 ### How a step goes

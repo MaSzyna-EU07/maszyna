@@ -42,6 +42,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "rendering/common/snowwakeview.h"
+#include "utilities/crashdump.h"
+#include "utilities/hardwareinfo.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -163,6 +165,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	{
 		// dlss is of the vulkan renderer only: the temporal anti-aliasing of this one instead
 		WriteLog("gfx.antialiasing dlss isn't available with opengl, using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+	else if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+	{
+		// so is fsr
+		WriteLog("gfx.antialiasing fsr isn't available with opengl, using taa");
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
@@ -1575,6 +1583,7 @@ void opengl46_renderer::draw_debug_ui()
     	        ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
     	        ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
     	        ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+    	        ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
     	    }
     	    auto info{m_instancecull.info()};
     	    if (Global.gfx_gpucull_shadows)
@@ -3318,6 +3327,21 @@ void opengl46_renderer::Pin_Bank( gfx::geometrybank_handle const &Bank )
 void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority )
 {
 	m_geometry.touch( Bank, Priority );
+}
+
+bool opengl46_renderer::Streams_Banks() const
+{
+	return true;
+}
+
+bool opengl46_renderer::Bank_Settled( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	return m_geometry.settled( Bank, Priority );
+}
+
+bool opengl46_renderer::Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data )
+{
+	return m_geometry.supply( Bank, Data );
 }
 
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset
@@ -7709,6 +7733,8 @@ bool opengl46_renderer::Init_caps()
 	crashreport_add_info("gl_vendor", gl_vendor);
 	crashreport_add_info("gl_version", gl_version);
 	crashreport_add_info("gl_use_vao", gl::vao::use_vao ? "yes" : "no");
+	// the card and the driver the crash reports name: the driver's version as Windows lists it, by the vendor of the context
+	crashdump::SetGpu({hardware::vendor_from_gl(gl_vendor, gl_renderer), 0, gl_renderer, "opengl", gl_version, {}});
 	crashreport_add_info("gfx.skippipeline", Global.gfx_skippipeline ? "yes" : "no");
 
 	WriteLog("MaSzyna OpenGL Renderer");

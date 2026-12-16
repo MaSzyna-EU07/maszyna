@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
+#include "vehicle/dynamic/parallelchecks.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console.h"
@@ -55,14 +56,14 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 
 // Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
 #define vWorldFront glm::vec3(0, 0, 1)
 #define vWorldUp glm::vec3(0, 1, 0)
 #define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
-#define M_2PI 6.283185307179586476925286766559
+// the full turn [rad]
+constexpr double two_pi { 6.283185307179586476925286766559 };
 
 TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );
@@ -86,6 +87,10 @@ void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, V
 
 // the two axles run on one way: the same track, and on a switch the same way of it
 bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
+
+// the threads the checks of that many vehicles of the table are worth (vehicle/dynamic/parallelchecks.h): one without
+// physics.parallelchecks
+std::size_t CheckThreads( std::size_t vehicles );
 
 // physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
 // whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the

@@ -58,7 +58,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "world/Event.h"
 #include "world/Track.h"
@@ -383,6 +382,19 @@ double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, 
 
 } // namespace
 
+TTrack const *TDynamicObject::track_without_rails() const {
+
+    if( ( MyTrack != nullptr ) && ( ( MyTrack->iDamageFlag & dtrack_norail ) != 0 ) ) {
+        return MyTrack;
+    }
+    for( auto const *track : { Axle0.GetTrack(), Axle1.GetTrack() } ) {
+        if( ( track != nullptr ) && derailment::rails_missing( track->iDamageFlag, track->iCategoryFlag ) ) {
+            return track;
+        }
+    }
+    return nullptr;
+}
+
 // the shape of the track under the vehicle, for its physics: all of TTrackShape
 void TDynamicObject::computeTrackShape( TTrackShape &Shape )
 {
@@ -392,15 +404,15 @@ void TDynamicObject::computeTrackShape( TTrackShape &Shape )
     }
     else if (Axle0.vAngles.z != Axle1.vAngles.z)
     { // wyliczenie promienia z obrotów osi - modyfikację zgłosił youBy
-        Shape.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
+        Shape.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±two_pi
         if( Shape.R > 15000.0 || Shape.R < -15000.0 ) {
             // szkoda czasu na zbyt duże promienie, 4km to promień nie wymagający przechyłki
             Shape.R = 0.0;
         }
         else {
             // normalizacja
-                 if( Shape.R >  M_PI ) { Shape.R -= M_2PI; }
-            else if( Shape.R < -M_PI ) { Shape.R += M_2PI; }
+                 if( Shape.R >  M_PI ) { Shape.R -= two_pi; }
+            else if( Shape.R < -M_PI ) { Shape.R += two_pi; }
 
             if( Shape.R != 0.0 ) {
                 // sin(0) results in division by zero
@@ -477,6 +489,11 @@ void TDynamicObject::updateTrackParameters( bool const Ahead )
     rails_on_track( tp );
     tp.CategoryFlag = MyTrack->iCategoryFlag & 15;
     tp.DamageFlag = MyTrack->iDamageFlag;
+    // a derailer closed runs the vehicle off the rails as its leading axle gets onto it, not only once the axle it's tied to,
+    // the trailing one, does, a bogie spacing (some 20 m on a coach) later
+    if( track_without_rails() != nullptr ) {
+        tp.DamageFlag |= dtrack_norail;
+    }
     tp.QualityFlag = MyTrack->iQualityFlag;
     tp.Name = &MyTrack->name();
     snow_on_track( tp );
@@ -624,10 +641,6 @@ void TDynamicObject::switchOffMainsWithoutBattery()
                 // NOTE: this isn't universal behaviour
                 // TODO: have this dependant on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
-/*
-                physics->PantFront( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-                physics->PantRear( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-*/
             }
         }
     }
@@ -783,14 +796,6 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         // TotalCurrent to bedzie prad nietrakcyjny (niezwiazany z napedem)
         double fCurrent = physics->CatenaryCurrent();
         // fCurrent+=fabs(physics->Voltage)*1e-6; //prąd płynący przez woltomierz, rozładowuje kondensator orgromowy 4µF
-/*
-        double fPantCurrent = fCurrent; // normalnie cały prąd przez jeden pantograf
-        if (iAnimType[ANIM_PANTS] > 1) { // a jeśli są dwa pantografy //Ra 1014-11: proteza, trzeba zrobić sensowniej
-            if (pants[0].fParamPants->hvPowerWire && pants[1].fParamPants->hvPowerWire) { // i oba podłączone do drutów
-                fPantCurrent = fCurrent * 0.5; // to dzielimy prąd równo na oba (trochę bez sensu, ale lepiej tak niż podwoić prąd)
-            }
-        }
-*/
         // test whether more than one pantograph touches the wire
         // NOTE: we're duplicating lot of code from below
         // TODO: clean this up
@@ -1410,7 +1415,6 @@ void TDynamicObject::RadioStop()
          && physics->Radio()
          && physics->RadioFuse() ) {
             // jeśli pojazd ma RadioStop i jest on aktywny
-            // HACK cast until math types unification
 			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
             Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
             // add onscreen notification for human driver

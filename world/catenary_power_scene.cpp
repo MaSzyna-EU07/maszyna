@@ -22,10 +22,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "world/catenary_span.h"
 
+#include <cstdint>
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 #include <iterator>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -52,8 +55,7 @@ power_state State;
 // opór przęsła na metr: przewody jezdne i liny nośne równolegle (z typu sieci), bez typu - z wpisu przęsła
 double span_resistivity( TTraction const &Span ) {
     auto const &config { catenary_power::current_settings() };
-    auto const symbol { catenary_span_symbol( Span ) };
-    if( false == symbol.empty() ) {
+    if( auto const symbol { catenary_span_symbol( Span ) }; false == symbol.empty() ) {
         if( auto const *definition { catenary::types().find( symbol ) }; definition != nullptr ) {
             auto const aluminium { Span.Material == 2 };
             // przekroje w mm², opór właściwy w Ω·mm²/m
@@ -72,7 +74,7 @@ void copy_point( glm::dvec3 const &Point, double *Target ) {
 }
 
 // podstacja albo kabina nowej sieci o tej nazwie (pierwsza z plików sieci)
-bool substation_named( std::string const &Name, catenary::substation const *&Station ) {
+bool substation_named( std::string_view const Name, catenary::substation const *&Station ) {
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         if( auto const *item { catenary_substation_get( index ) }; item != nullptr && item->name == Name ) {
             Station = item;
@@ -92,7 +94,7 @@ bool substation_input( std::string const &Name, catenary_power::source_input &It
     Item.parameters.trip_current = 0.0;
     Item.parameters.recuperation = station->recuperation;
     Item.section = station->cabin;
-    std::copy( std::begin( station->at ), std::end( station->at ), std::begin( Item.location ) );
+    std::ranges::copy( station->at, std::begin( Item.location ) );
     for( auto const &outlet : station->outlets ) {
         catenary_power::breaker breaker;
         breaker.name = Name + "." + outlet.name;
@@ -192,7 +194,7 @@ void rebuild() {
         for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
             // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
             if( auto const chains { std::make_pair( input.chain, owner( other ) ) };
-                chains.first >= 0 && chains.second >= 0 && false == catenary_chains_shorted( chains.first, chains.second ) ) { continue; }
+                chains.first >= 0 && chains.second >= 0 && false == catenary_spans_shorted( chains.first, &span, chains.second, other ) ) { continue; }
             if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
         }
         input.resistivity = span_resistivity( span );
@@ -265,7 +267,12 @@ void rebuild() {
             continue;
         }
         if( false == catenary_disconnector_ends( item, from, fromend, to, toend ) ) {
-            ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" points at a chain or a suspension which isn't there" );
+            if( data->from_chain == data->to_chain && data->from_point == data->to_point ) {
+                ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" goes from \"" + data->from_point + "\" to itself with no section insulator there, it does nothing" );
+            }
+            else {
+                ErrorLog( "Bad catenary: disconnector \"" + data->name + "\" points at a chain or a suspension which isn't there" );
+            }
             continue;
         }
         auto const a { index.find( from ) }, b { index.find( to ) };
@@ -377,8 +384,8 @@ void catenary_power_update( double const Dt ) {
         // pobór w miejscu wynikającym z części na koniec b (kilka pojazdów na gałęzi - średnie miejsce)
         circuit.add_load( static_cast<int>( item ), State.pending[ item ], State.pending_b[ item ] / State.pending[ item ] );
     }
-    std::fill( State.pending.begin(), State.pending.end(), 0.0 );
-    std::fill( State.pending_b.begin(), State.pending_b.end(), 0.0 );
+    std::ranges::fill( State.pending, 0.0 );
+    std::ranges::fill( State.pending_b, 0.0 );
     circuit.solve( Dt );
 }
 
@@ -434,15 +441,23 @@ int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, 
     auto const length { glm::dot( chord, chord ) };
     auto const along { length > 1e-6 ? std::clamp( glm::dot( Point - Span.pPoint1, chord ) / length, 0.0, 1.0 ) : 0.5 };
     int branch { -1 };
-    double position { 0.5 };
-    if( false == State.map.locate( found->second, along, branch, position ) || branch < 0
+    if( double position { 0.5 }; false == State.map.locate( found->second, along, branch, position ) || branch < 0
      || branch >= static_cast<int>( circuit.branches().size() ) ) { return -1; }
     auto const node { circuit.branches()[ branch ].a };
     Earthed = circuit.island_earthed( node );
-    return circuit.island_fed( node ) ? circuit.island( node ) : -1;
+    // numer od zasilacza wyspy, nie od kolejności wysp (użytkownik 2026-12-13: odpięty odłącznikiem tor przestawiał kolory połowy
+    // scenerii): FNV-1a jego nazwy
+    auto const feed { circuit.island_feed( node ) };
+    if( feed.empty() ) { return -1; }
+    std::uint32_t hash { 2166136261u };
+    for( auto const letter : feed ) {
+        hash ^= static_cast<unsigned char>( letter );
+        hash *= 16777619u;
+    }
+    return static_cast<int>( hash & 0x7fffffffu );
 }
 
-bool catenary_power_outlet_state( std::string const &Name, catenary_power_outlet &Outlet ) {
+bool catenary_power_outlet_state( std::string_view const Name, catenary_power_outlet &Outlet ) {
     for( auto const &item : State.map.network.breakers() ) {
         if( item.name != Name ) { continue; }
         Outlet.current = item.current;

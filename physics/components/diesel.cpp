@@ -19,11 +19,16 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <functional>
 #include <limits>
+#include <numbers>
+#include <numeric>
+#include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -350,7 +355,12 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
-		tmp = DElist[protection.PressureSwitchTripped() || dieselCircuit.IsEngineHeldIdling() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+		tmp = DElist[dieselEngineHeldIdle() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+	if (EIMCtrlType == 0 && dieselGovernor.HasFillSteps())
+	{
+		// a governor with steps of the fill: the revolutions its spring is set to with no load on the position
+		tmp = dieselGovernor.StepOf(dieselGovernorPosition()).noLoadRpm / 60.0;
+	}
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -387,12 +397,14 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		dieselGovernor.SetRating(rated.rpm, rated.genPower);
 	}
 	auto const cranking{dieselGovernor.config.crankingRpm > 0.0};
+	starterCurrent = 0.0;
 	// the revolutions set ramp from where they were: with a starter from 0 as it begins to turn the engine, else from the
 	// engine's own
 	auto const rampFrom{dieselGovernor.IsEngaged() || cranking ? dieselGovernor.SetRevolutions() : enrot};
 	auto const setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
 	if (Target <= 0.0)
 	{
+		crankingTime = 0.0;
 		dieselGovernor.Disengage();
 		enrot = RampEngineRevolutions(enrot, Target, dt);
 		return;
@@ -401,9 +413,30 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	{
 		// the starter turns the engine; it fires once the countdown of SmokeDelay is over, the speed set going up meanwhile
 		dieselGovernor.Prime(setRevolutions, enrot, dt);
-		enrot = dieselGovernor.Crank(enrot, dt);
+		if (engineGuard.starterFluxA > 0.0 && engineGuard.crankingMoment > 0.0)
+		{
+			crankingTime += dt;
+			if (crankingTime > engineGuard.starterTimeLimit)
+			{
+				// not fired in time: the start has failed, the starter lets go of the engine
+				MainSwitch(false, range_t::local);
+				return;
+			}
+			// the generator turns the engine as a series motor on the battery against the compression and the friction of
+			// the engine, the more of it the colder the oil
+			auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+			auto const resisting{engineGuard.crankingMoment * (1.0 + engineGuard.crankingOilFactor * std::max(0.0, 75.0 - oil))};
+			auto const driving{selectiveStarterMoment(enrot)};
+			auto const balance{enrot > 0.0 || driving > resisting ? driving - resisting : 0.0};
+			enrot = std::max(enrot + balance / (dieselGovernor.config.inertia * 2.0 * M_PI) * dt, 0.0);
+		}
+		else
+		{
+			enrot = dieselGovernor.Crank(enrot, dt);
+		}
 		return;
 	}
+	crankingTime = 0.0;
 	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
 	if (false == cranking && false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions)
 	{
@@ -413,28 +446,80 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the electric power taken from the generator, that of the step before: without DEGenUI less the engine's own needs it
 	// carries (AfterTractionForce), which the governor counts itself; and the train heating
 	auto load{EnginePower};
-	if (false == dieselGenerator.HasTables())
+	if (DieselCircuitInCharge() && dieselMainCircuit->InVehicleDrive())
 	{
-		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
+		// the generator at the revolutions the engine has now and the engine's own needs of OwnNeeds..., the exciter among
+		// them (selective.cpp); the governor divides by the efficiency again
+		load = (dieselMainCircuit->ShaftPowerAt(enrot) + selectiveAuxiliaryPower(60.0 * enrot)) / 1000.0 * dieselGovernor.config.generatorEfficiency;
 	}
-	if (DieselCircuitInCharge())
+	else if (DieselCircuitInCharge())
 	{
 		// the main circuit knows what its generator takes from the shaft; the governor divides by the efficiency again
-		load = 0.001 * dieselCircuit.ShaftPower() * dieselGovernor.config.generatorEfficiency;
+		load = 0.001 * dieselMainCircuit->ShaftPower() * dieselGovernor.config.generatorEfficiency;
+	}
+	else if (false == dieselGenerator.HasTables())
+	{
+		load -= EngineRPMRatio() * DieselGovernor::auxiliaryShare * DElist[MainCtrlPosNo].GenPower;
 	}
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
 	{
-		load += trainHeating.config.power;
+		// the heaters are resistors: under the revolutions its generator holds its voltage from, they take less
+		auto const &generator{HeatingPowerSource.EngineGenerator};
+		auto const voltage{HeatingPowerSource.SourceType == TPowerSource::Generator && generator.voltage_max > 0.0 ? std::clamp(std::abs(generator.voltage) / generator.voltage_max, 0.0, 1.0) : 1.0};
+		load += trainHeating.config.power * voltage * voltage;
 	}
 	if (false == dieselGovernor.IsEngaged())
 	{
 		// it takes over at the revolutions the engine has, the revolutions set going on from where they are
 		dieselGovernor.Engage(enrot, load, cranking ? setRevolutions : -1.0);
 	}
-	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt});
+	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower); the governor divides
+	// the load by the efficiency of the generator, which the compressor isn't behind
+	load += dieselCompressorLoad() * dieselGovernor.config.generatorEfficiency;
+	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0) : 1.0};
+	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack
 	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);
+}
+
+// the engine held at the revolutions of no power whatever the controller: by the pressure switch of the brake pipe (unless
+// it takes only the excitation), by its temperatures, or by the main circuit. this differs from excitationHeld of the
+// circuit's inputs on purpose: that one takes the excitation, this one idles the engine. made one, the ST44 (whose
+// PressureSwitchExcitation=Yes and OilExcitationPressure take only the excitation) would pull at full excitation with
+// the brake pipe empty or the oil pressure low
+bool physics::Vehicle::dieselEngineHeldIdle() const
+{
+	return (protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling());
+}
+
+// the position of the controller a governor with steps of the fill goes by: 0 with the engine held idling, and no higher
+// than the main circuit lets it (the field shunting of the SM41 holding the valve of the further steps cut)
+int physics::Vehicle::dieselGovernorPosition() const
+{
+	if (dieselEngineHeldIdle())
+	{
+		return MainCtrlNoPowerPos();
+	}
+	return DieselCircuitInCharge() ? dieselMainCircuit->EnginePosition(mainCtrlPos) : mainCtrlPos;
+}
+
+// the power the compressor takes from the shaft of the engine which drives it [kW]: CompressorShaftPower at the greatest
+// revolutions against the full pressure, less against a lower one, CompressorIdleShare of it once its governor has cut it out
+double physics::Vehicle::dieselCompressorLoad() const
+{
+	auto const &config{dieselGovernor.config};
+	if (config.compressorPower <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const full{config.compressorPower * EngineRPMRatio()};
+	if (false == air.compressor.IsRunning())
+	{
+		return config.compressorIdleShare * full;
+	}
+	auto const pressure{air.compressor.config.maxPressure > 0.0 ? std::clamp(air.MainReservoirPressure() / air.compressor.config.maxPressure, 0.0, 1.0) : 1.0};
+	return full * std::lerp(DieselGovernor::compressorLeastLoad, 1.0, pressure);
 }
 
 void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
@@ -458,13 +543,16 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	if (excitationProtection.IsOverspeedTripped())
 		lineContactors.Open();
 	// the current, the voltage and the force by the main circuit of the vehicle's own parts, MainGenerator: and the rest
-	if (DieselCircuitInCharge())
+	auto const circuit{DieselCircuitInCharge()};
+	if (circuit && false == dieselMainCircuit->InVehicleDrive())
 	{
 		DieselElectricCircuitStep(dt);
 		return;
 	}
+	// a circuit in the vehicle's own drive (the ST44's, DEExcitation and DEMotors) gives the current and the force below,
+	// and the vehicle's overcurrent relay and relays of field shunting act after it
 	// the current by the characteristic of the generator, DEGenUI:
-	auto const balanced{EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
+	auto const balanced{false == circuit && EIMCtrlType == 0 && false == ShuntMode && dieselGenerator.HasTables()};
 	auto tempUmax = 0.0;
 	auto tempImax = 0.0;
 	// jazda manewrowa
@@ -497,7 +585,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = currentgenpower / DElist[MainCtrlPosNo].GenPower;
 		// stosunek mocy teraz do mocy max
 		// NOTE: Mains in this context is working diesel engine
-		if (true == lineContactors.IsClosed() && false == balanced)
+		if (true == lineContactors.IsClosed() && false == balanced && false == circuit)
 			ft = DieselElectricForce(tmpV, power, PosRatio, tmp);
 		else
 			ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -505,7 +593,11 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		PosRatio = tmp / DElist[MainCtrlPosNo].GenPower;
 	}
 
-	if (balanced)
+	if (circuit)
+	{
+		DieselElectricCircuitStep(dt);
+	}
+	else if (balanced)
 	{
 		DieselElectricBalance(dt);
 	}
@@ -546,6 +638,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	{
 		scndCtrlPos = 0;
 		shuntRelay.Reset();
+		shuntResistanceRelay.Reset();
 	}
 	else if (autoRelayFlag)
 	{
@@ -556,6 +649,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 	{
 		// the driver sets it: nothing left waiting from the relays
 		shuntRelay.Reset();
+		shuntResistanceRelay.Reset();
 	}
 }
 
@@ -602,57 +696,31 @@ void physics::Vehicle::DieselElectricBalance(double const dt)
 	EnginePower = EngineVoltage * Im / 1000.0;
 }
 
-// the fill of the fuel rack the engine is meant to run at on the position: that giving the power of LoadSchedule at the
-// revolutions it has, which the field regulator holds
-double physics::Vehicle::dieselCircuitRackSchedule(int const position) const
-{
-	auto const rpm{60.0 * enrot};
-	auto const omega{Pirazy2 * enrot};
-	auto const friction{dieselGovernor.FrictionMoment(rpm)};
-	auto const full{dieselGovernor.FuelMoment(rpm) + friction};
-	if (full <= 0.0 || omega <= 0.0)
-	{
-		return 0.0;
-	}
-	// under the first position the regulator holds the load at, it is that of this position
-	auto const power{dieselCircuit.Schedule(std::max(position, dieselCircuit.regulator.config.firstPosition))};
-	return std::clamp((1000.0 * power / omega + friction) / full, 0.0, 1.0);
-}
-
-// the boost protection of the engine holding the fuel back: the rack asks for more than the air burns
-bool physics::Vehicle::dieselCircuitBoostLimited() const
-{
-	if (false == dieselGovernor.IsEngaged())
-	{
-		return false;
-	}
-	auto const rpm{60.0 * enrot};
-	auto const friction{dieselGovernor.FrictionMoment(rpm)};
-	auto const full{dieselGovernor.FuelMoment(rpm) + friction};
-	return dieselGovernor.Rack() * full > dieselGovernor.AirMoment(rpm, dieselGovernor.Boost()) + friction + DieselElectricCircuit::boostMargin * full;
-}
-
-// the protections which make the emergency contactor of the main circuit act now
-physics::DieselElectricCircuit::Protections physics::Vehicle::dieselCircuitIdleCauses() const
-{
-	auto const &config{dieselCircuit.config};
-	return {
-	    .waterTemperature = config.idleOnTemperature && diesel.heat.water.is_hot,
-	    .oilTemperature = config.idleOnTemperature && diesel.heat.oil.is_hot,
-	    .pipePressure = config.idlePipePressure > 0.0 && brakePipe.Pressure() < config.idlePipePressure,
-	    .security = config.idleOnSecurity && SecuritySystem.is_braking(),
-	};
-}
-
 // the angular speed of each traction motor [rad/s] in the direction it drives in: with AdhesionModel=Polach that of its own
 // wheelset, else that of the wheels together
-void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, MotorGroups::maxMotors> &omega) const
+void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const
 {
 	// rolling against the reverser the motors turn backwards; with the reverser in neutral they take no current anyway
 	auto const direction{DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0};
 	auto const slips{wheelsetAdhesion.config.enabled ? wheelsetAdhesion.SlipVelocities() : std::span<double const>{}};
 	// the motors the disconnector takes out turn with their wheelsets as well
-	auto const motors{std::min(dieselCircuit.groups.Motors(), MotorGroups::maxMotors)};
+	auto const motors{std::min(dieselMainCircuit->Motors(), DieselElectricMainCircuit::maxMotors)};
+	if (dieselMainCircuit->InVehicleDrive())
+	{
+		// the speed of the wheels, each wheelset's own by the slip of it against the mean of them
+		constexpr double radiansARevolution{2.0 * std::numbers::pi};
+		for (std::size_t k = 0; k < motors; ++k)
+		{
+			auto revolutions{nrotValue};
+			if (slips.size() == motors)
+			{
+				auto const mean{std::accumulate(slips.begin(), slips.end(), 0.0) / static_cast<double>(motors)};
+				revolutions += (slips[k] - mean) / (std::numbers::pi * wheelDiameter);
+			}
+			omega[k] = revolutions * direction * radiansARevolution * Transmision.Ratio;
+		}
+		return;
+	}
 	for (std::size_t k = 0; k < motors; ++k)
 	{
 		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * M_PI * wheelDiameter};
@@ -660,63 +728,24 @@ void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, MotorGroups::
 	}
 }
 
-// what the main circuit of a diesel-electric's own parts misses of the rest of the definition; empty, nothing
-std::string physics::Vehicle::dieselCircuitMissing() const
-{
-	if (EngineType != TEngineType::DieselElectric)
-	{
-		return "EngineType=DieselElectric";
-	}
-	if (false == dieselCircuit.IsDefined())
-	{
-		return "TractionMotor:, MotorGroups:, FieldRheostat:";
-	}
-	// the field regulator holds the rack of the governor at the fill of the position
-	if (false == dieselGovernor.config.enabled)
-	{
-		return "DieselTorqueModel=Yes";
-	}
-	if (dieselCircuit.config.schedule.empty())
-	{
-		return "LoadSchedule:";
-	}
-	if (static_cast<int>(dieselCircuit.groups.Motors()) != nPoweredAxles)
-	{
-		return std::format("as many motors in MotorGroups: as powered axles, {}", nPoweredAxles);
-	}
-	return {};
-}
-
 void physics::Vehicle::completeDieselCircuitDefinition()
 {
-	if (false == dieselCircuit.generator.config.enabled)
+	if (dieselMainCircuit)
 	{
-		return;
-	}
-	if (auto const missing{dieselCircuitMissing()}; false == missing.empty())
-	{
-		WriteLog(std::format("MainGenerator: the main circuit needs {}, the vehicle runs without it", missing));
-		dieselCircuit.generator.config.enabled = false;
-	}
-}
-
-// the groups of motors the disconnector takes out (PoweredAxlesEmergency): the last ones, as many as hold the motors it
-// takes out of those of the main circuit
-void physics::Vehicle::dieselCircuitGroupsOut(std::array<bool, MotorGroups::maxGroups> &out) const
-{
-	auto const &config{dieselCircuit.groups.config};
-	auto const motors{static_cast<int>(dieselCircuit.groups.Motors())};
-	auto const outMotors{motors - std::clamp(nPoweredAxles, 0, motors)};
-	auto const outGroups{(outMotors + config.inSeries - 1) / config.inSeries};
-	for (auto group = config.groups - outGroups; group < config.groups; ++group)
-	{
-		out[static_cast<std::size_t>(group)] = true;
+		dieselMainCircuit->Complete({
+		    .dieselElectric = EngineType == TEngineType::DieselElectric,
+		    .governor = dieselGovernor.config.enabled,
+		    .poweredAxles = nPoweredAxles,
+		    .positions = MainCtrlPosNo,
+		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
+		    .wheelsets = nAxles,
+		});
 	}
 }
 
 bool physics::Vehicle::DieselCircuitInCharge() const
 {
-	return EIMCtrlType == 0 && false == ShuntMode && dieselCircuit.IsDefined();
+	return EIMCtrlType == 0 && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
 }
 
 std::span<double const> physics::Vehicle::circuitForceShares() const
@@ -729,20 +758,27 @@ std::span<double const> physics::Vehicle::circuitForceShares() const
 }
 
 // the current, the voltage and the force of a diesel-electric by its main circuit put together of its own parts
-// (physics/components/dieselcircuit.h): the field regulator holds the load of the engine at the position through the
-// excitation of the generator, the groups of motors take their currents from the generator each at the speeds of its own
-// wheelsets, the force is that of the moments of the motors through the transmission
+// (physics/components/dieselelectricmaincircuit.h): the circuit takes the vehicle's engine, controller and protections
+// and the speeds of its motors, and gives the currents and the moment of each motor; the force is that of the moments of
+// the motors through the transmission
 void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 {
-	auto const position{std::max(MainCtrlPowerPos(), 0)};
-	DieselElectricCircuit::Inputs inputs{
-	    .position = position,
+	auto &circuit{*dieselMainCircuit.Get()};
+	std::array<double, std::extent_v<TDESchemeTable>> positionRevolutions{};
+	auto const positions{static_cast<std::size_t>(std::clamp(MainCtrlPosNo, 0, static_cast<int>(positionRevolutions.size()) - 1)) + 1};
+	std::ranges::transform(std::span{DElist}.first(positions), positionRevolutions.begin(), &TDEScheme::RPM);
+	DieselElectricMainCircuit::Inputs inputs{
+	    .position = std::max(MainCtrlPowerPos(), 0),
 	    .contactors = lineContactors.IsClosed() && lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .engineRevolutions = enrot,
-	    .rack = dieselGovernor.Rack(),
-	    .rackSchedule = dieselCircuitRackSchedule(position),
-	    .boostLimited = dieselCircuitBoostLimited(),
-	    .idleCauses = dieselCircuitIdleCauses(),
+	    .governor = &dieselGovernor,
+	    .positionRevolutions = std::span<double const>{positionRevolutions}.first(positions),
+	    .heatingRevolutions = trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0 ? std::min(EngineMaxRPM(), trainHeating.config.engineRpm) : 0.0,
+	    .poweredAxles = nPoweredAxles,
+	    .waterHot = diesel.heat.water.is_hot,
+	    .oilHot = diesel.heat.oil.is_hot,
+	    .brakePipePressure = brakePipe.Pressure(),
+	    .securityBraking = SecuritySystem.is_braking(),
 	    .excitationCut = excitationProtection.IsCut(),
 	    // without blowers of its own in the definition the motors count as cooled
 	    .blowers = MotorBlowers[VehicleEnd::front].speed == 0.f || MotorBlowers[VehicleEnd::front].is_active || MotorBlowers[VehicleEnd::rear].is_active,
@@ -750,21 +786,31 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
+	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
+	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
+	    // switch which takes only the excitation; with it the ST44 would keep its excitation with the brake pipe empty or the
+	    // oil pressure low
+	    .excitationHeld = protection.PressureSwitchTripped() ||
+	                      (engineGuard.oilExcitationPressure > 0.0 && OilPump.pressure < engineGuard.oilExcitationPressure) || loadShed,
+	    .emergencyExcitation = emergencyExcitation,
+	    .partMotors = motorDisconnector.IsOn(),
+	    .stage = scndCtrlPos,
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
-	dieselCircuitGroupsOut(inputs.groupsOut);
-	auto const wasTripped{dieselCircuit.groups.IsAnyTripped()};
-	dieselCircuit.Update(inputs);
+	auto const wasTripped{circuit.IsOvercurrentTripped()};
+	circuit.Update(inputs);
 
-	// the current of a traction motor: that of the group which carries the most
-	Im = dieselCircuit.groups.GreatestCurrent();
-	EngineVoltage = dieselCircuit.Voltage();
-	EnginePower = 0.001 * dieselCircuit.Voltage() * dieselCircuit.Current();
+	// the current of a traction motor: that of the one which carries the most, or what the circuit gives the vehicle for it
+	Im = circuit.VehicleCurrent();
+	EngineVoltage = circuit.Voltage();
+	// as the ST44's drive took it, by the current it gives the vehicle
+	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
 	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
-	scndCtrlPos = dieselCircuit.Stage();
-	// the overcurrent relay of a group shows as the fuse; it drops out with the controller back at 0, and takes the fuse with
-	// it only when it was the one that blew it
-	if (dieselCircuit.groups.IsAnyTripped())
+	scndCtrlPos = circuit.Stage();
+	// an overcurrent relay of the circuit shows as the fuse; it drops out with the controller back at 0, and takes the fuse
+	// with it only when it was the one that blew it
+	if (circuit.IsOvercurrentTripped())
 	{
 		circuitBlewFuse = circuitBlewFuse || false == FuseFlag;
 		FuseOff();
@@ -776,24 +822,29 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	}
 
 	// the force at the rims of each wheelset, the losses of the transmission against the way the moment goes
-	auto const motors{std::min<std::size_t>(dieselCircuit.groups.Motors(), wheelsetForceShares.size())};
+	auto const motors{std::min<std::size_t>(circuit.Motors(), wheelsetForceShares.size())};
 	auto force{0.0};
-	auto magnitude{0.0};
 	wheelsetForceShares.fill(0.0);
 	for (std::size_t k = 0; k < motors; ++k)
 	{
-		auto const moment{dieselCircuit.MotorMoment(k)};
+		auto const moment{circuit.MotorMoment(k)};
 		auto const driving{moment * inputs.motorOmega[k] >= 0.0};
-		wheelsetForceShares[k] = moment * Transmision.Ratio * (driving ? Transmision.Efficiency : 1.0 / Transmision.Efficiency) * 2.0 / wheelDiameter;
+		if (circuit.InVehicleDrive())
+		{
+			// as the ST44's drive took it, of the transmission at least 1 %
+			auto const geared{driving ? moment * Transmision.Efficiency : moment / std::max(Transmision.Efficiency, 0.01)};
+			wheelsetForceShares[k] = geared * Transmision.Ratio * 2.0 / wheelDiameter;
+		}
+		else
+		{
+			wheelsetForceShares[k] = moment * Transmision.Ratio * (driving ? Transmision.Efficiency : 1.0 / Transmision.Efficiency) * 2.0 / wheelDiameter;
+		}
 		force += wheelsetForceShares[k];
-		magnitude += std::abs(wheelsetForceShares[k]);
-	}
-	wheelsetForceShared = std::abs(force) > DieselElectricCircuit::leastSharedForce && std::abs(force) > 0.5 * magnitude;
-	if (wheelsetForceShared)
-	{
-		std::ranges::for_each(wheelsetForceShares, [force](double &Share) { Share /= force; });
 	}
 	ft = force * DirAbsolute;
+	auto const divisor{circuit.ShareForce(wheelsetForceShares, nPoweredAxles)};
+	wheelsetForceShared = divisor != 0.0;
+	wheelsetForceDivisor = wheelsetForceShared ? divisor : 1.0;
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
@@ -1215,6 +1266,12 @@ bool physics::Vehicle::dizel_StartupCheck()
 			diesel.startupRequested = false;
 		}
 	}
+	// the safety governor of an engine of DEExcitation tripped: not until the engine has stopped
+	if (true == engineOverspeed)
+	{
+		engineisready = false;
+		diesel.startupRequested = false;
+	}
 	// test the water circuits and water temperature
 	if (true == diesel.heat.PA)
 	{
@@ -1286,6 +1343,11 @@ bool physics::Vehicle::dizel_Update(double dt)
 	}
 
 	dizel_Heat(dt);
+	// the protections of the engine of the ST44, with its circuit
+	if (HasEmergencyExcitation())
+	{
+		selectiveEngineGuard();
+	}
 
 	return DU;
 }
@@ -1818,6 +1880,7 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 	diesel.heat.Twy2 = Value;
 	diesel.heat.temperatura1 = Value;
 	diesel.heat.temperatura2 = Value;
+	dieselCooling.Set(Value);
 }
 
 // calculates diesel engine temperature and heat transfers
@@ -1836,16 +1899,28 @@ double physics::Vehicle::DieselFuelRate(double const Powerfactor) const
 void physics::Vehicle::DieselElectricFuel(double const dt)
 {
 	// with DieselTorqueModel the engine's own power is known: FuelSFC of it, FuelIdle the least it burns running
-	auto const rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
-	                     std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
-	                     DieselFuelRate(1.0)) /
-	                DieselEngine::fuelDensity};
+	auto rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
+	               std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
+	               DieselFuelRate(1.0)) /
+	          DieselEngine::fuelDensity};
+	if (dieselGovernor.HasFuelMap() && dieselGovernor.IsEngaged() && lineBreaker.IsClosed())
+	{
+		// by the map of the engine (DieselPartLoad:), at its rack and revolutions
+		rate = dieselGovernor.FuelRate(dieselGovernor.Rack(), 60.0 * enrot) / 3600.0 / DieselEngine::fuelDensity;
+	}
 	diesel.fuelConsumptionActual = rate * 3600.0;
 	diesel.fuelConsumedTotal += rate * dt;
 }
 
 void physics::Vehicle::dizel_Heat(double const dt)
 {
+	if (dieselCooling.config.enabled)
+	{
+		// CoolingModel=HeatBalance: the temperatures by the heat balance of the engine and its two circuits
+		heatBalanceCooling(dt);
+		updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
+		return;
+	}
 
 	auto const qs{44700.0};
 	auto const Cs{11000.0};

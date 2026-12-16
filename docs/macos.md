@@ -69,6 +69,117 @@ The starter (StarterNG) is a separate repository; its `Starter.app` goes into th
 The settings are read from `~/Library/Application Support/MaSzyna/eu07.ini`, and from the game folder only when that one
 isn't there.
 
+## Upscaling with MetalFX
+
+On a Retina screen the window has many pixels, and the scene is drawn at that size. The player turns MetalFX on in the starter:
+Settings → Graphics, anti-aliasing "MetalFX (Mac)", offered on macOS only, with the render scale at, say, 50% (StarterNG writes
+`gfx.antialiasing metalfx` and `gfx.buffer.percent 50` into `eu07.ini`). Then the scene is drawn at a part of the window (here
+half its width and half its height) and Apple's MetalFX temporal scaler anti-aliases it and upscales it to the window, from the
+inputs DLSS takes on Windows and Linux (the colour, the depth, the velocities, the exposure and the jitter of the frame;
+`rendering/vulkan14/vulkan14metalfx.*`). It's off by default. The scale is kept within what the GPU takes (the log says it at
+start). The sizes are planned when the game starts, as with DLSS: a window resized later keeps them, so a resize can't take the
+scaler out of its range. Where MetalFX can't be had at start (MoltenVK without `VK_EXT_metal_objects`, a GPU without the
+temporal scaler) the game takes `taa`, with a line in the log. Where it fails later (the scaler can't be made, no Metal command
+buffer) it stays off for the rest of the session and the scene is stretched to the window without anti-aliasing, with an error
+in the log. On other systems `metalfx` is ignored, with a line in the log.
+
+The scaler runs on a Metal queue of its own between two submits of the frame, which a timeline semaphore exported as a
+`MTLSharedEvent` orders on the GPU. With it the async compute (`gfx.vulkan.asynccompute`) is off; MoltenVK has no compute queue
+family of its own by default anyway.
+
+## The keyboard of a MacBook
+
+The keys of the game put much on the numeric keypad and on Insert, Delete, Home, End, Page Up, Page Down and Pause, which the
+keyboard of a MacBook doesn't have. `data/eu07_input-keyboard-macbook.ini` binds every command to a key it has. The player
+chooses it in the starter: Settings → Controls → "MacBook layout" (StarterNG, on macOS only, which ships a copy of this file
+as `startercfg/eu07_input-keyboard-macbook.ini`; keep the two the same). The starter saves it as the profile's
+`eu07_input-keyboard.ini` with the other bindings, so it takes the place of bindings of one's own; "Restore defaults" brings
+the standard ones back. Without the preset nothing changes. What it moves (`tests/unit/test_keyboard_macbook.cpp` checks that no
+two commands share a key, and that it takes none of those the game handles itself, such as Shift+digit for the events of the
+scenery and Ctrl+digit for the cameras of the free fly mode):
+
+| Command | Keypad and others | MacBook |
+|---|---|---|
+| Master controller +/− (Shift: fast) | Num + / Num − | `=` / `-` |
+| Second controller +/− (Shift: fast) | Num / / Num * | Ctrl+`=` / Ctrl+`-` (fast: Ctrl+Shift) |
+| Train brake: emergency, full service, increase, service, release, first service, decrease | Num 0, 2, 3, 5, 6, 8, 9 | `0`, `2`, `3`, `5`, `6`, `8`, `9` |
+| Independent brake increase / decrease, bail off | Num 1 / Num 7, Num 4 | `1` / `7`, `4` |
+| Independent brake fast increase / decrease | Shift+Num 1 / Shift+Num 7 | Ctrl+Shift+K / Ctrl+K |
+| Train brake charging | Num . | K |
+| Wheel spin brake | Num Enter | V |
+| Spring brake, its shut-off valve | Shift+Num Enter, Ctrl+Shift+`\` | Ctrl+Shift+S, Ctrl+Shift+G |
+| Distance counter | Ctrl+Num Enter | Ctrl+Shift+M |
+| Brake handle off; brake on/off in the vehicle | Ctrl+Num 5; Ctrl+Num 4 | Ctrl+O; Ctrl+B |
+| Brake pipe pressure +/−, its default | Ctrl+Num 3 / Ctrl+Num 9, Ctrl+Num 6 | Ctrl+Shift+Q / Ctrl+Q, Ctrl+D |
+| Manual brake +/− | Ctrl+Num 1 / Ctrl+Num 7 | Ctrl+Shift+X / Ctrl+X |
+| Brake mode +/− | Ctrl+Num 2 / Ctrl+Num 8 | Ctrl+Shift+C / Ctrl+C |
+| Electrodynamic brake +/−, fast | Ctrl+Num 3 / 9, Ctrl+Shift+Num 3 / 9 | Ctrl+Shift+T / Ctrl+T, Ctrl+Shift+E / Ctrl+Shift+Z |
+| Brake load compensation +/− | Ctrl+Shift+B / Ctrl+B | Ctrl+Shift+H / Ctrl+H |
+| Universal toggles 0–9 | `0`–`9` | Ctrl+Shift+`0`–`9` |
+| Radio channel +/−, radio volume +/− | `=` / `-`, Ctrl+`=` / Ctrl+`-` | Ctrl+Shift+`]` / `[`, Ctrl+Shift+`'` / `;` |
+| Radio stop | Ctrl+Shift+Pause | Ctrl+Shift+Space |
+| Camera up / down | Page Up / Page Down | `\` / Return |
+| Couple; put the adapter on | Insert; Ctrl+Insert | Shift+A; Ctrl+A |
+| Uncouple; at the occupied end; take the adapter off | Delete; Shift+Delete; Ctrl+Delete | Ctrl+⌫; Shift+⌫; Ctrl+Shift+⌫ |
+| Next room forward / backward | Home / End | Shift+U / Shift+J |
+| Big time jump (debug) | Ctrl+F1 | Ctrl+Shift+F1 |
+
+Everything else stays where it was. The F-keys (the panels, the views, F4 out of the cab) take Fn. The keymapper of the
+launcher saves its changes into the file the bindings were read from, so into the profile once the preset is there. It
+writes every binding anew, without the comments and the lines it doesn't know.
+
+macOS keeps some keys for itself in its default settings, and the game doesn't get them: Ctrl+←/→ (the mirrors in the cab)
+switch the desktops, Ctrl+↑/↓ (the fast free camera) show Mission Control and the windows of the app, Ctrl+F1–F8 (Ctrl+F6
+and Ctrl+F7 in the debug mode) move the keyboard focus. They can be turned off in System Settings → Keyboard → Keyboard
+Shortcuts (Mission Control, Keyboard).
+
+On a trackpad the right button is the click with two fingers (Control+click is a left click with Ctrl held). Scrolling with
+two fingers moves the master controller as the wheel of a mouse does, one position per notch's worth of scrolling, so a swipe
+moves it a few positions rather than dozens. On macOS a mouse wheel is counted the same way, and scrolling only sideways
+doesn't move the controller. On Windows and Linux every scroll event still moves it a position. Cmd+Q closes the game as
+closing its window does.
+
+## Retina displays and fullscreen
+
+The window is sized in points and its framebuffer in pixels: a 1600x900 window on a Retina display has a 3200x1800 framebuffer
+(`main window size:` in the log). The GLFW documentation says `GLFW_SCALE_FRAMEBUFFER` (`GLFW_COCOA_RETINA_FRAMEBUFFER`) lets the
+framebuffer be smaller than the window on macOS, but with the Vulkan renderer and GLFW 3.4 it didn't: a run with the hint off
+still had a 3200x1800 framebuffer (`_glfwGetFramebufferSizeCocoa` takes the size from the backing scale of the view). The
+hint is not used. `GLFW_SCALE_TO_MONITOR` only applies where points and pixels are 1:1, by the GLFW documentation. What lowers
+the cost is `gfx.buffer.percent`: the scene is drawn at that part of the window and stretched to it.
+
+Measured once (one run per cell) on a MacBook Pro M3 Max (30 GPU cores) on an LG 6016x2538 display, window 1600x900
+(framebuffer 3200x1800, `fullscreen no`), scenery `calkowo_osobowy.scn` with `scenario.time.override 12:00`, `vsync no`,
+camera not moved, the range of the last 5 s samples of the run. The machine was shared with builds of other sessions (load
+average below 8 when a run started), so take the numbers as a guide. The state of `sleepers3d` in the `eu07.ini` used was not
+recorded:
+
+| `gfx.buffer.percent` | `multisampling 2` (x4) | `multisampling 0` |
+|---|---|---|
+| 1.0 (3200x1800) | 23-26 | 55-60 |
+| 0.75 | 51-68 | 86-92 |
+| 0.5 | 97-124 | 185-222 |
+
+The full resolution with MSAA x4 was the slowest setting measured.
+
+The UI (ImGui) lays out in points and draws in pixels. Its fonts are rasterized at the pixel size, a whole number from 1 to 2
+(`ui_fonts::RasterScale`), and shown at the point size; the mouse is in points as the layout is. On the Retina display the
+atlas of the Polish interface went from 512x888 to 1024x1503 (`ui: font atlas` in the log), about four times the area; with the
+Chinese glyphs it went from 2048x3759 to 4096x6909, under the 16384 a texture may have.
+In Chinese, a `ui.fontsize` above 13 would be rasterized above
+`ui_fonts::full_cjk_max_size` and lose the rare glyphs, so there the fonts stay at scale 1: stretched, as before, but complete. If the fonts of the game are missing, the built-in font is a 13 px bitmap
+and stays stretched. The scale is taken when the window is made: dragging it to a display of another scale keeps the old one
+until the next start. The sharpness of the text on the screen was not looked at.
+
+### Fullscreen
+
+Read from the GLFW 3.4 source and the Apple documentation, not run (the game was not started fullscreen). `fullscreen yes`
+makes a GLFW fullscreen window: it covers the whole display (`CGDisplayBounds`) above the menu bar, and keeps the video mode
+when the game asks for the current one, so it isn't a Space of its own. The green button of a window (the window is
+resizable) is the system's fullscreen, which GLFW leaves to macOS: its own Space, laid out by the system. On a MacBook with a
+camera housing the first covers the whole panel, so the top centre of the image is under the notch; the system's fullscreen
+keeps the content below it (Apple, `NSScreen.safeAreaInsets`). Not tested on the built-in display.
+
 ## Known limits
 
 - A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:

@@ -384,6 +384,8 @@ class scene_walk
 	// members
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
+	// those of them left out as their shapes aren't there yet (world.streaming, scene::basic_section::ShapesReady())
+	section_sequence m_sectionswaiting;
 	cell_sequence m_cellqueue;
 	std::vector<scene::shape_node const *> farTerrain; // the pieces of the far terrain drawn in the pass
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited

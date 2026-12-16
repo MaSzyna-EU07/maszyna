@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
+#include "application/scriptedinput.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
@@ -112,6 +113,20 @@ VkSurfaceFormatKHR choose_format(std::vector<VkSurfaceFormatKHR> const &Formats,
 	auto const chosen{Formats.front()};
 	log_warning(std::format("{}: no {} 8 bit format of the surface, using format {}", Name, (Srgb ? "srgb" : "unorm"), static_cast<int>(chosen.format)));
 	return chosen;
+}
+
+bool isEightBit(VkFormat const format)
+{
+	switch (format)
+	{
+	case VK_FORMAT_B8G8R8A8_SRGB:
+	case VK_FORMAT_B8G8R8A8_UNORM:
+	case VK_FORMAT_R8G8B8A8_SRGB:
+	case VK_FORMAT_R8G8B8A8_UNORM:
+		return true;
+	default:
+		return false;
+	}
 }
 
 // the presentation: vsync waits for the screen (fifo, always there), without vsync mailbox, or else immediate
@@ -296,6 +311,11 @@ bool swapchain::build(std::string &Reason)
 	create.imageArrayLayers = 1;
 	// drawn into as a colour attachment; the frame is copied into it at the end (flipped, see K8 of the plan)
 	create.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	// read back only for the screenshots of the diagnostic channel, so that a player's swapchain is made as before; the
+	// screenshot copies 4 bytes a pixel, so only the 8 bit formats
+	readableImages = (selftest_script("EU07_DIAGNOSTICS_PORT") != nullptr) && ((capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0) && isEightBit(chosen.format);
+	if (readableImages)
+		create.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	create.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	create.preTransform = capabilities.currentTransform;
 	create.compositeAlpha = compositealpha;
@@ -582,54 +602,6 @@ void swapchain::presented(VkResult const Result)
 		m_rebuild = true;
 	}
 	note_failure(Result);
-}
-
-void swapchain::record_clear(command_stream *Commands, glm::vec4 const &Colour) const
-{
-	VkImageMemoryBarrier2 barrier{};
-	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-	// the acquire semaphore is waited for at the colour output, so the change of layout waits for it too
-	barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-	barrier.srcAccessMask = VK_ACCESS_2_NONE;
-	barrier.dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-	barrier.dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-	barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.image = m_images[m_image];
-	barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.imageMemoryBarrierCount = 1;
-	dependency.pImageMemoryBarriers = &barrier;
-	Commands->pipeline_barrier2(&dependency);
-
-	VkRenderingAttachmentInfo colour{};
-	colour.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	colour.imageView = m_views[m_image];
-	colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	colour.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	colour.clearValue.color = {{Colour.r, Colour.g, Colour.b, Colour.a}};
-
-	VkRenderingInfo rendering{};
-	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, m_extent};
-	rendering.layerCount = 1;
-	rendering.colorAttachmentCount = 1;
-	rendering.pColorAttachments = &colour;
-	Commands->begin_rendering(&rendering);
-	Commands->end_rendering();
-
-	barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-	barrier.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-	barrier.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
-	barrier.dstAccessMask = VK_ACCESS_2_NONE;
-	barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-	Commands->pipeline_barrier2(&dependency);
 }
 
 void swapchain::release_images()

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <vector>
 #include <deque>
 #include <array>
@@ -25,6 +26,9 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "scene/shapeblocks.h"
 #include "scene/shapespill.h"
+#include "scene/routeprefetch.h"
+#include "scene/sectiongrid.h"
+#include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -107,6 +111,10 @@ struct scratch_data {
         bool terrainBlocks{ false };
         // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
+        // the scenario has a usable binary terrain file of its own, which the load without world.terrain would read
+        bool terrainClassic{ false };
+        // world.terrain gave way to an included SBT file, and the load went on as without the key (include_binary_terrain())
+        bool terrainGaveWay{ false };
         std::vector<std::string> terrain_files; // files named by terrain directives; each one is loaded once
         std::size_t geometry_imported{ 0 }; // pieces of static geometry read from the text definitions so far
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
@@ -293,6 +301,9 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
+	void
+	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -550,6 +561,15 @@ public:
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
+    // makes what create_geometry() makes, the cells one after another till the Deadline passes, at least one. returns: whether it's all
+    // made. world.streaming (S4) makes the tracks, the traction and the lines of the sections ahead between frames this way, a few cells a
+    // frame, so the walks don't
+    bool
+        MakeGeometry( std::chrono::steady_clock::time_point Deadline );
+    // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
+    // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
+    bool
+        GeometryMadeAt( glm::dvec3 const &Location );
     // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
     // shapes loaded; the shapes it doesn't make are made as always
     void
@@ -578,6 +598,55 @@ public:
     // lets go of the shapes of the section, kept in the cache of the shapes (world.terrain); the areas they stretched stay
     void
         ReleaseShapes();
+    // world.streaming (docs/world-streaming.md, S3): the shapes of a section whose block of the cache holds them whole are made of it on
+    // a thread of the geometry streamer when the section is first wanted, rather than by the walk which draws it first, and their meshes
+    // go into a streamed bank of their own: let go of when the section wasn't wanted for modelstreaming.evictafter seconds, read from the
+    // block again when it is. on with world.streaming, world.binary and world.terrain, a renderer which streams banks, out of the editor
+    static
+    bool
+        StreamsShapes();
+    // whether the section is drawn: always, unless its shapes stream and aren't made yet, their bank has no data and is being loaded, or
+    // it's a section of the ring whose geometry isn't made yet (MakeGeometry()); the shapes are asked for then, the sooner the lower
+    // Priority (the distance), and the section is drawn whole once it's all there. a bank whose load failed leaves the section drawn
+    // without its shapes till a load gives them; a section outside the ring has its geometry made by the walk which draws it. any walk
+    bool
+        ShapesReady( float Priority );
+    // the main view left out Count sections in view as they weren't there yet (ShapesReady()): counted for the log at the end
+    static
+    void
+        NoteWaiting( std::size_t Count );
+    // the frames of the main view which left out a section in view, and the sections left out in them all
+    static
+    std::pair<std::uint64_t, std::uint64_t>
+        Waiting();
+    // the streaming shapes asked for ahead of their drawing (the ring around the camera, basic_region::PrefetchShapes()), the sooner the
+    // lower Priority
+    void
+        PrefetchShapes( float Priority );
+    // whether the section has its shapes to make its geometry with: always when its shapes don't stream (no block of the cache holds
+    // them, or the section was drawn before the cache was attached), else once the geometry streamer made them
+    bool
+        ShapesMade() const;
+    // the streaming shapes made at once by the thread which asks, unless they're made: for what reads them besides the walks (the sky
+    // occlusion). their bank loads its data when it's read (geometry_bank::load_now())
+    void
+        MakeShapesNow();
+    // the range of the sections drawn by the main view, noted by its walk: the ring of the streaming shapes reaches a section farther
+    static
+    void
+        NoteDrawRange( float Range );
+    struct StreamedShapes;
+    // the made shapes of a section whose shapes stream, the block of the cache they're made of and their bank
+    std::shared_ptr<StreamedShapes> streamedShapes;
+    // the streaming shapes made of the block read (Read; the Reason when it couldn't be) and their meshes given to their bank, unless
+    // they're made. the main thread. returns: the bytes of the meshes given
+    std::size_t
+        MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
+    // the shapes of the block placed ahead of those the section has, their geometry made of the meshes of the block, or empty chunks of
+    // the bank of Streamed. returns: false, the section left without them and the file of the block noted as damaged, when the block
+    // couldn't be read whole or places a shape outside the section
+    bool
+        PlaceShapes( ShapeBlockSource const &Source, shape_blocks::SectionBlock const &Block, bool Read, std::string const &Reason, StreamedShapes *Streamed );
     // world.terrain: the block of the cache of the shapes whose meshes are the ground of the logic of the shapes of the section
     std::optional<ShapeBlockSource> groundBlock;
     // world.terrain: the ground of the logic of the shapes of the section, read from its block the first time it's asked for, whatever
@@ -588,7 +657,7 @@ public:
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
-            return ( false == m_terrain.empty() ) || ( false == m_regionblocks.empty() ) || ( false == m_geometrycreated ); }
+            return ( false == m_terrain.empty() ) || ( false == m_regionblocks.empty() ) || ( false == m_geometrycreated ) || ( cellsMade < m_cells.size() ); }
     // loads geometry of the section kept in binary terrain files, if any is waiting
     void
         load_terrain();
@@ -650,6 +719,7 @@ public:
     gfx::geometrybank_handle m_geometrybank;
     gfx::geometrybank_handle shapeBank; // see ShapeBank()
     bool m_geometrycreated { false };
+    std::size_t cellsMade { 0 }; // the cells whose geometry is made (MakeGeometry())
     std::optional<std::vector<shape_blocks::GroundShape>> storedGround; // see StoredGround()
 
     gfx::geometrybank_handle m_map_geometryhandle;
@@ -726,9 +796,7 @@ public:
     void
         insert_and_register( Type_ *Node ) {
             insert( Node );
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).register_node( Node, point ); } } }
+            node_ends::Register( *this, Node ); }
     // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
     // put it there (the logic cache, world/worldlogiccache.h)
     void
@@ -748,9 +816,7 @@ public:
     template <class Type_>
     void
         erase_and_unregister( Type_ *Node ) {
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).unregister_node( Node, point ); } }
+            node_ends::Unregister( *this, Node );
             erase( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
@@ -771,6 +837,18 @@ public:
     // of its own, so it's safe while other threads look for sections too
     void
         sections( glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) const;
+    // world.streaming: the shapes of the sections the walks of the main view of Point go through and a section beyond them (the square
+    // of the grid around the section of Point, or the sections within the range on the tiles) asked for ahead of their drawing, the
+    // nearest first, so they're made and their banks have their data before the walks draw them, whichever way the
+    // camera looks (basic_section::StreamsShapes()); then those the Route meets beyond that ring, in the order it meets them
+    // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, those without streaming
+    // shapes among them, the nearest first, while the Budget lasts (basic_section::ShapesMade(), basic_section::MakeGeometry())
+    void
+        PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget );
+    // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at
+    // its speed (route_prefetch::Reach()), a point every route_prefetch::step metres; none while it stands or for none
+    std::vector<route_prefetch::RoutePoint>
+        RouteAhead( TDynamicObject *Vehicle );
 	void
 	    create_map_geometry();
 	void
@@ -882,6 +960,8 @@ public:
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
+    // the way the vehicle RouteAhead() was asked for last moves
+    route_prefetch::Heading<TDynamicObject> routeHeading;
 
 };
 
