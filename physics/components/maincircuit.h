@@ -157,6 +157,12 @@ class ProtectionRelays
 		// there) as well as the brake pipe (below 3.6 bar). off, it's left with the brake pipe alone, and the vehicle takes
 		// current whatever the pressure in its brake cylinders (EP05)
 		bool pressureSwitchWatchesCylinders{true};
+		// PressureSwitchOff, PressureSwitchOn: the pressure of the brake pipe it trips at and picks up again at [bar], as the
+		// RDW of the ST44 (3.0 and 4.5 bar); without them it trips under 3.6 and picks up over it
+		double pipeOff{3.6};
+		double pipeOn{3.6};
+		// PressureSwitchExcitation=Yes: tripped, it takes only the excitation of the generator away, the line contactors stay
+		bool excitationOnly{false};
 	};
 	Config config;
 
@@ -200,7 +206,10 @@ class ProtectionRelays
 	// the pressure switch in the step, from the pressures [bar]
 	void UpdatePressureSwitch(double const cylinderPressure, double const pipePressure)
 	{
-		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipePressure < 3.6);
+		// the brake pipe's own trip holds between PressureSwitchOff and PressureSwitchOn; a trip by the cylinders doesn't
+		pipeTripped = config.hasPressureSwitch &&
+		              (config.pipeOn > config.pipeOff ? pipePressure < config.pipeOff || (pipeTripped && pipePressure < config.pipeOn) : pipePressure < config.pipeOff);
+		pressureSwitch = config.hasPressureSwitch && ((config.pressureSwitchWatchesCylinders && cylinderPressure > 2.0) || pipeTripped);
 	}
 
 	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
@@ -210,10 +219,11 @@ class ProtectionRelays
 		bool overvoltage{true};
 		bool ground{true};
 		bool pressureSwitch{false};
+		bool pipeTripped{false};
 	};
 	Snapshot TakeSnapshot() const
 	{
-		return {noVoltage, overvoltage, ground, pressureSwitch};
+		return {noVoltage, overvoltage, ground, pressureSwitch, pipeTripped};
 	}
 	void RestoreSnapshot(Snapshot const &State)
 	{
@@ -221,6 +231,7 @@ class ProtectionRelays
 		overvoltage = State.overvoltage;
 		ground = State.ground;
 		pressureSwitch = State.pressureSwitch;
+		pipeTripped = State.pipeTripped;
 	}
 
   private:
@@ -228,6 +239,7 @@ class ProtectionRelays
 	bool overvoltage{true};
 	bool ground{true};
 	bool pressureSwitch{false};
+	bool pipeTripped{false}; // by the brake pipe alone
 };
 
 // what the converter of the vehicle needs to know in the step
