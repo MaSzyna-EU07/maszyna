@@ -39,11 +39,11 @@ gfx::CompactMesh triangleMesh(float const Height) {
 // the block of a section holding its shapes whole: two meshes around a shape which couldn't be made compact, the second with user data
 scene::shape_blocks::SectionBlock heldSection() {
 	scene::shape_blocks::SectionBlock block;
-	block.Add({0, 3, false, false, 0x11ull}, triangleMesh(1.f));
-	block.Add({0, 4, false, false, 0x22ull}, gfx::CompactMesh{});
+	block.Add({0, 3, false, false, 0x11ULL}, triangleMesh(1.f));
+	block.Add({0, 4, false, false, 0x22ULL}, gfx::CompactMesh{});
 	auto withdata{triangleMesh(5.f)};
 	withdata.userdata.assign(withdata.positions.size(), gfx::vertex_userdata{glm::vec4{0.5f, 0.25f, 0.f, 1.f}});
-	block.Add({1, 3, true, true, 0x33ull}, withdata);
+	block.Add({1, 3, true, true, 0x33ULL}, withdata);
 	for (std::uint32_t cell = 0; cell < 3; ++cell) {
 		auto &node{block.nodes.emplace_back()};
 		node.cell = cell;
