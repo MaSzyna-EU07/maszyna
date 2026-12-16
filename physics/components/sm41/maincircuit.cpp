@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -111,7 +112,7 @@ constexpr std::array valueSections{
 ValueSection const *findValueSection(std::string const &line)
 {
 	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
-	return found == valueSections.end() ? nullptr : &*found;
+	return found == valueSections.end() ? nullptr : std::to_address(found);
 }
 
 // the numbers of a row of a list, as many as it has
