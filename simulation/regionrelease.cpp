@@ -163,7 +163,7 @@ struct object_sets {
 std::string refusal_of_vehicles(object_sets const &Sets)
 {
 	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
-	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	auto const eventListed = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
 	for (auto const *vehicle : Vehicles.sequence())
 	{
 		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
@@ -173,7 +173,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 		// either axle, and the track it's listed on, which may be another one than that of its leading axle
 		if (track(vehicle->MyTrack) || track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
 			return std::format("the vehicle \"{}\" is on its track", vehicle->name());
-		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, eventListed))
 			return std::format("the driver of \"{}\" keeps its track or signal from the scan", vehicle->name());
 	}
 	return {};
@@ -209,14 +209,14 @@ std::string refusal_of_events(object_sets const &Sets)
 		if (Sets.events.contains(queued) || Sets.refers(*queued))
 			return std::format("the event \"{}\" in the queue is of it or acts on it", queued->m_name);
 	}
-	for (auto const *event : Events.sequence())
+	for (auto const *outsideEvent : Events.sequence())
 	{
-		if (event == nullptr || Sets.events.contains(event))
+		if (outsideEvent == nullptr || Sets.events.contains(outsideEvent))
 			continue;
-		if (Sets.refers(*event))
-			return std::format("the event \"{}\" outside it acts on it", event->m_name);
-		if (event->m_sibling != nullptr && Sets.events.contains(event->m_sibling))
-			return std::format("the event \"{}\" outside it has its events of the same name appended", event->m_name);
+		if (Sets.refers(*outsideEvent))
+			return std::format("the event \"{}\" outside it acts on it", outsideEvent->m_name);
+		if (outsideEvent->m_sibling != nullptr && Sets.events.contains(outsideEvent->m_sibling))
+			return std::format("the event \"{}\" outside it has its events of the same name appended", outsideEvent->m_name);
 	}
 	for (auto const *launcher : Events.launchers())
 	{
@@ -290,11 +290,11 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 {
 	std::unordered_set<basic_event const *> const taken{Objects.events.begin(), Objects.events.end()};
 	std::vector<std::string> names;
-	for (auto *event : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
+	for (auto *takenEvent : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
 	{
-		names.push_back(event->m_name);
-		scene::Groups.remove(event);
-		delete event;
+		names.push_back(takenEvent->m_name);
+		scene::Groups.remove(takenEvent);
+		delete takenEvent;
 	}
 	Events.defer_region(names, LogicRegion);
 	std::unordered_set<TEventLauncher const *> const launchers{Objects.launchers.begin(), Objects.launchers.end()};
@@ -444,7 +444,7 @@ region_state keep(region_objects const &Objects)
 	for (auto const *traction : Objects.traction)
 		state.traction.push_back(traction->visible());
 	for (auto const *cell : Objects.cells)
-		state.cells.push_back({cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible()});
+		state.cells.emplace_back( cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible() );
 	for (auto *model : Objects.models)
 		keep_model(model, state.models.emplace_back());
 	for (auto const *launcher : Objects.launchers)
@@ -492,11 +492,11 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	for (auto *isolated{TIsolated::Root()}; isolated != nullptr; isolated = isolated->Next())
 	{
 		auto changed{false};
-		for (auto **event : {&isolated->evBusy, &isolated->evFree, &isolated->evInc, &isolated->evDec})
+		for (auto **eventSlot : {&isolated->evBusy, &isolated->evFree, &isolated->evInc, &isolated->evDec})
 		{
-			if (*event != nullptr && sets.events.contains(*event))
+			if (*eventSlot != nullptr && sets.events.contains(*eventSlot))
 			{
-				*event = nullptr;
+				*eventSlot = nullptr;
 				changed = true;
 			}
 		}
@@ -519,15 +519,15 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	return unbound;
 }
 
-bool restore(region_state const &State, region_objects const &Objects)
+bool restore(region_state const &savedState, region_objects const &Objects)
 {
-	if (State.tracks.size() != Objects.tracks.size() || State.traction.size() != Objects.traction.size() || State.cells.size() != Objects.cells.size()
-	    || State.models.size() != Objects.models.size() || State.launchers.size() != Objects.launchers.size())
+	if (savedState.tracks.size() != Objects.tracks.size() || savedState.traction.size() != Objects.traction.size() || savedState.cells.size() != Objects.cells.size()
+	    || savedState.models.size() != Objects.models.size() || savedState.launchers.size() != Objects.launchers.size())
 		return false;
 	for (std::size_t index = 0; index < Objects.tracks.size(); ++index)
 	{
 		auto *track{Objects.tracks[index]};
-		auto const &kept{State.tracks[index]};
+		auto const &kept{savedState.tracks[index]};
 		if (kept.switchstate >= 0 && track->eType == tt_Switch && kept.switchstate != track->GetSwitchState())
 			track->Switch(kept.switchstate);
 		track->velocity_limit(kept.velocity);
@@ -541,20 +541,20 @@ bool restore(region_state const &State, region_objects const &Objects)
 		track->visible(kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.traction.size(); ++index)
-		Objects.traction[index]->visible(State.traction[index]);
+		Objects.traction[index]->visible(savedState.traction[index]);
 	for (std::size_t index = 0; index < Objects.cells.size(); ++index)
 	{
 		auto *cell{Objects.cells[index]};
-		auto const &kept{State.cells[index]};
+		auto const &kept{savedState.cells[index]};
 		cell->UpdateValues(kept.text, kept.value1, kept.value2, basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2);
 		if (kept.sent)
 			cell->StopCommandSent();
 		cell->visible(kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.models.size(); ++index)
-		restore_model(State.models[index], Objects.models[index]);
+		restore_model(savedState.models[index], Objects.models[index]);
 	for (std::size_t index = 0; index < Objects.launchers.size(); ++index)
-		Objects.launchers[index]->timer(State.launchers[index]);
+		Objects.launchers[index]->timer(savedState.launchers[index]);
 	return true;
 }
 

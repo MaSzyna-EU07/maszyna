@@ -42,7 +42,7 @@ void load_settings( std::string const &Path ) {
     Settings = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
     if( false == file.is_open() ) { return; }
-    std::map<std::string, double *> numbers {
+    std::map<std::string, double *, std::less<>> numbers {
         { "rail", &Settings.rail }, { "feeder", &Settings.feeder }, { "cabin", &Settings.cabin }, { "leakage", &Settings.leakage },
         { "regen_limit", &Settings.regen_limit },
         { "copper_contact", &Settings.copper_contact }, { "copper_rope", &Settings.copper_rope },
@@ -297,7 +297,7 @@ void circuit::factor_island( std::size_t const Island ) {
                 auto const pb { cache.position[ link.first ] };
                 if( pa > pb ) {
                     cache.first[ pa ] = std::min( cache.first[ pa ], pb );
-                    cache.links.push_back( { pa, pb, link.second } );
+                    cache.links.emplace_back( pa, pb, link.second );
                 }
             }
         }
@@ -600,7 +600,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
     Result.sources.clear();
     Result.spans = Spans;
     if( Spans.empty() ) { return; }
-    std::map<std::string, std::size_t> named;
+    std::map<std::string, std::size_t, std::less<>> named;
     for( std::size_t index = 0; index < Sources.size(); ++index ) { named.emplace( Sources[ index ].parameters.name, index ); }
     auto const section = [ & ]( std::string const &Name ) {
         auto const found { named.find( Name ) };

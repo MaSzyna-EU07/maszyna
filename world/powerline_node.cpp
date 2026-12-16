@@ -45,7 +45,7 @@ std::vector<world_vertex> worldVertices(std::vector<powerline::TubeVertex> const
 	vertices.reserve(Tube.size());
 	for (auto const &vertex : Tube)
 	{
-		vertices.push_back({vertex.position, vertex.normal, vertex.uv});
+		vertices.emplace_back( vertex.position, vertex.normal, vertex.uv );
 	}
 	return vertices;
 }

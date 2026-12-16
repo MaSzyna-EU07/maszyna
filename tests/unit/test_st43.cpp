@@ -46,9 +46,9 @@ std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pa
 // the ST43's main circuit of the vehicle (physics/components/st43/maincircuit.h); a vehicle without one, one undefined, as
 // a vehicle without its sections had before the circuits of the models were apart
 physics::st43::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
-	static physics::st43::DieselElectricCircuit const none;
+	static physics::st43::DieselElectricCircuit const emptyCircuit;
 	auto const *main{dynamic_cast<physics::st43::MainCircuit const *>(Loco->DieselCircuit())};
-	return main != nullptr ? main->Circuit() : none;
+	return main != nullptr ? main->Circuit() : emptyCircuit;
 }
 
 // the ST43 of the definition of the game's parts alone, for the circuit by itself

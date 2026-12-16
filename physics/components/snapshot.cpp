@@ -544,8 +544,8 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.shuntRelay.config.currentBlock > 0.0)
 		{
-			auto const relay{V.shuntRelay.Save()};
-			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
+			auto const shuntRelayState{V.shuntRelay.Save()};
+			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{shuntRelayState.blocked ? 1.0 : 0.0, static_cast<double>(shuntRelayState.pending), shuntRelayState.timer}));
 		}
 		if (V.motorDisconnector.IsAvailable())
 		{

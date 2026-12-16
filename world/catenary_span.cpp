@@ -268,7 +268,9 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     std::vector<catenary::span_element> kept;
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
-        auto const which { element.kind == catenary::element_kind::contact ? 0 : element.kind == catenary::element_kind::messenger ? 1 : -1 };
+        int which { -1 };
+        if( element.kind == catenary::element_kind::contact ) { which = 0; }
+        else if( element.kind == catenary::element_kind::messenger ) { which = 1; }
         auto const a { plan_along( Traction, element.from ) };
         auto const b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
@@ -436,7 +438,7 @@ read_metal( std::string const &Line, int const Linenumber ) {
     auto const partindex { word_index( partindices, part ) };
     auto const stateindex { word_index( stateindices, state ) };
     if( stream.fail() || metalindex < 0 || partindex < 0 || stateindex < 0 ) {
-        ErrorLog( "Bad file \"data/traction_materials.txt\" (line " + std::to_string( Linenumber ) + "): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers" );
+        ErrorLog( std::format( "Bad file \"data/traction_materials.txt\" (line {}): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers", Linenumber ) );
         return;
     }
     for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
@@ -869,8 +871,8 @@ struct clamp_taking {
             catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z };
             catenary::vec3 const to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
             // kierunek odcinków jak przed zmianą
-            if( chain.towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
-            else { geometry.elements.push_back( { from, to, element_kind::y_rope } ); }
+            if( chain.towardclamp ) { geometry.elements.emplace_back( to, from, element_kind::y_rope ); }
+            else { geometry.elements.emplace_back( from, to, element_kind::y_rope ); }
         }
     }
     // uchwyt wieszaka (5420 na przewodzie, 5440 na linie): wieszak kończy się w uchu

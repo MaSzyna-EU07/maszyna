@@ -48,9 +48,9 @@ std::string sm41_changed(test::scratch_folder const &Folder, std::vector<std::pa
 
 // the main circuit of the vehicle, the SM41's own; an empty one, if it has none
 physics::sm41::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
-	static physics::sm41::DieselElectricCircuit const none;
+	static physics::sm41::DieselElectricCircuit const emptyCircuit;
 	auto const *main{dynamic_cast<physics::sm41::MainCircuit const *>(Loco->DieselCircuit())};
-	return main != nullptr ? main->Circuit() : none;
+	return main != nullptr ? main->Circuit() : emptyCircuit;
 }
 
 // the windings as after a run: those of the motors and of the generator at the temperatures given [deg C]. the books give
