@@ -18,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 
 #include <algorithm>
-#include <functional>
 #include <numeric>
 #include <optional>
 

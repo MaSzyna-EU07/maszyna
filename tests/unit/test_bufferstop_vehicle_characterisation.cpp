@@ -9,7 +9,6 @@
 #include <format>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <vector>
 
 // physics::Vehicle::buffer_stop_contact() as it is: what a vehicle running into the buffer stop at the end of its track

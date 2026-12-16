@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#include "rendering/vulkan14/vulkan14fsr.h"
 #ifdef __APPLE__
 #include "rendering/vulkan14/vulkan14metalfx.h"
 #endif
@@ -646,6 +647,8 @@ struct vulkan14_renderer::context
 	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
 	vk14::MetalFx metalfx;
 #endif
+	// fsr of the main viewport (gfx.antialiasing fsr), which takes the place of dlss too
+	vk14::Fsr fsr;
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};

@@ -163,12 +163,10 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             simulation::Paths.IsolatedBusy( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
             break;
         case 11: // ustawienie parametrów ruchu pojazdu
-            //    Ground.IsolatedBusy(AnsiString(pRozkaz->cString+1,(unsigned)(pRozkaz->cString[0])));
             break;
 		case 12: // skrocona ramka parametrow pojazdow AI (wszystkich!!)
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " obsadzone" + " rcvd");
             WyslijObsadzone();
-			//    Ground.IsolatedBusy(AnsiString(pRozkaz->cString+1,(unsigned)(pRozkaz->cString[0])));
 			break;
 		case 13: // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " " +
@@ -308,30 +306,22 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
 #endif
                 + Vehicle->physics->FuseFlag * 64
                 + Vehicle->physics->DepartureSignal() * 128;
-    // WriteLog("Zapisalem stare");
-    // WriteLog("Mam patykow "+IntToStr(t->DynamicObject->iAnimType[ANIM_PANTS]));
     for (int p = 0; p < 4; p++)
     {
-        //   WriteLog("Probuje pant "+IntToStr(p));
         if (p < Vehicle->iAnimType[ANIM_PANTS])
         {
             r.fPar[23 + p] = Vehicle->pants[p].fParamPants->PantWys; // stan pantografów 4
-            //     WriteLog("Zapisalem pant "+IntToStr(p));
         }
         else
         {
             r.fPar[23 + p] = -2;
-            //     WriteLog("Nie mam pant "+IntToStr(p));
         }
     }
-    // WriteLog("Zapisalem pantografy");
     for (int p = 0; p < 3; p++)
         r.fPar[27 + p] =
             Vehicle->physics->ShowCurrent(p + 1); // amperomierze kolejnych grup
-    // WriteLog("zapisalem prady");
     r.iPar[30] = Vehicle->physics->WarningSignal(); // trabienie
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
-    // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów
     r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować
     strcpy(r.cString + i + 1, Vehicle->asName.c_str()); // zakończony zerem
@@ -339,9 +329,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i + j); // 8+licznik i zero kończące
     cData.lpData = &r;
-    // WriteLog("Ramka gotowa");
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-    // WriteLog("Ramka poszla!");
 	CommLog( Now() + " " + std::to_string(r.iComm) + " " + Vehicle->asName + " sent");
 #endif
 }
@@ -388,7 +376,6 @@ WyslijObsadzone()
     cData.dwData = EU07_MESSAGEHEADER;     // sygnatura
 	cData.cbData = 8 + 1984; // 8+licznik i zero kończące
 	cData.lpData = &r;
-	// WriteLog("Ramka gotowa");
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
 	CommLog( Now() + " " + std::to_string(r.iComm) + " obsadzone" + " sent");
 #endif

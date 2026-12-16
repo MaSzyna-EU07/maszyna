@@ -101,6 +101,20 @@ constexpr float level_distance(int const Level)
 	auto const level{static_cast<std::size_t>(std::clamp(Level, 0, levels - 1))};
 	return 0.5f * ((level == 0 ? 0.f : pool_distances[level - 1]) + pool_distances[level]);
 }
+// the height of a tree which keeps the distances of the pool, metres
+inline constexpr float lod_reference_height{20.f};
+// how far each level of detail of a variant of Height metres is drawn. a smaller tree is as small on the screen nearer by, so its
+// nearest two levels, which carry nearly all the triangles, end the nearer (no nearer than a quarter of the pool's); a tree of
+// lod_reference_height and taller keeps the pool's. the far two are the pool's, so the sky occlusion finds its level at
+// level_distance() whatever the height
+constexpr std::array<float, levels> variant_distances(int const Height)
+{
+	auto const scale{std::clamp(static_cast<float>(Height) / lod_reference_height, 0.25f, 1.f)};
+	auto result{pool_distances};
+	result[0] *= scale;
+	result[1] *= scale;
+	return result;
+}
 // the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand
 // triangles and not of tens of thousands, which a wood over a tile would make millions of to gather on the main thread
 inline constexpr int occlusion_level{2};

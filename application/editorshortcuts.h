@@ -41,4 +41,8 @@ std::string lower(std::string Text);
 // empty: all)
 void draw(std::string_view Filter);
 
+// draws the commands of the table (editor/editorCommands), a section for each menu or bar they're in, only those whose name, keys or
+// description, as translated, hold Filter (lower case; empty: all)
+void draw_commands(std::string_view Filter);
+
 } // namespace editor_shortcuts

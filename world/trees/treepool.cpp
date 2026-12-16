@@ -279,7 +279,8 @@ bool write_variant(variant const &Variant, season const Season, float const Shar
 		export_settings settings;
 		settings.time = Season;
 		settings.textured = true;
-		settings.distances.assign(pool_distances.begin(), pool_distances.end());
+		auto const distances{variant_distances(Variant.height)};
+		settings.distances.assign(distances.begin(), distances.end());
 		write_t3d(out, meshes, *profile, settings);
 		if (false == out.good())
 		{

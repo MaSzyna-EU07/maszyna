@@ -10,7 +10,6 @@
 #include "utilities/utilities.h"
 #include "utilities/uuid.hpp"
 
-#include <cmath>
 #include <memory>
 #include <optional>
 #include <type_traits>

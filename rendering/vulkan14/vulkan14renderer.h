@@ -440,6 +440,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
+	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
+	glm::vec4 m_treewindlast{0.f};
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};
@@ -454,11 +456,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	void render_dlss(std::size_t const Viewport);
-	// the velocities and the exposure dlss and metalfx take; the exposure image, or null where it isn't made
+	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
 	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
+	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
+	void beginUpscalerPass(char const *name, std::size_t const index, vk14::image *const exposure);
 #ifdef __APPLE__
 	void renderMetalfx(std::size_t const index);
 #endif
+	void renderFsr(std::size_t const index);
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
@@ -676,7 +681,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
-	// dlss or metalfx of the main viewport (gfx.antialiasing dlss or metalfx): the size the scene is drawn at and the window it's
+	// dlss, metalfx or fsr of the main viewport (gfx.antialiasing dlss, metalfx or fsr): the size the scene is drawn at and the window it's
 	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
 	glm::ivec2 m_dlssoutput{0};
@@ -698,10 +703,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool dlss_active() const;
 	// metalfx is used for the main viewport this frame (always false off macOS)
 	bool metalfxActive() const;
+	// fsr is used for the main viewport this frame
+	bool fsrActive() const;
 	// either of the two upscales the main viewport this frame
 	bool upscalerActive() const
 	{
-		return dlss_active() || metalfxActive();
+		return dlss_active() || metalfxActive() || fsrActive();
 	}
 	// the offsets of the jitter the one of them which is active goes through
 	std::uint32_t upscalerJitterPhases() const;
@@ -711,6 +718,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool metalfxFrame{false};
 	vk14::MetalFx::FrameInputs metalfxInputs;
 #endif
+	void startFsr();
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
