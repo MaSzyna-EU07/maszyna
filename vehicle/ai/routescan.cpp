@@ -141,7 +141,8 @@ namespace
 // segmentPosition is left a step past the nearest place found. returns the number of the steps made
 int findNearestSample( TSegment const *segment, glm::dvec3 const &eventPosition, double const scanDirection, double const step, double &segmentPosition )
 {
-    double len1, len2;
+    double len1;
+    double len2;
     int krok = 0; // krok obliczeniowy do sprawdzania czy odwracamy
 	len2 = glm::length2(eventPosition - segment->FastGetPoint(segmentPosition));
     do

@@ -845,7 +845,8 @@ void rules_pulloff_drop( block_reader &Reader, cantilever_rules &Rules, bool &Go
     Reader.number( pairs, Good );
     Rules.pulloff_drop.clear();
     for( int k = 0; Good && k < static_cast<int>( pairs ); ++k ) {
-        double a { 0.0 }, b { 0.0 };
+        double a { 0.0 };
+        double b { 0.0 };
         Reader.number( a, Good ); Reader.number( b, Good );
         Rules.pulloff_drop.emplace_back( a, b );
     }
@@ -1541,7 +1542,8 @@ private:
     // obrót wokół osi X przez punkt przewodu: położenie i osie części (Pc, Ps - cosinus i sinus kąta)
     void tilt_around_wire( cantilever_placement &Placement, double const pc, double const ps ) {
         auto const &wire { m_points[ "wire" ] };
-        auto const dy { Placement.position[ 1 ] - wire.y }, dz { Placement.position[ 2 ] - wire.z };
+        auto const dy { Placement.position[ 1 ] - wire.y };
+        auto const dz { Placement.position[ 2 ] - wire.z };
         Placement.position[ 1 ] = wire.y + dy * pc - dz * ps;
         Placement.position[ 2 ] = wire.z + dy * ps + dz * pc;
         double rotated[ 9 ];
@@ -1560,7 +1562,8 @@ private:
     void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip, double const tilt = 0.0 ) {
         auto const side { flip ? -1.0 : 1.0 };
         auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
-        auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
+        auto const pc { std::cos( pitch_angle ) };
+        auto const ps { std::sin( pitch_angle ) };
         auto const turn = [ & ]( cantilever_placement &Placement ) {
             if( flip ) { turn_back( Placement ); }
             if( pitch_angle == 0.0 ) { return; }
@@ -3117,7 +3120,8 @@ private:
     }
     // przechył słupa w stronę toru (-Y) wokół jego podstawy (Y = Distance, Z = RailHead)
     cantilever_point leaned( cantilever_point const &Point ) const {
-        auto const dy { Point.y - m_distance }, dz { Point.z - m_railhead };
+        auto const dy { Point.y - m_distance };
+        auto const dz { Point.z - m_railhead };
         return cantilever_point { m_distance + m_leancos * dy - m_leansin * dz, m_railhead + m_leansin * dy + m_leancos * dz };
     }
     // mocowanie z osią śrub na wysokości Bolts; zwraca punkt zaczepu izolatora
@@ -3260,9 +3264,11 @@ private:
     // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
     void turn_pole() {
         auto const angle { m_umbrella.turn * 3.14159265358979323846 / 180.0 };
-        auto const c { std::cos( angle ) }, s { std::sin( angle ) };
+        auto const c { std::cos( angle ) };
+        auto const s { std::sin( angle ) };
         for( auto &placement : m_poleparts ) {
-            auto const dx { placement.position[ 0 ] - m_polex }, dy { placement.position[ 1 ] - m_distance };
+            auto const dx { placement.position[ 0 ] - m_polex };
+            auto const dy { placement.position[ 1 ] - m_distance };
             placement.position[ 0 ] = m_polex + c * dx - s * dy;
             placement.position[ 1 ] = m_distance + s * dx + c * dy;
             double rotated[ 9 ];

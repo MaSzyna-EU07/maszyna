@@ -168,7 +168,9 @@ class sweep_node : public scene::basic_node
 	mutable bool m_boundsvalid{false};
 	mutable bool m_boundsfound{false};
 	mutable bool m_edgefar{false};
-	mutable glm::dvec3 m_low{0.0}, m_high{0.0}, m_shift{0.0};
+	mutable glm::dvec3 m_low{0.0};
+	mutable glm::dvec3 m_high{0.0};
+	mutable glm::dvec3 m_shift{0.0};
 	bool m_merged{false};
 	owned_shapes m_shapes;
 };

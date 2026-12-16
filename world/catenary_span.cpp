@@ -239,7 +239,8 @@ in_gap( catenary_span const &Span, int const Which, double const At ) {
 // odcinek przewodu albo liny bez części w przerwie; A, B - położenie jego końców wzdłuż przęsła
 void
 keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
-    auto const lo { std::min( a, b ) }, hi { std::max( a, b ) };
+    auto const lo { std::min( a, b ) };
+    auto const hi { std::max( a, b ) };
     if( hi <= g0 || lo >= g1 || hi - lo < 1e-9 ) { kept.push_back( element ); return; }
     auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
         return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
@@ -268,7 +269,8 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
         auto const which { element.kind == catenary::element_kind::contact ? 0 : element.kind == catenary::element_kind::messenger ? 1 : -1 };
-        auto const a { plan_along( Traction, element.from ) }, b { plan_along( Traction, element.to ) };
+        auto const a { plan_along( Traction, element.from ) };
+        auto const b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
             // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
             if( element.kind == catenary::element_kind::hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
@@ -860,12 +862,14 @@ struct clamp_taking {
         std::vector<glm::dvec3> curve;
         int constexpr steps { 6 };
         for( int step = 0; step <= steps; ++step ) {
-            auto const t { static_cast<double>( step ) / steps }, u { 1.0 - t };
+            auto const t { static_cast<double>( step ) / steps };
+            auto const u { 1.0 - t };
             curve.push_back( End * ( u * u ) + q * ( 2.0 * u * t ) + r * ( t * t ) );
         }
         curve.push_back( target );
         for( std::size_t index = 1; index < curve.size(); ++index ) {
-            catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z }, to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
+            catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z };
+            catenary::vec3 const to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
             // kierunek odcinków jak przed zmianą
             if( chain.towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
             else { geometry.elements.push_back( { from, to, element_kind::y_rope } ); }
@@ -934,13 +938,15 @@ struct clamp_taking {
     // model zacisku linki Y z miejscami, w których linka z niego wychodzi
     struct y_clamp_part {
         std::string model;
-        glm::dvec3 yend, ystart;
+        glm::dvec3 yend;
+        glm::dvec3 ystart;
         bool flip { false };    // model obrócony: wyjście linki leży przy jego zerze
     };
     // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
     // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
     bool old_y_clamp( y_clamp_part &Part ) {
-        glm::dvec3 a, b;
+        glm::dvec3 a;
+        glm::dvec3 b;
         if( false == point( Part.model, "wire_2_start", a ) || false == point( Part.model, "wire_2_end", b ) || false == ( glm::length( a - b ) > 1e-6 ) ) { return false; }
         Part.yend = a.y < b.y ? a : b;
         Part.ystart = a.y < b.y ? b : a;

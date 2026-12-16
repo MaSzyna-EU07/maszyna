@@ -137,7 +137,7 @@ public:
 private:
     // rozkład wyspy: numeracja, obwiednia, wartości L i D
     struct island_cache {
-        struct link { std::size_t row, column; double conductance; };
+        struct link { std::size_t row; std::size_t column; double conductance; };
         std::vector<int> node;                  // pozycja w rozkładzie -> węzeł obwodu
         std::vector<std::size_t> position;      // numer lokalny w wyspie -> pozycja w rozkładzie
         std::vector<std::size_t> first;         // pierwsza kolumna obwiedni wiersza
@@ -218,8 +218,10 @@ struct source_input {
 // także wtedy, gdy ma ona ten sam zasilacz
 struct link_input {
     std::string name;
-    int a { -1 }, a_end { 0 };
-    int b { -1 }, b_end { 0 };
+    int a { -1 };
+    int a_end { 0 };
+    int b { -1 };
+    int b_end { 0 };
     int state { 0 };
 };
 

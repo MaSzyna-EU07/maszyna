@@ -78,7 +78,8 @@ namespace {
 // tekst bez odstępów na końcach
 std::string
 trimmed( std::string const &Text ) {
-    auto const first { Text.find_first_not_of( " \t\r" ) }, last { Text.find_last_not_of( " \t\r" ) };
+    auto const first { Text.find_first_not_of( " \t\r" ) };
+    auto const last { Text.find_last_not_of( " \t\r" ) };
     return first == std::string::npos ? std::string() : Text.substr( first, last - first + 1 );
 }
 
