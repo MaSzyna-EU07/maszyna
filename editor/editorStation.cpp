@@ -20,11 +20,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <map>
 #include <numeric>
-#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>

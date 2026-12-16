@@ -122,6 +122,39 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	scenario.check();
 }
 
+TEST_CASE("cab: the controller, the compressor switch and the alarm chain of the ED72, in the vehicle which has them") {
+	// the cab is in the trailer and the motors are in the motor car: the commands and the gauges of the cab have to ask
+	// the one which keeps the setting
+	consist unit;
+	auto &trailer{unit.add(definition::fiz("ed72_v1/5bs-ra"), 1).physics()};
+	auto &motor{unit.add(definition::fiz("ed72_v1/6bs-sa")).physics()};
+	motor.CabActive = 1;
+	motor.DirActive = 1;
+	REQUIRE(motor.IncMainCtrl(1));
+	CHECK(motor.MainCtrlPowerPos() > 0);
+	CHECK(trailer.MainCtrlPos() == 0);
+	// a vehicle without a compressor doesn't take the command passed on to it
+	trailer.CompressorSwitch(true);
+	CHECK(trailer.air.compressor.IsAllowed());
+	CHECK_FALSE(motor.air.compressor.IsAllowed());
+	// the alarm chain isn't passed on at all
+	CHECK(trailer.AlarmChainSwitch(true));
+	CHECK(trailer.brakes.alarmChain);
+	CHECK_FALSE(motor.brakes.alarmChain);
+}
+
+TEST_CASE("cab: the spring brake released by hand in one vehicle of two") {
+	consist train;
+	auto &first{train.add(definition::fiz("elf_v1/21we-a"), 1).physics()};
+	auto &second{train.add(definition::fiz("elf_v1/21we-a")).physics()};
+	REQUIRE(first.brakes.spring.isReady);
+	REQUIRE(second.brakes.spring.isReady);
+	REQUIRE(second.brakes.spring.cylinder->P() < second.brakes.spring.minForcePressure);
+	CHECK(second.SpringBrakeRelease());
+	CHECK_FALSE(second.brakes.spring.isReady);
+	CHECK(first.brakes.spring.isReady);
+}
+
 TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's fuse, the train brake handle stepped") {
 	scenario scenario{"cab/214m spring brake", motion() + brakes()};
 	scenario.add("21xm_v1/214ma", 1);
@@ -388,6 +421,18 @@ TEST_CASE("cab: the alerter's alarm on, not cleared by the shunt mode") {
 	security.set_shunt_mode(false);
 	run(security, 61.0);
 	CHECK(security.is_vigilance_blinking());
+}
+
+TEST_CASE("cab: the vigilance button let go without having been pressed changes nothing") {
+	// the cab passes on every release of the button, but the press only with the reverser set
+	auto security{sm42_security(false)};
+	run(security, 61.0);
+	REQUIRE(security.is_vigilance_blinking());
+	security.acknowledge_release();
+	run(security, 0.1);
+	CHECK(security.is_vigilance_blinking());
+	run(security, 10.0);
+	CHECK(security.is_braking());
 }
 
 TEST_CASE("cab: the vigilance button held too long, its alarm not cleared by the shunt mode") {

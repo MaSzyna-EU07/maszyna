@@ -138,7 +138,7 @@ bool TPoKeys55::Connect()
         // prevent potential memory leaks
         delete[] PropertyValueBuffer; // No longer need the PropertyValueBuffer,free the memory to
         // prevent potential memory leaks
-        // Convert both strings to lower case.  This makes the code more robust/portable accross OS
+        // Convert both strings to lower case.  This makes the code more robust/portable across OS
         // Versions
         DeviceIDFromRegistry = ToLower( DeviceIDFromRegistry );
         DeviceIDToFind = ToLower( DeviceIDToFind );

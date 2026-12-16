@@ -351,7 +351,7 @@ gamepad_input::process_axes() {
     // since some commands can potentially collect values from two different axes we can't post them directly
     // instead, we use a small scratchpad to first put these commands together, then post them in their completed state
     std::unordered_map<user_command, std::tuple< double, double, int > > commands;
-    // HACK: generate movement reset, it'll be eiter overriden by actual movement command, or issued if another control mode was activated
+    // HACK: generate movement reset, it'll be either overridden by actual movement command, or issued if another control mode was activated
     commands[ user_command::movehorizontal ] = { 0.0, 0.0, GLFW_PRESS };
 
     for( auto &axis : m_inputaxes ) {

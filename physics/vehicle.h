@@ -595,6 +595,9 @@ struct TCoupling
 	collision::contact_energy contact;
 	// the log told of the vehicle at this end being inside this one already
 	bool inside_reported{false};
+	// the vehicle at this end, once seen no deeper in than the stop of the buffers of the pair and the margin of a hit
+	// (collision::inside_margin): the pair ran into each other, whatever the overlap later. none for one put down inside
+	physics::Vehicle const *met{nullptr};
 
 	int sounds{0}; // sounds emitted by the coupling devices
 	bool Render = false; /*ABu: czy rysowac jak zaczepiony sprzeg*/
@@ -816,6 +819,12 @@ class Vehicle
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
+	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
+	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
+	// the SM41 after its S
+	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
+	// the master controller under that position: the line contactors aren't asked for yet
+	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
 	// for the tests: the main circuit set otherwise
 	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
@@ -1375,6 +1384,8 @@ class Vehicle
 	// velocities took the hit; the legacy collision takes the rest. physics.collisions monitor: the log tells what the
 	// crush of the whole hit would be, once for a hit, nothing changes, and it returns false
 	bool crush_hit(VehicleEnd End, double dt);
+	// the pair at the end seen in the step no deeper in than its stop and the margin: it meets from outside (TCoupling::met)
+	void note_meeting(VehicleEnd End, double dt);
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
@@ -1403,7 +1414,6 @@ class Vehicle
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
 	bool IncBrakeLevel(); // wersja na użytek AI
-	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
@@ -1467,9 +1477,6 @@ class Vehicle
 	bool brakes_changed_asleep() const;
 	double LocalBrakeRatio(void) const;
 	double ManualBrakeRatio(void) const;
-	double PipeRatio(void) const; /*ile napelniac*/
-	double RealPipeRatio(void) const; /*jak szybko*/
-	double BrakeVP(void) const;
 	double EngineRPMRatio() const; // returns current engine revolutions as percentage of max engine revolutions, in range 0-1
 	double EngineIdleRPM() const;
 	double EngineMaxRPM() const;
@@ -1514,7 +1521,6 @@ class Vehicle
 	bool IsMainCtrlNoPowerPos() const; // whether the master controller is set to position which won't generate any extra power
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
-	int MainCtrlActualPowerPos() const; // current actual setting of master controller, relative to the highest setting not generating extra power
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
@@ -1591,8 +1597,6 @@ class Vehicle
 	bool AntiSlippingButton(void); /*! reczny wlacznik urzadzen antyposlizgowych*/
 
 	/*funkcje dla ukladow pneumatycznych*/
-	bool IncBrakePress(double &brake, double PressLimit, double dp);
-	bool DecBrakePress(double &brake, double PressLimit, double dp);
 	bool BrakeDelaySwitch(int BDS); /*! przelaczanie nastawy opoznienia*/
 	bool IncBrakeMult(void); /*przelaczanie prozny/ladowny*/
 	bool DecBrakeMult(void);
@@ -2032,6 +2036,11 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())
+	int dieselGovernorPosition() const;
+	// the engine held at the revolutions of no power whatever the controller says
+	bool dieselEngineHeldIdle() const;
+	double dieselCompressorLoad() const;
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
@@ -2094,7 +2103,6 @@ class Vehicle
 	double Ftmax = 0.0;
 	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
 	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
-	TRotation Rot{0.0, 0.0, 0.0};
 	glm::vec3 Front{};
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
 	double dL = 0.0;
@@ -2338,6 +2346,8 @@ class Vehicle
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
+	void openGovernorTable(std::string const &partLoadLine);
+	bool readGovernorTableRow(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

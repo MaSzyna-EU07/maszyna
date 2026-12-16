@@ -82,6 +82,24 @@ TEST_CASE("diesel: an engine started hot, and run at full power") {
 	}
 }
 
+TEST_CASE("diesel: an engine over its highest temperature (EngineMaxTemperature) keeps from starting") {
+	// the SM42 started at 88 degrees runs (the case above); with the highest temperature of its engine set
+	// lower, the engine is too hot: the overheat lamp is lit (engine_is_hot) and, as for its water and oil
+	// circuits too hot, the thermostat reports the fault (PA), which keeps the engine from starting
+	for (auto const maxtemperature : {-1.f, 80.f}) {
+		CAPTURE(maxtemperature);
+		scenario scenario{"diesel/overheat/sm42_v1/6d1", traction() + heat(), test::track{}};
+		scenario.add("sm42_v1/6d1", 1);
+		auto &locomotive{scenario.cab()};
+		locomotive.diesel.heat.engine_max_temp = maxtemperature;
+		locomotive.dizel_HeatSet(88.f);
+		auto const hot{maxtemperature > 0.f};
+		CHECK(scenario.start_up() != hot);
+		CHECK(locomotive.diesel.heat.engine_is_hot == hot);
+		CHECK(locomotive.diesel.heat.PA == hot);
+	}
+}
+
 TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	// the controller of the railbus (EIMCtrlType 3) runs from the air brake (0, 1) through the retarder (2) and
 	// neutral (3) to holding (4) and raising (5) the power; the torque converter locks up at speed and the

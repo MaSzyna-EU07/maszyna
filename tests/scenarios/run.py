@@ -1120,6 +1120,23 @@ def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=Non
     return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
 
 
+def check_derails_at(box, vehicle, point, max_distance):
+    """The vehicle derails (either derailment model) with its middle within max_distance metres (in the plan) of the
+    point [x, z] of the scenery: where along the track it ran off the rails, a closed derailer say."""
+    numbers = {name.lower(): number for number, name in box.vehicles.items()}
+    number = numbers.get(vehicle.lower())
+    if number is None:
+        return False, f"the black box has no vehicle {vehicle}"
+    derailed = next((d for d in box.derailments if d.vehicle == number and d.phase == 2), None)
+    if derailed is None:
+        return False, f"{vehicle} never derailed"
+    x, _, z = derailed.position
+    apart = math.hypot(x - point[0], z - point[1])
+    detail = (f"{vehicle} derailed at t={derailed.time:.1f}s at {abs(derailed.speed):.0f} km/h with its middle at "
+              f"({x:.1f}, {z:.1f}), {apart:.1f} m from ({point[0]}, {point[1]})")
+    return apart <= max_distance, detail + ("" if apart <= max_distance else f": over {max_distance} m")
+
+
 def check_consist_folds(box, vehicles, min_bend, min_folds=1, alternate=False, both_sides=False):
     """The vehicles of a train (names, front to back, comma separated) left the track (physics.derailment new) and came
     to rest folded up: at least `min_folds` of the bends between neighbours at rest (the angle between their headings,
@@ -1317,6 +1334,7 @@ def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None)
 # checks on the black box of the run rather than on the physicslog rows
 BLACKBOX_CHECKS = {
     "leaves_track": check_leaves_track,
+    "derails_at": check_derails_at,
     "consist_folds": check_consist_folds,
     "couples": check_couples,
     "parts": check_parts,

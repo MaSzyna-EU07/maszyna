@@ -149,13 +149,13 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		{
 			IncBrakeMult();
 			IncBrakeMult();
-			DecBrakeMult(); // TODO: przeinesiono do physics.cpp
+			DecBrakeMult();
 			if (loadAmount < maxLoad * 0.35)
 				DecBrakeMult();
 		}
 		else
 		{
-			IncBrakeMult(); // TODO: przeinesiono do physics.cpp
+			IncBrakeMult();
 			if (loadAmount >= maxLoad * 0.55)
 				IncBrakeMult();
 		}

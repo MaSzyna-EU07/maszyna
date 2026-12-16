@@ -1111,11 +1111,6 @@ bool editor_track::is_connected(TTrack const &Track, point_ref const &Point)
 	return false == connected_points(Track, point_position(Track, Point)).empty();
 }
 
-editor_track::snap_target editor_track::find_snap_target(TTrack const &Track, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude)
-{
-	return find_free_end(&Track, Track.iCategoryFlag & 15, Position, Radius, Exclude);
-}
-
 editor_track::snap_target editor_track::find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude)
 {
 	auto const found{free_ends(Self, Category, Position, Radius, Exclude)};

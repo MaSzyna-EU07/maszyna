@@ -56,7 +56,7 @@ double wire_shortfall(std::function<bool(double)> const &Covered, double const P
 	if (!Covered || Step <= 0.0) {
 		return 0.0;
 	}
-	auto const fine{[&](double const Place) { return Covered(Place) && Covered(Place + Margin); }};
+	auto const fine{[&Covered, &Margin](double const Place) { return Covered(Place) && Covered(Place + Margin); }};
 	// the pantograph at the target of the head
 	auto const target{Stop - Pantograph};
 	if (fine(target)) {

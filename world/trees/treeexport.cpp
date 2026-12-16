@@ -128,16 +128,15 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 	auto &vertices{taken.vertices};
 	if (indices.empty())
 		return;
-	// the back of a leaf: the same triangles the other way round, facing the other way
-	if (Part.two_sided)
+	// the back of a petal: the same triangles the other way round, facing the other way. the foliage lit as a body has the same
+	// normals on its back, so it's written once and drawn without its faces culled (seen_from_both_sides())
+	if (Part.two_sided && (false == Part.lit_as_crown))
 	{
 		auto const count{static_cast<std::uint32_t>(vertices.size())};
 		for (std::uint32_t index = 0; index < count; ++index)
 		{
 			auto back{vertices[index]};
-			// foliage lit as a body keeps its normal out of the crown on the back as well; anything else faces the other way
-			if (false == Part.lit_as_crown)
-				back.normal = -back.normal;
+			back.normal = -back.normal;
 			back.position -= vertices[index].normal * 0.0005f;
 			vertices.push_back(back);
 		}
@@ -213,6 +212,18 @@ glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float con
 	auto const flutter{Userdata.y * std::min(speed / 8.f, sway_flutter_most) * std::sin(Time * 7.f + 18.849556f * Userdata.z + apart)};
 	shift += (side * 0.6f + glm::vec3{0.f, 0.8f, 0.f}) * flutter;
 	return shift;
+}
+
+bool seen_from_both_sides(std::string_view const Submodel)
+{
+	// lod<level>_leaves<shade> and lod<level>_twigs, as writeLevel() names them
+	if (false == Submodel.starts_with("lod"))
+		return false;
+	auto const separator{Submodel.find('_')};
+	if (separator == std::string_view::npos)
+		return false;
+	auto const part{Submodel.substr(separator + 1)};
+	return part.starts_with("leaves") || (part == "twigs");
 }
 
 season_look look_of(species const &Species, season const Season)

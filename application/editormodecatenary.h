@@ -491,8 +491,6 @@ struct catenary_editor
 	bool catenary_anchor_cantilever_spot(TTrack &Track, int Path, catenary_spot &Spot) const;
 	// the cantilever goes on the anchor pole, the anchor goes onto its pole (on <name>)
 	void catenary_anchor_cantilever_place(catenary_spot const &Spot);
-	// the two cantilevers of the umbrella of this suspension become separate ones
-	void catenary_umbrella_break(std::size_t Index);
 	// a cantilever of an umbrella or of spread cantilevers: composed with its pole (and its console mount) where they are
 	void catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double Stagger, bool Toward) const;
 	// spread cantilevers on the console of the pole: this one onto the first mount, a second one onto the other, same track
@@ -632,4 +630,6 @@ struct catenary_editor
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods);
+	// the commands of the catenary (editor/editorCommands.hpp). returns: false if it can't be run now
+	bool catenary_command(editor_commands::command const Id);
 };

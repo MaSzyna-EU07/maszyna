@@ -137,10 +137,11 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 {
 	if (Command == VehicleCommand::mainController)
 	{
-		// sent as MainCtrlPosForCoupled(), passed on unchanged
-		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
+		// sent as MainCtrlPosForCoupled(), passed on unchanged. an event of a scenery can give any number: the position is an
+		// index of the tables of the controller, so one below zero isn't taken, as one above the last isn't
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
-			mainCtrlPos = position;
+			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
 			if (delayCtrlFlag)
 			{
 				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
@@ -153,9 +154,9 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	}
 	else if (Command == VehicleCommand::secondaryController)
 	{
-		if (scndCtrlPosNo >= floor(CValue1))
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= scndCtrlPosNo)
 		{
-			scndCtrlPos = static_cast<int>(floor(CValue1));
+			scndCtrlPos = static_cast<int>(requested);
 			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
 				lineContactors.RestartSwitchTimer();
 		}

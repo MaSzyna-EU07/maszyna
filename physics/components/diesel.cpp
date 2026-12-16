@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -26,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -352,7 +355,12 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
-		tmp = DElist[(protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling()) ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+		tmp = DElist[dieselEngineHeldIdle() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
+	if (EIMCtrlType == 0 && dieselGovernor.HasFillSteps())
+	{
+		// a governor with steps of the fill: the revolutions its spring is set to with no load on the position
+		tmp = dieselGovernor.StepOf(dieselGovernorPosition()).noLoadRpm / 60.0;
+	}
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -456,16 +464,62 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	load = std::max(load, 0.0);
 	if (true == trainHeating.IsOn())
 	{
-		load += trainHeating.config.power;
+		// the heaters are resistors: under the revolutions its generator holds its voltage from, they take less
+		auto const &generator{HeatingPowerSource.EngineGenerator};
+		auto const voltage{HeatingPowerSource.SourceType == TPowerSource::Generator && generator.voltage_max > 0.0 ? std::clamp(std::abs(generator.voltage) / generator.voltage_max, 0.0, 1.0) : 1.0};
+		load += trainHeating.config.power * voltage * voltage;
 	}
 	if (false == dieselGovernor.IsEngaged())
 	{
 		// it takes over at the revolutions the engine has, the revolutions set going on from where they are
 		dieselGovernor.Engage(enrot, load, cranking ? setRevolutions : -1.0);
 	}
-	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt});
+	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower); the governor divides
+	// the load by the efficiency of the generator, which the compressor isn't behind
+	load += dieselCompressorLoad() * dieselGovernor.config.generatorEfficiency;
+	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0) : 1.0};
+	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack
 	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);
+}
+
+// the engine held at the revolutions of no power whatever the controller: by the pressure switch of the brake pipe (unless
+// it takes only the excitation), by its temperatures, or by the main circuit. this differs from excitationHeld of the
+// circuit's inputs on purpose: that one takes the excitation, this one idles the engine. made one, the ST44 (whose
+// PressureSwitchExcitation=Yes and OilExcitationPressure take only the excitation) would pull at full excitation with
+// the brake pipe empty or the oil pressure low
+bool physics::Vehicle::dieselEngineHeldIdle() const
+{
+	return (protection.PressureSwitchTripped() && false == protection.config.excitationOnly) || loadShed || (dieselMainCircuit && dieselMainCircuit->IsEngineHeldIdling());
+}
+
+// the position of the controller a governor with steps of the fill goes by: 0 with the engine held idling, and no higher
+// than the main circuit lets it (the field shunting of the SM41 holding the valve of the further steps cut)
+int physics::Vehicle::dieselGovernorPosition() const
+{
+	if (dieselEngineHeldIdle())
+	{
+		return MainCtrlNoPowerPos();
+	}
+	return DieselCircuitInCharge() ? dieselMainCircuit->EnginePosition(mainCtrlPos) : mainCtrlPos;
+}
+
+// the power the compressor takes from the shaft of the engine which drives it [kW]: CompressorShaftPower at the greatest
+// revolutions against the full pressure, less against a lower one, CompressorIdleShare of it once its governor has cut it out
+double physics::Vehicle::dieselCompressorLoad() const
+{
+	auto const &config{dieselGovernor.config};
+	if (config.compressorPower <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const full{config.compressorPower * EngineRPMRatio()};
+	if (false == air.compressor.IsRunning())
+	{
+		return config.compressorIdleShare * full;
+	}
+	auto const pressure{air.compressor.config.maxPressure > 0.0 ? std::clamp(air.MainReservoirPressure() / air.compressor.config.maxPressure, 0.0, 1.0) : 1.0};
+	return full * std::lerp(DieselGovernor::compressorLeastLoad, 1.0, pressure);
 }
 
 void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
@@ -683,6 +737,7 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .governor = dieselGovernor.config.enabled,
 		    .poweredAxles = nPoweredAxles,
 		    .positions = MainCtrlPosNo,
+		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
 		    .wheelsets = nAxles,
 		});
 	}
@@ -718,6 +773,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .engineRevolutions = enrot,
 	    .governor = &dieselGovernor,
 	    .positionRevolutions = std::span<double const>{positionRevolutions}.first(positions),
+	    .heatingRevolutions = trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0 ? std::min(EngineMaxRPM(), trainHeating.config.engineRpm) : 0.0,
 	    .poweredAxles = nPoweredAxles,
 	    .waterHot = diesel.heat.water.is_hot,
 	    .oilHot = diesel.heat.oil.is_hot,
@@ -731,7 +787,10 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
 	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
-	    // the pressure switch of the brake pipe (RDW), the oil pressure (RDM2), the load taken off by the temperatures
+	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
+	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
+	    // switch which takes only the excitation; with it the ST44 would keep its excitation with the brake pipe empty or the
+	    // oil pressure low
 	    .excitationHeld = protection.PressureSwitchTripped() ||
 	                      (engineGuard.oilExcitationPressure > 0.0 && OilPump.pressure < engineGuard.oilExcitationPressure) || loadShed,
 	    .emergencyExcitation = emergencyExcitation,
@@ -1187,7 +1246,7 @@ void physics::Vehicle::dizel_ClutchByIntegratedController()
 bool physics::Vehicle::dizel_StartupCheck()
 {
 
-	auto engineisready{true}; // make inital optimistic presumption, then watch the reality crush it
+	auto engineisready{true}; // make initial optimistic presumption, then watch the reality crush it
 
 	// test the fuel pump
 	// TODO: add fuel pressure check
@@ -1525,7 +1584,7 @@ void updateTemperatureFlags(EngineHeat &heat, bool const lineBreakerClosed)
 	heat.engine_is_hot = heat.engine_max_temp > 0 && heat.Ts > heat.engine_max_temp - (heat.engine_is_hot ? 8 : 0);
 
 	auto const PT = false == heat.water.is_cold && false == heat.water.is_hot && false == heat.water_aux.is_cold && false == heat.water_aux.is_hot &&
-	                false == heat.oil.is_cold && false == heat.oil.is_hot && false == heat.engine.is_hot /* && ( false == awaria_termostatow ) */
+	                false == heat.oil.is_cold && false == heat.oil.is_hot && false == heat.engine_is_hot /* && ( false == awaria_termostatow ) */
 	    /* || PTp */;
 	auto const PPT = false == PT /* && ( false == PPTp ) */;
 	heat.PA = /* ( ( !zamkniecie or niedomkniecie ) and !WBD ) || */ PPT /* || nurnik || ( woda < 7 ) */;
@@ -1840,10 +1899,15 @@ double physics::Vehicle::DieselFuelRate(double const Powerfactor) const
 void physics::Vehicle::DieselElectricFuel(double const dt)
 {
 	// with DieselTorqueModel the engine's own power is known: FuelSFC of it, FuelIdle the least it burns running
-	auto const rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
-	                     std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
-	                     DieselFuelRate(1.0)) /
-	                DieselEngine::fuelDensity};
+	auto rate{(dieselGovernor.IsEngaged() && lineBreaker.IsClosed() ?
+	               std::max(diesel.specificFuelConsumption / 1000.0 * dieselGovernor.ShaftPower(), diesel.idleFuelConsumption) / 3600.0 :
+	               DieselFuelRate(1.0)) /
+	          DieselEngine::fuelDensity};
+	if (dieselGovernor.HasFuelMap() && dieselGovernor.IsEngaged() && lineBreaker.IsClosed())
+	{
+		// by the map of the engine (DieselPartLoad:), at its rack and revolutions
+		rate = dieselGovernor.FuelRate(dieselGovernor.Rack(), 60.0 * enrot) / 3600.0 / DieselEngine::fuelDensity;
+	}
 	diesel.fuelConsumptionActual = rate * 3600.0;
 	diesel.fuelConsumedTotal += rate * dt;
 }
