@@ -157,8 +157,8 @@ struct geometry_handle {
 // members
 /*
     std::uint32_t
-        bank  : 18, // 250k banks
-        chunk : 14; // 16k chunks per bank
+        bank  : 18, (250k banks)
+        chunk : 14; (16k chunks per bank)
 */
     std::uint32_t bank;
     std::uint32_t chunk;
