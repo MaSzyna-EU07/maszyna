@@ -627,6 +627,22 @@ TEST_CASE("trees: only the leaves of a tree of the generator are drawn from both
 	CHECK_FALSE(trees::two_sided_submodel("", "lod0_leaves0"));
 }
 
+TEST_CASE("trees: only the textures of the leaves of a tree of the generator let the sun through")
+{
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves0"));
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves2.tga"));
+	CHECK(trees::translucent_leaves("Models\\TreeGenX\\winter_100_g16\\topola_wloska_leaves1"));
+	// the bark and the twigs of the tree, and a fourth shade nobody writes
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_bark"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_twig"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves3"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves"));
+	// the leaves of any other model are drawn as they always were
+	CHECK_FALSE(trees::translucent_leaves("models/drzewa/dab_leaves0"));
+	CHECK_FALSE(trees::translucent_leaves("textures/l61_plants/drzewo1024a"));
+	CHECK_FALSE(trees::translucent_leaves(""));
+}
+
 TEST_CASE("trees: the leaves are written once, the petals with their backs, and the nearest level has far fewer triangles")
 {
 	// the plum in the spring: its leaves and its flowers

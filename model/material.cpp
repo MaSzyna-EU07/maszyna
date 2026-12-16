@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "scene/sn_utils.h"
 #include "utilities/Globals.h"
+#include "world/trees/treepool.h"
 
 opengl_material::path_data opengl_material::paths;
 
@@ -641,8 +642,11 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
         }
 */
             // HACK: create parse info for material finalize() method
+            // the leaves of a tree of TreeGenX let the sun through (treegenx.translucency); told by the path the texture was
+            // found at, as a model names it relative to its own folder
+            auto const leaves { Global.treegenx_translucency && trees::translucent_leaves( material.name ) };
             cParser materialparser(
-                "texture1: \"" + Filename + "\"",
+                "texture1: \"" + Filename + "\"" + ( leaves ? " shader: leaves" : "" ),
                 cParser::buffer_TEXT );
             material.deserialize( materialparser, Loadnow );
         }

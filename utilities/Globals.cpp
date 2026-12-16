@@ -2378,6 +2378,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_wind;
     }
+    else if (Token == "treegenx.translucency")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_translucency;
+    }
     else if (Token == "treegenx.generate")
     {
         Parser.getTokens(1);
@@ -3494,6 +3499,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.skinning.gpu", gfx_skinning_gpu );
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
+    export_as_text( Output, "treegenx.translucency", treegenx_translucency );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
