@@ -1005,13 +1005,15 @@ void editor_mode::render_extend_ui()
 	extend_tool tool;
 	if (false == chosen_free_end(tool))
 		return;
-	if (false == ImGui::CollapsingHeader(STR_C("Continue from the free end")))
+	auto const open{ImGui::CollapsingHeader(STR_C("Continue from the free end"))};
+	item_tooltip("Adds a piece of track, a straight or a curve, to the free end of the selected track, of the length and the radius set here");
+	if (false == open)
 		return;
 	if (begin_fields("##extendfields", 0.3f))
 	{
 		field_row("Length (m)##extend");
 		ImGui::DragScalar("##extendlength", ImGuiDataType_Double, &m_extend_length, 0.5f, nullptr, nullptr, "%.1f");
-		item_tooltip("Length of the next piece, along the curve for the curves");
+		item_tooltip("Length of the next piece, along the curve for the curves; a curve ends at a half circle at most");
 		field_row("R (m)##extend");
 		ImGui::DragScalar("##extendradius", ImGuiDataType_Double, &m_extend_radius, 5.0f, nullptr, nullptr, "%.0f");
 		item_tooltip("Radius of the curves added");
@@ -1038,9 +1040,11 @@ void editor_mode::render_extend_ui()
 	ImGui::SameLine(0.0f, gap);
 	if (piece("##extendleft", STR_C("Curve left"), 1))
 		extend_add(1);
+	item_tooltip("Adds a curve to the left at the free end, of the length and the radius above; the new piece gets selected");
 	ImGui::SameLine(0.0f, gap);
 	if (piece("##extendright", STR_C("Curve right"), -1))
 		extend_add(-1);
+	item_tooltip("Adds a curve to the right at the free end, of the length and the radius above; the new piece gets selected");
 }
 
 int editor_mode::wheel_step(double const Offset, bool const Gesture)
@@ -2321,7 +2325,9 @@ void editor_mode::render_lay_ui()
 		ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", format(STR_P("Not laid yet: %zu point", "Not laid yet: %zu points", static_cast<long long>(pending)), pending).c_str());
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.22f, 1.0f));
 		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.56f, 0.28f, 1.0f));
-		if (ImGui::Button(STR_C("Lay  (Enter)")))
+		auto const lay{ImGui::Button(STR_C("Lay  (Enter)"))};
+		item_tooltip("Lays the track through the points clicked, as in the preview");
+		if (lay)
 		{
 			// the cursor is over the panel: no free end under it to join
 			tool.mouse_snap = {};
@@ -2380,7 +2386,10 @@ void editor_mode::render_lay_ui()
 	}
 	ImGui::DragScalar(STR_C("Speed (km/h)"), ImGuiDataType_Double, &tool.style.velocity, 1.0f, nullptr, nullptr, "%.0f");
 	item_tooltip("Speed limit of the new paths, and the design speed of the transition curves and of the cant; the speed of the track joined comes first, and none higher than the radius allows");
+	ImGui::BeginGroup();
 	value_chips("speeds", tool.style.velocity, {40.0, 60.0, 80.0, 100.0, 120.0, 160.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common speeds in km/h: a click sets the speed of the new track");
 	tool.style.velocity = std::clamp(tool.style.velocity, 0.0, 400.0);
 	ImGui::PopItemWidth();
 	ImGui::Checkbox(STR_C("This speed also on from a track with a speed of its own"), &tool.own_speed);
@@ -2435,13 +2444,17 @@ void editor_mode::render_lay_ui()
 	ImGui::TextDisabled("%s", STR_C("Dragged from a free end, or laid from a point to one"));
 	ImGui::PushItemWidth(120.0f);
 	ImGui::DragScalar(STR_C("Curve radius (m)"), ImGuiDataType_Double, &tool.radius, 5.0f, nullptr, nullptr, "%.0f");
-	item_tooltip("Drag to change, Ctrl+click to type the value. While dragging: Ctrl+wheel");
+	item_tooltip("Radius of the curve of a track dragged from a free end, or laid from a point to one, at least 10 m; from the end of the diverging track of a switch the curve keeps the radius of the switch. Drag to change, Ctrl+click to type the value. While dragging: Ctrl+wheel");
+	ImGui::BeginGroup();
 	value_chips("radii", tool.radius, {190.0, 300.0, 500.0, 800.0, 1200.0, 2000.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common radii in m: a click sets the radius of the curve");
 	tool.radius = std::max(10.0, tool.radius);
 	ImGui::PopItemWidth();
 	ImGui::Spacing();
 	ImGui::PushItemWidth(120.0f);
 	ImGui::DragScalar(STR_C("Longest path (m)"), ImGuiDataType_Double, &tool.piece_length, 1.0f, nullptr, nullptr, "%.0f");
+	item_tooltip("A line laid longer than this is cut into paths no longer than this, from 5 to 1000 m");
 	tool.piece_length = std::clamp(tool.piece_length, 5.0, 1000.0);
 	ImGui::PopItemWidth();
 	ImGui::TextDisabled("%s", STR_C("Look of the new track"));
@@ -2507,7 +2520,7 @@ void editor_mode::render_lay_status()
 {
 	auto const &tool{m_lay};
 	if (scene::Layers.active() == null_handle)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), STR_C("The scenery isn't opened for editing: new track won't be saved"));
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("The scenery isn't opened for editing: new track won't be saved"));
 	if (tool.active && false == tool.preview_error.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", tool.preview_error.c_str());
 	if (false == tool.status.empty())

@@ -23,7 +23,38 @@ constexpr double referenceTemperature{20.0};
 
 double physics::st43::CompoundGenerator::fieldWindingResistance() const
 {
-	return config.fieldResistance * (copperZero + config.fieldTemperature) / (copperZero + referenceTemperature);
+	return config.fieldResistance * (copperZero + (config.windingsFollowArmature ? temperature : config.fieldTemperature)) / (copperZero + referenceTemperature);
+}
+
+double physics::st43::CompoundGenerator::shuntCircuitResistance(bool const excited) const
+{
+	if (config.shuntResistance <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const winding{config.shuntWindingResistance * (copperZero + (config.windingsFollowArmature ? temperature : referenceTemperature)) / (copperZero + referenceTemperature)};
+	return config.shuntResistance + winding + (excited ? 0.0 : config.shuntOpenResistance);
+}
+
+double physics::st43::CompoundGenerator::SeriesWindingResistance() const
+{
+	return config.seriesWindingResistance * (copperZero + temperature) / (copperZero + referenceTemperature);
+}
+
+void physics::st43::CompoundGenerator::UpdateFieldFromExciter(double const exciterVoltage, bool const excited, double const terminalVoltage, double const dt)
+{
+	if (dt <= 0.0)
+	{
+		return;
+	}
+	auto const winding{fieldWindingResistance()};
+	// implicit, steady with any step; the time of the winding stays as its resistance grows with the temperature
+	auto const inductance{config.fieldTime * winding};
+	fieldCurrent = (inductance / dt * fieldCurrent + std::max(exciterVoltage, 0.0)) / (inductance / dt + winding);
+	if (auto const shunt{shuntCircuitResistance(excited)}; shunt > 0.0)
+	{
+		shuntCurrent += (std::max(terminalVoltage, 0.0) / shunt - shuntCurrent) * dt / (config.shuntTime + dt);
+	}
 }
 
 double physics::st43::CompoundGenerator::ExternalResistance(double const rheostat, int const position, bool const allGroups) const
@@ -79,14 +110,19 @@ void physics::st43::CompoundGenerator::UpdateField(FieldInputs const &in)
 	{
 		fieldCurrent = 0.0;
 	}
-	if (config.shuntResistance > 0.0)
+	if (auto const shunt{shuntCircuitResistance(in.excited)}; shunt > 0.0)
 	{
-		shuntCurrent += (std::max(in.terminalVoltage, 0.0) / config.shuntResistance - shuntCurrent) * in.dt / (config.shuntTime + in.dt);
+		shuntCurrent += (std::max(in.terminalVoltage, 0.0) / shunt - shuntCurrent) * in.dt / (config.shuntTime + in.dt);
 	}
 }
 
 double physics::st43::CompoundGenerator::RatedEmf(double const ampereturns) const
 {
+	if (config.magnetisation.size() > 1)
+	{
+		// the excitation turned round takes the residual field down, the generator giving no voltage the other way
+		return std::max(CurveValue(config.magnetisation, std::max(ampereturns, 0.0)) + std::min(ampereturns, 0.0) * CurveSlope(config.magnetisation, 0.0), 0.0);
+	}
 	auto const magnitude{std::abs(ampereturns)};
 	auto const rise{config.emfSaturation * std::tanh(magnitude / config.emfKnee) + config.emfSlope * magnitude};
 	// the series winding stronger than the others turns the field round against the residual one
@@ -98,10 +134,30 @@ double physics::st43::CompoundGenerator::Emf(double const generatorRpm, double c
 	return generatorRpm / config.ratedSpeed * RatedEmf(Excitation(armatureCurrent));
 }
 
+double physics::st43::CompoundGenerator::ratedEmfSlope(double const ampereturns) const
+{
+	if (config.magnetisation.size() > 1)
+	{
+		return CurveSlope(config.magnetisation, std::max(ampereturns, 0.0));
+	}
+	auto const cosh{std::cosh(ampereturns / config.emfKnee)};
+	return config.emfSaturation / config.emfKnee / (cosh * cosh) + config.emfSlope;
+}
+
 double physics::st43::CompoundGenerator::EmfSlope(double const generatorRpm, double const armatureCurrent) const
 {
-	auto const cosh{std::cosh(Excitation(armatureCurrent) / config.emfKnee)};
-	return -generatorRpm / config.ratedSpeed * config.seriesTurns * (config.emfSaturation / config.emfKnee / (cosh * cosh) + config.emfSlope);
+	// the excitation the current of the armature takes away for each of its amperes
+	auto const demagnetising{config.seriesTurns + 2.0e-6 * config.armatureReactionSquare * armatureCurrent};
+	return -generatorRpm / config.ratedSpeed * demagnetising * ratedEmfSlope(Excitation(armatureCurrent));
+}
+
+double physics::st43::CompoundGenerator::IronLoss(double const generatorRpm, double const armatureCurrent) const
+{
+	if (config.ironLoss.size() < 2)
+	{
+		return 0.0;
+	}
+	return CurveValue(config.ironLoss, RatedEmf(Excitation(armatureCurrent))) * std::pow(std::max(generatorRpm, 0.0) / config.ratedSpeed, constantLossExponent);
 }
 
 double physics::st43::CompoundGenerator::ArmatureResistance() const
@@ -121,18 +177,23 @@ double physics::st43::CompoundGenerator::ConstantLoss(double const generatorRpm)
 
 double physics::st43::CompoundGenerator::ShaftPower(double const generatorRpm, double const armatureCurrent) const
 {
-	return (Emf(generatorRpm, armatureCurrent) * armatureCurrent + ConstantLoss(generatorRpm)) / config.gearEfficiency;
+	return (Emf(generatorRpm, armatureCurrent) * armatureCurrent + ConstantLoss(generatorRpm) + IronLoss(generatorRpm, armatureCurrent)) / config.gearEfficiency;
 }
 
-void physics::st43::CompoundGenerator::Heat(double const armatureCurrent, double const ambient, double const dt)
+void physics::st43::CompoundGenerator::Heat(double const armatureCurrent, double const ambient, double const dt, double const cooling)
 {
-	auto const cooling{config.ratedCurrent * config.ratedCurrent * config.armatureResistance / config.temperatureRise};
-	if (cooling <= 0.0 || config.thermalTime <= 0.0)
+	// the winding which heats the armature: with HeatRes its own, growing with its temperature, the continuous rating
+	// reaching TempRise over the air of 20 deg C
+	auto const warm{config.heatResistance > 0.0};
+	auto const heating{warm ? config.heatResistance * (copperZero + temperature) / (copperZero + referenceTemperature) : config.armatureResistance};
+	auto const rated{warm ? config.heatResistance * (copperZero + referenceTemperature + config.temperatureRise) / (copperZero + referenceTemperature) : config.armatureResistance};
+	auto const ratedCooling{config.ratedCurrent * config.ratedCurrent * rated / config.temperatureRise};
+	if (ratedCooling <= 0.0 || config.thermalTime <= 0.0)
 	{
 		return;
 	}
-	auto const heat{armatureCurrent * armatureCurrent * config.armatureResistance};
-	temperature += (heat - cooling * (temperature - ambient)) / (cooling * config.thermalTime) * dt;
+	auto const heat{armatureCurrent * armatureCurrent * heating};
+	temperature += (heat - ratedCooling * cooling * (temperature - ambient)) / (ratedCooling * config.thermalTime) * dt;
 }
 
 void physics::st43::CompoundGenerator::Restore(State const &saved)

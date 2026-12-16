@@ -87,11 +87,6 @@ bool physics::Vehicle::IncBrakeLevel()
 	return BrakeLevelAdd(1.0);
 };
 
-bool physics::Vehicle::DecBrakeLevel()
-{
-	return BrakeLevelAdd(-1.0);
-}; // nowa wersja na użytek AI, false gdy osiągnięto pozycję -1
-
 /* Ukrotnienie EN57:
 1 //układ szeregowy
 2 //układ równoległy
@@ -168,61 +163,6 @@ double physics::Vehicle::ManualBrakeRatio(void) const
 	else
 		MBR = 0;
 	return MBR;
-}
-
-// *****************************************************************************
-// Q: 20160713
-// Zwraca objętość
-// *****************************************************************************
-double physics::Vehicle::BrakeVP(void) const
-{
-	if (brakes.config.valveVolume > 0)
-		return brakes.reservoirAir / (10.0 * brakes.config.valveVolume);
-	else
-		return 0;
-}
-
-// *****************************************************************************
-// Q: 20160713
-// Zwraca iloraz różnicy między przewodem kontrolnym i głównym oraz DeltaPipePress
-// *****************************************************************************
-double physics::Vehicle::RealPipeRatio(void) const
-{
-	double rpp;
-
-	if (brakes.config.pipePressureRange > 0)
-		rpp = (brakes.controlReservoirPressure - brakePipe.Pressure()) / brakes.config.pipePressureRange;
-	else
-		rpp = 0;
-	return rpp;
-}
-
-// *****************************************************************************
-// Q: 20160713
-// Zwraca iloraz ciśnienia w przewodzie do DeltaPipePress
-// *****************************************************************************
-double physics::Vehicle::PipeRatio(void) const
-{
-	double pr;
-
-	if (brakes.config.pipePressureRange > 0)
-		if (false) // SPKS!! no to jak nie wchodzimy to po co branch?
-		{
-			if (3.0 * brakePipe.Pressure() > brakes.config.pipeHighPressure + brakes.config.pipeLowPressure + brakes.config.pipeLowPressure)
-				pr = (brakes.config.pipeHighPressure - std::min(brakes.config.pipeHighPressure, brakePipe.Pressure())) / (brakes.config.pipePressureRange * 4.0 / 3.0);
-			else
-				pr = (brakes.config.pipeHighPressure - 1.0 / 3.0 * brakes.config.pipePressureRange - std::max(brakes.config.pipeLowPressure, brakePipe.Pressure())) / (brakes.config.pipePressureRange * 2.0 / 3.0);
-			// if (not TestFlag(BrakeStatus, b_Ractive))
-			//     and(BrakeMethod and 1 = 0) and TestFlag(BrakeDelays, bdelay_R) and (Power < 1) and
-			//         (BrakeCtrlPos < 1) then pr : = std::min(0.5, pr);
-			// if (Compressor > 0.5)
-			//     then pr : = pr * 1.333; // dziwny rapid wywalamy
-		}
-		else
-			pr = (brakes.config.pipeHighPressure - std::max(brakes.config.pipeLowPressure, std::min(brakes.config.pipeHighPressure, brakePipe.Pressure()))) / brakes.config.pipePressureRange;
-	else
-		pr = 0;
-	return pr;
 }
 
 // *************************************************************************************************
@@ -577,7 +517,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 	{
 		// the handle works the EP contactors pneumatically, their supply is cut as the Oerlikon handle's is
 		if (state > 0 && EPBrakeControlPowered())
-			EpForce = brakes.driverValve->GetEP(); // TODO: przetlumaczyc
+			EpForce = brakes.driverValve->GetEP();
 		else
 			EpForce = 0;
 		brakes.distributor->SetEPS(EpForce);
@@ -591,61 +531,6 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 bool physics::Vehicle::EPBrakeControlPowered() const
 {
 	return lowVoltage.Is24vAvailable() && DirActive != 0 && epFuse;
-}
-
-// *************************************************************************************************
-// Q: 20160711
-// zwiększenie ciśnienia hamowania
-// *************************************************************************************************
-bool physics::Vehicle::IncBrakePress(double &brake, double PressLimit, double dp)
-{
-	bool IBP;
-	//  if (DynamicBrakeType<>dbrake_switch) and (DynamicBrakeType<>dbrake_none) and
-	//  ((BrakePress>2.0) or (PipePress<3.7{(LowPipePress+0.5)})) then
-	if (brakes.electrodynamic.type != dbrake_switch && brakes.electrodynamic.type != dbrake_none && brakes.cylinderPressure > 2.0 && trainType != train_type::emu) // yB radzi nie sprawdzać ciśnienia w przewodzie
-	// hunter-301211: dla EN57 silnikow nie odlaczamy
-	{
-		brakes.electrodynamic.on = true; // uruchamianie hamulca ED albo odlaczanie silnikow
-		if (brakes.electrodynamic.type == dbrake_automatic && abs(Im) > 60) // nie napelniaj wiecej, jak na EP09
-			dp = 0.0;
-	}
-	if (brake + dp < PressLimit)
-	{
-		brake = brake + dp;
-		IBP = true;
-	}
-	else
-	{
-		IBP = false;
-		brake = PressLimit;
-	}
-	return IBP;
-}
-
-// *************************************************************************************************
-// Q: 20160711
-// zmniejszenie ciśnienia hamowania
-// *************************************************************************************************
-bool physics::Vehicle::DecBrakePress(double &brake, double PressLimit, double dp)
-{
-	bool DBP;
-
-	if (brake - dp > PressLimit)
-	{
-		brake = brake - dp;
-		DBP = true;
-	}
-	else
-	{
-		DBP = false;
-		brake = PressLimit;
-	}
-	//  if ((DynamicBrakeType != dbrake_switch) && ((BrakePress < 0.1) && (PipePress > 0.45
-	//  /*(LowPipePress+0.06)*/ )))
-	if (brakes.electrodynamic.type != dbrake_switch && brakes.cylinderPressure < 0.1) // yB radzi nie sprawdzać ciśnienia w przewodzie
-		brakes.electrodynamic.on = false; // wylaczanie hamulca ED i/albo zalaczanie silnikow
-
-	return DBP;
 }
 
 // *************************************************************************************************
@@ -1121,8 +1006,6 @@ void physics::Vehicle::UpdateDistributorSettings()
 	default:
 	{
 		// unsupported brake valve type, we should never land here
-		//            ErrorLog( "Unsupported brake valve type (" + std::to_string( BrakeValve ) + ") in " + TypeName );
-		//            ::PostQuitMessage( 0 );
 		break;
 	}
 	} // switch
@@ -1279,7 +1162,7 @@ double physics::Vehicle::GetDVc(double dt)
 		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
 	}
-	// if ((Couplers[1].Connected != NULL) && (Couplers[0].Connected != NULL))
+	// if ((Couplers[1].Connected != nullptr) && (Couplers[0].Connected != nullptr))
 	//     if ((Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose)) &&
 	//         (Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose)))
 	//     {
