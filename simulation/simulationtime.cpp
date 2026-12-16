@@ -208,7 +208,7 @@ scenario_time::day_of_week( int const Day, int const Month, int const Year ) con
 
 	int const h = ( q + 26 * (m + 1) / 10 + y + y / 4 + 6 * ( y / 100 ) + y / 400 ) % 7;
 	
-/*	return ( (h + 5) % 7 ) + 1; // iso week standard, with monday = 1
+/*	return ( (h + 5) % 7 ) + 1; iso week standard, with monday = 1
 */	return (h + 6) % 7 + 1; // sunday = 1 numbering method, used in north america, japan 
 }
 
