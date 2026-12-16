@@ -552,7 +552,7 @@ large_blocks query_large_blocks()
 		target.bytes += record.size;
 		++target.blocks;
 	}
-	std::sort(result.sites.begin(), result.sites.end(), [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
+	std::ranges::sort(result.sites, [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
 	return result;
 }
 

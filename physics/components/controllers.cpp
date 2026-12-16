@@ -282,12 +282,6 @@ int physics::Vehicle::MainCtrlNoPowerPos() const
 	}
 }
 
-int physics::Vehicle::MainCtrlActualPowerPos() const
-{
-
-	return MainCtrlActualPos - MainCtrlNoPowerPos();
-}
-
 int physics::Vehicle::MainCtrlPowerPos() const
 {
 
@@ -863,7 +857,7 @@ bool physics::Vehicle::MotorConnectorsCheck()
 	// (on some vehicles it watches the brake pipe alone)
 	protection.UpdatePressureSwitch(brakes.cylinderPressure, brakePipe.Pressure());
 
-	if (true == protection.PressureSwitchTripped())
+	if (true == protection.PressureSwitchTripped() && false == protection.config.excitationOnly)
 	{
 		return false;
 	}

@@ -19,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
-#include "physics/atp.h"
 #include "vehicle/etcsroute.h"
 #include "world/TrackPointDefinition.h"
 

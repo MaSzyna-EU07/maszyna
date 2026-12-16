@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <locale>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -26,11 +27,12 @@ to_number( std::string const &Text, double &Value ) {
 }
 
 bool
-to_role( std::string const &Text, overlap_role &Role ) {
-    if( Text == "-" ) { Role = overlap_role::none; return true; }
-    if( Text == "anchor" ) { Role = overlap_role::anchor; return true; }
-    if( Text == "work" ) { Role = overlap_role::work; return true; }
-    if( Text == "lift" ) { Role = overlap_role::lift; return true; }
+to_role( std::string_view const Text, overlap_role &Role ) {
+    using enum overlap_role;
+    if( Text == "-" ) { Role = none; return true; }
+    if( Text == "anchor" ) { Role = anchor; return true; }
+    if( Text == "work" ) { Role = work; return true; }
+    if( Text == "lift" ) { Role = lift; return true; }
     return false;
 }
 
@@ -49,7 +51,7 @@ overlap_card::first_crossing() const {
 double
 overlap_card::offset( std::size_t const Index ) const {
     double at { 0.0 };
-    std::vector<double> along( poles.size(), 0.0 );
+    std::vector along( poles.size(), 0.0 );
     for( std::size_t index = 0; index < poles.size(); ++index ) {
         if( index > 0 ) { at += poles[ index ].distance; }
         along[ index ] = at;
@@ -68,7 +70,7 @@ overlap_card::length() const {
 
 bool
 overlap_card::fits( int const Network ) const {
-    return std::find( networks.begin(), networks.end(), Network ) != networks.end();
+    return std::ranges::find( networks, Network ) != networks.end();
 }
 
 void

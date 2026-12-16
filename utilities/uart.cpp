@@ -313,7 +313,7 @@ void uart_input::poll()
     last_update = now;
 
 
-    /* if connection error occured, slow down reconnection tries */
+    /* if connection error occurred, slow down reconnection tries */
     if (!port && error_notified && std::chrono::duration<float>(now - last_setup).count() < 1.0) {
         return;
     }
@@ -328,7 +328,7 @@ void uart_input::poll()
 	if (!t)
 		return;
 
-    sp_return ret;
+    int ret; // a byte count or a negative sp_return
 
     if ((ret = sp_input_waiting(port)) >= 20)
     {
@@ -530,7 +530,6 @@ void uart_input::poll()
 
 	if (!data_pending && sp_output_waiting(port) == 0)
 	{
-	    // TODO: ugly! move it into structure like input_bits
         auto const trainstate = t->get_state();
 
 		SYSTEMTIME time = simulation::Time.data();

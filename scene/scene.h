@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapespill.h"
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
+#include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -300,6 +301,9 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
+	void
+	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -528,7 +532,8 @@ public:
     void
         erase( Type_ *Node ) {
             auto &targetcell { cell( Node->location() ) };
-            // TODO: re-calculate bounding area after removal
+            // NOTE: the bounding area of the section isn't shrunk, it only ever grows, as the area of the cell does
+            // (basic_cell::erase()): too large an area costs some culling and nothing else
             targetcell.erase( Node ); }
     // registers provided node in the lookup directory of the section enclosing specified point
     template <class Type_>
@@ -792,9 +797,7 @@ public:
     void
         insert_and_register( Type_ *Node ) {
             insert( Node );
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).register_node( Node, point ); } } }
+            node_ends::Register( *this, Node ); }
     // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
     // put it there (the logic cache, world/worldlogiccache.h)
     void
@@ -814,9 +817,7 @@ public:
     template <class Type_>
     void
         erase_and_unregister( Type_ *Node ) {
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).unregister_node( Node, point ); } }
+            node_ends::Unregister( *this, Node );
             erase( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>

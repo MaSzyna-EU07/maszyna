@@ -320,6 +320,9 @@ float snow_wake_density(vec3 world)
 	return field.r * thick * profile * smoothstep(0.0, snow_wake_params.z, inside);
 }
 
+// the largest value of a cell, the largest half float
+const float FOG_CELL_MAX = 65504.0;
+
 void main()
 {
 	ivec3 cell = ivec3(gl_GlobalInvocationID);
@@ -331,9 +334,13 @@ void main()
 	bool hidden = cell_hidden(cell);
 	vec3 previous = vec3(0.0);
 	bool found = ((share < 1.0) || hidden) && cell_history(cell, previous);
+	vec4 history = found ? textureLod(fog_history, previous, 0.0) : vec4(0.0);
+	// a history which isn't a number is left out, the cell is worked out anew
+	if (any(isnan(history)) || any(isinf(history)))
+		found = false;
 	if (hidden && found)
 	{
-		imageStore(fog_scattering, cell, textureLod(fog_history, previous, 0.0));
+		imageStore(fog_scattering, cell, history);
 		return;
 	}
 	vec3 offset = cell_offset(cell);
@@ -417,8 +424,9 @@ void main()
 	}
 
 	if ((share < 1.0) && found)
-		result = mix(textureLod(fog_history, previous, 0.0), result, share);
+		result = mix(history, result, share);
 	if (any(isnan(result)))
 		result = vec4(0.0);
-	imageStore(fog_scattering, cell, result);
+	// within the half floats of the volume: an infinity would stay in the history for good
+	imageStore(fog_scattering, cell, min(result, vec4(FOG_CELL_MAX)));
 }

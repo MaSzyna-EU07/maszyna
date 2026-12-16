@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -636,6 +635,21 @@ drivermouse_input::default_bindings() {
             none } },
         { "emergencymotors_sw:", {
             emergencymotorstoggle,
+            none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
             none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,

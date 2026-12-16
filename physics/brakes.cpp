@@ -2268,8 +2268,6 @@ void TEStED::CylinderFlow(double const BCP, double const BVP, double const dt, d
 	double temp;
 	RapidTemp = RapidTemp + (RM * int(Vel > RV && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
 	temp = std::max(1 - RapidTemp, 0.001);
-	//  if EDFlag then temp:=1000;
-	//  temp:=temp/(1-);
 
 	// powtarzacz — podwojny zawor zwrotny
 	temp = std::max(LoadC * BCP / temp * std::clamp(1 - EDFlag, 0., 1.), LBP);
@@ -2972,7 +2970,6 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 		temp = 1;
 	temp = temp / LoadC;
 	// luzowanie CH
-	//  temp:=std::max(BCP,LBP);
 	IMP = std::max(IMP / temp, std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb)));
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
 		IMP = 0;

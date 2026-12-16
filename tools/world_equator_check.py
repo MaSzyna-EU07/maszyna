@@ -4,7 +4,7 @@ black box and, if given, the working set of the simulator sampled while it ran.
 
     python world_equator_check.py physicslog/equator20k_<date>.blackbox --radius 20000 --laps 3 --memory memory.csv
 
-What it looks at, in the positions of the train recorded every second (blackbox_doc.md, record 0x21):
+What it looks at, in the positions of the train recorded every second (docs/blackbox_doc.md, record 0x21):
 
 - the laps: the longitude of the train, unwrapped, over 2 pi;
 - the loop closes: the distance the train went in each lap, its speed summed over the time, against the length of the equator;

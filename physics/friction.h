@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INCLUDED_FRICTION_H
-#define INCLUDED_FRICTION_H
            /*wspolczynnik tarcia roznych materialow*/
 
 /*
@@ -148,5 +146,4 @@ public:
 
 
 
-#endif//INCLUDED_FRICTION_H
 //END

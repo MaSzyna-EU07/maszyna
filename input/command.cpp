@@ -475,6 +475,11 @@ std::unordered_map<std::string, user_command> const commandMap = {
     {"snapshotsave", user_command::snapshotsave},
     {"etcsdmi", user_command::etcsdmi},
     {"emergencymotorstoggle", user_command::emergencymotorstoggle},
+    {"emergencyexcitationtoggle", user_command::emergencyexcitationtoggle},
+    {"coolingautomatictoggle", user_command::coolingautomatictoggle},
+    {"watershutterstoggle", user_command::watershutterstoggle},
+    {"oilshutterstoggle", user_command::oilshutterstoggle},
+    {"radiatorfantoggle", user_command::radiatorfantoggle},
 	{"none", user_command::none}};
 
 } // namespace simulation

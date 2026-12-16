@@ -248,6 +248,11 @@ double sliding_friction(outcome const Outcome) {
 	}
 }
 
+bool rails_missing(int const Damage, int const Category) {
+	// a rail track, not the piece made past the free end of one
+	return (Damage & track_damage::norail) != 0 && (Category & 1) != 0 && (Category & 0x80) == 0;
+}
+
 namespace {
 
 // the lowest speed [m/s] from the one the cant of the track balances at which the criterion holds; none when it doesn't

@@ -395,6 +395,7 @@ void editor_mode::render_fields_ui()
 		ImGui::Text(STR_C("Material: %s (chosen in the palette above)"), chosen.material.c_str());
 	}
 	ImGui::Text(STR_C("Outline: %zu points"), m_paint_outline.size());
+	item_tooltip("LMB adds a point of the outline, Shift+LMB takes the last one back; from the third point on it's closed");
 	render_parcel_options();
 	int kind{settings.separate ? 1 : 0};
 	ImGui::RadioButton(STR_C("Painted into the terrain##fields"), &kind, 0);
@@ -426,21 +427,31 @@ void editor_mode::render_fields_ui()
 	}
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Texture turned by (deg)##fields"), &m_paint_rotation, -180.0f, 180.0f, "%.0f");
+	// the field takes the angle of the entry of the palette and this one on top of it (cut_out_field), where the Fill tool takes this one alone
 	if (m_crop > 0)
 		item_tooltip("With a crop: turned from along the rows by this much (0: the rows of the texture along the rows of the field)");
+	else
+		item_tooltip("Degrees the texture of the field is turned by, on top of the angle the chosen material has in the palette. Ctrl+click to type it");
 	render_waves_options();
 	ImGui::Spacing();
 	ImGui::BeginDisabled(m_paint_outline.size() < 3 || layers.empty());
 	if (main_button(STR_C("Cut out the field"), ImVec2(-FLT_MIN, tall_button_height())))
 		cut_out_field();
 	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C("Makes the field of the outline with the settings above and puts it on the list below; it takes an outline of 3 points at least. Ctrl+Z puts it back"));
 	if (ImGui::Button(STR_C("Clear the outline##fields"), ImVec2(-FLT_MIN, 0.0f)))
 	{
 		m_paint_outline.clear();
 		m_patch_reoutline.clear(); // the next cut is a new field
 	}
+	item_tooltip("Drops all the points of the outline; a field put back with Outline it again stays as it was");
 	render_patches_list();
+}
 
+void editor_mode::render_natural_slopes_ui()
+{
+	auto &settings{m_field};
 	ImGui::SeparatorText(STR_C("Natural slopes"));
 	auto &natural{m_natural};
 	ImGui::TextWrapped("%s", STR_C("The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed "
@@ -460,14 +471,17 @@ void editor_mode::render_fields_ui()
 	drag(STR_C("Bumps on the face (m)"), natural.roughness, 0.01f, 0.0f, 0.5f, "%.2f", STR_C("Metres the face of the slope is uneven by, as earth settled for years"));
 	int scope{settings.everywhere ? 1 : 0};
 	ImGui::RadioButton(STR_C("Around the camera##natural"), &scope, 0);
+	item_tooltip("Only the modifiers which come within the distance beside it of the camera");
 	ImGui::SameLine();
 	ImGui::RadioButton(STR_C("The whole scenery##natural"), &scope, 1);
+	item_tooltip("All the formation modifiers of the scenery");
 	settings.everywhere = scope == 1;
 	if (false == settings.everywhere)
 	{
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(90.0f);
 		ImGui::DragFloat(STR_C("m##natural"), &settings.radius, 10.0f, 100.0f, 20000.0f, "%.0f");
+		item_tooltip("Metres from the camera a modifier has to come within to be changed");
 	}
 	ImGui::BeginDisabled(m_streamer.modifiers().empty());
 	if (main_button(STR_C("Make the slopes natural"), ImVec2(-FLT_MIN, tall_button_height())))
@@ -475,6 +489,7 @@ void editor_mode::render_fields_ui()
 	item_tooltip("The terrain under the modifiers is shaped anew; Ctrl+Z takes it back");
 	if (ImGui::Button(STR_C("Back to the slopes as designed"), ImVec2(-FLT_MIN, 0.0f)))
 		naturalise_slopes(false);
+	item_tooltip("The slopes of the same modifiers drawn as designed again, the terrain shaped anew; Ctrl+Z takes it back");
 	ImGui::EndDisabled();
 }
 
@@ -614,6 +629,7 @@ template <typename Waves> void renderWaveKinds(Waves &waves)
 		}
 		ImGui::EndCombo();
 	}
+	item_tooltip("The kind of the waves; choosing one sets the height and the length it usually has");
 }
 
 // the profile of the waves, for the kinds which have one
@@ -678,16 +694,20 @@ void editor_mode::render_waves_options()
 	{
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::SliderFloat(STR_C("Direction (deg)##waves"), &waves.angle, -180.0f, 180.0f, "%.0f");
-		item_tooltip("Which way the furrows or the ridges of the waves run, counterclockwise from the x axis of the scenery; the texture turned by the same angle lies along them");
+		// along = (cos, sin) in x, z (apply_waves); x of the scenery points west and z north, so the angle goes from the west towards the
+		// north: clockwise seen from above
+		item_tooltip("Which way the furrows or the ridges of the waves run, in degrees from the x axis of the scenery towards its z axis (from the west towards the north, clockwise seen from above); the texture turned by the same angle lies along them");
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("as the texture")))
 			waves.angle = m_paint_rotation;
+		item_tooltip("The direction takes the angle of Texture turned by above");
 	}
 	if (waves.kind != terrain_waves::hollow)
 		renderWaveProfile(waves);
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Roughness##waves"), &waves.roughness, 0.0f, 1.0f, "%.2f");
-	item_tooltip("Clods and hummocks of about 3 m over the whole surface, up to 20 cm high: a ploughed field, a trodden pasture.\n"
+	// the clods are +-0.2 m times the roughness (apply_waves): up to 20 cm up and as much down
+	item_tooltip("Clods and hummocks of about 3 m over the whole surface, the ground raised and lowered by up to 20 cm: a ploughed field, a trodden pasture.\n"
 	             "The terrain under the surface gets a point every metre for them (and for waves shorter than 15 m), the files grow");
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Differences between them##waves"), &waves.variation, 0.0f, 1.0f, "%.2f");
@@ -1267,6 +1287,7 @@ std::optional<std::pair<std::size_t, std::string>> renderPatchEntries(std::vecto
 			ImGui::PushID(static_cast<int>(i));
 			if (auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material; ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == selected))
 				choosePatch(i, selected, reoutline);
+			item_tooltip("Chooses this field, its settings are changed below; a texture dragged from the browser onto it becomes its material");
 			// a texture dropped on an entry becomes the material of that surface
 			if (std::string name; materialDrop(name))
 				dropped = std::make_pair(i, name);
@@ -1289,6 +1310,7 @@ bool renderPatchMaterial(heightmap::surface_patch &patch)
 		patch.material = buffer.data();
 		changed = true;
 	}
+	item_tooltip("The material of the chosen field, given to it with Enter or by dragging a texture from the browser onto the field; empty: the first material of the palette");
 	return changed;
 }
 
@@ -1308,23 +1330,31 @@ bool renderPatchValues(heightmap::surface_patch &patch, std::vector<heightmap::l
 		changed = true;
 	}
 	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C("The field takes the material chosen in the palette, with its repeat and its angle"));
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::DragFloat(STR_C("Repeat (m)##patch"), &patch.size, 0.1f, 0.0f, 500.0f, patch.size > 0.0f ? "%.1f" : STR_C("of the material"));
 	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	item_tooltip("Metres the texture of the field repeats at; 0: as the material gives it, or 8 m");
 	ImGui::SetNextItemWidth(120.0f);
 	ImGui::SliderFloat(STR_C("Turned by (deg)##patch"), &patch.rotation, -180.0f, 180.0f, "%.0f");
 	changed |= ImGui::IsItemDeactivatedAfterEdit();
+	item_tooltip("Degrees the texture of the field is turned by, all told (the angle of the palette and the one added when it was cut out). Ctrl+click to type it");
 	if (patch.paint)
 	{
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Transition (m)##patch"), &patch.feather, 0.05f, 0.0f, 20.0f, patch.feather > 0.0f ? "%.2f" : STR_C("sharp"));
 		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("Metres across the edge the material passes into the one around over, half of them inside the field.\n"
+		             "The paint of the terrain is kept every metre (every 0.5 m in the chunks converted to 0.5 m), narrower comes out in steps");
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Noise of the edge (m)##patch"), &patch.noise, 0.05f, 0.0f, 10.0f, patch.noise > 0.0f ? "%.2f" : STR_C("none"));
 		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("How far the edge wanders in and out of the outline, so it isn't drawn with a ruler");
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::DragFloat(STR_C("Waves of the noise (m)##patch"), &patch.noise_scale, 0.1f, 0.5f, 50.0f, "%.1f");
 		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("About how long the waves of the edge are: small - frayed, large - gently wavy");
 	}
 	else
 	{
@@ -1369,6 +1399,7 @@ void editor_mode::render_patches_list()
     static std::array<char, 96> filter{};
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##patchfilter", STR_C("Filter by name, words apart by spaces..."), filter.data(), filter.size());
+    item_tooltip("Shows only the fields whose names hold all the words typed, in any case");
     auto const words{filterWords(filter.data())};
     auto const &shown{shownPatches(patches, filter.data(), words)};
     if (false == words.empty())
@@ -1432,7 +1463,9 @@ void editor_mode::render_patches_list()
     }
     renderOutlineAgain(patch, m_streamer, m_paint_outline, m_patch_reoutline);
     ImGui::SameLine();
-    if (ImGui::Button(STR_C("Give back to the terrain##patch")))
+    auto const give_back{ImGui::Button(STR_C("Give back to the terrain##patch"))};
+    item_tooltip("Takes the field away: a painted one leaves the first material of the palette under it, a surface of its own closes its hole");
+    if (give_back)
     {
         auto const gone = patches[m_patch_selected];
         auto all{patches};

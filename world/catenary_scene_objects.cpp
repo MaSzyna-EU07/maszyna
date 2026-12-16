@@ -98,12 +98,12 @@ static void
 refresh_around( std::vector<TTraction *> const &Neighbours, TTraction const *Changed ) {
     std::vector<TTraction *> done;
     auto const refresh = [ & ]( TTraction *Span ) {
-        if( Span == nullptr || Span == Changed || std::find( done.begin(), done.end(), Span ) != done.end() ) { return; }
+        if( Span == nullptr || Span == Changed || std::ranges::find( done, Span ) != done.end() ) { return; }
         done.push_back( Span );
         catenary_span_refresh( *Span );
     };
     for( auto *neighbour : Neighbours ) { refresh( neighbour ); }
-    for( auto *neighbour : Neighbours ) {
+    for( auto const *neighbour : Neighbours ) {
         if( neighbour == nullptr ) { continue; }
         for( auto *further : neighbour->hvNext ) { refresh( further ); }
     }
@@ -180,9 +180,9 @@ bool
 catenary_span_reload( TTraction *Span, std::string const &Name, std::string const &Body ) {
 
     if( Span == nullptr || Span->m_geometry == null_handle || Span->name() != Name ) { return false; }
-    auto const location { Span->location() };
+    auto const &location { Span->location() };
     if( false == simulation::Region->point_inside( location ) ) { return false; }
-    auto *const section { &simulation::Region->section( location ) };
+    auto const *const section { &simulation::Region->section( location ) };
     auto const parallel { Span->asParallel };
     auto const supply { Span->asPowerSupplyName };
     catenary_power_changed();

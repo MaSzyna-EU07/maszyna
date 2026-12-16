@@ -13,9 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <asio.hpp>
 
 #include <chrono>
-#include <cstddef>
 #include <deque>
-#include <exception>
 #include <format>
 #include <mutex>
 #include <sstream>

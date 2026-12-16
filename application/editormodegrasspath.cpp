@@ -14,13 +14,11 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cmath>
-#include <ranges>
 
 namespace
 {

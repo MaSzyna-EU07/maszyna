@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <limits>
 
 namespace scene {

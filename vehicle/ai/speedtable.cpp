@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
 #include "vehicle/timetableservice.h"
+#include "vehicle/trackend.h"
 #include "world/mtable.h"
 #include "world/stationnames.h"
 #include "vehicle/DynObj.h"
@@ -172,8 +173,9 @@ bool TController::tableUpdatePointAcceleration( TableUpdateState &state, TSpeedP
 void TController::tableUpdateTrackEnd( TableUpdateState &state, TSpeedPos const &point ) const {
     // if the railway track ends here set the velnext accordingly as well
     // TODO: test this with turntables and such
-    auto const stopatendacceleration = -1.0 * occupied->Vel * occupied->Vel / ( 25.92 * ( state.distance + point.trTrack->Length() ) );
-    if( stopatendacceleration < state.acceleration ) {
+    auto const stopatendacceleration { track_end::stop_acceleration( occupied->Vel, state.distance + point.trTrack->Length() ) };
+    // a standing train takes the end as well, see track_end::is_target()
+    if( track_end::is_target( stopatendacceleration, state.acceleration ) ) {
         state.acceleration = stopatendacceleration;
         state.velocity = 0.0;
         state.distance += point.trTrack->Length();
