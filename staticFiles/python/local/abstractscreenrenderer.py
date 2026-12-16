@@ -166,7 +166,6 @@ class abstractscreenrenderer():
 
 	def manul_set_format(self, format_str):
 		self.format = format_str
-		return
 
 	def _render(self, state):
 		return Image.new("RGB", (1,1), color=(255,105,180))
