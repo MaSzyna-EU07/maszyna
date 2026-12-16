@@ -458,8 +458,7 @@ void model_diff::geometry(TSubModel const &Left, TSubModel const &Right) {
 	auto const righthandle{Right.m_geometry.handle};
 	auto const &leftvertices{lefthandle != null_handle ? GfxRenderer->Vertices(lefthandle) : gfx::vertex_array{}};
 	auto const &rightvertices{righthandle != null_handle ? GfxRenderer->Vertices(righthandle) : gfx::vertex_array{}};
-	auto const drawable{(Left.eType >= 0 && Left.eType <= gl_primitive_last) || Left.eType == TP_STARS};
-	if (false == drawable)
+	if (auto const drawable{(Left.eType >= 0 && Left.eType <= gl_primitive_last) || Left.eType == TP_STARS}; false == drawable)
 		return;
 	if (leftvertices.size() != rightvertices.size()) {
 		report(Left, std::format("{} vertices against {}", leftvertices.size(), rightvertices.size()));
@@ -470,9 +469,9 @@ void model_diff::geometry(TSubModel const &Left, TSubModel const &Right) {
 	check(Left, "indices", leftindices, rightindices);
 	auto const &leftuser{lefthandle != null_handle ? GfxRenderer->UserData(lefthandle) : gfx::userdata_array{}};
 	auto const &rightuser{righthandle != null_handle ? GfxRenderer->UserData(righthandle) : gfx::userdata_array{}};
-	auto const sameuser{std::ranges::equal(leftuser, rightuser, [](gfx::vertex_userdata const &A, gfx::vertex_userdata const &B) { return A.data == B.data; })};
 	// a model with user data gives the submodels without any of their own the default value
-	if (false == sameuser && false == leftuser.empty())
+	if (auto const sameuser{std::ranges::equal(leftuser, rightuser, [](gfx::vertex_userdata const &A, gfx::vertex_userdata const &B) { return A.data == B.data; })};
+	    false == sameuser && false == leftuser.empty())
 		report(Left, "user data");
 	for (std::size_t idx = 0; idx < leftvertices.size(); ++idx)
 		vertex(Left, leftvertices[idx], rightvertices[idx], idx);

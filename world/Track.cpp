@@ -131,6 +131,7 @@ void chain_switch_pieces( TTrack &Track, std::size_t const Index ) {
 TTrack::profiles_array TTrack::m_profiles;
 TTrack::profiles_map TTrack::m_profilesmap;
 int TTrack::s_layoutstamp { 0 };
+std::uint64_t TTrack::s_changestamp { 0 };
 
 TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
 { // na początku wszystko puste
@@ -2427,6 +2428,7 @@ bool TTrack::throw_refused( int const State ) {
 
 bool TTrack::SwitchForced(int i, TDynamicObject *o)
 { // rozprucie rozjazdu
+    ++s_changestamp;
     if (SwitchExtension) {
         if (eType == tt_Switch)
         { //
@@ -2754,16 +2756,16 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
     }
     break;
     case tt_Cross: // skrzyżowanie dróg
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_0(), Point))
             return 2;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_1(), Point))
             return 3;
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(), Point))
             return 4;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(), Point))
             return 5;
         break;

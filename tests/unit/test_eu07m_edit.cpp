@@ -238,8 +238,8 @@ TEST_CASE("eu07m: the vertex groups of a mesh after a part taken out follow its 
 	auto model{geometry_model()};
 	// two groups of the lamp's mesh: vertices 3 and 5, and the range of its three vertices from 3
 	model.vertex_group_items = {3, 5, 3, 3};
-	model.vertex_groups.push_back({model.intern("tip"), 1, 0, 2, 0, 0, 0, 0});
-	model.vertex_groups.push_back({model.intern("whole"), 1, 2, 1, eu07m::vertex_group_flags::ranges, 0, 0, 0});
+	model.vertex_groups.emplace_back(model.intern("tip"), 1, 0, 2, 0, 0, 0, 0);
+	model.vertex_groups.emplace_back(model.intern("whole"), 1, 2, 1, eu07m::vertex_group_flags::ranges, 0, 0, 0);
 	REQUIRE(eu07m::validate(model).empty());
 	REQUIRE(eu07m::remove_node(model, 1));
 	REQUIRE(model.positions.size() == 3);

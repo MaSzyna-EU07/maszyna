@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruipanels.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneeditor.h"
 
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
@@ -541,7 +542,8 @@ void itemproperties_panel::render_transform_editor()
 		double pos[3] = { location.x, location.y, location.z };
 		if (ImGui::DragScalarN(STR_C("position (m)"), ImGuiDataType_Double, pos, 3, 0.05f, nullptr, nullptr, "%.6f"))
 		{
-			picked->location(glm::dvec3(pos[0], pos[1], pos[2]));
+			// into the cell of the new place, as a move with the mouse puts it
+			scene::basic_editor::place(picked, glm::dvec3(pos[0], pos[1], pos[2]));
 		}
 		item_tooltip("Where the model stands, x y z in metres of the scenery; drag a field, or Ctrl+click it to type");
 	}
@@ -564,7 +566,8 @@ void itemproperties_panel::render_transform_editor()
 		glm::vec3 scale = picked->Scale();
 		if (ImGui::DragFloat3(STR_C("scale (x,y,z)"), &scale.x, 0.01f, 0.001f, 100.0f, "%.3f"))
 		{
-			picked->Scale(scale);
+			// into its cell again, which then encloses it at the new size
+			scene::basic_editor::scale(picked, scale);
 		}
 		item_tooltip("The size of the model on each axis, as a factor (×): 1 is its own size, 2 twice as large");
 	}
@@ -572,7 +575,7 @@ void itemproperties_panel::render_transform_editor()
 	if (ImGui::Button(STR_C("reset rotation"))) { picked->Angles(glm::vec3(0.0f)); }
 	item_tooltip("Sets all three angles of the model back to 0°");
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("reset scale"))) { picked->Scale(glm::vec3(1.0f)); }
+	if (ImGui::Button(STR_C("reset scale"))) { scene::basic_editor::scale(picked, glm::vec3(1.0f)); }
 	item_tooltip("Sets the scale of the model back to 1× on every axis");
 }
 

@@ -77,9 +77,9 @@ public:
     static
     void
         Relink( Sequence_ &Events, Taken_ const &Taken ) {
-            for( auto *event : Events ) {
-                while( event != nullptr && event->m_sibling != nullptr && Taken.contains( event->m_sibling ) ) {
-                    event->m_sibling = event->m_sibling->m_sibling;
+            for( auto *item : Events ) {
+                while( item != nullptr && item->m_sibling != nullptr && Taken.contains( item->m_sibling ) ) {
+                    item->m_sibling = item->m_sibling->m_sibling;
                 }
             } }
 

@@ -1162,16 +1162,6 @@ double physics::Vehicle::GetDVc(double dt)
 		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
 	}
-	// if ((Couplers[1].Connected != nullptr) && (Couplers[0].Connected != nullptr))
-	//     if ((Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose)) &&
-	//         (Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose)))
-	//     {
-	//         dV = 0.05 * dt * PF(Couplers[0].Connected->PipePress, Couplers[1].Connected->PipePress,
-	//                             (Spg * 0.85) / (1 + 0.03 * Dim.L)) *
-	//              0; // ktoś mi powie jaki jest sens tego bloku jeśli przepływ mnożony przez zero?
-	//         Couplers[0].Connected->Pipe->Flow(+dV);
-	//         Couplers[1].Connected->Pipe->Flow(-dV);
-	//     }
 	//  suma
 	return dv2 + dv1;
 }
