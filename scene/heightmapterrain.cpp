@@ -107,7 +107,7 @@ void encode_heights(std::vector<float> const &Heights, std::vector<std::uint8_t>
 {
 	if (Heights.empty())
 		return;
-	auto const [low, high]{std::minmax_element(Heights.begin(), Heights.end())};
+	auto const [low, high]{std::ranges::minmax_element(Heights)};
 	auto const base{static_cast<std::int64_t>(std::floor(*low / height_step))};
 	if (auto const top{static_cast<std::int64_t>(std::ceil(*high / height_step))}; top - base > 0xffff || base < std::numeric_limits<std::int32_t>::min() || top > std::numeric_limits<std::int32_t>::max())
 	{
@@ -669,7 +669,7 @@ modifier_shape::modifier_shape(modifier const &Modifier) : m_modifier(Modifier)
 			for (auto z = z0; z <= z1; ++z)
 				m_grid.emplace_back(grid_key(x, z), static_cast<std::uint32_t>(i));
 	}
-	std::sort(m_grid.begin(), m_grid.end());
+	std::ranges::sort(m_grid);
 }
 
 bool modifier_shape::reaches(glm::dvec2 const &Min, glm::dvec2 const &Max) const
@@ -705,7 +705,7 @@ std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, d
 		for (auto z = z0; z <= z1; ++z)
 		{
 			auto const key{grid_key(x, z)};
-			auto it{std::lower_bound(m_grid.begin(), m_grid.end(), std::make_pair(key, std::uint32_t{0}))};
+			auto it{std::ranges::lower_bound(m_grid, std::make_pair(key, std::uint32_t{0}))};
 			for (; it != m_grid.end() && it->first == key; ++it)
 			{
 				auto const i{it->second};

@@ -275,9 +275,9 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 	{
 		model_appearance appearance;
 		appearance.model.assign(Model);
-		std::transform(std::begin(appearance.model), std::end(appearance.model), std::begin(appearance.model), [](char const Character) { return Character == '\\' ? '/' : to_lower(Character); });
+		std::ranges::transform(appearance.model, std::begin(appearance.model), [](char const Character) { return Character == '\\' ? '/' : to_lower(Character); });
 		appearance.texture.assign(Texture);
-		std::replace(std::begin(appearance.texture), std::end(appearance.texture), '\\', '/');
+		std::ranges::replace(appearance.texture, '\\', '/');
 		block.appearances.emplace_back(std::move(appearance));
 		lookup = m_appearances.emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
 	}

@@ -280,7 +280,7 @@ void circuit::factor_island( std::size_t const Island ) {
                 order.insert( order.end(), next.begin(), next.end() );
             }
         }
-        std::reverse( order.begin(), order.end() );
+        std::ranges::reverse(order );
         cache.node.resize( count );
         cache.position.resize( count );
         for( std::size_t index = 0; index < count; ++index ) {
@@ -391,7 +391,7 @@ void circuit::solve_island( std::size_t const Island ) {
             factor_island( Island );
             cache.pattern = pattern();
         }
-        std::fill( x.begin(), x.end(), 0.0 );
+        std::ranges::fill(x, 0.0 );
         for( auto const index : sources ) {
             auto const &item { m_sources[ index ] };
             if( item.tripped || false == item.conducting ) { continue; }
@@ -424,7 +424,7 @@ void circuit::solve_island( std::size_t const Island ) {
         for( auto const value : x ) { result = std::max( result, value ); }
         return result;
     };
-    auto const hasregen { std::any_of( regen.begin(), regen.end(), []( double const Value ) { return Value != 0.0; } ) };
+    auto const hasregen { std::ranges::any_of(regen, []( double const Value ) { return Value != 0.0; } ) };
     double scale { 1.0 };
     for( int attempt = 0; attempt < 8; ++attempt ) {
         linear( scale );

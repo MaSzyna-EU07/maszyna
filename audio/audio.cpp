@@ -177,7 +177,7 @@ struct buffer_manager::decoder {
 		if( Item->done ) {
 			return;
 		}
-		if( auto const lookup { std::find( std::begin( queue ), std::end( queue ), Item ) }; lookup != std::end( queue ) ) {
+		if( auto const lookup { std::ranges::find(queue, Item ) }; lookup != std::end( queue ) ) {
 			queue.erase( lookup );
 			lock.unlock();
 			decode( *Item );
@@ -392,8 +392,7 @@ buffer_manager::complete( audio::buffer_handle const Buffer ) const {
 
     auto &pending { m_decoder->pending };
     auto const lookup {
-        std::find_if(
-            std::begin( pending ), std::end( pending ),
+        std::ranges::find_if(pending,
             [ Buffer ]( std::shared_ptr<decoder::job> const &Item ) { return Item->handle == Buffer; } ) };
     if( lookup == std::end( pending ) ) {
         return;

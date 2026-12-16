@@ -272,9 +272,7 @@ void TController::TableAddNew()
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const
 { // sprawdzenie, czy nie został już dodany do tabelki (np. podwójne W4 robi problemy)
     auto lookup =
-        std::find_if(
-            sSpeedTable.begin(),
-            sSpeedTable.end(),
+        std::ranges::find_if(sSpeedTable,
             [Event]( TSpeedPos const &speedpoint ){
                 return true == speedpoint.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::event) && speedpoint.evEvent == Event; } );
 

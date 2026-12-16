@@ -281,11 +281,9 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
         keep_outside_gap( element, a, b, span.gap[ which ][ 0 ], span.gap[ which ][ 1 ], kept );
     }
     Geometry.elements.swap( kept );
-    Geometry.fittings.erase(
-        std::remove_if( Geometry.fittings.begin(), Geometry.fittings.end(), [ & ]( catenary::span_fitting const &F ) {
+    Geometry.fittings.erase(std::ranges::remove_if(Geometry.fittings, [ & ]( catenary::span_fitting const &F ) {
             auto const d { plan_along( Traction, F.position ) };
-            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); } ),
-        Geometry.fittings.end() );
+            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); }).begin(), Geometry.fittings.end());
 }
 
 // zbiera elementy przęsła: policzone, z linkami Y uzgodnionymi z sąsiadami także w planie; Gaps - z przerwami na izolator sekcyjny
@@ -973,7 +971,7 @@ struct clamp_taking {
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
         // przy którym końcu przęsła: linka Y kończy się tu ("to") - przy początku, zaczyna ("from") - przy końcu
-        auto const atstart { std::any_of( geometry.elements.begin(), geometry.elements.end(), [ &position ]( catenary::span_element const &Element ) {
+        auto const atstart { std::ranges::any_of(geometry.elements, [ &position ]( catenary::span_element const &Element ) {
             return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
         auto const toward { atstart ? along * -1.0 : along };
         // X modelu (silnik: -x) w stronę podwieszenia: "wzdłuż" części = góra × kierunek do podwieszenia
@@ -1120,10 +1118,10 @@ private:
         else if( false == build( *Span, built ) ) { return; }
         mine.emplace_back( Span, std::move( built ) );
     }
-    bool is_mine( TTraction const *Span ) const { return std::any_of( mine.begin(), mine.end(), [ Span ]( auto const &M ) { return M.first == Span; } ); }
+    bool is_mine( TTraction const *Span ) const { return std::ranges::any_of(mine, [ Span ]( auto const &M ) { return M.first == Span; } ); }
     void add_other( TTraction *Span ) {
         if( Span == nullptr || is_mine( Span ) || definition( *Span ) == nullptr ) { return; }
-        if( std::find( others.begin(), others.end(), Span ) == others.end() ) { others.push_back( Span ); }
+        if( std::ranges::find(others, Span ) == others.end() ) { others.push_back( Span ); }
     }
     // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
     void find_others() {
