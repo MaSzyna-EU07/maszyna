@@ -200,6 +200,28 @@ TEST_CASE("an event loaded alone doesn't lead its name unless the logic cache kn
 	CHECK_FALSE(first->leads);
 }
 
+TEST_CASE("only the first event is kept of a name with a cross, of W5, of the horn and of SHP") {
+	CHECK(keeps_first_only("#setradiochannel2"));
+	CHECK(keeps_first_only("w5_lineinfo:"));
+	CHECK(keeps_first_only("przejazd_warning"));
+	CHECK(keeps_first_only("sem_a_shp"));
+	CHECK_FALSE(keeps_first_only(""));
+	CHECK_FALSE(keeps_first_only("ev"));
+	CHECK_FALSE(keeps_first_only("set#radio"));
+	CHECK_FALSE(keeps_first_only("sem_a_shp_on"));
+}
+
+TEST_CASE("the first event of a name of which only the first is kept runs, though the logic cache lists the name as repeated") {
+	// the later events of the name are thrown away, so none would run instead of it
+	for (std::string const name : {"#setradiochannel2", "w5_lineinfo:", "przejazd_warning", "sem_a_shp"}) {
+		CAPTURE(name);
+		repeated_names<event> names;
+		names.FirstInFile(name, 5);
+		event const first{name, nullptr, true, 5, false};
+		CHECK_FALSE(names.LeadsAlone(first, false));
+	}
+}
+
 TEST_CASE("an event taken out of the middle of the events of its name leaves the rest linked in their order") {
 	events_of_name events;
 	auto *first{events.insert(1)};

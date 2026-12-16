@@ -50,11 +50,6 @@ public:
 	glm::vec3 CabPos2{0, 1, -1};
     bool bEnabled { false };
     bool bOccupied { true };
-/*
-    glm::vec3 dimm; // McZapkie-120503: tlumienie swiatla
-    glm::vec3 intlit; // McZapkie-120503: oswietlenie kabiny
-    glm::vec3 intlitlow; // McZapkie-120503: przyciemnione oswietlenie kabiny
-*/
     bool bLight { false }; // hunter-091012: czy swiatlo jest zapalone?
     bool bLightDim { false }; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
     float LightLevel{ 0.f }; // last calculated interior light level
@@ -491,6 +486,11 @@ class TTrain {
     static void OnCommand_motordisconnect( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdtoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_emergencymotorstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_emergencyexcitationtoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_coolingautomatictoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_watershutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_oilshutterstoggle( TTrain *Train, command_data const &Command );
+    static void OnCommand_radiatorfantoggle( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsetlow( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelaythresholdsethigh( TTrain *Train, command_data const &Command );
     static void OnCommand_motoroverloadrelayreset( TTrain *Train, command_data const &Command );
@@ -688,6 +688,12 @@ public: // reszta może by?publiczna
 
     TGauge ggMaxCurrentCtrl;
     TGauge ggEmergencyMotorsSwitch; // running on part of the motors (PoweredAxlesEmergency)
+    TGauge ggEmergencyExcitationSwitch; // the emergency excitation of the generator (DEExcitation)
+    // the switches of the radiators (CoolingModel=HeatBalance): automatic, water and oil shutters and fan by hand
+    TGauge ggCoolingAutoSwitch;
+    TGauge ggWaterShuttersSwitch;
+    TGauge ggOilShuttersSwitch;
+    TGauge ggRadiatorFanSwitch;
     TGauge ggAutoRelayButton; // przełącznik AutoRelay: rozruch automatyczny, załączenie bocznikowania spalinowozu
 
     TGauge ggMainOffButton;
@@ -807,12 +813,6 @@ public: // reszta może by?publiczna
     TGauge ggDoorStepButton;
 
     // Winger 160204 - obsluga pantografow - ZROBIC
-/*
-    TGauge ggPantFrontButton;
-    TGauge ggPantRearButton;
-    TGauge ggPantFrontButtonOff; // EZT
-    TGauge ggPantRearButtonOff;
-*/
     TGauge ggPantAllDownButton;
     TGauge ggPantSelectedButton;
     TGauge ggPantSelectedDownButton;
@@ -850,7 +850,7 @@ public: // reszta może by?publiczna
     TButton btLampkaPrzetw;
     TButton btLampkaPrzetwOff;
     TButton btLampkaPrzetwAOff; // the converter of this very unit off, where the trainset shares its 110 V (ET42 section fans)
-    TButton btLampkaPrzekRozn; // TODO: implement
+    TButton btLampkaPrzekRozn;
     TButton btLampkaPrzekRoznPom; // TODO: implement
     TButton btLampkaNadmSil;
     TButton btLampkaWylSzybki;
@@ -867,7 +867,7 @@ public: // reszta może by?publiczna
     TButton btLampkaNadmPrzetwB;
     TButton btLampkaPrzetwB;
     TButton btLampkaPrzetwBOff;
-    TButton btLampkaHVoltageB; // TODO: implement
+    TButton btLampkaHVoltageB;
     // KURS90 lampki jazdy bezoporowej dla EU04
     TButton btLampkaBezoporowaB;
     TButton btLampkaBezoporowa;
@@ -927,6 +927,7 @@ public: // reszta może by?publiczna
 	TButton btLampkaSpringBrakeInactive;
     // overheat indicator lamps
     TButton btLampkaOilOverheat;
+    TButton btLampkaLoadOff; // the load taken off the engine (DEExcitation), steady; blinking, the slip relays picked up
     TButton btLampkaWaterOverheat;
     TButton btLampkaWaterAuxOverheat;
     TButton btLampkaEngineOverheat;
@@ -1009,11 +1010,6 @@ public: // reszta może by?publiczna
 	std::vector<std::pair<std::reference_wrapper<std::optional<sound_source>>, glm::vec3>> CabSoundLocations; // list of offsets for manually located sounds;
     float m_lastlocalbrakepressure { -1.f }; // helper, cached level of pressure in local brake cylinder
     float m_localbrakepressurechange { 0.f }; // recent change of pressure in local brake cylinder
-/*
-    int iCabLightFlag; // McZapkie:120503: oswietlenie kabiny (0: wyl, 1: przyciemnione, 2: pelne)
-    bool bCabLight; // hunter-091012: czy swiatlo jest zapalone?
-    bool bCabLightDim; // hunter-091012: czy przyciemnienie kabiny jest zapalone?
-*/
     // McZapkie: opis kabiny - obszar poruszania sie mechanika oraz zajetosc
     std::array<TCab, 3> Cabine; // przedzial maszynowy, kabina 1 (A), kabina 2 (B)
     int iCabn { 0 }; // 0: mid, 1: front, 2: rear

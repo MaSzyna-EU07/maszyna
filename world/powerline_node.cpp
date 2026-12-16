@@ -209,11 +209,6 @@ powerline::LineDefinition powerline_node::hungLine() const
 	return line;
 }
 
-std::size_t powerline_node::SpansShown() const
-{
-	return static_cast<std::size_t>(std::ranges::count_if(spans, [](SpanState const &Span) { return Span.shapes.shown(); }));
-}
-
 float powerline_node::radius_() const
 {
 	auto reach{0.0};

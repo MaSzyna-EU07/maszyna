@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/geometric.hpp>
 

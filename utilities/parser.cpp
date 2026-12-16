@@ -336,17 +336,6 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		// legacy parser behaviour
 		tokens.clear();
 	}
-	/*
-	 if (LoadTraction==true)
-	  trtest="niemaproblema"; //wczytywać
-	 else
-	  trtest="x"; //nie wczytywać
-	*/
-	/*
-	    int i;
-	    this->str("");
-	    this->clear();
-	*/
 	std::string token; 
 	for (unsigned int i = tokens.size(); i < Count; ++i)
 	{
@@ -358,17 +347,6 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		}
 		tokens.emplace_back(std::move(token));
 		// collect parameters
-		/*
-		        if (i == 0)
-		            this->str(token);
-		        else
-		        {
-		            std::string temp = this->str();
-		            temp.append("\n");
-		            temp.append(token);
-		            this->str(temp);
-		        }
-		*/
 	}
 	if (tokens.size() < Count)
 		return false;
@@ -658,6 +636,15 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
+	mIncludeParser->mRewrite = mRewrite;
+	if (mRewrite && mIncludeParser->mSize > 0)
+	{
+		if (auto text{mRewrite(includefile, mIncludeParser->parameters)}; text.has_value())
+		{
+			mIncludeParser->mBuffer = std::move(*text);
+			mIncludeParser->mSize = static_cast<std::streamoff>(mIncludeParser->mBuffer.size());
+		}
+	}
 	mIncludeParser->autoclear(m_autoclear);
 	// the file is a part of the scenery whether it gives tokens or not (an include of includes, an empty one, a missing one)
 	record_file(mIncludeParser->Name());
@@ -730,6 +717,8 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
+	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
 	return true;
 }

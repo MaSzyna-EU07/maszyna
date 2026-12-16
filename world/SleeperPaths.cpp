@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace track_sleepers {
 
 int path_count( TTrack const &Track ) {

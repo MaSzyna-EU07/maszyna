@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -34,12 +35,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "rendering/screenshot.h"
 #include "utilities/translation.h"
-#include "vehicle/Train.h"
 #include "utilities/Timer.h"
 #include "utilities/memorystats.h"
 #include "utilities/framepacer.h"
 #include "utilities/hardwareprobe.h"
-#include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
@@ -56,16 +55,12 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <vector>
-#include "utilities/translation.h"
 #include "physics/vehicle.h"
 
 #if WITH_DISCORD_RPC
 #include "ref/discord-rpc/include/discord_rpc.h"
 #include <discord_rpc.h>
 #endif
-
-#include <chrono>
-#include "utilities/translation.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -746,12 +741,6 @@ void eu07_application::queue_quit(bool direct)
 	relay.post(user_command::quitsimulation, 0.0, 0.0, GLFW_PRESS, 0);
 }
 
-bool eu07_application::is_server() const
-{
-
-	return m_network && m_network->servers;
-}
-
 bool eu07_application::is_client() const
 {
 
@@ -927,6 +916,14 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		{
+			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			std::vector<gfx::grass_kind> kinds;
+			std::vector<gfx::grass_chunk> chunks;
+			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			GfxRenderer->Terrain_Grass(kinds, chunks);
+		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
@@ -1002,21 +999,6 @@ int eu07_application::run()
 			std::this_thread::sleep_until(*nextframe);
 		}
 	}
-	// Handled by application.exit
-	// Global.applicationQuitOrder = true;
-	// auto it = Global.threads.find("LogService");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
-	//
-	// it = Global.threads.find("DiscordRPC");
-	// if (it != Global.threads.end())
-	// {
-	// 	if (it->second.joinable())
-	// 		it->second.join();
-	// }
 	return 0;
 }
 
@@ -1030,20 +1012,6 @@ bool eu07_application::request(python_taskqueue::task_request const &Task)
 		// clean up allocated resources since the worker won't
 	}
 	return result;
-}
-
-// ensures the main thread holds the python gil and can safely execute python calls
-void eu07_application::acquire_python_lock()
-{
-
-	m_taskqueue.acquire_lock();
-}
-
-// frees the python gil and swaps out the main thread
-void eu07_application::release_python_lock()
-{
-
-	m_taskqueue.release_lock();
 }
 
 void eu07_application::exit()
@@ -1088,7 +1056,6 @@ void eu07_application::exit()
 	// a screenshot is encoded on its own thread; the process must not end under it, or the file is left cut short
 	screenshot_manager::WaitForWriters();
 
-	//    SafeDelete( simulation::Train );
 	step("the odometers");
 	simulation::Vehicles.save_odometers();
 	step("the scenery");
@@ -1108,8 +1075,8 @@ void eu07_application::exit()
 	glfwPollEvents(); // TODO: This fixes a segfault on Wayland when closing. Remove after updating glfw to 3.5.
 	glfwTerminate();
 
-	if (!Global.exec_on_exit.empty())
-		system(Global.exec_on_exit.c_str());
+	if (!Global.exec_on_exit.empty() && std::system(Global.exec_on_exit.c_str()) != 0)
+		WriteLog("The command run on exit returned an error: " + Global.exec_on_exit);
 
 	end_timer_period();
 	step("done");
@@ -1238,17 +1205,6 @@ void eu07_application::set_cursor_pos(double const Horizontal, double const Vert
 
 	glfwSetCursorPos(m_windows.front(), Horizontal, Vertical);
 }
-
-/*
-// provides keyboard mapping associated with specified control item
-std::string
-eu07_application::get_input_hint( user_command const Command ) const {
-
-    if( m_modestack.empty() ) { return ""; }
-
-    return m_modes[ m_modestack.top() ]->get_input_hint( Command );
-}
-*/
 
 void eu07_application::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {
@@ -2180,13 +2136,9 @@ bool eu07_application::init_network()
 		// we're simulation master
 		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
-
-		std::tm const tm_local = local_tm(utc_now);
-		std::tm const tm_utc = utc_tm(utc_now);
-
-		int64_t offset = tm_local.tm_hour * 3600 + tm_local.tm_min * 60 + tm_local.tm_sec - (tm_utc.tm_hour * 3600 + tm_utc.tm_min * 60 + tm_utc.tm_sec);
-
-		Global.starting_timestamp = utc_now + offset;
+		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
+		// clock, which around midnight isn't the one of UTC
+		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}
 

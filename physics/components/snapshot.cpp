@@ -464,6 +464,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("novoltrelay", P.protection.noVoltage);
 		Visit("overvoltrelay", P.protection.overvoltage);
 		Visit("pressureswitch", P.protection.pressureSwitch);
+		Visit("pressureswitchpipe", P.protection.pipeTripped);
 		Visit("delayctrl", V.delayCtrlFlag);
 		Visit("autorelay", V.autoRelayFlag);
 		Visit("slipping", V.slippingWheels);
@@ -565,6 +566,7 @@ struct physics::Vehicle::snapshot_members
 		{
 			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
 		}
+		capture_selective(Entry, V);
 	}
 
 	// the main circuit of a diesel-electric's own parts as numbers: its own (DieselElectricMainCircuit::SaveNumbers()), then
@@ -573,7 +575,7 @@ struct physics::Vehicle::snapshot_members
 	{
 		auto numbers{V.dieselMainCircuit->SaveNumbers()};
 		numbers.emplace_back(V.wheelsetForceShared ? 1.0 : 0.0);
-		numbers.insert(numbers.end(), V.wheelsetForceShares.begin(), V.wheelsetForceShares.end());
+		std::ranges::transform(V.wheelsetForceShares, std::back_inserter(numbers), [&V](double const Share) { return Share / V.wheelsetForceDivisor; });
 		numbers.emplace_back(V.circuitBlewFuse ? 1.0 : 0.0);
 		return numbers;
 	}
@@ -601,11 +603,39 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.wheelsetForceShared = rest[0] != 0.0;
 			std::ranges::copy(rest.subspan(1, DieselElectricMainCircuit::maxMotors), V.wheelsetForceShares.begin());
+			V.wheelsetForceDivisor = 1.0;
 			rest = rest.subspan(dieselcircuit_shares);
 		}
 		// whether the fuse is the overcurrent relays' own; an earlier build of the ST43 didn't keep it, and a fuse blown with
 		// a relay tripped was then theirs
 		V.circuitBlewFuse = rest.empty() ? V.FuseFlag && circuit.IsOvercurrentTripped() : rest[0] != 0.0;
+	}
+
+	// what of the ST44 is the vehicle's (the switch of the emergency excitation, the protections of the engine, the relays
+	// of ShuntResistanceOn, CoolingModel=HeatBalance, the starter of StarterFluxA); its main circuit keeps its own record
+	static void capture_selective(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.HasEmergencyExcitation())
+		{
+			Entry.set("engineguard", snap::numbers_text(std::vector<double>{V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0, V.engineOverspeed ? 1.0 : 0.0}));
+		}
+		if (V.shuntResistanceRelay.Enabled())
+		{
+			Entry.set("shuntresistance", snap::numbers_text(std::vector<double>{V.shuntResistanceRelay.Timer()}));
+		}
+		if (V.dieselCooling.config.enabled)
+		{
+			auto const cooling{V.dieselCooling.Save()};
+			auto const &switches{V.coolingSwitches};
+			Entry.set("cooling", snap::numbers_text(std::vector<double>{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
+			                                                             cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
+			                                                             switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0}));
+		}
+		if (V.engineGuard.starterFluxA > 0.0 && V.engineGuard.crankingMoment > 0.0)
+		{
+			// how long the starter has been turning the engine, which it gives up on after StarterTimeLimit
+			Entry.set("cranking", snap::numbers_text(std::vector<double>{V.crankingTime}));
+		}
 	}
 
 	static void apply_dieselelectric(Vehicle &V, snap::record const &Entry)
@@ -648,6 +678,30 @@ struct physics::Vehicle::snapshot_members
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
 			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
+		}
+		apply_selective(V, Entry);
+	}
+
+	static void apply_selective(Vehicle &V, snap::record const &Entry)
+	{
+		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEmergencyExcitation())
+		{
+			V.emergencyExcitation = values[0] != 0.0;
+			V.loadShed = values[1] != 0.0;
+			V.engineOverspeed = values[2] != 0.0;
+		}
+		if (auto const values{snap::text_numbers(Entry.text("shuntresistance"))}; values.size() == 1 && V.shuntResistanceRelay.Enabled())
+		{
+			V.shuntResistanceRelay.Restore(values[0]);
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; values.size() == 10 && V.dieselCooling.config.enabled)
+		{
+			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
+			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
+		}
+		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)
+		{
+			V.crankingTime = std::max(values[0], 0.0);
 		}
 	}
 

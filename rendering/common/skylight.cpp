@@ -14,7 +14,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
-#include "simulation/simulationenvironment.h"
 
 #include <numbers>
 
