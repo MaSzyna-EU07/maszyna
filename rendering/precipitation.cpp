@@ -15,8 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 
-basic_precipitation::~basic_precipitation() {
-}
+basic_precipitation::~basic_precipitation() = default;
 
 bool
 basic_precipitation::init() {

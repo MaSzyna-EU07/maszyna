@@ -148,9 +148,6 @@ struct geometry_handle {
 // methods
     inline
     operator std::uint64_t() const {
-/*
-        return bank << 14 | chunk; }
-*/
         return ( std::uint64_t { bank } << 32 | chunk );
     }
 
@@ -173,7 +170,7 @@ public:
 
 // destructor:
     virtual
-        ~geometry_bank() {}
+        ~geometry_bank() = default;
 
 // methods:
     // creates a new geometry chunk of specified type from supplied data. returns: handle to the chunk or NULL
@@ -389,7 +386,7 @@ private:
         return count; }
     // indirect_source() and draw_indirect() subclass details. by default the bank can't draw indirectly
     virtual auto indirect_source_( gfx::geometry_handle const & /*Geometry*/, gfx::indirect_source & /*Source*/ ) -> bool { return false; }
-    virtual void draw_indirect_( gfx::geometry_handle const & /*Geometry*/, std::intptr_t const /*Offset*/, unsigned int const /*Streams*/ ) {}
+    virtual void draw_indirect_( gfx::geometry_handle const & /*Geometry*/, std::intptr_t const /*Offset*/, unsigned int const /*Streams*/ ) { /* nothing to draw indirectly by default */ }
     virtual auto draw_indirect_multi_( gfx::geometry_handle const & /*Geometry*/, std::intptr_t const /*Offset*/, std::uint32_t const /*Count*/, std::uint32_t const /*Stride*/ ) -> bool { return false; }
     // draw_group() subclass details. by default the bank keeps its geometry to itself
     virtual auto draw_group_() const -> std::uint32_t { return 0; }

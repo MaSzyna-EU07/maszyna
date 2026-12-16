@@ -480,7 +480,7 @@ std::string opengl46_weather::info_times()
 {
 	std::string text;
 	auto const line = [&text](char const *Name, gl::gpu_timer &Timer) {
-		if (auto const time = Timer.result())
+		if (auto const time = Timer.result(); time.has_value())
 			text += std::string{" "} + Name + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	};
 	line("clouds", m_clouds_timer);

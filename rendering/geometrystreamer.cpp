@@ -71,11 +71,11 @@ geometry_streamer::queue_( void const *Key, queued Entry, float const Priority )
         if( Priority < found->second->first.first ) {
             auto entry { std::move( found->second->second ) };
             m_queue.erase( found->second );
-            found->second = m_queue.emplace( queue_key { Priority, m_order++ }, std::move( entry ) ).first;
+            found->second = m_queue.try_emplace( queue_key { Priority, m_order++ }, std::move( entry ) ).first;
         }
         return true;
     }
-    m_queued.emplace( Key, m_queue.emplace( queue_key { Priority, m_order++ }, std::move( Entry ) ).first );
+    m_queued.try_emplace( Key, m_queue.try_emplace( queue_key { Priority, m_order++ }, std::move( Entry ) ).first );
     return false;
 }
 
