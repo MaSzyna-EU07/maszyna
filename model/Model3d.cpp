@@ -31,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include <bit>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -1903,6 +1904,19 @@ void mark_two_sided(TSubModel *Root, std::string_view const Model)
 	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
 		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
 }
+
+// the square of the distance the submodels of a model drawn from 0 end at, the nearest of them: where the nearest level of detail of
+// a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model). 0 without one
+float nearest_level_end(TSubModel const *Root)
+{
+	auto result{std::numeric_limits<float>::max()};
+	for (auto const *submodel{Root}; submodel != nullptr; submodel = submodel->Next)
+	{
+		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist > 0.f))
+			result = std::min(result, submodel->fSquareMaxDist);
+	}
+	return (result < std::numeric_limits<float>::max() ? result : 0.f);
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1957,6 +1971,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 
 	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
+	m_nearestlevelend = (m_sways ? nearest_level_end(Root) : 0.f);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)

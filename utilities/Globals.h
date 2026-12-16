@@ -679,6 +679,9 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
+    // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
+    bool treegenx_shadowlod = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperRules.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "world/trees/treepool.h"
 #include "rendering/common/skyocclusion.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/arcflicker.h"
@@ -2440,6 +2441,15 @@ void scene_walk::Render_children(TSubModel *Submodel)
 	}
 }
 
+float scene_walk::Level_Square_Distance() const
+{
+	// every way a model is walked (the instances on the cpu and on the gpu, the nodes on their own, the forks of the vulkan
+	// renderer) sets TSubModel::pRoot and fSquareDist before it gets here, so the shadows pick the levels of a tree alike in all
+	if ((m_renderpass.draw_mode != rendermode::shadows) || (false == Global.treegenx_shadowlod) || (TSubModel::pRoot == nullptr) || (false == TSubModel::pRoot->sways()))
+		return TSubModel::fSquareDist;
+	return trees::shadow_square_distance(TSubModel::fSquareDist, TSubModel::pRoot->NearestLevelEnd());
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2455,7 +2465,8 @@ void scene_walk::Render(TSubModel *Submodel)
 		model_ubs.light_part = m_lightpart;
 	}
 
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (auto const squaredistance{Level_Square_Distance()};
+	    (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -3638,7 +3649,8 @@ void scene_walk::Render_Alpha_text(TSubModel *Submodel)
 void scene_walk::Render_Alpha(TSubModel *Submodel)
 {
 	// renderowanie przezroczystych przez DL
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (auto const squaredistance{Level_Square_Distance()};
+	    (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
