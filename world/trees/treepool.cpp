@@ -87,6 +87,23 @@ bool is_tree_model(std::string_view const Filename)
 	return name.starts_with("models/" + std::string{pool_folder}) || name.starts_with(pool_folder);
 }
 
+bool two_sided_submodel(std::string_view const Filename, std::string_view const Submodel)
+{
+	return is_tree_model(Filename) && seen_from_both_sides(Submodel);
+}
+
+bool translucent_leaves(std::string_view const Texture)
+{
+	if (false == is_tree_model(Texture))
+		return false;
+	auto name{Texture.substr(Texture.find_last_of("/\\") + 1)};
+	name = name.substr(0, name.find('.'));
+	// the three shades of the leaves, and nothing else of a tree: its bark, its twigs
+	constexpr std::string_view leaves{"_leaves"};
+	auto const at{name.rfind(leaves)};
+	return at != std::string_view::npos && name.size() == at + leaves.size() + 1 && name.back() >= '0' && name.back() <= '2';
+}
+
 std::string variant::name() const
 {
 	return std::format("{}_h{}_{}_v{}", species, height, form_letter(grown), index);

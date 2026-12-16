@@ -463,8 +463,7 @@ bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, st
 	if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size > Limit)
 		return fail(std::format("section {} doesn't unpack to a size its codec can have", fourcc_name(Entry.id)));
 	Output.resize(static_cast<std::size_t>(size));
-	auto const unpacked{ZSTD_decompress(Output.data(), Output.size(), stored.data(), stored.size())};
-	if (ZSTD_isError(unpacked) || unpacked != size)
+	if (auto const unpacked{ZSTD_decompress(Output.data(), Output.size(), stored.data(), stored.size())}; ZSTD_isError(unpacked) || unpacked != size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), size));
 	return true;
 }
@@ -472,9 +471,9 @@ bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, st
 bool file_reader::decode(section_entry const &Entry, std::span<std::byte const> const Encoded, void *const Output, std::size_t const Element, stream_codec const Codec) {
 	auto const count{static_cast<std::size_t>(Entry.size) / Element};
 	auto const *data{reinterpret_cast<unsigned char const *>(Encoded.data())};
-	auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output, count, Element, data, Encoded.size())
-	                                                  : meshopt_decodeIndexSequence(Output, count, Element, data, Encoded.size())};
-	if (result != 0)
+	if (auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output, count, Element, data, Encoded.size())
+	                                                      : meshopt_decodeIndexSequence(Output, count, Element, data, Encoded.size())};
+	    result != 0)
 		return fail(std::format("section {} doesn't decode to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	return true;
 }
@@ -510,8 +509,7 @@ template <typename Type_> bool file_reader::unpack_into(section_entry const &Ent
 	if (ZSTD_getFrameContentSize(stored.data(), stored.size()) != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	Output.resize(Entry.size / sizeof(Type_));
-	auto const size{ZSTD_decompress(Output.data(), Entry.size, stored.data(), stored.size())};
-	if (ZSTD_isError(size) || size != Entry.size)
+	if (auto const size{ZSTD_decompress(Output.data(), Entry.size, stored.data(), stored.size())}; ZSTD_isError(size) || size != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	return true;
 }
@@ -577,7 +575,7 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 				unpack_one(idx);
 		}
 	} // the workers join here
-	if (auto const failed{std::ranges::find_if(errors, [](std::string const &Error) { return false == Error.empty(); })}; failed != errors.end())
+	if (auto const failed{std::ranges::find_if(errors, [](std::string_view const Error) { return false == Error.empty(); })}; failed != errors.end())
 		return fail(*failed);
 	return true;
 }
@@ -1349,8 +1347,7 @@ void validator::track(std::uint32_t const Index, track_record const &Track) {
 		return;
 	}
 	auto const values{std::uint64_t{Track.key_count} * (Track.interpolation == track_interpolation::cubic ? 3u : 1u)};
-	auto const available{rotation ? m_model.key_rotations.size() : m_model.key_vectors.size()};
-	if (std::uint64_t{Track.value_first} + values > available)
+	if (auto const available{rotation ? m_model.key_rotations.size() : m_model.key_vectors.size()}; std::uint64_t{Track.value_first} + values > available)
 		fault(std::format("track {} has values out of range", Index));
 	else if (rotation && std::ranges::any_of(std::span{m_model.key_rotations}.subspan(Track.value_first, Track.key_count), [](packed_rotation const &Value) { return Value.largest > 3; }))
 		fault(std::format("track {} has a rotation with no largest component", Index));

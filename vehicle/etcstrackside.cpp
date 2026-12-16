@@ -213,23 +213,23 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 	auto const &segment{segmentOf(*At.track, At.path)};
 	auto const low{std::min(At.offset, To)};
 	auto const high{std::max(At.offset, To)};
-	for (auto const &entry : list)
+	for (auto const &[name, linked] : list)
 	{
-		if (entry.second == nullptr)
+		if (linked == nullptr)
 			continue;
-		auto const *event{readEvent(*entry.second)};
-		auto routeEvent{RouteEventOf(event->input_command(), event->input_value(1), event->input_value(2), 0.0)};
+		auto const *trackEvent{readEvent(*linked)};
+		auto routeEvent{RouteEventOf(trackEvent->input_command(), trackEvent->input_value(1), trackEvent->input_value(2), 0.0)};
 		if (false == routeEvent.has_value())
 			continue;
 		// SetProximityVelocity put by a sign (W 9, W 14) announces a limit; only that of a memory cell is a crossing warning disc,
 		// as only a getvalues event is a signal for the AI
-		if (event->input_command() == TCommandType::cm_SetProximityVelocity && typeid(*event) != typeid(getvalues_event))
+		if (trackEvent->input_command() == TCommandType::cm_SetProximityVelocity && typeid(*trackEvent) != typeid(getvalues_event))
 			continue;
 		// a signal is where its memory cell is, by the route: past the end of the track of its event, if it stands beyond it
-		auto const at{offsetOn(segment, event->input_location())};
+		auto const at{offsetOn(segment, trackEvent->input_location())};
 		if (at < low - kEndTolerance || at > high + kEndTolerance)
 			continue;
-		auto const nearest{NearestOnRoute({At.track, At.path, at, At.way}, event->input_location())};
+		auto const nearest{NearestOnRoute({At.track, At.path, at, At.way}, trackEvent->input_location())};
 		auto const place{Walked + std::abs(at - At.offset) + nearest.shift};
 		// one whose cell stands behind the start of the walk is passed already
 		if (place < -kEndTolerance)
@@ -251,8 +251,7 @@ void markersOf(RouteFacts &Facts, RoutePlace const &At, double const To, double 
 	auto const high{std::max(At.offset, To)};
 	for (auto const *point : *points)
 	{
-		auto const &definition{point->Definition()};
-		if (definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
+		if (auto const &definition{point->Definition()}; definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
 			continue;
 		if (point->Offset() < low - 0.5 || point->Offset() > high + 0.5)
 			continue;
@@ -295,8 +294,10 @@ void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
 	back.way = -Start.way;
 	// [m] from the place back to the end of the track it is on
 	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path).GetLength() - Start.offset};
-	for (int tracks = 0; tracks < kMostTracks && behind < kSignalSearch && stepOn(back); ++tracks)
+	for (int tracks = 0; tracks < kMostTracks; ++tracks)
 	{
+		if (false == (behind < kSignalSearch) || false == stepOn(back))
+			break;
 		auto const length{segmentOf(*back.track, back.path).GetLength()};
 		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
 		RoutePlace const along{back.track, back.path, back.way > 0 ? length : 0.0, -back.way};

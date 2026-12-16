@@ -402,27 +402,6 @@ void editor_mode::sweep_create()
 	WriteLog("Editor: " + tool.status, logtype::generic);
 }
 
-void editor_mode::sweep_apply()
-{
-	auto &tool{m_sweep};
-	auto *sweep{tool.edited};
-	if (sweep == nullptr || sweep->m_editorremoved)
-		return;
-	auto state{sweep_definition()};
-	state.pieces = sweep->definition().pieces;
-	if (state == sweep->definition())
-		return;
-	EditorSnapshot snap;
-	snap.action = EditorSnapshot::Action::Other;
-	snap.node_name = sweep->name();
-	snap.sweeps.emplace_back(sweep, sweep->definition());
-	trim_history();
-	m_history.push_back(std::move(snap));
-	g_redo.clear();
-	sweep->define(state);
-	sweep->mark_dirty();
-}
-
 void editor_mode::sweep_delete(sweep_node &Sweep)
 {
 	Sweep.m_editorremoved = true;
@@ -437,28 +416,6 @@ void editor_mode::sweep_delete(sweep_node &Sweep)
 	g_redo.clear();
 	if (m_sweep.edited == &Sweep)
 		m_sweep.edited = nullptr;
-}
-
-void editor_mode::sweep_edit(sweep_node &Sweep)
-{
-	auto &tool{m_sweep};
-	tool.edited = &Sweep;
-	auto const &state{Sweep.definition()};
-	tool.settings = state;
-	tool.settings.height = state.height - kRailTop;
-	tool.settings.pieces.clear();
-	std::snprintf(tool.model, sizeof(tool.model), "%s", state.model.c_str());
-	std::snprintf(tool.skin, sizeof(tool.skin), "%s", state.skin.c_str());
-	tool.axis = state.along_x ? 2 : 1;
-	tool.measured.clear();
-	tool.parameters_for.clear();
-	tool.parameters.clear();
-	for (auto const &value : state.parameters)
-	{
-		tool.parameters.emplace_back();
-		std::snprintf(tool.parameters.back().data(), tool.parameters.back().size(), "%s", value.c_str());
-	}
-	tool.parameters_for = state.model;
 }
 
 void editor_mode::restore_sweeps(EditorSnapshot &Snapshot)
@@ -525,22 +482,6 @@ bool editor_mode::sweep_press()
 	return sweep_press_at(Global.pCamera.Pos + GfxRenderer->Mouse_Position(), false);
 }
 
-bool editor_mode::sweep_grabs(glm::dvec3 const &Point)
-{
-	auto &tool{m_sweep};
-	if (false == tool.open || tool.model[0] == '\0')
-		return false;
-	sweep_curve();
-	if (tool.outline.size() < 2)
-		return false;
-	sweep_measure();
-	if (tool.model_length <= 0.0)
-		return false;
-	double lateral;
-	sweep_station(Point, lateral);
-	return std::abs(lateral) <= kSweepGrab;
-}
-
 bool editor_mode::sweep_press_at(glm::dvec3 const &Point, bool const Anywhere)
 {
 	auto &tool{m_sweep};
@@ -584,12 +525,6 @@ bool editor_mode::sweep_press_at(glm::dvec3 const &Point, bool const Anywhere)
 	tool.settings.from = tool.settings.to;
 	tool.dragging = true;
 	return true;
-}
-
-void editor_mode::sweep_drag()
-{
-	if (m_sweep.dragging)
-		sweep_drag_at(Global.pCamera.Pos + GfxRenderer->Mouse_Position());
 }
 
 void editor_mode::sweep_drag_at(glm::dvec3 const &Point)
@@ -1703,7 +1638,7 @@ void editor_mode::restore_bend(EditorSnapshot &Snapshot, bool const Undo)
 			scene::Layers.move(created, Snapshot.layer);
 			created->location(Snapshot.position);
 			created->Angles(Snapshot.rotation);
-			created->Scale(Snapshot.scale);
+			scene::basic_editor::scale(created, Snapshot.scale);
 			created->uuid = Snapshot.uuid;
 			add_to_hierarchy(created);
 			Snapshot.node_ptr = created;

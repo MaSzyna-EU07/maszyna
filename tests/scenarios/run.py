@@ -58,6 +58,8 @@ COL_VELOCITY = 1  # wheel speed: stays at 0 while the wheels are locked in a ski
 COL_TRACTION_FORCE = 5  # N, despite the header saying kN
 COL_BRAKE_PRESS = 8
 COL_MASTER_CONTROLLER = 11  # the position of the master controller
+COL_TRAIN_BRAKE = 13  # the position of the train brake handle, 0 running
+COL_INDEPENDENT_BRAKE = 14  # the position of the independent brake lever, 0 released to 1 full
 COL_COMMAND = 16  # text, read as None
 COL_WHEELSLIP = 20
 COL_VEHICLE_VELOCITY = 25  # signed vehicle speed, km/h; only in builds which log it
@@ -218,6 +220,43 @@ def remove_vehicle_variants(case: dict, game_dir: Path, case_name: str) -> None:
             path.unlink(missing_ok=True)
 
 
+def file_variant_path(game_dir: Path, case_name: str, variant: dict) -> Path:
+    """A file variant of the case, beside the game's file it is made from, with that file's extension."""
+    source = game_dir / variant["from"]
+    return source.with_name(f"{variant_name(case_name, variant['name'])}{source.suffix}")
+
+
+def file_variant_vars(case: dict, case_name: str) -> dict:
+    """{{file_<name>}}: the file variant as the scenery names it, without the top folder of the game (models/...)."""
+    return {f"file_{v['name']}": str(Path(*Path(v["from"]).parts[1:]).with_name(
+                f"{variant_name(case_name, v['name'])}{Path(v['from']).suffix}")).replace("/", "\\")
+            for v in case.get("file_variants", [])}
+
+
+def write_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    """Writes the case's file variants into the game dir: a copy of a file of the game (a text model, say) with the
+    case's literal replacements, e.g. a typo in a model the shipped data doesn't have, beside the file it is made from."""
+    files = {}
+    for variant in case.get("file_variants", []):
+        # latin-1 round-trips every byte of the cp1250 data
+        text = (game_dir / variant["from"]).read_bytes().decode("latin-1")
+        for old, new in variant.get("replace", []):
+            if old not in text:
+                sys.exit(f"file_variants: {variant['from']} has no {old!r}")
+            text = text.replace(old, new)
+        files[file_variant_path(game_dir, case_name, variant)] = text
+    for path, text in files.items():
+        path.write_bytes(text.encode("latin-1"))
+
+
+def remove_file_variants(case: dict, game_dir: Path, case_name: str) -> None:
+    for variant in case.get("file_variants", []):
+        path = file_variant_path(game_dir, case_name, variant)
+        # with whatever the simulator made of it beside it (a model converted to .e3d)
+        for made in path.parent.glob(f"{path.stem}.*"):
+            made.unlink(missing_ok=True)
+
+
 def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> str:
     """Writes the case scenery into the game's scenery dir and returns its file name."""
     scenery_dir = game_dir / "scenery"
@@ -239,6 +278,7 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     fragment = (CASES_DIR / case["fragment"]).read_bytes().decode("latin-1") if "fragment" in case else ""
     # vars first: {{vehicle}} and {{timetable}} inside a var's value get filled in the second pass
     variants = {f"variant_{v['name']}": variant_name(case_name, v["name"]) for v in case.get("vehicle_variants", [])}
+    variants.update(file_variant_vars(case, case_name))
     fragment = fill_vars(fragment, case.get("vars", {}), keep={"vehicle", "timetable", *variants})
     fragment = fill_vars(fragment, {"vehicle": vehicle, "timetable": timetable_name(case_name), **variants})
     # FirstInit binds event launchers to their events and links the tracks. so launchers and
@@ -258,6 +298,7 @@ def build_scenery(case: dict, game_dir: Path, case_name: str, vehicle: str) -> s
     text += header + trainsets + "\n"
     # vehicles of the case's own, made from those of the game
     write_vehicle_variants(case, game_dir, case_name)
+    write_file_variants(case, game_dir, case_name)
     name = f"autotest_{case_name}.scn"
     (scenery_dir / name).write_bytes(text.encode("latin-1"))
     # a timetable of the case's own, for a train whose timetable the sceneries of the game have none like
@@ -606,6 +647,20 @@ def check_brakes(rows, min_pressure, moving_speed=20):
     return False, f"brake cylinder pressure never reached {min_pressure} bar after moving off"
 
 
+def check_train_brake_alone(rows, min_applications=1, moving_speed=2):
+    """While the train brake is applied on the move, the independent brake isn't applied on top of it."""
+    applications = 0
+    for a, b in zip(rows, rows[1:]):
+        if b[COL_TRAIN_BRAKE] < 0.5 or b[COL_VELOCITY] <= moving_speed:
+            continue
+        if a[COL_TRAIN_BRAKE] < 0.5:
+            applications += 1
+        elif b[COL_INDEPENDENT_BRAKE] > a[COL_INDEPENDENT_BRAKE]:
+            return False, (f"the independent brake went from {a[COL_INDEPENDENT_BRAKE]:.1f} to {b[COL_INDEPENDENT_BRAKE]:.1f} at "
+                           f"t={b[COL_TIME]:.1f}s, v={b[COL_VELOCITY]:.1f} km/h, the train brake applied")
+    return applications >= min_applications, f"{applications} application(s) of the train brake, wanted at least {min_applications}"
+
+
 def check_stops(rows, moving_speed, stop_speed, hold, min_distance=None, max_distance=None, max_time=None, nth=1):
     """The nth stop of `hold` seconds after moving off at `moving_speed` (each stop after the first counts once the
     train is moving at `moving_speed` again)."""
@@ -846,6 +901,7 @@ CHECKS = {
     "starts": check_starts,
     "max_speed": check_max_speed,
     "brakes": check_brakes,
+    "train_brake_alone": check_train_brake_alone,
     "stops": check_stops,
     "stays_stopped": check_stays_stopped,
     "distance": check_distance,
@@ -1120,6 +1176,23 @@ def check_leaves_track(box, vehicle, cause=None, min_offset=None, max_offset=Non
     return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
 
 
+def check_derails_at(box, vehicle, point, max_distance):
+    """The vehicle derails (either derailment model) with its middle within max_distance metres (in the plan) of the
+    point [x, z] of the scenery: where along the track it ran off the rails, a closed derailer say."""
+    numbers = {name.lower(): number for number, name in box.vehicles.items()}
+    number = numbers.get(vehicle.lower())
+    if number is None:
+        return False, f"the black box has no vehicle {vehicle}"
+    derailed = next((d for d in box.derailments if d.vehicle == number and d.phase == 2), None)
+    if derailed is None:
+        return False, f"{vehicle} never derailed"
+    x, _, z = derailed.position
+    apart = math.hypot(x - point[0], z - point[1])
+    detail = (f"{vehicle} derailed at t={derailed.time:.1f}s at {abs(derailed.speed):.0f} km/h with its middle at "
+              f"({x:.1f}, {z:.1f}), {apart:.1f} m from ({point[0]}, {point[1]})")
+    return apart <= max_distance, detail + ("" if apart <= max_distance else f": over {max_distance} m")
+
+
 def check_consist_folds(box, vehicles, min_bend, min_folds=1, alternate=False, both_sides=False):
     """The vehicles of a train (names, front to back, comma separated) left the track (physics.derailment new) and came
     to rest folded up: at least `min_folds` of the bends between neighbours at rest (the angle between their headings,
@@ -1317,6 +1390,7 @@ def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None)
 # checks on the black box of the run rather than on the physicslog rows
 BLACKBOX_CHECKS = {
     "leaves_track": check_leaves_track,
+    "derails_at": check_derails_at,
     "consist_folds": check_consist_folds,
     "couples": check_couples,
     "parts": check_parts,
@@ -1602,6 +1676,7 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
         remove_vehicle_variants(case, game_dir, name)
+        remove_file_variants(case, game_dir, name)
     # a case that asked for no geometry cache (file.binary.terrain no) leaves none of an earlier run behind
     if any(line.split()[:2] == ["file.binary.terrain", "no"] for line in case.get("ini", [])):
         scenery_cache(game_dir, name).unlink(missing_ok=True)

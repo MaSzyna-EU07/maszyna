@@ -270,7 +270,6 @@ class editor_track
 		glm::dvec3 direction{0.0};
 		double distance{0.0};
 	};
-	static snap_target find_snap_target(TTrack const &Track, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// nearest end of a path of the category which nothing else joins; Self may be null
 	static snap_target find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// all of them within the radius, nearest first

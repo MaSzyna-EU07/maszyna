@@ -233,28 +233,28 @@ std::vector<std::string> signalsNamed(std::vector<standing_signal> const &Known,
 	std::string_view constexpr cellSuffix{"_sem_mem"};
 	auto const filter{ToLower(std::string{Filter})};
 	auto const wanted = [&filter](std::string const &Name) { return false == Name.empty() && (filter.empty() || ToLower(Name).find(filter) != std::string::npos); };
-	std::map<std::string, double> found;
+	std::map<std::string, double, std::less<>> found;
 	for (auto const &signal : Known)
 		if (wanted(signal.name))
-			found.emplace(signal.name, glm::distance(signal.position, Point));
+			found.try_emplace(signal.name, glm::distance(signal.position, Point));
 	for (auto const *cell : simulation::Memory.sequence())
 	{
 		if (cell == nullptr || false == cell->name().ends_with(cellSuffix))
 			continue;
 		auto name{cell->name().substr(0, cell->name().size() - cellSuffix.size())};
 		if (wanted(name))
-			found.emplace(std::move(name), glm::distance(cell->location(), Point));
+			found.try_emplace(std::move(name), glm::distance(cell->location(), Point));
 	}
 	std::vector<std::pair<double, std::string>> nearest;
 	for (auto const &[name, distance] : found)
 		nearest.emplace_back(distance, name);
 	std::ranges::sort(nearest);
 	std::vector<std::string> names;
-	for (auto const &entry : nearest)
+	for (auto const &[distance, name] : nearest)
 	{
 		if (names.size() >= limit)
 			break;
-		names.push_back(entry.second);
+		names.push_back(name);
 	}
 	return names;
 }
@@ -431,8 +431,7 @@ std::optional<double> distanceTo(Walker At, standing_signal const &Signal, doubl
 		return std::nullopt;
 	std::optional<double> result;
 	walk(At, Reach, [&place, &result](Walker const &Stretch, double const To, double const Walked) {
-		auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
-		if (Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset, behind))
+		if (auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack}; Stretch.track != place->track || place->way != Stretch.way || false == onStretch(Stretch, To, place->offset, behind))
 			return false;
 		result = Walked + std::max(0.0, (place->offset - Stretch.offset) * Stretch.way);
 		return true;
@@ -455,8 +454,8 @@ std::vector<int> waysOf(TrackPointFacing const Facing)
 bool olderResonator(TTrack &Track)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(Track, list))
-			if (ToLower(event.first).ends_with("_shp"))
+		for (auto const &[name, handler] : editor_track::events(Track, list))
+			if (ToLower(name).ends_with("_shp"))
 				return true;
 	return false;
 }
@@ -780,13 +779,14 @@ void AtpTool::refuse(std::string Text)
 
 TrackPointFacing AtpTool::facingOf(glm::dvec3 const &Way) const
 {
+	using enum TrackPointFacing;
 	if (towards == 0)
-		return TrackPointFacing::both;
+		return both;
 	// the trains running away from the camera run the way from it to the point
 	auto toward{targetPlace - view.camera_position()};
 	toward.y = 0.0;
 	auto const away{glm::dot(toward, Way) >= 0.0};
-	return away == (towards == 1) ? TrackPointFacing::along : TrackPointFacing::against;
+	return away == (towards == 1) ? along : against;
 }
 
 TrackPoint *AtpTool::pointUnderMouse() const
@@ -894,7 +894,7 @@ void AtpTool::Click()
 	}
 	if (target == nullptr)
 		return;
-	auto *point{place(*target, targetOffset, facingOf(targetWay))};
+	auto const *point{place(*target, targetOffset, facingOf(targetWay))};
 	if (point == nullptr)
 		return;
 	if (point->Definition().signal.empty())
@@ -907,8 +907,7 @@ void AtpTool::Drag(TTrack const *Track, glm::dvec3 const &Point)
 {
 	if (false == grab.active || selected == nullptr)
 		return;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (false == grab.moved && glm::distance(glm::dvec2{mouse.x, mouse.y}, grab.pressed) <= kDragStart)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; false == grab.moved && glm::distance(glm::dvec2{mouse.x, mouse.y}, grab.pressed) <= kDragStart)
 		return;
 	grab.moved = true;
 	// off the rail tracks it stays where it was over one last
@@ -989,8 +988,7 @@ void AtpTool::commit()
 {
 	if (selected == nullptr || selected->m_editorremoved || draft == selected->Definition())
 		return;
-	std::string reason;
-	if (false == scene::Layers.editable(selected, &reason))
+	if (std::string reason; false == scene::Layers.editable(selected, &reason))
 	{
 		refuse(format(STR_C("The point can't be changed: %s"), reason.c_str()));
 		select(selected);
@@ -1010,8 +1008,7 @@ void AtpTool::removeSelected()
 {
 	if (selected == nullptr)
 		return;
-	std::string reason;
-	if (false == scene::Layers.editable(selected, &reason))
+	if (std::string reason; false == scene::Layers.editable(selected, &reason))
 	{
 		refuse(format(STR_C("The point can't be removed: %s"), reason.c_str()));
 		return;
@@ -1041,9 +1038,8 @@ void AtpTool::TracksChanged(std::vector<TTrack *> const &Tracks)
 	{
 		if (point == nullptr || point->m_editorremoved)
 			continue;
-		auto *track{point->Track()};
 		// a point follows a track changed, and one whose track is gone looks for another where it was
-		if (track != nullptr && false == Tracks.empty() && false == track->m_editorremoved && std::ranges::find(Tracks, track) == Tracks.end())
+		if (auto *track{point->Track()}; track != nullptr && false == Tracks.empty() && false == track->m_editorremoved && std::ranges::find(Tracks, track) == Tracks.end())
 			continue;
 		point->Hide();
 		point->Bind();
@@ -1104,8 +1100,7 @@ std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, do
 				auto const &signal{known[index]};
 				auto const &place{knownPlaces[index]};
 				// a signal where the point stands is ahead of it, though the place found for it be a little behind (kPlaceSlack)
-				auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack};
-				if (place.way != Stretch.way || false == wanted(signal) || false == onStretch(Stretch, To, place.offset, behind))
+				if (auto const behind{Walked > 0.0 ? 1e-6 : kPlaceSlack}; place.way != Stretch.way || false == wanted(signal) || false == onStretch(Stretch, To, place.offset, behind))
 					continue;
 				if (auto const distance{Walked + std::max(0.0, (place.offset - Stretch.offset) * Stretch.way)}; false == best.has_value() || distance < best->distance)
 					best = SignalAhead{&signal, distance, way};
@@ -1145,8 +1140,7 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 			if (false == distance.has_value())
 				distance = distanceTo({point->Track(), -1, point->Offset(), way}, Before, kBindReach);
 		Walker at;
-		std::vector<TTrack *> passed;
-		if (false == distance.has_value() || false == walkBack(After, *distance, at, passed))
+		if (std::vector<TTrack *> passed; false == distance.has_value() || false == walkBack(After, *distance, at, passed))
 			continue;
 		auto definition{point->Definition()};
 		definition.position = pointAt(*at.track, at.offset);
@@ -1165,33 +1159,35 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 
 void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
 {
+	using enum BalisePreset;
 	EtcsBaliseContent content;
 	auto const preset{static_cast<BalisePreset>(baliseKind)};
-	if (preset == BalisePreset::signal || preset == BalisePreset::infill)
+	if (preset == signal || preset == infill)
 	{
 		// at a signal, or the infill before it: the authority of the route it opens
 		content.authority = true;
 		content.overlap = overlapAt(Track);
 		bind(Definition, Track, Offset);
 	}
-	else if (preset == BalisePreset::level)
+	else if (preset == level)
 	{
-		std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
+		using enum physics::EtcsLevel;
+		std::array const levels{level0, level1, level2, ntc};
 		EtcsBaliseLevelOrder order;
 		order.level = levels[std::clamp(transitionLevel, 0, 3)];
 		order.distance = transitionDistance;
 		order.rbc = transitionRbc;
 		content.levelOrder = order;
 		// into level 1 the train takes the authority before the border, from this group
-		content.authority = order.level == physics::EtcsLevel::level1;
+		content.authority = order.level == level1;
 	}
 	else
 		presetContent(preset, content);
 	// the group of a crossing warning disc belongs to the disc ahead, whatever kinds of the signals are chosen
-	if (preset == BalisePreset::crossingDisc)
+	if (preset == crossingDisc)
 		bind(Definition, Track, Offset, "crossing");
 	WriteEtcsBalise(content, Definition);
-	if (preset == BalisePreset::marker)
+	if (preset == marker)
 		Definition.kind = kEtcsMarkerKind;
 }
 
@@ -1268,8 +1264,8 @@ void AtpTool::Restore(TrackPointChanges const &Changes, bool const Undo, TrackPo
 {
 	// what the points are like now is what the opposite step brings back
 	Opposite = Changes;
-	for (auto &entry : Opposite.changed)
-		entry.second = entry.first->Definition();
+	for (auto &[point, definition] : Opposite.changed)
+		definition = point->Definition();
 	remove(Undo ? Changes.created : Changes.removed);
 	for (auto const &[point, definition] : Changes.changed)
 		apply(*point, definition);
@@ -1397,8 +1393,7 @@ void AtpTool::autobind()
 			continue;
 		auto definition{point->Definition()};
 		bind(definition, *point->Track(), point->Offset());
-		auto const editable{scene::Layers.editable(point)};
-		if (definition.signal.empty() || false == editable)
+		if (auto const editable{scene::Layers.editable(point)}; definition.signal.empty() || false == editable)
 		{
 			auto &entry{unbound.emplace_back(nearestSignal(*point))};
 			entry.locked = false == definition.signal.empty();
@@ -1723,8 +1718,7 @@ bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events
 	item_tooltip("Pick one of the scenery, by a part of its name");
 	ImGui::SameLine();
 	ImGui::TextUnformatted(Label);
-	auto const known{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)};
-	if (false == known)
+	if (auto const present{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)}; false == present)
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
 	if (ImGui::BeginPopup("pick"))
 	{
@@ -1894,7 +1888,7 @@ bool AtpTool::renderVariants()
 	return changed;
 }
 
-bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data)
+bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data) const
 {
 	auto changed{false};
 	if (false == ImGui::TreeNode(STR_C("Data of the point")))
@@ -2066,11 +2060,11 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 		WriteLog("SELFTEST atppick: no point selected or no such track");
 		return;
 	}
+	using enum EtcsPick::List;
 	std::map<std::string, EtcsPick::List, std::less<>> const lists{
-	    {"condition", EtcsPick::List::condition}, {"tsr", EtcsPick::List::restriction}, {"mode", EtcsPick::List::modeArea}, {"border", EtcsPick::List::levelBorder},
-	    {"disc", EtcsPick::List::crossingDisc}};
+	    {"condition", condition}, {"tsr", restriction}, {"mode", modeArea}, {"border", levelBorder}, {"disc", crossingDisc}};
 	auto const list{lists.find(selftestValue(Values, "list"))};
-	pick = EtcsPick{list != lists.end() ? list->second : EtcsPick::List::condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
+	pick = EtcsPick{list != lists.end() ? list->second : condition, std::atoi(selftestValue(Values, "index").c_str()), selftestValue(Values, "end") == "1"};
 	pickAt = pickDistance(track, pointAt(*track, std::atof(selftestValue(Values, "at").c_str())));
 	WriteLog(pickAt.has_value() ? std::format("SELFTEST atppick: {:.1f} m ahead of {}", *pickAt, selected->name()) : std::string{"SELFTEST atppick: off the route ahead"});
 	Click();

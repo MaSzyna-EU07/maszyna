@@ -19,6 +19,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
@@ -339,7 +340,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else if (light == "false")
 			fLight = -1.0; // zawsze ciemy
 		else
-			fLight = std::stod(light);
+			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
 	};
 	if (eType == TP_FREESPOTLIGHT)
 	{
@@ -542,7 +543,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 
 			token = parser.getToken<std::string>();
 		}
-		if (token == "numindices:") // optional block, potentially preceeding vertex list
+		if (token == "numindices:") // optional block, potentially preceding vertex list
 		{
 			m_geometry.index_count = parser.getToken<int>(false);
 			Indices.resize(m_geometry.index_count);
@@ -1173,14 +1174,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	v_TransVector.z = vNewTransVector.z;
 	b_Anim = TAnimType::at_Translate;
 	b_aAnim = TAnimType::at_Translate;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
@@ -1901,6 +1894,16 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1953,6 +1956,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem

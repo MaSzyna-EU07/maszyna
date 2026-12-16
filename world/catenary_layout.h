@@ -28,6 +28,9 @@ public:
     std::vector<std::string> symbols() const;
 
 private:
+    // wiersz tablicy przesunięć liny na łuku
+    void add_messenger_outward( double Radius, double Outward );
+
     std::map<std::string, std::pair<double, double>, std::less<>> m_spans;
     double m_curvestagger { 0.40 };
     std::vector<std::pair<double, double>> m_messengeroutward { { 300.0, 0.10 }, { 600.0, 0.07 }, { 1000.0, 0.05 }, { 2000.0, 0.02 }, { 4000.0, 0.0 } };
@@ -83,8 +86,8 @@ public:
 
 private:
     bool parse_row( std::string const &Row );
-    std::map<std::string, line_entry> m_lines;
-    std::map<std::string, std::string> m_types;
+    std::map<std::string, line_entry, std::less<>> m_lines;
+    std::map<std::string, std::string, std::less<>> m_types;
     std::string m_current;   // linia, do której idą odcinki
 };
 

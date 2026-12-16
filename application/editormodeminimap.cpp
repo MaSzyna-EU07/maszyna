@@ -277,7 +277,7 @@ void minimap_tool::render_map(float const Height)
 	// in the scenery x grows to the west and z to the north, so both are turned round
 	auto const turn{-1.0};
 	auto const to_world = [&](glm::vec2 const &Screen) { return glm::dvec2{m_centre.x + turn * (Screen.x - middle.x) * m_scale, m_centre.y + turn * (Screen.y - middle.y) * m_scale}; };
-	auto const to_screen = [&](glm::dvec2 const &World) { return ImVec2(static_cast<float>(middle.x + turn * (World.x - m_centre.x) / m_scale), static_cast<float>(middle.y + turn * (World.y - m_centre.y) / m_scale)); };
+	auto const to_screen = [this, &middle, &turn](glm::dvec2 const &World) { return ImVec2(static_cast<float>(middle.x + turn * (World.x - m_centre.x) / m_scale), static_cast<float>(middle.y + turn * (World.y - m_centre.y) / m_scale)); };
 	if (hovered && io.MouseWheel != 0.0f)
 	{
 		auto const under{to_world(mouse)};
