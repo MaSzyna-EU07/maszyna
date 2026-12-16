@@ -637,7 +637,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 					std::vector<track_rails::rail_cut const *> cuts;
 					for (auto const &cut : layout.plans[path][right].cuts)
 						cuts.push_back(&cut);
-					std::stable_sort(cuts.begin(), cuts.end(), [](track_rails::rail_cut const *A, track_rails::rail_cut const *B) { return A->at < B->at; });
+					std::ranges::stable_sort(cuts, [](track_rails::rail_cut const *A, track_rails::rail_cut const *B) { return A->at < B->at; });
 					for (std::size_t j = 0; j <= cuts.size(); ++j)
 					{
 						piece part;

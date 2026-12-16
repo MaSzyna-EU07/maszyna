@@ -82,7 +82,7 @@ std::vector<std::pair<int, bool>> ends_of(TTrack const &Track)
 		for (auto const atend : {false, true})
 		{
 			auto const point{end_of(Track, path, atend)};
-			if (std::none_of(result.begin(), result.end(), [&](auto const &End) { return glm::distance(end_of(Track, End.first, End.second), point) < same_point; }))
+			if (std::ranges::none_of(result, [&](auto const &End) { return glm::distance(end_of(Track, End.first, End.second), point) < same_point; }))
 				result.emplace_back(path, atend);
 		}
 	return result;
@@ -124,7 +124,7 @@ chain follow(TTrack const &From, int const Path, bool const Atend, double const 
 		}
 		int path{0};
 		bool atend{false};
-		if (false == end_at(*next, point, path, atend) || std::find(result.tracks.begin(), result.tracks.end(), next) != result.tracks.end())
+		if (false == end_at(*next, point, path, atend) || std::ranges::find(result.tracks, next) != result.tracks.end())
 			break;
 		result.tracks.push_back(next);
 		result.length += plan_length(*next, 0);
@@ -264,7 +264,7 @@ std::vector<glm::dvec3> ahead(TTrack const &From, int const Path, bool const Ate
 		double plan{0.0};
 		auto points{dense_points(*next, path, plan)};
 		if (atend)
-			std::reverse(points.begin(), points.end());
+			std::ranges::reverse(points);
 		result.insert(result.end(), points.begin() + 1, points.end());
 		length += plan;
 		auto const *track{next};
@@ -351,7 +351,7 @@ std::optional<double> fouling(TTrack const &Switch, int const Path, bool const A
 		auto mine{dense_points(Switch, Path, length)};
 		auto const own{dense_points(Switch, other->first, length)};
 		if (Atend)
-			std::reverse(mine.begin(), mine.end());
+			std::ranges::reverse(mine);
 		double back{0.0};
 		for (std::size_t i = 1; i < mine.size() && plan_gap(mine[i], own) >= kFouling; ++i)
 			back += plan_distance(mine[i - 1], mine[i]);
@@ -421,7 +421,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		double length{0.0};
 		auto points{points_of(*span.track, span.path, length)};
 		if (false == span.forward)
-			std::reverse(points.begin(), points.end());
+			std::ranges::reverse(points);
 		for (auto const &point : points)
 			if (result.axis.empty() || plan_distance(result.axis.back(), point) > 0.01)
 				result.axis.push_back(point);
@@ -462,7 +462,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		std::vector<double> origins;
 		for (auto const &[chainage, km] : marks)
 			origins.push_back(km - (Reversed ? length - chainage : chainage));
-		std::nth_element(origins.begin(), origins.begin() + origins.size() / 2, origins.end());
+		std::ranges::nth_element(origins, origins.begin() + origins.size() / 2);
 		fit result{0, origins[origins.size() / 2]};
 		for (auto const origin : origins)
 			result.agree += std::abs(origin - result.origin) <= kAgree ? 1 : 0;
@@ -478,7 +478,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		{
 			if (reversed)
 			{
-				std::reverse(result.axis.begin(), result.axis.end());
+				std::ranges::reverse(result.axis);
 				measure();
 			}
 			result.kilometrage = true;
@@ -488,7 +488,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	// without the km the station runs from the west to the east, as the map shows it
 	if (false == result.kilometrage && map_of(result.axis.back()).x < map_of(result.axis.front()).x)
 	{
-		std::reverse(result.axis.begin(), result.axis.end());
+		std::ranges::reverse(result.axis);
 		measure();
 	}
 	// a long track ending free far beyond the switches is a line cut off by the edge of the scenery, else a siding
@@ -569,7 +569,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		}
 	}
 	result.switches = found.switches;
-	std::sort(result.switches.begin(), result.switches.end(), [&](TTrack const *A, TTrack const *B) { return project(result, end_of(*A, 0, false)).x < project(result, end_of(*B, 0, false)).x; });
+	std::ranges::sort(result.switches, [&](TTrack const *A, TTrack const *B) { return project(result, end_of(*A, 0, false)).x < project(result, end_of(*B, 0, false)).x; });
 	// a double-track line: another line leaves the station by the one along the axis a few metres aside; the run from it along
 	// the main paths of the switches is the other main track
 	for (auto const &span : best.spans)
@@ -584,7 +584,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 				points.insert(points.end(), path.schematic.begin(), path.schematic.end());
 		auto const beyond = [&](glm::dvec2 const &Point) { return std::abs(std::max(result.from - Point.x, Point.x - result.to) - 60.0); };
 		if (false == points.empty())
-			leaving.emplace_back(index, *std::min_element(points.begin(), points.end(), [&](glm::dvec2 const &A, glm::dvec2 const &B) { return beyond(A) < beyond(B); }));
+			leaving.emplace_back(index, *std::ranges::min_element(points, [&](glm::dvec2 const &A, glm::dvec2 const &B) { return beyond(A) < beyond(B); }));
 	}
 	for (auto const &[along, at] : leaving)
 	{
@@ -683,7 +683,7 @@ double drawing::x(double const Chainage) const
 		return warp.front().y - shortened(warp.front().x - Chainage);
 	if (Chainage >= warp.back().x)
 		return warp.back().y + shortened(Chainage - warp.back().x);
-	auto const next{std::upper_bound(warp.begin(), warp.end(), Chainage, [](double const Value, glm::dvec2 const &Point) { return Value < Point.x; })};
+	auto const next{std::ranges::upper_bound(warp, Chainage, std::less{}, [](glm::dvec2 const &Point) { return Point.x; })};
 	auto const &a{*(next - 1)};
 	auto const &b{*next};
 	return a.y + (b.y - a.y) * (Chainage - a.x) / std::max(1e-9, b.x - a.x);
@@ -697,7 +697,7 @@ double drawing::chainage(double const X) const
 		return warp.front().x - lengthened(warp.front().y - X);
 	if (X >= warp.back().y)
 		return warp.back().x + lengthened(X - warp.back().y);
-	auto const next{std::upper_bound(warp.begin(), warp.end(), X, [](double const Value, glm::dvec2 const &Point) { return Value < Point.y; })};
+	auto const next{std::ranges::upper_bound(warp, X, std::less{}, [](glm::dvec2 const &Point) { return Point.y; })};
 	auto const &a{*(next - 1)};
 	auto const &b{*next};
 	return a.x + (b.x - a.x) * (X - a.y) / std::max(1e-9, b.y - a.y);
@@ -709,7 +709,7 @@ glm::dvec2 drawing::at(glm::dvec2 const &Schematic) const
 	glm::dvec2 result{x(Schematic.x), Schematic.y / spacing * row_height};
 	if (false == runs.empty())
 	{
-		auto const [low, high]{std::minmax_element(runs.begin(), runs.end(), [](run const &A, run const &B) { return A.row < B.row; })};
+		auto const [low, high]{std::ranges::minmax_element(runs, [](run const &A, run const &B) { return A.row < B.row; })};
 		result.y = std::clamp(result.y, (low->row - 3.0) * row_height, (high->row + 3.0) * row_height);
 	}
 	for (std::size_t p = 0; p < schematic.size() && p < paths.size(); ++p)
@@ -808,11 +808,11 @@ drawing generalize(layout const &Layout)
 		if (samples[r].empty())
 			continue;
 		level[r] = 1;
-		std::sort(samples[r].begin(), samples[r].end(), [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x; });
+		std::ranges::sort(samples[r], [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x; });
 		std::vector<double> offsets;
 		for (auto const &sample : samples[r])
 			offsets.push_back(sample.y);
-		std::nth_element(offsets.begin(), offsets.begin() + offsets.size() / 2, offsets.end());
+		std::ranges::nth_element(offsets, offsets.begin() + offsets.size() / 2);
 		runs[r].offset = offsets[offsets.size() / 2];
 	}
 	std::vector<std::vector<std::size_t>> below(runs.size());
@@ -825,7 +825,7 @@ drawing generalize(layout const &Layout)
 			auto votes{0};
 			for (auto const &sample : samples[a])
 			{
-				auto const found{std::lower_bound(samples[b].begin(), samples[b].end(), sample.x - kAbreast, [](glm::dvec2 const &Sample, double const Value) { return Sample.x < Value; })};
+				auto const found{std::ranges::lower_bound(samples[b], sample.x - kAbreast, std::less{}, [](glm::dvec2 const &Sample) { return Sample.x; })};
 				if (found == samples[b].end() || found->x > sample.x + kAbreast || std::abs(sample.y - found->y) <= kSideBySide)
 					continue;
 				votes += sample.y > found->y ? 1 : -1;
@@ -840,7 +840,7 @@ drawing generalize(layout const &Layout)
 		}
 	if (false == gaps.empty())
 	{
-		std::nth_element(gaps.begin(), gaps.begin() + gaps.size() / 2, gaps.end());
+		std::ranges::nth_element(gaps, gaps.begin() + gaps.size() / 2);
 		result.spacing = std::clamp(gaps[gaps.size() / 2], 3.5, 12.0);
 	}
 	// the rows: by the offsets, then pushed apart away from the axis where a track lies beside another on the same row or beyond
@@ -879,10 +879,10 @@ drawing generalize(layout const &Layout)
 			if (level[r])
 				used.push_back(runs[r].row);
 		used.push_back(0);
-		std::sort(used.begin(), used.end());
-		used.erase(std::unique(used.begin(), used.end()), used.end());
+		std::ranges::sort(used);
+		used.erase(std::ranges::unique(used).begin(), used.end());
 		std::map<int, int> closer{{0, 0}};
-		auto const middle{static_cast<std::size_t>(std::find(used.begin(), used.end(), 0) - used.begin())};
+		auto const middle{static_cast<std::size_t>(std::ranges::find(used, 0) - used.begin())};
 		for (auto i{middle + 1}; i < used.size(); ++i)
 			closer[used[i]] = closer[used[i - 1]] + std::min(used[i] - used[i - 1], 2);
 		for (auto i{middle}; i > 0; --i)
@@ -901,7 +901,7 @@ drawing generalize(layout const &Layout)
 		}
 	if (stops.empty())
 		stops = {Layout.from, Layout.to};
-	std::sort(stops.begin(), stops.end());
+	std::ranges::sort(stops);
 	for (auto const stop : stops)
 		if (result.warp.empty())
 			result.warp.emplace_back(stop, stop);
@@ -933,14 +933,14 @@ drawing generalize(layout const &Layout)
 				return none;
 			};
 			auto &row{rows[p]};
-			auto const straight{std::all_of(along[p].begin(), along[p].end(), [](char const Along) { return Along != 0; })};
+			auto const straight{std::ranges::all_of(along[p], [](char const Along) { return Along != 0; })};
 			auto const first{along[p].front() ? joined(false) : none};
 			auto const last{along[p].back() ? joined(true) : none};
 			std::vector<int> wanted(row.size(), none);
 			if (straight && first != none && (last == none || last == first))
-				std::fill(wanted.begin(), wanted.end(), first);
+				std::ranges::fill(wanted, first);
 			else if (straight && last != none && first == none)
-				std::fill(wanted.begin(), wanted.end(), last);
+				std::ranges::fill(wanted, last);
 			else
 			{
 				wanted.front() = first;
@@ -1161,7 +1161,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 			if (line.reached == nullptr && false == line.ended)
 			{
 				double length{0.0};
-				auto const kept{std::find_if(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return (length += plan_length(*Track, 0)) > kReach * 2.0; })};
+				auto const kept{std::ranges::find_if(line.tracks, [&](TTrack const *Track) { return (length += plan_length(*Track, 0)) > kReach * 2.0; })};
 				line.tracks.erase(kept == line.tracks.end() ? kept : std::next(kept), line.tracks.end());
 			}
 			if (line.tracks.empty())
@@ -1185,7 +1185,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 				double plan{0.0};
 				auto samples{dense_points(*track, 0, plan)};
 				if (plan_distance(samples.back(), points.back()) < plan_distance(samples.front(), points.back()))
-					std::reverse(samples.begin(), samples.end());
+					std::ranges::reverse(samples);
 				for (std::size_t i = 1; i < samples.size(); ++i)
 				{
 					lengths.push_back(lengths.back() + plan_distance(points.back(), samples[i]));
@@ -1230,7 +1230,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 					}
 					previous = end;
 				}
-				auto const after{std::min<std::size_t>(std::upper_bound(lengths.begin(), lengths.end(), distance) - lengths.begin(), lengths.size() - 1)};
+				auto const after{std::min<std::size_t>(std::ranges::upper_bound(lengths, distance) - lengths.begin(), lengths.size() - 1)};
 				auto const before{after > 0 ? after - 1 : 0};
 				auto const span{lengths[after] - lengths[before]};
 				result.push_back({track, glm::mix(points[before], points[after], span > 1e-9 ? (distance - lengths[before]) / span : 0.0)});
@@ -1255,7 +1255,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 		if (entry.approach)
 			approach.insert(entry.track);
 	}
-	auto const barrier = [&](glm::dvec3 const &Point) { return std::any_of(Joints.begin(), Joints.end(), [&](glm::dvec3 const &Joint) { return glm::distance(Joint, Point) < 0.05; }); };
+	auto const barrier = [&](glm::dvec3 const &Point) { return std::ranges::any_of(Joints, [&](glm::dvec3 const &Joint) { return glm::distance(Joint, Point) < 0.05; }); };
 	std::unordered_set<TTrack const *> taken;
 	std::vector<circuit> result;
 	for (auto *seed : tracks)
@@ -1316,7 +1316,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 {
 	std::unordered_set<TTrack const *> const main(Layout.main.begin(), Layout.main.end());
 	std::unordered_set<TTrack const *> const second(Layout.second.begin(), Layout.second.end());
-	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::any_of(Circuit.tracks.begin(), Circuit.tracks.end(), [&](TTrack const *Track) { return Tracks.count(Track) > 0; }); };
+	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::ranges::any_of(Circuit.tracks, [&](TTrack const *Track) { return Tracks.count(Track) > 0; }); };
 	std::vector<std::size_t> axis;
 	std::vector<std::size_t> other;
 	std::vector<std::size_t> rest;
@@ -1416,7 +1416,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	// beyond the main tracks the others side by side, the nearest first, the odd numbers to the right, the even ones to the left
 	for (auto *side : {&right, &left})
 	{
-		std::sort(side->begin(), side->end(), [&](auto const &A, auto const &B) { return std::abs(A.second) < std::abs(B.second); });
+		std::ranges::sort(*side, [&](auto const &A, auto const &B) { return std::abs(A.second) < std::abs(B.second); });
 		auto number{side == &right ? 3 : other.empty() ? 2 : 4};
 		for (auto &[members, offset] : *side)
 		{
@@ -1427,7 +1427,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	std::vector<std::string> result(Circuits.size());
 	for (auto &[members, number] : tracks)
 	{
-		std::sort(members.begin(), members.end(), [&](std::size_t A, std::size_t B) { return Circuits[A].from < Circuits[B].from; });
+		std::ranges::sort(members, [&](std::size_t A, std::size_t B) { return Circuits[A].from < Circuits[B].from; });
 		for (std::size_t index = 0; index < members.size(); ++index)
 			result[members[index]] = std::to_string(number) + (members.size() > 1 ? std::string(1, static_cast<char>('a' + std::min<std::size_t>(index, 25))) : std::string{});
 	}
@@ -1448,7 +1448,7 @@ std::pair<glm::dvec3, glm::dvec3> in_from(TTrack const &Track, bool const Atend,
 	double length{0.0};
 	auto points{dense_points(Track, 0, length)};
 	if (Atend)
-		std::reverse(points.begin(), points.end());
+		std::ranges::reverse(points);
 	double along{0.0};
 	for (std::size_t i = 1; i < points.size(); ++i)
 	{
@@ -1501,7 +1501,7 @@ glm::dvec2 side_spot(glm::dvec3 const &Point, glm::dvec3 const &Way, int const S
 double side_gap(layout const &Layout, glm::dvec3 const &Point, glm::dvec3 const &Way, int const Side, std::vector<glm::dvec2> const &Taken)
 {
 	auto const spot{side_spot(Point, Way, Side)};
-	if (std::any_of(Taken.begin(), Taken.end(), [&](glm::dvec2 const &Other) { return glm::distance(Other, spot) < kSignalApart; }))
+	if (std::ranges::any_of(Taken, [&](glm::dvec2 const &Other) { return glm::distance(Other, spot) < kSignalApart; }))
 		return 0.0;
 	glm::dvec3 const at{spot.x, Point.y, spot.y};
 	auto gap{std::numeric_limits<double>::max()};
@@ -1580,7 +1580,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 	std::vector<entry> entries;
 	for (auto const &line : Layout.lines)
 	{
-		auto const outside{std::find_if(line.begin(), line.end(), [&](TTrack const *Track) { return false == Inside(*Track); })};
+		auto const outside{std::ranges::find_if(line, [&](TTrack const *Track) { return false == Inside(*Track); })};
 		if (outside == line.end() || node(**outside))
 			continue;
 		// the joint: the end of the first track out of the station by the track before it
@@ -1595,7 +1595,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 		else
 		{
 			auto const start{end_of(*track, 0, false)};
-			atend = std::none_of(Layout.switches.begin(), Layout.switches.end(), [&](TTrack const *Switch) {
+			atend = std::ranges::none_of(Layout.switches, [&](TTrack const *Switch) {
 				return std::any_of(Switch->m_paths.begin(), Switch->m_paths.end(), [&](auto const &Path) { return glm::distance(Path.points[segment_data::point::start], start) < same_point || glm::distance(Path.points[segment_data::point::end], start) < same_point; });
 			});
 		}
@@ -1646,7 +1646,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 		if (found.placed.track != nullptr)
 			entries.push_back(std::move(found));
 	}
-	std::sort(entries.begin(), entries.end(), [](entry const &A, entry const &B) { return A.offset > B.offset; });
+	std::ranges::sort(entries, [](entry const &A, entry const &B) { return A.offset > B.offset; });
 	char from_start{'A'};
 	char from_end{'Z'};
 	char last_start{'@'};
@@ -1670,7 +1670,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 	auto const even_start{next_letter(odd_start, 1)};
 	auto const odd_end{letter_after('R', first_end, -1)};
 	auto const even_end{next_letter(odd_end, -1)};
-	auto const lines_at = [&](bool const Start) { return std::any_of(entries.begin(), entries.end(), [&](entry const &Entry) { return Entry.start == Start; }); };
+	auto const lines_at = [&](bool const Start) { return std::ranges::any_of(entries, [&](entry const &Entry) { return Entry.start == Start; }); };
 	auto const starts{lines_at(true)};
 	auto const ends{lines_at(false)};
 	std::vector<signal> shunting;
@@ -1679,7 +1679,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 		auto const digit{std::find_if(track.number.rbegin(), track.number.rend(), [](char const Letter) { return std::isdigit(static_cast<unsigned char>(Letter)) != 0; })};
 		auto const odd{digit == track.number.rend() || (*digit - '0') % 2 == 1};
 		auto upper{track.number};
-		std::transform(upper.begin(), upper.end(), upper.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
+		std::ranges::transform(upper, upper.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
 		// the ends of the longest circuit long enough, for the longest useful length of the track both ways (Ie-4 § 13 ust. 8), else
 		// the outer ends of the outermost ones
 		struct reach
@@ -1751,7 +1751,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 			}
 		}
 	}
-	std::sort(shunting.begin(), shunting.end(), [&](signal const &A, signal const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; });
+	std::ranges::sort(shunting, [&](signal const &A, signal const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; });
 	for (std::size_t index = 0; index < shunting.size(); ++index)
 	{
 		shunting[index].name = "Tm" + std::to_string(index + 1);
@@ -1792,7 +1792,7 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 			double length{0.0};
 			auto points{dense_points(*part, 0, length)};
 			if (false == out)
-				std::reverse(points.begin(), points.end());
+				std::ranges::reverse(points);
 			add(part, out, std::move(points));
 		}
 		// out where the trains it faces come from
@@ -1805,11 +1805,11 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 			double length{0.0};
 			auto points{dense_points(*track, 0, length)};
 			if (false == outward)
-				std::reverse(points.begin(), points.end());
+				std::ranges::reverse(points);
 			std::size_t at{0};
 			if (first)
 			{
-				auto const nearest{std::min_element(points.begin(), points.end(), [&](glm::dvec3 const &A, glm::dvec3 const &B) { return plan_distance(A, entry.point) < plan_distance(B, entry.point); })};
+				auto const nearest{std::ranges::min_element(points, [&](glm::dvec3 const &A, glm::dvec3 const &B) { return plan_distance(A, entry.point) < plan_distance(B, entry.point); })};
 				*nearest = entry.point;
 				at = static_cast<std::size_t>(nearest - points.begin());
 				if (found.points.empty())
@@ -1868,7 +1868,7 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 			if (start(result[i]) == start(result[j]))
 				if (auto const gap{gap_between(result[i], result[j])}; gap <= 2.0)
 					pairs.emplace_back(-std::min(result[i].length(), result[j].length()), gap, i, j);
-	std::sort(pairs.begin(), pairs.end());
+	std::ranges::sort(pairs);
 	std::vector<char> paired(result.size(), 0);
 	for (auto const &[reach_order, gap, i, partner] : pairs)
 	{
@@ -1900,7 +1900,7 @@ line run_line(signal const &Entry)
 		double length{0.0};
 		auto points{dense_points(*track, 0, length)};
 		if (false == outward)
-			std::reverse(points.begin(), points.end());
+			std::ranges::reverse(points);
 		if (false == result.points.empty())
 			points.erase(points.begin());
 		result.tracks.push_back(track);
@@ -1920,7 +1920,7 @@ on_line point_on(line const &Line, double const Distance)
 	on_line result;
 	if (Line.points.empty())
 		return result;
-	auto const after{std::lower_bound(Line.distances.begin(), Line.distances.end(), Distance)};
+	auto const after{std::ranges::lower_bound(Line.distances, Distance)};
 	auto const i{std::clamp<std::size_t>(static_cast<std::size_t>(after - Line.distances.begin()), 1, std::max<std::size_t>(1, Line.points.size() - 1))};
 	if (Line.points.size() < 2)
 	{
@@ -1988,7 +1988,7 @@ std::vector<glm::dvec3> from_end(TTrack const &Track, int const Path, bool const
 {
 	auto points{dense_points(Track, Path, Length)};
 	if (Atend)
-		std::reverse(points.begin(), points.end());
+		std::ranges::reverse(points);
 	return points;
 }
 
@@ -2011,7 +2011,7 @@ std::vector<step> way_on(TTrack const &Track, bool const Atend, std::unordered_s
 	std::function<void(TTrack const &, int, bool, double)> search = [&](TTrack const &From, int const Path, bool const End, double const Length) {
 		auto const point{end_of(From, Path, End)};
 		auto *next{neighbour(From, Path, End)};
-		if (--budget < 0 || next == nullptr || false == rail(*next) || Length >= shortest || std::any_of(current.begin(), current.end(), [&](step const &Step) { return Step.track == next; }))
+		if (--budget < 0 || next == nullptr || false == rail(*next) || Length >= shortest || std::ranges::any_of(current, [&](step const &Step) { return Step.track == next; }))
 			return;
 		if (Own.count(next) > 0)
 		{
@@ -2087,7 +2087,7 @@ beyond out_of(TTrack const &Track, bool const Atend)
 
 glm::dvec3 point_along(std::vector<glm::dvec3> const &Points, std::vector<double> const &Distances, double const Along)
 {
-	auto const after{std::min<std::size_t>(std::upper_bound(Distances.begin(), Distances.end(), Along) - Distances.begin(), Distances.size() - 1)};
+	auto const after{std::min<std::size_t>(std::ranges::upper_bound(Distances, Along) - Distances.begin(), Distances.size() - 1)};
 	auto const before{after > 0 ? after - 1 : 0};
 	auto const span{Distances[after] - Distances[before]};
 	return glm::mix(Points[before], Points[after], span > 1e-9 ? std::clamp((Along - Distances[before]) / span, 0.0, 1.0) : 0.0);
@@ -2234,7 +2234,7 @@ std::vector<std::pair<double, double>> crossings_of(std::vector<glm::dvec3> cons
 			}
 		}
 	}
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	std::vector<std::pair<double, double>> merged;
 	for (auto const &part : result)
 		if (false == merged.empty() && part.first <= merged.back().second)
@@ -2263,7 +2263,7 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 			continue;
 		// from the end at the lower chainage along its tracks, through the switches between them: the stretches between the switches
 		// and the joints, each between the end of one bound and the start of the next
-		auto const first{std::min_element(ends.begin(), ends.end(), [&](track_end const &A, track_end const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; })};
+		auto const first{std::ranges::min_element(ends, [&](track_end const &A, track_end const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; })};
 		std::unordered_set<TTrack const *> const members(own.begin(), own.end());
 		std::unordered_set<TTrack const *> taken;
 		std::vector<glm::dvec3> points;
@@ -2606,7 +2606,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 					if (gap < 4.5 && distance > 0.1)
 						ahead.emplace_back(distance, index);
 				}
-			std::sort(ahead.begin(), ahead.end());
+			std::ranges::sort(ahead);
 			auto stopped{false};
 			for (auto const &[distance, index] : ahead)
 			{

@@ -150,7 +150,7 @@ void editor_minimap::upload()
 			continue;
 		}
 		if (item.rgba.size() != static_cast<std::size_t>(pixels) * pixels * 4 ||
-		    std::none_of(item.rgba.begin(), item.rgba.end(), [](std::uint8_t const Value) { return Value != 0; }))
+		    std::ranges::none_of(item.rgba, [](std::uint8_t const Value) { return Value != 0; }))
 		{
 			entry.state = 3;
 			continue;
@@ -179,7 +179,7 @@ void editor_minimap::upload()
 	for (auto const &entry : m_tiles)
 		if (entry.second.used + 2 < m_frame)
 			ages.emplace_back(entry.second.used, entry.first);
-	std::sort(ages.begin(), ages.end());
+	std::ranges::sort(ages);
 	for (std::size_t i = 0; i < ages.size() && m_tiles.size() > kept_tiles; ++i)
 	{
 		auto const found{m_tiles.find(ages[i].second)};

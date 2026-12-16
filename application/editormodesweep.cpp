@@ -67,8 +67,8 @@ glm::dvec3 flat(glm::dvec3 Vector)
 // old_1k76w..., old2_peron1k30w..., old_peron1k_prosty_h70...; the rest there are the benches, the lamps and such. their side facing the track is the edge
 double platform_height(std::string File)
 {
-	std::transform(File.begin(), File.end(), File.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	std::replace(File.begin(), File.end(), '\\', '/');
+	std::ranges::transform(File, File.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::replace(File, '\\', '/');
 	auto const slash{File.rfind('/')};
 	if (slash == std::string::npos || File.substr(0, slash).find("peron") == std::string::npos)
 		return 0.0;
@@ -184,8 +184,8 @@ void editor_mode::sweep_scan_models()
 	}
 	if (false == changed)
 		return;
-	std::sort(tool.models.begin(), tool.models.end());
-	tool.models.erase(std::unique(tool.models.begin(), tool.models.end()), tool.models.end());
+	std::ranges::sort(tool.models);
+	tool.models.erase(std::ranges::unique(tool.models).begin(), tool.models.end());
 }
 
 void editor_mode::sweep_curve()
@@ -242,7 +242,7 @@ bool editor_mode::sweep_extend(bool const Atend, glm::dvec3 const &Cursor)
 	{
 		if (other == nullptr || other->m_editorremoved || other->eType == tt_Table || false == editor_track::is_supported(*other) || end.path >= static_cast<int>(other->m_paths.size()))
 			continue;
-		if (std::any_of(tool.curve_pieces.begin(), tool.curve_pieces.end(), [&](sweep_tool::piece const &Piece) { return Piece.track == other && Piece.path == end.path; }))
+		if (std::ranges::any_of(tool.curve_pieces, [&](sweep_tool::piece const &Piece) { return Piece.track == other && Piece.path == end.path; }))
 			continue;
 		auto const startshere{end.kind == editor_track::point_kind::start};
 		auto const forward{Atend ? startshere : false == startshere};
@@ -466,7 +466,7 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 			for (int k = 0; k <= 8 && false == close; ++k)
 			{
 				auto const point{curve.point(k / 8.0)};
-				close = std::any_of(points.begin(), points.end(), [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
+				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
 			}
 			if (close)
 				break;
@@ -607,7 +607,7 @@ void editor_mode::sweeps_captured(TTrack const &Track)
 
 void editor_mode::sweep_relink(sweep_node const &Sweep)
 {
-	m_sweep_links.erase(std::remove_if(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == &Sweep; }), m_sweep_links.end());
+	m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == &Sweep; }).begin(), m_sweep_links.end());
 	if (Sweep.m_editorremoved)
 		return;
 	auto const &pieces{Sweep.definition().pieces};
@@ -634,7 +634,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		if (link.track == nullptr || link.track->m_editorremoved || link.sweep->m_editorremoved || std::find(Tracks.begin(), Tracks.end(), link.track) == Tracks.end() ||
 		    link.path >= static_cast<int>(link.track->m_paths.size()))
 			continue;
-		auto entry{std::find_if(states.begin(), states.end(), [&](auto const &State) { return State.first == link.sweep; })};
+		auto entry{std::ranges::find_if(states, [&](auto const &State) { return State.first == link.sweep; })};
 		if (entry == states.end())
 		{
 			states.emplace_back(link.sweep, link.sweep->definition());
@@ -658,7 +658,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		if (false == sweep->bridge())
 			continue;
 		sweep->mark_dirty();
-		m_sweep_links.erase(std::remove_if(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep; }), m_sweep_links.end());
+		m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == sweep; }).begin(), m_sweep_links.end());
 		auto const &pieces{sweep->definition().pieces};
 		for (auto *track : simulation::Paths.sequence())
 		{
@@ -1329,7 +1329,7 @@ void editor_mode::bend_find_tracks(glm::dvec3 const &Point, void const *Key)
 	auto &tool{m_bend};
 	// a track deleted since is left out of the list, so the list is gathered anew
 	if (Key == tool.tracks_for && glm::distance(Point, tool.tracks_at) < 1.0 &&
-	    std::none_of(tool.tracks.begin(), tool.tracks.end(), [](std::pair<TTrack *, double> const &Entry) { return Entry.first->m_editorremoved; }))
+	    std::ranges::none_of(tool.tracks, [](std::pair<TTrack *, double> const &Entry) { return Entry.first->m_editorremoved; }))
 		return;
 	// the track picked stays picked when the list of the same model is gathered anew; another model starts at the nearest
 	auto const *picked{Key == tool.tracks_for && tool.track >= 0 && tool.track < static_cast<int>(tool.tracks.size()) ? tool.tracks[tool.track].first : nullptr};
@@ -1354,7 +1354,7 @@ void editor_mode::bend_find_tracks(glm::dvec3 const &Point, void const *Key)
 		if (best <= kBendReach)
 			tool.tracks.emplace_back(track, best);
 	}
-	std::sort(tool.tracks.begin(), tool.tracks.end(), [](auto const &A, auto const &B) { return A.second < B.second; });
+	std::ranges::sort(tool.tracks, [](auto const &A, auto const &B) { return A.second < B.second; });
 	if (tool.tracks.size() > 12)
 		tool.tracks.resize(12);
 	for (int i = 0; i < static_cast<int>(tool.tracks.size()); ++i)

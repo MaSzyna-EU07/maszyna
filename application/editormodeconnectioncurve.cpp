@@ -194,7 +194,7 @@ bool editor_mode::curve_of(TTrack &Track, editor_track::straight_tolerance const
 	if (false == editor_track::find_curve(*base, Tolerance, Gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		return false;
 	for (auto const &part : editor_track::chain_parts(chain))
-		if (std::find(part.tracks.begin(), part.tracks.end(), base) != part.tracks.end())
+		if (std::ranges::find(part.tracks, base) != part.tracks.end())
 		{
 			chain = part;
 			break;
@@ -228,7 +228,7 @@ bool editor_mode::curve_of(TTrack &Track, editor_track::straight_tolerance const
 		}
 		chain = std::move(extended);
 	}
-	if (std::find(chain.tracks.begin(), chain.tracks.end(), &Track) == chain.tracks.end())
+	if (std::ranges::find(chain.tracks, &Track) == chain.tracks.end())
 		return false;
 	Frame = sample_chain(chain);
 	Tracks = chain.tracks;
@@ -526,7 +526,7 @@ void editor_mode::insert_curved_connection()
 					corner.automatic = false;
 					points.push_back(corner);
 				}
-				std::sort(points.begin(), points.end(), [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
+				std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
 				std::vector<profile::pvi> line;
 				for (auto const &point : points)
 				{
@@ -958,7 +958,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 			continue;
 		auto const change = [&](double const Chainage) {
 			auto const at{std::clamp(Chainage, samples.front().chainage, samples.back().chainage)};
-			auto const next{std::lower_bound(samples.begin(), samples.end(), at, [](auto const &Sample, double const Value) { return Sample.chainage < Value; })};
+			auto const next{std::ranges::lower_bound(samples, at, std::less{}, [](auto const &Sample) { return Sample.chainage; })};
 			if (next == samples.begin())
 				return changes.front();
 			if (next == samples.end())
@@ -988,8 +988,8 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 			for (auto const bound : {follow, leave})
 				if ((distances[i - 1] < bound) != (distances[i] < bound) && samples[i].chainage > 0.5 && samples[i].chainage < route.length - 0.5)
 					breaks.push_back(samples[i].chainage);
-		std::sort(breaks.begin(), breaks.end());
-		breaks.erase(std::unique(breaks.begin(), breaks.end(), [](double const A, double const B) { return std::abs(A - B) < 1.0; }), breaks.end());
+		std::ranges::sort(breaks);
+		breaks.erase(std::ranges::unique(breaks, [](double const A, double const B) { return std::abs(A - B) < 1.0; }).begin(), breaks.end());
 		profile_take(route, route.spans.front().track, route.spans.back().track);
 		auto const designed{m_profile.line};
 		std::vector<std::pair<TTrack *, editor_track::state>> states;
@@ -1018,7 +1018,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 			point.elevation = profile::elevation(designed, chainage) + change(chainage);
 			points.push_back(point);
 		}
-		std::sort(points.begin(), points.end(), [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
+		std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
 		std::vector<profile::pvi> line;
 		for (auto const &point : points)
 			if (line.empty() || point.chainage - line.back().chainage >= 0.5)

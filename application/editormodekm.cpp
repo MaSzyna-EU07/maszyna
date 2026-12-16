@@ -97,7 +97,7 @@ double project(std::vector<editor_track::route_sample> const &Samples, glm::dvec
 
 std::size_t sample_at(std::vector<editor_track::route_sample> const &Samples, double const Chainage)
 {
-	auto const found{std::lower_bound(Samples.begin(), Samples.end(), Chainage, [](editor_track::route_sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const found{std::ranges::lower_bound(Samples, Chainage, std::less{}, &editor_track::route_sample::chainage)};
 	return std::min<std::size_t>(static_cast<std::size_t>(found - Samples.begin()), Samples.size() - 1);
 }
 
@@ -115,7 +115,7 @@ std::string line_of(std::string const &Text)
 bool km_of(char const *Text, double &Km)
 {
 	std::string text{Text};
-	std::replace(text.begin(), text.end(), ',', '.');
+	std::ranges::replace(text, ',', '.');
 	char *end{nullptr};
 	auto const value{std::strtod(text.c_str(), &end)};
 	if (end == text.c_str() || false == std::isfinite(value))
@@ -485,7 +485,7 @@ void km_tool::read_posts()
 		m_status = STR("Fewer than two hectometre posts stand along the line, nothing to read");
 		return;
 	}
-	std::sort(posts.begin(), posts.end(), [](post const &A, post const &B) { return A.chainage < B.chainage; });
+	std::ranges::sort(posts, [](post const &A, post const &B) { return A.chainage < B.chainage; });
 	// runs of posts numbered by the distance between them, a post of the same number by the other track taken once
 	auto const fits = [](post const &From, post const &To, int const Sign) {
 		auto const counted{(To.hectometres - From.hectometres) * 100.0};
@@ -533,12 +533,12 @@ void km_tool::read_posts()
 	for (auto const &run : kept)
 		(sign_of(run) > 0 ? rising : falling) += run.size();
 	auto const growth{rising >= falling ? 1 : -1};
-	kept.erase(std::remove_if(kept.begin(), kept.end(), [&](std::vector<post> const &Run) {
+	kept.erase(std::ranges::remove_if(kept, [&](std::vector<post> const &Run) {
 		if (sign_of(Run) == growth)
 			return false;
 		stray += Run.size();
 		return true;
-	}), kept.end());
+	}).begin(), kept.end());
 	if (kept.empty())
 	{
 		m_status = STR("The numbers of the posts don't go by 100 m anywhere along the line, nothing read");
@@ -723,7 +723,7 @@ void km_tool::render_options()
 	for (auto const &line : lines)
 	{
 		auto const *axis{kilometrage::axis_of(line)};
-		auto const count{static_cast<std::size_t>(std::count_if(marks.begin(), marks.end(), [&](kilometrage::mark const &Mark) { return Mark.line == line; }))};
+		auto const count{static_cast<std::size_t>(std::ranges::count_if(marks, [&](kilometrage::mark const &Mark) { return Mark.line == line; }))};
 		auto const listed{ImGui::CollapsingHeader(format("%s %s (%zu)###kmline%s", STR_C("Line"), line.c_str(), count, line.c_str()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
 		item_tooltip("The points of the km of this railway line, with the length of each stretch between them in the scenery and by the km");
 		if (false == listed)
@@ -745,7 +745,7 @@ void km_tool::render_options()
 		{
 			if (vias[index].line != line)
 				continue;
-			auto const blocked{std::find(axis->blocked.begin(), axis->blocked.end(), index) != axis->blocked.end()};
+			auto const blocked{std::ranges::find(axis->blocked, index) != axis->blocked.end()};
 			double km{0.0};
 			auto const label{kilometrage::km_at(line, vias[index].point, km, kReadoutReach) ? format(STR_C("Along the track chosen by km %s"), kilometrage::text(km).c_str()) : std::string{STR_C("Along the track chosen")}};
 			if (blocked)
@@ -856,7 +856,7 @@ void km_tool::draw_overlay() const
 		for (auto const &entry : m_drawn)
 			if (entry.line == mark.line)
 				if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
-					astray = std::find(axis->astray.begin(), axis->astray.end(), index) != axis->astray.end();
+					astray = std::ranges::find(axis->astray, index) != axis->astray.end();
 		auto const colour{astray ? kAstray : mark.beyond.has_value() ? kJump : kMark};
 		auto const foot{mark.point + lift};
 		auto const top{foot + glm::dvec3{0.0, 3.0, 0.0}};
@@ -876,7 +876,7 @@ void km_tool::draw_overlay() const
 			continue;
 		auto blocked{false};
 		if (auto const *axis{kilometrage::axis_of(via.line)}; axis != nullptr)
-			blocked = std::find(axis->blocked.begin(), axis->blocked.end(), index) != axis->blocked.end();
+			blocked = std::ranges::find(axis->blocked, index) != axis->blocked.end();
 		auto const colour{blocked ? kAstray : kAxis};
 		auto const r{8.0f};
 		drawlist->AddQuadFilled(ImVec2(screen.x, screen.y - r), ImVec2(screen.x + r, screen.y), ImVec2(screen.x, screen.y + r), ImVec2(screen.x - r, screen.y), colour);
@@ -942,7 +942,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 		else
 			lead_along();
 		auto text{m_route_status};
-		std::replace(text.begin(), text.end(), '\n', ';');
+		std::ranges::replace(text, '\n', ';');
 		WriteLog("SELFTEST kmvia: " + text);
 		return editor_selftest_result::handled;
 	}
@@ -1021,7 +1021,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 		}
 		auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
 		auto text{readout(editor_track::point_at(*track, at))};
-		std::replace(text.begin(), text.end(), '\n', ';');
+		std::ranges::replace(text, '\n', ';');
 		WriteLog(format("SELFTEST kmat %s %.2f: ", track->name().c_str(), at) + (text.empty() ? std::string{"-"} : text));
 		return editor_selftest_result::handled;
 	}

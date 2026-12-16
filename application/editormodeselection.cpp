@@ -50,7 +50,7 @@ std::vector<scene::basic_node *> editor_mode::selected_nodes() const
 	if (ui()->mode() != nodebank_panel::MODIFY)
 		return nodes;
 	for (auto *node : m_selection)
-		if (node != nullptr && std::find(nodes.begin(), nodes.end(), node) == nodes.end())
+		if (node != nullptr && std::ranges::find(nodes, node) == nodes.end())
 			nodes.push_back(node);
 	return nodes;
 }
@@ -65,7 +65,7 @@ std::vector<scene::basic_node *> editor_mode::selection_with_groups() const
 		if (nodes[index]->group() <= 1)
 			continue;
 		for (auto *member : scene::Groups.group(nodes[index]->group()).nodes)
-			if (std::find(nodes.begin(), nodes.end(), member) == nodes.end())
+			if (std::ranges::find(nodes, member) == nodes.end())
 				nodes.push_back(member);
 	}
 	return nodes;
@@ -99,7 +99,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 			m_selection.pop_back();
 		}
 	}
-	else if (auto const found{std::find(m_selection.begin(), m_selection.end(), Node)}; found != m_selection.end())
+	else if (auto const found{std::ranges::find(m_selection, Node)}; found != m_selection.end())
 	{
 		m_selection.erase(found);
 	}
@@ -131,7 +131,7 @@ void editor_mode::draw_selection_overlay()
 		ImVec2 point;
 		if (false == projection.project(node->location(), point))
 			continue;
-		auto const chosen{std::find(direct.begin(), direct.end(), node) != direct.end()};
+		auto const chosen{std::ranges::find(direct, node) != direct.end()};
 		auto const color{node == m_node ? overlay_color::highlight : chosen ? overlay_color::selected : overlay_color::marked};
 		drawlist->AddCircle(point, node == m_node ? 9.0f : 7.0f, color, 16, 2.0f);
 	}
@@ -162,7 +162,7 @@ void editor_mode::selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Tur
 			continue;
 		if (node->group() > 1)
 		{
-			if (std::find(moved.begin(), moved.end(), node->group()) != moved.end())
+			if (std::ranges::find(moved, node->group()) != moved.end())
 				continue;
 			moved.push_back(node->group());
 		}
@@ -259,7 +259,7 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 void editor_mode::group_selection()
 {
 	auto nodes{selection_with_groups()};
-	nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [](scene::basic_node *Node) { return as_model(Node) == nullptr; }), nodes.end());
+	nodes.erase(std::ranges::remove_if(nodes, [](scene::basic_node *Node) { return as_model(Node) == nullptr; }).begin(), nodes.end());
 	if (nodes.size() < 2)
 	{
 		ui()->set_status(STR("Select two models or more to group them: Shift+LMB adds one to the selection"), true);
@@ -290,11 +290,11 @@ void editor_mode::ungroup_selection()
 	std::vector<scene::group_handle> groups;
 	for (auto *node : selected_nodes())
 	{
-		if (node->group() <= 1 || std::find(groups.begin(), groups.end(), node->group()) != groups.end())
+		if (node->group() <= 1 || std::ranges::find(groups, node->group()) != groups.end())
 			continue;
 		// the groups of the scenery templates are their includes, they can't be taken apart here
 		auto const &members{scene::Groups.group(node->group()).nodes};
-		if (std::any_of(members.begin(), members.end(), [](scene::basic_node const *Member) { return Member->from_template(); }))
+		if (std::ranges::any_of(members, [](scene::basic_node const *Member) { return Member->from_template(); }))
 			continue;
 		groups.push_back(node->group());
 	}

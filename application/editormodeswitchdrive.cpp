@@ -160,7 +160,7 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 		if (hand < 0 || drive < 0)
 			continue;
 		auto const name{info.name.empty() ? entry.file : info.name};
-		auto family{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return Family.name == name; })};
+		auto family{std::ranges::find_if(tool.drives, [&](switch_tool::drive_family const &Family) { return Family.name == name; })};
 		if (family == tool.drives.end())
 		{
 			tool.drives.push_back({name, {}});
@@ -170,8 +170,8 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 		family->heights[hand * 2 + drive] = info.switch_height;
 		family->preferred |= info.switch_default;
 	}
-	std::sort(tool.drives.begin(), tool.drives.end(), [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
-	auto const preferred{std::find_if(tool.drives.begin(), tool.drives.end(), [](switch_tool::drive_family const &Family) { return Family.preferred; })};
+	std::ranges::sort(tool.drives, [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
+	auto const preferred{std::ranges::find_if(tool.drives, [](switch_tool::drive_family const &Family) { return Family.preferred; })};
 	auto const kept{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
 	if (tool.drives.empty() || none)
 		tool.drive = -1;
@@ -190,7 +190,7 @@ void editor_mode::switch_drive_captured(TTrack const &Track)
 	if (false == found.has_value())
 		return;
 	auto const instance{found->standing.instance};
-	if (std::any_of(m_drive_buffer.begin(), m_drive_buffer.end(), [&](auto const &Entry) { return Entry.first == instance; }))
+	if (std::ranges::any_of(m_drive_buffer, [&](auto const &Entry) { return Entry.first == instance; }))
 		return;
 	m_drive_buffer.emplace_back(instance, scene::Layers.directive(instance));
 }
@@ -300,7 +300,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 	auto &kept{m_drives_standing};
 	auto const instances{static_cast<std::size_t>(scene::Layers.instance_count())};
 	if (kept.has_value() && kept->frame == ImGui::GetFrameCount() && kept->revision == tool.drives_revision && kept->instances == instances &&
-	    std::none_of(kept->by_switch.begin(), kept->by_switch.end(), [](auto const &Drive) {
+	    std::ranges::none_of(kept->by_switch, [](auto const &Drive) {
 		    auto const &included{scene::Layers.instance(Drive.second.standing.instance)};
 		    return included.removed || included.dead;
 	    }))
@@ -542,7 +542,7 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 	for (auto const &standing : standing_templates([&](std::string const &File) { return false == variants.contains(File) && false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
-		if (std::any_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return std::find(names.begin(), names.end(), drive_file(standing.values[0] + Suffix)) != names.end(); }))
+		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return std::ranges::find(names, drive_file(standing.values[0] + Suffix)) != names.end(); }))
 			return file_name(standing.file);
 	}
 	return {};
@@ -559,7 +559,7 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 			deleted.push_back(drive_file(track->name()));
 	if (deleted.empty())
 		return;
-	auto const named = [&](std::string const &Name) { return std::find(deleted.begin(), deleted.end(), drive_file(Name)) != deleted.end(); };
+	auto const named = [&](std::string const &Name) { return std::ranges::find(deleted, drive_file(Name)) != deleted.end(); };
 	// an older scenery may have two tracks of a name, the name finding the later; the earlier one, left by the deletion of the other,
 	// still has the drive and the ballast, so it's looked for too
 	auto switches{switches_standing()};
@@ -576,8 +576,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
-		if (std::any_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return named(standing.values[0] + Suffix); }) &&
-		    std::none_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return stands(standing.values[0] + Suffix); }))
+		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return named(standing.values[0] + Suffix); }) &&
+		    std::ranges::none_of(suffixes, [&](std::string const &Suffix) { return stands(standing.values[0] + Suffix); }))
 			take_away(standing.instance);
 	}
 	// the sleepers and the ballast laid by a switch, named by it as its drive is: of a double switch by the name its switches have in
@@ -593,8 +593,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 			if (stands(name))
 				continue;
 		}
-		else if (std::none_of(parts.begin(), parts.end(), [&](char const *Part) { return named(name + Part); }) ||
-		         std::any_of(parts.begin(), parts.end(), [&](char const *Part) { return stands(name + Part); }))
+		else if (std::ranges::none_of(parts, [&](char const *Part) { return named(name + Part); }) ||
+		         std::ranges::any_of(parts, [&](char const *Part) { return stands(name + Part); }))
 			continue;
 		auto const [bed, fresh]{beds.try_emplace(standing.file)};
 		if (fresh)
@@ -620,7 +620,7 @@ std::size_t editor_mode::drives_to_blade_tips()
 		}
 	}
 	switch_drives_committed(switches);
-	return static_cast<std::size_t>(std::count_if(before.begin(), before.end(), [](auto const &Before) { return scene::Layers.directive(Before.first) != Before.second; }));
+	return static_cast<std::size_t>(std::ranges::count_if(before, [](auto const &Before) { return scene::Layers.directive(Before.first) != Before.second; }));
 }
 
 bool editor_mode::render_switch_drive_choice()
@@ -711,7 +711,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		auto const lower{ToLower(name)};
 		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
 			continue;
@@ -722,7 +722,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
 	}
 	if (included)

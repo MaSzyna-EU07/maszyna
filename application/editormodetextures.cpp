@@ -36,7 +36,7 @@ bool texture_file(std::string const &Extension)
 
 std::string lowercase(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
@@ -183,7 +183,7 @@ void editor_mode::render_texture_browser()
 		}
 		for (auto &item : items)
 			browser.items.push_back(std::move(item.second));
-		std::sort(browser.folders.begin(), browser.folders.end());
+		std::ranges::sort(browser.folders);
 	}
 
 	// where the browser is, and the folders under it

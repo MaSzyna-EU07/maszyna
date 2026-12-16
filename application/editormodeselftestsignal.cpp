@@ -116,7 +116,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		signal_refresh(true);
 		auto &tool{m_signal};
 		auto const standing_named = [&](std::string const &Name) -> signal_standing const * {
-			auto const found{std::find_if(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return Standing.name == Name; })};
+			auto const found{std::ranges::find_if(tool.standing, [&](signal_standing const &Standing) { return Standing.name == Name; })};
 			return found != tool.standing.end() ? &*found : nullptr;
 		};
 		auto const spot_on = [&](signal_template const &Template, int const Facing, int const Side, signal_spot &Spot) {

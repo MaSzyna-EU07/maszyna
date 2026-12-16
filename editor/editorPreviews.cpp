@@ -69,7 +69,7 @@ std::string preview_path(std::string Model, std::string const &Skin)
 		auto skin{Skin};
 		replace_slashes(skin);
 		erase_extension(skin);
-		std::replace(skin.begin(), skin.end(), '/', '_');
+		std::ranges::replace(skin, '/', '_');
 		path += '@' + file_name_part(skin);
 	}
 	return folder + path;
@@ -241,7 +241,7 @@ void image_cache::update()
 			loaded.emplace_back(entry.second.used, &entry.first);
 		}
 	}
-	std::sort(loaded.begin(), loaded.end());
+	std::ranges::sort(loaded);
 	std::vector<std::string> dropped;
 	for (std::size_t index = 0; index < textures - m_limit; ++index)
 	{

@@ -50,7 +50,7 @@ double parameter(std::array<double, kSteps + 1> const &Lengths, double const S)
 		return 0.0;
 	if (S >= Lengths.back())
 		return 1.0;
-	auto const next{std::upper_bound(Lengths.begin(), Lengths.end(), S)};
+	auto const next{std::ranges::upper_bound(Lengths, S)};
 	auto const index{static_cast<int>(std::distance(Lengths.begin(), next)) - 1};
 	auto const run{Lengths[index + 1] - Lengths[index]};
 	auto const fraction{run > 1e-12 ? (S - Lengths[index]) / run : 0.0};
@@ -75,7 +75,7 @@ glm::dvec2 plan_direction(bezier const &Curve, double const T)
 
 std::string lower(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 

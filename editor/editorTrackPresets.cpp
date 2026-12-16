@@ -48,7 +48,7 @@ std::string trimmed(std::string Text)
 // one value per line in the file
 std::string single_line(std::string Text)
 {
-	std::replace_if(Text.begin(), Text.end(), [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
+	std::ranges::replace_if(Text, [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
 	return trimmed(Text);
 }
 
@@ -155,13 +155,13 @@ bool editorTrackPresets::save() const
 
 editor_track_preset const *editorTrackPresets::find(int const Id) const
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
 	return lookup != m_presets.end() ? &(*lookup) : nullptr;
 }
 
 editor_track_preset *editorTrackPresets::find_(int const Id)
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
 	return lookup != m_presets.end() ? &(*lookup) : nullptr;
 }
 
@@ -180,7 +180,7 @@ int editorTrackPresets::create(std::string const &Name, std::string const &From,
 
 void editorTrackPresets::remove(int const Id)
 {
-	auto const lookup = std::find_if(m_presets.begin(), m_presets.end(), [Id](auto const &Preset) { return Preset.id == Id; });
+	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
 	if (lookup == m_presets.end())
 		return;
 	m_presets.erase(lookup);
@@ -224,7 +224,7 @@ std::string editorTrackPresets::unique_name(std::string const &Base, int const I
 	if (base.empty())
 		base = "New preset";
 	auto const taken = [&](std::string const &Name) {
-		return std::any_of(m_presets.begin(), m_presets.end(), [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
+		return std::ranges::any_of(m_presets, [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
 	};
 	auto name = base;
 	for (int suffix = 2; taken(name); ++suffix)

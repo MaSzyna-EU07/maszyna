@@ -213,7 +213,7 @@ bool vehicle_tool::place()
 	else if (tool.write)
 	{
 		std::string timetable{tool.timetable};
-		timetable.erase(std::remove_if(timetable.begin(), timetable.end(), [](unsigned char const Character) { return std::isspace(Character) != 0; }), timetable.end());
+		timetable.erase(std::ranges::remove_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; }).begin(), timetable.end());
 		vehicle_state::trainset entry{head, tool.track->name(), {}};
 		entry.lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + tool.track->name() + " " + to_string(offset, 2) + " " + to_string(tool.velocity, 0));
 		if (against)

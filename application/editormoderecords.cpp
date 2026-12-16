@@ -54,7 +54,7 @@ glm::dvec2 chord_direction(glm::dvec3 const &Start, glm::dvec3 const &End)
 
 path_ends const &ends_before(std::vector<TTrack *> const &Moving, std::vector<path_ends> const &Before, TTrack const *Track)
 {
-	return Before[static_cast<std::size_t>(std::find(Moving.begin(), Moving.end(), Track) - Moving.begin())];
+	return Before[static_cast<std::size_t>(std::ranges::find(Moving, Track) - Moving.begin())];
 }
 
 bool lies_on(int const Record, TTrack const &Track)
@@ -67,7 +67,7 @@ bool lies_on(int const Record, TTrack const &Track)
 bool covers_record(int const Record, std::vector<TTrack *> const &Moving)
 {
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && std::find(Moving.begin(), Moving.end(), track) == Moving.end() && lies_on(Record, *track))
+		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && std::ranges::find(Moving, track) == Moving.end() && lies_on(Record, *track))
 			return false;
 	return true;
 }
@@ -192,7 +192,7 @@ void editor_mode::records_watch_begin()
 	watch.moving = m_track_drag;
 	for (auto const &link : m_track_gizmo_drag.switches)
 		for (auto const &member : link.cluster)
-			if (std::find(watch.moving.begin(), watch.moving.end(), member.first) == watch.moving.end())
+			if (std::ranges::find(watch.moving, member.first) == watch.moving.end())
 				watch.moving.push_back(member.first);
 	for (auto *track : watch.moving)
 	{
@@ -402,7 +402,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 			{
 				auto const &position{path.points[atend ? segment_data::point::end : segment_data::point::start]};
 				if (glm::distance(plan_of(position), crossing) <= inside ||
-				    std::any_of(ends.begin(), ends.end(), [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
+				    std::ranges::any_of(ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
 					continue;
 				auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
 				auto const into{plan_of(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - position)};
@@ -414,7 +414,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 		return std::nullopt;
 	// A where its first switch starts, B on along its first track, D where its last switch starts, C the other one
 	auto const at = [&](glm::dvec2 const &Point) {
-		return static_cast<std::size_t>(std::min_element(ends.begin(), ends.end(), [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
+		return static_cast<std::size_t>(std::ranges::min_element(ends, [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
 		                                ends.begin());
 	};
 	auto const ia{at(a)};

@@ -134,14 +134,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	{
 		auto values{selftest_values(words)};
 		auto const vector = [](std::string Text) {
-			std::replace(Text.begin(), Text.end(), ',', ' ');
+			std::ranges::replace(Text, ',', ' ');
 			std::istringstream numbers(Text);
 			glm::dvec3 result{0.0};
 			numbers >> result.x >> result.y >> result.z;
 			return result;
 		};
 		auto const index = [](std::string const &Text, std::vector<std::string> const &Names) {
-			return static_cast<int>(std::find(Names.begin(), Names.end(), Text) - Names.begin());
+			return static_cast<int>(std::ranges::find(Names, Text) - Names.begin());
 		};
 		auto &tool{m_bend};
 		auto const along{values.count("along") ? index(values["along"], {"start", "origin", "middle", "end", "point"}) : tool.along_anchor};

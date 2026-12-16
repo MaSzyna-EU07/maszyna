@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorGauge.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -98,7 +99,7 @@ private:
 			return m_values.front() * (Chainage - m_chainage.front());
 		if (Chainage >= m_chainage.back())
 			return m_integral.back() + m_values.back() * (Chainage - m_chainage.back());
-		auto const next{static_cast<std::size_t>(std::upper_bound(m_chainage.begin(), m_chainage.end(), Chainage) - m_chainage.begin())};
+		auto const next{static_cast<std::size_t>(std::ranges::upper_bound(m_chainage, Chainage) - m_chainage.begin())};
 		auto const i{next - 1};
 		auto const span{m_chainage[next] - m_chainage[i]};
 		auto const offset{Chainage - m_chainage[i]};
@@ -236,7 +237,7 @@ std::vector<profile> load_profiles(std::string const &File)
 		std::string kind;
 		if (false == static_cast<bool>(stream >> std::quoted(profile.name) >> kind))
 			continue;
-		auto const known{std::find(std::begin(kind_names), std::end(kind_names), kind)};
+		auto const known{std::ranges::find(kind_names, kind)};
 		if (known == std::end(kind_names))
 			continue;
 		profile.kind = static_cast<gauge::kind>(known - std::begin(kind_names));

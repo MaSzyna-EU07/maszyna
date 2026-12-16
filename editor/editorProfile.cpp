@@ -40,7 +40,7 @@ double polyline(line const &Line, double const Chainage)
 		return points.front().elevation + (points.size() > 1 ? grade_after(Line, 0) * (Chainage - points.front().chainage) : 0.0);
 	if (Chainage >= points.back().chainage)
 		return points.back().elevation + grade_after(Line, points.size() - 2) * (Chainage - points.back().chainage);
-	auto const next{std::upper_bound(points.begin(), points.end(), Chainage, [](double const Value, pvi const &Point) { return Value < Point.chainage; })};
+	auto const next{std::ranges::upper_bound(points, Chainage, std::less{}, &pvi::chainage)};
 	auto const index{static_cast<std::size_t>(std::distance(points.begin(), next)) - 1};
 	return points[index].elevation + grade_after(Line, index) * (Chainage - points[index].chainage);
 }
@@ -147,7 +147,7 @@ std::optional<pvi> jointOf(line const &Line, context const &Context, pvi const &
 void complete(line &Line, context const &Context)
 {
 	auto &points{Line.points};
-	points.erase(std::remove_if(points.begin(), points.end(), [](pvi const &Point) { return Point.joint; }), points.end());
+	points.erase(std::ranges::remove_if(points, [](pvi const &Point) { return Point.joint; }).begin(), points.end());
 	if (points.size() < 2)
 		return;
 	bool const start{Line.join_start && Context.start_joined};
@@ -413,7 +413,7 @@ std::vector<issue> Checker::run()
 	fixedPoints();
 	joinedEnd(false);
 	joinedEnd(true);
-	std::stable_sort(result.begin(), result.end(), [](issue const &A, issue const &B) { return A.error && false == B.error; });
+	std::ranges::stable_sort(result, [](issue const &A, issue const &B) { return A.error && false == B.error; });
 	return std::move(result);
 }
 
@@ -1297,8 +1297,8 @@ double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
 	derivatives = Derivatives;
 	if (Derivatives)
 	{
-		std::fill(gradient.begin(), gradient.end(), 0.0);
-		std::fill(diagonal.begin(), diagonal.end(), 1e-9);
+		std::ranges::fill(gradient, 0.0);
+		std::ranges::fill(diagonal, 1e-9);
 		std::ranges::fill(firstBelow, 0.0);
 		std::ranges::fill(secondBelow, 0.0);
 	}
@@ -1680,7 +1680,7 @@ std::ptrdiff_t GroundFit::errors(line const &Line) const
 	auto completed{Line};
 	complete(completed, facts);
 	auto const found{check(completed, facts)};
-	return std::count_if(found.begin(), found.end(), [](issue const &Issue) { return Issue.error; });
+	return std::ranges::count_if(found, [](issue const &Issue) { return Issue.error; });
 }
 
 // a convex curve over a switch which the room of its bend cut sharper than a switch may lie on takes the radius it may have,
@@ -1907,7 +1907,7 @@ std::vector<double> breaks(line const &Line)
 		result.push_back(c.start);
 		result.push_back(c.end);
 	}
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 
@@ -1918,10 +1918,10 @@ std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, 
 
 std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade)
 {
-	std::sort(Joints.begin(), Joints.end());
-	Joints.erase(std::unique(Joints.begin(), Joints.end(), [](double const A, double const B) { return std::abs(A - B) < 1e-6; }), Joints.end());
+	std::ranges::sort(Joints);
+	Joints.erase(std::ranges::unique(Joints, [](double const A, double const B) { return std::abs(A - B) < 1e-6; }).begin(), Joints.end());
 	auto all{Breaks};
-	std::sort(all.begin(), all.end());
+	std::ranges::sort(all);
 	auto const inward = [&](double const Chainage, double const Other) { return Grade(Chainage + std::min(1e-3, std::abs(Other - Chainage) * 0.5) * (Other > Chainage ? 1.0 : -1.0)); };
 	auto const follows = [&](double const From, double const To) {
 		auto const length{To - From};

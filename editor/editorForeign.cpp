@@ -301,12 +301,12 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		else if (key == "credit")
 		{
 			Out.credit = value;
-			std::replace(Out.credit.begin(), Out.credit.end(), '_', ' ');
+			std::ranges::replace(Out.credit, '_', ' ');
 		}
 		else if (key == "title")
 		{
 			Out.title = value;
-			std::replace(Out.title.begin(), Out.title.end(), '_', ' ');
+			std::ranges::replace(Out.title, '_', ' ');
 		}
 		else if (key == "encoding")
 			Out.terrarium = value == "terrarium";
@@ -751,7 +751,7 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 	if (auto const found{entries.find(42113)}; found != entries.end() && found->second.at + found->second.count <= Data.size())
 	{
 		std::string text(reinterpret_cast<char const *>(Data.data() + found->second.at), found->second.count);
-		text.erase(std::find(text.begin(), text.end(), '\0'), text.end());
+		text.erase(std::ranges::find(text, '\0'), text.end());
 		nodata = std::strtod(text.c_str(), nullptr);
 	}
 	Out.width = width;

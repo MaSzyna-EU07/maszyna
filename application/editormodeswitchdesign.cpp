@@ -292,7 +292,7 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 	}
 	if (arc_at >= 0.0)
 	{
-		auto const near_arc{std::lower_bound(diverging.begin(), diverging.end(), arc_at, [](sample const &Sample, double const Along) { return Sample.along < Along; })};
+		auto const near_arc{std::ranges::lower_bound(diverging, arc_at, std::less{}, &sample::along)};
 		auto const at{near_arc != diverging.end() ? near_arc->at : end};
 		auto const active{Pointed == value::radius || Pointed == value::part + arc_part};
 		ImVec2 const text{at.x - 30.0f, at.y - 30.0f};
