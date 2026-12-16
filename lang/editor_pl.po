@@ -24861,3 +24861,12 @@ msgstr "fundament"
 
 msgid "The execution and the texture of the cast foundation"
 msgstr "Wykonanie i tekstura fundamentu wylewanego"
+
+msgid "Move onto another pole"
+msgstr "Przepnij na inny słup"
+
+msgid "Catenary file %s isn't in the scenery: the anchor has no pole"
+msgstr "Pliku sieci %s nie ma w scenerii: kotwienie nie ma słupa"
+
+msgid "The pole of the anchor isn't there: move the anchor onto another pole"
+msgstr "Słupa kotwienia nie ma: przepnij kotwienie na inny słup"

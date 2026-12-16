@@ -293,6 +293,10 @@ std::string catenary_scene_new_disconnector_name( std::string const &File );
 std::size_t catenary_anchor_size();
 catenary::anchor const *catenary_anchor_get( std::size_t Index );
 std::string catenary_anchor_file( std::size_t Index );
+// słup kotwienia na istniejącym słupie albo nodze bramki (2026-12-17): ok - jest (albo kotwienie ma własny słup), no_file - plik z "file"
+// nie jest w scenerii, missing - pliku nie brak, ale słupa albo bramki w nim nie ma
+enum class catenary_anchor_pole { ok, no_file, missing };
+catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );

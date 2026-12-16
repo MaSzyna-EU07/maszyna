@@ -9259,36 +9259,47 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Weight tensioning keeps the tension with the air temperature; a fixed anchor holds the wires straight on the pole (the other end of the half-section has the weights)"));
 		}
-		// a pole or gantry of another catenary file: its file under it
-		auto const elsewhere = [&data]() {
+		// onto a pole already standing (the one of the catalogue next to it, say), the own pole goes; from a pole or a gantry leg onto
+		// another one (2026-12-17: a pole of another file renamed, the anchor picks it again)
+		auto const move_button = [&tool, index](bool const Standing) {
+			auto const moving{tool.anchor_move == static_cast<int>(index)};
+			auto const *label{Standing ? STR_C("Move onto another pole") : STR_C("Move onto an existing pole")};
+			if (moving)
+				label = STR_C("Stop picking the pole");
+			if (ImGui::SmallButton(label))
+			{
+				tool.anchor_move = moving ? -1 : static_cast<int>(index);
+				tool.anchor_pick = -1;
+				tool.connect_from = -1;
+				tool.status = moving ? std::string{} : STR("LMB on the pole the tensioning device goes on");
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"));
+		};
+		// a pole or gantry of another catenary file: its file under it; the pole not found - why, in red
+		auto const elsewhere = [&data, index]() {
 			if (false == data.file.empty())
 				ImGui::TextDisabled("%s", format(STR_C("in catenary file %s"), data.file.c_str()).c_str());
+			if (auto const state{catenary_anchor_pole_state(index)}; state == catenary_anchor_pole::no_file)
+				ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", format(STR_C("Catenary file %s isn't in the scenery: the anchor has no pole"), data.file.c_str()).c_str());
+			else if (state == catenary_anchor_pole::missing)
+				ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", STR_C("The pole of the anchor isn't there: move the anchor onto another pole"));
 		};
 		if (false == data.on.empty())
 		{
 			ImGui::TextDisabled("%s", format(STR_C("On the pole of %s"), data.on.c_str()).c_str());
 			elsewhere();
+			move_button(true);
 		}
 		else if (false == data.gantry.empty())
 		{
 			ImGui::TextDisabled("%s", format(STR_C("On leg %d of gantry %s"), data.mast + 1, data.gantry.c_str()).c_str());
 			elsewhere();
+			move_button(true);
 		}
 		else
 		{
-			// onto a pole already standing (the one of the catalogue next to it, say), the own pole goes
-			{
-				auto const moving{tool.anchor_move == static_cast<int>(index)};
-				if (ImGui::SmallButton(moving ? STR_C("Stop picking the pole") : STR_C("Move onto an existing pole")))
-				{
-					tool.anchor_move = moving ? -1 : static_cast<int>(index);
-					tool.anchor_pick = -1;
-					tool.connect_from = -1;
-					tool.status = moving ? std::string{} : STR("LMB on the pole the tensioning device goes on");
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"));
-			}
+			move_button(false);
 			// the anchor pole along the line of the last two poles; how far it's to the side of that line stays
 			glm::dvec2 const pole{data.pole[0], data.pole[2]};
 			glm::dvec2 const aside{-along.y, along.x};

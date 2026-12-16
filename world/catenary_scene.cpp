@@ -12499,6 +12499,23 @@ catenary_anchor_get( std::size_t const Index ) {
     return &Anchors[ Index ].data;
 }
 
+catenary_anchor_pole
+catenary_anchor_pole_state( std::size_t const Index ) {
+    if( Index >= Anchors.size() || Anchors[ Index ].removed ) { return catenary_anchor_pole::ok; }
+    auto const &anchor { Anchors[ Index ] };
+    auto const &data { anchor.data };
+    if( data.on.empty() && data.gantry.empty() ) { return catenary_anchor_pole::ok; }
+    auto const polefile { anchor_pole_file( anchor ) };
+    if( false == data.file.empty() && false == file_loaded( polefile ) ) { return catenary_anchor_pole::no_file; }
+    if( false == data.on.empty() ) {
+        auto const index { suspension_named( polefile, data.on ) };
+        return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? catenary_anchor_pole::ok : catenary_anchor_pole::missing;
+    }
+    auto const found { std::ranges::any_of( Gantries, [ & ]( scene_gantry const &Gantry ) {
+        return false == Gantry.removed && Gantry.file == polefile && Gantry.data.name == data.gantry && false == Gantry.data.masts[ data.mast ].empty(); } ) };
+    return found ? catenary_anchor_pole::ok : catenary_anchor_pole::missing;
+}
+
 std::string
 catenary_anchor_file( std::size_t const Index ) {
     return ( Index < Anchors.size() ? Anchors[ Index ].file : std::string() );
