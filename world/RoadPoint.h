@@ -162,6 +162,8 @@ class roadpoint_node : public scene::basic_node
 		return m_pool.size();
 	}
 	std::size_t waiting() const;
+	// true if specified vehicle is one of those of the spawn point, which it puts on the road again after it was taken off
+	bool pools(TDynamicObject const &Vehicle) const;
 	// true if specified vehicle stands in the line of vehicles held by the crossing, which is closed
 	bool holds(TDynamicObject const &Vehicle) const;
 	// generates geometry of the stop lines
@@ -250,6 +252,8 @@ class roadpoint_table : public basic_table<roadpoint_node>
 	void update(double const Deltatime);
 	// true if specified vehicle stands in the line of vehicles held by a closed level crossing
 	bool holds(TDynamicObject const &Vehicle) const;
+	// true if specified vehicle is one a spawn point puts on the road again after it was taken off (roadpoint_node::pools())
+	bool pools(TDynamicObject const &Vehicle) const;
 
   private:
 	bool m_geometry{false}; // the scene is ready to take geometry of the points
