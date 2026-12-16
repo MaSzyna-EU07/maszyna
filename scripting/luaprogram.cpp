@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the Lua screens: scripts run by LuaJIT, each screen in a state of its own, with the eu07 table of
-// script_screens_doc.md. the state has no io, os, ffi, debug, require or newproxy, reads files only through eu07 and
+// docs/script_screens_doc.md. the state has no io, os, ffi, debug, require or newproxy, reads files only through eu07 and
 // below the script's folder, takes no precompiled code, and runs without the JIT compiler, so that the instruction
 // count hook can stop a script stuck in a loop (LuaJIT calls no hooks in compiled code). what runs in C without the
 // hook is held to limits of its own: the pattern functions to the steps they may take, what makes large strings and

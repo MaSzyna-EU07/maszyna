@@ -24,11 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "utilities/utilities.h"
 
-#include <glm/gtc/matrix_transform.hpp>
-
 #include <algorithm>
 #include <format>
-#include <map>
 #include <optional>
 #include <set>
 

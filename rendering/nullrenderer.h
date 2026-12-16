@@ -8,7 +8,6 @@
 #include "rendering/geometrybank.h"
 #include "model/material.h"
 #include "rendering/renderer.h"
-#include "stdafx.h"
 #include <glm/fwd.hpp>
 #include <stdexcept>
 

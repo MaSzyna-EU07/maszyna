@@ -7,7 +7,8 @@ simulator ran from) is among them or anywhere in the dump as text.
 
 The CI runs it right after the crash self-test on the dump people send (crash.upload.dmp), with the folders of that run
 (the build's, the working one, the user's profile): what it lists should be names, not paths, and each hit says where
-it lies (the stack of which thread, the name or debug record of which module, which stream). The standard library only.
+it lies (the stack or the context of which thread, the name or debug record of which module, which stream). The standard library
+only.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from crashlib import inside  # noqa: E402
 SIGNATURE = b"MDMP"
 THREAD_LIST_STREAM = 3
 MODULE_LIST_STREAM = 4
+EXCEPTION_STREAM = 6
 MODULE_SIZE = 108
 THREAD_SIZE = 48
 STREAM_NAMES = {3: "thread list", 4: "module list", 5: "memory list", 6: "exception", 7: "system info", 15: "misc info",
@@ -79,6 +81,23 @@ def _stacks(dump: bytes) -> list[tuple[int, int, int]]:
     return stacks
 
 
+def _contexts(dump: bytes) -> list[tuple[str, int, int]]:
+    """(what, rva, size) of the context of the exception and of each thread's, which lie outside the streams pointing at them."""
+    contexts = []
+    for kind, _size, rva in _streams(dump):
+        if kind == EXCEPTION_STREAM:
+            size, context_rva = struct.unpack_from("<II", dump, rva + 160)
+            contexts.append(("context of the exception", context_rva, size))
+        elif kind == THREAD_LIST_STREAM:
+            (count,) = struct.unpack_from("<I", dump, rva)
+            for index in range(count):
+                thread = rva + 4 + index * THREAD_SIZE
+                (thread_id,) = struct.unpack_from("<I", dump, thread)
+                size, context_rva = struct.unpack_from("<II", dump, thread + 40)
+                contexts.append((f"context of thread {thread_id}", context_rva, size))
+    return contexts
+
+
 def _module_records(dump: bytes) -> list[tuple[str, int, int]]:
     """(what, rva, size) of each module's name and debug record (the PDB path the linker wrote), which lie outside the
     module list stream."""
@@ -98,7 +117,8 @@ def _module_records(dump: bytes) -> list[tuple[str, int, int]]:
 
 
 def places(dump: bytes, text: str) -> list[str]:
-    """Where text is in the dump, in UTF-16 or 8-bit, case ignored: its offset and the thread's stack or stream there."""
+    """Where text is in the dump, in UTF-16 or 8-bit, case ignored: its offset and what is there: a thread's stack or context,
+    a record of a module or a stream."""
     lowered = dump.lower()
     offsets = set()
     for needle in (text.lower().encode("utf-16-le"), text.lower().encode("utf-8")):
@@ -110,7 +130,7 @@ def places(dump: bytes, text: str) -> list[str]:
     for offset in sorted(offsets):
         where = next((f"stack of thread {thread}" for thread, rva, size in _stacks(dump) if rva <= offset < rva + size), None)
         if where is None:
-            where = next((what for what, rva, size in _module_records(dump) if rva <= offset < rva + size), None)
+            where = next((what for what, rva, size in _contexts(dump) + _module_records(dump) if rva <= offset < rva + size), None)
         if where is None:
             where = next((STREAM_NAMES.get(kind, f"stream {kind}") for kind, size, rva in _streams(dump) if rva <= offset < rva + size),
                          "outside every stream")

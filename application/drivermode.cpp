@@ -48,15 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/renderposes.h"
 
 #include <algorithm>
-#include <format>
 
-/*
-namespace input {
-
-user_command command; // currently issued control command, if any
-
-}
-*/
 void driver_mode::drivermode_input::poll()
 {
 	if (telemetry)
@@ -83,7 +75,6 @@ void driver_mode::drivermode_input::poll()
 	}
 #endif
 	/*
-	    // TBD, TODO: wrap current command in object, include other input sources?
 	    input::command = (
 	        mouse.command() != user_command::none ?
 	            mouse.command() :
@@ -274,6 +265,8 @@ bool driver_mode::update()
 	}
 	else if (deltatime != 0.0 || false == simulation::is_ready)
 	{
+		// nothing of a drawn frame is left over without fixed step, also after a snapshot taken with it was loaded
+		simulation::snapshot::frame_leftover_now(0.0);
 		update_simulation(deltatime);
 	}
 
@@ -795,8 +788,15 @@ void driver_mode::update_simulation(double const deltatime)
 // the vehicles are drawn where they are (render_poses::apply())
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
+	// a run loaded from a snapshot goes on with the time the run it was taken in hadn't yet run in frames of the simulation
+	if (auto const loaded{simulation::snapshot::take_loaded_frame_leftover()}; loaded.has_value())
+		m_fixedstepaccumulator = *loaded;
 	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
+	// the snapshots due are taken once the drawn frame has run all its frames of the simulation, not between them: a run loaded
+	// from one starts with a drawn frame of its own, which would do once more what a drawn frame does once (the weather, the
+	// number drawn for the sync of the network), and would run its frames at other times of the drawn frames
+	simulation::snapshot::hold(true);
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
 		auto const last{frame + 1 == plan.frames && false == Global.test.enabled};
@@ -812,6 +812,9 @@ void driver_mode::update_simulation_fixed(double const Deltatime)
 		if (last)
 			simulation::RenderPoses().after_frame();
 	}
+	simulation::snapshot::hold(false);
+	simulation::snapshot::frame_leftover_now(m_fixedstepaccumulator);
+	simulation::snapshot::update();
 }
 
 // with physics.fixedstep: not in a network session, whose machines would step the same time in different ways when only some of them
@@ -986,10 +989,6 @@ void driver_mode::update_camera(double const Deltatime)
 	else if (simulation::Train != nullptr && controlled != nullptr && Camera.m_owner != nullptr && false == DebugCameraFlag)
 	{
 		// jeśli jazda w kabinie, przeliczyć trzeba parametry kamery
-		/*
-		        auto tempangle = controlled->VectorFront() * ( controlled->physics->CabOccupied() == -1 ? -1 : 1 );
-		        double modelrotate = atan2( -tempangle.x, tempangle.z );
-		*/
 		if (false == FreeFlyModeFlag && true == Global.ctrlState && (m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE || m_input.keyboard.key(GLFW_KEY_RIGHT) != GLFW_RELEASE))
 		{
 			// jeśli lusterko lewe albo prawe (bez rzucania na razie)
@@ -1018,10 +1017,6 @@ void driver_mode::update_camera(double const Deltatime)
 			auto const shakeangles{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
 			Camera.Angle.x = 0.5 * shakeangles.second; // hustanie kamery przod tyl
 			Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
-			/*
-			            Camera.Roll = std::atan( simulation::Train->pMechShake.x * simulation::Train->BaseShake.angle_scale.x ); // hustanie kamery na boki
-			            Camera.Pitch = 0.5 * std::atan( simulation::Train->vMechVelocity.z * simulation::Train->BaseShake.angle_scale.z ); // hustanie kamery przod tyl
-			*/
 			Camera.vUp = controlled->VectorUp();
 		}
 		else
@@ -1049,24 +1044,7 @@ void driver_mode::update_camera(double const Deltatime)
 				auto const shakeangles{Camera.m_owner->shake_angles(shake)};
 				Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
 				Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
-				/*
-				                Camera.Roll = std::atan( simulation::Train->vMechVelocity.x * simulation::Train->BaseShake.angle_scale.x ); // hustanie kamery na boki
-				                Camera.Pitch -= 0.5 * atan( simulation::Train->vMechVelocity.z * simulation::Train->BaseShake.angle_scale.z ); // hustanie kamery przod tyl
-				*/
 			}
-			/*
-			            // ABu011104: rzucanie pudlem
-			            vector3 temp;
-			            if( abs( Train->pMechShake.y ) < 0.25 )
-			                temp = vector3( 0, 0, 6 * Train->pMechShake.y );
-			            else if( ( Train->pMechShake.y ) > 0 )
-			                temp = vector3( 0, 0, 6 * 0.25 );
-			            else
-			                temp = vector3( 0, 0, -6 * 0.25 );
-			            if( Controlled )
-			                Controlled->ABuSetModelShake( temp );
-			            // ABu: koniec rzucania
-			*/
 			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
 				// gdy w korytarzu

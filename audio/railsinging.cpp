@@ -23,10 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <initializer_list>
 #include <iterator>
 #include <limits>
-#include <numbers>
 #include <optional>
 #include <tuple>
 #include <utility>

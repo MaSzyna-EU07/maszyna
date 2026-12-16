@@ -349,8 +349,6 @@ class eu07m_model_panel
 	bool writable(std::uint32_t Node) const;
 	// a light can be put on the part: the file can name it as the parent
 	bool canHoldLight(std::uint32_t Node) const;
-	// the children of the node are in the axes of the scenery in the game and in those of the model in the file
-	bool childrenTurned(std::int32_t Node) const;
 	std::optional<eu07m::payload::light> lightPayload(std::uint32_t Node) const;
 	// the old .e3d beside the .t3d put aside, so that the game loads the .t3d saved; what the message of the save is to say of it,
 	// empty when there was none
