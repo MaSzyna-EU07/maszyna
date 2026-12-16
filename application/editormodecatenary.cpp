@@ -786,6 +786,9 @@ void keep_lifted(catenary::suspension const &Current, catenary::suspension &Data
 	Data.sign_skin = Current.sign_skin;
 	Data.sign_back = Current.sign_back;
 	Data.sign_above = Current.sign_above;
+	Data.sign2 = Current.sign2;
+	Data.sign2_skin = Current.sign2_skin;
+	Data.sign2_above = Current.sign2_above;
 	Data.dismantled = Current.dismantled; // and the dismantling of the pole
 	Data.dismantled_steady = Current.dismantled_steady;
 	Data.dismantled_insulators = Current.dismantled_insulators;
@@ -8344,40 +8347,76 @@ void catenary_editor::render_catenary_sign_ui(std::size_t const Index, catenary:
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("A We indicator hung on the cantilever (card 13-2100): between the strut and the steady arm, where the gap between them fits the plate. Where it doesn't fit, the cantilever goes without it and the log says why"));
-	auto const *kind{catenary::sign_named(Data.sign)};
-	if (kind == nullptr)
+	if (auto const *kind{catenary::sign_named(Data.sign)}; kind != nullptr)
 	{
-		ImGui::PopItemWidth();
-		return;
-	}
-	ImGui::Indent();
-	if (auto const variants{catenary::sign_skins(*kind)}; variants > 1)
-	{
-		auto variant{std::clamp(Data.sign_skin, 1, variants)};
-		if (ImGui::SliderInt(STR_C("Indicator wear"), &variant, 1, variants))
+		ImGui::Indent();
+		if (auto const variants{catenary::sign_skins(*kind)}; variants > 1)
+		{
+			auto variant{std::clamp(Data.sign_skin, 1, variants)};
+			if (ImGui::SliderInt(STR_C("Indicator wear"), &variant, 1, variants))
+			{
+				auto changed{Data};
+				changed.sign_skin = variant;
+				apply(changed);
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("The texture variant of the plate: 1 is new, the next ones older"));
+		}
+		if (auto back{Data.sign_back}; ImGui::Checkbox(STR_C("Indicator facing the other way"), &back))
 		{
 			auto changed{Data};
-			changed.sign_skin = variant;
+			changed.sign_back = back;
+			apply(changed);
+		}
+		if (auto above{Data.sign_above}; ImGui::Checkbox(STR_C("Indicator above the strut"), &above))
+		{
+			auto changed{Data};
+			changed.sign_above = above;
 			apply(changed);
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The texture variant of the plate: 1 is new, the next ones older"));
+			ImGui::SetTooltip("%s", STR_C("Between the strut and its stay: in a clamp on a tube stay, hooked over a rod stay. Off: as on the card, between the steady arm and the strut"));
+		ImGui::Unindent();
 	}
-	if (auto back{Data.sign_back}; ImGui::Checkbox(STR_C("Indicator facing the other way"), &back))
+	// the second one, facing the other way (the user 2026-12-17): its own kind, wear and place; at the same place on one bar with the first
+	ImGui::PushID("sign2");
+	auto second{0};
+	for (std::size_t k = 0; k < catenary::kSigns.size(); ++k)
+	{
+		if (Data.sign2 == catenary::kSigns[k].name)
+			second = static_cast<int>(k) + 1;
+	}
+	if (ImGui::Combo(STR_C("Indicator on the other face"), &second, items.data(), static_cast<int>(items.size())))
 	{
 		auto changed{Data};
-		changed.sign_back = back;
-		apply(changed);
-	}
-	if (auto above{Data.sign_above}; ImGui::Checkbox(STR_C("Indicator above the strut"), &above))
-	{
-		auto changed{Data};
-		changed.sign_above = above;
+		changed.sign2 = second > 0 ? catenary::kSigns[static_cast<std::size_t>(second - 1)].name : std::string();
+		changed.sign2_skin = 1;
 		apply(changed);
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Between the strut and its stay: in a clamp on a tube stay, hooked over a rod stay. Off: as on the card, between the steady arm and the strut"));
-	ImGui::Unindent();
+		ImGui::SetTooltip("%s", STR_C("A second We indicator facing the other way than the first one, on its own: under the strut or above it. Where both are at one place they share the bar, back to back"));
+	if (auto const *kind{catenary::sign_named(Data.sign2)}; kind != nullptr)
+	{
+		ImGui::Indent();
+		if (auto const variants{catenary::sign_skins(*kind)}; variants > 1)
+		{
+			auto variant{std::clamp(Data.sign2_skin, 1, variants)};
+			if (ImGui::SliderInt(STR_C("Indicator wear"), &variant, 1, variants))
+			{
+				auto changed{Data};
+				changed.sign2_skin = variant;
+				apply(changed);
+			}
+		}
+		if (auto above{Data.sign2_above}; ImGui::Checkbox(STR_C("Indicator above the strut"), &above))
+		{
+			auto changed{Data};
+			changed.sign2_above = above;
+			apply(changed);
+		}
+		ImGui::Unindent();
+	}
+	ImGui::PopID();
 	ImGui::PopItemWidth();
 }
 

@@ -38,7 +38,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -878,6 +878,23 @@ void suspension_sign( suspension_reader &Suspension ) {
     else { Suspension.reader.report( entry.name, "\"sign\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, \"back\" and \"above\"" ); entry.sign.clear(); Suspension.good = false; }
 }
 
+// drugi wskaźnik: jak "sign", bez "back" (lico zawsze w drugą stronę niż pierwszego)
+void suspension_sign2( suspension_reader &Suspension ) {
+    auto &entry { Suspension.entry };
+    auto const &list { Suspension.list };
+    auto const *kind { list.empty() ? nullptr : sign_named( list[ 0 ] ) };
+    auto good_sign { kind != nullptr && list.size() <= 3 };
+    entry.sign2_skin = 1;
+    entry.sign2_above = false;
+    for( std::size_t k = 1; good_sign && k < list.size(); ++k ) {
+        if( list[ k ] == "above" && false == entry.sign2_above ) { entry.sign2_above = true; }
+        else if( k == 1 && list[ k ].size() == 1 && list[ k ][ 0 ] >= '1' && list[ k ][ 0 ] - '0' <= sign_skins( *kind ) ) { entry.sign2_skin = list[ k ][ 0 ] - '0'; }
+        else { good_sign = false; }
+    }
+    if( good_sign ) { entry.sign2 = list[ 0 ]; }
+    else { Suspension.reader.report( entry.name, "\"sign2\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant and \"above\"" ); entry.sign2.clear(); Suspension.good = false; }
+}
+
 void suspension_arrester_lead_at( suspension_reader &Suspension ) {
     auto &entry { Suspension.entry };
     auto const &list { Suspension.list };
@@ -956,6 +973,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "dismantled_turn", suspension_dismantled_turn },
     { "dismantled_tilt", suspension_dismantled_tilt },
     { "sign", suspension_sign },
+    { "sign2", suspension_sign2 },
     { "arrester_lead_at", suspension_arrester_lead_at },
     { "arrester_earth_at", suspension_arrester_earth_at },
     { "arrester_away", []( suspension_reader &Suspension ) { suspension_flag( Suspension, Suspension.entry.arrester_away, "\"arrester_away\" takes no values" ); } },
@@ -1175,6 +1193,7 @@ std::string written_suspension_fitting( suspension const &Entry ) {
     if( false == Entry.cord_band.empty() ) { text += " cord_band " + Entry.cord_band + " " + fixed_number( Entry.cord_band_at, 3 ); }
     if( false == Entry.pull_from.empty() ) { text += " pull_from " + Entry.pull_from; }
     if( false == Entry.sign.empty() ) { text += " sign " + Entry.sign + ( Entry.sign_skin > 1 ? " " + std::to_string( Entry.sign_skin ) : std::string() ) + ( Entry.sign_back ? " back" : "" ) + ( Entry.sign_above ? " above" : "" ); }
+    if( false == Entry.sign2.empty() ) { text += " sign2 " + Entry.sign2 + ( Entry.sign2_skin > 1 ? " " + std::to_string( Entry.sign2_skin ) : std::string() ) + ( Entry.sign2_above ? " above" : "" ); }
     return text;
 }
 

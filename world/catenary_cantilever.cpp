@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
+#include <optional>
 #include <iterator>
 #include <limits>
 #include <locale>
@@ -2618,6 +2619,13 @@ public:
     // u góry drugi na rurze odciągu, a na pręcie (6007) płaskownik zagięty w hak. Facing: +1 - lico w +X wysięgnika, -1 - w -X.
     // Części: "sign" (model Model spoza katalogu części, względem katalogu modeli), "sign_clamp", "sign_cord_clamp", "sign_bar" (bez
     // modelu: zero w dolnym końcu, X - szerokość, -Y - lico, scale: promień osi haka albo 0, wznios pręta na metr X, długość)
+    // druga tablica na tym samym płaskowniku, licem w drugą stronę (użytkownik 2026-12-17: wskaźniki po obu stronach wysięgnika)
+    struct sign_plate {
+        double romb { 0.762 };
+        double height { 0.762 };
+        double back { 0.0 };
+        std::string model;
+    };
     struct sign_input {
         double facing { 1.0 };
         bool above { false };
@@ -2627,12 +2635,16 @@ public:
         std::string model;
         std::string foot;
         std::string top;
+        std::string role { "sign" };    // rola tablicy ("sign2" - wskaźnik z drugiej strony, osobno)
+        std::optional<sign_plate> twin;
     };
     bool place_sign( sign_input const &Sign, std::string &Reason ) {
-        // cała tablica z zapasem na uszy uchwytów; bez zapasu; z tabliczką nad rombem obok górnego członu (4 cm od osi rur)
-        if( place_sign_at( Sign, Sign.height + 2.0 * kSignMargin, kSignMargin, 0.0, Reason ) ) { return true; }
-        if( place_sign_at( Sign, Sign.height, 0.0, 0.0, Reason ) ) { return true; }
-        return Sign.romb < Sign.height && place_sign_at( Sign, Sign.romb, 0.0, 0.039, Reason );
+        // cała tablica z zapasem na uszy uchwytów; bez zapasu; z tabliczką nad rombem obok górnego członu (4 cm od osi rur);
+        // z drugą tablicą odstęp wg wyższej z nich, bez tabliczki obok członu (płaskownik w osi rur)
+        auto const height { Sign.twin.has_value() ? std::max( Sign.height, Sign.twin->height ) : Sign.height };
+        if( place_sign_at( Sign, height + 2.0 * kSignMargin, kSignMargin, 0.0, Reason ) ) { return true; }
+        if( place_sign_at( Sign, height, 0.0, 0.0, Reason ) ) { return true; }
+        return false == Sign.twin.has_value() && Sign.romb < Sign.height && place_sign_at( Sign, Sign.romb, 0.0, 0.039, Reason );
     }
 
 private:
@@ -2674,8 +2686,9 @@ private:
         put( place( "sign_cord_clamp", footpart->name, foot, T.normal, rest_axis( Sign.above ? "-z" : "+z" ) ) );
         if( false == hook ) { put( place( "sign_clamp", toppart->name, top, S.normal * -1.0, rest_axis( "-z" ) ) ); }
         auto const low { foot + T.normal * footpart->eye };
-        // hak: płaskownik przechodzi obok pręta, od strony lica
-        auto const aside { hook ? std::max( Aside, kSignRod + kSignBarHalf ) : Aside };
+        // hak: płaskownik przechodzi obok pręta, od strony lica; z drugą tablicą tak daleko, żeby ona minęła pręt
+        auto aside { hook ? std::max( Aside, kSignRod + kSignBarHalf ) : Aside };
+        if( hook && Sign.twin.has_value() ) { aside = std::max( aside, kSignRod + 2.0 * kSignBarHalf + Sign.twin->back ); }
         double const turned[ 9 ] { 0.0, -Sign.facing, 0.0, Sign.facing, 0.0, 0.0, 0.0, 0.0, 1.0 };
         cantilever_placement bar;
         bar.role = "sign_bar";
@@ -2689,7 +2702,7 @@ private:
         bar.scale[ 2 ] = Gap + kSignBarEnd + ( hook ? 0.0 : kSignBarEnd );
         m_result.parts.push_back( bar );
         cantilever_placement plate;
-        plate.role = "sign";
+        plate.role = Sign.role;
         plate.part = "sign";
         plate.model = Sign.model;
         plate.position[ 0 ] = Sign.facing * ( aside + kSignBarHalf + Sign.back );
@@ -2697,6 +2710,16 @@ private:
         plate.position[ 2 ] = low.z + Low;
         std::ranges::copy( turned, std::begin( plate.rotation ) );
         m_result.parts.push_back( plate );
+        if( Sign.twin.has_value() ) {
+            // tyłem do drugiego boku płaskownika
+            double const back[ 9 ] { 0.0, Sign.facing, 0.0, -Sign.facing, 0.0, 0.0, 0.0, 0.0, 1.0 };
+            cantilever_placement other { plate };
+            other.role = "sign2";
+            other.model = Sign.twin->model;
+            other.position[ 0 ] = Sign.facing * ( aside - kSignBarHalf - Sign.twin->back );
+            std::ranges::copy( back, std::begin( other.rotation ) );
+            m_result.parts.push_back( other );
+        }
         return true;
     }
     // punkt członu na samej rurze / pręcie (położenie względem początku części)
@@ -2769,27 +2792,54 @@ void add_brace( cantilever_catalog const &Catalog, std::string const &Label, ass
     Result.warnings.push_back( "cantilever " + Label + ": the brace 6506 doesn't fit, left out (" + reason + ")" );
 }
 
-// wskaźnik We (wpis "sign" podwieszenia): "#sign" = 1 / -1 - strona lica; obejmy z podmian albo 4210-02 / 4760-01
-void add_sign( cantilever_input const &Input, std::string const &Label, std::string const &Facing, assembler &Builder, cantilever_result &Result ) {
+// wskaźniki We (wpisy "sign" i "sign2" podwieszenia): "#sign" = 1 / -1 - strona lica pierwszego, "#sign2" - drugi, licem w drugą
+// stronę; oba w tym samym miejscu (pod ukośnikiem albo nad nim) - na jednym płaskowniku, tyłem do siebie, inaczej każdy osobno.
+// Obejmy z podmian albo 4210-02 / 4760-01
+void add_sign( cantilever_input const &Input, std::string const &Label, assembler &Builder, cantilever_result &Result ) {
     auto const given = [ &Input ]( std::string const &Role, std::string const &Default ) {
         auto const lookup { Input.overrides.find( Role ) };
         return lookup != Input.overrides.end() ? lookup->second : Default;
     };
-    std::string reason;
-    auto const parts { Result.parts };
-    assembler::sign_input plate;
-    plate.facing = Facing == "-1" ? -1.0 : 1.0;
-    plate.above = given( "#sign_above", "0" ) == "1";
-    plate.height = std::stod( given( "#sign_height", "0.762" ) );
-    plate.romb = std::stod( given( "#sign_romb", std::to_string( plate.height ) ) );
-    plate.back = std::stod( given( "#sign_bulge", "0" ) );
-    plate.model = given( "#sign_model", "" );
-    plate.foot = given( "sign_cord_clamp", "4210-02" );
-    plate.top = given( "sign_clamp", "4760-01" );
-    if( false == Builder.place_sign( plate, reason ) ) {
-        Result.parts = parts;
-        Result.warnings.push_back( "cantilever " + Label + ": the indicator doesn't fit, left out (" + reason + ")" );
+    auto const plate_of = [ &given ]( std::string const &Key ) {
+        assembler::sign_plate plate;
+        plate.height = std::stod( given( Key + "_height", "0.762" ) );
+        plate.romb = std::stod( given( Key + "_romb", std::to_string( plate.height ) ) );
+        plate.back = std::stod( given( Key + "_bulge", "0" ) );
+        plate.model = given( Key + "_model", "" );
+        return plate;
+    };
+    auto const first { Input.overrides.contains( "#sign" ) };
+    auto const second { Input.overrides.contains( "#sign2" ) };
+    auto const facing { given( "#sign", "1" ) == "-1" ? -1.0 : 1.0 };
+    auto const facing2 { given( "#sign2", "-1" ) == "-1" ? -1.0 : 1.0 };
+    auto const above { given( "#sign_above", "0" ) == "1" };
+    auto const above2 { given( "#sign2_above", "0" ) == "1" };
+    auto const place = [ & ]( std::string const &Key, double const Facing, bool const Above, bool const Twin ) {
+        auto const own { plate_of( Key ) };
+        assembler::sign_input sign;
+        sign.facing = Facing;
+        sign.above = Above;
+        sign.height = own.height;
+        sign.romb = own.romb;
+        sign.back = own.back;
+        sign.model = own.model;
+        sign.role = Key.substr( 1 );
+        sign.foot = given( "sign_cord_clamp", "4210-02" );
+        sign.top = given( "sign_clamp", "4760-01" );
+        if( Twin ) { sign.twin = plate_of( "#sign2" ); }
+        std::string reason;
+        auto const parts { Result.parts };
+        if( false == Builder.place_sign( sign, reason ) ) {
+            Result.parts = parts;
+            Result.warnings.push_back( "cantilever " + Label + ": the indicator doesn't fit, left out (" + reason + ")" );
+        }
+    };
+    if( first && second && above == above2 ) {
+        place( "#sign", facing, above, true );
+        return;
     }
+    if( first ) { place( "#sign", facing, above, false ); }
+    if( second ) { place( "#sign2", facing2, above2, false ); }
 }
 
 bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme const &Scheme, cantilever_input const &Input, cantilever_result &Result ) {
@@ -2809,7 +2859,7 @@ bool solve_cantilever_once( cantilever_catalog const &Catalog, cantilever_scheme
     assembler builder { Catalog, Scheme, Input, registration, Result };
     if( false == builder.run( assembly->steps ) ) { return false; }
     if( builder.role_given( "link" ) && Result.find( "link" ) == nullptr ) { add_brace( Catalog, label, builder, Result ); }
-    if( auto const sign { Input.overrides.find( "#sign" ) }; sign != Input.overrides.end() ) { add_sign( Input, label, sign->second, builder, Result ); }
+    if( Input.overrides.contains( "#sign" ) || Input.overrides.contains( "#sign2" ) ) { add_sign( Input, label, builder, Result ); }
 
     // wartości z nazwami używanymi przez wysięgniki przechylne
     if( vec2 strut; builder.line_direction( "strut", strut ) ) { Result.strut_angle = std::atan2( strut.z, -strut.y ); }

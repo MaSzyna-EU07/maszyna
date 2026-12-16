@@ -458,10 +458,10 @@ pole_guys( guy_pole const &Pole, std::vector<catenary::pole_guy> const &Guys, st
 
 std::string arrester_skin( std::string const &Fitting, std::string const &Skin, std::string const &Default );
 // tekstura wskaźnika We z wpisu podwieszenia (wariant zużycia od 1; spoza zakresu - pierwszy)
-std::string sign_skin( catenary::suspension const &Data ) {
-    auto const *kind { catenary::sign_named( Data.sign ) };
+std::string sign_skin( std::string_view const Sign, int const Skin ) {
+    auto const *kind { catenary::sign_named( Sign ) };
     if( kind == nullptr ) { return "none"; }
-    auto const variant { std::clamp( Data.sign_skin, 1, catenary::sign_skins( *kind ) ) };
+    auto const variant { std::clamp( Skin, 1, catenary::sign_skins( *kind ) ) };
     return kind->skins[ static_cast<std::size_t>( variant - 1 ) ];
 }
 // sztywna linka (Cu 9812-6): krzywa Béziera od A w kierunku TowardA do B, wchodząca w B w kierunku IntoB, z lekkim zwisem
@@ -1753,6 +1753,15 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         input.overrides[ "#sign_bulge" ] = std::to_string( sign->back );
         input.overrides[ "#sign_model" ] = sign->model;
     }
+    // drugi, licem w drugą stronę niż pierwszy (bez pierwszego - w -X, jak pierwszy z "back")
+    if( auto const *sign { catenary::sign_named( data.sign2 ) }; sign != nullptr ) {
+        input.overrides[ "#sign2" ] = data.sign_back && false == data.sign.empty() ? "1" : "-1";
+        input.overrides[ "#sign2_above" ] = data.sign2_above ? "1" : "0";
+        input.overrides[ "#sign2_height" ] = std::to_string( sign->height );
+        input.overrides[ "#sign2_romb" ] = std::to_string( sign->romb );
+        input.overrides[ "#sign2_bulge" ] = std::to_string( sign->back );
+        input.overrides[ "#sign2_model" ] = sign->model;
+    }
 
     catenary::cantilever_pole const *pole { nullptr };
     catenary::cantilever_pole onmast;
@@ -2449,7 +2458,8 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             skin = ( standing != nullptr && false == standing->foundation_skin.empty() ? foundation_variant( standing->foundation_skin, data.foundation_skin, false ) : std::string( "none" ) );
         }
         else if( placement.role == "arrester" ) { skin = arrester_skin( fittingskin, arresterskin, arresterskin_default ); }
-        else if( placement.role == "sign" ) { skin = sign_skin( data ); }
+        else if( placement.role == "sign" ) { skin = sign_skin( data.sign, data.sign_skin ); }
+        else if( placement.role == "sign2" ) { skin = sign_skin( data.sign2, data.sign2_skin ); }
         else if( auto const *own { Catalog.part( placement.part ) }; own != nullptr && false == own->skin.empty() ) { skin = arrester_skin( fittingskin, own->skin, own->skin_default ); }
         auto modelfile { placement.model.empty() ? Catalog.models() + placement.part : placement.model };
         if( placement.role == "foundation" && skin != "none" ) { modelfile = foundation_variant( modelfile, data.foundation_variant, true ); }
@@ -10390,12 +10400,16 @@ namespace {
 // sekundy): druty, słup i wszystko, co od nich zależy, zostaje, więc bez przęseł łańcucha, kotwień i uszynienia
 bool
 only_sign_changed( catenary::suspension const &Old, catenary::suspension const &New ) {
-    if( Old.sign == New.sign && Old.sign_skin == New.sign_skin && Old.sign_back == New.sign_back && Old.sign_above == New.sign_above ) { return false; }
+    if( Old.sign == New.sign && Old.sign_skin == New.sign_skin && Old.sign_back == New.sign_back && Old.sign_above == New.sign_above
+     && Old.sign2 == New.sign2 && Old.sign2_skin == New.sign2_skin && Old.sign2_above == New.sign2_above ) { return false; }
     auto same { New };
     same.sign = Old.sign;
     same.sign_skin = Old.sign_skin;
     same.sign_back = Old.sign_back;
     same.sign_above = Old.sign_above;
+    same.sign2 = Old.sign2;
+    same.sign2_skin = Old.sign2_skin;
+    same.sign2_above = Old.sign2_above;
     return catenary::write_suspension( same ) == catenary::write_suspension( Old );
 }
 

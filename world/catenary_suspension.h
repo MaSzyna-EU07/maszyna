@@ -160,6 +160,12 @@ struct suspension {
     // nad ukośnikiem, do odciągu ukośnika (dopisek "above"; Jan 2026-12-06: katalogowego, pod ukośnikiem, w terenie prawie nie ma):
     // dół w uchwycie 4760-01 na ukośniku, góra na rurze odciągu w drugim, na pręcie odciągu płaskownik zagięty w hak
     bool   sign_above { false };
+    // drugi wskaźnik, licem w drugą stronę niż pierwszy (użytkownik 2026-12-17: wskaźniki po obu stronach wysięgnika, niezależne od
+    // siebie, każdy pod ukośnikiem albo nad nim): wpis "sign2 <wskaźnik> [<wariant>] [above]"; w tym samym miejscu co pierwszy -
+    // na jednym płaskowniku, tyłem do niego. Bez pierwszego - sam, licem w -X wysięgnika (jak pierwszy z "back")
+    std::string sign2;
+    int    sign2_skin { 1 };
+    bool   sign2_above { false };
     // słup wyżej (+) albo niżej (−) względem główki szyny, m (Jan 2026-12-01; słup na nasypie / w wykopie): model słupa i fundamentu,
     // wierzch i najwyższe mocowanie idą o tyle, wysięgnik dalej na wysokości przewodów. Wpis "pole_lift <m>" (do ±kPoleLiftMax);
     // tylko wpis, który stawia słup
