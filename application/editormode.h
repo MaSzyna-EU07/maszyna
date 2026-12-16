@@ -34,6 +34,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorCommands.hpp"
+#include "application/editorcommandmenu.h"
+#include "editor/editorZielsko.hpp"
+#include "editor/editorTreeGenX.hpp"
+#include "world/trees/treeskeleton.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorMinimap.hpp"
@@ -59,6 +64,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGauge.hpp"
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorParcel.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -116,11 +122,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool is_command_processor() const override;
 	// takes the last change back; changes made together (e.g. to the models of a selection) are taken back together
 	void undo_last();
-	static bool focus_active();
 	static void  set_focus_active(bool isActive);
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
 	void toggle_ortho();
+	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
+	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
+	// command can't be run now (run_command), or no command has the key (command_key)
+	std::uint8_t command_scopes() const;
+	bool run_command(editor_commands::command const Id);
+	bool command_enabled(editor_commands::command const Id) const;
+	bool command_on(editor_commands::command const Id) const;
+	bool command_key(int const Key, int const Mods);
+	// the entry of a menu for a command, run when clicked: returns true when it ran
+	bool command_menu_item(editor_commands::command const Id);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }
@@ -160,6 +175,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 position{0.0};
 			glm::vec3 rotation{0.0f};
 			glm::vec3 scale{1.0f};
+			std::optional<scene::layer_handle> layer; // the layer it goes back to, kept as it's taken out; none: the one of the step
 		};
 
 		Action action{Action::Other};
@@ -191,6 +207,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<kilometrage::state> kilometrage; // the kilometrage before the change (Action::Kilometrage)
 		std::vector<float> lamps; // the states the lamps of a model start with in the scenery, before the change (Action::Lamps)
 		std::vector<array_copy> copies; // models an array added to the one it was made of
+		bool copies_removed{false}; // the step took the copies out of the scene instead: undo puts them back, redo takes them out
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
 		// a model of an area fill as it stood
@@ -413,6 +430,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the heightmap terrain of the scenery (terrain/<name>/): chunks, sculpting, painting, water
 	void render_terrain_ui();
+	// the panels of render_terrain_ui: the settings of the terrain tool chosen, one panel a tool, then what all of them share
+	void render_terrain_tool_panel();
+	void render_terrain_chunks_panel();
+	void render_terrain_spacing_panel();
+	void render_terrain_brush_panel();
+	void render_terrain_materials_panel();
+	void render_terrain_fill_panel();
+	// the outline of the fill cut as a hole or closed, grass grown in it or taken away
+	void render_terrain_outline_tools();
+	void render_terrain_water_panel();
+	// the bodies of water made, the one chosen changed
+	void render_terrain_water_list();
+	void render_terrain_modifiers_panel();
+	void render_terrain_files_panel();
+	// the slopes of the formation modifiers made natural, in the panel of the modifiers
+	void render_natural_slopes_ui();
 	// the terrain as a field of work of its own: the terrain tools and the orthophoto in the tool options window
 	void render_terrain_tool_options();
 	// opens or leaves the terrain; leaving it puts the terrain tools away, so the mouse doesn't stay with them
@@ -818,6 +851,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const;
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
+	// TreeGenX: the trees of the generator planted on the scenery
+#include "application/editormodetreegenx.h"
 
 	// the fields (editormodefields.cpp): surfaces cut out of the terrain within the outline of the Fill tool, each with a material
 	// of its own, kept in a list to be changed later; painted into the paint of the chunks, or as a mesh of its own over a hole
@@ -837,7 +872,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a field made wavy: rolling hills, furrows of a field, bumps, long waves, a hollow or a mound
 	struct terrain_waves
 	{
-		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, count };
+		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, field, count };
 		// the profile of a wave: rounded as a sine, sharp ridges, sharp valleys, terraces, flat tops; how sharp it goes
 		enum profile { smooth, ridges, valleys, terraces, plateaus, profiles };
 		bool on{false};
@@ -851,8 +886,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float sharpness{0.5f}; // 0..1: 0 the profile still rounded, 1 its corners and edges as sharp as it gets
 		int steps{4}; // of the terraces, from the bottom of a wave to its top
 		float roughness{0.0f}; // 0..1, small bumps over the whole surface, as clods of a field
+		// the cultivated field: the rows (height and length above) along the angle, or along the longest side of the outline
+		bool auto_direction{true};
+		float drift{0.8f}; // metres the rows wander sideways over a hundred, as a tractor drives them
+		float lands{30.0f}; // metres, of the lands ploughed with a crown in the middle and a dead furrow between them; 0: none
+		float land_height{0.12f}; // metres, of the crown of a land over its dead furrows
+		float headland{18.0f}; // metres, of the headland along the edge, where the tractor turns and the rows go round; 0: none
+		float tramlines{24.0f}; // metres between the tramlines, the two ruts of the sprayer; 0: none
+		float ruts{0.07f}; // metres, how deep the ruts of the tramlines go
 	};
 	terrain_waves m_waves;
+	// the crop sown in the field cut out: 0 none (the material of the palette, the grass chosen), else a preset of
+	// editormodefields.cpp which gives the material, the 3D grass and the layout of the field
+	int m_crop{0};
+	float m_crop_sown{0.f}; // stalks per square metre of the crop sown in the field cut out, "dens=" of its field
+	void render_crop_options();
+	// the preset Crop put in the settings of the Fields: the waves of the ground, the edge
+	void choose_crop(int Crop);
+	// the kinds of the grass palette named as the crops take the plants of the presets as they are now
+	void update_crop_kinds();
+	void render_field_layout();
+	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
+	void sow_crop(heightmap::surface_patch &Patch);
+	// From data: the outline of the field taken from the cadastral parcels of ULDK (GUGiK), a click on the ground or the number
+	bool m_parcel_click{false};
+	std::array<char, 64> m_parcel_number{};
+	std::vector<std::vector<glm::dvec2>> m_parcels; // taken so far, joined into the outline
+	std::vector<std::string> m_parcel_ids;
+	std::string m_parcel_status;
+	void render_parcel_options();
+	parcel::request m_parcel_request; // the parcel being fetched, in a thread of its own
+	bool m_parcel_add{false}; // what's being fetched is joined to those taken
+	// the parcel under World (or of Number when it isn't empty) asked for; Add: joined to those taken, or taken away when it's one
+	// of them. The answer is taken by parcel_answer() once it has come
+	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
+	void parcel_answer();
+	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
+	void grow_patch_grass(heightmap::surface_patch const &Patch);
+	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned
+	void paint_tramlines(heightmap::surface_patch const &Patch);
 	heightmap::modifier::natural_shape m_natural{0.8, 15.0, 0.15, 0.3, 0.08};
 	int m_patch_selected{-1}; // field chosen in the list
 	heightmap::surface_patch m_patch_edit; // its copy the widgets edit, kept while one of them is held
@@ -942,7 +1014,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// replaces the chosen triangles of the chosen terrain files with chunks of heightmap terrain of their shape, painted with
 	// their materials; the files lose them on save. returns: summary for the user
 	std::string convert_ground();
-	void render_ground_conversion();
+	// the conversion of the terrain files (.txtf/.btf) to heightmap terrain: its button, the choice of files and materials
+	void render_terrain_conversion();
 	// handles a click of the chunk, spacing and water tools (Shift: the other way round)
 	void handle_terrain_click(bool const Shift);
 	// writes the changes to the files of scenery opened for editing (Ctrl+S)
@@ -2522,6 +2595,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		char const *tooltip;
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
+		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
 	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
@@ -2582,7 +2656,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_selection();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra; }
-	bool track_shortcut(int const Key);
+	bool track_shortcut(editor_commands::command const Command);
 	bool track_busy() const; // something going on in the mode, which Esc drops before it leaves the mode
 	std::string track_mode_name() const;
 	void render_turnout_ui();
@@ -2720,7 +2794,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable bool m_follow_preview{false};
 	glm::dvec3 lay_bed(glm::dvec3 const &Point);
 	std::optional<glm::dvec3> m_cursor_override;
-	bool sweep_grabs(glm::dvec3 const &Point);
 	// menu of the path a click of the right mouse button lands on
 	struct track_context
 	{
@@ -3318,6 +3391,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_select(scene::instance_handle const Instance);
 	std::string signal_next_name(std::string const &Name) const;
 	void render_signal_ui();
+	// More settings of the signals: the plate and the link of the one placed next, and the settings all the next ones take
+	void render_signal_own_settings(signal_template const *Armed);
+	// the fields of the plate of the signal placed next; true while a texture is typed or the one typed isn't there
+	bool render_signal_plate_fields();
+	void render_signal_defaults(signal_template const *Armed);
 	void render_signal_palette();
 	void render_signal_selected();
 	// the paths reading the signal, each turned the other way or removed, a path picked or the one the editor gives. returns: true when they changed
@@ -3363,6 +3441,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	// the digits typed are the span of the next pole from the last one
@@ -3437,12 +3516,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void sweep_measure();
 	sweep_node::state sweep_definition() const;
 	void sweep_create();
-	void sweep_apply();
 	void sweep_delete(sweep_node &Sweep);
-	void sweep_edit(sweep_node &Sweep);
 	std::vector<sweep_node *> sweeps_near(TTrack const &Track) const;
 	bool sweep_press();
-	void sweep_drag();
 	void sweep_release();
 	// the same at a point of the world: Anywhere takes the press however far from the track it is
 	bool sweep_press_at(glm::dvec3 const &Point, bool const Anywhere);

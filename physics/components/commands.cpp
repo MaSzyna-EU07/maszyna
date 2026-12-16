@@ -137,10 +137,11 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 {
 	if (Command == VehicleCommand::mainController)
 	{
-		// sent as MainCtrlPosForCoupled(), passed on unchanged
-		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
+		// sent as MainCtrlPosForCoupled(), passed on unchanged. an event of a scenery can give any number: the position is an
+		// index of the tables of the controller, so one below zero isn't taken, as one above the last isn't
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
-			mainCtrlPos = position;
+			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
 			if (delayCtrlFlag)
 			{
 				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
@@ -153,9 +154,9 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	}
 	else if (Command == VehicleCommand::secondaryController)
 	{
-		if (scndCtrlPosNo >= floor(CValue1))
+		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= scndCtrlPosNo)
 		{
-			scndCtrlPos = static_cast<int>(floor(CValue1));
+			scndCtrlPos = static_cast<int>(requested);
 			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
 				lineContactors.RestartSwitchTimer();
 		}
@@ -342,9 +343,6 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 			SecuritySystem.set_cabsignal();
 		OK = true; // true, gdy można usunąć komendę
 	}
-	/*naladunek/rozladunek*/
-	// TODO: have these commands leverage load exchange system instead
-	// TODO: CValue1 defines amount to load/unload
 	else
 	{
 		return false;
@@ -704,6 +702,9 @@ bool setOrClear(DamageSet &damage, int const number)
 } // namespace
 
 // RunCommand() for the load and the damage; returns whether the command is one of them
+// naladunek/rozladunek
+// TODO: have these commands leverage load exchange system instead
+// TODO: CValue1 defines amount to load/unload
 bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValue1, double CValue2, std::string_view const Argument, bool &OK)
 {
 	if (Command == VehicleCommand::load)

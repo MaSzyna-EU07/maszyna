@@ -84,7 +84,7 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 	auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 	{
-		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->controlled->MainCtrlPowerPos() > 0)
 		{
 			OnCommand_mastercontrollerdecrease(Train, Command);
 		}
@@ -111,7 +111,7 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 	auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 	{
-		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->controlled->MainCtrlPowerPos() > 0)
 		{
 			OnCommand_mastercontrollerdecreasefast(Train, Command);
 		}

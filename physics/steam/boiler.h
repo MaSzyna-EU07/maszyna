@@ -117,7 +117,6 @@ class boiler
 	bool fusible_plug_melted{false};
 	boiler_output last{};
 
-	double carbon_air() const; // kg of air a kg of coal needs
 	double heat_capacity_superheater() const;
 	double working_pressure() const; // Pa gauge
 

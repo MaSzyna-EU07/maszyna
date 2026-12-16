@@ -12,7 +12,18 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+
+// returns: true for a name of which only the first event loaded is kept, event_manager::insert() throws the later ones away: a name
+// with a cross (#), as the W28 signs give theirs, and for now those of W5 (lineinfo:), of the horn (_warning) and of SHP (_shp)
+inline
+bool
+keeps_first_only( std::string_view const Name ) {
+    return Name.starts_with( '#' )
+        || Name.ends_with( "lineinfo:" )
+        || Name.ends_with( "_warning" )
+        || Name.ends_with( "_shp" ); }
 
 // the events of a repeated name (event_manager::insert()): they follow in the order of their statements in the scenery file, whatever
 // order the regions of the logic load in and are let go of (world.regions). the first of them in the file leads: it doesn't run, the
@@ -29,10 +40,12 @@ public:
             fileFirsts.insert_or_assign( Name, Order );
             noteFirst( Name, Order ); }
     // returns: true if Event, the only event of its name loaded, leads the name: it is the first of the name in the file as the logic
-    // cache gives it, so a whole load ignores it as it does when the events after it are in. without the cache the first isn't known
+    // cache gives it, so a whole load ignores it as it does when the events after it are in. without the cache the first isn't known.
+    // the first of a name of which only the first is kept has no events after it to run instead, so it never leads, though the cache
+    // lists its name as repeated
     bool
         LeadsAlone( Event_ const &Event, bool const Joined ) const {
-            if( Joined ) {
+            if( Joined || keeps_first_only( Event.m_name ) ) {
                 return false;
             }
             auto const first { fileFirsts.find( Event.m_name ) };

@@ -314,6 +314,41 @@ fall_day 305
 stiffness 0.7
 )tree"};
 
+// the Lombardy poplar of the rows along the roads, narrow and tall
+constexpr std::string_view lombardy_poplar{R"tree(
+id topola_wloska
+name "Topola włoska"
+growth colonisation
+crown column
+leaves heart
+height 20 30
+crown_base 0.08
+crown_width 0.18
+trunk_radius 0.022
+trunk_wobble 0.03
+trunk_lean 0.01
+attractors 9000
+influence 4
+kill 1.0
+tropism_up 0.3
+wander 0.2
+twigs 3
+twig_length 0.2
+leaf_size 0.09
+leaf_density 40
+leaf_budget 11000
+twig_radius 0.012
+bark 96 90 80
+leaf_summer 64 96 46
+leaf_spring 120 160 70
+leaf_autumn 210 180 60
+bud_day 105
+full_leaf_day 135
+colour_day 280
+fall_day 300
+stiffness 0.8
+)tree"};
+
 constexpr std::string_view lime{R"tree(
 id lipa_drobnolistna
 name "Lipa drobnolistna"
@@ -546,7 +581,7 @@ stiffness 0.9
 using builtin = std::pair<std::string_view, std::string_view>;
 constexpr std::array builtins{builtin{"sosna_zwyczajna", pine},      builtin{"swierk_pospolity", spruce},    builtin{"dab_szypulkowy", oak},
                               builtin{"brzoza_brodawkowata", birch}, builtin{"mirabelka", mirabelle},        builtin{"wierzba_placzaca", weeping_willow},
-                              builtin{"olsza_czarna", alder},        builtin{"topola_czarna", black_poplar}, builtin{"lipa_drobnolistna", lime},
+                              builtin{"olsza_czarna", alder},        builtin{"topola_czarna", black_poplar}, builtin{"topola_wloska", lombardy_poplar}, builtin{"lipa_drobnolistna", lime},
                               builtin{"klon_zwyczajny", maple},      builtin{"robinia_akacjowa", robinia},   builtin{"buk_zwyczajny", beech},
                               builtin{"grab_pospolity", hornbeam},   builtin{"tarnina", blackthorn}};
 

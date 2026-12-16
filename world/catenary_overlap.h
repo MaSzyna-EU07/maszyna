@@ -36,7 +36,8 @@ struct overlap_card {
     double lift { 0.15 };               // poderwanie przewodu schodzącego do kotwienia
     double common { 0.0 };              // wspólna bieżnia c (opis)
     double height { 1.70 };             // hk sieci pracującej
-    double anchor_rope { 6.70 }, anchor_wire { 6.70 };   // kotwienie liny i przewodów nad główką szyny
+    double anchor_rope { 6.70 };        // kotwienie liny i przewodów nad główką szyny
+    double anchor_wire { 6.70 };
     std::vector<overlap_pole> poles;
     // pierwszy słup, na którym pracuje albo jest poderwana któraś sieć (tam klika użytkownik); poles.size() gdy żadnego
     std::size_t first_crossing() const;

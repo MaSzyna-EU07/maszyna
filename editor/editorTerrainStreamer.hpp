@@ -72,6 +72,8 @@ class terrain_streamer
 	editor_terrain *terrain_at(double X, double Z) const;
 	// height of the terrain at (X,Z); false where there's no chunk in memory
 	bool height_at(double X, double Z, double &Height) const;
+	// the same, the chunk read from its file first if it isn't in memory
+	bool height_at(double X, double Z, double &Height, bool Load);
 	// the first point of the ground along the ray from the origin, within the reach; false if it meets none
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
@@ -161,6 +163,12 @@ class terrain_streamer
 	bool grass_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, std::function<double(double X, double Z)> const &Amount)
 	{
 		return grass_area(Min, Max, Kind, Erase, true, Amount);
+	}
+	// the material of the palette entry Layer painted within the rectangle, Amount (0..1) of the way at each paint sample as
+	// Amount gives it for its place; the chunks are loaded where needed
+	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, std::function<double(double X, double Z)> const &Amount)
+	{
+		return paint_area(Min, Max, Layer, true, Amount);
 	}
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }

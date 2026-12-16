@@ -46,7 +46,6 @@ float CSkyDome::m_zenithymatrix[ 3 ][ 4 ] = {
 CSkyDome::CSkyDome (int const Tesselation) :
                m_tesselation( Tesselation ) {
 
-//	SetSunPosition( glm::vec3(75.0f, 0.0f, 0.0f) );
 	SetTurbidity( Global.fTurbidity );
 	SetExposure( true, 10.0f );
     SetOvercastFactor( 0.05f );
@@ -227,7 +226,6 @@ void CSkyDome::RebuildColors() {
 		const float gamma = std::acos( std::clamp( glm::dot( vertex, m_sundirection ), -1.0f, 1.0f ) );
 
 		// warning : major hack!!! .. i had to do something with values under horizon
-		//vertex.y = Clamp<float>( vertex.y, 0.05f, 1.0f );
 		if ( vertex.y < 0.05f ) vertex.y = 0.05f;
 
 //		from paper:

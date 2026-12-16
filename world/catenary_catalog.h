@@ -93,7 +93,7 @@ private:
     std::vector<catalog_group> m_groups;
     std::vector<catalog_family> m_families;
     std::vector<catalog_polegroup> m_polegroups;
-    std::map<std::string, int> m_arms;  // zestaw ramion -> liczba przewodów jezdnych
+    std::map<std::string, int, std::less<>> m_arms;  // zestaw ramion -> liczba przewodów jezdnych
 };
 
 // wynik doboru karty
