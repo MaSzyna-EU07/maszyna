@@ -856,6 +856,24 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+    // Update() in its three stages, which vehicle_table::update() with physics.parallelupdate makes for all the vehicles one
+    // stage after another: what comes before the movement of the physics (the driver among it), the movement
+    // (physics::Vehicle::ComputeMovement(), which acts on the vehicle and those coupled with it or next to it only), and what
+    // follows it (the move along the tracks with its events, the pantographs, the load)
+    enum class UpdateStage : std::uint8_t {
+        finished, // Update() returns true
+        failed, // Update() returns false
+        settling, // the physics off, a vehicle off the track still settling on the ground
+        moving // the movement and what follows it to do
+    };
+    UpdateStage UpdateBeforeMovement( double dt1 );
+    void UpdateMovement( double dt, double dt1 );
+    bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // physics.parallelupdate: the shape of the track under the vehicle (ts) of its stage before the movement, taken ahead of that
+    // stage on a thread of vehicle_table::update_staged(). it reads the vehicle's own axles and place and the tracks only, and
+    // writes nothing but what it keeps aside; the stage of the same update takes it in place of its own when the tracks didn't
+    // change since, see updateTrackParameters()
+    void TakeTrackShapeAhead();
     // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
     // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
     // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
@@ -871,6 +889,30 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // what changed the tracks, the switches and anything the events do: TTrack::layout_stamp(), TTrack::change_stamp(),
+    // basic_event::runs()
+    using tracks_stamp = std::array<std::uint64_t, 3>;
+    static tracks_stamp tracksStamp();
+    // the shape of the track under the vehicle, from its axles and its track
+    void computeTrackShape( TTrackShape &Shape );
+    // the shape taken by TakeTrackShapeAhead(), with the stamp of the tracks then, until the next UpdateBeforeMovement() takes it
+    struct track_shape_ahead {
+        TTrackShape shape;
+        tracks_stamp stamp {};
+        bool taken { false };
+    };
+    track_shape_ahead m_trackahead;
+    // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
+    class off_track_watch;
+    // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
+    bool offTrackTimed { false };
+    double offTrackTook { 0.0 };
+    // a warning in the log when the stages of the update of the vehicle off the track took long, once a second at most
+    void reportOffTrackTime( double frame );
+    // what follows the movement in Update(), without telling the time of the stages
+    bool finishUpdate( double dt, double dt1, UpdateStage Stage );
+    // the distance of the movement of the physics, from UpdateMovement() to what follows it
+    double stagedMove { 0.0 };
     // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
     // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
     struct KinematicState {
@@ -895,7 +937,8 @@ private:
     // whether the air raises the arms of the pantographs and the low voltage lets it
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    void updateTrackParameters();
+    // Ahead: the shape of the track taken ahead in this update, see TakeTrackShapeAhead()
+    void updateTrackParameters( bool Ahead );
     // the track without rails the vehicle runs off: that of the axle it is tied to (MyTrack, the trailing one in the direction
     // of travel), or the one under either outer axle where the rails are missing (derailment::rails_missing(), a derailer
     // closed); nullptr on the rails
@@ -905,7 +948,7 @@ private:
     void updateDriver( double dt1 );
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
-    double moveByPhysics( double dt, double dt1 );
+    void moveByPhysics( double moveLength, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
@@ -1359,6 +1402,9 @@ public:
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
+    // the update of the vehicles in its stages, the movement of the physics on the threads (physics.parallelupdate), see the definition
+    void
+        update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed );
     // legacy method, sends list of vehicles over network
     void
         DynamicList( bool const Onlycontrolled = false ) const;
@@ -1413,11 +1459,31 @@ private:
     // the facts of the vehicle at Index in the table, once the places of all of them are set
     void
         take_facts( std::size_t const Index );
-    // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
-    // group of each root, the groups done on the threads and in the main thread
+    // the facts of all the vehicles but those left alone in Coarse (physics.lod), on the threads of worker_pool
+    void
+        take_all_facts( std::vector<std::uint8_t> const &Coarse );
+    // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
+    bool
+        make_groups( std::vector<std::uint8_t> const &Coarse );
+    // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
+    void
+        take_track_shapes_ahead();
+    // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
+    void
+        update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // the time of the vehicle at Index in update_staged(), null when it isn't timed
+    float *
+        update_time( std::size_t const Index );
+    // working space of update_steps_parallel() and update_staged(), kept between the updates: the groups of the vehicles (joined
+    // by union find), the group of each root, the groups done on the threads and in the main thread, the groups with a vehicle
+    // to move, the stage of the update of each vehicle and its time in all the stages in milliseconds (when timed)
     std::vector<std::uint32_t> m_groupparent;
     std::vector<std::uint32_t> m_groupof;
     std::vector<std::vector<std::uint32_t>> m_groups;
+    std::size_t m_groupcount { 0 };
+    std::vector<std::uint32_t> m_movinggroups;
+    std::vector<TDynamicObject::UpdateStage> m_stages;
+    std::vector<float> m_updatetimes;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
     std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
