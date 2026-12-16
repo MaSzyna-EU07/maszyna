@@ -167,6 +167,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		WriteLog("gfx.antialiasing dlss isn't available with opengl, using taa");
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
+	else if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+	{
+		// so is fsr
+		WriteLog("gfx.antialiasing fsr isn't available with opengl, using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
 
 	WriteLog("preparing renderer..");
 

@@ -83,7 +83,7 @@ std::optional<int> year_day_of(std::string_view const Date)
 }
 
 // the value of gfx.antialiasing for the mode, as it's read: msaa without samples is off
-std::string antialiasingName(global_settings::antialiasing_mode const mode, bool const dlaa, int const multisampling)
+std::string antialiasingName(global_settings::antialiasing_mode const mode, bool const dlaa, bool const fsraa, int const multisampling)
 {
 	using enum global_settings::antialiasing_mode;
 	switch (mode)
@@ -94,6 +94,8 @@ std::string antialiasingName(global_settings::antialiasing_mode const mode, bool
 		return dlaa ? "dlaa" : "dlss";
 	case metalfx:
 		return "metalfx";
+	case fsr:
+		return fsraa ? "fsraa" : "fsr";
 	case off:
 		return "off";
 	case msaa:
@@ -207,7 +209,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
 
     if (token == "hideconsole")
     {
-        ParseOne(Parser, bHideConsole);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -540,7 +542,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
 
     if (token == "shadows")
     {
-        ParseOne(Parser, RenderShadows);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -1047,7 +1049,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "smoothtraction")
     {
-        ParseOne(Parser, bSmoothTraction);
+        Parser.getTokens(); // no longer used, the value is read past
         return true;
     }
 
@@ -1261,7 +1263,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "slowmotion")
     {
-        ParseOne(Parser, iSlowMotionMask, 1, false);
+        Parser.getTokens(1, false); // no longer used, the value is read past
         return true;
     }
 
@@ -1487,6 +1489,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         std::string model;
         ParseOne(Parser, model, 1);
         collisions = collision_model_of(model);
+        return true;
+    }
+
+    if (token == "physics.parallelchecks")
+    {
+        ParseOne(Parser, physics_parallelchecks);
         return true;
     }
 
@@ -2169,8 +2177,6 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (ConfigParseTest(Parser, token))
             continue;
 
-        // WriteLog(std::format("Unknown config token: {}", token), logtype::warning, false);
-
     } while (true);
 
     if (inionly.has_value())
@@ -2193,9 +2199,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
 
     if (Token == "gfx.shadows.cab.range")
     {
-        // shadow render toggle
-        Parser.getTokens();
-        Parser >> RenderCabShadowsRange;
+        Parser.getTokens(); // no longer used, the value is read past
     }
     else if (Token == "gfx.smoke")
     {
@@ -2324,8 +2328,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     }
     else if (Token == "gfx.gpucull.reflections")
     {
-        Parser.getTokens(1);
-        Parser >> gfx_gpucull_reflections;
+        Parser.getTokens(1); // no longer used, the value is read past
     }
     else if (Token == "gfx.gpucull.shadows.headlights")
     {
@@ -2377,6 +2380,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_generate;
     }
+    else if (Token == "treegenx.classic")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_classic;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -2416,6 +2424,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_grass;
+    }
+    else if (Token == "gfx.grass.classic")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_classic;
     }
     else if (Token == "gfx.grass.distance")
     {
@@ -2891,12 +2904,13 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser >> level;
         gfx_fog_quality = ( level == "low" || level == "1" ) ? 1 : ( level == "high" || level == "3" ) ? 3 : ( level == "ultra" || level == "4" ) ? 4 : 2; }
     else if( Token == "gfx.antialiasing" ) {
-        // off, msaax2, msaax4, msaax8, taa, dlss or dlaa; it sets the multisampling too, the key which used to say it
+        // off, msaax2, msaax4, msaax8, taa, dlss, dlaa, metalfx, fsr or fsraa; it sets the multisampling too, the key which used to say it
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
         std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_native = false;
+        gfxFsrNative = false;
         if( mode == "taa" ) {
             gfx_antialiasing = antialiasing_mode::taa;
             iMultisampling = 0; }
@@ -2912,6 +2926,10 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             WriteLog( "gfx.antialiasing metalfx is of macOS only, ignored" );
 #endif
         }
+        else if( mode == "fsr" || mode == "fsraa" ) {
+            gfx_antialiasing = antialiasing_mode::fsr;
+            gfxFsrNative = ( mode == "fsraa" );
+            iMultisampling = 0; }
         else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
             gfx_antialiasing = antialiasing_mode::msaa;
             iMultisampling = ( mode == "msaax2" ) ? 1 : ( mode == "msaax4" ) ? 2 : ( mode == "msaax8" ) ? 3 : 4; }
@@ -2919,7 +2937,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             gfx_antialiasing = antialiasing_mode::off;
             iMultisampling = 0; }
         else {
-            ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss or dlaa" ); } }
+            ErrorLog( "Bad config: unknown gfx.antialiasing \"" + mode + "\", expected off, msaax2, msaax4, msaax8, taa, dlss, dlaa, fsr or fsraa" ); } }
     else if( Token == "gfx.dlss.preset" ) {
         // the presets of the dlss sdk 310 (the others are gone, deprecated or reserved)
         Parser.getTokens( 1 );
@@ -3160,6 +3178,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.derailment.trustlimits", derailment_trust_limits );
     export_as_text( Output, "physics.derailment.runthrough", derailment_run_through_damage );
     export_as_text( Output, "physics.trackcheck", track_check );
+    export_as_text( Output, "physics.parallelchecks", physics_parallelchecks );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "physics.collisions.flank", collisions_flank );
     export_as_text( Output, "physics.collisions.road", collisionsRoad );
@@ -3168,17 +3187,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );
-    export_as_text( Output, "shadows", RenderShadows );
     Output
         << "shadowtune "
         << shadowtune.map_size << " "
         << 0 << " "
         << shadowtune.range << " "
         << 0 << "\n";
-    export_as_text( Output, "gfx.shadows.cab.range", RenderCabShadowsRange );
     export_as_text( Output, "gfx.smoke", Smoke );
     export_as_text( Output, "gfx.smoke.fidelity", SmokeFidelity );
-    export_as_text( Output, "smoothtraction", bSmoothTraction );
     export_as_text( Output, "catenary.procedural", CatenaryProcedural );
     export_as_text( Output, "catenary.solidrange", CatenarySettings.solid_range );
     export_as_text( Output, "splinefidelity", SplineFidelity );
@@ -3197,7 +3213,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflections.fidelity", reflectiontune.fidelity );
     export_as_text( Output, "timespeed", fTimeSpeed );
     export_as_text( Output, "multisampling", iMultisampling );
-    export_as_text( Output, "gfx.antialiasing", antialiasingName( gfx_antialiasing, gfx_dlss_native, iMultisampling ) );
+    export_as_text( Output, "gfx.antialiasing", antialiasingName( gfx_antialiasing, gfx_dlss_native, gfxFsrNative, iMultisampling ) );
     export_as_text( Output, "gfx.buffer.percent", gfx_buffer_scale );
     export_as_text( Output, "gfx.dlss.preset", std::string{ gfx_dlss_preset == 10 ? "j" : gfx_dlss_preset == 11 ? "k" : gfx_dlss_preset == 12 ? "l" : gfx_dlss_preset == 13 ? "m" : "default" } );
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );
@@ -3223,8 +3239,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.planet.ecef", world_planet_ecef );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
-    export_as_text( Output, "slowmotion", iSlowMotionMask );
-    export_as_text( Output, "hideconsole", bHideConsole );
     export_as_text( Output, "rollfix", bRollFix );
     export_as_text( Output, "fpsaverage", fFpsAverage );
     export_as_text( Output, "fpsdeviation", fFpsDeviation );
@@ -3372,7 +3386,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass", gfx_depthprepass );
     export_as_text( Output, "gfx.gpucull.multidraw", gfx_gpucull_multidraw );
     export_as_text( Output, "gfx.gpucull.shadows", gfx_gpucull_shadows );
-    export_as_text( Output, "gfx.gpucull.reflections", gfx_gpucull_reflections );
     export_as_text( Output, "gfx.gpucull.shadows.headlights", gfx_gpucull_shadows_headlights );
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
@@ -3383,6 +3396,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
+    export_as_text( Output, "treegenx.classic", treegenx_classic );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
@@ -3391,6 +3405,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
+    export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );

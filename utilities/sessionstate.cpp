@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/sessionstate.h"
 
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <mutex>

@@ -308,7 +308,6 @@ double TSegment::GetTFromS(double const s) const
     // tolerance or integration accuracy.
     // return -1; //Ra: tu nigdy nie dojdzie
     ErrorLog( "Bad track: shape estimation failed for spline \"" + pOwner->name() + "\" (location: " + to_string( glm::dvec3{ Point1 } ) + ")" );
-	// MessageBox(0,"Too many iterations","GetTFromS",MB_OK);
 	return fTime;
 };
 
@@ -363,7 +362,6 @@ double TSegment::ComputeLength() const // McZapkie-150503: dlugosc miedzy punkta
     for (int i = 1; i <= m; i++)
     {
         t = double(i) / double(m); // wyznaczenie parametru na krzywej z przedziału (0,1>
-        // tmp=std::lerp(t,p1,cp1,cp2,p2);
         tmp = RaInterpolate0(t); // obliczenie punktu dla tego parametru
 		t = glm::length(tmp - last); // obliczenie długości wektora
         l += t; // zwiększenie wyliczanej długości
@@ -436,26 +434,6 @@ glm::dvec3 TSegment::FastGetDirection(double fDistance, double fOffset) const
         return world_geometry::view_vector( Point2 - CPointIn ); // wektor na końcu jest stały
     return FastGetPoint(t2) - FastGetPoint(t1);
 }
-/*
-Math3D::vector3 TSegment::GetPoint(double const fDistance) const
-{ // wyliczenie współrzędnych XYZ na torze w odległości (fDistance) od Point1
-    if (bCurve)
-    { // można by wprowadzić uproszczony wzór dla okręgów płaskich
-        double t = FastGetTFromS(fDistance); // aproksymacja dystansu na krzywej Beziera
-        // return std::lerp(t,Point1,CPointOut,CPointIn,Point2);
-        return RaInterpolate(t);
-    }
-    else {
-        // wyliczenie dla odcinka prostego jest prostsze
-        return
-            std::lerp(
-                Point1, Point2,
-                std::clamp(
-                    fDistance / fLength,
-                    0.0, 1.0 ) );
-    }
-};
-*/
 
 glm::dvec3 TSegment::stray( glm::dvec3 const &Point, track_uneven::amounts const &Amount, double const Distance, glm::dvec3 const &Across ) const {
     glm::dvec3 result { 0.0 };
@@ -471,13 +449,6 @@ glm::dvec3 TSegment::stray( glm::dvec3 const &Point, track_uneven::amounts const
         result += Across * track_buckle::offset( pOwner->buckle(), Distance );
     }
     return result;
-}
-
-double TSegment::buckle_bend( double const Distance, double const Base ) const {
-    if( false == m_setting.buckled || false == m_pieces.empty() ) {
-        return 0.0;
-    }
-    return track_buckle::mean_bend( pOwner->buckle(), Distance, Base );
 }
 
 glm::dvec3 TSegment::across_at( double const Distance ) const {
@@ -501,7 +472,7 @@ glm::dvec3 TSegment::uneven_bend( double const Distance ) const {
         if( auto const direction { FastGetDirection( t, 0.1 / fLength ) }; on != At && glm::length( direction ) > 0.0 ) {
             point += direction * ( ( At - on ) / glm::length( direction ) );
         }
-        // the buckle left out: its curvature is taken on its own, see buckle_bend()
+        // the buckle left out: its curvature is taken on its own, see track_buckle::mean_bend()
         auto const offset { stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ) };
         if( world_geometry::curved_here() ) {
             // in the local axes of the body at the point, see uneven_on_body()
@@ -565,7 +536,7 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         return;
     }
     // direction and slope stay as designed: the physics takes the curve radius and the grade from them, and the curvature of a buckle
-    // on its own (buckle_bend())
+    // on its own (track_buckle::mean_bend())
     auto const gauge { std::max( std::abs( pOwner->fTrackWidth ), 0.1f ) };
     auto const amount { m_setting.uneven ? pOwner->uneven_at( fDistance, m_setting.path ) : track_uneven::amounts {} };
     if( world_geometry::curved_here() ) {
@@ -672,9 +643,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
     if( iEnd == 0 )
         iEnd = iSegCount;
     fEnd = static_cast<float>(fLength * double( iEnd ) / double( iSegCount ));
-/*
-    m2 = s / fEnd;
-*/
     m2 = static_cast<float>( i - iSkip ) / ( static_cast<float>(iEnd - iSkip) );
 
     jmm2 = 1.f - m2;
@@ -685,9 +653,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
         s += step; // końcowa pozycja segmentu [m]
         m1 = m2;
         jmm1 = jmm2; // stara pozycja
-/*
-        m2 = s / fEnd;
-*/
         m2 = static_cast<float>( i - iSkip ) / ( static_cast<float>(iEnd - iSkip) );
 
         jmm2 = 1.f - m2; // nowa pozycja
@@ -697,11 +662,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
             m2 = 1.f;
             jmm2 = 0.f;
         }
-/*
-        while( tv1 < 0.0 ) {
-            tv1 += 1.0;
-        }
-*/
         tv1 = clamp_circular( tv1, 1.0f );
         tv2 = tv1 - step / texturelength; // mapowanie na końcu segmentu
 

@@ -331,7 +331,6 @@ public:
 
     void Init();
     static bool sort_by_material( TTrack const *Left, TTrack const *Right );
-    static TTrack * Create400m(int what, double dx);
     TTrack * NullCreate(int dir);
     inline bool IsEmpty() {
         return Dynamics.empty(); };
@@ -441,7 +440,6 @@ public:
         Isolated.push_back(iso);
     }
     double WidthTotal();
-    bool IsGroupable();
 	int TestPoint(const glm::dvec3 *Point);
     void MovedUp1(float const dh);
     void VelocitySet(float v);
@@ -532,7 +530,6 @@ public:
         return s_changestamp; }
     // the uneven tracks whose values go by the switches among the given: all the switches joined to those, and the tracks they meet
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
-    void ConnectionsLog();
     bool DoubleSlip() const;
     static void fetch_default_profiles();
 	std::string tooltip() const override;

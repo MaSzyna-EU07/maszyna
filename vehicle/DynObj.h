@@ -204,9 +204,6 @@ public:
     TSubModel *smInterior { nullptr };
 
     TUpdate yUpdate; // metoda TDynamicObject aktualizująca animację
-/*
-    void Parovoz(); // wykonanie obliczeń animacji
-*/
 };
 
 //---------------------------------------------------------------------------
@@ -337,9 +334,6 @@ private:
     std::vector<TAnim> pAnimations;
     TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
-/*
-    void UpdateNone(TAnim *pAnim){}; // animacja pusta (funkcje ustawiania submodeli, gdy blisko kamery)
-*/
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
@@ -356,12 +350,6 @@ private:
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim); // mirror animation
 	void UpdateWiper(TAnim *pAnim); // wiper animation
-	/*
-    void UpdateLeverDouble(TAnim *pAnim); // animacja gałki zależna od double
-    void UpdateLeverFloat(TAnim *pAnim); // animacja gałki zależna od float
-    void UpdateLeverInt(TAnim *pAnim); // animacja gałki zależna od int (wartość)
-    void UpdateLeverEnum(TAnim *pAnim); // animacja gałki zależna od int (lista kątów)
-*/
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
@@ -568,7 +556,6 @@ private:
 // methods
     void ABuLittleUpdate(double ObjSqrDist);
     void ABuBogies();
-    void ABuModelRoll();
     void on_season_update();
     void TurnOff();
     // update state of load exchange operation
@@ -782,7 +769,6 @@ private:
 	TDynamicObject * PrevAny() const;
 	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
-    void SetdMoveLen(double dMoveLen);
     void ResetdMoveLen();
     double GetdMoveLen();
 
@@ -831,7 +817,10 @@ private:
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
 
+	// the track the vehicle was put on. the load reads the track itself; later only its name is used, as the track may be gone
+	// with its region of the logic (world.regions) and is found again by the name when the region is back
 	TTrack *initial_track = nullptr;
+	std::string initial_track_name;
 
     TDynamicObject();
     ~TDynamicObject();
@@ -950,6 +939,10 @@ private:
     // the steps of Update() (vehicle/dynamic/update.cpp)
     // Ahead: the shape of the track taken ahead in this update, see TakeTrackShapeAhead()
     void updateTrackParameters( bool Ahead );
+    // the track without rails the vehicle runs off: that of the axle it is tied to (MyTrack, the trailing one in the direction
+    // of travel), or the one under either outer axle where the rails are missing (derailment::rails_missing(), a derailer
+    // closed); nullptr on the rails
+    TTrack const *track_without_rails() const;
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
@@ -984,11 +977,10 @@ public:
     // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
     // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
     derailment::notice const *new_derailment();
+    // whether new_derailment() has anything to do: the vehicle derailed since the last look, or it's back on the rails
+    bool DerailmentUntold() const;
     // its derailment while it's off the rails, nothing on them
     derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
-    // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
-    // buffers pressed in
-    double off_track_gap( VehicleEnd End ) const;
 private:
     // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
     // the passengers getting on and off, the rail joints under it, the lights of its compartments
@@ -1156,8 +1148,6 @@ public:
     // the colour of the headlights, 0..1
     glm::vec3 HeadlightsColor() const;
     double radius() const;
-    // calculates distance between event-starting axle and front of the vehicle
-    double tracing_offset() const;
     inline TTrack * GetTrack() {
         return iAxleFirst ? Axle1.GetTrack() : Axle0.GetTrack(); };
 
@@ -1295,6 +1285,10 @@ public:
     // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
     // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
     void update_track_ends();
+    // whether it has a hit of the frame before to tell the scenery of
+    bool HasTrackEndNotice() const;
+    // the stops ahead of its ends alone, without telling of anything: it reads the tracks and changes the vehicle only
+    void FindTrackEnds();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
@@ -1314,7 +1308,6 @@ public:
     TDynamicObject * FindPantographCarrier();
     template <typename UnaryFunction_>
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
-    void ParamSet(int what, int into);
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
     int RouteWish(TTrack *tr);
     void DestinationSet(std::string const &to, std::string const &numer);
@@ -1454,6 +1447,7 @@ private:
         std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
         bool loading { false }; // exchanging its load
+        bool stopnotice { false }; // physics.parallelchecks: a hit on a buffer stop to tell the scenery of
     };
 
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1572,6 +1566,10 @@ private:
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
         report_derailments( std::vector<std::uint8_t> const &Coarse );
+    // the buffer stops ahead of the ends of the vehicles (TDynamicObject::update_track_ends())
+    void
+        updateTrackEnds( std::vector<std::uint8_t> const &Coarse );
+    std::vector<std::uint32_t> m_flagged; // the places of the vehicles a check of physics.parallelchecks found, kept for the memory
     std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
@@ -1592,9 +1590,9 @@ private:
     // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
     void
         log_foul_vehicles() const;
-    // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
+    // the vehicle and those on the other way of the switch of a zone it is in, added to Pairs: the pairs of update_flank_contacts()
     void
-        gather_flank_pairs( TDynamicObject *Vehicle );
+        gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
@@ -1603,9 +1601,9 @@ private:
     // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
     void
         updateRoadContacts( double const deltaTime );
-    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()
     void
-        gatherRoadPairs( TDynamicObject *vehicle );
+        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );

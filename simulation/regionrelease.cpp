@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadPoint.h"
 #include "world/SleeperWorker.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -480,6 +481,8 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 		if (changed)
 			unbound.push_back(isolated);
 	}
+	// the road points stay too: those tied to its rails or its memory cells tie themselves anew to what is left, and again as it loads
+	Roadpoints.let_go(sets.tracks, sets.cells);
 	// the thread laying out the sleepers reads the links of the tracks with no lock
 	track_sleepers::settle_background();
 	release_events(Objects, LogicRegion);

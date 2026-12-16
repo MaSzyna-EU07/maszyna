@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -67,6 +68,15 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/roadzones.h"
 #include "vehicle/flankcontact.h"
 #include "world/Fouling.h"
+
+std::size_t vehicle_dynamic::CheckThreads( std::size_t const vehicles ) {
+
+    // in a view of the world (world_geometry::view_scope) the tracks are read as it sees them, and the view is of this thread only
+    if( false == Global.physics_parallelchecks || world_geometry::current_view() != nullptr ) {
+        return 1;
+    }
+    return std::min( worker_pool::capacity(), worker_pool::worth( vehicles, parallel_checks::vehiclesPerThread ) );
+}
 
 namespace
 {
@@ -862,6 +872,7 @@ vehicle_table::take_facts( std::size_t const Index ) {
     auto &fact { m_facts[ Index ] };
     fact.active = physics->PhysicActivation() || vehicle->MechInside;
     fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    fact.stopnotice = Global.physics_parallelchecks && vehicle->bEnabled && vehicle->HasTrackEndNotice();
     for( auto const side : VehicleEnds ) {
         auto const *neighbour { physics->Neighbours[ side ].vehicle };
         auto &place { fact.neighbours[ side == VehicleEnd::front ? 0 : 1 ] };
@@ -874,6 +885,31 @@ vehicle_table::take_facts( std::size_t const Index ) {
         if( neighbour == nullptr ) { continue; }
         auto const other { neighbour->m_tableindex };
         place = ( ( other >= itemcount ) || ( m_items[ other ] != neighbour ) ) ? vehicle_facts::unseen : other;
+    }
+}
+
+// the buffer stops ahead of the free ends. a hit of the frame before is told to the scenery first, on the main thread, vehicle after
+// vehicle: the events of the scenery can run at once and change the tracks the vehicles after it look along. with none to tell, as
+// in almost every frame, the vehicles look for their stops at once, each on its own (physics.parallelchecks)
+void
+vehicle_table::updateTrackEnds( std::vector<std::uint8_t> const &Coarse ) {
+
+    auto const looks { [ this, &Coarse ]( std::size_t const index ) {
+        return ( false == leftAlone( Coarse, index ) ) && m_items[ index ]->bEnabled; } };
+    auto const untold { [ this, &Coarse ]( std::size_t const index ) {
+        return ( false == leftAlone( Coarse, index ) ) && m_facts[ index ].stopnotice; } };
+    if( auto const threads { vehicle_dynamic::CheckThreads( m_items.size() ) };
+        threads > 1 && std::ranges::none_of( std::views::iota( std::size_t { 0 }, m_items.size() ), untold ) ) {
+        parallel_checks::Each( m_items.size(), threads, Workers(), [ this, &looks ]( std::size_t const index ) {
+            if( looks( index ) ) {
+                m_items[ index ]->FindTrackEnds();
+            } } );
+        return;
+    }
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( looks( index ) ) {
+            m_items[ index ]->update_track_ends();
+        }
     }
 }
 
@@ -989,13 +1025,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
     }
     update_neighbours_and_facts( coarse );
-    // the buffer stops ahead of the free ends: on the main thread, it reports to the scenery
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( leftAlone( coarse, index ) ) { continue; }
-        if( auto *vehicle { m_items[ index ] }; vehicle->bEnabled ) {
-            vehicle->update_track_ends();
-        }
-    }
+    updateTrackEnds( coarse );
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();
@@ -1235,14 +1265,32 @@ std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const
 void
 vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
 
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( leftAlone( Coarse, index ) ) { continue; }
+    auto const looks { [ this, &Coarse ]( std::size_t const index ) {
+        return ( false == leftAlone( Coarse, index ) ) && m_items[ index ]->bEnabled; } };
+    // true: told
+    auto const tell { [ this, &looks ]( std::size_t const index ) {
+        if( false == looks( index ) ) { return false; }
         auto *vehicle { m_items[ index ] };
-        if( false == vehicle->bEnabled ) { continue; }
-        if( auto const *notice { vehicle->new_derailment() } ) {
-            simulation::State.report_derailment( *vehicle, *notice );
+        auto const *notice { vehicle->new_derailment() };
+        if( notice == nullptr ) { return false; }
+        simulation::State.report_derailment( *vehicle, *notice );
+        return true; } };
+    auto const threads { vehicle_dynamic::CheckThreads( m_items.size() ) };
+    if( threads <= 1 ) {
+        for( std::size_t index = 0; index < m_items.size(); ++index ) {
+            tell( index );
         }
+        return;
     }
+    // new_derailment() does nothing for most of the vehicles. the events the scenery has for a derailment can run at once, so after
+    // one is told the vehicles after it are looked at anew
+    parallel_checks::InOrder( m_flagged, m_items.size(), threads, Workers(), [ this, &looks ]( std::size_t const first, std::size_t const last, auto &flagged ) {
+        for( auto index { first }; index < last; ++index ) {
+            if( looks( index ) && m_items[ index ]->DerailmentUntold() ) {
+                flagged.push_back( static_cast<std::uint32_t>( index ) );
+            }
+        } } );
+    parallel_checks::VisitFlagged( m_flagged, m_items.size(), tell );
 }
 
 void
@@ -1253,11 +1301,12 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
     }
     // by their places in the table: the order the pairs are taken in is the same in every run
     std::vector<std::size_t> offtrack;
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( m_items[ index ]->bEnabled && m_items[ index ]->physics->OffTrack.active() ) {
-            offtrack.push_back( index );
-        }
-    }
+    parallel_checks::InOrder( offtrack, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &places ) {
+        for( auto index { first }; index < last; ++index ) {
+            if( m_items[ index ]->bEnabled && m_items[ index ]->physics->OffTrack.active() ) {
+                places.push_back( index );
+            }
+        } } );
     if( offtrack.empty() ) {
         return;
     }
@@ -1572,28 +1621,23 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         return;
     }
     // the moving vehicles with an axle in a fouling zone, with those on the other way of its switch: most have none
-    m_flankpairs.clear();
-    for( auto *vehicle : m_items ) {
-        if( on_rails( *vehicle ) && std::abs( vehicle->physics->V() ) > 0.01 ) {
-            gather_flank_pairs( vehicle );
-        }
-    }
+    parallel_checks::InOrder( m_flankpairs, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &pairs ) {
+        for( auto index { first }; index < last; ++index ) {
+            if( auto *vehicle { m_items[ index ] }; on_rails( *vehicle ) && std::abs( vehicle->physics->V() ) > 0.01 ) {
+                gather_flank_pairs( vehicle, pairs );
+            }
+        } } );
     auto &contacts { m_flankzones->contacts };
     if( m_flankpairs.empty() && contacts.empty() ) {
         return;
     }
     // each pair once, in the order of the table: the same in every run
-    std::unordered_map<TDynamicObject const *, std::size_t> places;
-    for( std::size_t place = 0; place < m_items.size(); ++place ) {
-        places.emplace( m_items[ place ], place );
-    }
     for( auto &[ first, second ] : m_flankpairs ) {
-        if( places[ second ] < places[ first ] ) {
+        if( second->m_tableindex < first->m_tableindex ) {
             std::swap( first, second );
         }
     }
-    std::ranges::sort( m_flankpairs, [ &places ]( auto const &Left, auto const &Right ) {
-        return std::pair { places[ Left.first ], places[ Left.second ] } < std::pair { places[ Right.first ], places[ Right.second ] }; } );
+    std::ranges::sort( m_flankpairs, {}, []( auto const &Pair ) { return std::pair { Pair.first->m_tableindex, Pair.second->m_tableindex }; } );
     auto const repeated { std::ranges::unique( m_flankpairs ) };
     m_flankpairs.erase( repeated.begin(), repeated.end() );
     for( auto &[ vehicles, contact ] : contacts ) {
@@ -1625,8 +1669,24 @@ vehicle_table::flank_state() {
     return *m_flankzones;
 }
 
+namespace {
+
+// the vehicle with those on the tracks
+void pair_on( TDynamicObject *Vehicle, std::vector<TTrack const *> const &Tracks, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) {
+
+    for( auto const *track : Tracks ) {
+        for( auto *other : track->Dynamics ) {
+            if( other != Vehicle ) {
+                Pairs.emplace_back( Vehicle, other );
+            }
+        }
+    }
+}
+
+} // namespace
+
 void
-vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
+vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const {
 
     for( auto const *axle : { &Vehicle->Axle0, &Vehicle->Axle1 } ) {
         auto const *zones { m_flankzones->zones_of( axle->GetTrack() ) };
@@ -1638,16 +1698,10 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
             // the vehicles on the switch on the other way, and on the tracks of the other way
             for( auto *other : zone.track->Dynamics ) {
                 if( other != Vehicle && other->path_on( zone.track ) != way ) {
-                    m_flankpairs.emplace_back( Vehicle, other );
+                    Pairs.emplace_back( Vehicle, other );
                 }
             }
-            for( auto const *track : m_flankzones->tracks_of( zone.track, 1 - way ) ) {
-                for( auto *other : track->Dynamics ) {
-                    if( other != Vehicle ) {
-                        m_flankpairs.emplace_back( Vehicle, other );
-                    }
-                }
-            }
+            pair_on( Vehicle, m_flankzones->tracks_of( zone.track, 1 - way ), Pairs );
         }
     }
 }

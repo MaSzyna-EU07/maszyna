@@ -139,6 +139,47 @@ moves it a few positions rather than dozens. On macOS a mouse wheel is counted t
 doesn't move the controller. On Windows and Linux every scroll event still moves it a position. Cmd+Q closes the game as
 closing its window does.
 
+## Retina displays and fullscreen
+
+The window is sized in points and its framebuffer in pixels: a 1600x900 window on a Retina display has a 3200x1800 framebuffer
+(`main window size:` in the log). The GLFW documentation says `GLFW_SCALE_FRAMEBUFFER` (`GLFW_COCOA_RETINA_FRAMEBUFFER`) lets the
+framebuffer be smaller than the window on macOS, but with the Vulkan renderer and GLFW 3.4 it didn't: a run with the hint off
+still had a 3200x1800 framebuffer (`_glfwGetFramebufferSizeCocoa` takes the size from the backing scale of the view). The
+hint is not used. `GLFW_SCALE_TO_MONITOR` only applies where points and pixels are 1:1, by the GLFW documentation. What lowers
+the cost is `gfx.buffer.percent`: the scene is drawn at that part of the window and stretched to it.
+
+Measured once (one run per cell) on a MacBook Pro M3 Max (30 GPU cores) on an LG 6016x2538 display, window 1600x900
+(framebuffer 3200x1800, `fullscreen no`), scenery `calkowo_osobowy.scn` with `scenario.time.override 12:00`, `vsync no`,
+camera not moved, the range of the last 5 s samples of the run. The machine was shared with builds of other sessions (load
+average below 8 when a run started), so take the numbers as a guide. The state of `sleepers3d` in the `eu07.ini` used was not
+recorded:
+
+| `gfx.buffer.percent` | `multisampling 2` (x4) | `multisampling 0` |
+|---|---|---|
+| 1.0 (3200x1800) | 23-26 | 55-60 |
+| 0.75 | 51-68 | 86-92 |
+| 0.5 | 97-124 | 185-222 |
+
+The full resolution with MSAA x4 was the slowest setting measured.
+
+The UI (ImGui) lays out in points and draws in pixels. Its fonts are rasterized at the pixel size, a whole number from 1 to 2
+(`ui_fonts::RasterScale`), and shown at the point size; the mouse is in points as the layout is. On the Retina display the
+atlas of the Polish interface went from 512x888 to 1024x1503 (`ui: font atlas` in the log), about four times the area; with the
+Chinese glyphs it went from 2048x3759 to 4096x6909, under the 16384 a texture may have.
+In Chinese, a `ui.fontsize` above 13 would be rasterized above
+`ui_fonts::full_cjk_max_size` and lose the rare glyphs, so there the fonts stay at scale 1: stretched, as before, but complete. If the fonts of the game are missing, the built-in font is a 13 px bitmap
+and stays stretched. The scale is taken when the window is made: dragging it to a display of another scale keeps the old one
+until the next start. The sharpness of the text on the screen was not looked at.
+
+### Fullscreen
+
+Read from the GLFW 3.4 source and the Apple documentation, not run (the game was not started fullscreen). `fullscreen yes`
+makes a GLFW fullscreen window: it covers the whole display (`CGDisplayBounds`) above the menu bar, and keeps the video mode
+when the game asks for the current one, so it isn't a Space of its own. The green button of a window (the window is
+resizable) is the system's fullscreen, which GLFW leaves to macOS: its own Space, laid out by the system. On a MacBook with a
+camera housing the first covers the whole panel, so the top centre of the image is under the notch; the system's fullscreen
+keeps the content below it (Apple, `NSScreen.safeAreaInsets`). Not tested on the built-in display.
+
 ## Known limits
 
 - A package downloaded from the internet isn't notarized, so Gatekeeper stops it until its quarantine is taken off:

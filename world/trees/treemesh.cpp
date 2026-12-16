@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/trees/treemesh.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
