@@ -267,7 +267,7 @@ namespace gl
         glm::vec4 screen_white_balance;
         // tree_wind of the frame the velocities of the colour pass point to (model_ubs::future): the last frame with the temporal
         // anti-aliasing, where the trees swayed as the wind of then took them; tree_wind itself without it, the sway giving no
-        // velocity. filled by the vulkan renderer only, the opengl one draws the velocities without the sway
+        // velocity
         glm::vec4 tree_wind_past{0.f};
     };
 

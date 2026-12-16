@@ -1648,6 +1648,13 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
 			m_cabfuture = m_taa.cab_future();
 		}
+		// the velocities point to the last frame with the temporal anti-aliasing, where the trees swayed as its wind took them;
+		// without it, or without a last frame, the sway gives no velocity
+		scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+		if (vp.main)
+		{
+			m_treewindlast = scene_ubs.tree_wind;
+		}
 		// the screen space reflections: where the points the rays hit were in the image of the history
 		m_ssrframe = Ssr_View(vp);
 		if (m_ssrframe)
@@ -2956,6 +2963,8 @@ void opengl46_renderer::setup_tree_wind() {
     // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
     // session a float no longer tells the frames apart, and the leaves would flutter in steps
     scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
+    // no velocity of the sway until the colour pass of a view with the temporal anti-aliasing says otherwise (Render_pass())
+    scene_ubs.tree_wind_past = scene_ubs.tree_wind;
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {
