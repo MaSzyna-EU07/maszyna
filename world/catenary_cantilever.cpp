@@ -2350,6 +2350,7 @@ private:
         for( std::size_t index = 0; index < arms.size(); ++index ) {
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
+            if( armpart == nullptr ) { continue; }
             auto const &hold { armpart->points.at( "holder" ) };
             auto const foundx { armpart->points_x.find( "holder" ) };
             auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
@@ -2378,6 +2379,7 @@ private:
         for( std::size_t index = 0; index < arms.size(); ++index ) {
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
+            if( armpart == nullptr ) { continue; }
             auto const &nominal { armpart->points.at( "cord_nom" ) };
             auto const foundx { armpart->points_x.find( "cord_nom" ) };
             double at[ 3 ];
