@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -141,7 +142,7 @@ class roadpoint_node : public scene::basic_node
 	{
 		return m_stops;
 	}
-	std::vector<TTrack *> const &lanes() const
+	std::span<TTrack const *const> lanes() const
 	{
 		return m_lanes;
 	}
