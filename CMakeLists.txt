@@ -110,6 +110,10 @@ option(DLSS_DEVELOPMENT_LIBRARIES "With WITH_DLSS, copy the development librarie
 if (WITH_DLSS AND NOT WITH_VULKAN)
 	message(WARNING "WITH_DLSS=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no DLSS")
 endif()
+option(WITH_FSR "Compile the Vulkan renderer with AMD FSR 3.1 (gfx.antialiasing fsr); needs the FidelityFX SDK in FSR_SDK_ROOT, cmake -P tools/fetch_fsr_sdk.cmake" OFF)
+if (WITH_FSR AND NOT WITH_VULKAN)
+	message(WARNING "WITH_FSR=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no FSR")
+endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
@@ -352,6 +356,7 @@ set(SOURCES
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
+"editor/editorCommands.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
@@ -394,6 +399,8 @@ set(SOURCES
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
 "application/editorsourcecompile.cpp"
+"application/editormodecommands.cpp"
+"application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"
@@ -701,6 +708,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14commands.cpp"
 		"rendering/vulkan14/vulkan14raytracing.cpp"
 		"rendering/vulkan14/vulkan14dlss.cpp"
+		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
@@ -765,6 +773,24 @@ if (WITH_VULKAN)
 		list(APPEND DLSS_RUNTIME_DEVELOPMENT ${DLSSG_RUNTIME_DEVELOPMENT})
 		# the sdk is seen by vulkan14dlss.cpp only; the rest of the renderer asks vk14::dlss::compiled()
 		set_source_files_properties("rendering/vulkan14/vulkan14dlss.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_DLSS" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
+
+	# amd fsr 3.1 of the vulkan renderer, from the fidelityfx sdk (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) outside the
+	# repository: the headers of its api to build with, its signed library next to the program, loaded when the renderer starts
+	# (rendering/vulkan14/vulkan14fsr.h). the sdk has the library for windows only
+	if (WITH_FSR AND NOT WIN32)
+		message(WARNING "WITH_FSR=ON: the FidelityFX SDK has its library for Windows only, the build has no FSR")
+	elseif (WITH_FSR)
+		set(FSR_SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ref/FidelityFX" CACHE PATH "The AMD FidelityFX SDK, with ffx-api/include/ and PrebuiltSignedDLL/ (cmake -P tools/fetch_fsr_sdk.cmake)")
+		if (NOT EXISTS "${FSR_SDK_ROOT}/ffx-api/include/ffx_api/ffx_upscale.h")
+			message(FATAL_ERROR "WITH_FSR=ON needs the FidelityFX SDK in FSR_SDK_ROOT (${FSR_SDK_ROOT}): cmake -P tools/fetch_fsr_sdk.cmake")
+		endif()
+		set(FSR_RUNTIME "${FSR_SDK_ROOT}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll")
+		if (NOT EXISTS "${FSR_RUNTIME}")
+			message(WARNING "WITH_FSR=ON: no ${FSR_RUNTIME}, it has to be put next to the program by hand")
+		endif()
+		# the sdk is seen by vulkan14fsr.cpp only; the rest of the renderer asks vk14::Fsr::Compiled()
+		set_source_files_properties("rendering/vulkan14/vulkan14fsr.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_FSR" SKIP_PRECOMPILE_HEADERS ON)
 	endif()
 
 	# glslang compiles the shaders of shaders/vk14 when the program runs (no spirv-tools, no hlsl, no programs of its own)
@@ -945,6 +971,8 @@ set(CORE_SOURCES
 "physics/components/dieselgenerator.cpp"
 "physics/components/dieselgovernor.cpp"
 "physics/components/dieselelectriccircuits.cpp"
+"physics/components/dieselcooling.cpp"
+"physics/components/selective.cpp"
 "physics/components/doors.cpp"
 "physics/components/electrics.cpp"
 "physics/components/fizparser.cpp"
@@ -1056,6 +1084,7 @@ set(CORE_SOURCES
 "vehicle/etcsroute.cpp"
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
+"scene/grassclumps.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1142,6 +1171,18 @@ if (WITH_VULKAN)
 			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 				COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev"
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_RUNTIME_DEVELOPMENT} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev")
+		endif()
+	endif()
+	if (WITH_FSR AND WIN32)
+		target_include_directories(${PROJECT_NAME} PRIVATE "${FSR_SDK_ROOT}/ffx-api/include")
+		# the library of fsr next to the program, with the licence of the sdk (mit) it has to go with
+		if (EXISTS "${FSR_RUNTIME}")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_RUNTIME}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+		endif()
+		if (EXISTS "${FSR_SDK_ROOT}/LICENSE.txt")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_SDK_ROOT}/LICENSE.txt" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/amd_fidelityfx_LICENSE.txt")
 		endif()
 	endif()
 endif()
@@ -1603,6 +1644,7 @@ add_library(eu07_trees STATIC
 	"world/trees/treemesh.cpp"
 	"world/trees/treeexport.cpp"
 	"world/trees/treepool.cpp"
+	"world/trees/treeclassic.cpp"
 	"world/trees/treemodels.cpp"
 	"world/trees/treehabitat.cpp"
 	"world/trees/treetexture.cpp")

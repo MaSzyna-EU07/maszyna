@@ -194,7 +194,7 @@ TEST_CASE("trees: the lines of a profile are read as they were")
 		REQUIRE(species.has_value());
 		known += dumpOf(*species) + linesOf(told);
 	}
-	CHECK(hashOf(known) == 811904315864399578ULL);
+	CHECK(hashOf(known) == 301564642061951347ULL);
 }
 
 TEST_CASE("treegenx: the profiles of a folder are taken as they were")

@@ -44,15 +44,15 @@ driver_ui::driver_ui()
 
 	m_scenariopanel.title = STR("Scenario");
 	m_scenariopanel.size_min = {435, 85};
-	m_scenariopanel.size_max = {Global.fb_size.x * 0.95f, Global.fb_size.y * 0.95};
+	m_scenariopanel.size_max = {static_cast<float>(Global.window_size.x) * 0.95f, Global.window_size.y * 0.95};
 
 	m_timetablepanel.title = STR("%-*.*s    Time: %d:%02d:%02d");
 	m_timetablepanel.size_min = {435, 70};
-	m_timetablepanel.size_max = {435, Global.fb_size.y * 0.95};
+	m_timetablepanel.size_max = {435, Global.window_size.y * 0.95};
 
 	m_transcriptspanel.title = STR("Transcripts");
 	m_transcriptspanel.size_min = {435, 85};
-	m_transcriptspanel.size_max = {Global.fb_size.x * 0.95, Global.fb_size.y * 0.95};
+	m_transcriptspanel.size_max = {Global.window_size.x * 0.95, Global.window_size.y * 0.95};
 
 	if (Global.gui_defaultwindows)
 	{

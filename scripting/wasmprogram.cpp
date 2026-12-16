@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the WebAssembly screens: modules run by the WAMR interpreter (ref/wamr), with the "eu07" import module of
-// script_screens_doc.md
+// docs/script_screens_doc.md
 
 #include "stdafx.h"
 #include "scripting/scriptscreenprogram.h"
@@ -177,7 +177,7 @@ lookup_result lookup(wasm_exec_env_t Env, char const *Key, std::uint32_t const L
 	return {screen->input, screen->input->find(std::string_view{Key, Length})};
 }
 
-// the natives of the "eu07" module, which a screen imports. see script_screens_doc.md
+// the natives of the "eu07" module, which a screen imports. see docs/script_screens_doc.md
 
 std::int32_t native_value_type(wasm_exec_env_t Env, char const *Key, std::uint32_t const Length)
 {
