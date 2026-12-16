@@ -48,7 +48,7 @@ ImTextureID vehicle_mini(ui::skin_set &Skin, std::set<ui::skin_set const *> &Ask
 {
 	if (false == static_cast<bool>(Skin.mini))
 		return 0;
-	if (Asked.count(&Skin) == 0)
+	if (false == Asked.contains(&Skin))
 	{
 		if (Loads >= 4)
 			return 0;

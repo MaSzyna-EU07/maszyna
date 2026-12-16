@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <regex>
 #include <cctype>
@@ -732,7 +733,7 @@ void editor_mode::render_sweep_ui()
 				break;
 			if (ImGui::Selectable(model.c_str(), model == tool.model))
 			{
-				std::snprintf(tool.model, sizeof(tool.model), "%s", model.c_str());
+				*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", model).out = '\0';
 				changed = true;
 			}
 			item_tooltip("Click: this model is laid along the track");
@@ -800,7 +801,7 @@ void editor_mode::render_sweep_ui()
 			auto const placement{parameter.role.rfind("pos.", 0) == 0 || parameter.role.rfind("rot.", 0) == 0};
 			auto const &choices{tool.parameter_choices[id - 1]};
 			auto const value{placement ? std::string{"0"} : false == parameter.value.empty() ? parameter.value : choices.empty() ? std::string{"none"} : choices.front()};
-			std::snprintf(tool.parameters[id - 1].data(), tool.parameters[id - 1].size(), "%s", value.c_str());
+			*std::format_to_n(tool.parameters[id - 1].data(), static_cast<std::ptrdiff_t>(tool.parameters[id - 1].size()) - 1, "{}", value).out = '\0';
 			tool.parameter_labels[id - 1] = parameter.label.empty() ? "p" + std::to_string(id) + (parameter.role != "free" ? " (" + parameter.role + ")" : std::string{}) : parameter.label;
 			tool.parameter_placement[id - 1] = placement;
 		}
@@ -826,7 +827,7 @@ void editor_mode::render_sweep_ui()
 				for (auto const &choice : *choices)
 					if (ImGui::Selectable(choice.c_str(), choice == tool.parameters[i].data()))
 					{
-						std::snprintf(tool.parameters[i].data(), tool.parameters[i].size(), "%s", choice.c_str());
+						*std::format_to_n(tool.parameters[i].data(), static_cast<std::ptrdiff_t>(tool.parameters[i].size()) - 1, "{}", choice).out = '\0';
 						tool.measured.clear();
 						changed = true;
 					}
@@ -1828,11 +1829,6 @@ glm::dvec3 editor_mode::bend_marker(sweep_node const &Sweep) const
 	if (false == Sweep.bounds(low, high, shift))
 		return glm::dvec3{0.0};
 	auto const &state{Sweep.definition()};
-	auto const from{Sweep.distance_at(Sweep.start())};
-	auto const stretch{Sweep.distance_at(Sweep.end()) - from};
-	auto const own{high.x - low.x};
-	auto const copies{copies_of(Sweep, own)};
-	auto const scale{state.bend && own > 1e-3 ? stretch / copies / own : 1.0};
 	auto const at{Sweep.frame_at(Sweep.station_at(bend_fixed(Sweep, state.point)))};
 	return at.position + at.left * (state.lateral + Sweep.setback(at)) + glm::dvec3{0.0, state.height + Sweep.rise(at), 0.0};
 }

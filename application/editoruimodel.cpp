@@ -1869,13 +1869,14 @@ void eu07m_model_panel::renderList()
 	}
 	switch (m_tool)
 	{
-	case tool::lights:
+	using enum tool;
+	case lights:
 		render_lights_page();
 		break;
-	case tool::parts:
+	case parts:
 		render_parts_page();
 		break;
-	case tool::elements:
+	case elements:
 		render_elements_page();
 		break;
 	}

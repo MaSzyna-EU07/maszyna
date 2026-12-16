@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <format>
 
 namespace
 {
@@ -175,7 +176,7 @@ template <std::size_t Size>
 bool edit_dashed(char const *Label, std::string &Value)
 {
 	std::array<char, Size> text{};
-	std::snprintf(text.data(), text.size(), "%s", Value == "-" ? "" : Value.c_str());
+	*std::format_to_n(text.data(), static_cast<std::ptrdiff_t>(text.size()) - 1, "{}", Value == "-" ? "" : Value.c_str()).out = '\0';
 	if (false == ImGui::InputText(Label, text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue) && false == ImGui::IsItemDeactivatedAfterEdit())
 		return false;
 	Value = text[0] != '\0' ? text.data() : "-";
@@ -219,7 +220,7 @@ void editor_mode::records_watch_end()
 	watch.active = false;
 	record_drift drift;
 	for (auto const &[record, tracks] : watch.on)
-		if (watch.whole.count(record) == 0 || false == carried_rigidly(record, tracks, watch.moving, watch.before, drift))
+		if (false == watch.whole.contains(record) || false == carried_rigidly(record, tracks, watch.moving, watch.before, drift))
 			measure_departure(record, tracks, drift);
 	auto notes{drift_notes(drift)};
 	switch_store::follow();

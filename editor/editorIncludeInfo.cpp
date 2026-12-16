@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <future>
 #include <random>
 #include <set>
@@ -927,7 +928,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
 			char suffix[16];
-			std::snprintf(suffix, sizeof(suffix), "_%08x", static_cast<unsigned int>(engine()));
+			*std::format_to_n(suffix, sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
 			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
 		}
 		values.emplace_back(value);
@@ -993,7 +994,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 	std::vector<found_template> found;
 	std::error_code error;
 	// a folder linked into one of its own subfolders would lead the walk in circles
-	std::set<std::filesystem::path> folders{std::filesystem::canonical(Root, error)};
+	std::set folders{std::filesystem::canonical(Root, error)};
 	// NOTE: on an error the iterator turns into the end one. Folders linked into the scenery folder are a part of it
 	auto const options{std::filesystem::directory_options::skip_permission_denied | std::filesystem::directory_options::follow_directory_symlink};
 	for (std::filesystem::recursive_directory_iterator file{Root, options, error}, end; file != end && false == Stop; file.increment(error))

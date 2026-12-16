@@ -920,7 +920,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 			m_line = line->second;
 		if (auto const km{values.find("km")}; km != values.end())
 			km_of(km->second.c_str(), m_km);
-		m_jump = values.count("beyond") > 0;
+		m_jump = values.contains("beyond");
 		if (m_jump)
 			km_of(values.at("beyond").c_str(), m_beyond);
 		if (auto const against{values.find("against")}; against != values.end())

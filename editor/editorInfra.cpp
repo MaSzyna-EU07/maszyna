@@ -85,11 +85,12 @@ char const *name(kind const Kind)
 {
 	switch (Kind)
 	{
-	case kind::model: return "model";
-	case kind::include: return "include";
-	case kind::traction: return "traction";
-	case kind::memcell: return "memcell";
-	case kind::launcher: return "eventlauncher";
+	using enum kind;
+	case model: return "model";
+	case include: return "include";
+	case traction: return "traction";
+	case memcell: return "memcell";
+	case launcher: return "eventlauncher";
 	}
 	return "";
 }
@@ -98,22 +99,24 @@ char const *name(category const Category)
 {
 	switch (Category)
 	{
-	case category::signal: return "Signals";
-	case category::sign: return "Signs";
-	case category::pole: return "Poles and gantries";
-	case category::catenary: return "Catenary";
-	case category::logic: return "Logic";
-	case category::other: return "Other";
-	case category::equipment: return "Track equipment";
-	case category::environment: return "Surroundings";
+	using enum category;
+	case signal: return "Signals";
+	case sign: return "Signs";
+	case pole: return "Poles and gantries";
+	case catenary: return "Catenary";
+	case logic: return "Logic";
+	case other: return "Other";
+	case equipment: return "Track equipment";
+	case environment: return "Surroundings";
 	}
 	return "";
 }
 
 std::optional<category> category_named(std::string const &Category)
 {
-	static std::map<std::string, category> const named{{"signal", category::signal}, {"sign", category::sign}, {"pole", category::pole}, {"catenary", category::catenary}, {"equipment", category::equipment}, {"environment", category::environment},
-	                                                   {"switch drive", category::equipment}, {"turntable", category::equipment}, {"logic", category::logic}};
+	using enum category;
+	static std::map<std::string, category> const named{{"signal", signal}, {"sign", sign}, {"pole", pole}, {"catenary", catenary}, {"equipment", equipment}, {"environment", environment},
+	                                                   {"switch drive", equipment}, {"turntable", equipment}, {"logic", logic}};
 	auto const found{named.find(lower(Category))};
 	if (found == named.end())
 		return std::nullopt;
@@ -122,7 +125,8 @@ std::optional<category> category_named(std::string const &Category)
 
 std::vector<category> const &categories()
 {
-	static std::vector<category> const result{category::signal, category::sign, category::pole, category::catenary, category::equipment, category::logic, category::environment, category::other};
+	using enum category;
+	static std::vector const result{signal, sign, pole, catenary, equipment, logic, environment, other};
 	return result;
 }
 
@@ -272,13 +276,14 @@ glm::dvec3 place(anchor &Anchor)
 
 std::vector<rule> default_rules()
 {
+	using enum category;
 	return {
-	    {category::signal, "semafor sem_ sem- tarcza tarcz_ tz_ tm_ tzw powtarz sygnaliz sygnal signal"},
-	    {category::equipment, "equipment rezonator shp przejazd plyty zwrotni zwrl zwrp wzm -wz_ 2-5-13/ 6-9-9/ 1435mm/ podsypk most wiadukt przepust cbp- kozio przejscie szafa"},
-	    {category::environment, "environment tree grass krzak plants/ posers/ drzew trawa las_ lawka plot_ wiata bud/ nastawni budyn lamp pojazdy/ peronowe/ kladka dworzec magazyn /dom reklama blok kwietnik"},
-	    {category::sign, "wskaz wsk_ wsk- w4 w8 w11 w24 w27 ip/pkp/w pkp/w /we kilometr hektometr hekt slhm slupek_km znak tablic napis sign"},
-	    {category::catenary, "trakcj siec_ siec- catenary przewod lina_nosna"},
-	    {category::pole, "slup maszt wysieg bramk konstrukcj kotw odciag stb1 sts1 zwis tra/sb tr/-p- tr/-l- pole gantry"},
+	    {signal, "semafor sem_ sem- tarcza tarcz_ tz_ tm_ tzw powtarz sygnaliz sygnal signal"},
+	    {equipment, "equipment rezonator shp przejazd plyty zwrotni zwrl zwrp wzm -wz_ 2-5-13/ 6-9-9/ 1435mm/ podsypk most wiadukt przepust cbp- kozio przejscie szafa"},
+	    {environment, "environment tree grass krzak plants/ posers/ drzew trawa las_ lawka plot_ wiata bud/ nastawni budyn lamp pojazdy/ peronowe/ kladka dworzec magazyn /dom reklama blok kwietnik"},
+	    {sign, "wskaz wsk_ wsk- w4 w8 w11 w24 w27 ip/pkp/w pkp/w /we kilometr hektometr hekt slhm slupek_km znak tablic napis sign"},
+	    {catenary, "trakcj siec_ siec- catenary przewod lina_nosna"},
+	    {pole, "slup maszt wysieg bramk konstrukcj kotw odciag stb1 sts1 zwis tra/sb tr/-p- tr/-l- pole gantry"},
 	};
 }
 

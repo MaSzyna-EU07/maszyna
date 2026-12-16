@@ -277,9 +277,10 @@ char const *word(kind const Kind)
 {
 	switch (Kind)
 	{
-	case kind::double_crossover: return "double_crossover";
-	case kind::scissors: return "scissors";
-	case kind::ladder: return "ladder";
+	using enum kind;
+	case double_crossover: return "double_crossover";
+	case scissors: return "scissors";
+	case ladder: return "ladder";
 	default: return "crossover";
 	}
 }

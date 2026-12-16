@@ -779,7 +779,7 @@ class HumpSearch
 HumpSearch::HumpSearch(std::vector<double> const &Chainages, std::vector<double> const &Ground, std::size_t const Count, context const &Context, double const Tolerance, std::vector<double> const &Tolerances)
 	: facts{Context}, origin{Chainages.front()}, end{Chainages[Count - 1]}, cells{static_cast<std::ptrdiff_t>(std::lround((end - origin) / spacing)) + 1}, level(cells, 0.0)
 {
-	std::vector<int> taken(cells, 0);
+	std::vector taken(cells, 0);
 	for (std::size_t i = 0; i < Count; ++i)
 	{
 		if (false == std::isfinite(Ground[i]) || (i < Tolerances.size() && Tolerances[i] > 0.0 && Tolerances[i] < Tolerance))

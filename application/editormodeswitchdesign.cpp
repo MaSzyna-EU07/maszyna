@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 
 namespace
@@ -35,9 +36,10 @@ enum class part_kind
 
 part_kind kind_of(switch_design::part const &Part)
 {
+	using enum part_kind;
 	if (Part.radius1 == 0.0 && Part.radius2 == 0.0)
-		return part_kind::straight;
-	return Part.radius1 == Part.radius2 ? part_kind::arc : part_kind::transition;
+		return straight;
+	return Part.radius1 == Part.radius2 ? arc : transition;
 }
 
 void set_kind(switch_design::part &Part, part_kind const Kind)
@@ -45,13 +47,14 @@ void set_kind(switch_design::part &Part, part_kind const Kind)
 	auto const radius{Part.radius2 != 0.0 ? Part.radius2 : Part.radius1 != 0.0 ? Part.radius1 : 300.0};
 	switch (Kind)
 	{
-	case part_kind::straight:
+	using enum part_kind;
+	case straight:
 		Part.radius1 = Part.radius2 = 0.0;
 		break;
-	case part_kind::arc:
+	case arc:
 		Part.radius1 = Part.radius2 = radius;
 		break;
-	case part_kind::transition:
+	case transition:
 		Part.radius1 = 0.0;
 		Part.radius2 = radius;
 		break;
@@ -718,7 +721,7 @@ void editor_mode::render_switch_designer()
 	if (begin_fields("##designfields", 0.5f))
 	{
 		char name[96];
-		std::snprintf(name, sizeof(name), "%s", entry.name.c_str());
+		*std::format_to_n(name, sizeof(name) - 1, "{}", entry.name).out = '\0';
 		field_row("Name##designname");
 		if (ImGui::InputText("##designname", name, sizeof(name)))
 		{

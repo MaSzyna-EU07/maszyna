@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <map>
 
 namespace
@@ -288,7 +289,7 @@ void editor_mode::render_texture_browser()
 				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 				{
 					browser.selected = item.name;
-					std::snprintf(m_terrain_material, IM_ARRAYSIZE(m_terrain_material), "%s", item.name.c_str());
+					*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
 				}
 				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
 					m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);

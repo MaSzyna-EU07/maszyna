@@ -249,7 +249,7 @@ double constexpr kSignalApart{3.0}; // m, the least between two signals
 // back along the path of one run into from the end of it
 std::vector<glm::dvec3> ahead(TTrack const &From, int const Path, bool const Atend, double const Length)
 {
-	std::vector<glm::dvec3> result{end_of(From, Path, Atend)};
+	std::vector result{end_of(From, Path, Atend)};
 	auto const *next{neighbour(From, Path, Atend)};
 	std::unordered_set<TTrack const *> seen{&From};
 	double length{0.0};
@@ -290,7 +290,7 @@ int straighter(TTrack const &Switch)
 // the tracks of the run from the end of the track at the point on, through the switches along their straighter paths
 std::vector<TTrack *> straight_run(TTrack &Track, glm::dvec3 Point, double const Limit)
 {
-	std::vector<TTrack *> result{&Track};
+	std::vector result{&Track};
 	std::unordered_set<TTrack const *> seen{&Track};
 	int path{0};
 	bool atend{false};
@@ -768,7 +768,7 @@ drawing generalize(layout const &Layout)
 		}
 	}
 	// the station tracks: plain paths joined end to end where nothing else meets them, each on a row of its own
-	std::vector<int> run_of(count, -1);
+	std::vector run_of(count, -1);
 	for (std::size_t p = 0; p < count; ++p)
 	{
 		if (run_of[p] >= 0 || false == plain(p) || false == usable(p))
@@ -776,7 +776,7 @@ drawing generalize(layout const &Layout)
 		auto const index{static_cast<int>(result.runs.size())};
 		result.runs.emplace_back();
 		run_of[p] = index;
-		std::vector<std::size_t> stack{p};
+		std::vector stack{p};
 		while (false == stack.empty())
 		{
 			auto const current{stack.back()};
@@ -936,7 +936,7 @@ drawing generalize(layout const &Layout)
 			auto const straight{std::ranges::all_of(along[p], [](char const Along) { return Along != 0; })};
 			auto const first{along[p].front() ? joined(false) : none};
 			auto const last{along[p].back() ? joined(true) : none};
-			std::vector<int> wanted(row.size(), none);
+			std::vector wanted(row.size(), none);
 			if (straight && first != none && (last == none || last == first))
 				std::ranges::fill(wanted, first);
 			else if (straight && last != none && first == none)
@@ -1074,7 +1074,7 @@ std::vector<TTrack *> stations(options const &Options)
 	std::unordered_set<TTrack const *> taken;
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || false == rail(*track) || false == node(*track) || taken.count(track) > 0)
+		if (track == nullptr || false == rail(*track) || false == node(*track) || taken.contains(track))
 			continue;
 		auto const found{collect(*track, Options)};
 		for (auto const *member : found.switches)
@@ -1178,7 +1178,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 			through.insert(line.tracks.begin(), line.tracks.end());
 			// the link as one line from the switch on, and where each of its tracks ends along it
 			std::vector<glm::dvec3> points{start};
-			std::vector<double> lengths{0.0};
+			std::vector lengths{0.0};
 			std::vector<std::pair<double, TTrack *>> pieces;
 			for (auto *track : line.tracks)
 			{
@@ -1547,7 +1547,7 @@ std::vector<track_end> ends_out(std::vector<TTrack *> const &Tracks)
 		for (auto const atend : {false, true})
 		{
 			auto const *next{neighbour(*track, 0, atend)};
-			if (next != nullptr && rail(*next) && own.count(next) > 0)
+			if (next != nullptr && rail(*next) && own.contains(next))
 				continue;
 			result.push_back({track, atend, end_of(*track, 0, atend), next == nullptr || false == rail(*next)});
 		}
@@ -2012,7 +2012,7 @@ std::vector<step> way_on(TTrack const &Track, bool const Atend, std::unordered_s
 		auto *next{neighbour(From, Path, End)};
 		if (--budget < 0 || next == nullptr || false == rail(*next) || Length >= shortest || std::ranges::any_of(current, [&](step const &Step) { return Step.track == next; }))
 			return;
-		if (Own.count(next) > 0)
+		if (Own.contains(next))
 		{
 			int path{0};
 			if (bool atend{false}; Taken.count(next) == 0 && end_at(*next, point, path, atend))

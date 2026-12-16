@@ -156,13 +156,13 @@ bool editorTrackPresets::save() const
 editor_track_preset const *editorTrackPresets::find(int const Id) const
 {
 	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
-	return lookup != m_presets.end() ? &(*lookup) : nullptr;
+	return lookup != m_presets.end() ? std::to_address(lookup) : nullptr;
 }
 
 editor_track_preset *editorTrackPresets::find_(int const Id)
 {
 	auto const lookup = std::ranges::find_if(m_presets, [Id](auto const &Preset) { return Preset.id == Id; });
-	return lookup != m_presets.end() ? &(*lookup) : nullptr;
+	return lookup != m_presets.end() ? std::to_address(lookup) : nullptr;
 }
 
 int editorTrackPresets::create(std::string const &Name, std::string const &From, std::vector<std::pair<std::string, std::string>> const &Values, std::vector<std::string> const &Groups)

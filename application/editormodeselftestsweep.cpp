@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <map>
 #include <sstream>
 
@@ -38,14 +39,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 		auto const get = [&](char const *Key, std::string const &Default) { auto const found{values.find(Key)}; return found != values.end() ? found->second : Default; };
 		tool.edited = nullptr;
 		tool.curve_for = nullptr;
-		std::snprintf(tool.model, sizeof(tool.model), "%s", get("model", "").c_str());
+		*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", get("model", "")).out = '\0';
 		tool.parameters.clear();
 		std::stringstream parameters(get("params", ""));
 		std::string parameter;
 		while (std::getline(parameters, parameter, ','))
 		{
 			tool.parameters.emplace_back();
-			std::snprintf(tool.parameters.back().data(), tool.parameters.back().size(), "%s", parameter.c_str());
+			*std::format_to_n(tool.parameters.back().data(), static_cast<std::ptrdiff_t>(tool.parameters.back().size()) - 1, "{}", parameter).out = '\0';
 		}
 		tool.parameters_for = tool.model;
 		auto &settings{tool.settings};

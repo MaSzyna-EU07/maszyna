@@ -1116,7 +1116,7 @@ standing_signal const *AtpTool::signalNamed(std::string const &Name) const
 	if (Name.empty())
 		return nullptr;
 	auto const found{std::ranges::find_if(known, [&Name](standing_signal const &Signal) { return sameName(Signal.name, Name); })};
-	return found != known.end() ? &*found : nullptr;
+	return found != known.end() ? std::to_address(found) : nullptr;
 }
 
 void AtpTool::bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset, std::string_view const Kind) const

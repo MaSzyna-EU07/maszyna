@@ -128,7 +128,7 @@ void editor_minimap::upload()
 {
 	std::deque<result> done;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		for (int i = 0; i < uploads_per_frame && false == m_done.empty(); ++i)
 		{
 			done.push_back(std::move(m_done.front()));

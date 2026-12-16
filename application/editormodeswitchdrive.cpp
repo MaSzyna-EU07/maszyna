@@ -328,7 +328,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 
 std::vector<std::string> const &editor_mode::drive_switches(std::string const &File, std::map<std::string, std::pair<int, int>, std::less<>> const &Variants)
 {
-	static std::vector<std::string> const single{std::string{}};
+	static std::vector const single{std::string{}};
 	if (Variants.contains(File))
 		return single;
 	// a template changed is read again with the next revision of the templates, one which couldn't be read in the next frame

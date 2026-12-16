@@ -329,7 +329,6 @@ void editor_mode::render_context_menu()
 	if (false == ImGui::BeginPopup("##editorcontext"))
 		return;
 	auto const selected{m_node != nullptr};
-	auto const model{as_model(m_node) != nullptr};
 	if (auto const count{selected_nodes().size()}; count > 1)
 		ImGui::TextDisabled(STR_C("%zu models selected"), count);
 	else if (selected)

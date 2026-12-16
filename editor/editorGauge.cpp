@@ -165,7 +165,7 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 std::vector<double> curve_sides(std::vector<double> const &Curvature)
 {
 	auto const side{[](double const Curvature) { return std::abs(Curvature) > 1e-6 ? (Curvature > 0.0 ? 1.0 : -1.0) : 0.0; }};
-	std::vector<double> sides(Curvature.size(), 0.0);
+	std::vector sides(Curvature.size(), 0.0);
 	double last{0.0};
 	for (std::size_t i = 0; i < Curvature.size(); ++i)
 		sides[i] = last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;

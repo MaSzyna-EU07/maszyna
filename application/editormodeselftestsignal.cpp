@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include <algorithm>
 #include <array>
+#include <format>
 #include <ranges>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
@@ -93,7 +94,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		{
 			auto const backwards{item->aspect_events | std::views::reverse};
 			if (auto const named{std::ranges::find_if(backwards, [&values](auto const &Aspect) { return Aspect.first == values["aspect"]; })}; named != backwards.end())
-				aspect_event = &*named;
+				aspect_event = std::to_address(named);
 		}
 		if (aspect_event == nullptr)
 		{
@@ -148,9 +149,9 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 						}
 				}
 			if (values.count("name"))
-				std::snprintf(tool.name, sizeof(tool.name), "%s", values["name"].c_str());
+				*std::format_to_n(tool.name, sizeof(tool.name) - 1, "{}", values["name"]).out = '\0';
 			if (values.count("plate"))
-				std::snprintf(tool.plate, sizeof(tool.plate), "%s", values["plate"].c_str());
+				*std::format_to_n(tool.plate, sizeof(tool.plate) - 1, "{}", values["plate"]).out = '\0';
 			// index=<digits>, m=1: of the drawn plate
 			tool.plate_index.fill('\0');
 			std::ranges::copy(std::string_view{values["index"]}.substr(0, tool.plate_index.size() - 1), tool.plate_index.begin());
@@ -193,7 +194,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 			auto const at{values.count("at") ? std::stod(values["at"]) : 0.5};
 			geometry::bezier const curve{track->m_paths[path]};
 			auto point{curve.point(at)};
-			auto const sided{values.count("side") != 0};
+			auto const sided{values.contains("side")};
 			auto side{values["side"] == "left" ? -1 : 1};
 			if (values.count("off"))
 			{

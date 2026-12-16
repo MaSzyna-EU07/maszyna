@@ -1532,7 +1532,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	// the sources one under the other: each fills what those before it left
 	std::vector<std::uint8_t> below(count * 4, 0);
 	// which of them is on top at each pixel, -1: none
-	std::vector<float> owner(count, -1.f);
+	std::vector owner(count, -1.f);
 	bool ok{true};
 	auto const &sources{Sources};
 	for (std::size_t index = 0; index < sources.size(); ++index)
@@ -1656,7 +1656,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		sample_heights(native, item, grid, layer);
 		// the differences at the edge of the data there is, where this source has its heights too
 		std::vector<char> seeds(count, 0);
-		std::vector<float> differences(count, 0.f);
+		std::vector differences(count, 0.f);
 		double sum{0.0};
 		std::size_t seen{0};
 		if (any_edge)
@@ -1707,7 +1707,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		double shift{item.offset};
 		if (item.automatic)
 		{
-			std::lock_guard<std::mutex> lock{registry.mutex};
+			std::scoped_lock lock{registry.mutex};
 			auto &tally{registry.shifts[item.name]};
 			// a few hundred pixels of one edge count as much as one more edge
 			if (seen > 0)

@@ -122,13 +122,13 @@ bool editorModelSets::save() const
 editor_model_set const *editorModelSets::find(int const Id) const
 {
 	auto const lookup = std::ranges::find_if(m_sets, [Id](auto const &Set) { return Set.id == Id; });
-	return lookup != m_sets.end() ? &(*lookup) : nullptr;
+	return lookup != m_sets.end() ? std::to_address(lookup) : nullptr;
 }
 
 editor_model_set *editorModelSets::find_(int const Id)
 {
 	auto const lookup = std::ranges::find_if(m_sets, [Id](auto const &Set) { return Set.id == Id; });
-	return lookup != m_sets.end() ? &(*lookup) : nullptr;
+	return lookup != m_sets.end() ? std::to_address(lookup) : nullptr;
 }
 
 int editorModelSets::create(std::string const &Name, std::vector<std::string> const &Templates)

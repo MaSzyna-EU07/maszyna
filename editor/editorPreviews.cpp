@@ -146,7 +146,7 @@ image_cache::image_cache(int const Size, std::size_t const Limit) : m_limit{std:
 image_cache::~image_cache()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_quit = true;
 	}
 	m_wake.notify_all();
@@ -167,7 +167,7 @@ std::uint64_t image_cache::image(std::string const &Path)
 	}
 	entry.pending = true;
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_queue.push_front(Path);
 	}
 	m_wake.notify_one();
@@ -185,7 +185,7 @@ void image_cache::update()
 	++m_frame;
 	std::vector<decoded> done;
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		// the queue keeps only what was asked for lately; the rest is asked for again when it's scrolled back into sight
 		while (m_queue.size() > m_limit / 2)
 		{
@@ -258,7 +258,7 @@ void image_cache::update()
 void image_cache::clear()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_queue.clear();
 		m_done.clear();
 		++m_generation;
@@ -287,7 +287,7 @@ void image_cache::work()
 	{
 		decoded image;
 		{
-			std::unique_lock<std::mutex> lock(m_lock);
+			std::unique_lock lock(m_lock);
 			m_wake.wait(lock, [this]() { return m_quit || false == m_queue.empty(); });
 			if (m_quit)
 			{
@@ -344,7 +344,7 @@ void image_cache::work()
 			stbi_image_free(pixels);
 		}
 		{
-			std::lock_guard<std::mutex> lock(m_lock);
+			std::scoped_lock lock(m_lock);
 			m_done.emplace_back(std::move(image));
 		}
 	}
