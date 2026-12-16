@@ -11,44 +11,22 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
-#include "application/application.h"
-#include "application/editoruilayer.h"
-#include "application/editorprojection.h"
 
 #include "simulation/simulation.h"
-#include "simulation/simulationtime.h"
-#include "scene/scenelayers.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
-#include "world/TrackRails.h"
-#include "world/MemCell.h"
-#include "world/Event.h"
-#include "model/AnimModel.h"
-#include "model/Model3d.h"
-#include "rendering/renderer.h"
-#include "world/Sweep.h"
-#include "input/keyboardinput.h"
-#include "launcher/textures_scanner.h"
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <array>
 #include <ranges>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
-#include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
-#include <chrono>
-#include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <map>
 #include <sstream>
 #include <string_view>
-#include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_signal(std::string const &command, std::istringstream &words)
 {

@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TreeGenXModels.h"
+#include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
@@ -784,6 +785,11 @@ storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uin
     auto const chosentrainsets { false == State.cachesettings.trainset_overrides.empty() };
     auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
     if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+    if( State.census.has_value() ) {
+        for( auto const &line : scene::prefab_census::SummaryLines( State.census->Summarise( 5 ) ) ) {
+            WriteLog( line );
+        }
+    }
     if( auto const reason { openShapeCache( State.scenariofile, chosentrainsets, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
         return;
@@ -818,6 +824,7 @@ current_load_settings( bool const Binaryterrain ) {
     settings.binary_terrain = Binaryterrain;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.classicTrees = Global.treegenx_classic;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -1008,39 +1015,37 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
     }
 }
 
-// puts the statements of each trainset whose consist stands with no driver into the first region of its vehicles, binding the others
-// to it: a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded. a trainset
-// whose statements hold anything else than its own stays with the whole package. returns: the number of consists placed
+// places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the
+// first region of its vehicles, binding the others to it; those of every other trainset go with the whole package, all of them.
+// returns: the number of consists placed
 std::size_t
 place_trainsets( deserializer_state &State ) {
 
-    auto &statements { State.statements.statements };
     std::size_t placed { 0 };
-    for( auto const &trainset : State.trainsets ) {
-        if( trainset.keeps || trainset.regions.empty() || trainset.last >= statements.size() || trainset.first > trainset.last ) {
+    for( auto const &trainset : State.trainsets.Trainsets() ) {
+        auto const regions { world_logic_cache::PlaceTrainset( State.statements, trainset ) };
+        if( true == regions.empty() ) {
             continue;
         }
-        auto const others { std::ranges::any_of(
-            std::span { statements }.subspan( trainset.first, trainset.last - trainset.first + 1 ),
-            []( world_logic_cache::statement const &Item ) { return Item.region != 0; } ) };
-        if( others ) {
-            continue;
-        }
-        auto const region { std::ranges::min( trainset.regions ) };
-        for( auto const other : trainset.regions ) {
+        auto const region { regions.front() };
+        for( auto const other : regions ) {
             bind_noted( State, region, other, "a standing consist", "" );
-        }
-        for( auto index { trainset.first }; index <= trainset.last; ++index ) {
-            statements[ index ].region = region;
-            statements[ index ].vehicles = true;
-        }
-        for( auto const &vehicle : trainset.vehicles ) {
-            State.statements.parked_vehicles.emplace_back( vehicle, region );
         }
         ++placed;
     }
     std::ranges::sort( State.statements.parked_vehicles );
     return placed;
+}
+
+// a trainset whose statements are split across regions, or across the vehicles flag, once the statements are placed is a fault of the
+// placement: a load by regions would make its vehicles with no trainset open. it is logged, and the trainset goes with the whole package
+// (world_logic_cache::CheckTrainsets(), defensive: the ranges recorded for the trainsets don't overlap)
+void
+checkTrainsets( deserializer_state &state ) {
+
+    for( auto const &vehicle : world_logic_cache::CheckTrainsets( state.statements, state.trainsets.Trainsets() ) ) {
+        ErrorLog( std::format( R"(Bad logic cache: the statements of the trainset of vehicle "{}" were split across regions, it goes with the whole package)", vehicle ) );
+    }
 }
 
 // the regions a load by regions starts with: those around the vehicles which keep regions loaded, those of the parked vehicles the
@@ -1161,7 +1166,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     settings.terrain = Terrainblocks;
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     settings.terrain_heights = heightLayerWanted();
-    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, false == settings.trainset_overrides.empty() ) ) };
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, settings ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
     std::shared_ptr<scene::shape_blocks::Reader> shapes;
@@ -1250,6 +1255,17 @@ deserializer_state::~deserializer_state() {
 
 namespace {
 
+// treegenx.classic: the classic trees are read as trees of TreeGenX, the include files opened as they were
+void
+read_classic_trees( cParser &Parser ) {
+
+    if( false == Global.treegenx_classic ) {
+        return;
+    }
+    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
+        return trees::classic_tree_text( File, Parameters, trees::pool_settings{} ); } );
+}
+
 // the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
 void
 remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) {
@@ -1303,7 +1319,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
-    auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    // treegenx.classic: the scenario's own binary terrain file holds the quads of the classic trees, or lacks them when written with the
+    // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was
+    auto const classicterrain {
+        true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
@@ -1327,10 +1346,15 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
 
 	state->scratchpad.name = Scenariofile;
+    read_classic_trees( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
     // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
     state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
+	if( terrainblocks && state->recording ) {
+		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way
+		state->census.emplace();
+	}
 	if( terrainblocks && state->recording && Global.world_streaming ) {
 		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
 		// attachShapeCache() writes that cache. the height layer is made of the terrain shapes the blocks of that cache are made with
@@ -1547,23 +1571,34 @@ state_serializer::note_made( std::uint64_t const Region, std::size_t const Index
     }
 }
 
+namespace {
+
+// the statement of the index, from the table while the scenery loads, and from the statements kept for the regions once it's loaded
+// (state_serializer::trimRegions()); nothing for one the state doesn't hold
+std::optional<world_logic_cache::StatementToReplay>
+to_replay( deserializer_state const &Loading, std::size_t const Index ) {
+
+    return world_logic_cache::ToReplay( Loading.replaytable, Loading.kept, Loading.segments, Index );
+}
+
+} // namespace
+
 void
 state_serializer::replay_statement( deserializer_state &State, std::size_t const Index ) {
 
-    auto const &statements { State.replaytable.statements };
-    auto const &item { statements[ Index ] };
+    auto const replayed { to_replay( State, Index ) };
+    if( false == replayed.has_value() ) {
+        ErrorLog( std::format( "Bad logic regions: the statement {} isn't kept any more, it can't be replayed", Index ) );
+        return;
+    }
+    auto const &item { *replayed->item };
     auto const &segment { State.segments[ item.segment ] };
     if( State.replaysegment != item.segment ) {
         State.replayer = parser_tape::reader { segment.bytes() };
         State.replaysegment = item.segment;
     }
-    // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
-    auto const end {
-        ( Index + 1 < statements.size() && statements[ Index + 1 ].segment == item.segment ) ?
-            static_cast<std::size_t>( statements[ Index + 1 ].offset ) :
-            segment.bytes().size() - 1 };
-    State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
-    restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
+    State.replayer.seek( static_cast<std::size_t>( item.offset ), replayed->end, item.start, segment.files );
+    restore_transformations( State.scratchpad.location, *replayed->transformations );
     // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
     table_statement_order() = Index;
     // the statement, and what follows it up to the next one, as the loop over the tape plays it: a stray token is a keyword there
@@ -1619,6 +1654,95 @@ state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State
     }
 #endif
     load_start_vehicle_region();
+    trimRegions();
+}
+
+namespace {
+
+// whether a region of the logic loaded may be let go of again: world.regions.release, unless the scenery runs scripts, which may keep
+// the addresses of tracks, events and memory cells
+bool
+regionsLetGo() {
+
+#ifdef WITH_LUA
+    if( simulation::Lua.scripted() ) {
+        return false;
+    }
+#endif
+    return Global.world_regions_release;
+}
+
+// what the regions made, once nothing loads later: their objects stay, for the state a snapshot put over the scenery gives them
+// (state_serializer::release_restored()), their statements go
+template <typename Made>
+void
+drop_statements( Made &Regions ) {
+
+    for( auto &made : Regions | std::views::values ) {
+        std::vector<std::size_t> {}.swap( made.statements );
+    }
+}
+
+} // namespace
+
+void
+state_serializer::trimRegions() {
+
+    if( m_regions.state == nullptr ) {
+        // nothing loads later, and so nothing is let go of
+        drop_statements( m_made );
+        return;
+    }
+    std::vector<std::size_t> statements;
+    for( auto const &[ region, indices ] : m_regions.waiting ) {
+        statements.insert( statements.end(), indices.begin(), indices.end() );
+    }
+    auto const waiting { statements.size() };
+    if( regionsLetGo() ) {
+        // a region let go of loads anew from its statements
+        for( auto const &[ region, made ] : m_made ) {
+            statements.insert( statements.end(), made.statements.begin(), made.statements.end() );
+        }
+    }
+    else {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
+    if( statements.empty() ) {
+        WriteLog( "Logic regions: every region is loaded and none is let go of, the state of the load goes (world.regions)" );
+        m_regions.state.reset();
+        drop_statements( m_made );
+        return;
+    }
+    auto &state { *m_regions.state };
+    auto &table { state.replaytable };
+    auto const whole { table.statements.size() };
+    auto const tablebytes = []( std::size_t const Statements, std::size_t const Contexts, std::size_t const Indices ) {
+        return static_cast<double>(
+            Statements * sizeof( world_logic_cache::statement ) + Contexts * sizeof( world_logic_cache::context ) + Indices * ( sizeof( std::size_t ) + sizeof( std::uint64_t ) ) ) / 1048576.0; };
+    auto const before { tablebytes( table.statements.capacity(), table.contexts.capacity(), 0 ) };
+    auto const used { world_logic_cache::SegmentsInUse( table, state.segments.size(), statements ) };
+    std::vector<std::size_t> sizes;
+    sizes.reserve( state.segments.size() );
+    std::ranges::transform( state.segments, std::back_inserter( sizes ), []( world_logic_cache::segment const &Segment ) { return Segment.bytes().size(); } );
+    state.kept = world_logic_cache::KeepStatements( table, std::move( statements ), sizes );
+    std::vector<world_logic_cache::statement> {}.swap( table.statements );
+    std::vector<world_logic_cache::context> {}.swap( table.contexts );
+    // the temporary files of the tapes are named after the cache, and those an earlier run that crashed left go first
+    auto const cachefile { FileOnDiskToWrite( world_logic_cache::file_name( Global.asCurrentSceneryPath, state.scenariofile, state.cachesettings ) ) };
+    world_logic_cache::RemoveStaleTapeFiles( cachefile );
+    auto const tapes { world_logic_cache::KeepSegments( state.segments, used, cachefile ) };
+    // the reader read the bytes where they were: the next statement replayed opens its segment anew
+    state.replaysegment = static_cast<std::size_t>( -1 );
+    // the start is replayed: the order it was replayed in goes
+    std::vector<std::size_t> {}.swap( state.order );
+    WriteLog( std::format(
+        "Logic regions: {} regions wait with {} statements (world.regions); kept for them and for the regions let go of: {} of {} "
+        "statements, {:.1f} of {:.1f} MB of the table; of the tapes {:.1f} MB let go of, {:.1f} MB mapped from temporary files, {:.1f} MB "
+        "left in memory",
+        m_regions.waiting.size(), waiting, state.kept.indices.size(), whole,
+        tablebytes( state.kept.statements.capacity(), state.kept.contexts.capacity(), state.kept.indices.capacity() ), before,
+        static_cast<double>( tapes.dropped ) / 1048576.0, static_cast<double>( tapes.mapped ) / 1048576.0, static_cast<double>( tapes.held ) / 1048576.0 ) );
 }
 
 void
@@ -1659,15 +1783,16 @@ state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) con
 void
 state_serializer::release_restored( std::map<std::uint64_t, region_release::region_state> States ) {
 
-    if( m_regions.state == nullptr ) {
-        return;
-    }
-    auto const now { Timer::GetTime() };
-    auto const &table { m_regions.state->replaytable };
-    for( auto const &[ region, state ] : States ) {
-        // let go of with its group already, or not loaded
-        if( m_made.contains( region ) ) {
-            release_group( world_logic_cache::with_bound_regions( table, { region } ), now );
+    // a region is let go of only while the regions may be let go of, and the state of the load is there to load it anew; otherwise it
+    // stays loaded and gets the state the snapshot kept for it, below
+    if( auto const *loadState { m_regions.state.get() }; loadState != nullptr && regionsLetGo() ) {
+        auto const now { Timer::GetTime() };
+        auto const &table { loadState->replaytable };
+        for( auto const &[ region, state ] : States ) {
+            // let go of with its group already, or not loaded
+            if( m_made.contains( region ) ) {
+                release_group( world_logic_cache::with_bound_regions( table, { region } ), now );
+            }
         }
     }
     for( auto &[ region, state ] : States ) {
@@ -1748,13 +1873,7 @@ release_delay() {
 void
 state_serializer::release_regions() {
 
-#ifdef WITH_LUA
-    // the scripts may keep the addresses of tracks, events and memory cells
-    auto const scripted { simulation::Lua.scripted() };
-#else
-    auto const scripted { false };
-#endif
-    if( false == Global.world_regions_release || scripted ) {
+    if( false == regionsLetGo() ) {
         return;
     }
     auto const now { Timer::GetTime() };
@@ -1895,9 +2014,15 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         }
     }
     std::ranges::sort( indices );
+    // a statement the state no longer holds can't be replayed: it is left out, as its region couldn't load anew
+    if( auto const lost { std::erase_if( indices, [ this ]( std::size_t const Index ) { return false == to_replay( *m_regions.state, Index ).has_value(); } ) }; lost > 0 ) {
+        ErrorLog( std::format( "Bad logic regions: {} statements of the regions to load aren't kept any more, they are left out", lost ) );
+    }
     // the consists after the rest, in the order of the tape, and only once the tracks of the regions are joined, as the firstinit of a
     // scenery comes before its trainsets: a vehicle placed back from the start of its track goes onto the track before it
-    auto const consists { std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) { return false == m_regions.state->replaytable.statements[ Index ].vehicles; } ) };
+    auto const consists { std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) {
+        auto const replayed { to_replay( *m_regions.state, Index ) };
+        return replayed.has_value() && false == replayed->item->vehicles; } ) };
     auto const firstconsist { static_cast<std::size_t>( consists.begin() - indices.begin() ) };
     auto const firstpath { simulation::Paths.sequence().size() };
     auto const firsttraction { simulation::Traction.sequence().size() };
@@ -1907,10 +2032,10 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     // the thread laying out the sleepers reads the links of the tracks with no lock: it finishes what it's on and takes nothing new
     // while the old tracks are joined to the new ones
     track_sleepers::settle_background();
-    auto const &statements { m_regions.state->replaytable.statements };
     for( auto const index : std::span { indices }.first( firstconsist ) ) {
         // a region let go of makes again only the objects it let go of, and its events named onstart don't run again
-        auto const released { m_released.find( statements[ index ].region ) };
+        auto const replayed { to_replay( *m_regions.state, index ) };
+        auto const released { m_released.find( replayed.has_value() ? replayed->item->region : 0 ) };
         m_reloading = ( released != m_released.end() );
         m_reloadchunked = m_reloading && released->second.chunked;
         simulation::Events.quiet_start( m_reloading );
@@ -1935,6 +2060,10 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     create_added_geometry( firstpath, firsttraction );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
+    if( false == regionsLetGo() ) {
+        // no region is let go of, and so none loads anew from the statements it made
+        drop_statements( m_made );
+    }
     WriteLog( std::format(
         "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
         Regions.size(), indices.size(), simulation::Paths.sequence().size() - firstpath, simulation::Events.sequence().size() - firstevent,
@@ -2030,6 +2159,18 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         ~recording_scope() { target = nullptr; }
     } const recordingscope { m_recording };
     m_recording = ( state->recording ? state.get() : nullptr );
+    class census_scope {
+    public:
+        explicit census_scope( scene::prefab_census::Census *&Target ) : target { Target } {}
+        census_scope( census_scope const & ) = delete;
+        census_scope &operator=( census_scope const & ) = delete;
+        ~census_scope() { target = nullptr; }
+
+    private:
+        scene::prefab_census::Census *&target;
+    };
+    census_scope const censusscope { prefabCensus };
+    prefabCensus = ( state->census.has_value() ? &*state->census : nullptr );
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
@@ -2101,6 +2242,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     world_geometry::clear_scenery_placement();
 
 	if( true == Global.file_binary_terrain
+     && false == Global.treegenx_classic
      && false == state->partial
      && false == state->scratchpad.binary.terrain
      && false == state->scratchpad.binary.terrainBlocks
@@ -2134,12 +2276,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             state->cachesettings.includedSbt = true;
             state->cachesettings.binary_terrain = state->scratchpad.binary.terrainClassic;
         }
-        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ) };
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile, state->cachesettings ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
         auto const placedisolated { bind_references( *state ) };
+        checkTrainsets( *state );
         state->statements.start_regions = starting_regions( *state );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
@@ -2251,6 +2394,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == state->scratchpad.binary.terrainBlocks ) {
 		// world.terrain: where the binary file of the scenery would be, before the roads and the sweeps make their shapes each load
 		attachShapeCache( *state, shapeCacheEngine( logic_cache_engine() ), scene::height_layer::EngineHash( logic_cache_engine() ) );
+		// logged with the cache of the shapes, or not at all
+		state->census.reset();
 		if( true == Global.gfx_terrain_far ) {
 			// the height layer made with the cache of the shapes, now or before, drawn beyond the sections
 			scene::FarTerrain.Open(
@@ -2714,13 +2859,31 @@ recordModelFiles( cParser &Input, std::string const &Model ) {
     }
 }
 
-// reads the shape of the node and puts it in the region
+// the shape read, for the census of the prefabs: the root template instance it comes from, what it looks like and where the loader
+// puts it
 void
-importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+noteShape( scene::prefab_census::Census &Census, cParser &Input, scene::scratch_data const &Scratchpad, scene::shape_node const &Shape ) {
+
+    auto const &data { Shape.data() };
+    scene::prefab_census::Look const look { GfxRenderer->Material( data.material )->GetName(), data.rangesquared_min, data.rangesquared_max, data.lighting.diffuse, data.lighting.ambient, data.lighting.specular };
+    scene::prefab_census::Placement const where {
+        ( Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : Scratchpad.location.offset.top() ),
+        Scratchpad.location.rotation,
+        ( Scratchpad.location.scale.empty() ? glm::vec3 { 1.f } : Scratchpad.location.scale.top() ) };
+    auto const instance { Input.RootTemplate() };
+    Census.Add( instance.number, instance.file, data.vertices, look, where );
+}
+
+// reads the shape of the node and puts it in the region; the census of the prefabs counts it, if one is taken
+void
+importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material, scene::prefab_census::Census *Census ) {
 
     ++Scratchpad.binary.geometry_imported;
     auto shape { scene::shape_node().import_from( Input, Nodedata ) };
     Material = shape.data().material;
+    if( Census != nullptr ) {
+        noteShape( *Census, Input, Scratchpad, shape );
+    }
     if( true == Global.editor_session ) {
         shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
     }
@@ -2738,17 +2901,17 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
 // tape being recorded gets only the end of the node; the replay of that tape passes over it, as the shape comes from the cache. the
 // logic cache leaves the statement out altogether (world_logic_cache::split_tape)
 void
-readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material ) {
+readTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material, scene::prefab_census::Census *Census ) {
 
     if( ( true == Scratchpad.binary.terrainBlocks ) && Input.replaying() ) {
         Input.SkipUntil( "endtri" );
         return;
     }
     if( true == Scratchpad.binary.terrainBlocks ) {
-        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material ]() { importTriangleShape( Input, Scratchpad, Nodedata, Material ); } );
+        Input.ReadUnrecorded( "endtri", [ &Input, &Scratchpad, &Nodedata, &Material, Census ]() { importTriangleShape( Input, Scratchpad, Nodedata, Material, Census ); } );
     }
     else {
-        importTriangleShape( Input, Scratchpad, Nodedata, Material );
+        importTriangleShape( Input, Scratchpad, Nodedata, Material, Census );
     }
 }
 
@@ -2786,6 +2949,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
 
+        if( m_recording != nullptr && true == Scratchpad.trainset.is_open ) {
+            // the statement being read is the next one of the table
+            m_recording->trainsets.AddVehicle( m_recording->statements.statements.size() );
+        }
         auto *vehicle { [ this, &Input, &Scratchpad, &nodedata ]() {
             own_load_draws const draws { nodedata.name, 5 };
             return deserialize_dynamic( Input, Scratchpad, nodedata ); }() };
@@ -2826,10 +2993,6 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // duplicates of named tracks are currently experimentally allowed
         if( false == insert_named( simulation::Paths, path ) ) {
             ErrorLog( "Bad scenario: duplicate track name \"" + path->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
-/*
-            delete path;
-            delete pathnode;
-*/
         }
         scene::Groups.insert( scene::Groups.handle(), path );
         simulation::Region->insert_and_register( path );
@@ -3084,7 +3247,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         material_handle material { null_handle };
         if( false == skip ) {
-            readTriangleShape( Input, Scratchpad, nodedata, material );
+            readTriangleShape( Input, Scratchpad, nodedata, material, prefabCensus );
             // with world.terrain the shape went to the cache of the shapes: the statement is left off the logic cache
             m_statementmade.cachedShapes = ( m_recording != nullptr ) && Scratchpad.binary.terrainBlocks;
         }
@@ -3479,11 +3642,12 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 		}
 	}
 
+    auto const leftopen { Scratchpad.trainset.is_open };
+	open_trainset( Input, Scratchpad );
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
-        m_recording->trainsetstart = m_recording->statements.statements.size();
+        m_recording->trainsets.Open( m_recording->statements.statements.size(), leftopen );
     }
-	open_trainset( Input, Scratchpad );
 }
 
 void
@@ -3926,16 +4090,14 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     }
     if( m_recording != nullptr ) {
         // where the consist stands, for a load by regions (world.regions)
-        deserializer_state::recorded_trainset record;
-        record.first = m_recording->trainsetstart;
-        record.last = m_recording->statements.statements.size();
+        world_logic_cache::RecordedTrainset record;
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
             record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
             add_track_regions( record.regions, *vehicle );
             record.vehicles.push_back( vehicle->name() );
             record.keeps = record.keeps || keeps_regions( *vehicle );
         }
-        m_recording->trainsets.push_back( std::move( record ) );
+        m_recording->trainsets.Close( m_recording->statements.statements.size(), std::move( record ) );
     }
     // all done
     Scratchpad.trainset.is_open = false;
@@ -4296,60 +4458,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
     return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
 }
 
-/*
 // stores class data in specified file, in legacy (text) format
-void
-state_serializer::export_as_text(std::string const &Scenariofile) const {
-
-    if( Scenariofile == "$.scn" ) {
-        ErrorLog( "Bad file: scenery export not supported for file \"$.scn\"" );
-    }
-    else {
-        WriteLog( "Scenery data export in progress..." );
-    }
-
-	auto filename { Scenariofile };
-	while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-		filename.erase( 0, 1 );
-    }
-	erase_extension( filename );
-	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
-
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
-	export_nodes_to_stream(scmdirtyfile, true);
-
-	std::ofstream scmfile { absfilename + ".scm" };
-	export_nodes_to_stream(scmfile, false);
-
-	// sounds
-	// NOTE: sounds currently aren't included in groups
-	scmfile << "// sounds\n";
-	Region->export_as_text( scmfile );
-
-	// heightmap terrain: the directive which opens its folder, so the scenery streams it on load (in every mode)
-	if( EditorTerrain.active() ) {
-		scmfile << "// heightmap terrain\nheightmap_terrain " << EditorTerrain.name() << " endheightmap_terrain\n";
-	}
-
-	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
-
-	std::ofstream ctrfile { absfilename + ".ctr" };
-	// mem cells
-	ctrfile << "// memory cells\n";
-	for( auto const *memorycell : Memory.sequence() ) {
-		if( ( true == memorycell->is_exportable )
-		 && ( memorycell->group() == null_handle ) ) {
-			memorycell->export_as_text( ctrfile );
-		}
-	}
-
-	// events
-	Events.export_as_text( ctrfile );
-
-    WriteLog( "Scenery data export done." );
-}
-*/
 void
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 
@@ -4566,6 +4675,8 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
+	// a classic tree edited stays the tree of TreeGenX it was loaded as
+	read_classic_trees(parser);
 	// the template is processed with the placement its directive is going to be loaded with
 	scene::scratch_data scratch;
 	scratch.location.offset.emplace(Context.offset);

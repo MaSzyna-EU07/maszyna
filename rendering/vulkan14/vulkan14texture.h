@@ -287,6 +287,10 @@ struct vulkan14_texture : public texture_source
 		done
 	};
 	make_result make(bool const Background);
+	// the image of make(), of the data in a format the gpu samples
+	make_result make_image(texture_format const &format, bool const Background);
+	// make() by a background thread: the texture waits for publish() by the thread of the renderer
+	void make_job();
 	// waits for the thread making the texture, if there's one
 	void wait_job() const;
 	// the making of the texture taken by the calling thread (create()), after another thread making it is done; false when it was made by

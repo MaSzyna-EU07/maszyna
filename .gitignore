@@ -27,6 +27,8 @@ vcpkg.json
 /ref/crashpad
 # the NVIDIA DLSS SDK, fetched by tools/fetch_dlss_sdk.cmake (WITH_DLSS)
 /ref/DLSS/
+# the AMD FidelityFX SDK, fetched by tools/fetch_fsr_sdk.cmake (WITH_FSR)
+/ref/FidelityFX/
 
 # Local Python (setup.bat / CMake) for embedding
 tools/python314/
@@ -35,3 +37,5 @@ __pycache__/
 
 # reviews of other pull requests, kept locally
 /pr-reviews/
+.crash-work/
+.crash-cache/

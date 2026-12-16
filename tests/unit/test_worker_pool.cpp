@@ -18,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
-#include <numeric>
 #include <stdexcept>
 #include <thread>
 #include <vector>

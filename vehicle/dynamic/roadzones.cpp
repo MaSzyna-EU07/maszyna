@@ -14,7 +14,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdint>
 #include <deque>
-#include <iterator>
 #include <limits>
 #include <utility>
 

@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "model/materialdata.h"
 
-#include "model/Texture.h"
 #include "rendering/renderer.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"

@@ -469,9 +469,10 @@ TController::control_handles() {
     }
     case TEngineType::DieselElectric: {
         // styczniki liniowe rozłączone    yBARC
+        // over the position which closes them (the first; the X of the SM41)
         if( false == mvControlling->lineContactors.IsClosed()
          && false == mvControlling->DelayCtrlFlag()
-         && mvControlling->MainCtrlPowerPos() > 1 ) {
+         && mvControlling->MainCtrlPowerPos() > mvControlling->LineContactorsPosition() ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         // sanity check
@@ -688,7 +689,7 @@ TController::determine_proximity_ranges() {
     }
     case DriverOrder::shunt: {
         // na jaką odleglość i z jaką predkością ma podjechać
-        // TODO: test if we can use the distances calculation from obey_train
+        // TODO: test if we can use the distances calculation of DriverOrder::obeyTrain
         fMinProximityDist = std::min( 5 + iVehicles, 25 );
         fMaxProximityDist = std::min( 10 + iVehicles, 50 );
         // HACK: modern vehicles might brake slower at low speeds, increase safety margin as crude counter

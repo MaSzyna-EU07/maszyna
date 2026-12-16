@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashreporter.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
+#include "utilities/crashdump.h"
 
 #include <format>
 #include <ranges>
@@ -803,6 +804,7 @@ void vulkan14_renderer::context::destroy()
 #ifdef __APPLE__
 	metalfx.Shutdown();
 #endif
+	fsr.Shutdown();
 	pipelines.shutdown();
 	shaders.shutdown();
 	passes.destroy();
@@ -976,6 +978,30 @@ void vulkan14_renderer::startMetalfx()
 }
 #endif
 
+// fsr on the device, and the size the scene of the main window is drawn at; where it can't be had, taa instead
+void vulkan14_renderer::startFsr()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.fsr.Init(ctx.device.physical(), ctx.device.handle(), reason) && ctx.fsr.Plan(output, Global.gfxFsrNative ? 1.f : Global.gfx_buffer_scale, render))
+	{
+		m_dlssrender = render;
+		m_dlssoutput = output;
+		ctx.lod_bias = ctx.fsr.LodBias();
+		vk14::log_info(std::format("fsr: the bias of the mipmaps of the scene {}, {} offsets of the jitter", ctx.lod_bias, ctx.fsr.JitterPhases()));
+		return;
+	}
+	if (reason.empty())
+	{
+		reason = std::format("it doesn't upscale to the window of {}x{}", output.x, output.y);
+	}
+	ctx.fsr.Shutdown();
+	vk14::log_info(std::format("gfx.antialiasing fsr: {}, using taa", reason));
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+
 bool vulkan14_renderer::Init(GLFWwindow *Window)
 {
 	m_contextstore = std::make_unique<context>();
@@ -1002,6 +1028,12 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
 	}
 	config.metalDevice = Global.GfxMetalfx();
+	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
+	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
+	{
+		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
 	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
@@ -1016,6 +1048,10 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		deviceextensions.emplace_back(vk14::MetalFx::DeviceExtension());
 	}
 #endif
+	if (Global.GfxFsr())
+	{
+		vk14::Fsr::DeviceExtensions(deviceextensions);
+	}
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
 	if (ok && Global.gfx_dlss())
 	{
@@ -1027,6 +1063,10 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		startMetalfx();
 	}
 #endif
+	if (ok && Global.GfxFsr())
+	{
+		startFsr();
+	}
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
 	if (ok)
 	{
@@ -1196,6 +1236,8 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	}
 	vk14::log_error(report);
 	crashreport_add_info("vulkan_device_lost", report);
+	// a report of its own, with the dump of the process at the loss: the stacks of the threads that drew
+	crashdump::ReportFatal("vulkan_device_lost", report);
 }
 
 void vulkan14_renderer::SwapBuffers()
@@ -1411,6 +1453,10 @@ void vulkan14_renderer::update_info()
 			m_infostats += std::format("{}\n", ctx.metalfx.Info());
 		}
 #endif
+		if (fsrActive())
+		{
+			m_infostats += std::format("{}\n", ctx.fsr.Info());
+		}
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
