@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include "application/framebuffersize.h"
 #include "application/uifonts.h"
 #include "application/application.h"
 #include "application/editormode.h"
@@ -476,7 +477,7 @@ float fontRasterScale(GLFWwindow *window)
 	int framebufferWidth{0};
 	int framebufferHeight{0};
 	glfwGetWindowSize(window, &width, &height);
-	glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+	GetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
 	return ui_fonts::RasterScale(width, framebufferWidth);
 }
 
@@ -769,6 +770,13 @@ void ui_layer::begin_ui_frame_internal()
 	if (false == Global.test.skip_assets() || false == platformframe)
 	{
 		ImGui_ImplGlfw_NewFrame();
+#ifdef __APPLE__
+		if (false == Global.gfxRetina)
+		{
+			// imgui takes the scale from glfwGetFramebufferSize(), which counts the pixels of the screen (GetFramebufferSize())
+			ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.f, 1.f);
+		}
+#endif
 		platformframe = true;
 	}
 	ImGui::NewFrame();

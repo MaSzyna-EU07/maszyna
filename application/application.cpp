@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/application.h"
 #include "application/drivermode.h"
+#include "application/framebuffersize.h"
 #include "application/editormode.h"
 #include "application/scenarioloadermode.h"
 #include "launcher/launchermode.h"
@@ -201,9 +202,12 @@ void cursor_enter_callback(GLFWwindow *window, int entered)
 	ui_layer::cursor_enter_callback(entered);
 }
 
-void framebuffer_resize_callback(GLFWwindow *, int w, int h)
+void framebuffer_resize_callback(GLFWwindow *window, int, int)
 {
-	Global.fb_size = glm::ivec2(w, h);
+	int width{0};
+	int height{0};
+	GetFramebufferSize(window, &width, &height);
+	Global.fb_size = glm::ivec2(width, height);
 }
 
 void window_resize_callback(GLFWwindow *, int w, int h)
@@ -1316,6 +1320,10 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	}
 
 	glfwWindowHint(GLFW_VISIBLE, visible);
+#ifdef __APPLE__
+	// gfx.retina no: the layer of the window at the scale 1, the system scales it up to the screen (GetFramebufferSize())
+	glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, Global.gfxRetina ? GLFW_TRUE : GLFW_FALSE);
+#endif
 
 	if (share_ctx && (m_gfxbackend != nullptr) && (false == m_gfxbackend->gl_context))
 	{
@@ -1972,7 +1980,7 @@ int eu07_application::create_main_window()
 	{
 		int width, height;
 
-		glfwGetFramebufferSize(mainwindow, &width, &height);
+		GetFramebufferSize(mainwindow, &width, &height);
 		framebuffer_resize_callback(mainwindow, width, height);
 
 		glfwGetWindowSize(mainwindow, &width, &height);

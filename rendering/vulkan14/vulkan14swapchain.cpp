@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
+#include "application/framebuffersize.h"
 #include "application/scriptedinput.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
@@ -231,7 +232,7 @@ bool swapchain::outdated() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
 
@@ -242,7 +243,7 @@ bool swapchain::build(std::string &Reason)
 
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
 		// minimized: no swapchain of 0x0, the window is skipped until it comes back
@@ -513,7 +514,7 @@ bool swapchain::minimized() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width <= 0) || (height <= 0);
 }
 

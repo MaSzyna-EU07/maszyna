@@ -143,9 +143,15 @@ closing its window does.
 
 The window is sized in points and its framebuffer in pixels: a 1600x900 window on a Retina display has a 3200x1800 framebuffer
 (`main window size:` in the log). The GLFW documentation says `GLFW_SCALE_FRAMEBUFFER` (`GLFW_COCOA_RETINA_FRAMEBUFFER`) lets the
-framebuffer be smaller than the window on macOS, but with the Vulkan renderer and GLFW 3.4 it didn't: a run with the hint off
-still had a 3200x1800 framebuffer (`_glfwGetFramebufferSizeCocoa` takes the size from the backing scale of the view). The
-hint is not used. `GLFW_SCALE_TO_MONITOR` only applies where points and pixels are 1:1, by the GLFW documentation. What lowers
+framebuffer be smaller than the window on macOS. With the hint off GLFW 3.4 leaves the Metal layer at the scale 1, so the
+swapchain has the size in points, but `glfwGetFramebufferSize` still reports the pixels of the screen
+(`_glfwGetFramebufferSizeCocoa` takes the size from the backing scale of the view). `gfx.retina no` turns the hint off, and
+the game takes the size of the framebuffer from `GetFramebufferSize()` (`application/framebuffersize.h`), which gives the size
+in points then, and gives ImGui the scale 1. The game then draws a quarter of the pixels and the system scales the image up to
+the screen. On the LG display at 3008x1269 points, in the editor on `l61+l144_lotos.scn` with MetalFX at
+`gfx.buffer.percent 0.5`: the window 3008x1269 and the scene 1504x635, 23.1 ms a frame, against 6016x2538 and 3008x1269,
+32.9 ms, with `gfx.retina yes` (one run each).
+`GLFW_SCALE_TO_MONITOR` only applies where points and pixels are 1:1, by the GLFW documentation. Besides it, what lowers
 the cost is `gfx.buffer.percent`: the scene is drawn at that part of the window and stretched to it.
 
 Measured once (one run per cell) on a MacBook Pro M3 Max (30 GPU cores) on an LG 6016x2538 display, window 1600x900
