@@ -1618,7 +1618,7 @@ void AtpTool::renderSelected()
 		ImGui::TextDisabled("%s", STR_C("None: LMB on a point selects it"));
 		return;
 	}
-	auto *track{selected->Track()};
+	auto const *track{selected->Track()};
 	ImGui::Text("%s (%s)", selected->name().c_str(), physics::AtpSystemName(draft.system).data());
 	if (track == nullptr)
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("It lies on no track"));

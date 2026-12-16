@@ -444,7 +444,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 std::vector<TTrack *> editor_mode::slip_taken_out(slip_set const &Slip, bool const Throughs)
 {
 	switch_store::forget(Slip.record.name);
-	auto &style{*Slip.switches.front()};
+	auto const &style{*Slip.switches.front()};
 	auto const velocity{speed_check::path_velocity(style, 0)};
 	for (auto *part : Slip.parts)
 		editor_track::retire(*part);

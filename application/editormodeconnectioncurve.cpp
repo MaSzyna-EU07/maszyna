@@ -405,7 +405,7 @@ void editor_mode::insert_curved_connection()
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;
 	std::vector<TTrack *> removed;
-	auto *style{pressed};
+	auto const *style{pressed};
 	// the kept grade lines before the outer track went up, the design of which goes up with it
 	std::optional<std::vector<stored_profile>> library;
 	auto const undo_all = [&]() {

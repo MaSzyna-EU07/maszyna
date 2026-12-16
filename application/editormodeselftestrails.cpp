@@ -234,19 +234,19 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 		std::string name;
 		words >> name;
 		auto const mix = [](std::uint64_t &Hash, float const Value) {
-			Hash = (Hash ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)))) * 1099511628211ull;
+			Hash = (Hash ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)))) * 1099511628211ULL;
 		};
 		auto const exact = [](std::uint64_t &Hash, float const Value) {
 			std::uint32_t bits;
 			std::memcpy(&bits, &Value, sizeof(bits));
-			Hash = (Hash ^ bits) * 1099511628211ull;
+			Hash = (Hash ^ bits) * 1099511628211ULL;
 		};
 		auto const named = [](std::uint64_t &Hash, material_handle const Material) {
 			for (auto const letter : (Material != null_handle ? GfxRenderer->Material(Material)->GetName() : std::string{}) + '|')
-				Hash = (Hash ^ static_cast<unsigned char>(letter)) * 1099511628211ull;
+				Hash = (Hash ^ static_cast<unsigned char>(letter)) * 1099511628211ULL;
 		};
-		std::uint64_t total{1469598103934665603ull};
-		std::uint64_t exacttotal{1469598103934665603ull};
+		std::uint64_t total{1469598103934665603ULL};
+		std::uint64_t exacttotal{1469598103934665603ULL};
 		std::size_t vertices{0};
 		int tracks{0};
 		for (auto *track : simulation::Paths.sequence())
@@ -255,8 +255,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 				continue;
 			if (false == name.empty() && track->name() != name)
 				continue;
-			std::uint64_t hash{1469598103934665603ull};
-			std::uint64_t exacthash{1469598103934665603ull};
+			std::uint64_t hash{1469598103934665603ULL};
+			std::uint64_t exacthash{1469598103934665603ULL};
 			std::size_t count{0};
 			int chunks{0};
 			std::vector<TTrack::geometryhandle_sequence const *> sequences{&track->Geometry1, &track->Geometry2, &track->GeometryCut1, &track->GeometryCut2};
@@ -301,8 +301,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 				exact(exacthash, -1.f);
 			}
 			WriteLog(format("SELFTEST geom %s: chunks %d, vertices %zu, hash %016llx, exact %016llx", track->name().c_str(), chunks, count, static_cast<unsigned long long>(hash), static_cast<unsigned long long>(exacthash)));
-			total = (total ^ hash) * 1099511628211ull;
-			exacttotal = (exacttotal ^ exacthash) * 1099511628211ull;
+			total = (total ^ hash) * 1099511628211ULL;
+			exacttotal = (exacttotal ^ exacthash) * 1099511628211ULL;
 			vertices += count;
 			++tracks;
 		}
@@ -348,8 +348,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 		std::string first;
 		std::string second;
 		words >> first >> second;
-		auto *a{simulation::Paths.find(first)};
-		auto *b{simulation::Paths.find(second)};
+		auto const *a{simulation::Paths.find(first)};
+		auto const *b{simulation::Paths.find(second)};
 		if (a == nullptr || b == nullptr)
 		{
 			WriteLog("SELFTEST headgap: no such tracks");
@@ -1043,7 +1043,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			if (false == name.empty() && track->name() != name)
 				continue;
 			++tracks;
-			auto const gauge = [](TTrack *Track, track_rails::rail_crossing const &Crossing) {
+			auto const gauge = [](TTrack const *Track, track_rails::rail_crossing const &Crossing) {
 				auto const &segment{Track->eType == tt_Switch ? *Track->SwitchExtension->Segments[Crossing.path] : *Track->Segment};
 				glm::dvec3 point;
 				glm::dvec3 across;

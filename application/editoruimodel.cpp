@@ -3073,7 +3073,7 @@ void eu07m_model_panel::render_marks(glm::dmat4 const &Placement, bool const Cli
 void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 const &Camera)
 {
 	auto const index{static_cast<std::uint32_t>(m_selected)};
-	auto *target{submodel(index)};
+	auto const *target{submodel(index)};
 	if (m_placing || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)) ||
 	    (Pivoting() && (false == canPivot(index))))
 	{
@@ -3615,7 +3615,7 @@ std::optional<std::uint32_t> eu07m_model_panel::copyPart(std::uint32_t const Nod
 			std::memcpy(data.data(), &*light, sizeof(*light));
 			eu07m::add_component(m_model, eu07m::component::light, eu07m::target_kind::node, at, data);
 		}
-		auto *source{m_submodels[idx]};
+		auto const *source{m_submodels[idx]};
 		auto *liveParent{idx == Node ? holder : m_submodels[made.at(static_cast<std::uint32_t>(m_model.nodes[idx].parent))]};
 		auto &copy{m_source->AddEditorCopy(*liveParent, *source, name, local)};
 		m_submodels.insert(m_submodels.begin() + at, &copy);

@@ -334,7 +334,7 @@ void vehicle_tool::render_options()
 		auto &draw{*ImGui::GetWindowDrawList()};
 		for (std::size_t i = 0; i < tool.consist.size(); ++i)
 		{
-			auto &item{tool.consist[i]};
+			auto const &item{tool.consist[i]};
 			auto const width{width_of(*item.skin)};
 			if (i > 0)
 				ImGui::SameLine(0.0f, 2.0f);

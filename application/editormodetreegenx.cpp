@@ -441,7 +441,7 @@ void editor_mode::treegenx_count()
 std::string editor_mode::treegenx_next_name()
 {
 	std::size_t number{0};
-	for (auto *model : simulation::Instances.sequence())
+	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(treegenx_prefix))
 			number = std::max<std::size_t>(number, number_of(model->name()) + 1);
 	return std::string{treegenx_prefix} + std::to_string(number);

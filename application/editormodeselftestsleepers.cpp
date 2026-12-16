@@ -103,7 +103,7 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		double from{-1e9};
 		double to{1e9};
 		words >> name >> from >> to;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		if (track == nullptr || false == track->m_sleepers3d.active)
 		{
 			WriteLog("SELFTEST beams: no track with beams " + name);

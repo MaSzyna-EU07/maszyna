@@ -224,7 +224,7 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	}
 	if (command == "bendprobe")
 	{
-		auto *sweep{m_bend.edited};
+		auto const *sweep{m_bend.edited};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST bendprobe: nothing bent");

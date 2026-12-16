@@ -579,7 +579,7 @@ void editor_mode::sweep_release()
 	g_redo.clear();
 	tool.edited->define(state);
 	tool.edited->mark_dirty();
-	if (auto *track{selected_track()})
+	if (auto const *track{selected_track()})
 		sweeps_captured(*track);
 	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, tool.edited->end() - tool.edited->start());
 }
@@ -1573,7 +1573,7 @@ void editor_mode::bend_selection()
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();
-	for (auto *path : tracks)
+	for (auto const *path : tracks)
 		if (path != nullptr && false == path->m_editorremoved)
 			sweeps_captured(*path);
 	EditorSnapshot snap;
@@ -1863,7 +1863,7 @@ double editor_mode::bend_end_to(bool const Atend, glm::dvec3 const &Point, sweep
 void editor_mode::bend_drag_begin(int const Kind)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	tool.dragging = Kind;
 	tool.drag_state = sweep->definition();
 	tool.drag_line = std::make_shared<sweep_node>(scene::node_data{});
@@ -1879,7 +1879,7 @@ void editor_mode::bend_drag_begin(int const Kind)
 std::string editor_mode::bend_selftest(std::string const &Command, std::istringstream &Words)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved)
 		return "nothing bent";
 	auto state{sweep->definition()};
@@ -1937,7 +1937,7 @@ void editor_mode::bend_pick(glm::dvec3 const &Point)
 {
 	auto &tool{m_bend};
 	tool.picking = false;
-	if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
+	if (auto const *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
 	{
 		glm::dvec3 low;
 		glm::dvec3 high;
@@ -2273,7 +2273,7 @@ void editor_mode::render_bend()
 			tool.picking = false;
 			ImGui::TextDisabled("%s", STR_C("Select a model by a track, or click a bent one"));
 		}
-		auto *track{selected_track()};
+		auto const *track{selected_track()};
 		auto const nearby{track != nullptr ? sweeps_near(*track) : std::vector<sweep_node *>{}};
 		std::vector<std::pair<sweep_node *, double>> listed;
 		if (track != nullptr)
@@ -2391,7 +2391,7 @@ void editor_mode::draw_bend_overlay() const
 bool editor_mode::bend_drag_start(int const Mods)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved || ImGui::GetIO().WantCaptureMouse)
 		return false;
 	auto const marker{bend_marker(*sweep)};
@@ -2613,7 +2613,7 @@ bool editor_mode::bend_click()
 
 bool editor_mode::bend_shortcut()
 {
-	auto &tool{m_bend};
+	auto const &tool{m_bend};
 	bend_source source;
 	if (false == bend_source_of_selection(source))
 		return false;

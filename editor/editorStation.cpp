@@ -250,7 +250,7 @@ double constexpr kSignalApart{3.0}; // m, the least between two signals
 std::vector<glm::dvec3> ahead(TTrack const &From, int const Path, bool const Atend, double const Length)
 {
 	std::vector<glm::dvec3> result{end_of(From, Path, Atend)};
-	auto *next{neighbour(From, Path, Atend)};
+	auto const *next{neighbour(From, Path, Atend)};
 	std::unordered_set<TTrack const *> seen{&From};
 	double length{0.0};
 	while (next != nullptr && length < Length && rail(*next) && seen.insert(next).second)
@@ -1350,7 +1350,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 				if (node(*track))
 					break;
 				auto point{end_of(*track, 0, atend)};
-				auto *next{neighbour(*track, 0, atend)};
+				auto const *next{neighbour(*track, 0, atend)};
 				double length{0.0};
 				while (next != nullptr && length < kThrough && rail(*next))
 				{
@@ -2053,7 +2053,7 @@ beyond out_of(TTrack const &Track, bool const Atend)
 	auto point{end_of(Track, 0, Atend)};
 	result.points.push_back(point);
 	result.distances.push_back(0.0);
-	auto *next{neighbour(Track, 0, Atend)};
+	auto const *next{neighbour(Track, 0, Atend)};
 	std::unordered_set<TTrack const *> seen{&Track};
 	while (next != nullptr && rail(*next) && seen.insert(next).second)
 	{
@@ -2158,7 +2158,7 @@ std::vector<road> roads_by(layout const &Layout)
 		}
 	low -= glm::dvec2{50.0};
 	high += glm::dvec2{50.0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || (track->iCategoryFlag & 2) == 0 || track->m_editorremoved)
 			continue;
@@ -2289,7 +2289,7 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 			after.start = -low.out;
 			bounds.emplace_back(bound{}, after);
 		}
-		auto *at{first->track};
+		auto const *at{first->track};
 		auto atend{first->atend};
 		taken.insert(at);
 		add(*at, 0, atend);

@@ -265,7 +265,7 @@ void editor_mode::group_selection()
 		ui()->set_status(STR("Select two models or more to group them: Shift+LMB adds one to the selection"), true);
 		return;
 	}
-	for (auto *node : nodes)
+	for (auto const *node : nodes)
 	{
 		std::string reason;
 		if (node->from_template() || false == scene::Layers.editable(node, &reason))
@@ -288,7 +288,7 @@ void editor_mode::group_selection()
 void editor_mode::ungroup_selection()
 {
 	std::vector<scene::group_handle> groups;
-	for (auto *node : selected_nodes())
+	for (auto const *node : selected_nodes())
 	{
 		if (node->group() <= 1 || std::ranges::find(groups, node->group()) != groups.end())
 			continue;
