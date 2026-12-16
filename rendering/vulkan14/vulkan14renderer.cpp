@@ -24,6 +24,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <ranges>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 
 namespace
 {
@@ -594,6 +597,11 @@ void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
 	render_thread = std::thread([this]() {
+#if defined(__APPLE__)
+		// the class of the main thread, which waits for the frame submitted here: a new thread gets the default class, below it,
+		// and may be put on the efficiency cores. the call fails only for a thread taken out of the QoS classes, which this one isn't
+		static_cast<void>(pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0));
+#endif
 		std::unique_lock lock(render_mutex);
 		while (true)
 		{
