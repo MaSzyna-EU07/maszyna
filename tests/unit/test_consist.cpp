@@ -4,8 +4,6 @@
 #include "drive.h"
 #include "golden.h"
 
-#include "physics/brakes.h"
-
 using test::consist;
 using test::definition;
 

@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "scripting/pythonscreenviewer.h"
 #include "application/application.h"
-#include "gl/shader.h"
-#include "gl/vao.h"
 #include "utilities/Logs.h"
 
 void texture_window_resize(GLFWwindow *win, int w, int h)

@@ -89,6 +89,15 @@ void TDynamicObject::update_track_ends() {
 			simulation::State.report_buffer_stop(*this, *notice);
 		}
 	}
+	FindTrackEnds();
+}
+
+bool TDynamicObject::HasTrackEndNotice() const {
+	return std::ranges::any_of(VehicleEnds, [this](VehicleEnd const end) { return physics->TrackEnds[end].pending.has_value(); });
+}
+
+void TDynamicObject::FindTrackEnds() {
+
 	auto const active{simulation::Paths.buffer_stops() > 0 && Global.buffer_stops != global_settings::bufferstop_mode::off &&
 	                  Global.collisions != global_settings::collision_model::old && TestFlag(physics->CategoryFlag, 1) &&
 	                  false == physics->DamageFlag.HasAll(VehicleDamage::derailed) && RaTrackGet() != nullptr};

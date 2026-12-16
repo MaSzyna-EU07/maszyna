@@ -12,9 +12,10 @@ http://mozilla.org/MPL/2.0/.
 // fig. 3-11): the flux by the current of its field, which the shunting of a stage takes a share of and the reaction of the
 // armature weakens; the resistance of its circuit by the stage and the temperature of the windings; the losses of its iron,
 // bearings and commutation taken off the moment. the temperature of the windings follows the heat of the current.
-// shared by the main circuits of diesel-electrics of each model (dieselelectricmaincircuit.h), held by the ST43's as `motor`
-// (st43/dieselcircuit.h). as the parts of the main circuit (maincircuit.h): the definition in `config`, no state of its
-// own: the motors keep theirs in the circuit (st43/motorgroups.h)
+// shared by the main circuits of diesel-electrics of each model (dieselelectricmaincircuit.h), held by their circuits as
+// `motor` (groupedmotors/groupedcircuit.h); the SM41's by the curve of Froelich (FroelichSlope). as the parts of the main
+// circuit (maincircuit.h): the definition in `config`, no state of its own: the motors keep theirs in the circuit
+// (groupedmotors/seriesmotorgroups.h)
 
 #pragma once
 
@@ -48,6 +49,15 @@ class SeriesMotor
 		double inductance{0.006}; // Inductance, of the circuit of the motor [H]
 		double temperatureRise{115.0}; // TempRise, of the windings at RatedCurrent, the blowers running [K]
 		double thermalTime{3000.0}; // ThermalTime, of the windings with the blowers running [s]
+		// FroelichSlope, FroelichBend: with them the flux linkage by the current of the field F is that of the curve of
+		// Froelich, FroelichSlope * F / (1 + FroelichBend * F) + FluxSlope * F, in place of the tanh one, as the TC 32,44a/14 of
+		// the SM41 is identified (the measurements of COBiRTK, 1966)
+		double froelichSlope{0.0}; // [V s / A]
+		double froelichBend{0.0}; // [1 / A]
+		double fluxResidual{0.0}; // FluxResidual, the flux linkage left with no current in the field [V s]
+		// FieldTempRise, of the field winding at RatedCurrent, where the groups keep its temperature apart from that of the
+		// armature (motorgroups.h); 0, TempRise
+		double fieldTemperatureRise{0.0};
 	};
 	Config config;
 
@@ -62,22 +72,30 @@ class SeriesMotor
 	// the share of the additional losses which heats the windings
 	static constexpr double loadLossHeat{0.5};
 
-	bool IsDefined() const { return config.fluxSaturation > 0.0 && config.resistance > 0.0; }
+	bool IsDefined() const { return (config.fluxSaturation > 0.0 || config.froelichSlope > 0.0) && config.resistance > 0.0; }
 
 	// the flux linkage [V s / rad] at the current [A], the stage of shunting leaving FieldShare of it to the field. the field
 	// turns round with the current, and the electromotive force with it
 	double Flux(double const current, double const fieldShare) const
 	{
 		auto const field{std::max(fieldShare - config.armatureReaction, 0.0) * std::abs(current)};
-		return std::copysign(config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field, current);
+		return std::copysign(fluxRise(field), current);
 	}
 	// its slope by the current [V s / rad / A], the same either way of the current
 	double FluxSlope(double const current, double const fieldShare) const
 	{
 		auto const share{std::max(fieldShare - config.armatureReaction, 0.0)};
-		auto const cosh{std::cosh(share * std::abs(current) / config.fluxKnee)};
-		return share * (config.fluxSaturation / config.fluxKnee / (cosh * cosh) + config.fluxSlope);
+		return share * fluxRiseSlope(share * std::abs(current));
 	}
+	// the flux linkage [V s / rad] of the field carrying the current given [A], not under 0, whatever the armature carries:
+	// for the motors whose fields and armatures carry different currents (motorgroups.h). the residual flux is there with
+	// no current as well
+	double FieldFlux(double const fieldCurrent) const { return fluxRise(std::max(fieldCurrent, 0.0)) + config.fluxResidual; }
+	// its slope by the current of the field [V s / rad / A]
+	double FieldFluxSlope(double const fieldCurrent) const { return fluxRiseSlope(std::max(fieldCurrent, 0.0)); }
+	// the resistance of the armature with its interpoles and that of the field winding [ohm], each at its temperature [deg C]
+	double ArmatureResistance(double const temperature) const { return config.resistance * (1.0 - config.fieldShare) * (copperZero + temperature) / (copperZero + config.resistanceTemperature); }
+	double FieldResistance(double const temperature) const { return config.resistance * config.fieldShare * (copperZero + temperature) / (copperZero + config.resistanceTemperature); }
 	// the resistance of the circuit of the motor [ohm] with FieldShare of the current in its field, at the temperature [deg C]
 	double Resistance(double const fieldShare, double const temperature) const
 	{
@@ -110,7 +128,50 @@ class SeriesMotor
 		return temperature + (heat - cooling * (temperature - ambient)) / (ratedCooling * config.thermalTime) * dt;
 	}
 
+	// a winding heated by its own current alone
+	struct WindingHeat
+	{
+		double temperature{20.0}; // of the winding now [deg C]
+		double heat{0.0}; // of its current now [W]
+		double ratedHeat{0.0}; // of RatedCurrent with the winding at its temperature of the continuous rating [W]
+		double rise{1.0}; // of its temperature at the continuous rating [K]
+		double ambient{20.0}; // [deg C]
+		double cooling{1.0}; // how well it is cooled, of the blowers of the continuous rating
+		double dt{0.0}; // [s]
+	};
+	// the temperature of the winding [deg C] a step later
+	double HeatWinding(WindingHeat const &in) const
+	{
+		auto const ratedCooling{in.ratedHeat / in.rise};
+		if (ratedCooling <= 0.0 || config.thermalTime <= 0.0)
+		{
+			return in.temperature;
+		}
+		return in.temperature + (in.heat - ratedCooling * in.cooling * (in.temperature - in.ambient)) / (ratedCooling * config.thermalTime) * in.dt;
+	}
+	// the temperature a winding is taken to have at the continuous rating [deg C]: its rise over the air of 20 deg C
+	static constexpr double ratingAmbient{20.0};
+
   private:
+	// the flux linkage [V s / rad] the current of the field [A], not under 0, adds to the residual one
+	double fluxRise(double const field) const
+	{
+		if (config.froelichSlope > 0.0)
+		{
+			return config.froelichSlope * field / (1.0 + config.froelichBend * field) + config.fluxSlope * field;
+		}
+		return config.fluxSaturation * std::tanh(field / config.fluxKnee) + config.fluxSlope * field;
+	}
+	double fluxRiseSlope(double const field) const
+	{
+		if (config.froelichSlope > 0.0)
+		{
+			auto const bend{1.0 + config.froelichBend * field};
+			return config.froelichSlope / (bend * bend) + config.fluxSlope;
+		}
+		auto const cosh{std::cosh(field / config.fluxKnee)};
+		return config.fluxSaturation / config.fluxKnee / (cosh * cosh) + config.fluxSlope;
+	}
 	double ratedOmega() const { return config.ratedSpeed * std::numbers::pi / 30.0; }
 	// the additional losses of the load at RatedSpeed [W]
 	double loadLossAtRatedSpeed(double const current) const

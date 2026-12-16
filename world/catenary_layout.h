@@ -83,8 +83,8 @@ public:
 
 private:
     bool parse_row( std::string const &Row );
-    std::map<std::string, line_entry> m_lines;
-    std::map<std::string, std::string> m_types;
+    std::map<std::string, line_entry, std::less<>> m_lines;
+    std::map<std::string, std::string, std::less<>> m_types;
     std::string m_current;   // linia, do której idą odcinki
 };
 

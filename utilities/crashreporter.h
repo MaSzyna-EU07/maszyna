@@ -1,3 +1,5 @@
+#pragma once
+
 #include "utilities/crashdump.h"
 
 #ifdef WITH_CRASHPAD

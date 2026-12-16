@@ -348,7 +348,6 @@ public:
     // the description of the backend registered by the name, null if there's none (e.g. not built in)
     gfx_backend_desc const *backend(const std::string &name) const;
     std::unique_ptr<gfx_renderer> create(const std::string &name);
-    bool has_backend(const std::string &name) const;
 
     static gfx_renderer_factory* get_instance();
 

@@ -11,6 +11,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <optional>
 #include <vector>
 
 // the parser of the game's text files (utilities/parser.cpp), as it behaves now: what a token is, what the comments,
@@ -650,6 +651,47 @@ TEST_CASE("parser: include puts the tokens of another file in place of the direc
 	// a file included without parameters keeps its placeholders
 	cParser bare("include part.inc end", cParser::buffer_TEXT, folder.path());
 	CHECK(rest(bare) == "body|(p1)|(p2)|(p3)");
+}
+
+TEST_CASE("parser: the rewrite of the includes reads another text in place of the file, in the files included too") {
+	test::scratch_folder const folder{"parser_rewrite"};
+	folder.write("tree.inc", "quads (p1) (p2)\n");
+	folder.write("part.scm", "include tree.inc Inner Two end\n");
+	cParser parser("include tree.inc One Two end include part.scm end include other.inc end", cParser::buffer_TEXT, folder.path());
+	folder.write("other.inc", "other\n");
+	std::vector<std::string> asked;
+	parser.rewriteIncludes([&asked](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		asked.push_back(File);
+		if (File != "tree.inc")
+			return std::nullopt;
+		return "model " + Parameters.front();
+	});
+	// the file is still the one read, for the groups, the layers and the editor
+	CHECK(parser.getToken<std::string>() == "model");
+	CHECK(parser.Name() == folder.path() + "tree.inc");
+	CHECK(rest(parser) == "one|model|inner|other");
+	CHECK(asked == std::vector<std::string>{"tree.inc", "part.scm", "tree.inc", "other.inc"});
+}
+
+TEST_CASE("parser: the includes kept in a text substituted for a file are rewritten too") {
+	test::scratch_folder const folder{"parser_rewrite_substitute"};
+	folder.write("tree.inc", "quads (p1)\n");
+	folder.write("main.scn", "include map.scm end\n");
+	cParser parser("main.scn", cParser::buffer_FILE, folder.path());
+	// a package of the world source keeps the templates as their include directives
+	parser.substituteIncludes([](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		include_substitute substitute;
+		substitute.length = Text.size();
+		substitute.text = "include tree.inc One end";
+		substitute.name = "map.scm";
+		return substitute;
+	});
+	parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		if (File != "tree.inc")
+			return std::nullopt;
+		return "model " + Parameters.front();
+	});
+	CHECK(rest(parser) == "model|one");
 }
 
 TEST_CASE("parser: an included file includes others, named from the folder of the first file, not from its own") {

@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 
-#include <optional>
 
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
@@ -92,10 +91,8 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void SetTranslateAnim( glm::dvec3 vNewTranslate, double fNewSpeed);
     // the rotation and the shift set brought to their ends at once, for the editor which shows them with the time stopped
     void Finish();
-    void AnimSetVMD(double fNewSpeed);
     void PrepareModel();
     void UpdateModel();
-    void UpdateModelIK();
     bool InMovement(); // czy w trakcie animacji?
     inline
     double AngleGet() {
@@ -268,11 +265,11 @@ public:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
 
