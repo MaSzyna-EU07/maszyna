@@ -457,8 +457,10 @@ bool read_cache(std::string const &Path, county_cache &Cache)
 		Cache.complete = (flags & 1u) != 0;
 		Cache.band = (flags & 2u) != 0;
 		auto const sheets{get32()};
-		for (std::uint32_t i = 0; i < sheets && in.good(); ++i)
+		for (std::uint32_t i = 0; i < sheets; ++i)
 		{
+			if (false == in.good())
+				break;
 			auto const length{static_cast<std::size_t>(static_cast<unsigned char>(in.get()))};
 			std::string sheet(length, '\0');
 			in.read(sheet.data(), static_cast<std::streamsize>(length));
