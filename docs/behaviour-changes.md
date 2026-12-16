@@ -160,9 +160,13 @@ existing data.
   that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
   `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
-  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
-  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the crush of its ends, also after a snapshot is loaded, and so is the body of a vehicle still on the rails. Off the
+  track too, crushed ends press into each other as deep as they are crushed, with the force of the crush; past 1.5 m
+  they were taken for ends gone past each other, and the bodies behind them hit each other with no limit to the force:
+  a vehicle standing on the rails was knocked off them across, and more vehicles of a pile-up derailed. A pair whose ends
+  crushed in the last second, in the hit, is never taken for one put down inside each other by the scenery (at 100 km/h
+  and more the hit ran past that check in the game and stopped crushing); the crush left from an earlier hit
+  doesn't count. Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.

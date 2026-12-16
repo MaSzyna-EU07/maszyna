@@ -103,6 +103,9 @@ derail_motion::footprint contactPrintOf(TDynamicObject const &vehicle)
 	{
 		return roadPrintOf(vehicle, pose);
 	}
+	// its ends as crushed in an earlier collision
+	pose.crushed_front = physics.Couplers[VehicleEnd::front].crush;
+	pose.crushed_rear = physics.Couplers[VehicleEnd::rear].crush;
 	return derail_motion::footprint_of(pose, physics.Dim.L, physics.Dim.W > 0.5 ? physics.Dim.W : 3.0, physics.Dim.H > 2.0 ? physics.Dim.H : 4.0);
 }
 

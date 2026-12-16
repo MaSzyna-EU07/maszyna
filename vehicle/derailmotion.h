@@ -129,6 +129,8 @@ struct end_point {
 	glm::dvec3 outward{0.0, 0.0, 1.0}; // the way the end faces, level
 	// how far the body is rolled [rad]: the buffers of two bodies rolled apart miss each other in height
 	double roll{0.0};
+	// how deep the end is crushed [m]: the other end goes so much further in before the two have gone past each other
+	double crush{0.0};
 };
 // a force on a body [N], at the point it acts at
 struct end_force {
