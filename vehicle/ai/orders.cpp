@@ -1052,7 +1052,7 @@ TController::UpdateConnect() {
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             updateConnectAttach( vehicleparameters, couplingend, neighbour );
         }
-        // NOTE: no else as the preceeding block can potentially establish expected connection
+        // NOTE: no else as the preceding block can potentially establish expected connection
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag == expectedcoupling ) {
             // jeżeli został podłączony
             CheckVehicles( DriverOrder::connect ); // sprawdzić światła nowego składu

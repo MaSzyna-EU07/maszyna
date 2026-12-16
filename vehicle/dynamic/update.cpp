@@ -639,7 +639,7 @@ void TDynamicObject::switchOffMainsWithoutBattery()
                 physics->RaiseEventFlag();
                 // drop pantographs
                 // NOTE: this isn't universal behaviour
-                // TODO: have this dependant on .fiz-driven flag
+                // TODO: have this dependent on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
             }
         }
