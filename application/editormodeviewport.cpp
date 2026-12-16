@@ -937,7 +937,7 @@ void editor_mode::look_along_axis(int const Axis, bool const Positive)
 		}
 		if (Global.EditorOrtho)
 			toggle_ortho();
-		Camera.Angle.x = 0.5 * std::numbers::pi;
+		Camera.Angle.x = 0.5f * std::numbers::pi_v<float>;
 		Camera.Angle.z = 0.0;
 		return;
 	}

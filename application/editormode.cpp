@@ -7974,7 +7974,7 @@ void editor_mode::toggle_ortho()
     if (Global.EditorOrtho)
     {
         m_ortho_pitch = Camera.Angle.x;
-        Camera.Angle.x = -0.5 * std::numbers::pi;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     else
@@ -8076,7 +8076,7 @@ void editor_mode::update_camera(double const Deltatime)
         aim_cab_camera();
     if (Global.EditorOrtho)
     {
-        Camera.Angle.x = -0.5 * std::numbers::pi;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     // riding along the track the camera goes where the track takes it, a framing doesn't fly it off
