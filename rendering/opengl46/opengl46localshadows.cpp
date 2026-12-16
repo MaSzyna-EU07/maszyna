@@ -354,11 +354,11 @@ void opengl46_local_shadows::gpu_headlights_timer(bool const Begin)
 std::string opengl46_local_shadows::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_lampstimer.result())
+	if (auto const time = m_lampstimer.result(); time.has_value())
 		text += " scenery lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_headlightstimer.result())
+	if (auto const time = m_headlightstimer.result(); time.has_value())
 		text += " headlight shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

@@ -334,9 +334,9 @@ std::string opengl46_snow::info()
 	auto text{std::format("snow: {:.2f} m, drifts {:.0f}%, loose {:.0f}%, wet {:.0f}%, blowing {:.0f}%, wire ice {:.1f} mm{}", snow.depth(), snow.drift() * 100.f, snow.fresh() * 100.f,
 	                      snow.wetness() * 100.f, snow.blowing() * 100.f, snow.wire_ice() * 1000.f, m_active ? "" : " (no drifts)")};
 	// the gpu times of the last strip worked out and of the last surface drawn
-	if (auto const time = m_worktimer.result())
+	if (auto const time = m_worktimer.result(); time.has_value())
 		text += std::format(", drifts {:.3f} ms", static_cast<double>(*time) / 1000000.0);
-	if (auto const time = m_drawtimer.result())
+	if (auto const time = m_drawtimer.result(); time.has_value())
 		text += std::format(", surface {:.3f} ms", static_cast<double>(*time) / 1000000.0);
 	return text;
 }
