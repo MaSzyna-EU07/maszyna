@@ -172,7 +172,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, physics::Vehicle currentPhysics, int fl = 0); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle const &currentPhysics); // ustawienie typu
 	    // members
     union
     {
@@ -185,7 +185,6 @@ public:
     { // parametry animacji
         TAnimValveGear *pValveGear; // współczynniki do animacji parowozu
         int dWheelAngle; // wskaźnik na kąt obrotu osi
-        float *fParam; // różne parametry dla animacji
         TAnimPant *fParamPants; // różne parametry dla animacji
     };
     union

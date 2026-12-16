@@ -1667,15 +1667,6 @@ texture_event::export_as_text_( std::ostream &Output ) const {
 
 
 
-// destructor
-animation_event::~animation_event() {
-
-    if( m_animationtype == 4 ) {
-        // jeśli z pliku VMD
-        SafeDeleteArray( m_animationfiledata ); // zwolnić obszar
-    }
-}
-
 // prepares event for use
 void
 animation_event::init() {
@@ -1803,11 +1794,14 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-            // animation size, previously held in param 7
-            m_animationfilesize = size;
-            // animation data, previously held in param 8
-            m_animationfiledata = new char[ size ];
-            file.read( m_animationfiledata, size ); // wczytanie pliku
+            // animation data and its size, previously held in params 8 and 7
+            if( size > 0 ) {
+                m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+                file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+            }
+            else {
+                ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
+            }
         }
         Input.getTokens();
         // animation submodel, previously held in param 9
