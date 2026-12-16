@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 
 #include <algorithm>
+#include <format>
 
 
 namespace
@@ -1301,8 +1302,7 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 					conditions.snow_depth = report->snow_depth;
 				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
 				m_liveapplied = true;
-				char place_text[64];
-				std::snprintf(place_text, sizeof(place_text), "%.4f, %.4f", report->place.x, report->place.y);
+				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
 				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
 				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);
 			}

@@ -146,9 +146,7 @@ void write_file(std::string const &Path, void const *Data, std::size_t const Siz
 
 std::string hex(std::uint64_t const Value)
 {
-	char buffer[17] = {};
-	std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(Value));
-	return buffer;
+	return std::format("{:016x}", Value);
 }
 
 // fnv-1a 64 over more data
@@ -879,9 +877,7 @@ VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo cons
 std::string pipeline_library::info() const
 {
 	std::scoped_lock lock(m_mutex);
-	char buffer[32] = {};
-	std::snprintf(buffer, sizeof(buffer), "%.1f", m_creationms);
-	return "pipelines: " + std::to_string(m_pipelines.size()) + " (made in " + buffer + " ms)";
+	return "pipelines: " + std::to_string(m_pipelines.size()) + " (made in " + std::format("{:.1f}", m_creationms) + " ms)";
 }
 
 void set_draw_state(command_stream *Commands, VkExtent2D Extent)

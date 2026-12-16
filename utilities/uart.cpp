@@ -11,6 +11,8 @@
 #include "application/application.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 const char* const uart_baudrates_list[] = {
     "300",
     "1200",
@@ -396,11 +398,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: rx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: rx: " + text);
 		}
 
 		data_pending = false;
@@ -630,12 +631,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-            buf[ buffer.size() * 3 ] = 0;
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: tx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: tx: " + text);
 		}
 
 	    ret = sp_blocking_write(port, (void*)buffer.data(), buffer.size(), 0);
