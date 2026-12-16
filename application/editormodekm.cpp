@@ -276,8 +276,7 @@ void km_tool::pick(TTrack &Track, glm::dvec3 const &Point)
 		// the line the point lies on, and its km there
 		if (auto const line{kilometrage::line_at(entry.point, kReadoutReach)}; false == line.empty())
 			m_line = line;
-		double km{0.0};
-		if (false == m_line.empty() && kilometrage::km_at(m_line, entry.point, km, kReadoutReach))
+		if (double km{0.0}; false == m_line.empty() && kilometrage::km_at(m_line, entry.point, km, kReadoutReach))
 		{
 			m_km = std::round(km * 1000.0) / 1000.0;
 			auto const *axis{kilometrage::axis_of(m_line)};
@@ -416,8 +415,7 @@ void km_tool::lead_along()
 	entry.line = line;
 	entry.point = m_pick->on;
 	kilometrage::put(entry);
-	auto const *axis{kilometrage::axis_of(line)};
-	if (axis == nullptr || false == axis->runs_along(m_pick->track, m_pick->path))
+	if (auto const *axis{kilometrage::axis_of(line)}; axis == nullptr || false == axis->runs_along(m_pick->track, m_pick->path))
 	{
 		kilometrage::restore(before);
 		m_route_status = STR("The line can't run along this track: no way leads from it onto the line");

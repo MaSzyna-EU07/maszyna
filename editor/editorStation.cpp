@@ -1934,8 +1934,7 @@ on_line point_on(line const &Line, double const Distance)
 	result.track = Line.tracks[Line.owners[i]];
 	result.outward = Line.outward[Line.owners[i]];
 	result.point = glm::mix(Line.points[i - 1], Line.points[i], t);
-	auto const way{Line.points[i] - Line.points[i - 1]};
-	if (glm::length(way) > 1e-9)
+	if (auto const way{Line.points[i] - Line.points[i - 1]}; glm::length(way) > 1e-9)
 		result.way = glm::normalize(way);
 	return result;
 }
@@ -2016,8 +2015,7 @@ std::vector<step> way_on(TTrack const &Track, bool const Atend, std::unordered_s
 		if (Own.count(next) > 0)
 		{
 			int path{0};
-			bool atend{false};
-			if (Taken.count(next) == 0 && end_at(*next, point, path, atend))
+			if (bool atend{false}; Taken.count(next) == 0 && end_at(*next, point, path, atend))
 			{
 				best = current;
 				best.push_back({next, 0, atend});

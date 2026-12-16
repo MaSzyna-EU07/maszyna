@@ -167,8 +167,7 @@ crossing_over cross_over(line const &From, int const Fromindex, double const Alo
 		if (faced.length >= 0.01)
 			result.inserts.push_back(faced.insert);
 		result.straights.push_back(faced.length);
-		auto const curves{faced.length + diverging.tail + branch_of(result.two.paths).tail};
-		if (curves < Request.insert - 1e-3)
+		if (auto const curves{faced.length + diverging.tail + branch_of(result.two.paths).tail}; curves < Request.insert - 1e-3)
 			result.warning = format(STR_C("The straight between the curves of the switches is %.2f m, under %.0f m"), curves, Request.insert);
 		result.valid = true;
 		return result;
@@ -334,8 +333,7 @@ facing face(glm::dvec3 const &End, glm::dvec2 const &Heading, line const &To, in
 		return result;
 	}
 	auto const diverging{branch_of(trial.paths)};
-	auto const mismatch{signed_angle(Heading, -diverging.heading)};
-	if (std::abs(mismatch) > kStraightTolerance)
+	if (auto const mismatch{signed_angle(Heading, -diverging.heading)}; std::abs(mismatch) > kStraightTolerance)
 	{
 		result.partner = trial;
 		result.error = format(STR_C("The diverging tracks meet at %.2f deg, a straight insert can't join them"), glm::degrees(std::abs(mismatch)));

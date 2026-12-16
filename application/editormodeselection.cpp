@@ -293,8 +293,7 @@ void editor_mode::ungroup_selection()
 		if (node->group() <= 1 || std::ranges::find(groups, node->group()) != groups.end())
 			continue;
 		// the groups of the scenery templates are their includes, they can't be taken apart here
-		auto const &members{scene::Groups.group(node->group()).nodes};
-		if (std::ranges::any_of(members, [](scene::basic_node const *Member) { return Member->from_template(); }))
+		if (auto const &members{scene::Groups.group(node->group()).nodes}; std::ranges::any_of(members, [](scene::basic_node const *Member) { return Member->from_template(); }))
 			continue;
 		groups.push_back(node->group());
 	}
@@ -331,8 +330,7 @@ void editor_mode::render_context_menu()
 		return;
 	auto const selected{m_node != nullptr};
 	auto const model{as_model(m_node) != nullptr};
-	auto const count{selected_nodes().size()};
-	if (count > 1)
+	if (auto const count{selected_nodes().size()}; count > 1)
 		ImGui::TextDisabled(STR_C("%zu models selected"), count);
 	else if (selected)
 		ImGui::TextDisabled("%s", name_of(*m_node).c_str());

@@ -630,8 +630,7 @@ void editor_mode::turntable_store_exits()
 	for (int i = 0; i < kind.positions && kind.angles - 1 + i < static_cast<int>(values.size()); ++i)
 		values[kind.angles - 1 + i] = editor_includes::number(i < static_cast<int>(lines.size()) ? lines[i] : lines.empty() ? 0.0 : lines.front());
 	auto const directive{editor_includes::compose_directive(target, values)};
-	auto before{scene::Layers.directive(tool.include)};
-	if (directive != before)
+	if (auto before{scene::Layers.directive(tool.include)}; directive != before)
 	{
 		EditorSnapshot snap;
 		snap.node_name = target;
@@ -776,8 +775,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	{
 		auto const centre{turntable_centre()};
 		auto const rim{tool.length * 0.5};
-		auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})};
-		if (end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
+		if (auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})}; end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
 		{
 			intent.snap = end;
 			intent.track = end.track;

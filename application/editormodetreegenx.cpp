@@ -216,8 +216,7 @@ void editor_mode::treegenx_load()
 		return;
 	m_treegenx_loaded = true;
 	// the mixes of the scenery, else the ones the editor starts with
-	std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary};
-	if (file.good())
+	if (std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary}; file.good())
 	{
 		std::stringstream text;
 		text << file.rdbuf();

@@ -481,8 +481,7 @@ std::array<segment_data, 2> editor_mode::slip_throughs(slip_set const &Slip)
 		path.points[segment_data::point::start] = Slip.ends[From];
 		path.points[segment_data::point::end] = Slip.ends[To];
 		auto const chord{plan_of(Slip.ends[To] - Slip.ends[From])};
-		auto const length{glm::length(chord)};
-		if (length > 1e-6 && std::abs(geometry::cross(Slip.into[From], chord / length)) + std::abs(geometry::cross(Slip.into[To], chord / length)) > 1e-5)
+		if (auto const length{glm::length(chord)}; length > 1e-6 && std::abs(geometry::cross(Slip.into[From], chord / length)) + std::abs(geometry::cross(Slip.into[To], chord / length)) > 1e-5)
 		{
 			auto const handle{length / 3.0};
 			auto const rise{Slip.ends[To].y - Slip.ends[From].y};
@@ -498,8 +497,7 @@ std::array<segment_data, 2> editor_mode::slip_throughs(slip_set const &Slip)
 std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 {
 	auto link{Set.link->m_paths.front()};
-	auto const joint{Set.first->m_paths.front().points[segment_data::point::end]};
-	if (glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint))
+	if (auto const joint{Set.first->m_paths.front().points[segment_data::point::end]}; glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint))
 		link = geometry::reversed(link);
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }

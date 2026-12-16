@@ -418,8 +418,7 @@ void editor_mode::render_stray_drives()
 		glm::dvec3 const camera{Global.pCamera.Pos};
 		for (auto const &drive : stray)
 		{
-			auto const label{format("%s  (%s, %.0f m)##%d", drive.name.c_str(), file_name(drive.file).c_str(), glm::length(drive.location - camera), static_cast<int>(drive.instance))};
-			if (ImGui::Selectable(label.c_str(), m_instance == drive.instance))
+			if (auto const label{format("%s  (%s, %.0f m)##%d", drive.name.c_str(), file_name(drive.file).c_str(), glm::length(drive.location - camera), static_cast<int>(drive.instance))}; ImGui::Selectable(label.c_str(), m_instance == drive.instance))
 			{
 				select_include(drive.instance);
 				fly_to(drive.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 25.0);

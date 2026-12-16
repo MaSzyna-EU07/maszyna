@@ -188,8 +188,7 @@ void image_cache::update()
 		// the queue keeps only what was asked for lately; the rest is asked for again when it's scrolled back into sight
 		while (m_queue.size() > m_limit / 2)
 		{
-			auto const lookup{m_entries.find(m_queue.back())};
-			if (lookup != m_entries.end())
+			if (auto const lookup{m_entries.find(m_queue.back())}; lookup != m_entries.end())
 			{
 				lookup->second.pending = false;
 			}

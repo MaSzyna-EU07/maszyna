@@ -236,8 +236,7 @@ void minimap_tool::render_search()
 		for (auto const index : shown)
 		{
 			auto &station{m_stations[index]};
-			auto const label{station.stops.size() > 1 ? format("%s  (%d)##%d", station.name.c_str(), static_cast<int>(station.stops.size()), index) : format("%s##%d", station.name.c_str(), index)};
-			if (ImGui::Selectable(label.c_str(), station.key == m_marked))
+			if (auto const label{station.stops.size() > 1 ? format("%s  (%d)##%d", station.name.c_str(), static_cast<int>(station.stops.size()), index) : format("%s##%d", station.name.c_str(), index)}; ImGui::Selectable(label.c_str(), station.key == m_marked))
 				go_to(station);
 			if (ImGui::IsItemHovered() && station.stops.size() > 1)
 				ImGui::SetTooltip("%s", STR_C("Click again for the next W4"));

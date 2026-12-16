@@ -169,8 +169,7 @@ struct editor_mode::curve_mapping
 		bezier const curve{result};
 		auto const begin{plan_of(curve.first(0.0))};
 		auto const finish{plan_of(curve.first(1.0))};
-		auto const turn{glm::length(begin) > 1e-9 && glm::length(finish) > 1e-9 ? geometry::signed_angle(begin, finish) : 0.0};
-		if (std::abs(turn) > 1e-6)
+		if (auto const turn{glm::length(begin) > 1e-9 && glm::length(finish) > 1e-9 ? geometry::signed_angle(begin, finish) : 0.0}; std::abs(turn) > 1e-6)
 			result.radius = static_cast<float>(curve.plan_length() / turn);
 		else
 			result.radius = 0.f;

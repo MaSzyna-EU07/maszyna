@@ -74,8 +74,7 @@ double platform_height(std::string File)
 		return 0.0;
 	static std::regex const pattern{R"(^(?:old2?_)?(?:(?:peron)?\dk(\d\d)|\dkraw\d+m(\d\d)cm|peron.*_h(\d\d))(?:[^\d]|$))"};
 	std::smatch match;
-	auto const name{File.substr(slash + 1)};
-	if (false == std::regex_search(name, match, pattern))
+	if (auto const name{File.substr(slash + 1)}; false == std::regex_search(name, match, pattern))
 		return 0.0;
 	for (std::size_t i = 1; i < match.size(); ++i)
 		if (match[i].matched)
@@ -1118,8 +1117,7 @@ double distance_of(sweep_node const &Line, glm::dvec3 const &Point)
 {
 	double lateral;
 	auto station{Line.project(Point, lateral)};
-	auto const length{Line.length()};
-	if (station <= 1e-6 || station >= length - 1e-6)
+	if (auto const length{Line.length()}; station <= 1e-6 || station >= length - 1e-6)
 	{
 		auto const at{Line.frame_at(station)};
 		auto const along{glm::dot(glm::dvec3{Point.x - at.position.x, 0.0, Point.z - at.position.z}, flat(at.forward))};
@@ -1212,8 +1210,7 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 	{
 		auto const shift{distance_of(*line, origin)};
 		auto const front{grow(false, line->distance_at(0.0) - (First + shift))};
-		auto const back{grow(true, (Last + shift) - line->distance_at(line->length()))};
-		if (false == front && false == back)
+		if (auto const back{grow(true, (Last + shift) - line->distance_at(line->length()))}; false == front && false == back)
 			break;
 		own.define(State);
 		line = &own;
@@ -2585,8 +2582,7 @@ sweep_node *editor_mode::sweep_under(glm::dvec3 const &Point) const
 			continue;
 		auto const at{sweep->frame_at(station)};
 		auto const across{lateral - state.lateral - sweep->setback(at) - shift.y};
-		auto const up{Point.y - at.position.y - state.height - sweep->rise(at) - shift.z};
-		if (across < low.y - 0.3 || across > high.y + 0.3 || up < low.z - 0.3 || up > high.z + 0.3)
+		if (auto const up{Point.y - at.position.y - state.height - sweep->rise(at) - shift.z}; across < low.y - 0.3 || across > high.y + 0.3 || up < low.z - 0.3 || up > high.z + 0.3)
 			continue;
 		auto const distance{std::abs(across - 0.5 * (low.y + high.y))};
 		if (distance < bestdistance)

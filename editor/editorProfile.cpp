@@ -382,12 +382,10 @@ void Checker::joinedEnd(bool const Atend)
 {
 	auto const &points{design.points};
 	auto const &norms{design.norms};
-	auto const joined{Atend ? facts.end_joined : facts.start_joined};
-	if (false == joined)
+	if (auto const joined{Atend ? facts.end_joined : facts.start_joined}; false == joined)
 		return;
 	auto const chainage{Atend ? points.back().chainage : points.front().chainage};
-	auto const departure{elevation(design, chainage) - (Atend ? facts.end_elevation : facts.start_elevation)};
-	if (std::abs(departure) > norms.fixed_tolerance)
+	if (auto const departure{elevation(design, chainage) - (Atend ? facts.end_elevation : facts.start_elevation)}; std::abs(departure) > norms.fixed_tolerance)
 		add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("The end of the grade line is %.3f m off the adjoining track") : STR_C("The start of the grade line is %.3f m off the adjoining track"), departure));
 	auto const slope{grade(design, chainage)};
 	auto const change{std::abs(slope - (Atend ? facts.end_grade : facts.start_grade)) * 1000.0};
@@ -546,8 +544,7 @@ void addPointBetween(line &Result, TrackSamples const &Track, GradePart const &A
 	point.automatic = false;
 	point.chainage = chainage;
 	point.elevation = A.slope * chainage + A.offset;
-	auto const gap{to - from};
-	if (gap >= Options.sharp_gap && std::abs(change) > 1e-9)
+	if (auto const gap{to - from}; gap >= Options.sharp_gap && std::abs(change) > 1e-9)
 		point.radius = std::round(gap / std::abs(change));
 	if (point.chainage - Result.points.back().chainage >= 0.5)
 		Result.points.push_back(point);

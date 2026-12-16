@@ -81,8 +81,7 @@ glm::dvec2 heading(segment_data const &Path, bool const End)
 {
 	auto const parts{parts_of(Path)};
 	bezier const curve{End ? *parts.back() : *parts.front()};
-	auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))};
-	if (glm::length(direction) > 1e-9)
+	if (auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))}; glm::length(direction) > 1e-9)
 		return glm::normalize(direction);
 	auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
 	return glm::length(chord) > 1e-9 ? glm::normalize(chord) : glm::dvec2{0.0, 1.0};
