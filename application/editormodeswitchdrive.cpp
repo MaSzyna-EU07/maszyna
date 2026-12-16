@@ -679,7 +679,8 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 			continue;
 		auto const &name{track->name()};
 		// where the inner rails cross, on the gauge line of the main path
-		glm::dvec3 point, across;
+		glm::dvec3 point;
+		glm::dvec3 across;
 		segments[0]->plan_frame(frog.at[0], point, across);
 		auto const nose{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
 		auto const range{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};

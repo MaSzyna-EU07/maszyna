@@ -73,8 +73,10 @@ TTrack *curve_ahead(TTrack &Track, editor_track::straight_tolerance const &Toler
 // the ramps beyond them
 struct outer_lift
 {
-	double from, to;
-	double first, second;
+	double from;
+	double to;
+	double first;
+	double second;
 	double ramp;
 
 	double at(double const Chainage) const
@@ -426,7 +428,8 @@ void editor_mode::insert_curved_connection()
 
 	// the outer track up onto the plane of the inner one over the crossover, with ramps on both sides
 	auto const outerline{swapped ? 0 : 1};
-	double low{std::numeric_limits<double>::max()}, high{std::numeric_limits<double>::lowest()};
+	double low{std::numeric_limits<double>::max()};
+	double high{std::numeric_limits<double>::lowest()};
 	for (auto const &entry : plan.switches)
 		for (auto const &path : entry.paths)
 			for (auto const end : {segment_data::point::start, segment_data::point::end})
@@ -437,7 +440,8 @@ void editor_mode::insert_curved_connection()
 	auto *outertrack{swapped ? pressed : other};
 	for (auto const &entry : plan.switches)
 		WriteLog(format("Editor: curved crossover - planned switch on %d: %.3f %.3f -> %.3f %.3f; extent %.3f..%.3f", entry.line, entry.paths.front().points[segment_data::point::start].x, entry.paths.front().points[segment_data::point::start].z, entry.paths.front().points[segment_data::point::end].x, entry.paths.front().points[segment_data::point::end].z, low, high), logtype::generic);
-	glm::dvec3 flatfrom{0.0}, flatto{0.0};
+	glm::dvec3 flatfrom{0.0};
+	glm::dvec3 flatto{0.0};
 	outer_lift raise{0.0, 0.0, 0.0, 0.0, 0.0};
 	{
 		auto route{editor_track::run_route(*outertrack, 3000.0)};
@@ -470,8 +474,10 @@ void editor_mode::insert_curved_connection()
 			std::swap(c1, c2);
 		// the switch on the outer track lies on the plane of the inner one at both its ends: the grade lines of the two tracks needn't run
 		// alike, so the lift goes along in a straight line through what the two ends need
-		auto ca{c1}, cb{c2};
-		auto la{lift}, lb{lift};
+		auto ca{c1};
+		auto cb{c2};
+		auto la{lift};
+		auto lb{lift};
 		for (auto const &entry : plan.switches)
 			if (entry.line == outerline)
 			{
@@ -855,9 +861,12 @@ bool editor_mode::slide_curved_connection(TTrack &Switch, double const Distance,
 	if (false == take_out_crossover(*crossover, states, created, removed, first, second))
 		return false;
 	// the new places of the press and of the release, along the two curves, or the two straights
-	std::vector<curve_sample> firstframe, secondframe;
-	std::vector<TTrack *> firsttracks, secondtracks;
-	glm::dvec3 press, release;
+	std::vector<curve_sample> firstframe;
+	std::vector<curve_sample> secondframe;
+	std::vector<TTrack *> firsttracks;
+	std::vector<TTrack *> secondtracks;
+	glm::dvec3 press;
+	glm::dvec3 release;
 	if (curve_of(*first, m_straights.tolerance, m_route.design.norms.gauge, firstframe, firsttracks, kStraightReach) && curve_of(*second, m_straights.tolerance, m_route.design.norms.gauge, secondframe, secondtracks, kStraightReach))
 	{
 		auto const towards{nearest_station(firstframe, firstend) >= nearest_station(firstframe, firststart) ? 1.0 : -1.0};

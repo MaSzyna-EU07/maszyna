@@ -129,7 +129,8 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 	bezier const curve{Track.m_paths[Path]};
 	auto const parameter{nearest_on(Track, Path, Point)};
 	int const count{64};
-	double length{0.0}, total{0.0};
+	double length{0.0};
+	double total{0.0};
 	auto previous{curve.point(0.0)};
 	for (int k = 1; k <= count; ++k)
 	{

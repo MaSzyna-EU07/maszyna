@@ -377,7 +377,8 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	auto const d{plan_of(last.points[segment_data::point::start])};
 	auto const da{editor_track::end_direction(first, editor_track::point_kind::start)};
 	auto const dd{editor_track::end_direction(last, editor_track::point_kind::start)};
-	double alongfirst, alonglast;
+	double alongfirst;
+	double alonglast;
 	if (false == geometry::lines_cross(a, da, d, dd, alongfirst, alonglast))
 		return std::nullopt;
 	auto const crossing{a + da * alongfirst};

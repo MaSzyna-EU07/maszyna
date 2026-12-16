@@ -271,7 +271,12 @@ std::vector<section> sections(kind const Kind, std::vector<double> const &Chaina
 	// per side, the parts when it's the inner side of the curve and when it's the outer one
 	for (int side = 0; side < 2; ++side)
 	{
-		std::vector<double> upperinner(count), upperouter(count), lowerinner(count), lowerouter(count), cantinner(count), cantouter(count);
+		std::vector<double> upperinner(count);
+		std::vector<double> upperouter(count);
+		std::vector<double> lowerinner(count);
+		std::vector<double> lowerouter(count);
+		std::vector<double> cantinner(count);
+		std::vector<double> cantouter(count);
 		for (std::size_t i = 0; i < count; ++i)
 		{
 			if (std::abs(Curvature[i]) < 1e-6)

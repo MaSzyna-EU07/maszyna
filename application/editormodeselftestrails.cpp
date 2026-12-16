@@ -116,7 +116,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 				continue;
 			}
 			auto const n{1.0 / std::tan(frog.angle)};
-			glm::dvec3 point, across;
+			glm::dvec3 point;
+			glm::dvec3 across;
 			track->SwitchExtension->Segments[0]->plan_frame(frog.at[0], point, across);
 			auto const gauge{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
 			auto const slope{std::tan(frog.angle)};
@@ -152,7 +153,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 				for (int k = 0; k * 0.25 <= segment->GetLength() + 1e-6; ++k)
 				{
 					auto const at{k * 0.25};
-					glm::dvec3 spot, across;
+					glm::dvec3 spot;
+					glm::dvec3 across;
 					segment->plan_frame(std::min(at, segment->GetLength()), spot, across);
 					output << format(" %.4f %.4f", spot.x, spot.z);
 				}
@@ -318,7 +320,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "frogkey")
 	{
-		std::string name, value;
+		std::string name;
+		std::string value;
 		words >> name >> value;
 		auto *track{simulation::Paths.find(name)};
 		if (track == nullptr || track->eType != tt_Switch || track->SwitchExtension == nullptr)
@@ -342,7 +345,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	if (command == "headgap")
 	{
 		// the least gap between the heads of the rails of two tracks running side by side, by the gauge lines and the head of the profile
-		std::string first, second;
+		std::string first;
+		std::string second;
 		words >> first >> second;
 		auto *a{simulation::Paths.find(first)};
 		auto *b{simulation::Paths.find(second)};
@@ -365,7 +369,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 						for (int k = 0; k * 0.02 <= length; ++k)
 						{
 							auto const at{k * 0.02};
-							double d, l;
+							double d;
+							double l;
 							track_rails::rail_offset(*b, pb, sb, track_rails::rail_point(*a, pa, sa, at, head_a), d, l);
 							if (d < 0.0 || d > lengthb || l < -0.3 || l > 0.3)
 								continue;
@@ -426,7 +431,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 											if (other == track && otherpath == path && otherside == side)
 												continue;
 											auto const length{other->eType == tt_Switch ? other->SwitchExtension->Segments[otherpath]->GetLength() : other->Segment->GetLength()};
-											double d, l;
+											double d;
+											double l;
 											track_rails::rail_offset(*other, otherpath, otherside, point, d, l);
 											if (d < 0.0 || d > length || l < 0.0 || l > other->rail_dimensions().head)
 												continue;
@@ -447,7 +453,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	if (command == "cuts")
 	{
 		// the cuts of the rails of a track, with the ends of the parts in the world
-		std::string name, detail;
+		std::string name;
+		std::string detail;
 		words >> name >> detail;
 		auto *track{simulation::Paths.find(name)};
 		if (track == nullptr)
@@ -558,7 +565,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 											{
 												if (other == track && otherpath == path && otherside == side)
 													continue;
-												double d, l;
+												double d;
+												double l;
 												track_rails::rail_offset(*other, otherpath, otherside, point, d, l);
 												if (d < 0.0 || d > length_of(*other, otherpath) || l < -0.3 || l > 0.3)
 													continue;
@@ -681,7 +689,9 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			{
 				if (D < part.from || D > part.to)
 					continue;
-				double offset, low, high;
+				double offset;
+				double low;
+				double high;
 				head_of(Rail, part, D, offset, low, high);
 				if (L > low + tolerance && L < std::min(high, offset + Rail.size.head - Rail.size.shoulder) - tolerance)
 					return true;
@@ -749,7 +759,9 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 						for (int k = 0; from + k * 0.02 < to; ++k)
 						{
 							auto const s{from + k * 0.02};
-							double offset, low, high;
+							double offset;
+							double low;
+							double high;
 							head_of(ours, part, s, offset, low, high);
 							if (high - low >= 0.001)
 							{
@@ -757,12 +769,15 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 								break;
 							}
 						}
-					std::vector<double> stations, widths;
+					std::vector<double> stations;
+					std::vector<double> widths;
 					auto const first{std::ceil(start / 0.02) * 0.02};
 					for (int k = 0; first + k * 0.02 <= end; ++k)
 					{
 						auto const s{first + k * 0.02};
-						double offset, low, high;
+						double offset;
+						double low;
+						double high;
 						head_of(ours, part, s, offset, low, high);
 						auto const width{std::max(0.0, high - low)};
 						if (width < 0.001 && false == obtuse_near(part, s))
@@ -791,7 +806,9 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 							for (int k = 0; first + k * 0.02 <= to; ++k)
 							{
 								auto const s{first + k * 0.02};
-								double offset, lo, hi;
+								double offset;
+								double lo;
+								double hi;
 								head_of(ours, part, s, offset, lo, hi);
 								if (hi - lo < 2.0 * tolerance)
 									continue;
@@ -890,14 +907,17 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 							for (int i = 0; i < 2; ++i)
 								points[i] = track_rails::rail_point(*track, path, side, Miter.x + Miter.y * laterals[i], laterals[i]);
 							auto best{1e9};
-							double lateral{0.0}, along{0.0};
+							double lateral{0.0};
+							double along{0.0};
 							TTrack *against{nullptr};
-							int againstpath{0}, againstside{0};
+							int againstpath{0};
+							int againstside{0};
 							for (auto *other : layout.crossed)
 								for (int otherpath = 0; otherpath < (other->eType == tt_Switch ? 2 : 1); ++otherpath)
 									for (auto const otherside : {-1, 1})
 									{
-										double d[2], l[2];
+										double d[2];
+										double l[2];
 										for (int i = 0; i < 2; ++i)
 											track_rails::rail_offset(*other, otherpath, otherside, points[i], d[i], l[i]);
 										if (std::abs(l[0]) > 0.5 || std::abs(l[1]) > 0.5 || std::abs(l[0] - l[1]) >= best)
@@ -1025,7 +1045,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			++tracks;
 			auto const gauge = [](TTrack *Track, track_rails::rail_crossing const &Crossing) {
 				auto const &segment{Track->eType == tt_Switch ? *Track->SwitchExtension->Segments[Crossing.path] : *Track->Segment};
-				glm::dvec3 point, across;
+				glm::dvec3 point;
+				glm::dvec3 across;
 				segment.plan_frame(Crossing.at, point, across);
 				return point + across * (Crossing.side * 0.5 * std::abs(Track->fTrackWidth));
 			};

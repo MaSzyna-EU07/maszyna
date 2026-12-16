@@ -77,7 +77,8 @@ std::string preview_path(std::string Model, std::string const &Skin)
 
 std::string entry_preview_path(std::string const &Entry)
 {
-	std::string model, skin;
+	std::string model;
+	std::string skin;
 	if (false == entry_model(Entry, model, skin))
 	{
 		return {};
@@ -296,7 +297,9 @@ void image_cache::work()
 			image.generation = m_generation;
 			m_queue.pop_front();
 		}
-		int width{0}, height{0}, components{0};
+		int width{0};
+		int height{0};
+		int components{0};
 		// the file as it's named on the disk, the path stays the key of the cache
 		auto const file{FileCased(image.path)};
 		auto *pixels{file.empty() ? nullptr : stbi_load(file.c_str(), &width, &height, &components, 4)};

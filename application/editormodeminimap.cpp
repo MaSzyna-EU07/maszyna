@@ -157,7 +157,8 @@ void minimap_tool::go_to(station &Station)
 		if (auto const *segment{track_ride_walk::segment(place)})
 		{
 			place.s = track_ride_walk::nearest_distance(*segment, stop.point);
-			glm::dvec3 point, forward;
+			glm::dvec3 point;
+			glm::dvec3 forward;
 			if (track_ride_walk::frame(place, point, forward))
 			{
 				on = point;

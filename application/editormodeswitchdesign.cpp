@@ -61,7 +61,18 @@ void set_kind(switch_design::part &Part, part_kind const Kind)
 // which value of the template the mouse is over, for the drawing to show it
 namespace value
 {
-int constexpr radius{1}, ratio{2}, a{3}, b{4}, lead{5}, entry{6}, tip{7}, heel{8}, blade_throw{9}, main_track{10}, stagger{11}, part{100};
+int constexpr radius{1};
+int constexpr ratio{2};
+int constexpr a{3};
+int constexpr b{4};
+int constexpr lead{5};
+int constexpr entry{6};
+int constexpr tip{7};
+int constexpr heel{8};
+int constexpr blade_throw{9};
+int constexpr main_track{10};
+int constexpr stagger{11};
+int constexpr part{100};
 }
 
 void mark(int &Pointing, int const Value)

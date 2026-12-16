@@ -387,7 +387,10 @@ void hekto_tool::hekto_read_kilometrage()
 		return;
 	}
 	// a straight line through the numbers of the posts against where they stand
-	double sc{0.0}, sk{0.0}, scc{0.0}, sck{0.0};
+	double sc{0.0};
+	double sk{0.0};
+	double scc{0.0};
+	double sck{0.0};
 	for (auto const &post : found)
 	{
 		auto const km{post.hectometres / 10.0};

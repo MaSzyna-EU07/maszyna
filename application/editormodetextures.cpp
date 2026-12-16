@@ -301,7 +301,8 @@ void editor_mode::render_texture_browser()
 					ImGui::TextUnformatted(item.name.c_str());
 					ImGui::EndDragDropSource();
 				}
-				ImVec2 const low{corner.x, corner.y}, high{corner.x + side, corner.y + side};
+				ImVec2 const low{corner.x, corner.y};
+				ImVec2 const high{corner.x + side, corner.y + side};
 				if (texture != 0)
 					drawlist->AddImage(static_cast<ImTextureID>(texture), low, high, ImVec2(0, 1), ImVec2(1, 0));
 				else

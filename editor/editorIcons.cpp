@@ -44,7 +44,9 @@ std::vector<std::uint8_t> const &coverage()
 		// and what a thread says stays with it
 		std::thread reader([&result]() {
 			stbi_set_flip_vertically_on_load_thread(0);
-			int width{0}, height{0}, components{0};
+			int width{0};
+			int height{0};
+			int components{0};
 			auto *rgba{stbi_load_from_memory(png, static_cast<int>(sizeof(png)), &width, &height, &components, 4)};
 			if (rgba == nullptr)
 				return;

@@ -180,7 +180,8 @@ double project(segment_data const &Path, glm::dvec3 const &Point, double &S, boo
 	double const ratio{0.6180339887498949};
 	auto a{high - ratio * (high - low)};
 	auto b{low + ratio * (high - low)};
-	auto da{distance(a)}, db{distance(b)};
+	auto da{distance(a)};
+	auto db{distance(b)};
 	for (int i = 0; i < 40; ++i)
 	{
 		if (da < db)

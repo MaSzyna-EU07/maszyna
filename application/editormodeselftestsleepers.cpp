@@ -100,7 +100,8 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 	{
 		// the beams the track lays, between two distances along it: their middles, lengths and the way they lie square to
 		std::string name;
-		double from{-1e9}, to{1e9};
+		double from{-1e9};
+		double to{1e9};
 		words >> name >> from >> to;
 		auto *track{simulation::Paths.find(name)};
 		if (track == nullptr || false == track->m_sleepers3d.active)
@@ -145,7 +146,9 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 			auto *next{track->eType == tt_Switch ? track->SwitchExtension->pNexts[path] : track->trNext};
 			if (next == nullptr || next->eType != tt_Normal || next->Segment == nullptr)
 				continue;
-			glm::dvec3 end, start, unused;
+			glm::dvec3 end;
+			glm::dvec3 start;
+			glm::dvec3 unused;
 			glm::vec3 angles;
 			(track->eType == tt_Switch ? track->SwitchExtension->Segments[path] : track->Segment)->RaPositionGet(length, end, angles);
 			next->Segment->RaPositionGet(0.0, start, angles);
@@ -177,7 +180,9 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 	}
 	if (command == "beamsnear")
 	{
-		double x{0.0}, z{0.0}, radius{3.0};
+		double x{0.0};
+		double z{0.0};
+		double radius{3.0};
 		words >> x >> z >> radius;
 		for (auto *track : simulation::Paths.sequence())
 		{

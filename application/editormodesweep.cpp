@@ -2165,7 +2165,8 @@ void editor_mode::render_bend()
 				                                       "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
 				                                       "more in the sharper ones, and on the inner side of a canted curve by the cant times the height of the edge / 1.5;\n"
 				                                       "it begins 20 m (inner side) and 26 m (outer side) ahead of the curve, as in the gauge check"}}) >= 0;
-			auto const side{tool.side_anchor}, height{tool.height_anchor};
+			auto const side{tool.side_anchor};
+			auto const height{tool.height_anchor};
 			auto const point{tool.point};
 			bool anchored{false};
 			anchors(anchored);
