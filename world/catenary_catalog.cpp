@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <format>
 
 namespace catenary {
 
@@ -363,9 +364,7 @@ catalog_pick pick_card( structure_catalog const &Catalog, cantilever_catalog con
     }
     if( fallback.scheme != nullptr ) { return fallback; }
     if( false == anyfamily ) { result.problem = "no family of the group fits"; return result; }
-    char text[ 32 ];
-    std::snprintf( text, sizeof( text ), "%.2f", Reach );
-    result.problem = std::string( "no card of the group covers A = " ) + text + " m" + ( Family.empty() ? place_text( Curve, Toward ) : std::string() );
+    result.problem = std::string( "no card of the group covers A = " ) + std::format( "{:.2f}", Reach ) + " m" + ( Family.empty() ? place_text( Curve, Toward ) : std::string() );
     // bez filtra liczby przewodów karta by była: brakuje tylko wykonania z ramionami na tyle przewodów, ile ma sieć
     if( Contacts > 0 && pick_card( Catalog, Cantilevers, Group, Family, Card, Curve, Toward, Execution, Reach, 0 ).scheme != nullptr ) {
         result.problem = std::string( "no execution of the card holds " ) + ( Contacts == 1 ? "one contact wire" : "two contact wires" ) + " (the network of the chain has that many)";
