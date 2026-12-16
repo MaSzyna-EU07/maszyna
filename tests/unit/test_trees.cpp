@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <string>
@@ -936,6 +937,29 @@ TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level,
 		MESSAGE(name, ": level 0 ", nearest, " triangles, level 1 ", second);
 		CHECK(second * 2 < nearest);
 	}
+}
+
+TEST_CASE("treegenx: a tree crossfades its levels over the last tenth of the distance to a bound (treegenx.lodfade)")
+{
+	auto const bound{100.f * 100.f};
+	// short of the fade, and from the bound on: none
+	for (auto const distance : {0.f, 50.f, 89.f, 90.f, 100.f, 150.f})
+		CHECK(trees::lod_fade(distance * distance, bound) == 0.f);
+	// through it, rising with the distance, not squared
+	CHECK(trees::lod_fade(95.f * 95.f, bound) == doctest::Approx(0.5f));
+	CHECK(trees::lod_fade(91.f * 91.f, bound) == doctest::Approx(0.1f));
+	CHECK(trees::lod_fade(99.f * 99.f, bound) == doctest::Approx(0.9f));
+	auto previous{0.f};
+	for (int step = 1; step < 20; ++step)
+	{
+		auto const distance{90.f + 0.5f * static_cast<float>(step)};
+		auto const fade{trees::lod_fade(distance * distance, bound)};
+		CHECK(fade > previous);
+		CHECK(fade < 1.f);
+		previous = fade;
+	}
+	// the farthest level has no bound to fade to
+	CHECK(trees::lod_fade(1.e6f, std::numeric_limits<float>::max()) == 0.f);
 }
 
 TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its nearest, by the distances the models are written with")

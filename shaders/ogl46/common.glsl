@@ -7,7 +7,7 @@
 // the locations of the inputs and outputs between the stages, the same for a name in every shader (SPIR-V links the stages by
 // the locations, not by the names): 0 f_normal, 1 f_normal_raw, 2 f_coord, 3 f_pos, 4 f_clip_pos, 5 f_clip_future_pos,
 // 6 TangentFragPos, 7 UserData, 8-10 f_tbn, 11 f_model_draw, 12 f_albedo, 13 f_color, 14 f_coords, 15 f_local, 16 f_soft,
-// 17 f_streak, 18 g_coord, 19 g_coords, 20 g_pos, 21 g_normal, 22 f_dust_rail
+// 17 f_streak, 18 g_coord, 19 g_coords, 20 g_pos, 21 g_normal, 22 f_dust_rail, 23 f_lod_fade
 #ifndef COMMON_GLSL
 #define COMMON_GLSL
 
@@ -472,6 +472,11 @@ mat4 effective_modelview() {
 vec2 instance_dust_rail() {
     mat4 instance = instance_modelview[gl_BaseInstance + gl_InstanceID];
     return vec2(instance[2][3], instance[1][3]);
+}
+// for a tree of TreeGenX in the crossfade of its levels of detail the same element [2][3] says how far it is through the fade
+// (lod_fade.glsl); a tree has no rails
+float instance_lod_fade() {
+    return instance_modelview[gl_BaseInstance + gl_InstanceID][2][3];
 }
 mat3 effective_modelviewnormal() {
     // instance_modelview can include per-instance scale (uniform or per-axis),
