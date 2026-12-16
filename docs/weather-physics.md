@@ -51,7 +51,7 @@ i mgła pogody.
 ## Ustawienia (eu07.ini)
 
 Wszystkie wpisy, okno i eksport ustawień biorą się z jednej tabeli `weather_physics::bool_parameters` / `float_parameters`
-(`McZapkie/weatherphysics.h`). Okno: menu *Mode windows → Weather physics* („Fizyka pogody”), w nim też stan szyn
+(`physics/weatherphysics.h`). Okno: menu *Mode windows → Weather physics* („Fizyka pogody”), w nim też stan szyn
 do ustawienia ręcznie, przyspieszenie czasu i podgląd prowadzonego pojazdu.
 
 | Klucz | Domyślnie | Znaczenie |

@@ -181,8 +181,13 @@ public:
 
 private:
 // types
-    typedef std::vector<opengl_material> material_sequence;
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    using material_sequence = std::vector<opengl_material>;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:

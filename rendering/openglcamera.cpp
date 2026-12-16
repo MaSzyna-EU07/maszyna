@@ -16,7 +16,7 @@ void
 opengl_camera::update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
 
     m_frustum.calculate( Projection, Modelview );
-    // cache inverse tranformation matrix
+    // cache inverse transformation matrix
     // NOTE: transformation is done only to camera-centric space
     m_inversetransformation = glm::inverse( Projection * glm::mat4{ glm::mat3{ Modelview } } );
     // calculate frustum corners

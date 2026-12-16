@@ -315,7 +315,8 @@ void ui::vehicleparams_panel::render_contents()
 
 	if (ImGui::Button(STR_C("Reset position")))
 	{
-		std::string payload = vehicle_ptr->name() + '%' + vehicle_ptr->initial_track->name();
+		// by the name: the track itself may be gone with its region of the logic, and is found again when it's back
+		std::string payload = vehicle_ptr->name() + '%' + vehicle_ptr->initial_track_name;
 		m_relay.post(user_command::consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
 		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &vehicle_ptr->name());
 	}

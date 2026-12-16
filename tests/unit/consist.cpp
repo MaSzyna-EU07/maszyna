@@ -117,6 +117,12 @@ void consist::run(double Seconds, track const &Track, double Dt) {
 	}
 }
 
+void consist::shift(std::size_t Index, double Metres) {
+	m_positions[Index] += Metres;
+	m_vehicles[Index]->physics().SetLoc(TLocation{m_positions[Index], 0.0, 0.0});
+	update_neighbours();
+}
+
 double consist::gap(std::size_t Index) const {
 	return physics::Vehicle::CouplerDist(&m_vehicles[Index]->physics(), &m_vehicles[Index + 1]->physics());
 }

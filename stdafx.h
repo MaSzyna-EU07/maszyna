@@ -18,13 +18,12 @@
 #ifdef _MSC_VER
 // memory debug functions
 #define _CRTDBG_MAP_ALLOC
-#include <stdlib.h>
+#include <cstdlib>
 #include <crtdbg.h>
 #endif
 // operating system
 #ifdef _WIN32
 #include "targetver.h"
-#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
@@ -35,7 +34,6 @@
 #endif
 // stl
 #define _USE_MATH_DEFINES
-#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstdio>

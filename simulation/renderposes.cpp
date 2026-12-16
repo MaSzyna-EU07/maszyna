@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/renderposes.h"
 
-#include "simulation/fixedstep.h"
 #include "simulation/simulation.h"
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"

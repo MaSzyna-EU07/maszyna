@@ -52,6 +52,14 @@ bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
 bool startDIESELFULLLOAD;
+// the table of a governor with steps of the fill being read (dieselgovernor.h)
+enum class GovernorTable
+{
+	closed,
+	partLoad, // DieselPartLoad:
+	fillSteps, // DieselFillSteps:
+};
+GovernorTable governorTable{GovernorTable::closed};
 bool startCIRCUITLIST; // a list of the main circuit of a diesel-electric (dieselelectricmaincircuit.h)
 bool skipCIRCUITLIST; // the list is one of a main circuit of another model than the vehicle's, left out
 // the lines of the sections of a main circuit, with the rows and the ends of their lists: once the whole definition is
@@ -603,6 +611,98 @@ bool physics::Vehicle::readDieselFullLoad(std::string const &line)
 	return true;
 }
 
+namespace
+{
+
+// the numbers of a row of a table, as many as it has
+std::vector<double> rowNumbers(std::string const &line)
+{
+	std::vector<double> numbers;
+	cParser parser(line);
+	while (parser.getTokens(1, false))
+	{
+		auto number{0.0};
+		parser >> number;
+		numbers.emplace_back(number);
+	}
+	return numbers;
+}
+
+// a row of DieselPartLoad: the revolutions [rpm], the net moment at each fill [N m] and, optionally, the fuel for the work
+// at each fill and at the full one [g/kWh]
+bool readPartLoad(physics::DieselGovernor::Config &config, std::vector<double> const &numbers)
+{
+	auto const fills{config.partFills.size()};
+	if (fills == 0 || numbers.size() < 1 + fills || numbers[0] <= 0.0)
+	{
+		return false;
+	}
+	physics::DieselGovernor::PartLoadPoint point;
+	point.rpm = numbers[0];
+	std::copy_n(numbers.begin() + 1, fills, point.moments.begin());
+	if (numbers.size() >= 2 + 2 * fills)
+	{
+		std::copy_n(numbers.begin() + 1 + static_cast<std::ptrdiff_t>(fills), fills + 1, point.consumption.begin());
+	}
+	config.partLoad.insert(std::ranges::upper_bound(config.partLoad, point.rpm, {}, &physics::DieselGovernor::PartLoadPoint::rpm), point);
+	return true;
+}
+
+} // namespace
+
+// the table of the governor just opened: one given again replaces the one before. DieselPartLoad gives its fills on its
+// own line (Fill1, Fill2, ...), rising and under 1
+void physics::Vehicle::openGovernorTable(std::string const &partLoadLine)
+{
+	auto &config{dieselGovernor.config};
+	if (governorTable == GovernorTable::fillSteps)
+	{
+		config.fillSteps.clear();
+		return;
+	}
+	config.partLoad.clear();
+	config.partFills.clear();
+	auto last{0.0};
+	for (std::size_t fill = 1; fill <= DieselGovernor::maxPartFills; ++fill)
+	{
+		auto value{0.0};
+		extract_value(value, std::format("Fill{}", fill), partLoadLine, "");
+		if (value <= last || value >= 1.0)
+		{
+			break;
+		}
+		config.partFills.emplace_back(value);
+		last = value;
+	}
+	if (config.partFills.empty())
+	{
+		WriteLog("Read DieselPartLoad: no Fill1 over 0 and under 1, the table is left out");
+	}
+}
+
+// a row of the table of the governor being read (GovernorTable)
+bool physics::Vehicle::readGovernorTableRow(std::string const &line)
+{
+	auto const numbers{rowNumbers(line)};
+	++LISTLINE;
+	auto read{false};
+	if (governorTable == GovernorTable::partLoad)
+	{
+		read = readPartLoad(dieselGovernor.config, numbers);
+	}
+	else if (numbers.size() >= 2 && numbers[0] > 0.0 && numbers[1] > 0.0 && numbers[1] <= 1.0)
+	{
+		// a row of DieselFillSteps: the revolutions with no load [rpm], the stop of the rack
+		dieselGovernor.config.fillSteps.emplace_back(numbers[0], numbers[1]);
+		read = true;
+	}
+	if (false == read)
+	{
+		WriteLog(std::format("Read {}: line {} left out, its numbers are missing or out of range", governorTable == GovernorTable::partLoad ? "DieselPartLoad:" : "DieselFillSteps:", LISTLINE));
+	}
+	return read;
+}
+
 bool physics::Vehicle::readLightsList(std::string const &Input)
 {
 
@@ -794,6 +894,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startDEGENUI = false;
 	startDEGENUIEMERGENCY = false;
 	startDIESELFULLLOAD = false;
+	governorTable = GovernorTable::closed;
 	startCIRCUITLIST = false;
 	skipCIRCUITLIST = false;
 	circuitLines.clear();
@@ -970,6 +1071,12 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startDIESELFULLLOAD = false;
 		return true;
 	}
+	if (issection("END-DPL", inputline) || issection("END-DFS", inputline))
+	{
+		startBPT = false;
+		governorTable = GovernorTable::closed;
+		return true;
+	}
 	if (startCIRCUITLIST && IsDieselElectricCircuitListEnd(inputline))
 	{
 		circuitLines.push_back(inputline);
@@ -1111,6 +1218,14 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 
 	if (loadFizCircuitSection(inputline))
 	{
+		return true;
+	}
+
+	if (issection("Cooling:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Cooling", inputline);
+		LoadFIZ_Cooling(inputline);
 		return true;
 	}
 
@@ -1446,6 +1561,15 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("DieselPartLoad:", inputline) || issection("DieselFillSteps:", inputline))
+	{
+		startBPT = false;
+		governorTable = issection("DieselPartLoad:", inputline) ? GovernorTable::partLoad : GovernorTable::fillSteps;
+		LISTLINE = 0;
+		openGovernorTable(inputline);
+		return true;
+	}
+
 	if (issection("WiperList:", inputline))
 	{
 		startBPT = false;
@@ -1577,6 +1701,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startDIESELFULLLOAD)
 	{
 		readDieselFullLoad(inputline);
+		return;
+	}
+	if (governorTable != GovernorTable::closed)
+	{
+		readGovernorTableRow(inputline);
 		return;
 	}
 	if (true == startCIRCUITLIST)

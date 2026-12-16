@@ -16,23 +16,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
 
+using namespace Mtable;
+
 double TTrainParameters::CheckTrainLatency() const
 {
     if (LastStationLatency > 1.0 || LastStationLatency < 0)
         return LastStationLatency; /*spoznienie + lub do przodu - z tolerancja 1 min*/
     else
         return 0;
-}
-
-double TTrainParameters::WatchMTable(double DistCounter) const
-{ // zwraca odleglość do najblizszej stacji z zatrzymaniem
-    double dist;
-
-    if (Direction == 1)
-        dist = TimeTable[StationIndex].km - TimeTable[0].km - DistCounter;
-    else
-        dist = TimeTable[0].km - TimeTable[StationIndex].km - DistCounter;
-    return dist;
 }
 
 std::string TTrainParameters::NextStop() const
@@ -72,11 +63,6 @@ bool TTrainParameters::IsStop() const
         return TimeTable[StationIndex].Ah >= 0; //-1 to brak postoju
     else
         return true; // na ostatnim się zatrzymać zawsze
-}
-
-bool TTrainParameters::IsLastStop() const {
-
-    return StationIndex >= StationCount;
 }
 
 TMTableLine const &TTrainParameters::TimeTableEntryAhead( int Offset ) const
@@ -461,26 +447,5 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
             Output->insert( stationlabel + "dm", timetableline.Dm );
             Output->insert( stationlabel + "tracks", timetableline.TrackNo );
         }
-    }
-}
-
-void TMTableTime::UpdateMTableTime(double deltaT)
-// dodanie czasu (deltaT) w sekundach, z przeliczeniem godziny
-{
-    mr += deltaT; // dodawanie sekund
-    while (mr >= 60.0) // przeliczenie sekund do właściwego przedziału
-    {
-        mr -= 60.0;
-        ++mm;
-    }
-    while (mm > 59) // przeliczenie minut do właściwego przedziału
-    {
-        mm -= 60;
-        ++hh;
-    }
-    while (hh > 23) // przeliczenie godzin do właściwego przedziału
-    {
-        hh -= 24;
-        ++dd; // zwiększenie numeru dnia
     }
 }

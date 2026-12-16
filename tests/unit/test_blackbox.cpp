@@ -12,7 +12,7 @@
 #include <thread>
 #include <string_view>
 
-// the black box is read by other programs (the starter, a viewer), from the layout in blackbox_doc.md alone.
+// the black box is read by other programs (the starter, a viewer), from the layout in docs/blackbox_doc.md alone.
 // these read what the writer wrote the way such a reader would, so a change of the layout shows up here
 
 namespace {

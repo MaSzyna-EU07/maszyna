@@ -35,7 +35,7 @@ void ui::weatherphysics_panel::render_contents()
 		render_vehicle();
 }
 
-void ui::weatherphysics_panel::render_settings()
+void ui::weatherphysics_panel::render_settings() const
 {
 	auto &settings{Global.physics_weather};
 	// the machines of a network session would go apart (global_settings::FinalizeConfig())
@@ -63,7 +63,7 @@ void ui::weatherphysics_panel::render_settings()
 	ImGui::TextDisabled("%s", STR_C("kept in eu07.ini, not by this window"));
 }
 
-void ui::weatherphysics_panel::render_rails()
+void ui::weatherphysics_panel::render_rails() const
 {
 	auto &weather{simulation::Environment.weather()};
 	auto &rails{weather.rails().state()};
@@ -90,7 +90,7 @@ void ui::weatherphysics_panel::render_rails()
 	ImGui::Text(STR_C("Wind %.1f m/s blows a span of 65 m across it %.2f m aside"), across, sway);
 }
 
-void ui::weatherphysics_panel::render_vehicle()
+void ui::weatherphysics_panel::render_vehicle() const
 {
 	auto const *train{simulation::Train};
 	auto const *vehicle{train != nullptr ? train->Dynamic() : nullptr};

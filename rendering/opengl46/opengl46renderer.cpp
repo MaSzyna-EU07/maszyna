@@ -42,6 +42,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "rendering/common/snowwakeview.h"
+#include "utilities/crashdump.h"
+#include "utilities/hardwareinfo.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -163,6 +165,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	{
 		// dlss is of the vulkan renderer only: the temporal anti-aliasing of this one instead
 		WriteLog("gfx.antialiasing dlss isn't available with opengl, using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+	else if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+	{
+		// so is fsr
+		WriteLog("gfx.antialiasing fsr isn't available with opengl, using taa");
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
@@ -959,6 +967,16 @@ void opengl46_renderer::SwapBuffers()
                         + std::to_string( counts.largestgroup ) + ", " + std::to_string( counts.maingroups ) + " in the main thread (forces by kind not timed)" :
                     "steps on 1 thread of " + std::to_string( counts.capacity ) + ( counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread ) ),
                 "" );
+            if( counts.movementThreads > 0 ) {
+                // physics.parallelupdate: the movement of the physics in the vehicle update, by the groups on the threads. the update
+                // by kind below then adds up the time of the vehicles on all the threads, not the time of the frame
+                text += timeline(
+                    3,
+                    std::format(
+                        "movement on {} of {} threads: {} groups{}, update by kind in cpu time", counts.movementThreads, counts.capacity,
+                        counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "" ),
+                    "" );
+            }
             char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
             text += timeline( 3, "by kind (near: " + nearlimit + ")", " count  stand  forces  update" );
             for( std::size_t kind = 0; kind < 4; ++kind ) {
@@ -1564,6 +1582,7 @@ void opengl46_renderer::draw_debug_ui()
     	        ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
     	        ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
     	        ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+    	        ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
     	    }
     	    auto info{m_instancecull.info()};
     	    if (Global.gfx_gpucull_shadows)
@@ -4140,6 +4159,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 				continue;
 			}
 			auto const &draw { m_indirectdraws[ index ] };
+			Two_Sided( draw.twosided );
 			if( multidrawprogram != nullptr ) {
 				// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test.
 				// the material doesn't matter to the depth
@@ -4148,6 +4168,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 				while( ( last < count )
 					&& ( m_indirectdraws[ last ].group == draw.group )
 					&& ( m_indirectdraws[ last ].type == draw.type )
+					&& ( m_indirectdraws[ last ].twosided == draw.twosided )
 					&& ( m_indirectcommands[ last ].indexed == m_indirectcommands[ index ].indexed )
 					&& ( prepass_texture( last, prepassclass, othertexture ) )
 					&& ( othertexture == texture ) ) {
@@ -4179,6 +4200,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 			++index;
 		}
 	}
+	Two_Sided( false );
 	model_ubs = walkubs;
 	if( drawn ) {
 		model_ubo->update( model_ubs );
@@ -4196,6 +4218,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		auto const &draw { m_indirectdraws[ index ] };
 		auto const *multidrawprogram { m_indirectmultidraw ? Multidraw_Program( Indirect_Program( draw.material ) ) : nullptr };
 		if( draw.blending ) { setup_drawing( true ); }
+		Two_Sided( draw.twosided );
 		if( multidrawprogram != nullptr ) {
 			// the draws which follow with the same state, in one call
 			auto last { index + 1 };
@@ -4222,6 +4245,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		++counts.calls;
 		if( draw.blending ) { setup_drawing( false ); }
 	}
+	Two_Sided( false );
 	if( m_indirectmultidraw && ( count > 0 ) ) {
 		// the model block the draws made one by one leave behind
 		model_ubs = m_indirectdraws.back().ubs;
@@ -4245,6 +4269,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 			++index;
 			continue;
 		}
+		Two_Sided( draw.twosided );
 		// the materials with a vertex shader of their own are drawn one by one, with it (Bind_Material_Shadow())
 		auto const ownvertex = [ this ]( material_handle const Material ) {
 			return ( false == m_cubeshadows ) && ( Material_Shadow_Program( Material, Indirect_Shadow_Texture( Material ) != null_handle ) != nullptr ); };
@@ -4260,6 +4285,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 			while( ( last < count )
 				&& ( m_indirectdraws[ last ].group == draw.group )
 				&& ( m_indirectdraws[ last ].type == draw.type )
+				&& ( m_indirectdraws[ last ].twosided == draw.twosided )
 				&& ( m_indirectcommands[ last ].indexed == m_indirectcommands[ index ].indexed )
 				&& ( Indirect_Shadow_Texture( m_indirectdraws[ last ].material ) == texture )
 				&& ( false == ownvertex( m_indirectdraws[ last ].material ) ) ) {
@@ -4284,6 +4310,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		}
 		++counts.calls;
 	}
+	Two_Sided( false );
 	model_ubs = walkubs;
 	if( count > 0 ) {
 		model_ubo->update( model_ubs );
@@ -4499,6 +4526,7 @@ void opengl46_renderer::Record_Scene_Draw( gfx::geometry_handle const *First, st
 	draw.header = static_cast<std::uint32_t>( m_sceneheaders.size() - 1 );
 	draw.blending = m_blendingenabled;
 	draw.batch = Batch;
+	draw.twosided = m_twosided;
 	// what the depth pass leaves out, as Bind_Material() and draw() do without the record (V41): the blended draws, those of
 	// negative opacity, of materials the depth programs can't stand for, and the ones with the alpha test without a texture
 	draw.prepassclass = 0;
@@ -4563,6 +4591,7 @@ void opengl46_renderer::Render_Scene_Prepass()
 		item.type = source.type;
 		item.indexed = ( source.indexed ? 1u : 0u );
 		item.instancebuffer = draw.instancebuffer;
+		item.twosided = draw.twosided;
 		item.chunk = static_cast<std::uint32_t>( chunkindex );
 		// count, instances, first, base vertex (the base instance of an array draw), base instance
 		auto const instances { std::max<std::uint32_t>( draw.instancecount, 1 ) };
@@ -4596,7 +4625,8 @@ void opengl46_renderer::Render_Scene_Prepass()
 			&& ( Left.bank == Right.bank )
 			&& ( Left.type == Right.type )
 			&& ( Left.indexed == Right.indexed )
-			&& ( Left.instancebuffer == Right.instancebuffer ); };
+			&& ( Left.instancebuffer == Right.instancebuffer )
+			&& ( Left.twosided == Right.twosided ); };
 
 	if( multidraw ) {
 		// the model blocks and the commands of all of them go to the buffers of the frame at once, a run is one call
@@ -4629,6 +4659,7 @@ void opengl46_renderer::Render_Scene_Prepass()
 				boundclass = item.prepassclass;
 			}
 			bind_instances( item.instancebuffer );
+			Two_Sided( item.twosided );
 			GLintptr const offset { blockoffset + static_cast<GLintptr>( run * sizeof( gl::model_ubs ) ) };
 			GLsizeiptr const size { static_cast<GLsizeiptr>( drawcount * sizeof( gl::model_ubs ) ) };
 			::glBindBuffersRange( GL_SHADER_STORAGE_BUFFER, gl::MODEL_DRAW_SSBO_BINDING, 1, &blockbuffer, &offset, &size );
@@ -4663,6 +4694,7 @@ void opengl46_renderer::Render_Scene_Prepass()
 				boundclass = item.prepassclass;
 			}
 			bind_instances( item.instancebuffer );
+			Two_Sided( item.twosided );
 			for( auto index { run }; index < last; ++index ) {
 				auto const &chunk { m_scenechunks[ m_sceneprepassitems[ index ].chunk ] };
 				auto const &draw { m_scenedraws[ chunk.draw ] };
@@ -4685,6 +4717,7 @@ void opengl46_renderer::Render_Scene_Prepass()
 			model_ubo->update( model_ubs );
 		}
 	}
+	Two_Sided( false );
 	if( boundinstances != frameinstances ) {
 		Bind_Instance_Stream();
 	}
@@ -4742,6 +4775,7 @@ void opengl46_renderer::Render_Scene_Colour()
 		}
 		model_ubs = draw.ubs;
 		model_ubo->update( model_ubs );
+		Two_Sided( draw.twosided );
 		auto const *chunks { m_scenegeometry.data() + draw.chunkfirst };
 		if( draw.instancecount > 0 ) {
 			if( draw.instancebuffer != boundinstances ) {
@@ -4757,6 +4791,7 @@ void opengl46_renderer::Render_Scene_Colour()
 			m_geometry.draw( chunks[ 0 ] );
 		}
 	}
+	Two_Sided( false );
 	if( blending ) {
 		setup_drawing( false );
 	}
@@ -5365,6 +5400,22 @@ void opengl46_renderer::walk_cull_face(bool const Enabled)
 		::glEnable(GL_CULL_FACE);
 	else
 		glDisable(GL_CULL_FACE);
+}
+
+void opengl46_renderer::walk_two_sided(bool const Enabled)
+{
+	// some passes draw with no culling already (the shadows of the lamps): it's turned on again only where it was on
+	if (Enabled)
+	{
+		m_twosidedculled = (::glIsEnabled(GL_CULL_FACE) == GL_TRUE);
+		if (m_twosidedculled)
+			::glDisable(GL_CULL_FACE);
+	}
+	else if (m_twosidedculled)
+	{
+		::glEnable(GL_CULL_FACE);
+		m_twosidedculled = false;
+	}
 }
 
 void opengl46_renderer::walk_decal(bool const Enabled)
@@ -7713,6 +7764,8 @@ bool opengl46_renderer::Init_caps()
 	crashreport_add_info("gl_vendor", gl_vendor);
 	crashreport_add_info("gl_version", gl_version);
 	crashreport_add_info("gl_use_vao", gl::vao::use_vao ? "yes" : "no");
+	// the card and the driver the crash reports name: the driver's version as Windows lists it, by the vendor of the context
+	crashdump::SetGpu({hardware::vendor_from_gl(gl_vendor, gl_renderer), 0, gl_renderer, "opengl", gl_version, {}});
 	crashreport_add_info("gfx.skippipeline", Global.gfx_skippipeline ? "yes" : "no");
 
 	WriteLog("MaSzyna OpenGL Renderer");

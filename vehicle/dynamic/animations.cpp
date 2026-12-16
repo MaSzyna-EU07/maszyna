@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -280,11 +279,12 @@ int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
             x = 4;
         if (ten == 1)
             x = 1;
-        if (ten == 3)
+        if (ten == 3) {
             if (tamten == 1)
                 x = 4;
             else
                 x = 1;
+        }
     }
     return x;
 }

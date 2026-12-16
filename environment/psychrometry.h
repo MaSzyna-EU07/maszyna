@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <optional>
 
 // the moisture of the air and what follows from it: the humidity from the temperature and the dew point and back, the wet-bulb
@@ -56,7 +57,7 @@ inline float diurnal_temperature(float const Minimum, float const Maximum, float
 {
 	constexpr float coldest{5.f};
 	constexpr float warmest{15.f};
-	constexpr float pi{3.14159265f};
+	constexpr float pi{std::numbers::pi_v<float>};
 	auto hour{std::fmod(Hour, 24.f)};
 	if (hour < 0.f)
 		hour += 24.f;
@@ -86,16 +87,18 @@ enum class falling
 // always took it), wet above zero. Rain: whether a description says rain (true) or snow (false) whatever the temperature
 inline falling falling_kind(float const Temperature, std::optional<float> const Wetbulb, std::optional<bool> const Rain)
 {
+	using enum falling;
+
 	auto const reference{Wetbulb.value_or(Temperature)};
-	if (Rain)
+	if (Rain.has_value())
 	{
 		if (*Rain)
-			return (Temperature <= 0.f) ? falling::freezing_rain : falling::rain;
-		return (reference > 0.f) ? falling::wet_snow : falling::snow;
+			return (Temperature <= 0.f) ? freezing_rain : rain;
+		return (reference > 0.f) ? wet_snow : snow;
 	}
 	if (reference > 1.f)
-		return falling::rain;
-	return (reference > 0.f) ? falling::wet_snow : falling::snow;
+		return rain;
+	return (reference > 0.f) ? wet_snow : snow;
 }
 
 inline bool is_snow(falling const Kind)

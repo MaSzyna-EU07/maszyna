@@ -133,8 +133,7 @@ std::array<std::int16_t, 4> encode_qtangent(tangent_frame const &Frame) {
 	if (rotation.w < 0.f)
 		rotation = -rotation;
 	// w keeps its sign through the packing, the sign of the bitangent rides on it
-	constexpr float bias{1.f / snorm16_scale};
-	if (rotation.w < bias) {
+	if (constexpr float bias{1.f / snorm16_scale}; rotation.w < bias) {
 		auto const scale{std::sqrt(1.f - bias * bias) / std::max(glm::length(glm::vec3{rotation.x, rotation.y, rotation.z}), minimum_length)};
 		rotation = glm::quat{bias, rotation.x * scale, rotation.y * scale, rotation.z * scale};
 	}
@@ -568,7 +567,7 @@ bool node_referenced(model &Model, std::uint32_t const Node) {
 	for (auto const &record : Model.components)
 		visit_payload_nodes(Model, record, check);
 	found |= std::ranges::any_of(Model.skins, [Node](skin_record const &Skin) { return Skin.root == static_cast<std::int32_t>(Node); });
-	if (mesh)
+	if (mesh.has_value())
 		found |= std::ranges::any_of(Model.vertex_groups, [&mesh](vertex_group_record const &Group) { return Group.mesh == *mesh; });
 	return found;
 }
@@ -819,7 +818,7 @@ bool remove_node(model &Model, std::uint32_t const Node) {
 		erase_component(Model, *component);
 	// its own transform and its geometry go with it
 	std::erase_if(Model.transforms, [Node](transform_record const &Transform) { return Transform.node == Node; });
-	if (auto const mesh{own_mesh(Model, Node)})
+	if (auto const mesh{own_mesh(Model, Node)}; mesh.has_value())
 		erase_mesh(Model, *mesh);
 	Model.nodes[Node].mesh = -1;
 	visit_node_references(Model, node_shift{Node, true});

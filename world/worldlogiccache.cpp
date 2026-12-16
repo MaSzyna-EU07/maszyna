@@ -16,9 +16,11 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <map>
 #include <optional>
 #include <fstream>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -344,6 +346,82 @@ std::uint64_t region_of_statement(statement_table const &Table, std::size_t cons
 	return (Index < Table.statements.size() ? Table.statements[Index].region : 0);
 }
 
+bool StatementsTogether(statement_table const &table, std::size_t const first, std::size_t const last) {
+	if (last >= table.statements.size() || first > last)
+		return true;
+	auto const span{std::span{table.statements}.subspan(first, last - first + 1)};
+	auto const &head{span.front()};
+	return std::ranges::all_of(span, [&head](statement const &item) { return item.region == head.region && item.vehicles == head.vehicles; });
+}
+
+bool KeepTogether(statement_table &table, std::size_t const first, std::size_t const last) {
+	if (StatementsTogether(table, first, last))
+		return false;
+	for (auto &item : std::span{table.statements}.subspan(first, last - first + 1)) {
+		item.region = 0;
+		item.vehicles = false;
+	}
+	return true;
+}
+
+void TrainsetRecording::Open(std::size_t const index, bool const leftOpen) {
+	if (leftOpen && !trainsets.empty() && trainsets.back().last == index)
+		trainsets.back().last = index - 1;
+	first = index;
+	vehicleStatements.clear();
+}
+
+void TrainsetRecording::AddVehicle(std::size_t const index) {
+	vehicleStatements.push_back(index);
+}
+
+void TrainsetRecording::Close(std::size_t const index, RecordedTrainset record) {
+	record.first = first;
+	record.last = index;
+	record.vehicleStatements = std::move(vehicleStatements);
+	vehicleStatements.clear();
+	trainsets.push_back(std::move(record));
+}
+
+std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainset const &trainset) {
+	if (trainset.last >= table.statements.size() || trainset.first > trainset.last)
+		return {};
+	auto const range{std::span{table.statements}.subspan(trainset.first, trainset.last - trainset.first + 1)};
+	// a region on the statement of one of its vehicles is that of a track the vehicle made (TTrack::NullCreate()); a region on any other
+	// statement of the range is foreign, as trainset, reversed, assignment and endtrainset make nothing
+	auto const others{std::ranges::any_of(std::views::iota(trainset.first, trainset.last + 1), [&table, &trainset](std::size_t const index) {
+		return table.statements[index].region != 0 && std::ranges::find(trainset.vehicleStatements, index) == trainset.vehicleStatements.end();
+	})};
+	if (trainset.keeps || trainset.regions.empty() || others) {
+		KeepTogether(table, trainset.first, trainset.last);
+		return {};
+	}
+	auto regions{trainset.regions};
+	for (auto const &item : range) {
+		if (item.region != 0)
+			regions.push_back(item.region);
+	}
+	std::ranges::sort(regions);
+	auto const [last, end]{std::ranges::unique(regions)};
+	regions.erase(last, end);
+	for (auto &item : range) {
+		item.region = regions.front();
+		item.vehicles = true;
+	}
+	for (auto const &vehicle : trainset.vehicles)
+		table.parked_vehicles.emplace_back(vehicle, regions.front());
+	return regions;
+}
+
+std::vector<std::string> CheckTrainsets(statement_table &table, std::vector<RecordedTrainset> const &trainsets) {
+	std::vector<std::string> split;
+	for (auto const &trainset : trainsets) {
+		if (KeepTogether(table, trainset.first, trainset.last) && !trainset.vehicles.empty())
+			split.push_back(trainset.vehicles.front());
+	}
+	return split;
+}
+
 std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions) {
 	std::erase(Regions, std::uint64_t{0});
 	std::ranges::sort(Regions);
@@ -524,6 +602,10 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 	return Sceneryfolder + name + (Chosentrainsets ? ".trainsets.logic.eu07" : ".logic.eu07");
 }
 
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings) {
+	return file_name(Sceneryfolder, Scenariofile, !Settings.trainset_overrides.empty());
+}
+
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
 	for (auto const byte : Bytes) {
 		Hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(byte));
@@ -700,6 +782,8 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 		hash = mix(hash, 3);
 	if (Settings.terrain && Settings.includedSbt)
 		hash = mix(hash, 4);
+	if (Settings.classicTrees)
+		hash = mix(hash, 5);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
@@ -1864,6 +1948,116 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	Segments = std::move(parts);
 	Statements = std::move(table);
 	return {};
+}
+
+std::vector<bool> SegmentsInUse(statement_table const &table, std::size_t const segments, std::vector<std::size_t> const &statements) {
+	std::vector<bool> used(segments, false);
+	for (auto const index : statements)
+		if (index < table.statements.size() && table.statements[index].segment < segments)
+			used[table.statements[index].segment] = true;
+	return used;
+}
+
+std::size_t KeptStatements::Find(std::size_t const index) const {
+	auto const place{std::ranges::lower_bound(indices, index)};
+	return (place == indices.end() || *place != index) ? std::string::npos : static_cast<std::size_t>(place - indices.begin());
+}
+
+KeptStatements KeepStatements(statement_table const &table, std::vector<std::size_t> indices, std::vector<std::size_t> const &sizes) {
+	std::erase_if(indices, [&table](std::size_t const index) { return index >= table.statements.size(); });
+	std::ranges::sort(indices);
+	auto const [last, end]{std::ranges::unique(indices)};
+	indices.erase(last, end);
+	KeptStatements kept;
+	kept.statements.reserve(indices.size());
+	kept.ends.reserve(indices.size());
+	std::vector renumbered(table.contexts.size(), std::numeric_limits<std::uint32_t>::max());
+	for (auto const index : indices) {
+		auto item{table.statements[index]};
+		auto const next{index + 1};
+		kept.ends.push_back((next < table.statements.size() && table.statements[next].segment == item.segment) ? table.statements[next].offset
+		                                                                                                       : sizes[item.segment] - 1);
+		if (item.context < renumbered.size()) {
+			if (renumbered[item.context] == std::numeric_limits<std::uint32_t>::max()) {
+				renumbered[item.context] = static_cast<std::uint32_t>(kept.contexts.size());
+				kept.contexts.push_back(table.contexts[item.context]);
+			}
+			item.context = renumbered[item.context];
+		}
+		kept.statements.push_back(item);
+	}
+	kept.indices = std::move(indices);
+	return kept;
+}
+
+namespace {
+
+// the tape held in memory moved into a temporary file of the name and mapped from there. returns: false, the tape staying in memory,
+// when the file can't be written or mapped
+bool mapHeldTape(segment &part, std::string const &filename) {
+	std::filesystem::path const temporary{TapeFileName(filename)};
+	{
+		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
+		output.write(part.tape.data(), static_cast<std::streamsize>(part.tape.size()));
+		output.close();
+		if (!output) {
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+			return false;
+		}
+	}
+	// the file goes with the mapping
+	auto mapped{std::make_shared<MappedFile const>(temporary, true)};
+	if (!mapped->IsMapped() || mapped->Bytes() != part.tape) {
+		mapped.reset();
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
+		return false;
+	}
+	part.mapped = std::move(mapped);
+	std::string{}.swap(part.tape);
+	return true;
+}
+
+} // namespace
+
+KeptSegments KeepSegments(std::vector<segment> &segments, std::vector<bool> const &used, std::string const &filename) {
+	KeptSegments result;
+	for (std::size_t index = 0; index < segments.size(); ++index) {
+		auto &part{segments[index]};
+		if (index >= used.size() || !used[index]) {
+			result.dropped += part.tape.capacity() + (part.mapped != nullptr ? part.mapped->Bytes().size() : 0);
+			std::string{}.swap(part.tape);
+			part.mapped.reset();
+			continue;
+		}
+		if (part.mapped != nullptr || part.tape.empty())
+			continue;
+		auto const held{part.tape.capacity()};
+		if (mapHeldTape(part, filename))
+			result.mapped += held;
+		else
+			result.held += held;
+	}
+	return result;
+}
+
+std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t const index) {
+	if (!kept.indices.empty()) {
+		auto const place{kept.Find(index)};
+		if (place == std::string::npos)
+			return std::nullopt;
+		auto const &item{kept.statements[place]};
+		return StatementToReplay{&item, static_cast<std::size_t>(kept.ends[place]), &kept.contexts[item.context]};
+	}
+	if (index >= table.statements.size())
+		return std::nullopt;
+	auto const &item{table.statements[index]};
+	// the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
+	auto const next{index + 1};
+	auto const end{(next < table.statements.size() && table.statements[next].segment == item.segment) ? static_cast<std::size_t>(table.statements[next].offset)
+	                                                                                                   : segments[item.segment].bytes().size() - 1};
+	return StatementToReplay{&item, end, &table.contexts[item.context]};
 }
 
 namespace {

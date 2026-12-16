@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parsertape.h"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <sstream>
@@ -44,6 +45,10 @@ using include_substitution = std::function<std::optional<include_substitute>(std
 // asked at each include directive of the file which opens a file: given the name of the file, relative to the folder of the file, and
 // the parameters of the include, a tape to replay in place of the file (the tape of that include recorded before), or none
 using include_tape = std::function<std::shared_ptr<parser_tape::reader>(std::string const &File, std::vector<std::string> const &Parameters)>;
+// asked at each include directive which opens a file, of the file and of the files it includes: given the name of the file and the
+// parameters of the include, a text to read in place of that of the file (opened all the same, so its groups, layers and the
+// instances of the editor are as they were), or none
+using include_rewrite = std::function<std::optional<std::string>(std::string const &File, std::vector<std::string> const &Parameters)>;
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // cParser -- generic class for parsing text data, either from file or provided string
@@ -70,6 +75,9 @@ class cParser //: public std::stringstream
     // asks the hook at each include directive of this file (not of the files it includes) whether to replay a tape in place of the
     // file it opens. a tape being recorded gets nothing of what such a tape gives, as if the include weren't there
     void tapeIncludes( include_tape Tapes ) { mTapes = std::move( Tapes ); }
+    // asks the hook at each include directive of this file and of the files it includes whether to read another text in place of
+    // the file it opens (include_rewrite)
+    void rewriteIncludes( include_rewrite Rewrite ) { mRewrite = std::move( Rewrite ); }
     // the token read last came from a tape the hook of tapeIncludes() gave
     bool tapeIncluded() const { return mIncludeTape != nullptr; }
     // destructor:
@@ -144,6 +152,14 @@ class cParser //: public std::stringstream
 	std::streamoff TokenEnd() const;
 	// true if the most recently read token came straight from a scenery file which isn't an *.inc node template
 	bool InLayerFile() const;
+	// the root template instance the most recently read token comes from, as the text is read (a tape replayed has none): an *.inc
+	// file included by a file which isn't one, numbered from 1 in the order this parser is first asked about them, with the name its
+	// include gave it. number 0 and no name outside any
+	struct TemplateInstance {
+		std::uint64_t number { 0 };
+		std::string_view file;
+	};
+	TemplateInstance RootTemplate();
 	// text which follows the most recently read token, for the readers which take entries of a known kind straight from
 	// the text instead of token by token. empty if the tokens can't be taken that way: some wait to be picked up, there
 	// are parameters of an include to put in them, or comment marks other than the standard ones are in use
@@ -272,14 +288,17 @@ class cParser //: public std::stringstream
     bool mIncFile { false }; // the parser is processing an *.inc file
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
+    std::uint64_t templateNumber { 0 }; // the number RootTemplate() of the outermost parser gave the root template instance this one reads
+    std::uint64_t templatesNumbered { 0 }; // the root template instances RootTemplate() has numbered
     bool mRecordedInclude { false }; // the include which opened the file is on the tape being recorded, its end goes there too
     include_substitution mSubstitution; // asked at each include directive of the file, see substituteIncludes()
+    include_rewrite mRewrite; // asked at each include directive of the file and of the files it includes, see rewriteIncludes()
     std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far
     std::streamoff mTokenBegin { 0 }; // location of the most recently read token
     std::streamoff mTokenEnd { 0 };
     std::streamoff mIncludeBegin { -1 }; // location of the include directive being processed, -1 if unknown
     bool mFirstToken { true }; // processing first token in the current file; helper used when checking for utf bom
-    typedef std::map<std::string, std::string> commentmap;
+    using commentmap = std::map<std::string, std::string, std::less<>>;
     commentmap mComments {
         commentmap::value_type( "/*", "*/" ),
         commentmap::value_type( "//", "\n" ) };
@@ -287,6 +306,8 @@ class cParser //: public std::stringstream
     std::shared_ptr<parser_tape::reader> mIncludeTape; // the tape the include parser replays, given by mTapes; outlives that parser
     std::shared_ptr<cParser> mIncludeParser; // child class to handle include directives.
     std::vector<std::string> parameters; // parameter list for included file.
+    std::string mPreviousFileActivity; // the file being parsed before this one, for the crash report (crashdump::Activity::file)
+    bool mFileActivitySet { false };
     token_queue tokens;
 	// the recording this outermost parser makes, and how deep in its own reads it is: only the reads made by its reader count
 	std::shared_ptr<parser_tape_recorder> m_recorder;

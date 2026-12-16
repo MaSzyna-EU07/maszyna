@@ -2,7 +2,6 @@
 #include "doctest.h"
 #include "editor/editorGroundFollow.hpp"
 
-#include <cmath>
 #include <limits>
 
 namespace {

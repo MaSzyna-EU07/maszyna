@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "physics/derailment.h"
+#include "physics/vehicletypes.h"
 
 #include <cmath>
 #include <optional>
@@ -210,7 +211,7 @@ TEST_CASE("derailment: pushing a light wagon between heavy vehicles in a curve")
 	track.radius = 150.0;
 	auto const speed{20.0 * kmh};
 
-	auto const ratio = [&](dr::vehicle_state Vehicle, double const Compression) {
+	auto const ratio = [&track, &speed](dr::vehicle_state Vehicle, double const Compression) {
 		for (auto &end : Vehicle.ends) {
 			end.compression = Compression;
 			end.other_length = 15.915;
@@ -716,5 +717,31 @@ TEST_CASE("derailment: the limit the AI keeps to on a curve without one") {
 		CHECK_FALSE(dr::curve_limit(dr::trusted_limit_margin).has_value());
 		CHECK_FALSE(dr::curve_limit(6.0).has_value());
 		CHECK(dr::curve_limit(7.0).value_or(0.0) == doctest::Approx(1.0));
+	}
+}
+
+TEST_CASE("derailment: the rails missing under an axle") {
+	// the flags of a track: a rail one (1), a road (2), the piece made past the free end of a rail one (1 | 0x80)
+	constexpr int rail{1};
+	constexpr int road{2};
+	constexpr int past_end{1 | 0x80};
+	SUBCASE("the flag of no rails is that of the physics") {
+		CHECK(dr::track_damage::norail == dtrack_norail);
+	}
+	SUBCASE("a derailer closed: the switch event sets the flag of no rails, on top of the other damage") {
+		CHECK(dr::rails_missing(dtrack_norail, rail));
+		CHECK(dr::rails_missing(dtrack_norail | dr::track_damage::railwear | dr::track_damage::freerail, rail));
+	}
+	SUBCASE("opened again, or a track only worn: the rails are there") {
+		CHECK_FALSE(dr::rails_missing(0, rail));
+		CHECK_FALSE(dr::rails_missing(dr::track_damage::railwear | dr::track_damage::freerail | dr::track_damage::thinrail | dr::track_damage::railbend, rail));
+		// the flags below no rails, all of them
+		CHECK_FALSE(dr::rails_missing(dtrack_norail - 1, rail));
+	}
+	SUBCASE("the piece past the free end of a track runs the vehicle off only by the axle it is tied to") {
+		CHECK_FALSE(dr::rails_missing(dtrack_norail, past_end));
+	}
+	SUBCASE("a road has no rails to miss") {
+		CHECK_FALSE(dr::rails_missing(dtrack_norail, road));
 	}
 }

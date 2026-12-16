@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 
 #include "physics/vehicle.h"
@@ -151,7 +152,7 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
          || Lead.Doors.instances[ VehicleSide::right ].open_permit ) );
     state.doorisopen &= !(Lead.brakes.spring.releasesParkingWithDoorOpen && Lead.brakes.spring.isActive);
 
-    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || Lead.brakes.distributor->GetEDBCP()))
+    if (Lead.Vel < 0.5 && (state.eimic < 0 || state.doorisopen || static_cast<bool>(Lead.brakes.distributor->GetEDBCP())))
     {
         Lead.ShuntMode = true;
     }
@@ -195,7 +196,7 @@ void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Le
     if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
-            "MEDLOGS/" + Lead.Name + "_" + std::to_string( ++logCount ) + ".csv",
+            std::format( "MEDLOGS/{}_{}.csv", Lead.Name, ++logCount ),
             std::ios::in | std::ios::out | std::ios::trunc );
         if( false == log.is_open() ) {
             // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.

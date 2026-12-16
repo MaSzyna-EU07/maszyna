@@ -23,8 +23,9 @@ double cantilever_rules::pulloff_drop_at( double const A ) const {
     if( A <= pulloff_drop.front().first ) { return pulloff_drop.front().second; }
     if( A >= pulloff_drop.back().first ) { return pulloff_drop.back().second; }
     for( std::size_t k = 1; k < pulloff_drop.size(); ++k ) {
-        auto const &low { pulloff_drop[ k - 1 ] }, &high { pulloff_drop[ k ] };
-        if( A <= high.first ) { return low.second + ( high.second - low.second ) * ( A - low.first ) / std::max( high.first - low.first, 1e-9 ); }
+        auto const &[ lowA, lowDrop ] { pulloff_drop[ k - 1 ] };
+        auto const &[ highA, highDrop ] { pulloff_drop[ k ] };
+        if( A <= highA ) { return lowDrop + ( highDrop - lowDrop ) * ( A - lowA ) / std::max( highA - lowA, 1e-9 ); }
     }
     return pulloff_drop.back().second;
 }
@@ -114,9 +115,9 @@ void roll_quarter( cantilever_placement &Placement ) {
 
 // końce i początki wpisów, na których staje pominięcie zepsutego wpisu. Początków lpn, arrester i earthing_arm tu nie ma, bo są
 // też słowami w innych wpisach (earthing_line, lpn, pole): pominięcie stanęłoby w środku zepsutego wpisu
-std::set<std::string> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
+std::set<std::string, std::less<>> const block_ends { "endpart", "endregistration", "endscheme", "endrules", "endpole", "endmount", "endassembly", "endlpn", "endlpn_mount", "enddisconnector_unit",
     "endmast", "endbeam", "endearthing_line", "endearthing_arm", "endarrester" };
-std::set<std::string> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
+std::set<std::string, std::less<>> const block_starts { "part", "registration", "scheme", "rules", "models", "pole", "mount", "assembly", "mast", "beam", "earthing_line", "lpn_mount", "disconnector_unit" };
 
 // opis argumentów klocka sposobu składania; nullptr dla nieznanego
 std::string const *step_signature( std::string const &Op );
@@ -459,7 +460,7 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
                 else if( key == "rod" ) { for( auto &value : unit.rod ) { number( value, good ); } }
                 else if( key == "wire_in" ) { unit.wires = true; for( auto &value : unit.wire_in ) { number( value, good ); } }
                 else if( key == "wire_out" ) { unit.wires = true; for( auto &value : unit.wire_out ) { number( value, good ); } }
-                else if( key == "wire_ground" ) { unit.wires = true; for( auto &value : unit.wire_ground ) { number( value, good ); } }
+                else if( key == "wire_ground" ) { unit.wires = true; unit.ground = true; for( auto &value : unit.wire_ground ) { number( value, good ); } }
                 else { report( entry, "unknown keyword \"" + key + "\"" ); good = false; --index; }
             }
             if( good && closed && ( unit.base.empty() || unit.cradle.empty() || unit.insulator.empty() ) ) {
@@ -883,7 +884,7 @@ cantilever_pole const *cantilever_catalog::pole( std::string const &Name ) const
     return ( lookup != m_poles.end() ? &lookup->second : nullptr );
 }
 
-catenary::earthing_line const *cantilever_catalog::earthing_line( std::string const &Name ) const {
+catenary::earthing_line const *cantilever_catalog::earthing_line( std::string_view const Name ) const {
     for( auto const &line : m_earthing_lines ) { if( Name.empty() || line.name == Name ) { return &line; } }
     return nullptr;
 }
@@ -964,7 +965,7 @@ gantry_mast const *cantilever_catalog::mast( std::string const &Name ) const {
     return ( lookup != m_masts.end() ? &lookup->second : nullptr );
 }
 
-bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string const &Drop ) {
+bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string_view const Drop ) {
     if( Drop.empty() ) { return false; }
     std::size_t start { 0 };
     while( start <= Beam.drop.size() ) {
@@ -977,10 +978,7 @@ bool cantilever_catalog::drop_fits( gantry_beam const &Beam, std::string const &
 
 bool cantilever_catalog::drops_interchangeable( std::string const &First, std::string const &Second ) const {
     if( First == Second ) { return false == First.empty(); }
-    for( auto const &beam : m_beams ) {
-        if( drop_fits( beam.second, First ) && drop_fits( beam.second, Second ) ) { return true; }
-    }
-    return false;
+    return std::ranges::any_of( m_beams | std::views::values, [ &First, &Second ]( gantry_beam const &Beam ) { return drop_fits( Beam, First ) && drop_fits( Beam, Second ); } );
 }
 
 gantry_beam const *cantilever_catalog::beam( std::string const &Name ) const {
@@ -1065,7 +1063,7 @@ expression_terms( std::string const &Text ) {
     if( auto const found { cache.find( Text ) }; found != cache.end() ) { return found->second; }
     std::vector<term> terms;
     if( false == split_expression( Text, terms ) ) { terms.clear(); }
-    return cache.emplace( Text, std::move( terms ) ).first->second;
+    return cache.try_emplace( Text, std::move( terms ) ).first->second;
 }
 
 bool is_name( std::string const &Text ) {
@@ -1157,7 +1155,7 @@ public:
         if( Registration != nullptr ) { m_points[ "registration" ] = { Registration->clamp, Registration->tube }; }
         for( auto const &[ pointName, inputPoint ] : Input.points ) { m_points[ pointName ] = to_vec( inputPoint ); }
         // obejma linki na wysięgu pomocniczym (6011, 6111) przesunięta wzdłuż niego (korekta z terenu, użytkownik 2026-11-18)
-        if( auto const shift { Input.overrides.find( "#cord_shift" ) }; shift != Input.overrides.end() && m_points.count( "registration" ) ) {
+        if( auto const shift { Input.overrides.find( "#cord_shift" ) }; shift != Input.overrides.end() && m_points.contains( "registration" ) ) {
             m_points[ "registration" ].y += std::stod( shift->second );
         }
     }
@@ -1405,7 +1403,7 @@ private:
         auto const band { m_input.overrides.find( "#cord_band" ) };
         auto const at { m_input.overrides.find( "#cord_band_at" ) };
         auto const strut { m_lines.find( "strut" ) };
-        if( band == m_input.overrides.end() || at == m_input.overrides.end() || strut == m_lines.end() || 0 == strut->second.stations.count( "head_clamp" ) ) { return false; }
+        if( band == m_input.overrides.end() || at == m_input.overrides.end() || strut == m_lines.end() || false == strut->second.stations.contains( "head_clamp" ) ) { return false; }
         auto const *bandpart { m_catalog.part( band->second ) };
         if( bandpart == nullptr ) { m_result.warnings.push_back( "cantilever " + m_label + ": cord band \"" + band->second + "\" isn't in the catalogue" ); return false; }
         auto const station { strut->second.stations.at( "head_clamp" ) - std::stod( at->second ) };
@@ -2468,10 +2466,10 @@ private:
     cantilever_registration const *m_registration;
     cantilever_result &m_result;
     std::string m_label;
-    std::map<std::string, vec2> m_points;
+    std::map<std::string, vec2, std::less<>> m_points;
     std::string m_hung_role;            // zestaw ramion postawiony przez "setarms" (na linie)
     bool m_hung_flip { false };
-    std::map<std::string, line> m_lines;
+    std::map<std::string, line, std::less<>> m_lines;
 
 public:
     // kierunek członu, gdy istnieje (do wyników zgodnych z dawnym solverem)
@@ -2494,7 +2492,9 @@ public:
         double romb { 0.762 };          // wysokość rombu i całej tablicy (z tabliczką nad rombem), tył tablicy za zerem modelu
         double height { 0.762 };
         double back { 0.0 };
-        std::string model, foot, top;
+        std::string model;
+        std::string foot;
+        std::string top;
     };
     bool place_sign( sign_input const &Sign, std::string &Reason ) {
         // cała tablica z zapasem na uszy uchwytów; bez zapasu; z tabliczką nad rombem obok górnego członu (4 cm od osi rur)
@@ -2529,7 +2529,7 @@ private:
         auto const &S { upperline->second };
         auto const &T { lowerline->second };
         auto const eye { hook ? 0.0 : toppart->eye };
-        // S.o - S.n*e2 + S.d*s = T.o + T.n*e1 + (0, Gap) + T.d*t
+        // the clamps meet where the point at s along the upper tube, less its eye, is the point at t along the lower one, plus its eye and the gap
         auto const R { T.origin + T.normal * footpart->eye + vec2 { 0.0, Gap } - S.origin + S.normal * eye };
         auto const determinant { T.direction.y * S.direction.z - S.direction.y * T.direction.z };
         if( std::abs( determinant ) < 1e-6 ) { Reason = "the " + lowerrole + " and the " + upperrole + " are parallel"; return false; }
@@ -2551,7 +2551,7 @@ private:
         bar.position[ 0 ] = Sign.facing * aside;
         bar.position[ 1 ] = low.y;
         bar.position[ 2 ] = low.z - kSignBarEnd;
-        std::copy( std::begin( turned ), std::end( turned ), std::begin( bar.rotation ) );
+        std::ranges::copy( turned, std::begin( bar.rotation ) );
         bar.scale[ 0 ] = hook ? aside : 0.0;
         bar.scale[ 1 ] = hook && std::abs( S.direction.y ) > 1e-6 ? Sign.facing * S.direction.z / S.direction.y : 0.0;
         bar.scale[ 2 ] = Gap + kSignBarEnd + ( hook ? 0.0 : kSignBarEnd );
@@ -2563,7 +2563,7 @@ private:
         plate.position[ 0 ] = Sign.facing * ( aside + kSignBarHalf + Sign.back );
         plate.position[ 1 ] = low.y;
         plate.position[ 2 ] = low.z + Low;
-        std::copy( std::begin( turned ), std::end( turned ), std::begin( plate.rotation ) );
+        std::ranges::copy( turned, std::begin( plate.rotation ) );
         m_result.parts.push_back( plate );
         return true;
     }
@@ -2828,7 +2828,8 @@ void umbrella_mounts( cantilever_catalog const &Catalog, cantilever_pole const &
     std::ranges::stable_sort( candidates, []( candidate const &L, candidate const &R ) { return L.gap < R.gap; } );
     for( auto const &pair : candidates ) {
         if( FirstSide.shared.contains( pair.first ) || SecondSide.shared.contains( pair.second ) ) { continue; }
-        double a, b;
+        double a;
+        double b;
         height( First, pair.first, a );
         height( Second, pair.second, b );
         // średnia nie wychodzi ponad najwyższe położenie mocowania na słupie (odciąg ścięty do mount_max po jednej stronie)

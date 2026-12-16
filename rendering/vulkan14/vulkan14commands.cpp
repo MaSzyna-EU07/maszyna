@@ -1418,4 +1418,22 @@ void command_stream::replay_calls(std::size_t const First, std::size_t const End
 	}
 }
 
+void ClearUpscalerOutput(VkCommandBuffer const Buffer, VkImage const Output)
+{
+	VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+	VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+	vkCmdClearColorImage(Buffer, Output, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &range);
+	VkMemoryBarrier2 barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &barrier;
+	vkCmdPipelineBarrier2(Buffer, &dependency);
+}
+
 } // namespace vk14
