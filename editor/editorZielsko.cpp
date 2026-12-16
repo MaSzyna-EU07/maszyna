@@ -664,7 +664,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 	}
 	measure_packages(work);
 	// the packages read until all the sheets wanted have come (or to the end), each sheet passed kept
-	for (auto &[teryt, c] : work.found)
+	for (auto const &[teryt, c] : work.found)
 	{
 		if (work.stopped())
 			break;

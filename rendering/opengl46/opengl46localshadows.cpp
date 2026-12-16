@@ -180,7 +180,7 @@ std::array<gl::program *, 5> opengl46_local_shadows::programs() const
 
 void opengl46_local_shadows::set_near(float const Near) const
 {
-	for (auto *program : programs())
+	for (auto const *program : programs())
 	{
 		if (program != nullptr)
 			glProgramUniform1f(*program, NEAR_LOCATION, Near);
@@ -189,7 +189,7 @@ void opengl46_local_shadows::set_near(float const Near) const
 
 void opengl46_local_shadows::set_layer(int const Layer) const
 {
-	for (auto *program : programs())
+	for (auto const *program : programs())
 	{
 		if (program != nullptr)
 			glProgramUniform1i(*program, LAYER_LOCATION, Layer);

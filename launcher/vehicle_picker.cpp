@@ -112,7 +112,7 @@ void ui::vehiclepicker_panel::render_contents()
 			clipper.Begin(model_list.size());
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-					auto &desc = model_list[i];
+					auto const &desc = model_list[i];
 
 					deferred_image *image = nullptr;
 					for (auto const &skinset : desc->matching_skinsets) {

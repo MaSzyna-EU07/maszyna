@@ -46,7 +46,7 @@ struct next_track
 	bool start{true}; // run onto at its start, along its path
 };
 
-next_track next_of(TTrack &Track, glm::dvec3 const &Exit)
+next_track next_of(TTrack const &Track, glm::dvec3 const &Exit)
 {
 	next_track next;
 	for (auto const &connection : editor_track::connected_points(Track, Exit))

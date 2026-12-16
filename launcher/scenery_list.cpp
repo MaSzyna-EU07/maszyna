@@ -165,7 +165,7 @@ void ui::scenerylist_panel::draw_launch_box()
 bool ui::scenerylist_panel::launch_simulation()
 {
 	bool found = false;
-	for (auto &veh : selected_trainset->vehicles) {
+	for (auto const &veh : selected_trainset->vehicles) {
 		if (veh.drivertype.size() > 0 && veh.drivertype != "nobody") {
 			Global.local_start_vehicle = ToLower(veh.name);
 			Global.SceneryFile = selected_scenery->path.generic_string();
@@ -181,7 +181,7 @@ bool ui::scenerylist_panel::launch_simulation()
 	if (!found)
 		return false;
 
-	for (auto &desc : selected_scenery->trainsets)
+	for (auto const &desc : selected_scenery->trainsets)
 		add_replace_entry(desc);
 
 	return true;

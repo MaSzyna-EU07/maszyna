@@ -63,7 +63,7 @@ void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const
 	{
 		ImVec2 window_size = ImGui::GetWindowSize();
 
-		ImGuiStyle &style = ImGui::GetStyle();
+		ImGuiStyle const &style = ImGui::GetStyle();
 		ImVec2 text_size = ImGui::CalcTextSize(str);
 		ImVec2 button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
 
@@ -279,7 +279,7 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::pair<double, double> TrainsetPowerMeter;
 
-	TDynamicObject *vehicle_iter = vehicle_ptr;
+	TDynamicObject const *vehicle_iter = vehicle_ptr;
 	while (vehicle_iter)
 	{
 		if (vehicle_iter->Next())
