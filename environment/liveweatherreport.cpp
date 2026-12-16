@@ -59,12 +59,24 @@ std::string temperature(double const Value)
 	return text.str();
 }
 
+// the amount of a layer of clouds of a METAR by the share of the sky covered (%)
+char const *cover_amount(double const Cover)
+{
+	if (Cover <= 25.0)
+		return "FEW";
+	if (Cover <= 50.0)
+		return "SCT";
+	if (Cover <= 87.0)
+		return "BKN";
+	return "OVC";
+}
+
 // a layer of clouds of a METAR: the amount by the share of the sky covered (%), the base in hundreds of feet; empty for too few
 std::string layer(double const Cover, double const Base)
 {
 	if (Cover < 6.0)
 		return {};
-	auto const amount{Cover <= 25.0 ? "FEW" : Cover <= 50.0 ? "SCT" : Cover <= 87.0 ? "BKN" : "OVC"};
+	auto const amount{cover_amount(Cover)};
 	auto const hundreds{std::clamp(static_cast<int>(std::lround(Base / 30.48)), 1, 999)};
 	std::ostringstream text;
 	text << amount << std::setw(3) << std::setfill('0') << hundreds;

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 //---------------------------------------------------------------------------
 // Q: 20160805 - odlaczenie pliku fizyki .pas od kompilacji
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -40,6 +41,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/wheelsetadhesion.h"
 #include "physics/components/dieselgenerator.h"
 #include "physics/components/dieselelectricmaincircuit.h"
+#include "physics/components/shuntresistancerelay.h"
+#include "physics/components/dieselcooling.h"
 #include "physics/components/wipers.h"
 #include "physics/components/atp.h"
 
@@ -591,6 +594,9 @@ struct TCoupling
 	collision::contact_energy contact;
 	// the log told of the vehicle at this end being inside this one already
 	bool inside_reported{false};
+	// the vehicle at this end, once seen no deeper in than the stop of the buffers of the pair and the margin of a hit
+	// (collision::inside_margin): the pair ran into each other, whatever the overlap later. none for one put down inside
+	physics::Vehicle const *met{nullptr};
 
 	int sounds{0}; // sounds emitted by the coupling devices
 	bool Render = false; /*ABu: czy rysowac jak zaczepiony sprzeg*/
@@ -812,6 +818,81 @@ class Vehicle
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
 	// controller (EIMCtrlType) takes them
 	bool DieselCircuitInCharge() const;
+	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
+	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
+	// the SM41 after its S
+	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
+	// the master controller under that position: the line contactors aren't asked for yet
+	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
+	// for the tests: the main circuit set otherwise
+	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
+	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
+	ShuntResistanceRelay const &ShuntResistance() const { return shuntResistanceRelay; }
+	// for the tests: the relays set otherwise, held at full field for a test of the generator on a resistor say
+	ShuntResistanceRelay &ShuntResistanceForTest() { return shuntResistanceRelay; }
+	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
+	DieselCooling const &Cooling() const { return dieselCooling; }
+	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
+	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.oilWater = OilWater; dieselCooling.Restore(state); }
+	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
+	// the speed of the engine stopping it
+	struct EngineGuardConfig
+	{
+		double oilExcitationPressure{0.0}; // OilExcitationPressure [MPa]: under it no excitation; 0, none
+		double waterLoadOff{0.0}; // LoadSheddingWaterTemperature [degrees C]: over it the engine idles unloaded; 0, none
+		double oilLoadOff{0.0}; // LoadSheddingOilTemperature
+		double loadOffHysteresis{5.0}; // LoadSheddingHysteresis: how far under them the relays drop out again [K]
+		double overspeedRpm{0.0}; // EngineOverspeedRpm: over it the engine stops; 0, none
+		// the shaft power of the engine's own needs [kW] at its rated revolutions: with the cube of the revolutions (fans,
+		// pumps) and in proportion to them (the auxiliary machines); the compressor it drives, loaded and running light
+		double auxiliaryCubic{0.0};
+		double auxiliaryLinear{0.0};
+		double compressorPower{0.0};
+		double compressorLightShare{0.15};
+		// the starter: the generator as a series motor on the battery. its flux StarterFluxA tanh(I/StarterFluxB) [N m/A],
+		// the resistance of its circuit with the battery's [ohm], the electromotive force of the battery [V]; the moment of
+		// the engine turned over at 75 degrees of the oil [N m], more by CrankingOilFactor a degree under it
+		double starterFluxA{0.0};
+		double starterFluxB{700.0};
+		double starterResistance{0.034};
+		double starterBatteryEmf{64.0};
+		double crankingMoment{0.0};
+		double crankingOilFactor{0.008};
+		// StarterTimeLimit: the longest the starter turns the engine [s]; the engine not fired by then, the start has failed
+		double starterTimeLimit{20.0};
+	};
+	EngineGuardConfig const &EngineGuard() const { return engineGuard; }
+	// for the tests: the needs of the engine set otherwise, the auxiliaries of a test stand say
+	EngineGuardConfig &EngineGuardForTest() { return engineGuard; }
+	// the engine unloaded by its temperatures
+	bool LoadShed() const { return loadShed; }
+	// the safety governor tripped by the speed of the engine: the engine doesn't start again until it has stopped
+	bool EngineOverspeed() const { return engineOverspeed; }
+	// the emergency excitation switched on
+	bool EmergencyExcitation() const { return emergencyExcitation; }
+	bool EmergencyExcitationSwitch(bool State);
+	// the switches of the cooling on the desk (CoolingModel=HeatBalance): automatic, the water and oil shutters and the fan
+	// by hand
+	struct CoolingSwitches
+	{
+		bool automatic{true};
+		bool waterShutters{false};
+		bool oilShutters{false};
+		bool fan{false};
+	};
+	CoolingSwitches const &CoolingControl() const { return coolingSwitches; }
+	enum class CoolingSwitchKind
+	{
+		automatic,
+		waterShutters,
+		oilShutters,
+		fan
+	};
+	bool CoolingSwitch(CoolingSwitchKind Which, bool State);
+	// the main circuit has an emergency excitation the switch on the desk acts on (the ST44's)
+	bool HasEmergencyExcitation() const { return dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->HasEmergencyExcitation(); }
+	// the current of the starter [A], the generator turning the engine over
+	double StarterCurrent() const { return starterCurrent; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
@@ -1053,11 +1134,6 @@ class Vehicle
 	/*-zmienne dla lokomotywy elektrycznej*/
 	double enrot = 0.0; // ilosc obrotow silnika
 	double Im = 0.0; // prad silnika
-	/*
-	    // currently not used
-	    double IHeating = 0.0;
-	    double ITraction = 0.0;
-	*/
 	double Itot = 0.0; // prad calkowity
 	double TotalCurrent = 0.0;
 	// momenty
@@ -1307,6 +1383,8 @@ class Vehicle
 	// velocities took the hit; the legacy collision takes the rest. physics.collisions monitor: the log tells what the
 	// crush of the whole hit would be, once for a hit, nothing changes, and it returns false
 	bool crush_hit(VehicleEnd End, double dt);
+	// the pair at the end seen in the step no deeper in than its stop and the margin: it meets from outside (TCoupling::met)
+	void note_meeting(VehicleEnd End, double dt);
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
@@ -1335,7 +1413,6 @@ class Vehicle
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
 	bool IncBrakeLevel(); // wersja na użytek AI
-	bool DecBrakeLevel();
 	bool ChangeCab(int direction);
 	bool CurrentSwitch(bool const State);
 	// the switch of running on part of the motors, PoweredAxlesEmergency: only with the master controller at 0
@@ -1399,9 +1476,6 @@ class Vehicle
 	bool brakes_changed_asleep() const;
 	double LocalBrakeRatio(void) const;
 	double ManualBrakeRatio(void) const;
-	double PipeRatio(void) const; /*ile napelniac*/
-	double RealPipeRatio(void) const; /*jak szybko*/
-	double BrakeVP(void) const;
 	double EngineRPMRatio() const; // returns current engine revolutions as percentage of max engine revolutions, in range 0-1
 	double EngineIdleRPM() const;
 	double EngineMaxRPM() const;
@@ -1446,7 +1520,6 @@ class Vehicle
 	bool IsMainCtrlNoPowerPos() const; // whether the master controller is set to position which won't generate any extra power
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
-	int MainCtrlActualPowerPos() const; // current actual setting of master controller, relative to the highest setting not generating extra power
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
@@ -1523,8 +1596,6 @@ class Vehicle
 	bool AntiSlippingButton(void); /*! reczny wlacznik urzadzen antyposlizgowych*/
 
 	/*funkcje dla ukladow pneumatycznych*/
-	bool IncBrakePress(double &brake, double PressLimit, double dp);
-	bool DecBrakePress(double &brake, double PressLimit, double dp);
 	bool BrakeDelaySwitch(int BDS); /*! przelaczanie nastawy opoznienia*/
 	bool IncBrakeMult(void); /*przelaczanie prozny/ladowny*/
 	bool DecBrakeMult(void);
@@ -1569,6 +1640,8 @@ class Vehicle
 	void UpdateVehicleSlip(double dt);
 	// the adhesion of each wheelset, AdhesionModel=Polach (physics/components/wheelsetadhesion.h)
 	WheelsetAdhesion const &Wheelsets() const { return wheelsetAdhesion; }
+	// for the tests: the adhesion set otherwise, the wheels held from slipping for a test of the generator on a resistor say
+	WheelsetAdhesion &WheelsetsForTest() { return wheelsetAdhesion; }
 	double TractionForce(double dt);
 	// the parts of TractionForce(), in the order it makes them
 	double UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment);
@@ -1962,6 +2035,11 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())
+	int dieselGovernorPosition() const;
+	// the engine held at the revolutions of no power whatever the controller says
+	bool dieselEngineHeldIdle() const;
+	double dieselCompressorLoad() const;
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
@@ -2024,7 +2102,6 @@ class Vehicle
 	double Ftmax = 0.0;
 	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
 	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
-	TRotation Rot{0.0, 0.0, 0.0};
 	glm::vec3 Front{};
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
 	double dL = 0.0;
@@ -2109,7 +2186,29 @@ class Vehicle
 	DieselElectricCircuitSlot dieselMainCircuit; // the main circuit of a diesel-electric by its own parts, if it has one
 	std::array<double, DieselElectricMainCircuit::maxMotors> wheelsetForceShares{}; // of the tractive force, by the motors of dieselMainCircuit
 	bool wheelsetForceShared{false}; // the shares are those of the last step
+	double wheelsetForceDivisor{1.0}; // what the shares are divided by (DieselElectricMainCircuit::ShareForce)
 	bool circuitBlewFuse{false}; // FuseFlag set by an overcurrent relay of dieselMainCircuit, which the relay mends dropping out
+	// the relays of type 4: by U/I of the generator (physics/components/shuntresistancerelay.h)
+	void shuntFieldRelaysType4(double dt);
+	// the starter of DEExcitation turning the engine: its moment [N m] at the revolutions [1/s]
+	double selectiveStarterMoment(double Revolutions);
+	// the protections of the engine of DEExcitation in the step
+	void selectiveEngineGuard();
+	// the cooling by the heat balance in the step
+	void heatBalanceCooling(double dt);
+	// the shaft power of the engine's own needs at the revolutions [W]
+	double selectiveAuxiliaryPower(double Rpm) const;
+	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
+	void completeSelectiveDefinition();
+	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
+	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
+	EngineGuardConfig engineGuard;
+	bool loadShed{false};
+	bool engineOverspeed{false}; // the safety governor tripped, until the engine has stopped
+	bool emergencyExcitation{false};
+	CoolingSwitches coolingSwitches;
+	double starterCurrent{0.0};
+	double crankingTime{0.0}; // how long the starter has been turning the engine [s]
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
@@ -2182,6 +2281,8 @@ class Vehicle
 	void LoadFIZ_Dimensions(std::string const &line);
 	void LoadFIZ_Wheels(std::string const &line);
 	void LoadFIZ_Polach(std::string const &line);
+	// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h)
+	void LoadFIZ_Cooling(std::string const &line);
 	void LoadFIZ_Brake(std::string const &line);
 	void LoadFIZ_Doors(std::string const &line);
 	void LoadFIZ_BuffCoupl(std::string const &line, int const Index);
@@ -2244,6 +2345,8 @@ class Vehicle
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDieselFullLoad(std::string const &line);
+	void openGovernorTable(std::string const &partLoadLine);
+	bool readGovernorTableRow(std::string const &line);
 	// the rows of WWList or WWListEmergency into DElist, as the motor disconnector is set
 	void PutDEListRows();
 	// after the definition is read: what a diesel-electric's keys give only together

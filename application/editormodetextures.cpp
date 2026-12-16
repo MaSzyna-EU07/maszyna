@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeshared.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -197,6 +198,7 @@ void editor_mode::render_texture_browser()
 		browser.listed = false;
 	}
 	ImGui::EndDisabled();
+	item_tooltip("Goes up to the folder above this one");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Refresh")))
 	{
@@ -204,13 +206,16 @@ void editor_mode::render_texture_browser()
 		// the images let go of at the start of the next frame, see thumbnails_trim()
 		browser.refresh = true;
 	}
+	item_tooltip("Reads the files of this folder again and lets go of the images read, so a texture changed on the disk shows as it is now");
 	ImGui::SameLine();
 	ImGui::TextUnformatted((std::string{paths::textures} + browser.folder).c_str());
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x * 0.5f));
 	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter, IM_ARRAYSIZE(browser.filter));
+	item_tooltip("Shows only the textures and materials whose names hold this text, in any case");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x));
 	ImGui::SliderFloat("##texturesize", &browser.size, 48.0f, 256.0f, "%.0f px");
+	item_tooltip("The size of the previews, in px");
 	if (false == browser.folders.empty())
 	{
 		// the folders flow along the width of the window
@@ -231,6 +236,7 @@ void editor_mode::render_texture_browser()
 				browser.folder += browser.folders[index] + "/";
 				browser.listed = false;
 			}
+			item_tooltip("Opens this folder");
 			ImGui::PopID();
 		}
 		if (false == browser.listed)

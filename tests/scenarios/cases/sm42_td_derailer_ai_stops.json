@@ -1,0 +1,43 @@
+{
+  "description": "An SM42 shunting under its AI driver (no timetable) from 25 km/h, 100 m before the closed derailer of td_derailer.scn: the AI sees the derailer as a track of 0 km/h, stops before it and stays there.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_a",
+    "offset": "100",
+    "velocity": "25",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "2",
+    "start_events": "autotest_wk_stop",
+    "wk_a_events": "",
+    "signal": "",
+    "standing": "",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 120,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 5,
+      "stop_speed": 0.5,
+      "hold": 10
+    },
+    {
+      "type": "distance",
+      "max": 100
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ]
+}

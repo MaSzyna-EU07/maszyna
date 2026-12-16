@@ -49,7 +49,7 @@ scenario_time::init(std::time_t timestamp) {
     // the live weather is the weather of now: the date of the system stands, whatever the scenario sets
     auto const live { live_weather::active() };
     if( ( Global.fMoveLight > 0.0 ) && ( false == live ) ) {
-        // day and month of the year can be overriden by scenario setup
+        // day and month of the year can be overridden by scenario setup
         daymonth( m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<WORD>( Global.fMoveLight ) );
     }
 
@@ -181,28 +181,6 @@ scenario_time::daymonth( WORD &Day, WORD &Month, WORD const Year, WORD const Yea
     }
     Month = idx;
     Day = Yearday - daytab[ leap ][ idx - 1 ];
-}
-
-int
-scenario_time::julian_day() const {
-
-    auto yy = static_cast<int>( m_time.wYear - std::floor( ( 12 - m_time.wMonth ) / 10.f ));
-    int mm = m_time.wMonth + 9;
-    if( mm >= 12 ) { mm -= 12; }
-
-    auto K1 = static_cast<int>(std::floor( 365.25 * ( yy + 4712 ) ));
-    auto K2 = static_cast<int>(std::floor( 30.6 * mm + 0.5 ));
-
-    // for dates in Julian calendar
-    int JD = K1 + K2 + m_time.wDay + 59;
-    // for dates in Gregorian calendar; 2299160 is October 15th, 1582
-    if( const int gregorianswitchday = 2299160; JD > gregorianswitchday ) {
-
-        auto K3 = static_cast<int>(std::floor( std::floor( yy * 0.01 + 49 ) * 0.75 ) - 38);
-        JD -= K3;
-    }
-
-    return JD;
 }
 
 void scenario_time::set_time(int yearday, int minute) {

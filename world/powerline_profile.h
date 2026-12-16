@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_catalog.h"
 
-#include <utility>
 #include <vector>
 
 namespace powerline

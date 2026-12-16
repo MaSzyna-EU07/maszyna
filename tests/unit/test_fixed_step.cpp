@@ -5,8 +5,6 @@
 #include <cmath>
 #include <numbers>
 
-#include <glm/gtc/matrix_transform.hpp>
-
 // the simulation in frames of a fixed length (simulation/fixedstep.h): how many of them the drawn frames give, and the poses the
 // vehicles are drawn in between two of them
 

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
+#include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -130,6 +131,7 @@ void chain_switch_pieces( TTrack &Track, std::size_t const Index ) {
 TTrack::profiles_array TTrack::m_profiles;
 TTrack::profiles_map TTrack::m_profilesmap;
 int TTrack::s_layoutstamp { 0 };
+std::uint64_t TTrack::s_changestamp { 0 };
 
 TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
 { // na początku wszystko puste
@@ -301,21 +303,6 @@ TTrack::sort_by_material( TTrack const *Left, TTrack const *Right ) {
     return std::tie( Left->m_material1, Left->m_material2 ) < std::tie( Right->m_material1, Right->m_material2 );
 }
 
-TTrack * TTrack::Create400m(int what, double dx)
-{ // tworzenie toru do wstawiania taboru podczas konwersji na E3D
-    scene::node_data nodedata;
-    nodedata.name = "auto_400m"; // track isn't visible so only name is needed
-    auto *trk = new TTrack( nodedata );
-    trk->m_visible = false; // nie potrzeba pokazywać, zresztą i tak nie ma tekstur
-    trk->iCategoryFlag = what; // taki sam typ plus informacja, że dodatkowy
-    trk->Init(); // utworzenie segmentu
-	trk->Segment->Init(glm::dvec3(-dx, 0, 0), glm::dvec3(-dx, 0, 400), 10.0, 0, 0); // prosty
-    trk->location( glm::dvec3{ -dx, 0, 200 } ); //środek, aby się mogło wyświetlić
-    simulation::Paths.insert( trk );
-    simulation::Region->insert( trk );
-    return trk;
-};
-
 TTrack * TTrack::NullCreate(int dir)
 { // tworzenie toru wykolejającego od strony (dir), albo pętli dla samochodów
     TTrack
@@ -355,7 +342,6 @@ TTrack * TTrack::NullCreate(int dir)
 			p2 = p1 - 450.0 * glm::normalize(SwitchExtension->Segments[1]->GetDirection2()); // przedłużenie na wprost
 			trk->Segment->Init(p1, p2, 5, glm::degrees(r2), 70.0); // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
             ConnectNextPrev(trk, 0);
-            // trk->ConnectPrevNext(trk,dir);
             SetConnections(1); // skopiowanie połączeń
             Switch(1); // bo się przełączy na 0, a to coś chce się przecież wykoleić na bok
             break; // do drugiego zwrotnicy... nie zadziała?
@@ -2276,21 +2262,27 @@ bool TTrack::Switch(int i, float const t, float const d)
         }
         else if (eType == tt_Table)
         { // blokowanie (0, szukanie torów) lub odblokowanie (1, rozłączenie) obrotnicy
-            if (i) // NOTE: this condition seems opposite to intention/comment? TODO: investigate this
-            { // 0: rozłączenie sąsiednich torów od obrotnicy
+            // the thread laying out the sleepers reads the directories of the cells and the links of the tracks with no lock
+            track_sleepers::settle_background();
+            // 1 releases the turntable to turn and 0 locks it, as the comment above says: the state is kept in CurrentIndex, which
+            // RaAnimate() and InMovement() take as 0 locked (not animated), 1 turning
+            if (i)
+            { // 1: rozłączenie sąsiednich torów od obrotnicy
                 detachNeighbour( trPrev, iPrevDirection ); // tor od Point1 obrotnicy
                 detachNeighbour( trNext, iNextDirection ); // tor od Point2 obrotnicy
                 trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
+                // the ends leave the lookup directories of their cells before they move, as they're registered there
+                node_ends::TableReleased( *simulation::Region, this );
                 if (SwitchExtension->pOwner)
                     SwitchExtension->pOwner->RaTrackAnimAdd(this); // dodanie do listy animacyjnej
-                // TODO: unregister path ends in the owner cell
             }
             else
-            { // 1: ustalenie finalnego położenia (gdy nie było animacji)
+            { // 0: ustalenie finalnego położenia (gdy nie było animacji)
                 RaAnimate(); // ostatni etap animowania
                 // zablokowanie pozycji i połączenie do sąsiednich torów
-                // TODO: register new position of the path endpoints with the region
+                // the ends go into the lookup directories of the cells they're locked in
+                node_ends::TableLocked( *simulation::Region, this );
                 simulation::Region->TrackJoin( this );
                 if (trNext || trPrev)
                 {
@@ -2436,6 +2428,7 @@ bool TTrack::throw_refused( int const State ) {
 
 bool TTrack::SwitchForced(int i, TDynamicObject *o)
 { // rozprucie rozjazdu
+    ++s_changestamp;
     if (SwitchExtension) {
         if (eType == tt_Switch)
         { //
@@ -2479,25 +2472,20 @@ int TTrack::CrossSegment(int from, int into)
     switch (into)
     {
     case 0: // stop
-//        WriteLog( "Stopping in P" + to_string( from + 1 ) + " on " + name() );
         break;
     case 1: // left
-//        WriteLog( "Turning left from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iLewo4[from] : iLewo3[from];
         break;
     case 2: // right
-//        WriteLog( "Turning right from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iPrawo4[from] : iPrawo3[from];
         break;
     case 3: // stright
-//        WriteLog( "Going straight from P" + to_string( from + 1 ) + " on " + name() );
         i = SwitchExtension->iRoads == 4 ? iProsto4[from] : iProsto3[from];
         break;
     }
     if (i)
     {
         Segment = SwitchExtension->Segments[abs(i) - 1];
-        // WriteLog("Selected segment: "+AnsiString(abs(i)-1));
     }
     return i;
 };
@@ -2702,15 +2690,6 @@ double TTrack::WidthTotal()
     return 0.5 * fabs(fTrackWidth + fTrackWidth2); // a tak tylko zwykła średnia szerokość
 };
 
-bool TTrack::IsGroupable()
-{ // czy wyświetlanie toru może być zgrupwane z innymi
-    if (eType == tt_Switch || eType == tt_Table)
-        return false; // tory ruchome nie są grupowane
-    if (eEnvironment == e_canyon || eEnvironment == e_tunnel)
-        return false; // tory ze zmianą światła
-    return true;
-};
-
 bool Equal(const glm::dvec3 v1, const glm::dvec3 *v2)
 { // sprawdzenie odległości punktów
     // Ra: powinno być do 100cm wzdłuż toru i ze 2cm w poprzek (na prostej może nie być długiego
@@ -2777,16 +2756,16 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
     }
     break;
     case tt_Cross: // skrzyżowanie dróg
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_0(), Point))
             return 2;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[0]->FastGetPoint_1(), Point))
             return 3;
-        // if (trPrev==NULL)
+        // if (trPrev==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(), Point))
             return 4;
-        // if (trNext==NULL)
+        // if (trNext==nullptr)
         if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(), Point))
             return 5;
         break;
@@ -3352,24 +3331,6 @@ float TTrack::Friction() const {
         return std::clamp( fFriction * m_friction.second->Value1() + m_friction.second->Value2(), 0.0, 1.0 );
     }
 }
-
-void TTrack::ConnectionsLog()
-{ // wypisanie informacji o połączeniach
-    int i;
-    WriteLog("--> tt_Cross named " + m_name);
-    if (eType == tt_Cross)
-        for (i = 0; i < 2; ++i)
-        {
-            if (SwitchExtension->pPrevs[i])
-                WriteLog("Point " + std::to_string(i + i + 1) + " -> track " +
-                         SwitchExtension->pPrevs[i]->m_name + ":" +
-                         std::to_string(int(SwitchExtension->iPrevDirection[i])));
-            if (SwitchExtension->pNexts[i])
-                WriteLog("Point " + std::to_string(i + i + 2) + " -> track " +
-                         SwitchExtension->pNexts[i]->m_name + ":" +
-                         std::to_string(int(SwitchExtension->iNextDirection[i])));
-        }
-};
 
 bool
 TTrack::DoubleSlip() const {
@@ -4312,13 +4273,11 @@ void join_plain_finish( TTrack &Track, TTrack *Matching, int const Connection ) 
             Matching->Switch( 1 );
             Track.ConnectNextPrev( Matching, 2 );
             Matching->SetConnections( 1 ); // robi też Switch(0)
-            // tmp->Switch(0);
             break;
         case 5:
             Matching->Switch( 1 );
             Track.ConnectNextNext( Matching, 3 );
             Matching->SetConnections( 1 ); // robi też Switch(0)
-            // tmp->Switch(0);
             break;
         default:
             break;

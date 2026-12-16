@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cfloat>
 #include <cmath>
 #include <filesystem>
+#include <format>
 
 namespace
 {
@@ -34,7 +35,7 @@ int constexpr uploads_per_frame{8};
 std::string slot_name(int const Index)
 {
 	// generated, no file behind it: the content comes through update_from_memory()
-	return "internal_src:editor_minimap_" + std::to_string(Index);
+	return std::format("internal_src:editor_minimap_{}", Index);
 }
 
 double side_of(int const Level)
@@ -47,7 +48,7 @@ double side_of(int const Level)
 editor_minimap::~editor_minimap()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -74,7 +75,7 @@ void editor_minimap::worker()
 		std::pair<key, std::string> job;
 		std::uint32_t generation;
 		{
-			std::unique_lock<std::mutex> lock{m_mutex};
+			std::unique_lock lock{m_mutex};
 			m_wake.wait(lock, [this]() { return m_stop || false == m_queue.empty(); });
 			if (m_stop)
 				return;
@@ -90,7 +91,7 @@ void editor_minimap::worker()
 		done.generation = generation;
 		std::string error;
 		done.ok = editor_foreign::layer(client, job.second, area, pixels, done.rgba, cache, error, [this]() { return m_stop.load(); }, true);
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (m_stop)
 			return;
 		if (false == done.ok)
@@ -103,17 +104,17 @@ void editor_minimap::clear()
 {
 	++m_generation;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_queue.clear();
 		m_done.clear();
 		m_error.clear();
 	}
-	for (auto &entry : m_tiles)
-		if (entry.second.texture != null_handle)
+	for (auto const &[where, entry] : m_tiles)
+		if (entry.texture != null_handle)
 		{
 			std::uint8_t const texel[4]{0, 0, 0, 0};
-			GfxRenderer->Texture(entry.second.texture).update_from_memory(1, 1, texel);
-			m_free.emplace_back(entry.second.slot, entry.second.texture);
+			GfxRenderer->Texture(entry.texture).update_from_memory(1, 1, texel);
+			m_free.emplace_back(entry.slot, entry.texture);
 		}
 	m_tiles.clear();
 }
@@ -263,12 +264,14 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 	auto const east{View.east - View.low.x};
 	auto const south{View.north + View.low.y};
 	auto const north{View.north + View.high.y};
-	auto const screen = [&](double const East, double const North) { return View.screen(glm::dvec2{View.east - East, North - View.north}); };
+	auto const screen = [&View](double const East, double const North) { return View.screen(glm::dvec2{View.east - East, North - View.north}); };
 	// the level whose pixel is closest to that of the screen
 	auto const level{std::clamp(static_cast<int>(std::lround(std::log2(std::max(1.0, View.scale)))), 0, max_level)};
 	auto const side{side_of(level)};
-	auto const first_x{static_cast<int>(std::floor(west / side))}, last_x{static_cast<int>(std::floor(east / side))};
-	auto const first_y{static_cast<int>(std::floor(south / side))}, last_y{static_cast<int>(std::floor(north / side))};
+	auto const first_x{static_cast<int>(std::floor(west / side))};
+	auto const last_x{static_cast<int>(std::floor(east / side))};
+	auto const first_y{static_cast<int>(std::floor(south / side))};
+	auto const last_y{static_cast<int>(std::floor(north / side))};
 	// too many tiles for the view: the map is too small at this scale, nothing asked for
 	if (static_cast<long long>(last_x - first_x + 1) * (last_y - first_y + 1) > static_cast<long long>(kept_tiles / 2))
 		return;
@@ -306,12 +309,15 @@ void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::func
 	for (int up = 1; up <= 3 && level + up <= max_level; ++up)
 	{
 		auto const coarse{side_of(level + up)};
-		auto const cx{static_cast<int>(std::floor(ix * side / coarse))}, cy{static_cast<int>(std::floor(iy * side / coarse))};
+		auto const cx{static_cast<int>(std::floor(ix * side / coarse))};
+		auto const cy{static_cast<int>(std::floor(iy * side / coarse))};
 		auto const *shown{ready({level + up, cx, cy})};
 		if (shown == nullptr)
 			continue;
-		auto const u0{static_cast<float>((ix * side - cx * coarse) / coarse)}, u1{static_cast<float>(((ix + 1) * side - cx * coarse) / coarse)};
-		auto const v0{static_cast<float>(((cy + 1) * coarse - (iy + 1) * side) / coarse)}, v1{static_cast<float>(((cy + 1) * coarse - iy * side) / coarse)};
+		auto const u0{static_cast<float>((ix * side - cx * coarse) / coarse)};
+		auto const u1{static_cast<float>(((ix + 1) * side - cx * coarse) / coarse)};
+		auto const v0{static_cast<float>(((cy + 1) * coarse - (iy + 1) * side) / coarse)};
+		auto const v1{static_cast<float>(((cy + 1) * coarse - iy * side) / coarse)};
 		quad(shown->texture, ImVec2(u0, v0), ImVec2(u1, v1));
 		return;
 	}
@@ -320,7 +326,7 @@ void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::func
 void editor_minimap::ask(std::vector<key> &Wanted, double const Centre_x, double const Centre_y)
 {
 	// the middle of the view first
-	std::sort(Wanted.begin(), Wanted.end(), [&](key const &Left, key const &Right) {
+	std::ranges::sort(Wanted, [&](key const &Left, key const &Right) {
 		auto const distance = [&](key const &Key) { return std::abs(std::get<1>(Key) - Centre_x) + std::abs(std::get<2>(Key) - Centre_y); };
 		return distance(Left) > distance(Right);
 	});
@@ -331,8 +337,7 @@ void editor_minimap::ask(std::vector<key> &Wanted, double const Centre_x, double
 		while (m_queue.size() > max_queue)
 		{
 			// dropped: asked for again when seen
-			auto const found{m_tiles.find(m_queue.back().first)};
-			if (found != m_tiles.end() && found->second.state == 1)
+			if (auto const found{m_tiles.find(m_queue.back().first)}; found != m_tiles.end() && found->second.state == 1)
 				found->second.state = 0;
 			m_queue.pop_back();
 		}

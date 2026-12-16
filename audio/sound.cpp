@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "audio/soundvariants.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
@@ -81,13 +82,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             // on the far end the crossfade section extends to the threshold point of the next chunk...
             for( std::size_t idx = 0; idx < m_soundchunks.size() - 1; ++idx ) {
                 m_soundchunks[ idx ].second.fadeout = static_cast<float>(m_soundchunks[ idx + 1 ].second.threshold);
-/*
-                m_soundchunks[ idx ].second.fadeout =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx + 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
@@ -95,13 +89,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
-/*
-                m_soundchunks[ idx ].second.fadein =
-                    interpolate<float>(
-                        m_soundchunks[ idx ].second.threshold,
-                        m_soundchunks[ idx - 1 ].second.threshold,
-                        m_crossfaderange * 0.01f );
-*/
             }
             m_soundchunks.back().second.fadeout = static_cast<float>(std::max( Chunkrange, m_soundchunks.back().second.threshold ));
 //            m_soundchunks.back().second.fadeout = m_soundchunks.back().second.threshold;
@@ -176,6 +163,34 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     return *this;
 }
 
+namespace {
+
+// the threshold of the chunk a numbered key of a sound is for (soundN:, pitchN:). a key whose number can't be read
+// ("sound-:") is logged and gives nothing: the entry is left out, rather than taken as 0, where it would retune the
+// chunk of sound0: or put a second one at its threshold
+std::optional<int> chunk_threshold( std::string const &Key, cParser const &Input ) {
+    auto const number { data_number::numbered_key( Key ) };
+    if( false == number.value.has_value() ) {
+        ErrorLog( std::format( R"(Bad data: the key "{}" in {} has no number to read, the entry is left out)", Key, data_number::where( Input ) ), logtype::sound );
+    }
+    return number.value;
+}
+
+// a chunk of the sound read from Files at the Threshold, none for a key without a number
+template<typename Chunks_>
+void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string const &Files ) {
+    if( false == Threshold.has_value() ) {
+        return;
+    }
+    Chunks.emplace_back( typename Chunks_::value_type {
+        // sound data
+        { audio::renderer.fetch_buffer( Files ), {} },
+        // chunk data
+        { *Threshold, 0, 0, 1.f } } );
+}
+
+} // namespace
+
 // imports member data pair from the config file
 bool
 sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
@@ -207,15 +222,10 @@ sound_source::deserialize_mapping( cParser &Input, int const Chunkrange ) {
     else if( key.starts_with("sound") ) {
         // sound chunks, defined with key soundX where X = activation threshold
         auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
         if( indexstart != std::string::npos ) {
             // NOTE: we'll sort the chunks at the end of deserialization
-            m_soundchunks.emplace_back(
-                soundchunk_pair {
-                    // sound data
-                    { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), {} },
-                    // chunk data
-                    { std::stoi( key.substr( indexstart, indexend - indexstart ) ), 0, 0, 1.f } } );
+            auto const threshold { chunk_threshold( key, Input ) };
+            add_chunk( m_soundchunks, threshold, deserialize_random_set( Input, "\n\r\t ,;" ) );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -300,12 +310,11 @@ sound_source::deserialize_soundproofing( cParser &Input ) {
 void
 sound_source::deserialize_chunk_pitch( cParser &Input, std::string_view const Key ) {
 
-    auto const indexstart { Key.find_first_of( "-1234567890" ) };
-    auto const indexend { Key.find_first_not_of( "-1234567890", indexstart ) };
-    if( indexstart == std::string_view::npos ) {
+    if( Key.find_first_of( "-1234567890" ) == std::string_view::npos ) {
         return;
     }
-    auto const index { std::stoi( std::string { Key.substr( indexstart, indexend - indexstart ) } ) };
+    // a key without a number to read gives nothing, which matches no chunk: its pitch is read and dropped
+    auto const index { chunk_threshold( std::string { Key }, Input ) };
     auto const pitch { Input.getToken<float>( false, "\n\r\t ,;" ) };
     for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
         if( chunkdata.threshold == index ) {
@@ -549,13 +558,6 @@ sound_source::play_definition( int const Flags ) {
     if( m_pitchvariation == 0.f ) {
         m_pitchvariation = 0.01f * static_cast<float>( LocalRandom( 97.5, 102.5 ) );
     }
-/*
-    if( ( ( m_flags & sound_flags::exclusive ) != 0 )
-     && ( sound( sound_id::end ).playing > 0 ) ) {
-        // request termination of the optional ending bookend for single instance sounds
-        m_stopend = true;
-    }
-*/
     // determine sound category
     // TBD, TODO: user-configurable
     m_properties.category = m_owner ? sound_category::vehicle : m_range < 0 ? sound_category::ambient : sound_category::local;
@@ -789,18 +791,6 @@ sound_source::update_basic( audio::openal_source &Source ) {
             m_stop = is_definition_playing(); // end the stop mode when all active sounds are dead
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         // check and update if needed current sound properties
         update_location();
         update_soundproofing();
@@ -878,18 +868,6 @@ sound_source::update_combined( audio::openal_source &Source ) {
             }
             return;
         }
-/*
-        if( ( true == m_stopend )
-         && ( soundhandle == sound_id::end ) ) {
-            // kill the sound if it's the bookend sample and stopping it was requested
-            Source.stop();
-            update_counter( sound_id::end, -1 );
-            if( sound( sound_id::end ).playing == 0 ) {
-                m_stopend = false;
-            }
-            return;
-        }
-*/
         if( ( soundhandle & sound_id::chunk ) != 0 ) {
             // for sound chunks, test whether the chunk should still be active given current value of the controlling variable
             if( ( m_flags & ( sound_flags::exclusive | sound_flags::looping ) ) != 0 ) {
@@ -1209,7 +1187,6 @@ sound_source::main_buffer( audio::buffer_handle const Buffer ) {
 void
 sound_source::update_counter( sound_handle const Sound, int const Value ) {
 
-//    sound( Sound ).playing = std::max( 0, sound( Sound ).playing + Value );
     sound( Sound ).playing += Value;
     if( Value > 0 // a sound which starts, not one of two which ends
      && m_properties.gain > 0.f
@@ -1219,7 +1196,6 @@ sound_source::update_counter( sound_handle const Sound, int const Value ) {
             ui::Transcripts.Add( buffer.caption );
         }
     }
-//    assert( sound( Sound ).playing >= 0 );
     if( sound( Sound ).playing < 0 ) {
         // below zero an emitter gave back a count it didn't hold. the ways found to get here are closed: a sample table
         // whose bookend and chunk were both done within one update took the count off the chunk (finished_sound()),

@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#include "rendering/vulkan14/vulkan14fsr.h"
 #ifdef __APPLE__
 #include "rendering/vulkan14/vulkan14metalfx.h"
 #endif
@@ -646,6 +647,8 @@ struct vulkan14_renderer::context
 	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
 	vk14::MetalFx metalfx;
 #endif
+	// fsr of the main viewport (gfx.antialiasing fsr), which takes the place of dlss too
+	vk14::Fsr fsr;
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
@@ -859,6 +862,7 @@ struct vulkan14_renderer::draw_state
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
 	bool cullface{true};
+	bool twosided{false}; // the faces aren't culled whatever cullface says (scene_walk::walk_two_sided())
 	bool glare{false};
 	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending

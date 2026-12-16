@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "world/catenary_span.h"
 #include "world/tractionsway.h"
-#include "world/TractionTail.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"

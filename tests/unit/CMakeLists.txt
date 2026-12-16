@@ -45,6 +45,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/WayCrossing.cpp"
 	# and the layout of the islands of the light and the dark palettes
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
+	# and the table of the commands of the editor, its keys and icons
+	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -58,6 +60,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorZielsko.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
@@ -86,6 +90,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_solver.cpp"
 	# and the types of the catenary with the wires and fittings of a span
 	"${CMAKE_SOURCE_DIR}/world/catenary_network.cpp"
+	# and the cards of the overlaps and the lengths of the spans
+	"${CMAKE_SOURCE_DIR}/world/catenary_overlap.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
@@ -128,12 +135,20 @@ endif()
 target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/scriptscreens.cpp")
 if (WITH_LUA)
 	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/luaprogram.cpp" "${CMAKE_SOURCE_DIR}/scripting/luasandbox.cpp" "${CMAKE_SOURCE_DIR}/stb/stb_image.c")
+else()
+	# the packages of ZIELSKO are unpacked by stb (editorZielsko.cpp)
+	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/stb/stb_image.c")
 endif()
 if (WITH_WASM)
 	target_sources(${UNIT_TESTS_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/scripting/wasmprogram.cpp")
 	target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_wamr)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
+
+# the properties of the sources don't come down from the main CMakeLists.txt
+if (EU07_WARNINGS_AS_ERRORS)
+	set_source_files_properties(${EU07_THIRD_PARTY_SOURCES} PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/WX-,-Wno-error>")
+endif()
 # the names the tests CAPTURE are often C strings, shown as text rather than pointers
 target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" EU07_GAME_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 # the folders of the tests that write files (the scripts of test_script_screen_host.cpp) are made in the build folder,

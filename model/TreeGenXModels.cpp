@@ -24,7 +24,6 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <functional>
 #include <optional>
-#include <string_view>
 #include <unordered_set>
 #include <vector>
 

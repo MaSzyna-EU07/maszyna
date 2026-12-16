@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadPoint.h"
 #include "world/Track.h"
 #include "world/worldlogiccache.h"
 #include "world/worldtiles.h"
@@ -91,7 +92,14 @@ event_reach reach_of_events() {
 
 bool keeps_regions( TDynamicObject const &Vehicle ) {
 
+    // a vehicle gone keeps its driver, and the speed it left with: it isn't updated anymore
+    if( left_for_good( Vehicle ) ) { return false; }
     return Vehicle.Mechanik != nullptr || ( Vehicle.physics != nullptr && std::abs( Vehicle.physics->Vel ) > 0.01 );
+}
+
+bool left_for_good( TDynamicObject const &Vehicle ) {
+
+    return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr && false == Roadpoints.pools( Vehicle );
 }
 
 std::vector<std::uint64_t> regions_around_vehicles() {

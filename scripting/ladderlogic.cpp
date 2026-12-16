@@ -182,7 +182,7 @@ basic_controller::insert( std::string const &Name, basic_element Element ) -> el
 // runs one cycle of current program
 auto
 basic_controller::run() -> int {
-    
+
     m_accumulator.clear();
     m_popstack = false;
     auto programline { 1 };

@@ -305,7 +305,7 @@ int main(int argc, char *argv[])
 			// crash report knows (utilities/crashdump.cpp): no box waits for a click
 			if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
 			{
-				std::string msg = "Simulator crash occured :(\n";
+				std::string msg = "Simulator crash occurred :(\n";
 				msg += Error.what();
 				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
 			}
