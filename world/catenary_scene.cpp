@@ -676,6 +676,34 @@ file_named( std::string const &Name ) {
     for( auto &file : Files ) { if( file.name == Name ) { return &file; } }
     return nullptr;
 }
+
+// nazwa pliku do porównań: ukośniki w jedną stronę, małe litery (ścieżkę w "file" kotwienia ktoś mógł napisać inaczej niż w dyrektywie)
+std::string file_key( std::string_view const Name ) {
+    std::string key { Name };
+    std::ranges::transform( key, key.begin(), []( unsigned char const C ) { return C == '\\' ? '/' : static_cast<char>( std::tolower( C ) ); } );
+    return key;
+}
+
+// plik sieci, w którym stoi słup (albo bramka) kotwienia: "file" wpisu w pisowni, pod którą sceneria wczytała ten plik; bez "file" -
+// plik kotwienia. Plik jeszcze niewczytany (albo żaden) - tak, jak go wpisano
+std::string anchor_pole_file( scene_anchor const &Anchor ) {
+    auto const &wanted { Anchor.data.file };
+    if( wanted.empty() ) { return Anchor.file; }
+    auto const key { file_key( wanted ) };
+    for( auto const &file : Files ) {
+        if( file_key( file.name ) == key ) { return file.name; }
+    }
+    for( auto const &suspension : Suspensions ) {
+        if( false == suspension.removed && file_key( suspension.file ) == key ) { return suspension.file; }
+    }
+    return wanted;
+}
+
+// czy w scenie jest już cokolwiek z pliku File (słupy i bramki kotwień z innych plików wiąże się po wczytaniu wszystkich)
+bool file_loaded( std::string_view const File ) {
+    return std::ranges::any_of( Suspensions, [ & ]( scene_suspension const &Item ) { return Item.file == File; } )
+        || std::ranges::any_of( Gantries, [ & ]( scene_gantry const &Item ) { return Item.file == File; } );
+}
 // ile podwieszeń z początku listy jest już powiązanych i złożonych
 std::size_t Resolved { 0 };
 // czy sceneria przeszła już inicjalizację (FirstInit); plik podwieszeń dołączony później jest wiązany od razu
@@ -2106,8 +2134,9 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     // płaszczyźnie przylegania, słup w +Y; słup przechylony - odgromnik z nim (obrót części słupa)
     std::string arresterskin, arresterskin_default;   // tekstura odgromnika z wpisu ("skin"), jak przy wysięgnikach 6130; pusta - tekstura osprzętu
     if( data.arrester && data.has_pole ) {
-        catenary::cantilever_pole liftedpole;
-        auto const *pole { entry_pole( Catalog, data.pole_type, pole_owner( Suspension ).pole_lift, liftedpole ) };
+        // wysokości od zera modelu słupa (standing), które już stoi o "pole_lift" wyżej / niżej: słup z katalogu, nie podniesiony
+        // (podniesiony liczył przesunięcie drugi raz)
+        auto const *pole { Catalog.pole( data.pole_type ) };
         auto const *arm { pole != nullptr && false == pole->arrester.empty() ? Catalog.arrester( pole->arrester ) : nullptr };
         catenary::cantilever_placement const *standing { nullptr };
         for( auto const &placement : result.parts ) { if( placement.role == "pole" ) { standing = &placement; break; } }
@@ -3833,10 +3862,15 @@ assemble_anchor( scene_anchor &Anchor ) {
     std::array<double, 2> cantilever { 0.0, 0.0 };   // na istniejącym słupie: kierunek jego wysięgnika w planie
     double lean { 0.0 };                    // na istniejącym słupie: jego przechył w stronę toru [rad] (Jan 2026-10-31)
     auto polelift { data.on.empty() && data.gantry.empty() ? data.pole_lift : 0.0 };   // słup wyżej / niżej (Jan 2026-12-01)
+    // słup albo bramka w innym pliku: przed jego wczytaniem kotwienie czeka bez błędu (składa je od nowa attach_foreign_anchors)
+    auto const polefile { anchor_pole_file( Anchor ) };
+    auto const waiting { false == data.file.empty() && false == Initialized && false == file_loaded( polefile ) };
     if( false == data.on.empty() ) {
-        auto const index { suspension_named( Anchor.file, data.on ) };
+        auto const index { suspension_named( polefile, data.on ) };
         if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_pole ) {
-            ErrorLog( label + "is on the pole of suspension \"" + data.on + "\", which isn't in the file or has no pole" );
+            if( waiting ) { return 0; }
+            ErrorLog( label + "is on the pole of suspension \"" + data.on + "\", which isn't in the file or has no pole"
+                + ( data.file.empty() ? std::string() : std::format( " (file \"{}\")", data.file ) ) );
             return 0;
         }
         poletype = Suspensions[ index ].data.pole_type;
@@ -3857,8 +3891,9 @@ assemble_anchor( scene_anchor &Anchor ) {
     // na nodze bramki: typ i punkt jej słupa, płaszczyzna jak wysięgnika na nim - wzdłuż dźwigara (Jan 2026-10-31; karta 0455 wyk. 4/5)
     if( data.on.empty() && false == data.gantry.empty() ) {
         auto const found { std::find_if( Gantries.begin(), Gantries.end(), [ & ]( scene_gantry const &Gantry ) {
-            return false == Gantry.removed && Gantry.file == Anchor.file && Gantry.data.name == data.gantry; } ) };
+            return false == Gantry.removed && Gantry.file == polefile && Gantry.data.name == data.gantry; } ) };
         if( found == Gantries.end() || found->data.masts[ data.mast ].empty() ) {
+            if( waiting ) { return 0; }
             ErrorLog( label + "is on mast " + std::to_string( data.mast + 1 ) + " of gantry \"" + data.gantry + "\", which isn't in the file or has no such mast" );
             return 0;
         }
@@ -3875,7 +3910,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     // kotwienie stałe na zwisie bramki (karta 43-0463, Jan 2026-12-05): pod dźwigarem uchwyt 4590 (zero w spodzie dźwigara - punkt
     // słupa zwisu), oba łańcuchy z jego ucha; bez modelu uchwytu - ucho z urządzenia
     auto const beam { device->fixed && false == data.on.empty() && false == pole->drop.empty() };
-    auto const beamskin { beam ? drop_beam_skin( suspension_named( Anchor.file, data.on ) ) : std::string() };
+    auto const beamskin { beam ? drop_beam_skin( suspension_named( polefile, data.on ) ) : std::string() };
     if( beam ) {
         input.beam = true;
         glm::dvec3 eye { 0.0 };
@@ -6384,7 +6419,8 @@ disconnector_frame_of( scene_disconnector const &Item, disconnector_frame &Frame
     Frame.pole = { suspension.pole[ 0 ], suspension.pole[ 1 ], suspension.pole[ 2 ] };
     auto const *catalog { cantilevers() };
     catenary::cantilever_pole liftedpole;
-    auto const *pole { catalog != nullptr ? entry_pole( *catalog, suspension.pole_type, suspension.pole_lift, liftedpole ) : nullptr };
+    // słup podnosi wpis, który go stawia (pierwszy z grupy), nie koniecznie ten, na którym stoi odłącznik
+    auto const *pole { catalog != nullptr ? entry_pole( *catalog, suspension.pole_type, pole_owner( Suspensions[ standing ] ).pole_lift, liftedpole ) : nullptr };
     auto height { pole != nullptr && pole->top > 0.0 ? pole->top : wire.y - Frame.pole.y + 2.5 };
     // zwis bramki: odłącznik na bliższej nodze, linka po dźwigarze
     if( pole != nullptr && false == pole->drop.empty() ) {
@@ -9823,6 +9859,26 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
     pending->second.skin = skin;
 }
 
+namespace {
+
+// po wczytaniu wszystkich plików sieci: kotwienia na słupach i bramkach z innych plików ("file"), które przy wczytaniu swojego pliku
+// mogły jeszcze nie mieć słupa, składane od nowa razem z łańcuchami, które się na nich kończą. Pliku nie ma w scenerii - błąd
+void
+attach_foreign_anchors() {
+    for( auto &anchor : Anchors ) {
+        if( anchor.removed || anchor.data.file.empty() || ( anchor.data.on.empty() && anchor.data.gantry.empty() ) ) { continue; }
+        if( false == file_loaded( anchor_pole_file( anchor ) ) ) {
+            ErrorLog( std::format( R"(Bad scenario: anchor "{}" from "{}" is on a pole of catenary file "{}", which the scenery doesn't include)",
+                anchor.data.name.empty() ? std::string( "none" ) : anchor.data.name, anchor.file, anchor.data.file ) );
+            continue;
+        }
+        assemble_anchor( anchor );
+        follow_anchor( anchor );
+    }
+}
+
+} // namespace
+
 void
 catenary_scene_loaded() {
 
@@ -9836,6 +9892,7 @@ catenary_scene_loaded() {
         for( auto const &error : errors ) { ErrorLog( error ); }
         add_content( file.second, file.first );
     }
+    attach_foreign_anchors();
     link_overlaps();
     // przęsła naprężenia łańcuchów o różnych zasilaczach bez izolacji: dawniej rozdzielone przez same nazwy, teraz zwarte
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
@@ -9974,7 +10031,10 @@ catenary_scene_resolve() {
 
     // wpisy ze scenerii bez wywołania catenary_scene_loaded() przed InitTraction
     if( false == Initialized && false == Pending.empty() ) { catenary_scene_loaded(); }
-    else if( false == Initialized ) { link_overlaps(); }
+    else if( false == Initialized ) {
+        attach_foreign_anchors();
+        link_overlaps();
+    }
     auto const firstresolve { false == Initialized };
     Initialized = true;
     if( Resolved >= Suspensions.size() ) { return; }
@@ -10243,7 +10303,7 @@ follow_chains( std::size_t const Index ) {
     auto const &suspension { Suspensions[ Index ] };
     if( suspension.data.name.empty() ) { return; }
     for( auto &anchor : Anchors ) {
-        if( anchor.removed || anchor.file != suspension.file || anchor.data.on != suspension.data.name ) { continue; }
+        if( anchor.removed || anchor.data.on != suspension.data.name || anchor_pole_file( anchor ) != suspension.file ) { continue; }
         assemble_anchor( anchor );
         follow_anchor( anchor );
     }
@@ -10663,18 +10723,12 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
             if( anchors.count( k ) == 0 ) {
                 auto linked { false };
                 for( auto const c : chains ) { linked |= anchors_chain( Chains[ c ].data, data.name ); }
-                for( auto const s : suspensions ) { linked |= ( false == data.on.empty() && data.on == Suspensions[ s ].data.name ); }
-                for( auto const g : gantries ) { linked |= ( false == data.gantry.empty() && data.gantry == Gantries[ g ].data.name ); }
                 if( false == linked ) { continue; }
                 anchors.insert( k );
                 grown = true;
             }
-            if( false == data.on.empty() ) { grown |= take_suspension( data.on ); }
-            if( false == data.gantry.empty() ) {
-                for( std::size_t g = 0; g < Gantries.size(); ++g ) {
-                    if( false == Gantries[ g ].removed && Gantries[ g ].file == source && Gantries[ g ].data.name == data.gantry ) { grown |= gantries.insert( g ).second; }
-                }
-            }
+            // słup albo bramka, na której kotwienie stoi, zostaje w swoim pliku (użytkownik 2026-12-16: kotwienie wskazuje ją wpisem
+            // "file"); dawniej szła z kotwieniem, a z nią wszystko, co na niej wisi
         }
         for( std::size_t k = 0; k < Earthings.size(); ++k ) {
             auto const &earthing { Earthings[ k ] };
@@ -10734,6 +10788,26 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
         Files.emplace_back( created );
     }
+    // słupy kotwień (wszystkich, też tych, które zostają) przed przeniesieniem: plik i czy słup idzie do File
+    struct anchor_pole {
+        std::size_t anchor;
+        std::string file;
+        bool moved;
+    };
+    std::vector<anchor_pole> anchorpoles;
+    for( std::size_t k = 0; k < Anchors.size(); ++k ) {
+        auto const &anchor { Anchors[ k ] };
+        if( anchor.removed || ( anchor.data.on.empty() && anchor.data.gantry.empty() ) ) { continue; }
+        auto polefile { anchor_pole_file( anchor ) };
+        auto moved { false };
+        if( polefile == source && false == anchor.data.on.empty() ) {
+            moved = suspensions.contains( suspension_named( source, anchor.data.on ) );
+        }
+        else if( polefile == source ) {
+            moved = std::ranges::any_of( gantries, [ & ]( std::size_t const G ) { return Gantries[ G ].data.name == anchor.data.gantry; } );
+        }
+        anchorpoles.push_back( { k, std::move( polefile ), moved } );
+    }
     auto const *target { file_named( File ) };
     for( auto const s : suspensions ) {
         auto &suspension { Suspensions[ s ] };
@@ -10756,9 +10830,22 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     for( auto const a : anchors ) {
         auto &data { Anchors[ a ].data };
         rename( data.name, anchor_names );
-        rename( data.on, suspension_names );
-        rename( data.gantry, gantry_names );
         Anchors[ a ].file = File;
+    }
+    // kotwienia ze słupem w innym pliku niż one same wskazują go wpisem "file"; w tym samym - bez niego
+    std::vector<std::size_t> repointed;
+    for( auto const &pole : anchorpoles ) {
+        auto &anchor { Anchors[ pole.anchor ] };
+        auto const polefile { pole.moved ? File : pole.file };
+        if( pole.moved ) {
+            rename( anchor.data.on, suspension_names );
+            rename( anchor.data.gantry, gantry_names );
+        }
+        auto const file { polefile == anchor.file ? std::string() : polefile };
+        if( file == anchor.data.file && false == pole.moved ) { continue; }
+        anchor.data.file = file;
+        mark_changed( anchor.file );
+        repointed.push_back( pole.anchor );
     }
     for( auto const g : gantries ) {
         rename( Gantries[ g ].data.name, gantry_names );
@@ -10780,6 +10867,12 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     for( auto const a : anchors ) { assemble_anchor( Anchors[ a ] ); }
     for( auto const c : chains ) { rebuild_chain( Chains[ c ] ); }
     for( auto const e : earthings ) { assemble_earthing( Earthings[ e ] ); }
+    // kotwienia, które zostały, a ich słup poszedł (albo odwrotnie): z łańcuchami, które się na nich kończą
+    for( auto const a : repointed ) {
+        if( anchors.contains( a ) ) { continue; }
+        assemble_anchor( Anchors[ a ] );
+        follow_anchor( Anchors[ a ] );
+    }
     return result;
 }
 
@@ -11703,8 +11796,11 @@ rename_suspensions( std::string const &File, std::map<std::string, std::string> 
         for( auto &pair : data.shared ) { rename( pair.first ); }
         rename( data.middle );
     }
+    // kotwienia na słupach tego pliku, też z innych plików ("file"): ich plik zmieniony razem z tym
     for( auto &anchor : Anchors ) {
-        if( false == anchor.removed && anchor.file == File ) { rename( anchor.data.on ); }
+        if( anchor.removed || anchor.data.on.empty() || false == Renames.contains( anchor.data.on ) || anchor_pole_file( anchor ) != File ) { continue; }
+        rename( anchor.data.on );
+        if( anchor.file != File ) { mark_changed( anchor.file ); }
     }
     for( auto &earthing : Earthings ) {
         if( earthing.removed || earthing.file != File ) { continue; }
@@ -11723,7 +11819,12 @@ rename_suspensions( std::string const &File, std::map<std::string, std::string> 
     ++DisconnectorGeneration;
     for( auto const k : suspensions ) { reassemble( k ); }
     for( auto &anchor : Anchors ) {
-        if( false == anchor.removed && anchor.file == File ) { assemble_anchor( anchor ); }
+        if( anchor.removed ) { continue; }
+        if( anchor.file == File ) { assemble_anchor( anchor ); }
+        else if( false == anchor.data.on.empty() && anchor_pole_file( anchor ) == File ) {
+            assemble_anchor( anchor );
+            follow_anchor( anchor );
+        }
     }
     for( auto &chain : Chains ) {
         if( false == chain.removed && chain.file == File ) { rebuild_chain( chain ); }
@@ -12163,7 +12264,7 @@ catenary_gantry_update( std::size_t const Index, catenary::gantry const &Data ) 
     reassemble_gantry_neighbours( Index, before );
     // kotwienia na jej nogach idą za nimi
     for( auto &anchor : Anchors ) {
-        if( anchor.removed || anchor.file != gantry.file || anchor.data.gantry.empty() || ( anchor.data.gantry != Data.name && anchor.data.gantry != before.name ) ) { continue; }
+        if( anchor.removed || anchor.data.gantry.empty() || ( anchor.data.gantry != Data.name && anchor.data.gantry != before.name ) || anchor_pole_file( anchor ) != gantry.file ) { continue; }
         assemble_anchor( anchor );
         follow_anchor( anchor );
     }

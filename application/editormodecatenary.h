@@ -280,6 +280,55 @@ struct catenary_editor
 			int card{0};
 		};
 		std::optional<pick_choice> pick_user;
+		// the next pole placed (the user 2026-12-16: the face A, the cards and the type of the pole of the last one placed stuck to
+		// the next one, changing them changed that one): while placing poles with a pole selected, the panel shows that pole and these
+		// are set apart, under "Next pole"; with none selected the panel is the next pole
+		struct next_pole
+		{
+			int pole{0};
+			float clearance{2.50f};
+			std::string kind;
+			std::string group;
+			std::string family;
+			int card{0};
+		};
+		std::optional<next_pole> next;
+		// what "Copy to:" copies from the selected pole (2026-12-16); the first five as it always was
+		struct copy_scope
+		{
+			bool pole{true};
+			bool face{true};
+			bool cards{true};
+			bool height{true};
+			bool insulators{true};
+			bool lift{false};
+			bool lean{false};
+			bool pole_skin{false};
+			bool foundation{false};
+		};
+		copy_scope copy;
+		bool next_apart{false}; // a pole was selected while placing: the panel shows it, not the next pole
+		// the panel takes the next pole / gives it its settings
+		void next_to_panel()
+		{
+			if (false == next.has_value())
+				return;
+			pole = next->pole;
+			clearance = next->clearance;
+			catalog_kind = next->kind;
+			catalog_group = next->group;
+			catalog_family = next->family;
+			catalog_card = next->card;
+		}
+		void panel_to_next()
+		{
+			next = next_pole{pole, clearance, catalog_kind, catalog_group, catalog_family, catalog_card};
+		}
+		// placing now goes by the next pole, not by the panel (the Poles page, placing poles, a pole selected)
+		bool next_used() const
+		{
+			return page == 0 && pole_insert && selected >= 0 && gantry_selected < 0 && anchor_cantilever < 0 && umbrella_from < 0 && next.has_value();
+		}
 		// the family and the card of the user again; in another group than he had, by the track and A
 		void pick_by_user()
 		{
@@ -480,6 +529,9 @@ struct catenary_editor
 	// the spot put into the suspension at Index (what the panel doesn't set stays), without an undo step
 	void catenary_apply_to(std::size_t Index, catenary_spot const &Spot);
 	void catenary_copy(std::vector<std::size_t> const &Targets);
+	// the cantilever of one pole composed again with what the scope of copying takes from Source (the panel of the selected pole)
+	bool catenary_copy_cantilever(std::size_t Index, panel_settings const &Source);
+	void render_catenary_copy_scope();
 	bool catenary_propose_toward(bool &Toward);
 	void catenary_place(catenary_spot const &Spot);
 	// the second cantilever of an umbrella on the pole (or drop) of tool.umbrella_from, towards this track; false when it can't
@@ -587,6 +639,11 @@ struct catenary_editor
 	bool catenary_undo();
 	void render_catenary_ui();
 	bool render_catenary_catalog_ui();
+	bool render_catenary_pole_face(bool NewPole);
+	// while placing poles with a pole selected: the pole, the face and the cards of the next one apart from the selected one
+	void render_catenary_next_pole();
+	// the panel and the next pole placed: kept apart while a pole is selected (placing poles), the same while none is
+	void catenary_follow_next_pole();
 	void render_catenary_chain_ui();
 	// the network the PKP PLK papers have at the selected chain (else at the last pole), and the list of a line; true: a network taken
 	bool render_catenary_lines_ui();

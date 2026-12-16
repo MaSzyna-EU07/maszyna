@@ -319,7 +319,7 @@ struct chain {
 std::string const &messenger_holder( chain const &Chain, std::string const &Listed );
 
 // kotwienie ciężarowe (urządzenie naprężające z pliku traction_tensioners.txt) na słupie kotwowym, wpis
-// "node <max> <min> <nazwa> anchor device <karta> network <symbol typu> pole <słup> x y z [on <podwieszenie>] toward x y z distance <m>
+// "node <max> <min> <nazwa> anchor device <karta> network <symbol typu> pole <słup> x y z [on <podwieszenie>] [file <plik>] toward x y z distance <m>
 //  [color <kolor>] [top_color <kolor>] [elongation <m>] [missing <n>] [ground <m>] [height <m>] [rope_height <m>] [insulators <rodzaj>] [guide new|old]
 //  [dismantled intact|cut|looted|gone|construction] [dismantled_weights guide|scattered|scrapped] [dismantled_lift <m>] [skin <tekstura>] endanchor".
 // pole: oś słupa na wysokości główki szyny; toward: punkt, z którego przychodzą druty (urządzenie leży w tym kierunku od
@@ -333,10 +333,13 @@ struct anchor {
     std::string network;                    // symbol typu sieci (traction_<symbol>.txt): numer typu i liczba przewodów jezdnych
     std::string pole_type;
     double      pole[ 3 ] { 0.0, 0.0, 0.0 };
-    std::string on;                         // kotwienie na istniejącym słupie: nazwa podwieszenia (z tego pliku), którego słup to
+    std::string on;                         // kotwienie na istniejącym słupie: nazwa podwieszenia (z tego pliku albo z "file"), którego słup to
                                             // jest; słupa nie stawia, typ i punkt bierze z tamtego wpisu (pole tylko zapasowo)
     std::string gantry;                     // kotwienie na nodze bramki (wpis "gantry <bramka> <1|2>"): bramka z tego pliku i jej słup
     int         mast { 0 };                 // (0, 1); słupa nie stawia, typ i punkt z bramki (pole tylko zapasowo)
+    // słup "on" albo bramka "gantry" w innym pliku sieci (użytkownik 2026-12-16: sieć podzielona na pliki kotwi się do słupów, które
+    // już stoją w sąsiednim pliku), ścieżka jak w dyrektywie "catenary"; puste - plik kotwienia. Wpis "file <ścieżka>"
+    std::string file;
     std::array<double, 3> toward { 0.0, 0.0, 0.0 };
     double      distance { 700.0 };
     std::string color;

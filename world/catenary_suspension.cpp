@@ -733,6 +733,7 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
     { "toward", anchor_toward },
     { "on", []( anchor_reader &Anchor ) { Anchor.line.on = Anchor.one(); } },
     { "gantry", anchor_gantry },
+    { "file", []( anchor_reader &Anchor ) { Anchor.line.file = Anchor.one(); } },
     { "distance", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.distance ); } },
     { "color", []( anchor_reader &Anchor ) { Anchor.line.color = Anchor.one(); } },
     { "top_color", []( anchor_reader &Anchor ) { Anchor.line.top_color = Anchor.one(); } },
@@ -1456,6 +1457,7 @@ std::string write_anchor( anchor const &Entry ) {
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
     if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
+    if( false == Entry.file.empty() && ( false == Entry.on.empty() || false == Entry.gantry.empty() ) ) { text += " file " + Entry.file; }
     text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }

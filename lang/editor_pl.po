@@ -14796,8 +14796,8 @@ msgstr "oba"
 msgid "the whole chain"
 msgstr "cały łańcuch"
 
-msgid "The pole, its face from the track, execution, height of the wires and insulators; each pole keeps its stagger"
-msgstr "Słup, czoło od toru, wykonanie, wysokość drutów i izolatory; każdy słup zachowuje swój odsuw"
+msgid "What is ticked above to every pole of the chain; each pole keeps its stagger"
+msgstr "To, co zaznaczone wyżej, na każdy słup łańcucha; każdy słup zostawia swój odsuw"
 
 msgid "Click: select the chain of this span"
 msgstr "Klik: zaznacz łańcuch tego przęsła"
@@ -15543,8 +15543,11 @@ msgstr "Na słupie %s"
 msgid "On leg %d of gantry %s"
 msgstr "Na nodze %d bramki %s"
 
-msgid "This pole can't carry the anchor: it has to be a pole (not a drop or a point) from the file of the chain"
-msgstr "Na tym słupie nie da się zakotwić: musi to być słup (nie zwis ani punkt) z pliku łańcucha"
+msgid "This pole can't carry the anchor: it has to be a pole (not a drop or a point)"
+msgstr "Na tym słupie nie da się zakotwić: musi to być słup (nie zwis ani punkt)"
+
+msgid "in catenary file %s"
+msgstr "w pliku sieci %s"
 
 msgid "The anchor goes on another pole than the last one of the chain"
 msgstr "Kotwienie musi być na innym słupie niż ostatni słup łańcucha"
@@ -16841,9 +16844,6 @@ msgstr "Przęsło naprężenia: LPM przy torze w miejscu pierwszego słupa krzy�
 
 msgid "Anchor %s is on the pole of %s now; its own pole is gone (Ctrl+Z takes it back)"
 msgstr "Kotwienie %s jest teraz na słupie %s; jego własny słup zniknął (Ctrl+Z cofa)"
-
-msgid "This gantry can't carry the anchor: it has to be in the file of the chain"
-msgstr "Ta bramka nie utrzyma kotwienia: musi być w pliku łańcucha"
 
 msgid "Anchor %s is on leg %d of gantry %s now; its own pole is gone (Ctrl+Z takes it back)"
 msgstr "Kotwienie %s jest teraz na nodze %d bramki %s; jego własny słup zniknął (Ctrl+Z cofa)"
@@ -24217,14 +24217,14 @@ msgstr "Następny krótszy dźwigar z katalogu: drugi słup przysuwa się bliże
 msgid "The nominal voltage of the chain in V, written into the traction entries of its spans (3000 V DC on PKP)"
 msgstr "Napięcie znamionowe łańcucha w V, zapisywane we wpisach traction jego przęseł (na PKP 3000 V DC)"
 
-msgid "The pole, its face from the track, execution, height of the wires and insulators to the pole after this one in the chain; it keeps its stagger"
-msgstr "Słup, jego lico od toru, wykonanie, wysokość przewodów i izolatory na słup za tym w łańcuchu; zachowuje on swój odsuw"
+msgid "What is ticked above to the pole after this one in the chain; it keeps its stagger"
+msgstr "To, co zaznaczone wyżej, na słup za tym w łańcuchu; zostawia swój odsuw"
 
-msgid "The pole, its face from the track, execution, height of the wires and insulators to the pole before this one in the chain; it keeps its stagger"
-msgstr "Słup, jego lico od toru, wykonanie, wysokość przewodów i izolatory na słup przed tym w łańcuchu; zachowuje on swój odsuw"
+msgid "What is ticked above to the pole before this one in the chain; it keeps its stagger"
+msgstr "To, co zaznaczone wyżej, na słup przed tym w łańcuchu; zostawia swój odsuw"
 
-msgid "The pole, its face from the track, execution, height of the wires and insulators to the poles on both sides of this one in the chain; each keeps its stagger"
-msgstr "Słup, jego lico od toru, wykonanie, wysokość przewodów i izolatory na słupy po obu stronach tego w łańcuchu; każdy zachowuje swój odsuw"
+msgid "What is ticked above to the poles on both sides of this one in the chain; each keeps its stagger"
+msgstr "To, co zaznaczone wyżej, na słupy po obu stronach tego w łańcuchu; każdy zostawia swój odsuw"
 
 msgid "The span of the next pole from the last one, in m: the straight line in the plan from the wires of the last pole; digits typed in the view take its place for one pole. Ctrl+click to type"
 msgstr "Przęsło następnego słupa od ostatniego, w m: odcinek prosty w planie od przewodów ostatniego słupa; cyfry wpisane w widoku zastępują je dla jednego słupa. Ctrl+klik, by wpisać"
@@ -24825,3 +24825,39 @@ msgstr "Tryb debugowania"
 
 msgid "Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set."
 msgstr "Przeciągany z LPM rozrzuca po gruncie modele wybrane w banku obiektów, tak jak ustawiają opcje narzędzia."
+
+msgid "Next pole"
+msgstr "Następny słup"
+
+msgid "The pole, its face from the track and the cards of the next pole placed by a track; the selected pole keeps its own below"
+msgstr "Słup, jego czoło od toru i karty następnego słupa wstawianego przy torze; zaznaczony słup ma swoje niżej"
+
+msgid "type of pole"
+msgstr "typ słupa"
+
+msgid "face (A)"
+msgstr "czoło (A)"
+
+msgid "cards and execution"
+msgstr "karty i wykonanie"
+
+msgid "height of the wires"
+msgstr "wysokość drutów"
+
+msgid "insulators"
+msgstr "izolatory"
+
+msgid "pole up / down"
+msgstr "słup wyżej / niżej"
+
+msgid "lean"
+msgstr "przechył"
+
+msgid "texture of the pole"
+msgstr "tekstura słupa"
+
+msgid "foundation"
+msgstr "fundament"
+
+msgid "The execution and the texture of the cast foundation"
+msgstr "Wykonanie i tekstura fundamentu wylewanego"

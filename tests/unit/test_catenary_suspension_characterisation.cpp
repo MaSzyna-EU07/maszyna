@@ -667,6 +667,7 @@ node 400 0 g1 gantry beam b1 level high side -1 skin s mast m1 1 2 3 mast m2 4 5
 node 400 0 g2 gantry beam b2 level low mast m1 1 2 3 tip 7 8 9 endgantry
 node 800 0 an1 anchor device 0401 network n pole p1 1 2 3 on s1 gantry g1 2 toward 4 5 6 distance 12.5 color red top_color blue elongation 0.125 missing 2 ground -0.75 height 6.25 rope_height 5.5 insulators old guide old dismantled looted dismantled_weights scattered dismantled_lift 0.5 skin k pole_lift -1.5 foundation 1 2 guy 30 4 0 22 0 0 endanchor
 node 800 0 an2 anchor device 0402 pole p2 1 2 3 toward 4 5 6 dismantled_weights scrapped dismantled_lift 3 endanchor
+node 800 0 an3 anchor pole p3 1 2 3 on s2 file siec/sasiedni.scm toward 4 5 6 endanchor
 node 500 0 e1 earthing skin k line l2 wires worn from p1 to p9 start anchor end none holder p3 arm long away nojumper bare limiter far new feeder_arm f1 lpn_model m.t3d holder_skin hs jumper_shift 0.5 raise 0.25 shift -0.125 holder p4 jumper_shift 3 endearthing
 node 500 0 e2 earthing poles p1 p2 p3 holder p2 limiter near holder p7 arm endearthing
 node 500 0 e3 earthing start bogus wires shiny holder p1 raise x bogus endearthing
@@ -696,6 +697,7 @@ node 400 0 g1 gantry beam b1 level high side -1 skin s mast m1 1.000 2.000 3.000
 node 400 0 g2 gantry beam b2 level low side 1 mast m1 1.000 2.000 3.000 tip 7.000 8.000 9.000 endgantry
 node 800 0 an1 anchor device 0401 network n pole p1 1.000 2.000 3.000 on s1 gantry g1 2 toward 4.000 5.000 6.000 distance 12.5 color red top_color blue elongation 0.125 missing 2 ground -0.75 height 6.250 rope_height 5.500 insulators old guide old dismantled looted dismantled_weights scattered dismantled_lift 0.500 skin k pole_lift -1.500 guy 30.00 4.000 0.000 22 0 0 foundation 1 2 endanchor
 node 800 0 an2 anchor device 0402 pole p2 1.000 2.000 3.000 toward 4.000 5.000 6.000 distance 700.0 dismantled_weights scrapped dismantled_lift 1.000 endanchor
+node 800 0 an3 anchor device 0461 pole p3 1.000 2.000 3.000 on s2 file siec/sasiedni.scm toward 4.000 5.000 6.000 distance 700.0 endanchor
 node 500 0 e1 earthing skin k line l2 wires worn from p1 to p9 start anchor holder p3 arm long away raise 0.25 shift -0.125 nojumper bare jumper_shift 0.5 limiter far feeder_arm f1 lpn_model m.t3d holder_skin hs new holder p4 jumper_shift 1 endearthing
 node 500 0 e2 earthing poles p1 p2 p3 holder p2 limiter near endearthing
 node 300 0 d1 disconnector number 19 state open from c1 s1 to c2 s2 card 0611 on s1 height 7.5 from_at 2.5 to_at -3 other_side enddisconnector
