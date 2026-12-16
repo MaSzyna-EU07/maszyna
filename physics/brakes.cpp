@@ -13,6 +13,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 */
 
 #include "stdafx.h"
+#include <numbers>
 #include "physics/brakes.h"
 #include <typeinfo>
 #include "physics/vehicle.h"
@@ -368,19 +369,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	using enum weather_physics::brake_material;
 	switch (i_mat)
 	{
 	case bp_FR513:
 	case bp_FR510:
 	case bp_Cosid:
-		Material = weather_physics::brake_material::composite;
+		Material = composite;
 		break;
 	case bp_D1:
 	case bp_D2:
-		Material = weather_physics::brake_material::disc;
+		Material = disc;
 		break;
 	default:
-		Material = weather_physics::brake_material::cast_iron;
+		Material = cast_iron;
 	}
 }
 
@@ -2336,9 +2338,9 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	Nozzles[6] = 0.9;
 
 	{
-		for (int i = 0; i < 11; ++i)
+		for (auto &nozzle : Nozzles)
 		{
-			Nozzles[i] = Nozzles[i] * Nozzles[i] * 3.14159 / 4000;
+			nozzle = nozzle * nozzle * std::numbers::pi / 4000;
 		}
 	}
 }

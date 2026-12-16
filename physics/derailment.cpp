@@ -409,8 +409,7 @@ bool limit_answers_for(verdict const &Verdict, vehicle_state const &Vehicle, tra
 }
 
 verdict limited_verdict(verdict const &Verdict, bool const Held, double const Velocity, double const Limit) {
-	auto const trusted{trusted_speed(Limit)};
-	if (Verdict.result == outcome::none || false == Held || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
+	if (auto const trusted{trusted_speed(Limit)}; Verdict.result == outcome::none || false == Held || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
 		return Verdict;
 	}
 	auto result{Verdict};

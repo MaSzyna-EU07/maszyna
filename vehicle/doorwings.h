@@ -89,13 +89,13 @@ struct fold_times {
 	float hold{0.f};
 };
 
-// the times of a folding door over Range at the speeds of the .fiz, with Hold seconds of hold on closing; a speed of
+// the times of a folding door over Range at the speeds of the .fiz, with Holdtime seconds of hold on closing; a speed of
 // zero leaves the door where it is, as it did at the constant speed
-inline fold_times fold_times_of(float const Range, float const Openspeed, float const Closespeed, float const Hold) {
+inline fold_times fold_times_of(float const Range, float const Openspeed, float const Closespeed, float const Holdtime) {
 	fold_times times;
 	times.open = Openspeed > 0.f ? Range / Openspeed : 0.f;
 	times.close = Closespeed > 0.f ? Range / Closespeed : 0.f;
-	times.hold = std::max(0.f, Hold);
+	times.hold = std::max(0.f, Holdtime);
 	return times;
 }
 
@@ -204,11 +204,11 @@ inline bool fold_move_towards(float &Position, float const Target, float const R
 	return false;
 }
 
-// the rocking of the wings at the time Held since they began to hold for Hold seconds: towards the closed door (a
+// the rocking of the wings at the time Held since they began to hold for Holdtime seconds: towards the closed door (a
 // negative angle) and back, swelling and fading over the hold
-inline float fold_rock(fold_rocking const &Rocking, float const Held, float const Hold) {
+inline float fold_rock(fold_rocking const &Rocking, float const Held, float const Holdtime) {
 	constexpr auto pi{std::numbers::pi_v<float>};
-	auto const swell{std::sin(pi * std::clamp(Held / Hold, 0.f, 1.f))};
+	auto const swell{std::sin(pi * std::clamp(Held / Holdtime, 0.f, 1.f))};
 	return -Rocking.amplitude * swell * (0.5f - 0.5f * std::cos(2.f * pi * Rocking.frequency * Held + Rocking.phase));
 }
 
@@ -230,8 +230,8 @@ inline float fold_advance(fold_state &State, float const Position, float const R
 			continue;
 		}
 		auto const end{State.opening ? Range : 0.f};
-		auto const holding{false == State.hold_done};
-		if (false == fold_move_towards(position, holding ? Range * fold_hold_at : end, Range, State.opening, State.times, time) || false == holding) {
+		if (auto const holding{false == State.hold_done};
+		    false == fold_move_towards(position, holding ? Range * fold_hold_at : end, Range, State.opening, State.times, time) || false == holding) {
 			break; // the time ran out on the way, or the door is at the end
 		}
 		State.hold_left = State.times.hold;
@@ -253,7 +253,7 @@ struct wing_spec {
 // the kind of wing animation with the given name of DoorOpenMethod, in any letter case
 inline std::optional<int> type_from_name(std::string_view const Name) {
 	std::string name{Name};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	if (name == "shift") {
 		return shift_type;
 	}
@@ -288,7 +288,7 @@ inline std::optional<float> number_from_text(std::string const &Text) {
 inline std::string parse_spec(std::vector<std::string> const &Tokens, wing_spec &Spec) {
 	for (std::size_t index = 0; index < Tokens.size(); index += 2) {
 		std::string key{Tokens[index]};
-		std::transform(key.begin(), key.end(), key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+		std::ranges::transform(key, key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 		if (index + 1 >= Tokens.size()) {
 			return "no value for \"" + key + "\"";
 		}
@@ -317,7 +317,7 @@ inline std::string parse_spec(std::vector<std::string> const &Tokens, wing_spec 
 // whether the token is one of the keys of an animdoor block, in any letter case
 inline bool is_spec_key(std::string const &Token) {
 	std::string key{Token};
-	std::transform(key.begin(), key.end(), key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(key, key.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return key == "type:" || key == "range:" || key == "rangeout:";
 }
 
@@ -359,13 +359,13 @@ std::string read_spec(Parser_ &Parser, wing_spec &Spec) {
 
 // the spec given for the wing with the given number, or null when the wing animates as the .fiz says
 inline wing_spec const *find(std::vector<wing_spec> const &Specs, int const Number) {
-	auto const lookup{std::find_if(Specs.begin(), Specs.end(), [Number](wing_spec const &Spec) { return Spec.number == Number; })};
+	auto const lookup{std::ranges::find_if(Specs, [Number](wing_spec const &Spec) { return Spec.number == Number; })};
 	return lookup != Specs.end() ? &(*lookup) : nullptr;
 }
 
 // keeps the spec of a wing; a later entry for the same wing replaces the earlier one
 inline void store(std::vector<wing_spec> &Specs, wing_spec const &Spec) {
-	auto lookup{std::find_if(Specs.begin(), Specs.end(), [&Spec](wing_spec const &Stored) { return Stored.number == Spec.number; })};
+	auto lookup{std::ranges::find_if(Specs, [&Spec](wing_spec const &Stored) { return Stored.number == Spec.number; })};
 	if (lookup != Specs.end()) {
 		*lookup = Spec;
 	}
