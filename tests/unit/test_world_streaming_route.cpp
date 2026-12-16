@@ -92,7 +92,7 @@ struct FakeTrack {
 std::vector<std::unique_ptr<FakeTrack>> line(int const Count, double const Length, double const X = 0.0) {
 	std::vector<std::unique_ptr<FakeTrack>> tracks;
 	for (int index = 0; index < Count; ++index) {
-		auto &track{tracks.emplace_back(std::make_unique<FakeTrack>())};
+		auto const &track{tracks.emplace_back(std::make_unique<FakeTrack>())};
 		track->segment = {{X + index * Length, 0.0, 0.0}, {X + (index + 1) * Length, 0.0, 0.0}};
 		if (index > 0) {
 			track->previous = tracks[index - 1].get();
@@ -157,7 +157,7 @@ TEST_CASE("world.streaming route: a facing switch leads the route along the bran
 	diverging.segment = {{600.0, 0.0, 0.0}, {1100.0, 500.0, 0.0}};
 	auto beyond{line(2, 500.0, 0.0)};
 	// beyond the diverging branch, a line parallel to the straight one
-	for (auto &track : beyond) {
+	for (auto const &track : beyond) {
 		track->segment.from += glm::dvec3{1100.0, 500.0, 0.0};
 		track->segment.to += glm::dvec3{1100.0, 500.0, 0.0};
 	}

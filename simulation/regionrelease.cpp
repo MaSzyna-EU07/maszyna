@@ -164,7 +164,7 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 {
 	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
 	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
-	for (auto *vehicle : Vehicles.sequence())
+	for (auto const *vehicle : Vehicles.sequence())
 	{
 		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
 		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
@@ -359,7 +359,7 @@ void release_nodes(region_objects const &Objects)
 
 std::string refusal_of_models(region_objects const &Objects)
 {
-	for (auto *model : Objects.models)
+	for (auto const *model : Objects.models)
 	{
 		// the sources of smoke keep the address of their model
 		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
