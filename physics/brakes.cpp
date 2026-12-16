@@ -536,6 +536,12 @@ std::vector<double> TLSt::latches() const
 	auto state{TESt4R::latches()};
 	state.emplace_back(LBP);
 	state.emplace_back(EDFlag);
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// the rapid step held between RapidOffSpeed and RapidOnSpeed; only with them, so that the latches of the valves
+		// without them stay as they were
+		state.emplace_back(rapidStage ? 1.0 : 0.0);
+	}
 	return state;
 }
 
@@ -547,6 +553,10 @@ void TLSt::latches(std::vector<double> const &State)
 	TESt4R::latches(State);
 	LBP = State[first + 0];
 	EDFlag = State[first + 1];
+	if (rapidOffSpeed < rapidOnSpeed && State.size() > first + 2)
+	{
+		rapidStage = State[first + 2] != 0.0;
+	}
 }
 
 std::vector<double> TEStED::latches() const
@@ -1983,7 +1993,14 @@ void TLSt::CylinderFlowLSt(double const BCP, double const BVP, double const CVP,
 {
 	double dV;
 	double temp;
-	RapidTemp = RapidTemp + (RM * int(Vel > 55 && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
+	auto rapid{Vel > rapidOnSpeed && (BrakeDelayFlag & bdelay_R) == bdelay_R};
+	if (rapidOffSpeed < rapidOnSpeed)
+	{
+		// RapidOnSpeed, RapidOffSpeed: once in, the rapid step stays until the speed falls under the lower one
+		rapidStage = (BrakeDelayFlag & bdelay_R) == bdelay_R && (Vel > rapidOnSpeed || (rapidStage && Vel > rapidOffSpeed));
+		rapid = rapidStage;
+	}
+	RapidTemp = RapidTemp + (RM * int(rapid) - RapidTemp) * dt / 2;
 	temp = 1 - RapidTemp;
 	if (EDFlag > 0.2)
 		temp = 10000;
@@ -2249,8 +2266,6 @@ void TEStED::CylinderFlow(double const BCP, double const BVP, double const dt, d
 	double temp;
 	RapidTemp = RapidTemp + (RM * int(Vel > RV && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
 	temp = std::max(1 - RapidTemp, 0.001);
-	//  if EDFlag then temp:=1000;
-	//  temp:=temp/(1-);
 
 	// powtarzacz — podwojny zawor zwrotny
 	temp = std::max(LoadC * BCP / temp * std::clamp(1 - EDFlag, 0., 1.), LBP);
@@ -2939,8 +2954,7 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 	double dv;
 	double temp;
 	// rapid
-	auto const &frictionmaterial{*FM};
-	if (auto const &frictionmaterialtype{typeid(frictionmaterial)}; !(frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2))) // jesli zeliwo to schodz
+	if (false == DiscFriction) // jesli zeliwo to schodz
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R && (RV < 0 || (Vel > RV && RapidStatus) || Vel > RV + 20);
 	else // jesli tarczowki, to zostan
 		RapidStatus = (BrakeDelayFlag & bdelay_R) == bdelay_R;
@@ -2954,7 +2968,6 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 		temp = 1;
 	temp = temp / LoadC;
 	// luzowanie CH
-	//  temp:=std::max(BCP,LBP);
 	IMP = std::max(IMP / temp, std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb)));
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
 		IMP = 0;
@@ -3001,6 +3014,11 @@ void TKE::Init(double const PP, double const HPP, double const LPP, double const
 	BVM = 1.0 / (HPP - LPP) * MaxBP;
 
 	BrakeDelayFlag = BDF;
+
+	// the friction material doesn't change after the brake is made, so its kind is checked once here rather than on every step
+	auto const &frictionmaterial{*FM};
+	auto const &frictionmaterialtype{typeid(frictionmaterial)};
+	DiscFriction = (frictionmaterialtype == typeid(TDisk1) || frictionmaterialtype == typeid(TDisk2));
 }
 
 /// <summary>Returns the control reservoir (ZS) pressure.</summary>

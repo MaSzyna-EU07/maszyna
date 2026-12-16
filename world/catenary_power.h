@@ -118,22 +118,21 @@ public:
     void solve( double Dt );
     // napięcie węzła względem szyn
     double voltage( int Node ) const;
-    // napięcie w środku gałęzi (tam przyjmowany jest pojazd): średnia końców minus spadek na połówkach od jej własnego poboru
-    double branch_voltage( int Branch ) const;
     // napięcie w miejscu Position gałęzi (0 - koniec a, 1 - b) przy własnym poborze Current w tym miejscu
     double branch_voltage_at( int Branch, double Position, double Current ) const;
     // prąd w gałęzi od a do b (bez jej własnego poboru)
     double branch_current( int Branch ) const;
     // wyspa węzła (numer części obwodu połączonej gałęziami)
     int island( int Node ) const;
-    // jaka część rekuperacji pojazdów wyspy węzła została przyjęta przez sieć w ostatnim kroku (1 - całość)
-    double regen_scale( int Node ) const;
     // podział na wyspy po zmianie układu (solve robi to sam); czy wyspa węzła ma jakikolwiek zasilacz
     void prepare();
     bool island_powered( int Node ) const;
     // czy wyspa węzła ma zasilacz (nie zwarcie odłącznikiem uszynionym) i czy jest w niej zwarcie z szynami; po prepare()
     bool island_fed( int Node ) const;
     bool island_earthed( int Node ) const;
+    // zasilacz wyspy węzła, który się nie zmienia, gdy obwód dzieli się gdzie indziej (użytkownik 2026-12-13: kolor części sieci w
+    // edytorze): nazwa zasilacza wyspy (bez zwarć z szynami), przy kilku - najmniejsza; pusta - bez zasilacza
+    std::string island_feed( int Node ) const;
 
 private:
     // rozkład wyspy: numeracja, obwiednia, wartości L i D
@@ -238,7 +237,8 @@ struct mapping {
 // buduje obwód. Zasady (tests/catenary/ZASILANIE.md, etap B):
 // - końce połączonych przęseł to jeden węzeł, gdy przęsła mają ten sam zasilacz albo jedno z nich ma nazwę kabiny sekcyjnej
 //   (jak w starej sieci); różne zasilacze - przerwa (izolator sekcyjny, izolowane przęsło naprężenia);
-// - przęsła bieżni wspólnej z tym samym zasilaczem - połączone końcami leżącymi bliżej niż 3 m (łączniki 0640 przy słupach krzyżowych);
+// - przęsła bieżni wspólnej z tym samym zasilaczem - połączone końcami leżącymi bliżej niż 3 m (łączniki 0640 przy słupach krzyżowych),
+//   a gdy żadne nie leżą tak blisko (słupy łańcuchów przesunięte względem siebie) - najbliższą parą końców;
 // - zasilacz przyłączony kablem do najbliższego końca przęsła ze swoją nazwą, w każdej części sieci, w której takie są;
 //   kabina sekcyjna tak samo, ale jej szyna nie ma źródła - łączy części (sieci obu torów);
 // - opór przęsła: przewody + tor (szyny) na długości przęsła.

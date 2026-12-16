@@ -765,35 +765,3 @@ bool TController::is_brake_charging_done() const {
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
 }
-
-void
-TController::UpdateBrakingHelper() {
-
-	if (HelperState > 0 && -AccDesired < fBrake_a0[0] + 2 * fBrake_a1[0] && occupied->Vel > EU07_AI_NOMOVEMENT) {
-		HelperState = 0;
-	}
-
-    switch( HelperState ) {
-        case 0: {
-            if( -AccDesired > fBrake_a0[0] + 8 * fBrake_a1[0] ) {
-                HelperState = 1;
-            }
-            break;
-        }
-        case 1: {
-            if( -AccDesired > fBrake_a0[0] + 12 * fBrake_a1[0] ) {
-                HelperState = 2;
-            }
-            break;
-        }
-        case 2: {
-            if( -AccDesired > 0 && -ActualProximityDist > 5 ) {
-                HelperState = 3;
-            }
-            break;
-        }
-        default: {
-            break;
-        }
-    }
-}

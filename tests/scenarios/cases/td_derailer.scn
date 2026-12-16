@@ -1,0 +1,52 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// a derailer (wykolejnica) as the sceneries have it (kolejowe/wyk_tymcz_1l.inc): an ordinary track, short (the one of
+// wk_kopalniazjazd in calkowo_v2 some 4 m), which the event `switch 0 <track> 1` closes: the track gets the damage flag
+// of no rails (128), a vehicle on it derails, the AI sees 0 km/h on it; `switch 2 <track> 0` opens it again. Laid on
+// its own in the fields west of the line of td.scn: autotest_wk_a (z 500-700, towards z 1000), the derailer
+// autotest_wk (z 700 to vars.wk_end, vars.wk_length long), then autotest_wk_b, laid the other way (its point 1 at
+// z 920, point 2 at the end of the derailer), so that a trainset on it, facing its point 2, runs onto the derailer from
+// the other end.
+node -1 0 autotest_wk_a track normal 200.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-150.0 0.2 500.0  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+-150.0 0.2 700.0  0.0  //point 2
+0
+{{wk_a_events}}
+endtrack
+node -1 0 autotest_wk track normal {{wk_length}} 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-150.0 0.2 700.0  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+-150.0 0.2 {{wk_end}}  0.0  //point 2
+0
+endtrack
+node -1 0 autotest_wk_b track normal 200.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-150.0 0.2 920.0  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+-150.0 0.2 {{wk_end}}  0.0  //point 2
+0
+endtrack
+
+// the events of wyk_tymcz_1l.inc: closing (at once there, after vars.close_delay here) and opening (after 2 s there,
+// after vars.open_delay here). The launcher fires vars.start_events once at the start (the scenery starts at 10:34)
+event autotest_wk_stop switch {{close_delay}} autotest_wk 1 endevent
+event autotest_wk_v20 switch {{open_delay}} autotest_wk 0 endevent
+event autotest_wk_start multiple 0 none {{start_events}} endevent
+// vars.signal: the shunting signal of wyk_tymcz_1l.inc, a memory cell telling the AI SetVelocity 0 0 by the derailer
+// closed and ShuntVelocity 20 0 by it open, read by the getvalues event vars.wk_a_events hang on autotest_wk_a; or
+// nothing, a derailer without one
+{{signal}}
+node -1 0 autotest_wk_launcher eventlauncher 0 0 0 -1 none 1034 autotest_wk_start end
+
+// an EU07 with an AI driver and no timetable standing on track 1 of Stacja1 (where td.scn keeps its timetable
+// train) logs its physics, when the train of the case has no driver (vars.standing)
+{{standing}}
+
+trainset none {{track}} {{offset}} {{velocity}}
+{{consist}}
+endtrainset

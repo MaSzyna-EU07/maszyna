@@ -69,8 +69,6 @@ class swapchain
 	acquire_result acquire(std::uint32_t const Frame, std::uint32_t const Generated = 0);
 	// the window has no size to draw into (minimized); the main thread only, as glfw wants
 	bool minimized() const;
-	// the image acquired, from undefined to cleared with Colour (linear) and ready to be shown
-	void record_clear(command_stream *Commands, glm::vec4 const &Colour) const;
 	// the image acquired and its view
 	VkImage image() const
 	{
@@ -166,6 +164,11 @@ class swapchain
 	{
 		return m_srgb;
 	}
+	// the images can be copied from (a screenshot of the window as shown)
+	bool Readable() const
+	{
+		return readableImages;
+	}
 
   private:
 	// false: no swapchain, Reason says why (m_devicelost: the device is gone, anything else may be tried again); a minimized window
@@ -202,6 +205,7 @@ class swapchain
 	// the settings the swapchain was made for
 	bool m_vsync{false};
 	bool m_srgb{false};
+	bool readableImages{false};
 	bool m_rebuild{false};
 	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
 	// (said in the log once)

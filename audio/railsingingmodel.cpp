@@ -11,16 +11,14 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/railsingingmodel.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <complex>
 #include <initializer_list>
-#include <cstddef>
-#include <cstdint>
+#include <iterator>
 #include <numbers>
+#include <numeric>
 #include <random>
 #include <utility>
-#include <vector>
 
 namespace audio::rail_singing {
 
@@ -632,6 +630,96 @@ double load_share( double const AxleLoad, double const Exponent, tuning const &T
     return std::pow( load / Tuning.load_reference, Exponent );
 }
 
+// a third of an octave of the wavelengths of the roughness of the rail and the wheels, of CNOSSOS-EU, Directive (EU) 2015/996,
+// Annex II, Appendix G: the roughness of the rail of an average network and of a wheel braked with composite blocks (Table
+// G-1), dB, and the contact filter of a wheel of 920 mm under each of contactLoads (Table G-2), dB
+struct RoughnessBand {
+    double wavelength; // mm
+    double rail;
+    double wheel;
+    std::array<double, 3> contact;
+};
+// the bands the band of the singing falls into from 36 to 360 km/h, the shortest wavelength first
+std::array<RoughnessBand, 11> constexpr roughnessBands { {
+    { 8.0, -6.0, -6.9, { -12.6, -13.5, -14.0 } },
+    { 10.0, -5.0, -7.1, { -12.0, -12.0, -12.0 } },
+    { 12.0, -4.0, -7.3, { -8.5, -11.4, -12.5 } },
+    { 16.0, -3.0, -7.3, { -5.8, -8.5, -11.5 } },
+    { 20.0, -2.0, -7.2, { -3.8, -5.8, -9.0 } },
+    { 25.0, -1.0, -6.8, { -2.5, -3.8, -5.8 } },
+    { 31.5, 0.0, -6.3, { -1.6, -2.5, -3.7 } },
+    { 40.0, 1.0, -5.2, { -0.9, -1.6, -2.2 } },
+    { 50.0, 2.0, -4.9, { -0.5, -0.9, -1.3 } },
+    { 63.0, 3.0, -4.6, { -0.2, -0.5, -0.6 } },
+    { 80.0, 4.0, -4.3, { 0.0, -0.2, -0.2 } } } };
+// kN, the loads of Table G-2. the table names them axle loads; taken as those of a wheel, half the load of the axle, they span
+// the axles of 5 to 20 t that run on the rails, as the contact patch the filter is of is that of one wheel
+std::array<double, 3> constexpr contactLoads { 25.0, 50.0, 100.0 };
+double constexpr gravity { 9.81 }; // m/s2
+
+// the value the given function takes of the bands at the given wavelength, between two bands on a logarithmic scale of the
+// wavelength, and that of the band at the end beyond the bands
+template <typename Value_>
+double atWavelength( double const wavelength, Value_ const &value ) {
+
+    auto const upper {
+        std::ranges::find_if( roughnessBands, [ wavelength ]( RoughnessBand const &band ) { return band.wavelength >= wavelength; } ) };
+    if( upper == std::begin( roughnessBands ) ) {
+        return value( roughnessBands.front() );
+    }
+    if( upper == std::end( roughnessBands ) ) {
+        return value( roughnessBands.back() );
+    }
+    auto const &lower { *std::prev( upper ) };
+    auto const share { std::log( wavelength / lower.wavelength ) / std::log( upper->wavelength / lower.wavelength ) };
+    return std::lerp( value( lower ), value( *upper ), share );
+}
+
+// the contact filter of the band for a wheel under the given load, kN, between the loads of the table on a logarithmic scale,
+// and that of the load at the end beyond them
+double contactFilter( RoughnessBand const &band, double const wheelLoad ) {
+
+    auto const load { std::clamp( wheelLoad, contactLoads.front(), contactLoads.back() ) };
+    std::size_t const lower { load <= contactLoads[ 1 ] ? 0u : 1u };
+    auto const share { std::log( load / contactLoads[ lower ] ) / std::log( contactLoads[ lower + 1 ] / contactLoads[ lower ] ) };
+    return std::lerp( band.contact[ lower ], band.contact[ lower + 1 ], share );
+}
+
+// the level of the rolling noise of an axle in the band of the singing, dB, as CNOSSOS-EU reckons it (Annex II, 2.3.2,
+// (2.3.7) and (2.3.8)): the roughness of the rail and that of the wheel at the wavelength the speed turns the band into (f =
+// v / lambda), added up as energies, with the contact filter of the load. the transfer functions to the sound depend on neither
+// the speed nor the load, so they drop out of a level taken against another one
+double rollingLevel( double const speed, double const axleLoad, tuning const &settings ) {
+
+    auto const wavelength { speed / 3.6 / settings.bandFrequency * 1000.0 };
+    auto const wheelLoad { 0.5 * axleLoad * gravity };
+    return atWavelength(
+        wavelength,
+        [ wheelLoad ]( RoughnessBand const &band ) {
+            return 10.0 * std::log10( std::pow( 10.0, band.rail / 10.0 ) + std::pow( 10.0, band.wheel / 10.0 ) )
+                + contactFilter( band, wheelLoad ); } );
+}
+
+// the volume of the source of axlesReference axles of the train, from its speed and the load of its axles, against that of
+// the reference speed and load. 0 for a train too slow to sound
+double sourceLevel( train const &heardTrain, tuning const &settings ) {
+
+    auto const speed { std::abs( heardTrain.speed ) };
+    if( speed <= settings.speed_silent ) {
+        return 0.0;
+    }
+    auto const load { heardTrain.axle_load > 0.0 ? heardTrain.axle_load : settings.load_reference };
+    auto const level {
+        rollingLevel( speed, load, settings ) - rollingLevel( settings.speed_reference, settings.load_reference, settings ) };
+    return std::min( settings.source_cap, decibels( level ) ) * smooth_step( settings.speed_silent, settings.speed_full, speed );
+}
+
+// how much louder than axlesReference axles the axles of the train are, added up as sound powers
+double axlesShare( train const &heardTrain, tuning const &settings ) {
+
+    return std::min( settings.axlesCap, std::sqrt( std::max( 0.0, heardTrain.axles ) / settings.axlesReference ) );
+}
+
 } // namespace
 
 namespace {
@@ -651,17 +739,13 @@ double fade_in( double const Distance, tuning const &Tuning ) {
 }
 
 // what a source of the train gives the listener at the far end of the way: the volume of the source, the given share of the
-// loss along the rails, the fade by the train itself
+// loss along the rails, the giving way to the wheels near the train
 double heard_level( path const &Way, train const &Train, double const LossShare, tuning const &Tuning ) {
 
-    auto const speed { std::abs( Train.speed ) };
-    if( speed <= Tuning.speed_silent || Way.distance > Tuning.search_distance ) {
+    if( Way.distance > Tuning.search_distance ) {
         return 0.0;
     }
-    auto const source {
-        std::min( Tuning.source_cap, std::pow( speed / Tuning.speed_reference, Tuning.speed_exponent ) )
-        * smooth_step( Tuning.speed_silent, Tuning.speed_full, speed )
-        * std::min( Tuning.load_cap, load_share( Train.axle_load, Tuning.load_exponent, Tuning ) ) };
+    auto const source { sourceLevel( Train, Tuning ) * axlesShare( Train, Tuning ) };
     auto const loss {
         Tuning.decay_welded * std::max( 0.0, Way.distance )
         + Tuning.loss_joint * std::max( 0.0, Way.joints )
@@ -671,7 +755,7 @@ double heard_level( path const &Way, train const &Train, double const LossShare,
         * source
         * std::pow( 10.0, -LossShare * loss / 20.0 )
         * fade_in( Way.distance, Tuning )
-        * ( 1.0 + ( decibels( Tuning.near_boost ) - 1.0 ) * closeness( Way.distance, Tuning ) ) };
+        * ( 1.0 - closeness( Way.distance, Tuning ) ) };
 
     return ( result < Tuning.audible ? 0.0 : result );
 }
@@ -722,8 +806,61 @@ heard hear( path const &Way, train const &Train, tuning const &Tuning ) {
     result[ index( part::smacks_far ) ] = smacks * std::sin( smack_turn );
     result[ index( part::plums_near ) ] = plums * std::cos( plum_turn );
     result[ index( part::plums_far ) ] = plums * std::sin( plum_turn );
-    result[ index( part::voice ) ] = singing * closeness( Way.distance, Tuning );
     return result;
+}
+
+heard HearWheels( train const &heardTrain, tuning const &settings ) {
+
+    auto const singing { settings.volume * sourceLevel( heardTrain, settings ) * decibels( settings.near_boost ) };
+    auto const smacks { singing * smack_share( heardTrain, settings ) };
+    heard result {};
+    result[ index( part::singing ) ] = singing;
+    result[ index( part::smacks_near ) ] = smacks;
+    result[ index( part::plums_near ) ] = smacks;
+    result[ index( part::voice ) ] = singing;
+    return result;
+}
+
+double EffectiveAxles( std::span<AxleGroup const> groups, double const lossPerMetre ) {
+
+    return std::accumulate(
+        std::begin( groups ), std::end( groups ), 0.0,
+        [ lossPerMetre ]( double const sum, AxleGroup const &group ) {
+            return sum + group.axles * std::pow( 10.0, -lossPerMetre * std::max( 0.0, group.distance ) / 10.0 ); } );
+}
+
+double CabShare( double const soundproofing, double const distance, double const reference, tuning const &settings ) {
+
+    if( soundproofing <= 0.0 || reference <= 0.0 ) {
+        // nothing is heard anyway
+        return 1.0;
+    }
+    // the distance law of the audio, from the reference distance taken down by the soundproofing, against it in full
+    auto const applied {
+        soundproofing * InverseDistance( distance, reference * soundproofing, settings.rolloff )
+        / InverseDistance( distance, reference, settings.rolloff ) };
+    return std::min( 1.0, decibels( -settings.cabLoss ) / applied );
+}
+
+double InverseDistance( double const distance, double const reference, double const rolloff ) {
+
+    if( reference <= 0.0 ) {
+        return 1.0;
+    }
+    return reference / ( reference + rolloff * ( std::max( distance, reference ) - reference ) );
+}
+
+double PointShare( std::span<AxleGroup const> groups, double const pointDistance, tuning const &settings ) {
+
+    // what the audio leaves of the point, and of every group were it played from where it is
+    auto const point { InverseDistance( pointDistance, settings.pointReference, settings.rolloff ) };
+    auto const power {
+        std::accumulate(
+            std::begin( groups ), std::end( groups ), 0.0,
+            [ point, &settings ]( double const sum, AxleGroup const &group ) {
+                auto const ratio { InverseDistance( group.distance, settings.pointReference, settings.rolloff ) / point };
+                return sum + group.axles * ratio * ratio; } ) };
+    return std::min( settings.axlesCap, std::sqrt( power / settings.axlesReference ) );
 }
 
 heard combine( heard const &First, heard const &Second ) {

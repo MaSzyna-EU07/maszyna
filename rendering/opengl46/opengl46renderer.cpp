@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
+#include "rendering/common/exposure.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
@@ -41,6 +42,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "rendering/common/snowwakeview.h"
+#include "utilities/crashdump.h"
+#include "utilities/hardwareinfo.h"
 #include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -162,6 +165,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	{
 		// dlss is of the vulkan renderer only: the temporal anti-aliasing of this one instead
 		WriteLog("gfx.antialiasing dlss isn't available with opengl, using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+	}
+	else if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+	{
+		// so is fsr
+		WriteLog("gfx.antialiasing fsr isn't available with opengl, using taa");
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
@@ -756,6 +765,9 @@ bool opengl46_renderer::Render()
 		m_sunlight = Global.DayLight;
 		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
 		setup_tree_wind();
+		// what the tonemapping makes of the image, which the script screens drawn as displays undo
+		scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+		scene_ubs.screen_white_balance = glm::vec4{Global.gfx_skippipeline ? glm::vec3{0.f} : gfx::exposure_settings::white_balance(), 0.f};
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
@@ -799,6 +811,9 @@ bool opengl46_renderer::Render()
 	{
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
+		// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
+		insectPlaces.Reset();
+		butterflyAtlasTried = false;
 		m_skyocclusion.clear();
 		m_snowwake.Clear();
 		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
@@ -1557,6 +1572,7 @@ void opengl46_renderer::draw_debug_ui()
     	        ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
     	        ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
     	        ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+    	        ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
     	    }
     	    auto info{m_instancecull.info()};
     	    if (Global.gfx_gpucull_shadows)
@@ -2037,7 +2053,12 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			Render_grass(future);
 			gpupart("snow");
 			Render_snow(future);
+			gpupart("insects");
+			renderInsectPlaces(future);
 		}
+		// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
+		gpupart("moths");
+		renderMoths(future);
 
         Render_vr_models();
 
@@ -3297,6 +3318,21 @@ void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float 
 	m_geometry.touch( Bank, Priority );
 }
 
+bool opengl46_renderer::Streams_Banks() const
+{
+	return true;
+}
+
+bool opengl46_renderer::Bank_Settled( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	return m_geometry.settled( Bank, Priority );
+}
+
+bool opengl46_renderer::Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data )
+{
+	return m_geometry.supply( Bank, Data );
+}
+
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 bool opengl46_renderer::Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset)
 {
@@ -3327,6 +3363,11 @@ void opengl46_renderer::Erase(gfx::geometry_handle const &Geometry)
 {
 	m_chunkspheres.erase(static_cast<std::uint64_t>(Geometry));
 	m_geometry.erase(Geometry);
+}
+
+void opengl46_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	m_geometry.clear(Bank);
 }
 
 // provides direct access to index data of specfied chunk
@@ -5593,11 +5634,100 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
-	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, [this](glm::mat4 const &Modelview) {
-		model_ubs.set_modelview(Modelview);
-		model_ubo->update(model_ubs);
-	})};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, modelview)};
 	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
+	// the butterflies and the flies over the grass drawn (none when no grass was)
+	auto const insects{gfx::FieldInsects::Now()};
+	if ((triangles > 0) && insects.Any())
+	{
+		auto const atlas{butterflyAtlas()};
+		if (atlas != null_handle)
+		{
+			m_textures.bind(4, atlas);
+		}
+		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsects(view, modelview, insects, atlas != null_handle));
+	}
+}
+
+// the atlas of the butterflies and the moths, fetched the first time; null_handle without it (looked up quietly, only the flies are
+// drawn then)
+texture_handle opengl46_renderer::butterflyAtlas()
+{
+	if (false == butterflyAtlasTried)
+	{
+		butterflyAtlasTried = true;
+		butterflyAtlasHandle = gfx::ButterflyAtlasThere() ? Fetch_Texture("fx/butterflies") : null_handle;
+	}
+	return butterflyAtlasHandle;
+}
+
+// hands a modelview to the model block of the draws which follow
+void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
+{
+	model_ubs.set_modelview(modelview);
+	model_ubo->update(model_ubs);
+}
+
+// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
+void opengl46_renderer::renderMoths(glm::mat4 const &future)
+{
+	auto const &swarms{gfx::Moths.Swarms()};
+	if (swarms.empty())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	if (atlas == null_handle)
+	{
+		return;
+	}
+	glDebug("render moths");
+	// as a model of a plain material (Diffuse 255, Specular 0)
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	// the atlas at unit 4 (insects.frag)
+	m_textures.bind(4, atlas);
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderMoths(view, m_renderpass.pass_camera.position(), modelview, swarms));
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
+{
+	auto const insects{gfx::FieldInsects::Now()};
+	if (false == insects.Any())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	auto const &places{insectPlaces.Gather(m_renderpass.pass_camera.position(), insects, atlas != null_handle)};
+	if (places.empty())
+	{
+		return;
+	}
+	glDebug("render insects");
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (atlas != null_handle)
+	{
+		m_textures.bind(4, atlas);
+	}
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsectPlaces(view, modelview, places, insects));
 }
 
 void opengl46_renderer::Render_snow(glm::mat4 const &Future)
@@ -7592,6 +7722,8 @@ bool opengl46_renderer::Init_caps()
 	crashreport_add_info("gl_vendor", gl_vendor);
 	crashreport_add_info("gl_version", gl_version);
 	crashreport_add_info("gl_use_vao", gl::vao::use_vao ? "yes" : "no");
+	// the card and the driver the crash reports name: the driver's version as Windows lists it, by the vendor of the context
+	crashdump::SetGpu({hardware::vendor_from_gl(gl_vendor, gl_renderer), 0, gl_renderer, "opengl", gl_version, {}});
 	crashreport_add_info("gfx.skippipeline", Global.gfx_skippipeline ? "yes" : "no");
 
 	WriteLog("MaSzyna OpenGL Renderer");

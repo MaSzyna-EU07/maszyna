@@ -484,6 +484,15 @@ geometry_bank::draw_group() const {
     return draw_group_();
 }
 
+// lets go of every chunk of the bank, for the bank to be filled anew
+void
+geometry_bank::clear() {
+
+    if( streamed() ) { return; }
+    m_chunks.clear();
+    clear_();
+}
+
 // frees subclass-specific resources associated with the bank, typically called when the bank wasn't in use for a period of time
 void
 geometry_bank::release() {
@@ -589,6 +598,16 @@ geometry_bank::ready( float const Priority ) {
     if( false == streamed() ) { return true; }
     touch( Priority );
     return ( state() == residency::resident );
+}
+
+// a bank what is drawn with needn't wait for
+bool
+geometry_bank::settled( float const Priority ) {
+
+    if( false == streamed() ) { return true; }
+    touch( Priority );
+    // a failed bank tried again stays settled while it loads: the failures are reset only when it gets its data
+    return ( state() == residency::resident ) || ( failures() > 0 );
 }
 
 // a streamed bank noted as used, and asked of the streamer when its data isn't there
@@ -738,6 +757,20 @@ geometry_bank::load_now( bool const Pin ) {
     geometry_streamer::instance().register_resident( *this );
 }
 
+// the data of a streamed bank given by the thread which read it
+bool
+geometry_bank::supply( bank_data &Data ) {
+
+    if( false == streamed() ) { return false; }
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( ( state() == residency::resident ) || ( Data.size() != m_chunks.size() ) ) { return false; }
+    take_( Data );
+    geometry_streamer::instance().register_resident( *this );
+    return true;
+}
+
 // geometry bank manager, holds collection of geometry banks
 
 // performs a resource sweep
@@ -840,6 +873,14 @@ geometrybank_manager::erase( gfx::geometry_handle const &Geometry ) {
     if( ( Geometry.bank == 0 ) || ( Geometry.bank > m_geometrybanks.size() ) ) { return; }
 
     bank( Geometry ).first->erase( Geometry );
+}
+
+void
+geometrybank_manager::clear( gfx::geometrybank_handle const &Bank ) {
+
+    if( ( Bank.bank == 0 ) || ( Bank.bank > m_geometrybanks.size() ) ) { return; }
+
+    bank( Bank ).first->clear();
 }
 // draws geometry stored in specified chunk
 void
@@ -951,6 +992,22 @@ geometrybank_manager::touch( gfx::geometrybank_handle const &Bank, float const P
 
     if( false == valid( Bank ) ) { return; }
     bank( Bank ).first->touch( Priority );
+}
+
+// whether what is drawn with the bank needn't wait for it
+bool
+geometrybank_manager::settled( gfx::geometrybank_handle const &Bank, float const Priority ) {
+
+    if( false == valid( Bank ) ) { return true; }
+    return bank( Bank ).first->settled( Priority );
+}
+
+// the data of a streamed bank given by the thread which read it
+bool
+geometrybank_manager::supply( gfx::geometrybank_handle const &Bank, bank_data &Data ) {
+
+    if( false == valid( Bank ) ) { return false; }
+    return bank( Bank ).first->supply( Data );
 }
 
 // whether the bank is streamed

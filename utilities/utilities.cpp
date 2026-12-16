@@ -11,24 +11,14 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
-//#include "stdafx.h"
-//
-//#include <sys/types.h>
-//#include <sys/stat.h>
 #include <charconv>
+#include <chrono>
 #include <mutex>
 #include <ranges>
 #include <format>
 #include <functional>
 #include <string_view>
 #include <unordered_set>
-//#ifndef WIN32
-//#include <unistd.h>
-//#endif
-//
-//#ifdef WIN32
-//#define stat _stat
-//#endif
 
 #include "utilities/utilities.h"
 #include "utilities/lazyrandom.h"
@@ -403,12 +393,14 @@ std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8(
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
-
-	float minutesintegral;
-	auto const minutesfractional{std::modf(Minutes, &minutesintegral)};
+	// counted in whole tenths, a hundredth of a minute given for the error of the float: 3.99 is 4 minutes, not 3 and ten
+	// tenths. a negative time (CompareTime() of a timetable whose times go back), or not a number, is written as 0
+	auto const time{Minutes > 0.f ? std::min(static_cast<double>(Minutes), 1e9) : 0.0};
+	auto const tenths{static_cast<long long>(std::floor(time * 10.0 + 0.1))};
+	auto const wholeminutes{tenths / 10};
 	auto const width{Width - 1};
-	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + minutesintegral).substr(1, 2) : to_string(minutesintegral, 0));
-	return minutes.substr(minutes.size() - width, width) + fractionlabels[static_cast<int>(std::floor(minutesfractional * 10 + 0.1))];
+	auto minutes = std::string(width - 1, ' ') + (Leadingzero ? std::to_string(100 + wholeminutes).substr(1, 2) : std::to_string(wholeminutes));
+	return minutes.substr(minutes.size() - width, width) + fractionlabels[tenths % 10];
 }
 
 int stol_def(const std::string &str, const int &DefaultValue)
@@ -818,11 +810,40 @@ void keep_exists(std::string const &Name, bool const Exists)
 }
 } // namespace load_cache
 
+#ifdef __APPLE__
+namespace
+{
+// the file systems of macOS name the files in utf-8 only. a name of the data is in 1250 and the folders above it (the game folder of
+// the player) in utf-8, so each part of the path is turned into utf-8 on its own
+std::string utf8Path(std::string_view const Path)
+{
+	std::string result;
+	result.reserve(Path.size());
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find('/', start), Path.size())};
+		result += data_text_to_utf8(std::string{Path.substr(start, end - start)});
+		if (end < Path.size())
+		{
+			result += '/';
+		}
+		start = end + 1;
+	}
+	return result;
+}
+} // namespace
+#endif
+
 bool FileExists(std::string const &Filename)
 {
 	if (auto const known{load_cache::exists(Filename)}; known.has_value())
 		return *known;
+#ifdef __APPLE__
+	auto const result{std::filesystem::exists(utf8Path(Filename))};
+#else
 	auto const result{std::filesystem::exists(Filename)};
+#endif
 	load_cache::keep_exists(Filename, result);
 	return result;
 }
@@ -1065,7 +1086,12 @@ std::string on_disk_to_write(std::string const &Filename, bool const Report)
 
 std::string FileCased(std::filesystem::path const &Filename)
 {
+#ifdef __APPLE__
+	// a name of the data in 1250 is looked for as its utf-8 (utf8Path())
+	return file_cased(std::filesystem::path{utf8Path(Filename.string())}, true);
+#else
 	return file_cased(Filename, true);
+#endif
 }
 
 std::string FileOnDisk(std::string const &Filename)
@@ -1076,7 +1102,12 @@ std::string FileOnDisk(std::string const &Filename)
 
 std::string FileOnDiskToWrite(std::string const &Filename)
 {
+#ifdef __APPLE__
+	// as FileCased(): a new file named in 1250 couldn't even be made there
+	return on_disk_to_write(utf8Path(Filename), true);
+#else
 	return on_disk_to_write(Filename, true);
+#endif
 }
 
 std::size_t FilesInAnotherCase()
@@ -1163,24 +1194,33 @@ std::tm utc_tm(std::time_t Time)
 	return tm;
 }
 
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc)
+{
+	auto const seconds = [](std::tm const &Time) {
+		using namespace std::chrono;
+		auto const date{year{Time.tm_year + 1900} / month{static_cast<unsigned>(Time.tm_mon + 1)} / day{static_cast<unsigned>(Time.tm_mday)}};
+		return std::int64_t{sys_days{date}.time_since_epoch().count()} * 86400 + Time.tm_hour * 3600 + Time.tm_min * 60 + Time.tm_sec;
+	};
+	return seconds(Local) - seconds(Utc);
+}
+
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename)
 {
 
 	auto const extensionpos{Filename.rfind('.')};
+	auto const folderend{Filename.find_last_of("/\\")};
+	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
-	if (extensionpos == std::string::npos)
+	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
+	// folder above (..) aren't an extension
+	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}
-
-	if (extensionpos != Filename.rfind("..") + 1)
-	{
-		// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
-		Filename.erase(extensionpos);
-		return true;
-	}
-	return false;
+	// we can get extension for .mat or, in legacy files, some image format. just trim it and set it to material file extension
+	Filename.erase(extensionpos);
+	return true;
 }
 
 void erase_leading_slashes(std::string &Filename)

@@ -58,7 +58,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -87,7 +86,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             vehicle->m_offtrackupdatedue -= frame;
             if( took > off_track_slow && vehicle->m_offtrackupdatedue <= 0.0 ) {
                 vehicle->m_offtrackupdatedue = 1.0;
-                ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
+                WriteLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
             }
         }
     private:
@@ -167,6 +166,10 @@ bool TDynamicObject::Update(double dt, double dt1)
     if( false == Global.test.enabled ) {
         updateWheelAngles( dt1 );
     }
+    if( kinematic.resumed ) {
+        kinematic.resumed = false;
+        resumePantographs();
+    }
     updateCurrentCollectors( dt1 );
     // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
     if( false == Global.test.enabled ) {
@@ -196,6 +199,94 @@ bool TDynamicObject::Update(double dt, double dt1)
 	return true; // Ra: chyba tak?
 }
 
+void TDynamicObject::UpdateKinematic(double const Deltatime)
+{
+    if( Deltatime == 0.0 || MyTrack == nullptr || false == bEnabled ) {
+        return;
+    }
+    tp.Velmax = MyTrack->VelocityGet();
+    if( Mechanik != nullptr ) {
+        Timer::subsystem.vehicles_ai.start();
+        Mechanik->Update( Deltatime );
+        Timer::subsystem.vehicles_ai.stop();
+    }
+    auto const distance { GetdMoveLen() + physics->KinematicMovement( Deltatime, tp.Velmax ) };
+    if( Mechanik != nullptr ) {
+        Mechanik->MoveDistanceAdd( distance );
+    }
+    // the axles moved along the tracks, as Move() does; the vehicle is placed by them in PlaceKinematic()
+    m_placefrom = vPosition;
+    m_placetime = Deltatime;
+    m_future_movement = {};
+    if( physics->OffTrack.active() ) {
+        // not going kinematically off the track, but should it: on the ground, as Move() has it
+        Move( distance );
+        m_future_movement = ( vPosition - m_placefrom ) / Deltatime * Timer::GetDeltaRenderTime();
+    }
+    else {
+        move_axles( distance );
+        watch_fork_entries( distance );
+        m_placedue = ( distance != 0.0 ) || m_offtrackplaced;
+    }
+    if( false == bEnabled ) {
+        // left the tracks
+        bDynamicRemove = true;
+        m_placedue = false;
+        return;
+    }
+    ResetdMoveLen();
+    if( physics->LoadStatus() ) {
+        LoadUpdate();
+    }
+    update_exchange( Deltatime );
+}
+
+void TDynamicObject::EndKinematic()
+{
+    kinematic.active = false;
+    kinematic.resumed = true;
+    // the wires the pantographs touched when the consist went kinematically are far behind: they're looked for anew where the
+    // vehicle is (vehicle_table::update_traction())
+    for( int i = 0; ( pants != nullptr ) && ( i < iAnimType[ ANIM_PANTS ] ); ++i ) {
+        pants[ i ].fParamPants->hvPowerWire = nullptr;
+    }
+}
+
+// physics.lod: the kinematic steps don't move the arms of the pantographs, but the arms kept touching the wire the whole time, its
+// height changing along the line. so the raised pantographs whose arms the air moves touch the wire found over them, and the
+// vehicle has the voltage of that wire from the first step: none only where the wire has none
+void TDynamicObject::resumePantographs()
+{
+    if( ( pants == nullptr ) || ( false == pantographArmsDriven() ) ) {
+        return;
+    }
+    for( int i = 0; i < iAnimType[ ANIM_PANTS ]; ++i ) {
+        auto *pantograph { pants[ i ].fParamPants };
+        if( ( false == physics->pantographs[ PantographEnd( i ) ].is_active )
+         || ( pantograph->PantWys < 0.0 )
+         || ( ( pantograph->hvPowerWire == nullptr ) && Global.bLiveTraction ) ) {
+            // down, broken, or without a wire over it
+            continue;
+        }
+        pantograph->ReachWire();
+    }
+}
+
+bool TDynamicObject::PlaceKinematic()
+{
+    if( false == m_placedue ) {
+        return false;
+    }
+    m_placedue = false;
+    m_offtrackplaced = false;
+    place_by_axles();
+    // and where its physics has it, as a step by the forces passes it (moveByPhysics()): what frame 7 to an external program reports
+    physics->SetLoc( { -vPosition.x, vPosition.z, vPosition.y } );
+    m_future_movement = ( vPosition - m_placefrom ) / m_placetime * Timer::GetDeltaRenderTime();
+    return ( m_forkbogies.Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::front ].Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::rear ].Switch != nullptr );
+}
 namespace {
 
 // the radius of the curve under a vehicle on a curved body, from the turn of the track between its outer axles about the vertical at
@@ -218,6 +309,19 @@ double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, 
 }
 
 } // namespace
+
+TTrack const *TDynamicObject::track_without_rails() const {
+
+    if( ( MyTrack != nullptr ) && ( ( MyTrack->iDamageFlag & dtrack_norail ) != 0 ) ) {
+        return MyTrack;
+    }
+    for( auto const *track : { Axle0.GetTrack(), Axle1.GetTrack() } ) {
+        if( ( track != nullptr ) && derailment::rails_missing( track->iDamageFlag, track->iCategoryFlag ) ) {
+            return track;
+        }
+    }
+    return nullptr;
+}
 
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
@@ -270,6 +374,11 @@ void TDynamicObject::updateTrackParameters()
     rails_on_track( tp );
     tp.CategoryFlag = MyTrack->iCategoryFlag & 15;
     tp.DamageFlag = MyTrack->iDamageFlag;
+    // a derailer closed runs the vehicle off the rails as its leading axle gets onto it, not only once the axle it's tied to,
+    // the trailing one, does, a bogie spacing (some 20 m on a coach) later
+    if( track_without_rails() != nullptr ) {
+        tp.DamageFlag |= dtrack_norail;
+    }
     tp.QualityFlag = MyTrack->iQualityFlag;
     tp.Name = &MyTrack->name();
     snow_on_track( tp );
@@ -417,10 +526,6 @@ void TDynamicObject::switchOffMainsWithoutBattery()
                 // NOTE: this isn't universal behaviour
                 // TODO: have this dependant on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
-/*
-                physics->PantFront( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-                physics->PantRear( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-*/
             }
         }
     }
@@ -581,14 +686,6 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         // TotalCurrent to bedzie prad nietrakcyjny (niezwiazany z napedem)
         double fCurrent = physics->CatenaryCurrent();
         // fCurrent+=fabs(physics->Voltage)*1e-6; //prąd płynący przez woltomierz, rozładowuje kondensator orgromowy 4µF
-/*
-        double fPantCurrent = fCurrent; // normalnie cały prąd przez jeden pantograf
-        if (iAnimType[ANIM_PANTS] > 1) { // a jeśli są dwa pantografy //Ra 1014-11: proteza, trzeba zrobić sensowniej
-            if (pants[0].fParamPants->hvPowerWire && pants[1].fParamPants->hvPowerWire) { // i oba podłączone do drutów
-                fPantCurrent = fCurrent * 0.5; // to dzielimy prąd równo na oba (trochę bez sensu, ale lepiej tak niż podwoić prąd)
-            }
-        }
-*/
         // test whether more than one pantograph touches the wire
         // NOTE: we're duplicating lot of code from below
         // TODO: clean this up
@@ -935,20 +1032,9 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
         return;
     }
     double k; // tymczasowy kąt
-    if( physics->pantographAir.Pressure() > (
-            physics->TrainType() == train_type::emu ?
-                2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
-                3.45 ) ) {
-        // z EXE Kursa
-        // Ra: wysokość zależy od ciśnienia !!!
-        pantspeedfactor = 0.015 * physics->pantographAir.Pressure() * dt1;
-    }
-    else {
-        pantspeedfactor = 0.0;
-    }
-    if( false == ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() ) ) {
-        pantspeedfactor = 0.0;
-    }
+    // z EXE Kursa
+    // Ra: wysokość zależy od ciśnienia !!!
+    pantspeedfactor = ( pantographArmsDriven() ? 0.015 * physics->pantographAir.Pressure() * dt1 : 0.0 );
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
     k = p->fAngleL;
     if( pantspeedfactor > 0.0
@@ -982,19 +1068,18 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
     }
     if (k != p->fAngleL)
     { //żeby nie liczyć w kilku miejscach ani gdy nie potrzeba
-        if (k + p->fAngleU < M_PI)
-        { // o ile nie został osiągnięty kąt maksymalny
-            p->fAngleL = k; // zmieniony kąt
-            // wyliczyć kąt górnego ramienia z wzoru (a)cosinusowego
-            //=acos((b*cos()+c)/a)
-            // p->dPantAngleT=acos((1.22*cos(k)+0.535)/1.755); //górne ramię
-            p->fAngleU = acos((p->fLenL1 * cos(k) + p->fHoriz) / p->fLenU1); // górne ramię
-            // wyliczyć aktualną wysokość z wzoru sinusowego
-            // h=a*sin()+b*sin()
-            // wysokość całości
-            p->PantWys = p->fLenL1 * sin(k) + p->fLenU1 * sin(p->fAngleU) + p->fHeight;
-        }
+        p->SetLowerArm(k);
     }
+}
+
+// whether the air raises the arms of the pantographs and the low voltage lets it
+bool TDynamicObject::pantographArmsDriven() const
+{
+    return ( physics->pantographAir.Pressure() > (
+                physics->TrainType() == train_type::emu ?
+                    2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
+                    3.45 ) )
+        && ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() );
 }
 
 // the sound of the pantographs dropping, at the end whose pantograph went down
@@ -1220,7 +1305,6 @@ void TDynamicObject::RadioStop()
          && physics->Radio()
          && physics->RadioFuse() ) {
             // jeśli pojazd ma RadioStop i jest on aktywny
-            // HACK cast until math types unification
 			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
             Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
             // add onscreen notification for human driver

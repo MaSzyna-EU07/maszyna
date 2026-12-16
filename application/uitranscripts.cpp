@@ -54,8 +54,6 @@ TTranscripts::Add( std::string const &txt, bool /*backgorund*/ ) {
     // try to handle malformed(?) cases with no show/hide times
     std::string transcript; parser >> transcript;
     while( false == transcript.empty() ) {
-
-        //        WriteLog( "Transcript text with no display/hide times: \"" + transcript + "\"" );
         AddLine( data_text_to_utf8( transcript ), 0.0, static_cast<float>(0.12 * static_cast<double>(transcript.size())), false );
         transcript = ""; parser >> transcript;
     }

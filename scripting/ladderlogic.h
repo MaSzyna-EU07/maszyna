@@ -124,7 +124,7 @@ private:
     operation_sequence m_program; // current program for the plc
     std::vector<int> m_accumulator; // state accumulator for currently processed program rung
     bool m_popstack { false }; // whether ld(i) operation should pop the accumulator stack or just add onto it
-    double m_updateaccumulator { 0.0 }; // 
+    double m_updateaccumulator { 0.0 }; //
     double m_updaterate { 0.1 };
 };
 

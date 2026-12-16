@@ -61,13 +61,6 @@ cSun::render() {
 
     //m7t
 }
-/*
-glm::vec3
-cSun::getPosition() {
-    
-    return m_position * 1000.f * Global.fDistanceFactor;
-}
-*/
 glm::vec3
 cSun::getDirection() const {
 
@@ -78,13 +71,6 @@ float
 cSun::getAngle() const {
     
     return (float)m_body.elevref;
-}
-
-// return current hour angle
-double
-cSun::getHourAngle() const {
-
-    return m_body.hrang;
 }
 
 float cSun::getIntensity() {

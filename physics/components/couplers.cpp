@@ -12,19 +12,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
-#include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
-#include "utilities/Timer.h"
-#include "utilities/parser.h"
-#include "simulation/simulation.h"
-#include "vehicle/fieldshunting.h"
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
-#include <functional>
-#include <limits>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -145,13 +137,13 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto &othervehicle{thiscoupler.Connected};
-	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 
 	if (othervehicle == nullptr)
 	{
 		return true;
 	} // nie ma nic, to odczepiono
 
+	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 	auto couplingchange{thiscoupler.CouplingFlag}; // presume we'll uncouple all active flags
 	auto const couplingstate{DettachStatus(ConnectNo)}; // stan sprzęgu
 	if (couplingstate < 0)

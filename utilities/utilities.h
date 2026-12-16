@@ -223,18 +223,19 @@ inline std::string extract_value(std::string const &Key, std::string const &Inpu
 {
 	// NOTE, HACK: the leading space allows to uniformly look for " variable=" substring
 	std::string const input{" " + Input};
-	std::string value;
-	if (auto lookup = input.find(" " + Key + "="); lookup != std::string::npos)
+	auto const lookup{input.find(" " + Key + "=")};
+	if (lookup == std::string::npos)
 	{
-		value = input.substr(input.find_first_not_of(' ', lookup + Key.size() + 2));
-		lookup = value.find(' ');
-		if (lookup != std::string::npos)
-		{
-			// trim everything past the value
-			value.erase(lookup);
-		}
+		return {};
 	}
-	return value;
+	// a key last in the text with nothing but spaces after its equals sign has no value, as if it wasn't given
+	auto const valuestart{input.find_first_not_of(' ', lookup + Key.size() + 2)};
+	if (valuestart == std::string::npos)
+	{
+		return {};
+	}
+	// the value ends at the next space
+	return input.substr(valuestart, input.find(' ', valuestart) - valuestart);
 }
 
 template <typename Type_> bool extract_value(Type_ &Variable, std::string const &Key, std::string const &Input, std::string const &Default)
@@ -307,6 +308,9 @@ std::time_t last_modified(std::string const &Filename);
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
+// how many seconds the local clock is ahead of UTC (negative west of Greenwich), from the two readings of one moment.
+// the dates count too: in the hours around midnight the two clocks show different days
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc);
 
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename);
