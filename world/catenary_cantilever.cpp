@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include <algorithm>
+#include <memory>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -992,12 +993,12 @@ catenary::lpn_mount const *cantilever_catalog::lpn_mount_nearest( double const W
 
 catenary::disconnector_unit const *cantilever_catalog::disconnector_unit( std::string_view const Name ) const {
     auto const found { std::ranges::find_if( m_disconnector_units, [ Name ]( catenary::disconnector_unit const &Unit ) { return Unit.name == Name; } ) };
-    return ( found != m_disconnector_units.end() ? &*found : nullptr );
+    return ( found != m_disconnector_units.end() ? std::to_address( found ) : nullptr );
 }
 
 catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {
     auto const found { std::ranges::find_if( m_lpn_mounts, []( catenary::lpn_mount const &Mount ) { return Mount.gantry; } ) };
-    return ( found != m_lpn_mounts.end() ? &*found : nullptr );
+    return ( found != m_lpn_mounts.end() ? std::to_address( found ) : nullptr );
 }
 
 catenary::earthing_arm const *cantilever_catalog::earthing_arm( std::string const &Name ) const {
