@@ -3,6 +3,8 @@
 #include "utilities/Timer.h"
 #include "utilities/translation.h"
 
+#include <format>
+
 namespace {
 
 float milliseconds(Timer::stopwatch const &Stopwatch) {
@@ -32,7 +34,7 @@ void perfgraph_panel::render_contents() {
 		return;
 
 	history[history_pos] = *sample;
-	const std::string label = std::to_string(history[history_pos]) + "ms";
+	const std::string label = std::format("{:f}ms", history[history_pos]);
 
 	history_pos++;
 	if (history_pos >= history.size())
