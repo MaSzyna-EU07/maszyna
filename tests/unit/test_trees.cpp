@@ -41,6 +41,14 @@ trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed,
 	return tree;
 }
 
+std::size_t triangle_count(trees::tree_mesh const &Mesh)
+{
+	std::size_t count{0};
+	for (auto const &part : Mesh.parts)
+		count += part.indices.size() / 3;
+	return count;
+}
+
 // the positions of the points to a centimetre, folded into one number: what a different growth would change
 std::uint64_t fingerprint(trees::skeleton const &Skeleton)
 {
@@ -907,15 +915,8 @@ TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level,
 		auto const kind{species_named(name)};
 		auto const tree{tree_of(kind, 18)};
 		auto const skeleton{trees::grow(kind, tree)};
-		auto const triangles{[&skeleton, &kind, &tree, share](int const Level) {
-			std::size_t count{0};
-			auto const mesh{trees::build_mesh(skeleton, kind, tree, Level, share)};
-			for (auto const &part : mesh.parts)
-				count += part.indices.size() / 3;
-			return count;
-		}};
-		auto const nearest{triangles(0)};
-		auto const second{triangles(1)};
+		auto const nearest{triangle_count(trees::build_mesh(skeleton, kind, tree, 0, share))};
+		auto const second{triangle_count(trees::build_mesh(skeleton, kind, tree, 1, share))};
 		MESSAGE(name, ": level 0 ", nearest, " triangles, level 1 ", second);
 		CHECK(second * 2 < nearest);
 	}
