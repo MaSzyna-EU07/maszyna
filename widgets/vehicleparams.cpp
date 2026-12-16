@@ -160,8 +160,6 @@ void ui::vehicleparams_panel::render_contents()
 				ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), ImVec2(2500, 2500), screen_window_callback, const_cast<global_settings::pythonviewport_config *>(&viewport));
 				if (ImGui::Begin(window_name.c_str()))
 				{
-					float aspect = (float)viewport.size.y / viewport.size.x;
-
 					glm::mat3 proj = glm::translate(glm::scale(glm::mat3(), 1.0f / viewport.scale), viewport.offset);
 
 					glm::vec2 uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
