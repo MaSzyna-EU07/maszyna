@@ -2651,24 +2651,8 @@ event_manager::insert( basic_event *Event ) {
     auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
-        auto const size = Event->m_name.size();
-        // zawsze jeden znak co najmniej jest
-        if( Event->m_name[ 0 ] == '#' ) {
-            // utylizacja duplikatu z krzyżykiem
-            return false;
-        }
-        // tymczasowo wyjątki:
-        else if( Event->m_name.ends_with("lineinfo:") ) {
-            // tymczasowa utylizacja duplikatów W5
-            return false;
-        }
-        else if( Event->m_name.ends_with("_warning") ) {
-            // tymczasowa utylizacja duplikatu z trąbieniem
-            return false;
-        }
-        else if( Event->m_name.ends_with("_shp") ) {
-            // nie podlegają logowaniu
-            // tymczasowa utylizacja duplikatu SHP
+        if( keeps_first_only( Event->m_name ) ) {
+            // utylizacja duplikatu, nie podlega logowaniu
             return false;
         }
 
