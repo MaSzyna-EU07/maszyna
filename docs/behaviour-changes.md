@@ -180,7 +180,10 @@ existing data.
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
   the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
   never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Nor is a pair that met from
+  outside, seen no deeper in than the stop of its buffers and the margin, however far in a frame takes it later (#753:
+  in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy collision, and the log no longer
+  says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
@@ -507,6 +510,11 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
+  own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
+  every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
+  headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
+  night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
 ## Editor
 
