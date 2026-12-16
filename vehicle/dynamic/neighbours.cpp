@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -229,13 +229,6 @@ TDynamicObject * TDynamicObject::ABuScanNearestObject(glm::vec3 pos, TTrack *Tra
     return FoundedObj;
 }
 
-// ABu 01.11.04 poczatek wyliczania przechylow pudla **********************
-void TDynamicObject::ABuModelRoll()
-{ // ustawienie przechyłki pojazdu i jego
-    // zawartości
-    // Ra: przechyłkę załatwiamy na etapie przesuwania modelu
-}
-
 // ABu 06.05.04 poczatek wyliczania obrotow wozkow **********************
 
 void TDynamicObject::ABuBogies()
@@ -318,19 +311,19 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
             continue;
         }
         objectposition = distanceAhead( *dynamic, Direction, myposition );
-        if( objectposition > 0
-         && objectposition < distance ) {
-            // gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
-            Foundcoupler = couplerFacing( *dynamic, Direction );
-        }
-        else { continue; }
-
-        if( ( Track->iCategoryFlag & 254 )
-         && passOnRoad( *physics, *dynamic->physics, Foundcoupler != Mycoupler ) ) {
+        if( false == ( objectposition > 0
+                    && objectposition < distance ) ) {
+            // tylko gdy jest po właściwej stronie i bliżej niż jakiś wcześniejszy
             continue;
         }
-        // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
+        auto const coupler { couplerFacing( *dynamic, Direction ) };
+        if( ( Track->iCategoryFlag & 254 )
+         && passOnRoad( *physics, *dynamic->physics, coupler != Mycoupler ) ) {
+            // jeśli zahaczenie jest niewielkie, a jest miejsce na poboczu, to zjechać na pobocze
+            continue;
+        }
         foundobject = dynamic; // potencjalna kolizja
+        Foundcoupler = coupler; // the coupler of the vehicle found, not of one passed by on the road
         distance = objectposition; // odleglość pomiędzy aktywnymi osiami pojazdów
     }
 

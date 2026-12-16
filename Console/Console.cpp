@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "utilities/Globals.h"
 #include "application/application.h"
 #include "LPT.h"
@@ -53,9 +53,6 @@ Działanie jest następujące:
 - ewentualnie do wyzwalacza czasowego dodana jest maska i numer wejścia
 
 /*******************************/
-
-// static class member storage allocation
-TKeyTrans Console::ktTable[4 * 256];
 
 // Ra: bajer do migania LED-ami w klawiaturze
 void SetLedState( unsigned char Code, bool bOn ) {
@@ -298,14 +295,6 @@ void Console::Update()
             }
 };
 
-float Console::AnalogGet(int x)
-{ // pobranie wartości analogowej
-    if (iMode == 4)
-        if (PoKeys55[0])
-            return PoKeys55[0]->fAnalog[x];
-    return -1.0;
-};
-
 float Console::AnalogCalibrateGet(int x)
 { // pobranie i kalibracja wartości analogowej, jeśli nie ma PoKeys zwraca NULL
     if (iMode == 4 && PoKeys55[0])
@@ -323,14 +312,6 @@ float Console::AnalogCalibrateGet(int x)
 		else return b;
 	}
     return -1.0; // odcięcie
-};
-
-unsigned char Console::DigitalGet(int x)
-{ // pobranie wartości cyfrowej
-    if (iMode == 4)
-        if (PoKeys55[0])
-            return PoKeys55[0]->iInputs[x];
-    return 0;
 };
 
 void Console::OnKeyDown(int k)
@@ -364,14 +345,4 @@ void Console::OnKeyUp(int k)
             iButton[4 + (char(k) >> 5)] &= ~(1 << (k & 31)); // wyłącz monostabilny dodatkowy
         else
             iButton[char(k) >> 5] &= ~(1 << (k & 31)); // wyłącz monostabilny podstawowy
-};
-
-int Console::KeyDownConvert(int k)
-{
-    return int(ktTable[k & 0x3FF].iDown);
-};
-
-int Console::KeyUpConvert(int k)
-{
-    return int(ktTable[k & 0x3FF].iUp);
 };

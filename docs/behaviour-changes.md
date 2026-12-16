@@ -66,6 +66,20 @@ existing data.
 - **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
   train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
   control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
+- **Locomotives coupled by control are braked with the train brake** (eu07/maszyna#733). The AI braked a consist made
+  only of powered vehicles coupled by control (two EU07 in multiple, a light ET40, whose halves are two vehicles coupled
+  by control) as a light engine, with the independent brake of the occupied one, which acts on that vehicle alone: the
+  pair slowed at about half the rate of one EU07 and ran past signals at stop. Now only a leading vehicle with induction
+  motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
+  the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
+  consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
+  application doesn't brake it), they keep the independent brake as before. A Westinghouse distributor (`BrakeValve=K`
+  or `W`, as the EU04's) has no control reservoir and goes by the auxiliary one, which drops as the brake applies, so an
+  applied one counts as acting. Notices: AI multiple-unit locomotive pairs, light ET40s (and EMUs whose every car is
+  powered, without induction motors) brake with the train brake. Needs: nothing.
+- **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
+  towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
+  behind a short derailer opened again. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
@@ -91,6 +105,10 @@ existing data.
   and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
   the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
   file of #768 goes in). Needs: nothing.
+- **`SetSignal` sent to a driver by the scenery stays with the driver** (#750). A `PutValues ... SetSignal` (or the
+  same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
+  `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
+  `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
 
 ## Cab controls
 
@@ -119,6 +137,16 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
+  brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
+  term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already
+  worked that way. Before, an uncalibrated axis 0 held the brake handle at one position every frame, and the local
+  brake went by the calibration of axis 0. Notices: drivers on PoKeys desks with some axes not calibrated: those
+  handles go by the keyboard. Needs: nothing.
+- **The first stage braking lamp of an EMU goes out by the cylinder of the cab's own vehicle** (#747). `i-braking-ezt:`
+  lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
+  cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -162,7 +190,10 @@ existing data.
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
   the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
   never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Nor is a pair that met from
+  outside, seen no deeper in than the stop of its buffers and the margin, however far in a frame takes it later (#753:
+  in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy collision, and the log no longer
+  says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
@@ -191,6 +222,10 @@ existing data.
   under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
   vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
   not affected.
+- **A closed derailer derails a vehicle at its first bogie** (#855), with any `physics.derailment`. Before, the vehicle ran over
+  it and derailed only as its trailing bogie got there, 9 m later for an EU07 and 20 m for a long coach. Notices: a vehicle
+  standing with just its other bogie on a closed derailer derails now, and so does one whose derailer opens between its bogies.
+  Needs: nothing.
 - **The coupling of a vehicle off the track (`physics.derailment new`) pulls hook to hook** (GH#579). It drew the two
   ends together along the line between the faces of their buffers, which for ends side by side, almost touching along
   the track and 0.4 m apart across it, ran at 80-90 degrees to the vehicles: a coach derailing next to its neighbours
@@ -429,6 +464,19 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **A diesel engine over its `EngineMaxTemperature` sets the fault and doesn't start** (#747). The engine too hot lights
+  the malfunction lamp (`PA`) as too hot water or oil do, and a start isn't possible until it is 8 degrees under the
+  limit; an engine already running keeps running. Before, it only lit the overheat lamp. Notices: vehicles with the
+  optional `.fiz` key; none of the Steam install has it. Needs: the key.
+- **Road vehicles: the collision search gives back the coupler of the vehicle found** (#747). A car passed by beside the
+  lane (oncoming, or parked on the other side) nearer than the car ahead made the search give the coupler of the one
+  passed by with the car ahead, and a hit then took the speed of the car ahead the wrong way round (the case
+  `eu07_td_road_pass_by_coupler`: 55 km/h instead of 36). Notices: road traffic hits with `physics.collisions new`.
+  Needs: nothing.
+- **A session started while the local date and the UTC date differ starts on the local date** (#750). In Poland that
+  is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
+  Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
+  snapshots record another weekday. At any other time nothing changes. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
@@ -455,6 +503,12 @@ existing data.
   writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
   hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
   Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+- **The exact pi where the code had a rounded one** (#872). The nozzle areas of the `TEStED` valve (3.14159) and of the
+  Oerlikon distributors and relay valves (0.7854 for pi/4), the angular speed of the engines and the power of the
+  inverter drives (2 pi rounded to a `float`), the phase of the rocking of the folding doors (6.283), the angles of the
+  sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
+  In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
+  comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
 ## Sound
 
@@ -481,6 +535,11 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
+  own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
+  every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
+  headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
+  night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
 ## Editor
 

@@ -18,17 +18,11 @@ msgstr "Z tego toru nie da się odczytać łuku, edytuj go jako pojedynczy tor"
 msgid "Track"
 msgstr "Tor"
 
-msgid "New track"
-msgstr "Nowy tor"
-
 msgid "Curve radius (m)"
 msgstr "Promień łuku (m)"
 
 msgid "Speed (km/h)"
 msgstr "Prędkość (km/h)"
-
-msgid "Transition curves and cant"
-msgstr "Krzywe przejściowe i przechyłka"
 
 msgid "Longest path (m)"
 msgstr "Maks. długość toru (m)"
@@ -66,17 +60,11 @@ msgstr "Zastosuj w scenerii"
 msgid "Lays new track through the clicked points, on the ground or from a free end of a track"
 msgstr "Układa nowy tor przez klikane punkty, na terenie albo od wolnego końca toru"
 
-msgid "Keeps the start and the direction of the switch, takes the shape of the chosen template"
-msgstr "Zachowuje początek i kierunek rozjazdu, przyjmuje kształt wybranego szablonu"
-
 msgid "Mirrors the switch: the diverging track goes to the other side"
 msgstr "Odbija rozjazd: tor zwrotny przechodzi na drugą stronę"
 
 msgid "Friction coefficient of the rails, 0.15 for the dry rails; lower values make the wheels slip"
 msgstr "Współczynnik tarcia szyn, 0.15 dla suchych; mniejsze wartości powodują poślizg kół"
-
-msgid "Distance between the rail joints in metres, sets the rhythm of the wheel clatter; -1: the default"
-msgstr "Odległość między stykami szyn w metrach, ustala rytm stukotu kół; -1: domyślna"
 
 msgid "Quality of the track, 20 is the nominal one; lower values give a rougher ride"
 msgstr "Jakość toru, 20 to nominalna; mniejsze wartości dają mniej spokojną jazdę"
@@ -96,12 +84,6 @@ msgstr "Poziomy zasięg skarpy przy zewnętrznej krawędzi podsypki, w metrach"
 msgid "Names of the track circuits (isolated) the path belongs to, separated by spaces.\nA name which doesn't exist yet makes a new circuit. Changes on leaving the field"
 msgstr "Nazwy obwodów torowych (isolated), do których należy tor, oddzielone spacjami.\nNieistniejąca nazwa tworzy nowy obwód. Zmiana po opuszczeniu pola"
 
-msgid "State of the overhead line over the path: the trains coast through a section with no current,\nor lower the pantographs and keep to the speed limit given"
-msgstr "Stan sieci trakcyjnej nad torem: pociągi przejeżdżają bez prądu przez odcinek beznapięciowy\nalbo opuszczają pantografy i trzymają się podanego ograniczenia"
-
-msgid "Repeats a model along the path, the sleepers in place of the drawn trackbed"
-msgstr "Powtarza model wzdłuż toru, podkłady zamiast rysowanej podsypki"
-
 msgid "event0: a vehicle with a crew stands on the path, event1: runs along it towards its start, event2: towards its end.\neventall0/1/2: the same for any vehicle"
 msgstr "event0: pojazd z obsadą stoi na torze, event1: jedzie po nim w stronę początku, event2: w stronę końca.\neventall0/1/2: to samo dla dowolnego pojazdu"
 
@@ -116,9 +98,6 @@ msgstr "Przy łączeniu koniec przejmuje też kierunek drugiego toru, żeby styk
 
 msgid "Dragging a joined end, or moving and turning the whole path or switch,\nmoves the ends of the neighbouring paths with it"
 msgstr "Przeciąganie połączonego końca albo przesuwanie i obracanie całego toru lub rozjazdu\nprzesuwa razem z nim końce sąsiednich torów"
-
-msgid "Cant at the start and at the end as the roll angle of the track"
-msgstr "Przechyłka na początku i na końcu jako kąt przechylenia toru"
 
 msgid "Radius stored with the path in the scenery; the shape itself comes from the control vectors"
 msgstr "Promień zapisany z torem w scenerii; sam kształt wynika z wektorów sterujących"
@@ -251,9 +230,6 @@ msgstr "cofnij"
 
 msgid "redo"
 msgstr "ponów"
-
-msgid "lay, switch, straight, curve, profile, speed, infra"
-msgstr "układanie, rozjazd, prosta, łuk, profil, prędkość, infrastruktura"
 
 msgid "Path"
 msgstr "Tor"
@@ -499,9 +475,6 @@ msgstr "LPM na torze zaznacza go: jego punkty, wektory sterujące i parametry"
 msgid "Lay track"
 msgstr "Układanie"
 
-msgid "Puts switches into the selected straight or curve, edits the geometry of the selected switch"
-msgstr "Wstawia rozjazdy w zaznaczoną prostą lub łuk, edytuje geometrię zaznaczonego rozjazdu"
-
 msgid "Speed limits of the paths against the speed their geometry allows"
 msgstr "Ograniczenia prędkości torów wobec prędkości dopuszczalnej przez geometrię"
 
@@ -528,9 +501,6 @@ msgstr "Skos 1:%.2f (%.4f°), R na wejściu %.0f m"
 
 msgid "Too far from the new ends of the switch, left unjoined: "
 msgstr "Za daleko od nowych końców rozjazdu, zostawione niepołączone: "
-
-msgid "Replace the geometry with the template"
-msgstr "Zastąp geometrię szablonem"
 
 msgid "Flip the side"
 msgstr "Odwróć stronę"
@@ -570,9 +540,6 @@ msgstr "Na bok, w pionie (mm)"
 
 msgid "Diverging, sideways (mm)"
 msgstr "Na bok, w poziomie (mm)"
-
-msgid "Set apart from the unevenness, mm. Negative: the unevenness"
-msgstr "Osobno od nierówności, mm. Ujemna: wartość nierówności"
 
 msgid "Dip at rail joints (mm)"
 msgstr "Zapadnięcie na stykach szyn (mm)"
@@ -615,9 +582,6 @@ msgstr "Ścieżka modelu .e3d, jak w pliku scenerii"
 
 msgid "Sleeper skin"
 msgstr "Skóra podkładu"
-
-msgid "Replaceable skin of the model, \"none\": the one of the model"
-msgstr "Wymienna skóra modelu, \"none\": ta z modelu"
 
 msgid "Sleeper spacing (m)"
 msgstr "Rozstaw podkładów (m)"
@@ -702,9 +666,6 @@ msgstr "Wektor sterujący, względem swojego końca; zero dla prostej"
 
 msgid "Cant and radius"
 msgstr "Przechyłka i promień"
-
-msgid "Roll (deg)"
-msgstr "Przechył (°)"
 
 msgid "Radius"
 msgstr "Promień (m)"
@@ -801,9 +762,6 @@ msgstr "Przyrost przysp. niezrównoważonego (m/s³)"
 
 msgid "Straight between curves (s of travel)"
 msgstr "Prosta między łukami (s jazdy)"
-
-msgid "Add vertex"
-msgstr "Dodaj wierzchołek"
 
 msgid "Turn the longer way (over 180 deg)"
 msgstr "Skręt dłuższą drogą (ponad 180°)"
@@ -979,9 +937,6 @@ msgstr "Kliknij co najmniej dwa punkty"
 msgid "The curvature changes abruptly where the track joins, there's no room for a transition curve"
 msgstr "Na styku z torem krzywizna zmienia się skokowo, nie ma miejsca na krzywą przejściową"
 
-msgid "At the end of the switch the line goes on with the curve of the switch, and there's no room for the transition out of it here"
-msgstr "Za końcem rozjazdu tor kontynuuje łuk rozjazdu, a nie ma tu miejsca na krzywą przejściową wychodzącą z niego"
-
 msgid "Compound curve: R %.0f m meets R %.0f m with no transition curve between them"
 msgstr "Łuk koszowy: R %.0f m styka się z R %.0f m bez krzywej przejściowej między nimi"
 
@@ -993,9 +948,6 @@ msgstr "Tekstura szyn"
 
 msgid "The scenery isn't opened for editing: new track won't be saved"
 msgstr "Sceneria nie jest otwarta do edycji: nowy tor nie zostanie zapisany"
-
-msgid "A double slip goes only into a straight crossing another one"
-msgstr "Rozjazd krzyżowy i skrzyżowanie stawia się tylko na przecięciu dwóch prostych"
 
 msgid "The selected track is neither a recognized straight nor a curve"
 msgstr "Zaznaczony tor nie jest ani rozpoznaną prostą, ani łukiem"
@@ -1020,9 +972,6 @@ msgstr "Nie udało się utworzyć rozjazdu z tego szablonu"
 
 msgid "Scenery: "
 msgstr "Ze scenerii: "
-
-msgid "No straight crossing the selected one near the click"
-msgstr "W pobliżu kliknięcia żadna prosta nie przecina zaznaczonej"
 
 msgid "The straights cross at an angle unsuitable for a double slip"
 msgstr "Proste przecinają się pod kątem nieodpowiednim dla rozjazdu krzyżowego"
@@ -1143,9 +1092,6 @@ msgstr "Obok jest inna prosta: romb przyciąga do rozstawu 4.00 / 4.50 / 4.75 m"
 
 msgid "close: %.2f m  %.1f°"
 msgstr "blisko: %.2f m  %.1f°"
-
-msgid "Drag: shift the straight sideways — close: parallel snap at %.2f m"
-msgstr "Przeciągnij: przesuwa prostą w bok, blisko innej przylega równolegle na %.2f m"
 
 msgid "Drag: shift the straight sideways — close: %.2f m  %.1f°"
 msgstr "Przeciągnij: przesuń prostą w bok — blisko: %.2f m  %.1f°"
@@ -1453,9 +1399,6 @@ msgstr "Przywróć obrysy początkowe"
 msgid "Edit"
 msgstr "Edycja"
 
-msgid "Analysis"
-msgstr "Analiza"
-
 msgid "The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"
 msgstr "Nie da się przyciąć przyległych prostych na końcach łuku: początek chybia o %.1f m, koniec o %.1f m"
 
@@ -1464,9 +1407,6 @@ msgstr "Tu nie ma łuku: LPM na łuku"
 
 msgid "LMB on a curve"
 msgstr "LPM na łuku"
-
-msgid "Curve %d of the S-curve"
-msgstr "Łuk %d esownicy"
 
 msgid "Details"
 msgstr "Szczegóły"
@@ -1510,17 +1450,8 @@ msgstr "Ukształtuj teren"
 msgid "Restore the terrain"
 msgstr "Przywróć teren"
 
-msgid "Ground converted: %zu chunks of editor terrain made, %zu shapes taken out of the scene, %zu triangle nodes go from the scenery files on save"
-msgstr "Grunt zamieniony. Kafle terenu edytora: %zu, bryły zdjęte ze sceny: %zu, obiekty z trójkątów usuwane z plików scenerii przy zapisie: %zu"
-
-msgid ", %zu chunks kept as there was editor terrain already"
-msgstr ", pominięte kafle, bo był tam już teren edytora: %zu"
-
 msgid ", %zu nodes stay as their files can't be rewritten"
 msgstr ", obiekty, które zostają, bo ich plików nie da się zapisać: %zu"
-
-msgid "Replaces the triangles of the chosen materials with editor terrain of the same shape,\nwhich can be shaped and sculpted; the scenery files lose these triangles on save"
-msgstr "Zastępuje trójkąty wybranych materiałów terenem edytora o tym samym kształcie,\nktóry można przekształcać i rzeźbić; pliki scenerii tracą te trójkąty przy zapisie"
 
 msgid "%s  (%zu triangles)"
 msgstr "%s  (%zu trójkątów)"
@@ -1583,9 +1514,6 @@ msgstr ", pominięte (pliki, których nie można zmieniać): %zu"
 
 msgid ", %zu with vehicles on them or in the files which can't be changed are left"
 msgstr ", nieusunięte: %zu (stoją na nich pojazdy albo są w plikach, których nie można zmieniać)"
-
-msgid "3.5 m on the straight track; more on the curves, where the cars lean out"
-msgstr "3.5 m na prostej; na łukach więcej, bo wagony się wychylają"
 
 msgid "A free end closer than this to the end of another path is a gap: the trains don't go across it.\nThe simulation joins the ends no more than 2 cm apart"
 msgstr "Wolny koniec bliżej niż tyle od końca innego toru to szczelina: pociągi przez nią nie przejadą.\nSymulacja łączy końce oddalone najwyżej o 2 cm"
@@ -2336,9 +2264,6 @@ msgstr "Postaw napęd przy zwrotnicy"
 msgid "no drive"
 msgstr "bez napędu"
 
-msgid "The drive %s has no variant for a %s switch with the drive on the %s"
-msgstr "Napęd %s nie ma wariantu dla rozjazdu %s z napędem z %s"
-
 msgid "Templates described with category: switch drive, the side of the switch and of the drive, and a parameter with the role track for the name of the switch.\nIts events <name>+ and <name>- switch it with the keys by the switch and in the map during the game"
 msgstr "Model napędu stawiany przy zwrotnicy; w grze eventy <nazwa>+ i <nazwa>- przestawiają ją klawiszami przy niej i na mapie.\nNa liście są szablony opisane jako category: switch drive, ze stroną rozjazdu i napędu oraz parametrem o roli track na nazwę zwrotnicy"
 
@@ -2663,32 +2588,14 @@ msgstr "%s już istnieje"
 msgid "title, written in the file"
 msgstr "tytuł, wpisany do pliku"
 
-msgid "Centre of the scenery, PUWG 1992"
-msgstr "Środek scenerii, PUWG 1992"
-
-msgid "E, km##east"
-msgstr "E (km)##east"
-
-msgid "N, km##north"
-msgstr "N (km)##north"
-
 msgid "latitude, longitude"
 msgstr "szerokość, długość geograficzna"
 
 msgid "Show"
 msgstr "Pokaż"
 
-msgid "Give the latitude and the longitude in degrees, e.g. 52.2297, 21.0122"
-msgstr "Podaj szerokość i długość geograficzną w stopniach, np. 52.2297, 21.0122"
-
-msgid "Degrees, as given by the online maps; the map moves there"
-msgstr "Stopnie, jak podają mapy internetowe; mapa się tam przesunie"
-
 msgid "%.5f N, %.5f E"
 msgstr "%.5f N, %.5f E"
-
-msgid "The scenery keeps the centre as its geographic reference (//$g PUWG1992): the orthophoto of the editor lies under it, in place."
-msgstr "Sceneria zapamięta ten środek, więc ortofotomapa w edytorze trafi pod nią na swoje miejsce"
 
 msgid "Give the file a name"
 msgstr "Nadaj plikowi nazwę"
@@ -2897,9 +2804,6 @@ msgstr "Szablonów w zestawie: %zu%s"
 
 msgid "Inserts the template selected in the node bank"
 msgstr "Wstawia szablon zaznaczony w banku obiektów"
-
-msgid "Hold LMB: paint models along the cursor path"
-msgstr "Przytrzymaj LPM: maluj modele wzdłuż drogi kursora"
 
 msgid "Node properties"
 msgstr "Właściwości obiektu"
@@ -3185,9 +3089,6 @@ msgstr "Gizmo (uchwyty przesuwania, obrotu i skali)"
 
 msgid "Base height (m)"
 msgstr "Wysokość bazowa (m)"
-
-msgid "Show orthophoto (geoportal.gov.pl)"
-msgstr "Pokaż ortofotomapę (geoportal.gov.pl)"
 
 msgid "Scenery origin (0,0,0) in PUWG 1992 / EPSG:2180"
 msgstr "Punkt odniesienia scenerii (0,0,0) w układzie PUWG 1992 / EPSG:2180"
@@ -3608,17 +3509,11 @@ msgstr "Wybrany zestaw modeli jest pusty"
 msgid "Density too low for this area, nothing to place"
 msgstr "Za mała gęstość na ten obszar, nie ma czego postawić"
 
-msgid "Placed %zu of %zu objects"
-msgstr "Postawiono %zu z %zu obiektów"
-
 msgid "Model set"
 msgstr "Zestaw modeli"
 
 msgid "Custom list"
 msgstr "Własna lista"
-
-msgid "Undo last fill (%zu)"
-msgstr "Cofnij ostatnie wypełnienie (%zu)"
 
 msgid "The offsets come to nothing, the copies would sit in the model"
 msgstr "Odsunięcia dają zero, kopie siedziałyby w modelu"
@@ -3822,9 +3717,6 @@ msgstr "Pociąg odczytuje go przez %s na torze, przy którym stoi"
 msgid "Selected: %s (%s)"
 msgstr "Zaznaczony: %s (%s)"
 
-msgid "Read by %s %s of %s"
-msgstr "Odczytywany przez %s %s toru %s"
-
 msgid "No path has %s among its events: the train doesn't see it"
 msgstr "Żaden tor nie ma %s wśród swoich eventów: pociąg go nie odczytuje"
 
@@ -4022,9 +3914,6 @@ msgstr "LPM podnosi teren pod pędzlem, Shift+LPM go obniża"
 
 msgid "LMB evens the terrain out under the brush"
 msgstr "LPM wyrównuje teren pod pędzlem"
-
-msgid "LMB adds a chunk next to the clicked one, Shift+LMB deletes it"
-msgstr "LPM dodaje kafel obok klikniętego, Shift+LPM go usuwa"
 
 msgid "A trainset on the selected track: written to the scenery on save, and to drive at once"
 msgstr "Stawia skład na zaznaczonym torze. Możesz nim od razu jechać, a przy zapisie trafia do scenerii"
@@ -4686,14 +4575,8 @@ msgstr "Prosta, potem łuk"
 msgid "Arc through the cursor"
 msgstr "Łuk przez kursor"
 
-msgid "Shape from a free end"
-msgstr "Kształt z wolnego końca"
-
 msgid "Speed limit of the new paths, and the design speed of the transition curves and of the cant; the speed of the track joined comes first, and none higher than the radius allows"
 msgstr "Ograniczenie prędkości nowych torów i prędkość projektowa krzywych przejściowych oraz przechyłki. Pierwszeństwo ma prędkość toru, do którego się dołącza; nigdy nie jest wyższa, niż pozwala promień"
-
-msgid "Ctrl+wheel: radius, Shift+wheel: arc / straight"
-msgstr "Ctrl+kółko: promień, Shift+kółko: łuk / prosta"
 
 msgid "Ctrl+wheel: radius, Shift+wheel: another shape"
 msgstr "Ctrl+kółko: promień, Shift+kółko: inny kształt"
@@ -4968,9 +4851,6 @@ msgstr "Pokazuj po otwarciu edytora"
 msgid "L, LMB, LMB..."
 msgstr "L, LPM, LPM..."
 
-msgid "Lead a track out of it; onto another free end: join the two"
-msgstr "Wyprowadza z niego tor; na inny wolny koniec: łączy oba"
-
 msgid "0-9 while laying"
 msgstr "0-9 w trakcie układania"
 
@@ -5150,9 +5030,6 @@ msgstr "inny kształt"
 
 msgid "lays the shape to the cursor, to a free end: joins it"
 msgstr "układa kształt do kursora, do wolnego końca: łączy z nim"
-
-msgid "the straight or the curve for the switch"
-msgstr "prosta albo łuk na rozjazd"
 
 msgid "List in the panel"
 msgstr "Lista w panelu"
@@ -5454,9 +5331,6 @@ msgstr "Iglica prosta:"
 msgid "+ Straight"
 msgstr "+ Prosta"
 
-msgid "straight after, m##quickstraight"
-msgstr "Prosta za łukiem (m)##quickstraight"
-
 msgid "Stretch across"
 msgstr "Rozciągnięcie w poprzek"
 
@@ -5589,17 +5463,11 @@ msgstr "Alt+kółko"
 msgid "Crossover"
 msgstr "Przejście rozjazdowe"
 
-msgid "Distances between the tracks of the fan from this track on, such as 4.75;4.75;5.0; used when the drag doesn't end on a parallel track, otherwise the parallel tracks up to that one make the fan"
-msgstr "Odległości między torami wachlarza od tego toru, np. 4.75;4.75;5.0; używane, gdy przeciąganie nie kończy się na torze równoległym, w przeciwnym razie wachlarz tworzą tory równoległe aż do tamtego"
-
 msgid "Double crossover"
 msgstr "Podwójne przejście rozjazdowe"
 
 msgid "Drag onto the other track"
 msgstr "Przeciągnij na drugi tor"
-
-msgid "Gap between the switches, m##connectiongap"
-msgstr "Odstęp między rozjazdami (m)##connectiongap"
 
 msgid "Give the spacings of the tracks of the ladder"
 msgstr "Podaj rozstawy torów ulicy zwrotnicowej"
@@ -5607,14 +5475,8 @@ msgstr "Podaj rozstawy torów ulicy zwrotnicowej"
 msgid "Length of the new tracks of the fan where there are none to lead onto"
 msgstr "Długość nowych torów wachlarza tam, gdzie nie ma torów do połączenia"
 
-msgid "New tracks, m##connectionstub"
-msgstr "Długość nowych torów (m)##connectionstub"
-
 msgid "Of the curve between switches of different angles or on tracks that aren't parallel, and at the end of a ladder; 0: the radius of the sharper switch"
 msgstr "Promień łuku między rozjazdami o różnych skosach lub na torach nierównoległych oraz na końcu ulicy zwrotnicowej; 0: promień ostrzejszego rozjazdu"
-
-msgid "Other switches##connectionsecond"
-msgstr "Pozostałe rozjazdy##connectionsecond"
 
 msgid "Where the two crossovers meet"
 msgstr "Miejsce spotkania obu przejść"
@@ -5639,9 +5501,6 @@ msgstr "R łuku wyrównującego"
 
 msgid "Scissors crossover"
 msgstr "Nożyce"
-
-msgid "Spacings, m##connectionspacings"
-msgstr "Rozstawy torów (m)##connectionspacings"
 
 msgid "Straight between the starts of the two switches meeting on one track"
 msgstr "Prosta między początkami dwóch rozjazdów spotykających się na jednym torze"
@@ -6317,9 +6176,6 @@ msgstr "na skrzyżowaniu dwóch prostych"
 msgid "A switch in a straight or a curve"
 msgstr "Rozjazd w prostej albo łuku"
 
-msgid "Rkp or Rkpd at a crossing of two straights"
-msgstr "Rozjazd krzyżowy pojedynczy (Rkp) albo podwójny (Rkpd) na skrzyżowaniu dwóch prostych"
-
 msgid "Crossover, double, scissors, ladder"
 msgstr "Przejście rozjazdowe, podwójne przejście rozjazdowe, nożyce, ulica zwrotnicowa"
 
@@ -6341,12 +6197,6 @@ msgstr "szerokość toru"
 msgid "long"
 msgstr "wydłużony"
 
-msgid "Rail of the track: %s"
-msgstr "Szyna toru: %s"
-
-msgid "LMB on a crossing"
-msgstr "LPM na skrzyżowaniu"
-
 msgid "of two straights: it goes there"
 msgstr "dwóch prostych: tam stanie"
 
@@ -6364,9 +6214,6 @@ msgstr "Przeciągnij po torze"
 
 msgid "along: the direction, sideways: the side"
 msgstr "wzdłuż: kierunek, w bok: strona"
-
-msgid "Only the templates of the rail the selected track is laid with"
-msgstr "Tylko szablony na szynę zaznaczonego toru"
 
 msgid "Turns Switch on. The tiles at the top choose what you put in: a switch, a slip switch or a crossing"
 msgstr "Włącza narzędzie Rozjazd. Kafelki u góry wybierają, co wstawiasz: rozjazd, rozjazd krzyżowy albo skrzyżowanie"
@@ -6419,17 +6266,8 @@ msgstr "Kafle z NMT: zrobione %zu, czeka %zu"
 msgid "Compares the formation of the tracks with the terrain model and moves the model up or down to meet them, as a scenery built at height 0 needs"
 msgstr "Porównuje torowisko z NMT i przesuwa NMT w pionie, żeby się spotkały, np. dla scenerii zbudowanej na wysokości 0"
 
-msgid "Each track gets its formation with slopes 1:1.5 down or up to the terrain, as a modifier of the terrain; bridges and tunnels keep the model under them"
-msgstr "Każdy tor dostaje torowisko ze skarpami 1:1.5 w dół albo w górę do terenu, jako modyfikator terenu; pod mostami i w tunelach zostaje NMT"
-
 msgid "Fit to the tracks"
 msgstr "Dopasuj do torów"
-
-msgid "Formation and slopes along the tracks"
-msgstr "Torowisko i skarpy"
-
-msgid "Height offset (m)"
-msgstr "Przesunięcie wysokości (m)"
 
 msgid "Terrain model: GUGiK, geoportal.gov.pl"
 msgstr "Dane terenu: GUGiK, geoportal.gov.pl"
@@ -6460,9 +6298,6 @@ msgstr "Teren dla nowej scenerii###nmtoffer"
 
 msgid "The scenery has no terrain yet. Load the terrain model and the aerial photos around here? The tracks laid then go along the real ground."
 msgstr "Sceneria nie ma jeszcze terenu. Wczytać prawdziwy teren i zdjęcia lotnicze wokół tego miejsca? Tory układane potem pójdą po nim"
-
-msgid "Where is it? PUWG 1992 of this point, X to the north and Y to the east, as geoportal.gov.pl gives them:"
-msgstr "Gdzie to jest? Współrzędne PUWG 1992 tego miejsca, X na północ i Y na wschód, jak podaje geoportal.gov.pl:"
 
 msgid "Load the terrain"
 msgstr "Wczytaj teren"
@@ -6677,9 +6512,6 @@ msgstr "Przejście rozjazdowe nie połączyłoby się tam z torami"
 msgid "The line ends on the switch %s of a crossover: move the crossover off the curve or take it out, change both lines, then lay it again"
 msgstr "Linia kończy się na rozjeździe %s przejścia rozjazdowego: przesuń przejście poza łuk albo je usuń, zmień obie linie i ułóż je ponownie"
 
-msgid "Make heightmap terrain for this scenery"
-msgstr "Utwórz pusty teren dla tej scenerii"
-
 msgid "Digitize the scenery"
 msgstr "Zdigitalizuj wszystko"
 
@@ -6719,9 +6551,6 @@ msgstr "Rozjazdy: %d, już zapisane %d, z katalogu %d, zmierzone %d, części ro
 msgid ", without a name, left out %d"
 msgstr ", bez nazwy, pominięte %d"
 
-msgid "The scenery is there"
-msgstr "Ustaw położenie"
-
 msgid "The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them"
 msgstr "NMT wczytuje się wzdłuż torów, a tory idą na niego, niezależnie od tego, na jakiej wysokości zbudowano scenerię: korona podsypki na wysokości NMT, niweleta każdej linii dopasowana do terenu w granicach norm linii, rozjazdy i tory obok na jednej niwelecie, torowisko i skarpy wzdłuż nich. Gdzie NMT się myli, tory zostają na swojej linii i jest to zgłaszane. Obrotnica zostaje pozioma w swoim kanale na wysokości dobiegających torów, które dochodzą do niej poziomo. Tory już dopasowane, tym przyciskiem albo w profilu, i od tego czasu niezmienione zostają, jak są, a nowe niwelety się z nimi łączą"
 
@@ -6751,9 +6580,6 @@ msgstr "Kafle w pamięci: %zu%s"
 
 msgid ", changes not saved yet"
 msgstr ", zmiany jeszcze niezapisane"
-
-msgid "LMB selects the clicked chunk, Ctrl+LMB adds it to the selection or takes it away;\nthe point spacing of the selected chunks is converted in \"Chunk resolution\" below"
-msgstr "LPM zaznacza kliknięty kafel, Ctrl+LPM dodaje go do zaznaczenia albo z niego zdejmuje;\nodstęp punktów zaznaczonych kafli zmienia się w \"Rozdzielczość kafli\" poniżej"
 
 msgid "Water"
 msgstr "Woda"
@@ -6899,9 +6725,6 @@ msgstr "Dodaj do palety"
 msgid "New chunks are covered with the first material. A chunk holds up to 8 of them. A texture dragged from the browser onto an entry of the palette takes its place."
 msgstr "Nowe kafle pokrywa pierwszy materiał. Kafel mieści do 8 materiałów. Tekstura przeciągnięta z przeglądarki na pozycję palety zajmuje jej miejsce."
 
-msgid "Material: %s (chosen in the palette below)"
-msgstr "Materiał: %s (wybrany w palecie poniżej)"
-
 msgid "Outline: %zu points"
 msgstr "Punkty obrysu: %zu"
 
@@ -6995,9 +6818,6 @@ msgstr "Teren zapisuje się razem ze scenerią (Ctrl+S)."
 msgid " (selected)"
 msgstr " (zaznaczony)"
 
-msgid "Lays the imagery onto the ground geometry (terrain shapes, terrain tile models, heightmap terrain).\nPlaces without any ground use the height below."
-msgstr "Kładzie zdjęcia na geometrii terenu (kształty terenu, modele kafli terenu, teren z mapy wysokości).\nMiejsca bez żadnego terenu używają wysokości poniżej."
-
 msgid "%d chunks made"
 msgstr "Utworzono kafli: %d"
 
@@ -7052,44 +6872,17 @@ msgstr "brak"
 msgid "Location"
 msgstr "Położenie"
 
-msgid "N %.0f, E %.0f"
-msgstr "X %.0f, Y %.0f"
-
 msgid "PUWG 1992"
 msgstr "PUWG 1992"
 
 msgid "Change..."
 msgstr "Zmień..."
 
-msgid "The place is shared with the orthophoto"
-msgstr "Położenie jest wspólne z ortofotomapą"
-
-msgid "What gives way"
-msgstr "Co dopasować"
-
 msgid "Terrain under the tracks"
 msgstr "Teren pod tory"
 
-msgid "The tracks go down or up onto the real ground: grade lines fitted to it within the limits, switches level with their tracks"
-msgstr "Tory schodzą lub wznoszą się na prawdziwy teren"
-
-msgid "The tracks stay where they are; the real ground is drawn to them and keeps its relief farther away"
-msgstr "Tory zostają, a teren dopasowuje się do nich"
-
-msgid "No tracks yet: the terrain is made around the camera, the tracks laid then go along it"
-msgstr "Nie ma jeszcze torów: teren powstanie wokół kamery, a tory układane potem pójdą po nim"
-
 msgid "Load"
 msgstr "Wczytaj"
-
-msgid "Load the terrain, put the tracks onto it"
-msgstr "Wczytaj teren i posadź na nim tory"
-
-msgid "Load the terrain under the tracks"
-msgstr "Wczytaj teren pod tory"
-
-msgid "Load the terrain around the camera"
-msgstr "Wczytaj teren wokół kamery"
 
 msgid "Terrain model: %zu squares left"
 msgstr "NMT: zostało %zu kwadratów"
@@ -7154,9 +6947,6 @@ msgstr "Tory i teren"
 msgid "First the place of the scenery on the map: F5 Terrain, Terrain model (NMT), step 1"
 msgstr "Najpierw położenie scenerii na mapie: F5 Teren, Prawdziwy teren z map (NMT), krok 1"
 
-msgid "All the tracks go down or up onto the terrain model, which is loaded along them by itself"
-msgstr "Wszystkie tory układają się na prawdziwym terenie, który wczyta się sam wzdłuż nich"
-
 msgid "Or:"
 msgstr "Albo:"
 
@@ -7195,9 +6985,6 @@ msgstr "Wszystkie od nowa, także dopasowane"
 
 msgid "All the tracks are fitted to the terrain model again, the ones fitted already too: their grade lines may change; the scenery isn't moved"
 msgstr "Wszystkie tory są dopasowywane do NMT od nowa, także te już dopasowane: ich niwelety mogą się zmienić; sceneria nie jest przesuwana"
-
-msgid "By hand: the model as it is, the tracks stay"
-msgstr "Ręcznie: NMT bez zmian, tory zostają"
 
 msgid "Terrain shaped by the modifier \"%s\" (%zu points): embankment up to %.2f m, cutting up to %.2f m"
 msgstr "Teren ukształtowany modyfikatorem \"%s\" (%zu punktów): nasyp do %.2f m, wykop do %.2f m"
@@ -7381,9 +7168,6 @@ msgstr "Błędy"
 
 msgid "Warnings"
 msgstr "Ostrzeżenia"
-
-msgid "The scenery has terrain already: along the tracks it's made anew from the model, its painting too"
-msgstr "Sceneria ma już teren: wzdłuż torów powstanie od nowa z NMT, a jego malowanie zniknie"
 
 msgid "Building"
 msgstr "Budowa"
@@ -7730,12 +7514,6 @@ msgstr "%.0f m, do %d położeń według torów"
 msgid "%.0f m, %d fixed positions"
 msgstr "%.0f m, stałe położenia: %d"
 
-msgid "While laying from a free end: Shift+wheel"
-msgstr "Przy układaniu od wolnego końca: Shift+kółko"
-
-msgid "(Shift+wheel)"
-msgstr "(Shift+kółko)"
-
 msgid "length"
 msgstr "długość"
 
@@ -7750,9 +7528,6 @@ msgstr "przechyłka"
 
 msgid "The terrain model and the aerial photos of geoportal.gov.pl around here; the tracks go along the real ground"
 msgstr "Model terenu i zdjęcia lotnicze z geoportal.gov.pl wokół tego miejsca; tory pójdą po prawdziwym terenie"
-
-msgid "Type where the scenery lies first"
-msgstr "Najpierw wpisz, gdzie leży sceneria"
 
 msgid "The tracks lie on the flat plane at the height 0; the terrain can be loaded later in Terrain (F5)"
 msgstr "Tory leżą na płaszczyźnie na wysokości 0; teren możesz wczytać później w dziale Teren (F5)"
@@ -8870,9 +8645,6 @@ msgstr "Droga jest za krótka na skrzyżowanie"
 msgid "The road is cut into too many pieces here"
 msgstr "Droga jest tu podzielona na zbyt wiele odcinków"
 
-msgid "Geometry of the roads can't be rebuilt with the experimental renderer"
-msgstr "Z eksperymentalnym rendererem nie da się przebudować geometrii dróg"
-
 msgid "the scenery wasn't opened for editing (-edit), geometry of the roads it came with can't be taken apart"
 msgstr "sceneria nie jest otwarta do edycji (-edit), więc geometrii jej dróg nie da się rozebrać"
 
@@ -9230,12 +9002,6 @@ msgstr "Skrzyżowanie torów (Skrz)"
 msgid "a %.3f m from the middle of the crossing to the joint"
 msgstr "a %.3f m od środka skrzyżowania do styku"
 
-msgid "Click at a crossing of two straights, on the side of the tracks to join"
-msgstr "Kliknij skrzyżowanie dwóch prostych po stronie torów do połączenia"
-
-msgid "Click at a crossing of two straights"
-msgstr "Kliknij skrzyżowanie dwóch prostych"
-
 msgid "a %.3f m to the centre of the switch, b %.3f m on to its end"
 msgstr "a %.3f m do środka rozjazdu, b %.3f m dalej do końca"
 
@@ -9377,9 +9143,6 @@ msgstr "Wierzchołek %zu: krzywe przejściowe skrócone do %.1f / %.1f m, żeby 
 msgid "Vertex %zu: R reduced from %.1f to %.1f m, transitions to %.1f / %.1f m, to fit between the ends"
 msgstr "Wierzchołek %zu: R zmniejszony z %.1f do %.1f m, przejściowe do %.1f / %.1f m, żeby zmieścić się między końcami"
 
-msgid "Vertex %zu: transition curves shortened to %.1f / %.1f m, the circular arc keeps %.0f m"
-msgstr "Wierzchołek %zu: krzywe przejściowe skrócone do %.1f / %.1f m, łuk kołowy zachowuje %.0f m"
-
 msgid "Vertex %zu: cant lowered to %.0f mm, the shortened transition curves can't ramp more"
 msgstr "Wierzchołek %zu: przechyłka obniżona do %.0f mm, na skróconych krzywych przejściowych więcej nie narośnie"
 
@@ -9442,9 +9205,6 @@ msgid_plural "\nOver a bridge or a viaduct: %zu paths"
 msgstr[0] "\nNa moście lub wiadukcie: %zu tor"
 msgstr[1] "\nNa moście lub wiadukcie: %zu tory"
 msgstr[2] "\nNa moście lub wiadukcie: %zu torów"
-
-msgid "\nPaths off the route brought to the height of the switches:"
-msgstr "\nTory spoza trasy dociągnięte do wysokości rozjazdów:"
 
 msgid "\n  %s at %s: %+.3f m"
 msgstr "\n  %s przy %s: %+.3f m"
@@ -9605,23 +9365,8 @@ msgstr[2] "Długość %.2f m (teraz %.2f m), %zu elementów"
 msgid "transition between arcs"
 msgstr "przejściowa między łukami"
 
-msgid "Where the point 0,0 of the scenery lies on the map:"
-msgstr "Gdzie na mapie leży punkt 0,0 scenerii:"
-
-msgid "X of the point 0,0 in the PUWG 1992 coordinates of the Polish maps, metres to the north, as geoportal.gov.pl gives it"
-msgstr "X punktu 0,0 w układzie współrzędnych PUWG 1992 polskich map, w metrach na północ, jak podaje geoportal.gov.pl"
-
-msgid "Y of the point 0,0 in the PUWG 1992 coordinates of the Polish maps, metres to the east, as geoportal.gov.pl gives it"
-msgstr "Y punktu 0,0 w układzie współrzędnych PUWG 1992 polskich map, w metrach na wschód, jak podaje geoportal.gov.pl"
-
 msgid "How far from the tracks, on both sides, the terrain model is loaded"
 msgstr "Jak daleko od torów, po obu stronach, wczytuje się NMT"
-
-msgid "Loads the terrain model, the real relief of the ground, around the camera"
-msgstr "Wczytuje wokół kamery numeryczny model terenu (NMT), czyli prawdziwą rzeźbę terenu"
-
-msgid "Load along the tracks"
-msgstr "Wczytaj wzdłuż torów"
 
 msgid "Load around the camera"
 msgstr "Wczytaj wokół kamery"
@@ -9850,9 +9595,6 @@ msgstr[2] "%d torów zeszło z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z 
 
 msgid "\"%s\" can't be edited: %s"
 msgstr "\"%s\" nie da się edytować: %s"
-
-msgid "The scenery has no terrain yet. Make an empty one, or load it from the terrain model below"
-msgstr "Sceneria nie ma jeszcze terenu: utwórz pusty albo wczytaj go z modelu terenu (NMT) poniżej"
 
 msgid "Kept in the folder terrain/<name of the scenery>/ and written there with the scenery (Ctrl+S)"
 msgstr "Trzymany w folderze terrain/<nazwa scenerii>/ i zapisywany tam razem ze scenerią (Ctrl+S)"
@@ -10379,26 +10121,14 @@ msgstr "Teren z modelu NMT taki, jak go zmierzono, sprzed robót ziemnych"
 msgid "Terrain model %.3f m, the grade line %+.2f m from it"
 msgstr "Teren z NMT %.3f m, niweleta %+.2f m od niego"
 
-msgid "Camera follows"
-msgstr "Kamera za wykresem"
-
-msgid "The view shows the part of the route the plot shows, once the plot is zoomed or moved"
-msgstr "Widok pokazuje ten kawałek trasy, który widać na wykresie, kiedy go przybliżysz albo przesuniesz"
-
 msgid "\nThe terrain followed the tracks: %zu formation laid anew"
 msgid_plural "\nThe terrain followed the tracks: %zu formations laid anew"
 msgstr[0] "\nTeren poszedł za torami: %zu torowisko ułożone od nowa"
 msgstr[1] "\nTeren poszedł za torami: %zu torowiska ułożone od nowa"
 msgstr[2] "\nTeren poszedł za torami: %zu torowisk ułożonych od nowa"
 
-msgid "Ballast in the top view"
-msgstr "Podsypka w widoku z góry"
-
 msgid "Ballast"
 msgstr "Podsypka"
-
-msgid "Off: the top view draws the rails and sleepers of the tracks without the ballast, so the ground under them shows"
-msgstr "Wyłączone: widok z góry rysuje szyny i podkłady bez podsypki, widać teren pod torami"
 
 msgid "off the terrain model"
 msgstr "odstaje od NMT"
@@ -10430,12 +10160,6 @@ msgstr "Tor, który tu przecina, jest rozjazdem: rozjazd krzyżowy stawia się t
 msgid "The track crossing here isn't straight: a slip goes only where two straights cross"
 msgstr "Tor, który tu przecina, nie jest prosty: rozjazd krzyżowy stawia się tylko na przecięciu dwóch prostych"
 
-msgid "Click: this double slip is replaced by the one chosen"
-msgstr "Klik: ten rozjazd krzyżowy zostanie zastąpiony wybranym"
-
-msgid "Click: it goes here"
-msgstr "Klik: stanie tutaj"
-
 msgid "1:%g to %s"
 msgstr "1:%g do %s"
 
@@ -10444,12 +10168,6 @@ msgstr "równolegle do %s"
 
 msgid "%.0f deg to %s"
 msgstr "%.0f° do %s"
-
-msgid "Make the terrain ahead while laying"
-msgstr "Dobudowuj teren przy układaniu"
-
-msgid "Where a track is laid past the edge of the terrain, the terrain model is made around the cursor as it goes"
-msgstr "Gdy tor wychodzi poza teren, NMT dobudowuje się wokół kursora na bieżąco"
 
 msgid "The ends have to be numbers, from 0.1 m to 100 km apart"
 msgstr "Końce muszą być liczbami, od 0,1 m do 100 km od siebie"
@@ -10645,9 +10363,6 @@ msgstr "LPM: początek pomiaru. M albo Esc: koniec"
 
 msgid "Measure"
 msgstr "Miarka"
-
-msgid "Trace the curve on the photo"
-msgstr "Odrysuj łuk ze zdjęcia"
 
 msgid "Click points along the middle of the track on the orthophoto: after each click the curve takes the radius, or the radii of a compound curve and their shares, which follow the points best. The straights and the transition curves stay"
 msgstr "Klikaj punkty po środku toru na ortofotomapie: po każdym kliknięciu łuk dobiera promień, albo promienie łuku koszowego i ich udziały, tak żeby szedł po punktach. Proste i krzywe przejściowe zostają"
@@ -11968,9 +11683,6 @@ msgstr "Poziomo"
 msgid "The grades fitted to the ground as Tracks onto the terrain fits them: vertical curves of the norms, the bumps of the ground gone past; the terrain is left as it is. On the terrain model the whole track laid in a row is fitted again at each click"
 msgstr "Pochylenia dopasowane do terenu tak jak w „Tory na teren”: łuki pionowe według norm, drobne nierówności terenu pominięte; teren zostaje bez zmian. Na modelu terenu (NMT) cały tor kładziony za jednym razem jest dopasowywany od nowa przy każdym kliknięciu"
 
-msgid "Each point clicked at the height of the ground, an even grade between them: the grade changes only where you click"
-msgstr "Każdy kliknięty punkt na wysokości terenu, między punktami równe pochylenie: pochylenie zmienia się tylko tam, gdzie klikniesz"
-
 msgid "The track goes on at the height it's laid from, whatever the ground; the first point on the ground"
 msgstr "Tor idzie dalej na wysokości, z której go kładziesz, bez względu na teren; pierwszy punkt na terenie"
 
@@ -12206,14 +11918,8 @@ msgstr "Wierzchołek %zu: krzywe przejściowe stykają się przy R %.0f m, bez p
 msgid "Vertex %zu"
 msgstr "Wierzchołek %zu"
 
-msgid "The straight before the curve and the one after it don't meet"
-msgstr "Prosta przed łukiem i prosta za nim się nie przecinają"
-
 msgid "No curve follows the points clicked along it"
 msgstr "Żaden łuk nie przechodzi przez punkty kliknięte wzdłuż niego"
-
-msgid "Curve: click points along the middle of the track, the last two on the straight after the curve. Tab: back to the straights"
-msgstr "Łuk: klikaj punkty po środku toru, dwa ostatnie na prostej za łukiem. Tab: z powrotem proste"
 
 msgid "Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo"
 msgstr "Proste: każdy kliknięty punkt to załamanie prostych, wyokrąglone dużym łukiem. Tab: łuk odrysowany ze zdjęcia"
@@ -12233,9 +11939,6 @@ msgstr "Klikaj punkty po środku łuku widocznego na zdjęciu, dwa ostatnie na p
 msgid "Radius of the curves at the bends"
 msgstr "Promień łuków na załamaniach"
 
-msgid "from (m)"
-msgstr "od (m)"
-
 msgid "to (m)"
 msgstr "do (m)"
 
@@ -12250,9 +11953,6 @@ msgstr "Dwa łuki z prostą między nimi, gdy punkty ją pokazują"
 
 msgid "The points along the curve may make two curves, turning the same way or not, with a straight between them, where these follow the points much closer than one curve"
 msgstr "Punkty wzdłuż łuku mogą dać dwa łuki, w tę samą stronę albo przeciwne, z prostą między nimi, gdy trzymają się punktów dużo lepiej niż jeden łuk"
-
-msgid "Click points along the middle of the track on the photo, the last two on the straight after the curve"
-msgstr "Klikaj punkty po środku toru na zdjęciu, dwa ostatnie na prostej za łukiem"
 
 msgid "Curves of the track laid"
 msgstr "Łuki kładzionego toru"
@@ -12284,9 +11984,6 @@ msgstr "z powrotem załamania prostych"
 msgid "trace a curve on the photo"
 msgstr "odrysuj łuk ze zdjęcia"
 
-msgid "a point along the middle of the curve, the last two on the straight after it"
-msgstr "punkt po środku łuku, dwa ostatnie na prostej za nim"
-
 msgid "a bend of the straights, eased with a large curve"
 msgstr "załamanie prostych, wyokrąglone dużym łukiem"
 
@@ -12298,9 +11995,6 @@ msgstr "Układanie toru: każdy klik to załamanie prostych, wyokrąglone dużym
 
 msgid "Tab while laying"
 msgstr "Tab przy układaniu"
-
-msgid "The points clicked next go along the middle of a curve seen on the photo, the last two on the straight after it; Tab again: back to the bends"
-msgstr "Następne punkty idą po środku łuku widocznego na zdjęciu, dwa ostatnie na prostej za nim; ponownie Tab: z powrotem załamania"
 
 msgid "Type the length of the next straight, Enter puts the point"
 msgstr "Wpisz długość następnej prostej, Enter stawia punkt"
@@ -12589,9 +12283,6 @@ msgstr "Kliknij kilka punktów i naciśnij Enter"
 msgid "Every place where the line turns gets a curve, as big as fits. An orange label means the curve breaks the rules for the speed set in the panel"
 msgstr "Każde miejsce, w którym linia skręca, dostaje łuk, tak duży, jak się zmieści. Pomarańczowy opis znaczy, że łuk nie spełnia przepisów dla prędkości ustawionej w panelu"
 
-msgid "A curve seen on the photo: click points along its middle, the last two on the straight after it; one of two or three radii comes out a compound curve"
-msgstr "Łuk widoczny na zdjęciu: klikaj punkty wzdłuż jego środka, dwa ostatnie na prostej za nim; łuk o dwóch albo trzech promieniach wychodzi jako koszowy"
-
 msgid "Lay a track that turns"
 msgstr "Ułóż tor, który skręca"
 
@@ -12627,9 +12318,6 @@ msgstr "Chowa gizmo, żeby nic nie przesunęło się przypadkiem; w torach jest 
 
 msgid "Dragging from a free end: radius"
 msgstr "Przeciąganie z wolnego końca: promień"
-
-msgid "Dragging from a free end: arc then straight, straight then arc, arc, straight; over another free end: another way to join"
-msgstr "Przeciąganie z wolnego końca: łuk i prosta, prosta i łuk, łuk, prosta; nad innym wolnym końcem: inny sposób połączenia"
 
 msgid "Esc twice while laying"
 msgstr "Esc dwa razy przy układaniu"
@@ -12924,12 +12612,6 @@ msgstr "Wciśnij i przeciągnij: rozjazd krzyżowy z torem przecinającym, przez
 msgid "of two straights"
 msgstr "dwóch prostych"
 
-msgid "Press+drag on the ground"
-msgstr "Wciśnij i przeciągnij na terenie"
-
-msgid "a switch with no track, on from a free end near it"
-msgstr "rozjazd bez toru, od pobliskiego wolnego końca"
-
 msgid "the direction of the main track, held from 4 m on"
 msgstr "kierunek toru zasadniczego, od 4 m zatrzaśnięty"
 
@@ -12956,24 +12638,6 @@ msgstr "Tor przecinający rozjazdu krzyżowego jest dalej połączony: rozjazd z
 
 msgid "Slip %s moved %.2f m along its track, its crossing track with it"
 msgstr "Rozjazd krzyżowy %s przesunięty o %.2f m wzdłuż toru, razem z torem przecinającym"
-
-msgid "Drag at a crossing of two straights, on the side of the tracks to join"
-msgstr "Przeciągnij na skrzyżowaniu dwóch prostych, po stronie torów do połączenia"
-
-msgid "The straights cross at 1:%.2f, %s is made for 1:%.2f and no slip template is made for that"
-msgstr "Proste krzyżują się pod 1:%.2f, %s jest na 1:%.2f i żaden szablon rozjazdu krzyżowego nie jest na taki skos"
-
-msgid "Drag at a crossing of two straights at its skos, on the side of the tracks to join"
-msgstr "Przeciągnij na skrzyżowaniu dwóch prostych pod jego skosem, po stronie torów do połączenia"
-
-msgid "Drag at a crossing of two straights at its skos"
-msgstr "Przeciągnij na skrzyżowaniu dwóch prostych pod jego skosem"
-
-msgid "Rkp or Rkpd at a crossing of two straights at its skos"
-msgstr "Rozjazd krzyżowy pojedynczy (Rkp) albo podwójny (Rkpd) na skrzyżowaniu dwóch prostych pod jego skosem"
-
-msgid "Rkp or Rkpd at a crossing of two straights at its skos, or bent into a curve of a side track"
-msgstr "Rozjazd krzyżowy pojedynczy (Rkp) albo podwójny (Rkpd) na skrzyżowaniu dwóch prostych pod jego skosem albo wygięty w łuk toru bocznego"
 
 msgid "Base layers, under the scenery"
 msgstr "Podkłady, pod scenerią"
@@ -14877,9 +14541,6 @@ msgstr "W pliku zapisywanym przez edytor"
 msgid "The name can hold ASCII only: no Polish letters or other characters outside of it"
 msgstr "Nazwa może mieć tylko znaki ASCII: bez polskich liter i innych znaków spoza niego"
 
-msgid "Draws the imagery as part of the scene, so tracks, models and terrain in front of it hide it.\nIt is lit like the scene. Fully opaque, mouse placement lands on it as on any surface;\ntranslucent, it doesn't catch the mouse."
-msgstr "Rysuje zdjęcia jako część sceny, więc tory, modele i teren przed nimi je zasłaniają.\nJest oświetlone jak scena. W pełni kryjące łapie mysz przy wstawianiu jak każda powierzchnia;\nprzezroczyste nie łapie myszy."
-
 msgid "Poles and gantries"
 msgstr "Słupy i bramki"
 
@@ -14925,9 +14586,6 @@ msgstr "Katalog wysięgników nie jest wczytany: potrzebne są data/traction_can
 msgid "Catenary file"
 msgstr "Plik sieci"
 
-msgid "File in the scenery directory the new poles go to; a new one is added to the scenery with the directive catenary <file> endcatenary when it's saved"
-msgstr "Plik w katalogu scenerii, do którego trafiają nowe słupy; nowy plik jest dopisywany do scenerii dyrektywą catenary <plik> endcatenary przy zapisie"
-
 msgid "Selected pole (%s): changes apply to it at once"
 msgstr "Zaznaczony słup (%s): zmiany od razu na nim"
 
@@ -14972,9 +14630,6 @@ msgstr "Wykonanie"
 
 msgid "Contact wires over the rails (m)"
 msgstr "Przewody jezdne nad główką szyny (m)"
-
-msgid "25 kV insulators"
-msgstr "Izolatory 25 kV"
 
 msgid "Network (for the spans)"
 msgstr "Typ sieci (do przęseł)"
@@ -15744,9 +15399,6 @@ msgstr "Lico od osi toru (m)##placing"
 msgid "First mast from the track"
 msgstr "Pierwszy słup od toru"
 
-msgid "From the axis of the nearest track to the face of the mast; drag or Ctrl+click and type: the whole gantry moves square to that track"
-msgstr "Od osi najbliższego toru do lica słupa; przeciągnij albo Ctrl+klik i wpisz: cała bramka przesuwa się prostopadle do tego toru"
-
 msgid "Gantries"
 msgstr "Bramki"
 
@@ -15806,9 +15458,6 @@ msgstr "BŁĄD: słup %s nie może stać przy rozjeździe, daj stalowy"
 
 msgid "%s by a switch"
 msgstr "%s przy rozjeździe!"
-
-msgid "Anchors (weight tensioning, card 23-0461)"
-msgstr "Kotwienia (ciężarowe, karta 23-0461)"
 
 msgid "Anchor the start of the chain"
 msgstr "Zakotwij początek łańcucha"
@@ -15918,9 +15567,6 @@ msgstr ", przechyłka %.0f mm"
 msgid "Click: select the anchor"
 msgstr "Klik: zaznacz kotwienie"
 
-msgid "Anchor %s selected: its settings are below, Del removes it"
-msgstr "Zaznaczone kotwienie %s: ustawienia poniżej, Del je usuwa"
-
 msgid "Anchor %s isn't at the end of any chain"
 msgstr "Kotwienie %s nie kończy żadnego łańcucha"
 
@@ -15989,9 +15635,6 @@ msgstr "koniec łańcucha %s"
 
 msgid "Into spans"
 msgstr "W przęsła"
-
-msgid "A pole placed under the span of a chain (its wire point within 1.5 m of the span, not at its ends) goes into that chain between the two poles"
-msgstr "Słup postawiony pod przęsłem łańcucha (punkt drutu do 1,5 m od przęsła, nie przy jego końcach) wchodzi do łańcucha między te dwa słupy"
 
 msgid "The next pole starts a new chain; LMB on a pole and C goes on from it"
 msgstr "Następny słup zaczyna nowy łańcuch; LPM na słupie i C – ciągnięcie od niego"
@@ -16128,9 +15771,6 @@ msgstr "Lina kotwienia przy linie nośnej"
 msgid "This track is on the same side of the pole as its cantilever: the second cantilever of an umbrella goes to a track on the other side"
 msgstr "Ten tor jest po tej samej stronie słupa co jego wysięgnik: drugi wysięgnik parasola idzie do toru po drugiej stronie"
 
-msgid "Umbrella %s: the second cantilever (card %d execution %d, A = %.2f m) on pole %s of %s; hang its wires with the button below or C"
-msgstr "Parasol %s: drugi wysięgnik (karta %d wykonanie %d, A = %.2f m) na słupie %s podwieszenia %s; druty rozwieś przyciskiem niżej albo C"
-
 msgid "Umbrella %s separated: two cantilevers on their own mounts"
 msgstr "Parasol %s rozdzielony: dwa wysięgniki na własnych mocowaniach"
 
@@ -16152,17 +15792,8 @@ msgstr "Parasol: wysięgnik do drugiego toru"
 msgid "LMB by the track on the other side of the pole: the second cantilever goes on this pole, with the settings of the panel"
 msgstr "LPM przy torze po drugiej stronie słupa: drugi wysięgnik staje na tym słupie, z ustawieniami panelu"
 
-msgid "Two cantilevers on one pole or drop, to the tracks on both sides of it; on adjustable mounts (band round the pole) they share the double mounts 4640-4670 at one height"
-msgstr "Dwa wysięgniki na jednym słupie albo zwisie, do torów po obu jego stronach; przy mocowaniach regulowanych (opaska wokół słupa) mają wspólne mocowania dwustronne 4640–4670 na jednej wysokości"
-
-msgid "Umbrella %s with %s"
-msgstr "Parasol %s z %s"
-
 msgid "Separate"
 msgstr "Rozdziel"
-
-msgid "The two cantilevers stay where they are, each on its own single mounts"
-msgstr "Oba wysięgniki zostają na miejscu, każdy na własnych mocowaniach jednostronnych"
 
 msgid "LMB by the other track"
 msgstr "LPM przy drugim torze"
@@ -16200,17 +15831,11 @@ msgstr "Wysięgniki rozstawione"
 msgid "Two cantilevers to this track on consoles 4890 (cards 0517/0518), 1.19 m apart along it: this one goes onto the first mount, the second onto the other; each can then hold any chain or only its messenger or its wires"
 msgstr "Dwa wysięgniki do tego toru na konsolach 4890 (karty 0517/0518), 1,19 m od siebie wzdłuż toru: ten idzie na pierwsze mocowanie, drugi na drugie; potem każdy może trzymać dowolny łańcuch albo samą jego linę nośną lub same przewody"
 
-msgid "Spread cantilevers %s with %s"
-msgstr "Wysięgniki rozstawione %s z %s"
-
 msgid "Cantilever %s in the axis of pole %s (card %d execution %d): set its card (a messenger only one: 1002-1015, 1290-1297), hang it in a chain, an umbrella to the other track can go on it too"
 msgstr "Wysięgnik %s w osi słupa %s (karta %d wykonanie %d): ustaw mu kartę (samej liny: 1002–1015, 1290–1297), rozwieś w łańcuchu; może też dostać parasol do drugiego toru"
 
 msgid "A cantilever in the axis of the pole"
 msgstr "Wysięgnik w osi słupa"
-
-msgid "A third cantilever to this track on the same pole, in its axis on the usual mounts (move them apart from the consoles by hand if they meet); the pole stays one"
-msgstr "Trzeci wysięgnik do tego toru na tym samym słupie, w jego osi na zwykłych mocowaniach (jeśli wejdą w konsole, rozsuń ręcznie); słup zostaje jeden"
 
 msgid "insulated on one side (card 0418)"
 msgstr "z jednostronną izolacją (karta 0418)"
@@ -16361,17 +15986,8 @@ msgstr "Zygzak:"
 msgid "from this pole on"
 msgstr "od tego słupa"
 
-msgid "This pole keeps its side of the track, the next ones of the chain get the wires in turn on the other side of the track axis (on a curve to its outside), with the staggers set for the zigzag"
-msgstr "Ten słup zostaje po swojej stronie toru, kolejne słupy łańcucha dostają przewody na przemian po drugiej stronie osi toru (na łuku na zewnątrz łuku), z odsuwami ustawionymi dla zygzaka"
-
-msgid "swap from this pole on"
-msgstr "przekładka od tego słupa"
-
 msgid "This pole goes to the other side of the track (short <-> long cantilever) and the next ones of the chain follow it in turn: the zigzag moved by one pole"
 msgstr "Ten słup przechodzi na drugą stronę toru (wysięgnik krótki <-> długi), a kolejne słupy łańcucha idą za nim na przemian: zygzak przesunięty o jeden słup"
-
-msgid "The first pole of the chain keeps its side, all the others get the zigzag of Iet-107 from it"
-msgstr "Pierwszy słup łańcucha zostaje po swojej stronie, wszystkie pozostałe dostają od niego zygzak wg Iet-107"
 
 msgid "Iet-107: no remarks to the chain"
 msgstr "Iet-107: brak uwag do łańcucha"
@@ -16387,12 +16003,6 @@ msgstr "%.0f m łańcucha, uwag wg Iet-107: %zu (lista na stronie Druty)"
 
 msgid "Iet-107: %zu spans, %.0f m (spans %.1f - %.1f m)"
 msgstr "Iet-107: przęseł %zu, %.0f m (przęsła %.1f - %.1f m)"
-
-msgid "Zigzag the chain by Iet-107"
-msgstr "Zygzakuj łańcuch wg Iet-107"
-
-msgid "The first pole keeps its side of the track, the next ones get the wires in turn on the other side of the track axis, on a curve to its outside; the staggers as set for the zigzag on the Poles page. The poles stay where they stand, the cards follow the distance A"
-msgstr "Pierwszy słup zostaje po swojej stronie toru, kolejne dostają przewody na przemian po drugiej stronie osi toru, na łuku na zewnątrz łuku; odsuwy jak ustawione dla zygzaka na stronie Słupy. Słupy zostają na miejscu, karty idą za odległością A"
 
 msgid "Staggers in the view"
 msgstr "Odsuwy w widoku"
@@ -16447,12 +16057,6 @@ msgstr "Odcinek naprężenia %.0f m, dłuższy niż %.0f m (Iet-107 %s)"
 
 msgid "Weight anchors at both ends and no middle anchor (Iet-107 3.3.6.1, 4.6.3.2)"
 msgstr "Kotwienia ciężarowe na obu końcach bez kotwienia środkowego (Iet-107 3.3.6.1, 4.6.3.2)"
-
-msgid "Zigzag of Iet-107: %zu poles changed, the others had it already"
-msgstr "Zygzak wg Iet-107: zmienione słupy: %zu, pozostałe już go miały"
-
-msgid "Zigzag of Iet-107: %zu poles changed, %zu couldn't take it (no card for their A or not by a track)"
-msgstr "Zygzak wg Iet-107: zmienione słupy: %zu, nie dało się zmienić: %zu (brak karty dla ich A albo nie stoją przy torze)"
 
 msgid "Swapped: stagger %.2f m towards the pole (short cantilever)"
 msgstr "Przełożone: odsuw %.2f m do słupa (wysięgnik krótki)"
@@ -16589,9 +16193,6 @@ msgstr "Kliknij: wysięgnik na słupie kotwowym, karta %04d, wykonanie %d, A = %
 msgid "Anchor: LMB by the track the cantilever on the anchor pole reaches to; Esc stops"
 msgstr "Kotwienie: LPM przy torze, do którego sięga wysięgnik na słupie kotwowym; Esc przerywa"
 
-msgid "File in the scenery directory the new poles go to; a new one is added to the scenery with the directive catenary <file> endcatenary when it's saved, in the file of the active layer. By default the catenary file of the active layer, or a new one named after it"
-msgstr "Plik w katalogu scenerii, do którego trafiają nowe słupy; nowy plik jest przy zapisie dopisywany do scenerii dyrektywą catenary <plik> endcatenary, w pliku aktywnej warstwy. Domyślnie plik sieci aktywnej warstwy albo nowy, nazwany od niej"
-
 msgid "by the layer"
 msgstr "wg warstwy"
 
@@ -16600,12 +16201,6 @@ msgstr "Plik sieci znowu idzie za aktywną warstwą"
 
 msgid "included by %s"
 msgstr "dołączony przez %s"
-
-msgid "new: the save writes it and its directive into %s"
-msgstr "nowy: zapis utworzy go i dopisze dyrektywę do %s"
-
-msgid "The catenary couldn't be saved: its file \"%s\" is a file of the scenery; give the catenary another file"
-msgstr "Nie udało się zapisać sieci trakcyjnej: jej plik \"%s\" jest plikiem scenerii; podaj sieci inny plik"
 
 msgid "it's a part of the catenary, which is changed with the Catenary tool (F6)"
 msgstr "to część sieci trakcyjnej, którą zmienia się narzędziem Sieć trakcyjna (F6)"
@@ -18924,6 +18519,7 @@ msgstr "Edytor sam rysuje kursor myszy w obrazie, żeby widzieli go oglądający
 
 msgid "The light and the dark colours lay the editor out as islands over the view: the docks are taken apart and their windows float. Back in the green or the amber colours the windows go back to the docks they had before."
 msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są rozbierane, a ich okna pływają. Po powrocie do zielonych albo bursztynowych kolorów okna wracają do doków, w których były wcześniej."
+
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
@@ -19139,6 +18735,7 @@ msgstr "Przyspieszenie czasu: zablokowane przez pogodę na żywo (weather.live.l
 
 msgid "Date and time: the ones of the system, for the live weather (weather.live.locktime)"
 msgstr "Data i godzina: systemowe, dla pogody na żywo (weather.live.locktime)"
+
 msgid "The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"
 msgstr "Nazwa pliku sieci trakcyjnej nie może zawierać spacji, ';', cudzysłowów, ':' ani \"..\" ani zaczynać się ukośnikiem: dyrektywa dołączająca plik nie odczytałaby jej"
 
@@ -19148,14 +18745,8 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
 
-msgid "The data of the component is cut short"
-msgstr "Dane komponentu są ucięte"
-
 msgid "Role"
 msgstr "Rola"
-
-msgid "End of the vehicle"
-msgstr "Koniec pojazdu"
 
 msgid "front"
 msgstr "przód"
@@ -19196,12 +18787,6 @@ msgstr "Maksimum"
 msgid "Rest"
 msgstr "Spoczynek"
 
-msgid "Pitch, m a turn"
-msgstr "Skok, m na obrót"
-
-msgid "Initial value"
-msgstr "Wartość początkowa"
-
 msgid "Bound to"
 msgstr "Powiązany z"
 
@@ -19217,9 +18802,6 @@ msgstr "warianty"
 msgid "light slot"
 msgstr "slot światła"
 
-msgid "Target (component or clip, -1 none)"
-msgstr "Cel (komponent albo klip, -1 brak)"
-
 msgid "Offset"
 msgstr "Przesunięcie"
 
@@ -19229,18 +18811,6 @@ msgstr "punkt"
 msgid "spot"
 msgstr "reflektor"
 
-msgid "Lights itself"
-msgstr "Oświetla siebie"
-
-msgid "No shadows"
-msgstr "Bez cieni"
-
-msgid "Soft falloff"
-msgstr "Miękkie wygaszanie"
-
-msgid "Light only"
-msgstr "Tylko oświetlenie"
-
 msgid "Colour"
 msgstr "Kolor"
 
@@ -19249,12 +18819,6 @@ msgstr "Natężenie"
 
 msgid "Slot"
 msgstr "Slot"
-
-msgid "Initial state"
-msgstr "Stan początkowy"
-
-msgid "Colour (negative: of the sources)"
-msgstr "Kolor (ujemny: kolor źródeł)"
 
 msgid "smoke"
 msgstr "dym"
@@ -19283,47 +18847,14 @@ msgstr "kapsuła"
 msgid "Centre"
 msgstr "Środek"
 
-msgid "Half extents"
-msgstr "Połowy wymiarów"
-
-msgid "Model path"
-msgstr "Ścieżka modelu"
-
-msgid "{} bytes, not edited here"
-msgstr "{} B, nie edytowane tutaj"
-
-msgid "Binding {}"
-msgstr "Powiązanie {}"
-
-msgid "Animation clips"
-msgstr "Klipy animacji"
-
-msgid "Looped"
-msgstr "Zapętlony"
-
-msgid "Plays on its own"
-msgstr "Gra sam"
-
 msgid "Time, s"
 msgstr "Czas, s"
-
-msgid "Stop the clips"
-msgstr "Zatrzymaj klipy"
 
 msgid "Channels"
 msgstr "Kanały"
 
-msgid "The channels and the clips are tried on the instance; the model as the file had it when it was loaded"
-msgstr "Kanały i klipy są próbowane na egzemplarzu, w modelu takim, jaki plik miał przy wczytaniu"
-
 msgid "Not saved: {}"
 msgstr "Nie zapisano: {}"
-
-msgid "Not saved: the file can't be written"
-msgstr "Nie zapisano: nie można zapisać pliku"
-
-msgid "Saved. The game uses the change once it loads the model again"
-msgstr "Zapisano. Gra użyje zmiany, gdy wczyta model ponownie"
 
 msgid "Body"
 msgstr "Pudło"
@@ -19372,9 +18903,6 @@ msgstr "Dołączony model"
 
 msgid "Collision shape"
 msgstr "Bryła kolizji"
-
-msgid "Animation (E3D)"
-msgstr "Animacja (E3D)"
 
 msgid "Text (E3D)"
 msgstr "Tekst (E3D)"
@@ -19493,18 +19021,6 @@ msgstr "Widoczny od, m"
 msgid "Visible up to, m (0: no limit)"
 msgstr "Widoczny do, m (0: bez limitu)"
 
-msgid "The model in the game differs from the file: the changes show once the game loads the model again"
-msgstr "Model w grze różni się od pliku: zmiany będą widoczne po ponownym wczytaniu modelu"
-
-msgid "Glowing sphere radius, m"
-msgstr "Promień świecącej kuli, m"
-
-msgid "Cone, half angle in degrees"
-msgstr "Stożek, połowa kąta w stopniach"
-
-msgid "Hotspot, half angle in degrees"
-msgstr "Plama, połowa kąta w stopniach"
-
 # scenery editor: train protection (ATP)
 
 msgid "Train protection"
@@ -19621,15 +19137,6 @@ msgstr "Odłącz wszystkie"
 msgid "As in the vehicle"
 msgstr "Jak w pojeździe"
 
-msgid "The models of the EU07M format are turned off (modelformat in eu07.ini)"
-msgstr "Modele w formacie EU07M są wyłączone (modelformat w eu07.ini)"
-
-msgid "This model has no EU07M file, so it can't be edited here. The command eu07 -eu07m convert makes one of its E3D or T3D file"
-msgstr "Ten model nie ma pliku EU07M, więc nie da się go tu zmieniać. Polecenie eu07 -eu07m convert zrobi go z pliku E3D albo T3D"
-
-msgid "The EU07M file of the model can't be read: {}"
-msgstr "Nie da się odczytać pliku EU07M tego modelu: {}"
-
 msgid "Changes not saved"
 msgstr "Niezapisane zmiany"
 
@@ -19641,18 +19148,6 @@ msgstr "Odrzuć"
 
 msgid "Keep editing"
 msgstr "Edytuj dalej"
-
-msgid "Edited model"
-msgstr "Edytowany model"
-
-msgid "Nothing picked yet."
-msgstr "Jeszcze nic nie wybrano."
-
-msgid "A model of the scenery"
-msgstr "Model ze scenerii"
-
-msgid "Click a model in the view to edit it."
-msgstr "Kliknij model w widoku, żeby go edytować."
 
 msgid "Back to {}"
 msgstr "Wróć do {}"
@@ -19669,12 +19164,6 @@ msgstr "Kliknięcie wybiera pojazd i przenosi do niego kamerę"
 msgid "(driven)"
 msgstr "(prowadzony)"
 
-msgid "No model to edit. Click a model in the scenery, or pick a vehicle in the list on the left."
-msgstr "Nie ma modelu do edycji. Kliknij model w scenerii albo wybierz pojazd z listy po lewej."
-
-msgid "Writes the model to its file; until then nothing of it is changed on the disk"
-msgstr "Zapisuje model do jego pliku; do tego czasu nic nie zmienia się na dysku"
-
 msgid "Takes the last change of the model back (Ctrl+Z)"
 msgstr "Cofa ostatnią zmianę modelu (Ctrl+Z)"
 
@@ -19683,24 +19172,6 @@ msgstr "Przywraca cofniętą zmianę (Ctrl+Y)"
 
 msgid "Not saved"
 msgstr "Niezapisane"
-
-msgid "How it works"
-msgstr "Jak to działa"
-
-msgid "1. Pick the model: click it in the scenery, or pick a vehicle in the list on the left."
-msgstr "1. Wybierz model: kliknij go w scenerii albo wybierz pojazd z listy po lewej."
-
-msgid "2. Click a part of the model in the view. Its settings come up in the inspector."
-msgstr "2. Kliknij część modelu w widoku. Jej ustawienia pojawią się w inspektorze."
-
-msgid "3. Drag the arrows in the view to move the part picked, or the rings to turn it: Move and Turn are in the toolbar."
-msgstr "3. Przeciągnij strzałki w widoku, żeby przesunąć wybraną część, albo pierścienie, żeby ją obrócić: Przesuwaj i Obracaj są na pasku narzędzi."
-
-msgid "4. Ctrl+Z takes a change back. Nothing goes into the file until Save the changes."
-msgstr "4. Ctrl+Z cofa zmianę. Nic nie trafia do pliku przed kliknięciem Zapisz zmiany."
-
-msgid "The light sources of the model. Click one to change it in the inspector; its round mark in the view does the same."
-msgstr "Źródła światła modelu. Kliknij jedno, żeby zmienić je w inspektorze; to samo robi kliknięcie jego kółka w widoku."
 
 msgid "Click the model where the light is to be. Esc gives it up."
 msgstr "Kliknij model w miejscu, gdzie ma być światło. Esc rezygnuje."
@@ -19720,17 +19191,11 @@ msgstr "Światło świecące w jedną stronę, jak reflektor; potem kliknięcie 
 msgid "Light marks"
 msgstr "Kółka świateł"
 
-msgid "Lights of the model"
-msgstr "Światła modelu"
-
 msgid "bulb"
 msgstr "żarówka"
 
 msgid "The model has no light sources yet."
 msgstr "Model nie ma jeszcze źródeł światła."
-
-msgid "The parts of a vehicle are held on its body: pick the body on the left."
-msgstr "Części pojazdu ustawia się na nadwoziu: wybierz nadwozie po lewej."
 
 msgid "The vehicle keeps a part as set here until As the vehicle has it is chosen. Nothing of it goes into the file."
 msgstr "Pojazd trzyma część tak, jak ją tu ustawisz, dopóki nie wybierzesz Jak w pojeździe. Nic z tego nie trafia do pliku."
@@ -19740,18 +19205,6 @@ msgstr "Wszystkie części modelu, tak jak jedna wisi na drugiej. Kliknięcie wy
 
 msgid "Search by name"
 msgstr "Szukaj po nazwie"
-
-msgid "The animations are tried on a model of the scenery."
-msgstr "Animacje sprawdza się na modelu ze scenerii."
-
-msgid "The animations of the model, tried on it in the view. Looped and Plays on its own go into the file."
-msgstr "Animacje modelu, sprawdzane na nim w widoku. Zapętlony i Gra sam trafiają do pliku."
-
-msgid "Pick a model first: click it in the view, or pick a vehicle in the list on the left."
-msgstr "Najpierw wybierz model: kliknij go w widoku albo wybierz pojazd z listy po lewej."
-
-msgid "Click a part of the model in the view, or pick one in the tool options, to change it here."
-msgstr "Kliknij część modelu w widoku albo wybierz ją w opcjach narzędzia, żeby ją tu zmienić."
 
 msgid "A light source"
 msgstr "Źródło światła"
@@ -19816,15 +19269,6 @@ msgstr "Strzałki przesuwają, pierścienie obracają."
 msgid "Seen from"
 msgstr "Widoczność"
 
-msgid "Advanced: the data of the file"
-msgstr "Zaawansowane: dane pliku"
-
-msgid "For those who know the EU07M format"
-msgstr "Dla znających format EU07M"
-
-msgid "Add a light to this part"
-msgstr "Dodaj światło do tej części"
-
 msgid "Click the model where the light is to be"
 msgstr "Kliknij model w miejscu, gdzie ma być światło"
 
@@ -19854,9 +19298,6 @@ msgstr "Wszystkie części modelu jako drzewo, z wyszukiwaniem po nazwie"
 
 msgid "Animations"
 msgstr "Animacje"
-
-msgid "The animations of the model, tried in the view"
-msgstr "Animacje modelu, sprawdzane w widoku"
 
 msgid "The arrows in the view move the part picked"
 msgstr "Strzałki w widoku przesuwają wybraną część"
@@ -19891,9 +19332,6 @@ msgstr "Zielony"
 msgid "Blue"
 msgstr "Niebieski"
 
-msgid "This model has no EU07M file yet. Import it to change its lights and parts."
-msgstr "Ten model nie ma jeszcze pliku EU07M. Zaimportuj go, żeby zmieniać jego światła i części."
-
 msgid "Place a vehicle..."
 msgstr "Postaw pojazd..."
 
@@ -19908,18 +19346,6 @@ msgstr "Szukaj, np. latarnia"
 
 msgid "A click puts the model in front of the camera; then Whole model in the toolbar moves it"
 msgstr "Kliknięcie stawia model przed kamerą; potem Cały model na pasku narzędzi pozwala go przestawić"
-
-msgid "Not imported: {}"
-msgstr "Nie zaimportowano: {}"
-
-msgid "Imported to {}. Its lights and parts can be changed now"
-msgstr "Zaimportowano do {}. Teraz można zmieniać jego światła i części"
-
-msgid "Import to EU07M"
-msgstr "Importuj do EU07M"
-
-msgid "Writes an .ng3d file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"
-msgstr "Zapisuje plik .ng3d obok modelu, zrobiony z modelu wczytanego w grze. Od tej chwili gra wczytuje model z tego pliku, w każdej scenerii"
 
 msgid "Click a track, pick the vehicle and Place it; F7 goes back to the models"
 msgstr "Kliknij tor, wybierz pojazd i postaw go; F7 wraca do modeli"
@@ -19960,29 +19386,17 @@ msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś 
 msgid "Removed {}. Ctrl+Z brings it back"
 msgstr "Usunięto {}. Ctrl+Z ją przywróci"
 
-msgid "While the .ng3d is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .ng3d"
-msgstr "Dopóki jest plik .ng3d, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .ng3d"
-
 msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
 msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
 
 msgid "A light can't be put on this part: the .t3d can't name it, as it comes from another file or another part has its name. Click another part."
 msgstr "Na tej części nie można postawić światła: plik .t3d nie może jej wskazać, bo pochodzi z innego pliku albo inna część ma tę samą nazwę. Kliknij inną część."
 
-msgid "A light: pick Lights in the toolbar, press + Add a bulb or + Add a spot, and click the model where the light is to be."
-msgstr "Światło: wybierz Światła na pasku narzędzi, naciśnij + Dodaj żarówkę albo + Dodaj reflektor i kliknij model tam, gdzie ma być światło."
-
 msgid "For now only models with a .t3d file can be changed; Save writes into that .t3d."
 msgstr "Na razie można zmieniać tylko modele, które mają plik .t3d; zapis trafia do tego pliku .t3d."
 
-msgid "Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change."
-msgstr "Nie zapisano: plik .t3d zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
-
 msgid "Nothing to save"
 msgstr "Nie ma nic do zapisania"
-
-msgid "Press + Add a bulb or + Add a spot above, then click the model where the light is to be."
-msgstr "Naciśnij wyżej + Dodaj żarówkę albo + Dodaj reflektor, a potem kliknij model tam, gdzie ma być światło."
 
 msgid "Ready-made:"
 msgstr "Gotowe:"
@@ -20005,14 +19419,8 @@ msgstr "Nie udało się dopasować części modelu wczytanego przez grę. Otwór
 msgid "This model has no .t3d file, only a ready-made one (.e3d or .ng3d). For now only models with a .t3d file can be changed here."
 msgstr "Ten model nie ma pliku .t3d, tylko gotowy plik (.e3d lub .ng3d). Na razie można tu zmieniać tylko modele, które mają plik .t3d."
 
-msgid "This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."
-msgstr "Tej części nie można tu zmienić: pochodzi z innego pliku dołączonego do .t3d albo w pliku .t3d inna część ma tę samą nazwę."
-
 msgid "Writes the changes into the .t3d file of the model; until then nothing of it is changed on the disk"
 msgstr "Zapisuje zmiany w pliku .t3d modelu; do tego czasu nic nie zmienia się na dysku"
-
-msgid "a part taken out isn't written in the .t3d itself"
-msgstr "usuniętej części nie ma w samym pliku .t3d"
 
 msgid "the changes overlap in the file"
 msgstr "zmiany nachodzą na siebie w pliku"
@@ -20025,9 +19433,6 @@ msgstr "położenie części {} nie jest liczbą"
 
 msgid "{} can't be written into the .t3d"
 msgstr "nie można zapisać {} w pliku .t3d"
-
-msgid "{} isn't written in the .t3d itself, so its change can't be saved"
-msgstr "{} nie jest zapisana w samym pliku .t3d, więc jej zmiany nie można zapisać"
 
 msgid "Street lamp"
 msgstr "Latarnia uliczna"
@@ -21610,6 +21015,293 @@ msgstr "LPM maluje materiałem wybranym w palecie, Shift+LPM pierwszym materiał
 
 msgid "LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. In the tool options the grass can be grown along a path instead"
 msgstr "LPM wysiewa rodzaj trawy wybrany w palecie trawy, Shift+LPM usuwa trawę, Alt+LPM wybiera rodzaj spod kursora. W opcjach narzędzia trawę można zamiast tego wysiać wzdłuż ścieżki"
+msgid "Asking which counties lie under the area: %zu of %zu points, %zu counties"
+msgstr "Sprawdzanie, które powiaty leżą pod zasięgiem: %zu z %zu punktów, %zu powiatów"
+
+msgid "Stopped"
+msgstr "Przerwano"
+
+msgid "County %s (%zu of %zu): %.0f of %.0f MB read, %zu sheets, %zu trees"
+msgstr "Powiat %s (%zu z %zu): wczytano %.0f z %.0f MB, %zu arkuszy, %zu drzew"
+
+msgid "County %s (%zu of %zu): %.0f of up to %.0f MB read, %zu sheets passed, %zu wanted still to come"
+msgstr "Powiat %s (%zu z %zu): wczytano %.0f z najwyżej %.0f MB, minęło %zu arkuszy, brakuje jeszcze %zu potrzebnych"
+
+msgid "Stopped; what came is kept"
+msgstr "Przerwano; to, co doszło, zostało zapisane"
+
+msgid "Done: %zu counties under the area, %zu read now"
+msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
+
+msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
+msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
+
+msgid "The mixes are kept beside the terrain"
+msgstr "Mieszanki zapisane obok terenu"
+
+msgid "The mixes can't be written"
+msgstr "Nie da się zapisać mieszanek"
+
+msgid "No tree of the data in the area: read the trees of the area first"
+msgstr "Brak drzew z danych w obszarze: najpierw wczytaj drzewa obszaru"
+
+msgid "Of %zu trees of the data: %zu too low, %zu outside the area, %zu too far from the tracks, %zu too near them, %zu by a road, %zu in water, %zu too close to another, %zu over the limit; %zu left"
+msgstr "Z %zu drzew z danych: %zu za niskich, %zu poza obszarem, %zu za daleko od torów, %zu za blisko nich, %zu przy drodze, %zu w wodzie, %zu za blisko innego, %zu ponad limit; zostało %zu"
+
+msgid ". No tracks found in the scenery: the distance to the tracks takes every tree out"
+msgstr ". W scenerii nie znaleziono torów: odległość od torów odsiewa każde drzewo"
+
+msgid "%zu trees would be planted"
+msgstr "Zostałoby posadzonych %zu drzew"
+
+msgid "Nothing read yet: read the trees of the area first"
+msgstr "Nic jeszcze nie wczytano: najpierw wczytaj drzewa obszaru"
+
+msgid "No tree passes the sieve"
+msgstr "Żadne drzewo nie przeszło przez sito"
+
+msgid "Planted %zu trees of TreeGenX (%zu planted before within the area taken away); Ctrl+Z takes it all back"
+msgstr "Posadzono %zu drzew TreeGenX (usunięto %zu posadzonych wcześniej w obszarze); Ctrl+Z cofa całość"
+
+msgid ". Not planted: %zu with no terrain under them or outside the scenery"
+msgstr ". Nie posadzono: %zu bez terenu pod spodem albo poza scenerią"
+
+msgid ". The source of the places of the trees: GUGiK, 3D tree models, CC BY 4.0"
+msgstr ". Źródło położenia drzew: GUGiK, modele 3D drzew, CC BY 4.0"
+
+msgid "TreeGenX brush: no tree put (no species of the mix fits the heights, or no terrain there)"
+msgstr "Pędzel TreeGenX: nie postawiono żadnego drzewa (żaden gatunek mieszanki nie pasuje do wysokości albo brak tam terenu)"
+
+msgid "TreeGenX brush: %zu trees put; Ctrl+Z takes them back"
+msgstr "Pędzel TreeGenX: postawiono %zu drzew; Ctrl+Z je cofa"
+
+msgid "TreeGenX window"
+msgstr "Okno TreeGenX"
+
+msgid "The trees of the generator on the scenery: the area, the sieve, the species, the forest data, the brush and the pool"
+msgstr "Drzewa z generatora na scenerii: obszar, sito, gatunki, dane leśne, pędzel i pula"
+
+msgid "Count and show"
+msgstr "Policz i pokaż"
+
+msgid "Plant in the area"
+msgstr "Posadź w obszarze"
+
+msgid "Remove the trees of TreeGenX in the area"
+msgstr "Usuń drzewa TreeGenX w obszarze"
+
+msgid "Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"
+msgstr "Usunięto %zu drzew TreeGenX; Ctrl+Z je przywraca"
+
+msgid "Within the outline"
+msgstr "W obrysie"
+
+msgid "The whole scenery"
+msgstr "Cała sceneria"
+
+msgid "Around the camera##treegenx"
+msgstr "Wokół kamery##treegenx"
+
+msgid "Within the outline##treegenx"
+msgstr "W obrysie##treegenx"
+
+msgid "The whole scenery##treegenx"
+msgstr "Cała sceneria##treegenx"
+
+msgid "Radius (m)##treegenx"
+msgstr "Promień (m)##treegenx"
+
+msgid "Draw the outline##treegenx"
+msgstr "Rysuj obrys##treegenx"
+
+msgid "Clear##treegenxoutline"
+msgstr "Wyczyść##treegenxoutline"
+
+msgid "LMB adds a point of the outline, Shift+LMB takes the last one back (%zu points)"
+msgstr "LPM dodaje punkt obrysu, Shift+LPM cofa ostatni (%zu punktów)"
+
+msgid "The trees of ZIELSKO's data (GUGiK, from airborne laser scanning, trees over 4 m): where each stands and how tall it is"
+msgstr "Drzewa z danych ZIELSKO (GUGiK, z lotniczego skanowania laserowego, drzewa powyżej 4 m): gdzie każde stoi i jak jest wysokie"
+
+msgid "Nearest to a track (m)##treegenx"
+msgstr "Najbliżej toru (m)##treegenx"
+
+msgid "From the axis of a rail track: the clearance, the poles and the cess stay free"
+msgstr "Od osi toru: skrajnia, słupy i ścieżka służbowa zostają wolne"
+
+msgid "Farthest from a track (m)##treegenx"
+msgstr "Najdalej od toru (m)##treegenx"
+
+msgid "Off the roads (m)##treegenx"
+msgstr "Od dróg (m)##treegenx"
+
+msgid "Lowest tree (m)##treegenx"
+msgstr "Najniższe drzewo (m)##treegenx"
+
+msgid "Spacing (m)##treegenx"
+msgstr "Odstęp (m)##treegenx"
+
+msgid "A wood thinned out: no two trees nearer than this, the taller kept"
+msgstr "Przerzedzony las: żadne dwa drzewa bliżej niż tyle, zostaje wyższe"
+
+msgid "At most##treegenx"
+msgstr "Najwyżej##treegenx"
+
+msgid "The trees nearest to the tracks first"
+msgstr "Najpierw drzewa najbliżej torów"
+
+msgid "The water bodies of the terrain stay free of trees"
+msgstr "Woda terenu zostaje bez drzew"
+
+msgid "Read the trees of the area##treegenx"
+msgstr "Wczytaj drzewa obszaru##treegenx"
+
+msgid "The sheets of the map of the area not read yet are read in the background, as ZIELSKO reads them, and kept beside the terrain. The whole scenery: every county under the terrain read to the end"
+msgstr "Niewczytane arkusze mapy obszaru są wczytywane w tle, tak jak robi to ZIELSKO, i zapisywane obok terenu. Cała sceneria: każdy powiat pod terenem wczytany do końca"
+
+msgid "Each kind of place has its mix of species: a tree gets a species of the mix of its place, drawn by the weights, of those whose heights it fits. In a forest whose dominant species is known, that one as often as set"
+msgstr "Każdy rodzaj miejsca ma swoją mieszankę gatunków: drzewo dostaje gatunek z mieszanki swojego miejsca, losowany według wag, spośród tych, do których wysokości pasuje. W lesie o znanym gatunku panującym ten gatunek tak często, jak ustawiono"
+
+msgid "Dominant species of the stand##treegenx"
+msgstr "Gatunek panujący drzewostanu##treegenx"
+
+msgid "By the water, up to (m)##treegenx"
+msgstr "Przy wodzie, do (m)##treegenx"
+
+msgid "By the tracks, up to (m)##treegenx"
+msgstr "Przy torach, do (m)##treegenx"
+
+msgid "By a road, up to (m)##treegenx"
+msgstr "Przy drodze, do (m)##treegenx"
+
+msgid "Species"
+msgstr "Gatunek"
+
+msgid "Weight"
+msgstr "Waga"
+
+msgid "To (m)"
+msgstr "Do (m)"
+
+msgid "Add a species##treegenx"
+msgstr "Dodaj gatunek##treegenx"
+
+msgid "Keep the mixes##treegenx"
+msgstr "Zapisz mieszanki##treegenx"
+
+msgid "In treegenx/mixes.txt beside the terrain: the scenery's own mixes, read whenever it's edited"
+msgstr "W treegenx/mixes.txt obok terenu: własne mieszanki scenerii, wczytywane przy każdej jej edycji"
+
+msgid "The editor's mixes##treegenx"
+msgstr "Mieszanki edytora##treegenx"
+
+msgid "Use the forest data##treegenx"
+msgstr "Użyj danych leśnych##treegenx"
+
+msgid "BDOT10k: a forest, a thicket, coniferous or broadleaved; the Forest Data Bank: the dominant species and the habitat of the stand. Without them a tree gets its species by where it stands: by water, by the tracks, by a road, in the open"
+msgstr "BDOT10k: las, zadrzewienie, iglasty albo liściasty; Bank Danych o Lasach: gatunek panujący i siedlisko drzewostanu. Bez nich drzewo dostaje gatunek według miejsca: przy wodzie, przy torach, przy drodze, w otwartym terenie"
+
+msgid "Step of the grid (m)##treegenx"
+msgstr "Krok siatki (m)##treegenx"
+
+msgid "The services are asked once a cell of the grid, in the cells with trees to be planted only. A new step counts once the data kept are cleared"
+msgstr "Usługi są pytane raz na komórkę siatki, tylko w komórkach z drzewami do posadzenia. Nowy krok działa dopiero po wyczyszczeniu zapisanych danych"
+
+msgid "Kept: %zu cells (%zu forest, %zu trees and bushes, %zu nothing), every %.0f m"
+msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co %.0f m"
+
+msgid "Stop asking##treegenx"
+msgstr "Przestań pytać##treegenx"
+
+msgid "Ask the forest data of the area##treegenx"
+msgstr "Pobierz dane leśne obszaru##treegenx"
+
+msgid "Clear the forest data kept##treegenx"
+msgstr "Wyczyść zapisane dane leśne##treegenx"
+
+msgid "Plant with the brush##treegenx"
+msgstr "Sadź pędzlem##treegenx"
+
+msgid "A click of LMB in the view plants trees in the circle, one step of the history: for what the data don't cover, the bushes and the low trees"
+msgstr "Kliknięcie LPM w widoku sadzi drzewa w okręgu, jeden krok historii: na to, czego nie pokrywają dane, krzewy i niskie drzewa"
+
+msgid "Radius of the brush (m)##treegenx"
+msgstr "Promień pędzla (m)##treegenx"
+
+msgid "Trees in 100 m2##treegenx"
+msgstr "Drzew na 100 m2##treegenx"
+
+msgid "Height (m)##treegenx"
+msgstr "Wysokość (m)##treegenx"
+
+msgid "The mix: %s"
+msgstr "Mieszanka: %s"
+
+msgid "A tree is one of the variants of its species, its class of height and its form, scaled to its own height and width and turned. The models of the variants are made by the game the first time they're needed, for the time of the year of the scenery, and kept in models/treegenx"
+msgstr "Drzewo to jeden z wariantów swojego gatunku, klasy wysokości i formy, przeskalowany do własnej wysokości i szerokości i obrócony. Modele wariantów gra robi przy pierwszej potrzebie, dla pory roku scenerii, i trzyma w models/treegenx"
+
+msgid "Variants of each##treegenx"
+msgstr "Wariantów każdego##treegenx"
+
+msgid "Of each species, class of height and form. More: more different trees, and more models to be made the first time"
+msgstr "Każdego gatunku, klasy wysokości i formy. Więcej: więcej różnych drzew i więcej modeli do zrobienia za pierwszym razem"
+
+msgid "Step of the classes of height##treegenx"
+msgstr "Krok klas wysokości##treegenx"
+
+msgid "Each class this much taller than the one before: smaller, fewer trees scaled much, and more models"
+msgstr "O tyle każda klasa jest wyższa od poprzedniej: mniejszy krok to mniej mocno skalowanych drzew i więcej modeli"
+
+msgid "Drawn up to (m)##treegenx"
+msgstr "Rysowane do (m)##treegenx"
+
+msgid "Leaves of a full tree carried: %.0f%% (eu07.ini: treegenx.share)"
+msgstr "Liści pełnego drzewa: %.0f%% (eu07.ini: treegenx.share)"
+
+msgid "Made for the %s, as the scenery is loaded (eu07.ini: treegenx.season)"
+msgstr "Zrobione na %s, przy wczytaniu scenerii (eu07.ini: treegenx.season)"
+
+msgid "auto: by the date the scenery starts at; or spring, summer, autumn, winter. The trees of a scenery loaded change only with the next loading"
+msgstr "auto: według daty startu scenerii; albo spring, summer, autumn, winter. Drzewa wczytanej scenerii zmieniają się dopiero przy następnym wczytaniu"
+
+msgid "Plant##treegenx"
+msgstr "Posadź##treegenx"
+
+msgid "The forest data of the cells not asked yet are asked first, in the background; then the trees of TreeGenX planted before within the area go and the trees through the sieve are planted, one step of the history"
+msgstr "Najpierw w tle pobierane są dane leśne komórek, o które jeszcze nie pytano; potem znikają drzewa TreeGenX posadzone wcześniej w obszarze i sadzone są drzewa przechodzące przez sito, jeden krok historii"
+
+msgid "Count and show##treegenx"
+msgstr "Policz i pokaż##treegenx"
+
+msgid "Remove the trees of TreeGenX in the area##treegenx"
+msgstr "Usuń drzewa TreeGenX w obszarze##treegenx"
+
+msgid "The scenery has no terrain yet. It's made in the Terrain field of work"
+msgstr "Sceneria nie ma jeszcze terenu. Robi się go w dziale Teren"
+
+msgid "Area##treegenxtab"
+msgstr "Obszar##treegenxtab"
+
+msgid "The sieve"
+msgstr "Sito"
+
+msgid "Species##treegenxtab"
+msgstr "Gatunki##treegenxtab"
+
+msgid "Forest data##treegenxtab"
+msgstr "Dane leśne##treegenxtab"
+
+msgid "Brush##treegenxtab"
+msgstr "Pędzel##treegenxtab"
+
+msgid "Pool##treegenxtab"
+msgstr "Pula##treegenxtab"
+
+msgid "Vegetation"
+msgstr "Roślinność"
+
+msgid "The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, with the species of the forest data and the kinds of place, or by a brush where the data don't reach"
+msgstr "Okno TreeGenX: drzewa generatora sadzone na scenerii tam, gdzie stoją drzewa z danych GUGiK (ZIELSKO), z gatunkami z danych leśnych i rodzajami miejsc, albo pędzlem tam, gdzie dane nie sięgają"
 
 msgid "Surface image laid over the world"
 msgstr "Obraz nawierzchni rozłożony na świecie"
@@ -21893,6 +21585,315 @@ msgstr "Źródło i cache scenerii są zrobione na nowo"
 
 msgid "The source of the scenery couldn't be made anew: the compiler ended with %d, its log is in logs/"
 msgstr "Nie udało się zrobić źródła scenerii na nowo: kompilator zakończył się kodem %d, jego log jest w logs/"
+
+msgid "Fields"
+msgstr "Pola"
+
+msgid "The connection doesn't fit with the crossover there"
+msgstr "Połączenie nie pasuje do tamtejszego rozjazdu krzyżowego"
+
+msgid "The crossover there can't be taken out"
+msgstr "Tamtejszego rozjazdu krzyżowego nie da się usunąć"
+
+msgid "The tracks of the crossover there aren't straights"
+msgstr "Tory tamtejszego rozjazdu krzyżowego nie są prostymi"
+
+msgid "LMB adds a point of the outline, Shift+LMB takes the last one back. The field gets the material chosen in the palette and is kept in the list below, where its material can be changed later"
+msgstr "LPM dodaje punkt obrysu, Shift+LPM cofa ostatni. Pole dostaje materiał wybrany w palecie i trafia na listę poniżej, gdzie jego materiał można później zmienić"
+
+msgid "Painted into the terrain##fields"
+msgstr "Wmalowane w teren##fields"
+
+msgid "A surface of its own##fields"
+msgstr "Osobna powierzchnia##fields"
+
+msgid "Edge"
+msgstr "Krawędź"
+
+msgid "Transition (m)##fields"
+msgstr "Przejście (m)##fields"
+
+msgid "Noise of the edge (m)##fields"
+msgstr "Poszarpanie krawędzi (m)##fields"
+
+msgid "Waves of the noise (m)##fields"
+msgstr "Długość fal poszarpania (m)##fields"
+
+msgid "3D grass under it##fields"
+msgstr "Trawa 3D pod spodem##fields"
+
+msgid "Texture turned by (deg)##fields"
+msgstr "Obrót tekstury (°)##fields"
+
+msgid "Cut out the field"
+msgstr "Wytnij pole"
+
+msgid "Clear the outline##fields"
+msgstr "Wyczyść obrys##fields"
+
+msgid "Natural slopes"
+msgstr "Naturalne skarpy"
+
+msgid "The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed stay as designed, the slopes and their foot wander, get gentler here and there and meet the ground softly"
+msgstr "Nasypy i wykopy modyfikatorów podtorza nie jak spod linijki: korona i krawędzie podsypki zostają jak zaprojektowane, a skarpy i ich podnóże falują, miejscami łagodnieją i miękko schodzą do gruntu"
+
+msgid "Foot wanders by (m)"
+msgstr "Falowanie podnóża (m)"
+
+msgid "How far the foot of the slope goes in and out of the line of the slope"
+msgstr "Jak daleko podnóże skarpy wychodzi przed linię skarpy i cofa się za nią"
+
+msgid "Waves along the line (m)"
+msgstr "Fale wzdłuż linii (m)"
+
+msgid "About how long the waves of the foot are along the line"
+msgstr "Mniej więcej jak długie są fale podnóża wzdłuż linii"
+
+msgid "Gentler by up to"
+msgstr "Łagodniej o najwyżej"
+
+msgid "0.2: the slope 1:1.5 gets as gentle as 1:1.8 here and there, never steeper than designed"
+msgstr "0.2: skarpa 1:1,5 miejscami łagodnieje do 1:1,8, nigdy nie jest bardziej stroma niż w projekcie"
+
+msgid "Soft foot (m/m)"
+msgstr "Miękkie podnóże (m/m)"
+
+msgid "Metres the foot is rounded off over, for a metre of the height of the slope: high embankments meet the ground softer"
+msgstr "Na ilu metrach podnóże się zaokrągla, na metr wysokości skarpy: wysokie nasypy schodzą do gruntu łagodniej"
+
+msgid "Bumps on the face (m)"
+msgstr "Nierówności zbocza (m)"
+
+msgid "Metres the face of the slope is uneven by, as earth settled for years"
+msgstr "O ile metrów zbocze skarpy jest nierówne, jak ziemia osiadająca latami"
+
+msgid "Around the camera##natural"
+msgstr "Wokół kamery##natural"
+
+msgid "The whole scenery##natural"
+msgstr "Cała sceneria##natural"
+
+msgid "m##natural"
+msgstr "m##natural"
+
+msgid "Make the slopes natural"
+msgstr "Nadaj skarpom naturalny kształt"
+
+msgid "Back to the slopes as designed"
+msgstr "Przywróć skarpy z projektu"
+
+msgid "%s outlined again, Ctrl+Z puts it back"
+msgstr "%s obrysowane na nowo, Ctrl+Z przywraca"
+
+msgid "field %d"
+msgstr "pole %d"
+
+msgid "Cut out as %s with %s, Ctrl+Z puts it back"
+msgstr "Wycięte jako %s z %s, Ctrl+Z przywraca"
+
+msgid "Rolling hills"
+msgstr "Łagodne pagórki"
+
+msgid "Furrows of a field"
+msgstr "Bruzdy pola"
+
+msgid "Bumps and molehills"
+msgstr "Garby i kretowiska"
+
+msgid "Long waves"
+msgstr "Długie fale"
+
+msgid "A hollow or a mound"
+msgstr "Zagłębienie albo kopiec"
+
+msgid "A grid of hummocks"
+msgstr "Siatka kęp"
+
+msgid "Strips of fields"
+msgstr "Pasy pól"
+
+msgid "Gentle hills of all sizes, as a meadow or a pasture has them"
+msgstr "Łagodne wzniesienia różnej wielkości, jak na łące albo pastwisku"
+
+msgid "Ridges and furrows side by side, along the angle below, as a ploughed field or the beds of a garden"
+msgstr "Grzbiety i bruzdy obok siebie, wzdłuż kierunku poniżej, jak na zaoranym polu albo grządkach ogrodu"
+
+msgid "Small mounds scattered about, as molehills or tussocks"
+msgstr "Rozrzucone małe kopczyki, jak kretowiska albo kępy trawy"
+
+msgid "Long even waves across the angle below, as a field rolling over a hill or dunes"
+msgstr "Długie równe fale w poprzek kierunku poniżej, jak pole przewijające się przez wzgórze albo wydmy"
+
+msgid "The middle lowered (a negative height raises it): a hollow by a pond, a dip in a field, or a mound"
+msgstr "Środek obniżony (ujemna wysokość go podnosi): zagłębienie przy stawie, niecka w polu albo kopiec"
+
+msgid "Waves along the angle and across it at once: hummocks in rows, as a drained meadow or an orchard on ridges"
+msgstr "Fale jednocześnie wzdłuż kierunku i w poprzek: kępy w rzędach, jak na osuszonej łące albo w sadzie na zagonach"
+
+msgid "Long strips along the angle, each a little higher or lower than the next, with banks between them: the fields of a village cut up between farms"
+msgstr "Długie pasy wzdłuż kierunku, każdy trochę wyżej albo niżej od sąsiedniego, z miedzami pomiędzy: pola wsi podzielone między gospodarstwa"
+
+msgid "Kind##waves"
+msgstr "Rodzaj##waves"
+
+msgid "Rounded"
+msgstr "Zaokrąglone"
+
+msgid "Sharp ridges"
+msgstr "Ostre grzbiety"
+
+msgid "Sharp valleys"
+msgstr "Ostre doliny"
+
+msgid "Terraces"
+msgstr "Tarasy"
+
+msgid "Flat tops"
+msgstr "Płaskie wierzchołki"
+
+msgid "Every wave a gentle curve, as before"
+msgstr "Każda fala łagodnym łukiem, jak dotąd"
+
+msgid "Tops pointed, sides straight: ploughed ridges, a dune crest, a bank between fields"
+msgstr "Ostre wierzchołki, proste zbocza: zaorane grzbiety, grzbiet wydmy, miedza między polami"
+
+msgid "Bottoms pointed: drainage ditches, gullies cut by water, the furrow left by a plough"
+msgstr "Ostre dna: rowy melioracyjne, żleby wyżłobione przez wodę, bruzda zostawiona przez pług"
+
+msgid "The slopes broken into flat steps: terraced fields on a hillside, a quarry, the shelves of a vineyard"
+msgstr "Zbocza połamane na płaskie stopnie: tarasowe pola na stoku, kamieniołom, półki winnicy"
+
+msgid "Tops and bottoms cut flat with steep sides between: beds of a garden, fields on raised strips, plateaus"
+msgstr "Wierzchołki i dna ścięte płasko, ze stromymi zboczami pomiędzy: grządki ogrodu, pola na podniesionych zagonach, płaskowyże"
+
+msgid "Profile##waves"
+msgstr "Profil##waves"
+
+msgid "Sharpness##waves"
+msgstr "Ostrość##waves"
+
+msgid "Steps##waves"
+msgstr "Stopnie##waves"
+
+msgid "Waves of the ground"
+msgstr "Falowanie gruntu"
+
+msgid "Make the ground under the surface wavy"
+msgstr "Pofaluj grunt pod powierzchnią"
+
+msgid "Height (m)##waves"
+msgstr "Wysokość (m)##waves"
+
+msgid "Length of a wave (m)##waves"
+msgstr "Długość fali (m)##waves"
+
+msgid "Direction (deg)##waves"
+msgstr "Kierunek (°)##waves"
+
+msgid "as the texture"
+msgstr "jak tekstura"
+
+msgid "Roughness##waves"
+msgstr "Chropowatość##waves"
+
+msgid "Differences between them##waves"
+msgstr "Różnice między nimi##waves"
+
+msgid "Fading in from the edge (m)##waves"
+msgstr "Narastanie od krawędzi (m)##waves"
+
+msgid "left as it grows"
+msgstr "zostawiona jak rośnie"
+
+msgid "taken away"
+msgstr "usunięta"
+
+msgid "grown: %s"
+msgstr "posadzona: %s"
+
+msgid "The 3D grass under the surface: left as it grows, taken away (gravel, a yard), or another kind of the grass palette grown there instead"
+msgstr "Trawa 3D pod powierzchnią: zostawiona jak rośnie, usunięta (żwir, podwórze) albo zastąpiona innym rodzajem z palety traw"
+
+msgid "%s, %zu points, %s"
+msgstr "%s, punktów: %zu, %s"
+
+msgid "Material##patch"
+msgstr "Materiał##patch"
+
+msgid "From the palette##patch"
+msgstr "Z palety##patch"
+
+msgid "Repeat (m)##patch"
+msgstr "Powtarzanie (m)##patch"
+
+msgid "of the material"
+msgstr "materiału"
+
+msgid "Turned by (deg)##patch"
+msgstr "Obrót (°)##patch"
+
+msgid "Transition (m)##patch"
+msgstr "Przejście (m)##patch"
+
+msgid "Noise of the edge (m)##patch"
+msgstr "Poszarpanie krawędzi (m)##patch"
+
+msgid "Waves of the noise (m)##patch"
+msgstr "Długość fal poszarpania (m)##patch"
+
+msgid "Lift (m)##patch"
+msgstr "Uniesienie (m)##patch"
+
+msgid "Metres the surface lies over the heights taken from the terrain"
+msgstr "Na ilu metrach ponad wysokościami wziętymi z terenu leży powierzchnia"
+
+msgid "Outline it again##patch"
+msgstr "Obrysuj na nowo##patch"
+
+msgid "Fields: %zu"
+msgstr "Pola: %zu"
+
+msgid "Filter by name, words apart by spaces..."
+msgstr "Filtr po nazwie, słowa oddzielone spacjami..."
+
+msgid "%zu shown"
+msgstr "widocznych: %zu"
+
+msgid "Material of the palette to all shown"
+msgstr "Materiał z palety dla wszystkich widocznych"
+
+msgid "%s given to %zu surfaces, Ctrl+Z takes it back"
+msgstr "%s nadany powierzchniom: %zu, Ctrl+Z cofa"
+
+msgid "The material chosen in the palette, with its repeat and rotation, to all the surfaces the filter shows"
+msgstr "Materiał wybrany w palecie, z jego powtarzaniem i obrotem, dla wszystkich powierzchni pokazanych przez filtr"
+
+msgid "3D grass under it##patch"
+msgstr "Trawa 3D pod spodem##patch"
+
+msgid "Give back to the terrain##patch"
+msgstr "Oddaj terenowi##patch"
+
+msgid "Surface removed, the ground under it has the first material of the palette again"
+msgstr "Powierzchnia usunięta, grunt pod nią ma znowu pierwszy materiał palety"
+
+msgid "Surface removed, the hole under it closed"
+msgstr "Powierzchnia usunięta, dziura pod nią zamknięta"
+
+msgid "No formation modifier there"
+msgstr "Nie ma tam modyfikatora podtorza"
+
+msgid "The slopes of %zu modifiers made natural, the terrain shaped anew. Ctrl+Z takes it back"
+msgstr "Skarpy modyfikatorów z naturalnym kształtem: %zu, teren ukształtowany na nowo. Ctrl+Z cofa"
+
+msgid "The slopes of %zu modifiers as designed again. Ctrl+Z takes it back"
+msgstr "Skarpy modyfikatorów przywrócone do projektu: %zu. Ctrl+Z cofa"
+
+msgid "LMB: select a point (under the terrain too), drag it to move it   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo"
+msgstr "LPM: zaznacz punkt (także pod terenem), przeciągnij, żeby go przesunąć   Shift+LPM: dodaj punkt albo go odznacz   Alt+LPM przeciąganie: wysokość   Del: usuń punkty   Ctrl+Z: cofnij"
+
+msgid "LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; Shift+LMB takes the last one back"
+msgstr "LPM dodaje punkt obrysu pola: powierzchni wyciętej z terenu, z własnym materiałem i, jeśli trzeba, pofalowanym gruntem pod spodem; Shift+LPM cofa ostatni"
 
 msgid "The field of work of the models of the scenery: buildings, trees, everything that isn't a track, a road or the terrain."
 msgstr "Obszar pracy modeli scenerii: budynki, drzewa, wszystko, co nie jest torem, drogą ani terenem."
@@ -23652,9 +23653,6 @@ msgstr "Następny rozjazd"
 msgid "Settings taken by the next switch or connection laid; a drive chosen here is also put on the switch selected"
 msgstr "Ustawienia następnego układanego rozjazdu lub połączenia; wybrany tu napęd trafia też na zaznaczony rozjazd"
 
-msgid "The whole scenery"
-msgstr "Cała sceneria"
-
 msgid "Changes all the switches and crossings already laid in the scenery at once, in one step of the undo"
 msgstr "Zmienia naraz wszystkie rozjazdy i skrzyżowania torów ułożone w scenerii, w jednym kroku cofania"
 
@@ -25355,6 +25353,7 @@ msgstr "Nazwa izolatora sekcyjnego nie może mieć spacji, ';' ani cudzysłowów
 
 msgid "The name of the section insulator, only to tell it apart on the lists; Enter takes it"
 msgstr "Nazwa izolatora sekcyjnego, tylko do odróżniania go na listach; Enter zatwierdza"
+
 msgid "No Y suspension here"
 msgstr "Bez podwieszenia Y przy tym słupie"
 

@@ -59,7 +59,7 @@ extern char **environ;
 #include "widgets/weatherpanel.h"
 #include "simulation/blackboxrecorder.h"
 #include "utilities/Timer.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "rendering/renderer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -640,6 +640,7 @@ editor_mode::editor_mode() {
 		render_object_menu();
 		render_view_menu();
 		render_map_menu();
+		render_treegenx_menu();
 		render_help_menu();
 	});
 	m_roadtool.settings.normalize();
@@ -1242,14 +1243,15 @@ void editor_mode::undo_one()
         return;
     }
 
-    target->location(snap.position);
+    // back into the region at the place, so the cell there holds it
+    scene::basic_editor::place(target, snap.position);
 
     if (auto *model = dynamic_cast<TAnimModel *>(target))
     {
         glm::vec3 cur = model->Angles();
         glm::vec3 delta = snap.rotation - cur;
         m_editor.rotate(target, delta, 0);
-        model->Scale(snap.scale);
+        scene::basic_editor::scale(model, snap.scale);
     }
 
     m_node = target;
@@ -1436,7 +1438,7 @@ void editor_mode::redo_one()
             scene::Layers.move(created, snap.layer);
             created->location(snap.position);
             created->Angles(snap.rotation);
-            created->Scale(snap.scale);
+            scene::basic_editor::scale(created, snap.scale);
             m_node = created;
             m_node->uuid = snap.uuid;
             ui()->set_node(m_node);
@@ -1449,14 +1451,14 @@ void editor_mode::redo_one()
     if (!target)
         return;
 
-    // apply redo position
-    target->location(snap.position);
+    // apply redo position: back into the region at the place, so the cell there holds it
+    scene::basic_editor::place(target, snap.position);
     if (auto *model = dynamic_cast<TAnimModel *>(target))
     {
         glm::vec3 cur = model->Angles();
         glm::vec3 delta = snap.rotation - cur;
         m_editor.rotate(target, delta, 0);
-        model->Scale(snap.scale);
+        scene::basic_editor::scale(model, snap.scale);
     }
 
     m_node = target;
@@ -1655,6 +1657,8 @@ bool editor_mode::update()
         m_terrain_stroke = false;
     if (m_terrain_open)
         draw_terrain_overlay();
+    // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
+    draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
 
     // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
@@ -1879,6 +1883,7 @@ bool editor_mode::update()
     render_outside_area_hint();
     render_switch_designer();
     render_environment_window();
+    render_treegenx_window();
     render_go_to_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
@@ -2603,7 +2608,7 @@ void editor_mode::draw_terrain_overlay()
         std::vector<glm::dvec3> circle;
         for (int i = 0; i < 64; ++i)
         {
-            auto const angle = i * 6.283185307179586 / 64.0;
+            auto const angle = i * 2.0 * std::numbers::pi / 64.0;
             auto const x = cursor.x + std::cos(angle) * m_terrain_brush_radius;
             auto const z = cursor.z + std::sin(angle) * m_terrain_brush_radius;
             circle.emplace_back(x, ground(x, z, cursor.y) + 0.1, z);
@@ -5510,7 +5515,7 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         else if (Area.rotation != 0.0f)
             m_editor.rotate(cloned, glm::vec3{0.0f, Area.rotation, 0.0f}, 0);
         if (Area.scale_min != 1.0f || Area.scale_max != 1.0f)
-            cloned->Scale(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale));
+            scene::basic_editor::scale(cloned, glm::vec3(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale)));
         ++placed;
     }
     return placed;
@@ -5744,10 +5749,10 @@ std::size_t editor_mode::keep_fill_models(std::string const &Id, std::vector<Edi
         }
         ++kept;
         if (model->location() != stood->position)
-            model->location(stood->position);
+            scene::basic_editor::place(model, stood->position);
         if (model->Angles() != stood->rotation)
             m_editor.rotate(model, stood->rotation - model->Angles(), 0);
-        model->Scale(stood->scale);
+        scene::basic_editor::scale(model, stood->scale);
     }
     return kept;
 }
@@ -6201,7 +6206,7 @@ void editor_mode::shape_array()
             copies.push_back(std::move(copy));
         }
         model->Angles(places[idx].second);
-        model->Scale(base->Scale());
+        scene::basic_editor::scale(model, base->Scale());
     }
 
     m_array.applied = m_array.settings;
@@ -6236,9 +6241,11 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
 {
     // either way the array is done with following the settings
     m_array.base = nullptr;
+    // a step which took the copies out is taken back by putting them in
+    auto const take_out{Undo != Snapshot.copies_removed};
     for (auto &copy : Snapshot.copies)
     {
-        if (Undo)
+        if (take_out)
         {
             // NOTE: a copy which was deleted and brought back is another model by now, found by its uuid
             auto *model = dynamic_cast<TAnimModel *>(find_node_by_any(copy.model, copy.uuid.to_string(), std::string{}));
@@ -6252,6 +6259,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             copy.position = model->location();
             copy.rotation = model->Angles();
             copy.scale = model->Scale();
+            copy.layer = model->layer();
             if (m_node == model)
             {
                 m_node = nullptr;
@@ -6267,9 +6275,9 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             auto *model = simulation::State.create_model(copy.serialized, copy.name, copy.position);
             if (model == nullptr)
                 continue;
-            scene::Layers.move(model, Snapshot.layer);
+            scene::Layers.move(model, copy.layer.value_or(Snapshot.layer));
             model->Angles(copy.rotation);
-            model->Scale(copy.scale);
+            scene::basic_editor::scale(model, copy.scale);
             model->uuid = copy.uuid;
             add_to_hierarchy(model);
             copy.model = model;
@@ -8005,7 +8013,7 @@ void editor_mode::render_gizmo()
         }
         else if (operation == ImGuizmo::SCALE && model)
         {
-            model->Scale(glm::vec3(newscale[0], newscale[1], newscale[2]));
+            scene::basic_editor::scale(model, glm::vec3(newscale[0], newscale[1], newscale[2]));
         }
         else
         {
@@ -8154,7 +8162,7 @@ void editor_mode::toggle_ortho()
     if (Global.EditorOrtho)
     {
         m_ortho_pitch = Camera.Angle.x;
-        Camera.Angle.x = -M_PI_2;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     else
@@ -8256,7 +8264,7 @@ void editor_mode::update_camera(double const Deltatime)
         aim_cab_camera();
     if (Global.EditorOrtho)
     {
-        Camera.Angle.x = -M_PI_2;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     // riding along the track the camera goes where the track takes it, a framing doesn't fly it off
@@ -8280,7 +8288,7 @@ void editor_mode::update_camera(double const Deltatime)
         Camera.Pos = glm::mix(m_focus_start_pos, m_focus_target_pos, static_cast<double>(s));
 
         // interpolate angles, taking the shortest path around the yaw wrap-around
-        constexpr float TWO_PI = 6.283185307179586f;
+        constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
         float const dyaw = std::remainder(m_focus_target_angle.y - m_focus_start_angle.y, TWO_PI);
         Camera.Angle.x = m_focus_start_angle.x + (m_focus_target_angle.x - m_focus_start_angle.x) * s;
         Camera.Angle.y = m_focus_start_angle.y + dyaw * s;
@@ -8935,6 +8943,15 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
         return;
     }
 
+    // the brush and the outline of TreeGenX take the left button while they're on
+    if (treegenx_takes_click() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    {
+        if (is_press(Action))
+            treegenx_click(Global.shiftState);
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
     // the chunk, spacing and water tools of the terrain work on a click (Shift: the other way round)
     if (terrain_clicking() && Button == GLFW_MOUSE_BUTTON_LEFT)
     {
@@ -9397,11 +9414,6 @@ void editor_mode::on_event_poll()
 bool editor_mode::is_command_processor() const
 {
     return false;
-}
-
-bool editor_mode::focus_active()
-{
-    return m_focus_active;
 }
 
 void editor_mode::set_focus_active(bool isActive)

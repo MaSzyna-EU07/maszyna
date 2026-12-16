@@ -5347,38 +5347,6 @@ void catenary_editor::catenary_pair_move(std::size_t const Selected, glm::dvec3 
 	tool.probed = false;
 }
 
-void catenary_editor::catenary_umbrella_break(std::size_t const Index)
-{
-	auto &tool{m_catenary};
-	auto const *current{catenary_scene_get(Index)};
-	if (current == nullptr || current->umbrella.empty())
-		return;
-	auto const name{current->umbrella};
-	++tool.group;
-	// another one on the pole stands it already (the third one by spread cantilevers stands none)
-	auto placed{false};
-	for (auto const other : pole_sharers(Index))
-		if (auto const *data{catenary_scene_get(other)}; data != nullptr && data->umbrella != name && false == data->shared_pole)
-			placed = true;
-	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-	{
-		auto const *data{catenary_scene_get(index)};
-		if (data == nullptr || data->umbrella != name)
-			continue;
-		auto changed{*data};
-		tool.undo.emplace_back(tool.group, false, index, changed, std::nullopt, false);
-		changed.umbrella.clear();
-		changed.has_spread = false; // a cantilever off its console pair stands by the pole as one of its own
-		changed.shared_pole = changed.shared_pole || placed; // the pole stands once
-		placed = placed || false == changed.shared_pole;
-		catenary_scene_update(index, changed);
-		if (auto found{tool.spots.find(index)}; found != tool.spots.end())
-			found->second.data = changed;
-	}
-	tool.probed = false;
-	tool.status = format(STR_C("Umbrella %s separated: two cantilevers on their own mounts"), name.c_str());
-}
-
 // the span from the suspension the wires are being hung from (tool.connect_from) to To: To goes on the chain at its end,
 // From goes on the chain of To at its end, the two chains become one, or the two make a new chain
 void catenary_editor::catenary_connect(std::size_t const To)

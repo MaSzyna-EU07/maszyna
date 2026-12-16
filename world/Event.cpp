@@ -256,6 +256,7 @@ basic_event::deserialize_targets( std::string const &Input ) {
 void
 basic_event::run() {
 
+    ++s_runs;
     WriteLog( "EVENT LAUNCHED" + ( m_activator ? " by " + m_activator->asName : "" ) + ": " + m_name );
     run_();
 }
@@ -1666,15 +1667,6 @@ texture_event::export_as_text_( std::ostream &Output ) const {
 
 
 
-// destructor
-animation_event::~animation_event() {
-
-    if( m_animationtype == 4 ) {
-        // jeśli z pliku VMD
-        SafeDeleteArray( m_animationfiledata ); // zwolnić obszar
-    }
-}
-
 // prepares event for use
 void
 animation_event::init() {
@@ -1802,11 +1794,14 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-            // animation size, previously held in param 7
-            m_animationfilesize = size;
-            // animation data, previously held in param 8
-            m_animationfiledata = new char[ size ];
-            file.read( m_animationfiledata, size ); // wczytanie pliku
+            // animation data and its size, previously held in params 8 and 7
+            if( size > 0 ) {
+                m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+                file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+            }
+            else {
+                ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
+            }
         }
         Input.getTokens();
         // animation submodel, previously held in param 9
@@ -2651,24 +2646,8 @@ event_manager::insert( basic_event *Event ) {
     auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
-        auto const size = Event->m_name.size();
-        // zawsze jeden znak co najmniej jest
-        if( Event->m_name[ 0 ] == '#' ) {
-            // utylizacja duplikatu z krzyżykiem
-            return false;
-        }
-        // tymczasowo wyjątki:
-        else if( Event->m_name.ends_with("lineinfo:") ) {
-            // tymczasowa utylizacja duplikatów W5
-            return false;
-        }
-        else if( Event->m_name.ends_with("_warning") ) {
-            // tymczasowa utylizacja duplikatu z trąbieniem
-            return false;
-        }
-        else if( Event->m_name.ends_with("_shp") ) {
-            // nie podlegają logowaniu
-            // tymczasowa utylizacja duplikatu SHP
+        if( keeps_first_only( Event->m_name ) ) {
+            // utylizacja duplikatu, nie podlega logowaniu
             return false;
         }
 
@@ -3188,16 +3167,4 @@ event_manager::export_as_text( std::ostream &Output ) const {
             launcher->export_as_text( Output );
         }
     }
-}
-
-std::vector<TEventLauncher*> event_manager::find_eventlaunchers(glm::vec2 center, float radius) const {
-	std::vector<TEventLauncher *> results;
-
-	for (auto &launcher : m_inputdrivenlaunchers.sequence()) {
-		glm::dvec3 location = launcher->location();
-		if (glm::distance2(glm::vec2(location.x, location.z), center) < radius)
-			results.push_back(launcher);
-	}
-
-	return results;
 }

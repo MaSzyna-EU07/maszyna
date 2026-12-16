@@ -333,7 +333,7 @@ double line_bend( gauge_line const &Line, double const At ) {
 double heading( glm::dvec2 const &Tangent ) {
 
     auto const angle { std::atan2( Tangent.y, Tangent.x ) };
-    return ( angle < 0.0 ? angle + M_PI : angle );
+    return ( angle < 0.0 ? angle + std::numbers::pi : angle );
 }
 
 bool overlap( gauge_line const &A, gauge_line const &B ) {

@@ -277,7 +277,8 @@ TEST_CASE("trees: the text model is written as it was")
 	std::string text;
 	for (auto const *species : {&*plum, &evergreen, &oak})
 	{
-		for (auto const time : {trees::season::spring, trees::season::summer, trees::season::autumn, trees::season::winter})
+		using enum trees::season;
+		for (auto const time : {spring, summer, autumn, winter})
 		{
 			for (auto const textured : {false, true})
 			{
@@ -295,8 +296,9 @@ TEST_CASE("trees: the text model is written as it was")
 	std::ostringstream none;
 	trees::write_t3d(none, {}, *plum, {});
 	text += none.str();
-	CHECK(text.size() == 160474);
-	CHECK(hashOf(text) == 4422461331459192604ULL);
+	// the leaves written once since generator 16, drawn from both sides (trees::seen_from_both_sides()); the petals keep their backs
+	CHECK(text.size() == 152688);
+	CHECK(hashOf(text) == 11026629924329257956ULL);
 }
 
 } // TEST_SUITE

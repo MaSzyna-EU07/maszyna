@@ -18,7 +18,7 @@ ScreenshotWriters &writers()
 }
 }
 
-void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
+void screenshot_manager::screenshot_save_thread( std::unique_ptr<char[]> img, int w, int h )
 {
 	png_image png;
 	memset(&png, 0, sizeof(png_image));
@@ -41,7 +41,7 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 
 	// written under another name and renamed, so whoever waits for the file never reads half of it
 	std::string const partial{std::format("{}.part", filename)};
-	bool saved{png_image_write_to_file(&png, partial.c_str(), 0, img, stride, nullptr) == 1};
+	bool saved{png_image_write_to_file(&png, partial.c_str(), 0, img.get(), stride, nullptr) == 1};
 	if (saved)
 	{
 		std::error_code renamed;
@@ -57,16 +57,15 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 		WriteLog("failed to save " + filename);
 	}
 
-	delete[] img;
 	writers().End();
 }
 
-void screenshot_manager::save(char *Image, int Width, int Height)
+void screenshot_manager::save(std::unique_ptr<char[]> Image, int Width, int Height)
 {
 	writers().Begin();
 	try
 	{
-		std::jthread t(screenshot_save_thread, Image, Width, Height);
+		std::jthread t(screenshot_save_thread, std::move(Image), Width, Height);
 		t.detach();
 	}
 	catch (...)

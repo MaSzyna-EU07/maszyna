@@ -80,9 +80,9 @@ void motiontelemetry::update()
 	glm::dvec3 pos = t->Dynamic()->GetPosition();
 	glm::dvec3 vel = (pos - last_pos) / dt;
 	glm::dvec3 acc = (vel - last_vel) / dt;
-	
+
 	glm::dvec3 local_acc;
-	
+
 	if (conf.includegravity)
 	{
 		glm::dvec3 gravity(0.0, 9.81, 0.0);

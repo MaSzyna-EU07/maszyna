@@ -45,7 +45,7 @@ double constexpr pixel_distance{1920.0}; // m; a pixel of the top view is as big
 int constexpr top_radius{200}; // chunks the top view of the tracks loads around its centre at most
 double constexpr settled_walk{1.0}; // seconds; the chunks around the camera are looked over this often when nothing is coming
 double constexpr region_half{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 double steady_seconds()
 {
@@ -1272,6 +1272,20 @@ bool terrain_streamer::height_at(double X, double Z, double &Height) const
 	if (chunk == nullptr)
 		return false;
 	Height = chunk->height_at(X, Z);
+	return true;
+}
+
+bool terrain_streamer::height_at(double const X, double const Z, double &Height, bool const Load)
+{
+	if (height_at(X, Z, Height))
+		return true;
+	if (false == Load || false == m_active)
+		return false;
+	glm::dvec2 const point{X, Z};
+	auto const chunks{chunks_in(point, point, true)};
+	if (chunks.empty())
+		return false;
+	Height = chunks.front()->height_at(X, Z);
 	return true;
 }
 

@@ -313,6 +313,10 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 			Buttons.push_back({entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); }});
 			Buttons.back().description = entry.description;
 		}
+		// the vegetation: the trees of TreeGenX, from the data of the trees of GUGiK (ZIELSKO) and the forest data, or by a brush
+		Buttons.push_back({icon::grass, STR_C("Vegetation"), nullptr, nullptr, m_treegenx_open, [this]() { m_treegenx_open = !m_treegenx_open; }, true});
+		Buttons.back().description = STR_C("The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, "
+		                                   "with the species of the forest data and the kinds of place, or by a brush where the data don't reach");
 		break;
 	}
 	case work_area::tracks:
@@ -961,7 +965,7 @@ void editor_mode::look_along_axis(int const Axis, bool const Positive)
 		}
 		if (Global.EditorOrtho)
 			toggle_ortho();
-		Camera.Angle.x = M_PI_2;
+		Camera.Angle.x = 0.5f * std::numbers::pi_v<float>;
 		Camera.Angle.z = 0.0;
 		return;
 	}

@@ -268,7 +268,7 @@ TEST_CASE("t3d writer: a light shines along -z of its transform")
 {
 	checkLightAxes({0.0, -1.0, 0.0});
 	// a lamp tilted 15 degrees off the pole, as the catalogues give it
-	checkLightAxes({0.0, -std::cos(0.2618), std::sin(0.2618)});
+	checkLightAxes({0.0, -std::cos(std::numbers::pi / 12.0), std::sin(std::numbers::pi / 12.0)});
 	checkLightAxes({1.0, 0.0, 0.0});
 }
 

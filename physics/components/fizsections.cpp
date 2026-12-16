@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
@@ -109,6 +110,15 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	}
 }
 
+namespace
+{
+// where a number of a .fiz was read, for the error log
+std::string fiz_of(std::string const &Type)
+{
+	return std::format("the .fiz of {}", Type);
+}
+} // namespace
+
 void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 {
 
@@ -128,7 +138,7 @@ void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 	{
 		if (minoffsetsiterator != std::end(minoffsets))
 		{
-			minoffset = std::stof(*minoffsetsiterator);
+			minoffset = data_number::read_or<float>(*minoffsetsiterator, minoffset, "LoadMinOffset", fiz_of(TypeName), logtype::file);
 			++minoffsetsiterator;
 		}
 		LoadAttributes.emplace_back(ToLower(load), minoffset);
@@ -241,7 +251,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
 	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
 
-	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+	brakes.config.pressureToForce = 100 * std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
 
 	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
 	{
@@ -252,7 +262,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 		brakes.loadSetting = 0;
 	}
 
-	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	brakes.config.cylinderVolume = std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
 	extract_value(brakes.config.valveVolume, "BVV", line, "");
 
 	{
@@ -401,7 +411,7 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 		auto permitpresets = Split(extract_value("DoorPermitList", line), '|');
 		for (auto const &permit : permitpresets)
 		{
-			Doors.permit_presets.emplace_back(std::stoi(permit));
+			Doors.permit_presets.emplace_back(data_number::read_or<int>(permit, 0, "DoorPermitList", fiz_of(TypeName), logtype::file));
 		}
 		if (false == Doors.permit_presets.empty())
 		{
@@ -1189,7 +1199,8 @@ void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
 	int speed_no = 0;
 	for (auto const &speed : speedpresets)
 	{
-		SpeedCtrlButtons[speed_no++] = std::stod(speed);
+		SpeedCtrlButtons[speed_no] = data_number::read_or<double>(speed, SpeedCtrlButtons[speed_no], "SpeedButtons", fiz_of(TypeName), logtype::file);
+		++speed_no;
 		if (speed_no > 9)
 			break;
 	}
@@ -1799,7 +1810,7 @@ void physics::Vehicle::LoadFIZ_DList(std::string const &Input)
 	}
 
 	// Calculation of fuel consumption coefficient for futher calculation
-	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * M_PI * 2 * 0.001; // power in kW
+	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * std::numbers::pi * 2 * 0.001; // power in kW
 	double dizel_max_energy = dizel_max_power; // energy per one hour in kWh is equal to power in kW times 1 h
 	double fuel_density = 850; // g/l
 	diesel.fuelConsumption = diesel.nominalFuelConsumptionRate * dizel_max_energy / fuel_density / diesel.maxRevolutions;

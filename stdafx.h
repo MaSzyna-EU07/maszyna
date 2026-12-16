@@ -18,7 +18,7 @@
 #ifdef _MSC_VER
 // memory debug functions
 #define _CRTDBG_MAP_ALLOC
-#include <stdlib.h>
+#include <cstdlib>
 #include <crtdbg.h>
 #endif
 // operating system
@@ -60,6 +60,7 @@
 #include <random>
 #include <algorithm>
 #include <functional>
+#include <numbers>
 #include <numeric>
 #include <regex>
 #include <limits>

@@ -1955,7 +1955,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		// the ends of the island can be rounded; it gets narrower there along a quarter of an ellipse
 		std::array<double, 2> const nose{std::min(static_cast<double>(road.median.round[0]), 0.5 * length), std::min(static_cast<double>(road.median.round[1]), 0.5 * length)};
 		int const nosesteps{8};
-		double const quarter{1.5707963267948966};
+		double const quarter{0.5 * std::numbers::pi};
 		std::vector<double> stations;
 		for (int idx = 0; idx < nosesteps && nose[0] > 0.0; ++idx)
 		{

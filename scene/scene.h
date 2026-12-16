@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <numbers>
 #include <vector>
 #include <deque>
 #include <array>
@@ -28,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapespill.h"
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
+#include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -415,7 +417,7 @@ public:
     void
         enclose_area( scene::basic_node *Node );
 // members
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_CELLSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_CELLSIZE ) };
     bool m_active { false }; // whether the cell holds any actual data content
     shapenode_sequence m_shapesopaque; // opaque pieces of geometry
     shapenode_sequence m_shapestranslucent; // translucent pieces of geometry
@@ -531,7 +533,8 @@ public:
     void
         erase( Type_ *Node ) {
             auto &targetcell { cell( Node->location() ) };
-            // TODO: re-calculate bounding area after removal
+            // NOTE: the bounding area of the section isn't shrunk, it only ever grows, as the area of the cell does
+            // (basic_cell::erase()): too large an area costs some culling and nothing else
             targetcell.erase( Node ); }
     // registers provided node in the lookup directory of the section enclosing specified point
     template <class Type_>
@@ -706,7 +709,7 @@ public:
 // members
     // placement and visibility
 
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_SECTIONSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_SECTIONSIZE ) };
     // content
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
@@ -795,9 +798,7 @@ public:
     void
         insert_and_register( Type_ *Node ) {
             insert( Node );
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).register_node( Node, point ); } } }
+            node_ends::Register( *this, Node ); }
     // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
     // put it there (the logic cache, world/worldlogiccache.h)
     void
@@ -817,9 +818,7 @@ public:
     template <class Type_>
     void
         erase_and_unregister( Type_ *Node ) {
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).unregister_node( Node, point ); } }
+            node_ends::Unregister( *this, Node );
             erase( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>

@@ -351,6 +351,16 @@ bool generate_preview(std::string const &Definition, preview_settings const &Set
 	return true;
 }
 
+// the entries to draw: the catenary catalogue, the ones given, or the whole node bank
+std::vector<std::string> entries_to_draw(preview_settings const &Settings)
+{
+	if (Settings.catenary)
+		return catenary_entries();
+	if (Settings.entries.empty())
+		return nodebank_entries();
+	return Settings.entries;
+}
+
 } // namespace
 
 int generate_nodebank_previews(int Argc, char *Argv[])
@@ -443,7 +453,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	}
 	report(std::string("renderer: ") + reinterpret_cast<char const *>(glGetString(GL_RENDERER)));
 
-	auto const entries{settings.catenary ? catenary_entries() : settings.entries.empty() ? nodebank_entries() : settings.entries};
+	auto const entries{entries_to_draw(settings)};
 	if (entries.empty())
 	{
 		report("no entries to draw, nodebank.txt is missing or empty", true);

@@ -1,0 +1,8 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: a word where the data has a number (a
+// typo of a scenery, a model or a vehicle). {{extra}} is the case's own node, if any; an EU07 with an AI driver and no
+// timetable stands on track 1 of Stacja1 and logs its physics, its type ({{type}}) the case's own variant where the
+// typo is in the .mmd of the vehicle
+{{extra}}
+trainset none tdo_n1734 0.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 {{type}} 0 headdriver 0 0 enddynamic
+endtrainset

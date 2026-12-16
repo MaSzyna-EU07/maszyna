@@ -7,12 +7,12 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef TrkFollH
-#define TrkFollH
+#pragma once
 
 #include "utilities/Classes.h"
 #include "world/Segment.h"
 #include "world/switchfork.h"
+#include "world/pathmove.h"
 
 #include <vector>
 
@@ -34,6 +34,16 @@ public:
 // methods
     TTrack * SetCurrentTrack(TTrack *pTrack, int end);
     bool Move(double fDistance, bool bPrimary);
+    // Move() by the Distance keeps the axle on the path it is on, over a track with no events, with no switch it ran onto from
+    // the points to look at: it changes nothing but the axle then (its place on the path and in the world), whoever moves it
+    bool StaysOnPath( double const Distance ) const;
+    // Move() by the Distance of an axle that StaysOnPath() for it, the same thing done
+    void MoveOnPath( double const Distance );
+    // Move() by the Distance takes the axle off the path it is on, onto the next track, or there is a switch it ran onto from the
+    // points for its vehicle to look at (TakeFacingEntry())
+    bool LeavesPath( double const Distance ) const;
+    // what of the axle and its track the move looks at (world/pathmove.h), the events of the track only with Events
+    path_move::Axle PathState( bool const Events ) const;
     inline TTrack * GetTrack() const {
         return pCurrentTrack; };
     // przechyłka policzona przy ustalaniu pozycji
@@ -68,6 +78,9 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
+    // takes the axle off the tracks for good: it's on no track and remembers none, its count stays in the sections of the track it
+    // was on. for a vehicle gone from the simulation whose tracks are let go of (world.regions); Init() puts it on a track again
+    void Detach();
     // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
     // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
     // given, gets the stretches of the tracks it ran along (the antennas of the train protection, TDynamicObject). it's put on
@@ -123,4 +136,3 @@ public:
     std::vector<Passage> *passages = nullptr;
 };
 //---------------------------------------------------------------------------
-#endif

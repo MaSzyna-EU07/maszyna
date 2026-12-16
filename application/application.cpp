@@ -741,12 +741,6 @@ void eu07_application::queue_quit(bool direct)
 	relay.post(user_command::quitsimulation, 0.0, 0.0, GLFW_PRESS, 0);
 }
 
-bool eu07_application::is_server() const
-{
-
-	return m_network && m_network->servers;
-}
-
 bool eu07_application::is_client() const
 {
 
@@ -1018,20 +1012,6 @@ bool eu07_application::request(python_taskqueue::task_request const &Task)
 		// clean up allocated resources since the worker won't
 	}
 	return result;
-}
-
-// ensures the main thread holds the python gil and can safely execute python calls
-void eu07_application::acquire_python_lock()
-{
-
-	m_taskqueue.acquire_lock();
-}
-
-// frees the python gil and swaps out the main thread
-void eu07_application::release_python_lock()
-{
-
-	m_taskqueue.release_lock();
 }
 
 void eu07_application::exit()
@@ -1553,7 +1533,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
 	if (false == snapshotcommandline.error.empty())
 	{
-		std::cerr << snapshotcommandline.error << std::endl;
+		std::cerr << snapshotcommandline.error << '\n';
 		simulation::test().conclude(simulation::test_result::error, snapshotcommandline.error);
 		return -1;
 	}
@@ -2156,13 +2136,9 @@ bool eu07_application::init_network()
 		// we're simulation master
 		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
-
-		std::tm const tm_local = local_tm(utc_now);
-		std::tm const tm_utc = utc_tm(utc_now);
-
-		int64_t offset = tm_local.tm_hour * 3600 + tm_local.tm_min * 60 + tm_local.tm_sec - (tm_utc.tm_hour * 3600 + tm_utc.tm_min * 60 + tm_utc.tm_sec);
-
-		Global.starting_timestamp = utc_now + offset;
+		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
+		// clock, which around midnight isn't the one of UTC
+		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}
 

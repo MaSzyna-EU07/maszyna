@@ -39,7 +39,7 @@ static_assert(sizeof(store_header) == 32);
 
 constexpr std::uint32_t entry_zstd{0x1};
 constexpr int store_level{9};
-constexpr std::uint64_t second_seed{0x84222325cbf29ce4ull};
+constexpr std::uint64_t second_seed{0x84222325cbf29ce4ULL};
 
 // the vertex streams of the model, in the order of the bits of a block, each with its bit
 template <typename Model_, typename Visit_> void each_stream(Model_ &Model, Visit_ &&Visit) {
@@ -179,8 +179,8 @@ bool read_block(model const &Model, geometry_reference_record const &Reference, 
 	}
 	std::memcpy(&View.header, View.bytes.data(), sizeof(block_header));
 	auto const &primitive{View.primitive};
-	auto const indices{indexed(primitive) ? primitive.index_count : 0u};
-	if (View.header.vertex_count != primitive.vertex_count || View.header.vertex_count != Reference.vertex_count || View.header.index_count != indices ||
+	if (auto const indices{indexed(primitive) ? primitive.index_count : 0u};
+	    View.header.vertex_count != primitive.vertex_count || View.header.vertex_count != Reference.vertex_count || View.header.index_count != indices ||
 	    View.header.index_count != Reference.index_count || View.header.index_size != index_size(primitive)) {
 		Error = std::format("the block of primitive {} in the geometry store has other counts than the primitive", Reference.primitive);
 		return false;
@@ -205,7 +205,7 @@ bool vertex_pieces(std::vector<block_view> const &Blocks, std::uint32_t const Bi
 			Error = "a block of the geometry store is cut short";
 			return false;
 		}
-		Pieces.push_back({block.primitive.base_vertex, std::span{block.bytes}.subspan(offset, size)});
+		Pieces.emplace_back(block.primitive.base_vertex, std::span{block.bytes}.subspan(offset, size));
 	}
 	return true;
 }
@@ -220,7 +220,7 @@ bool index_pieces(std::vector<block_view> const &Blocks, std::uint32_t const Siz
 			Error = "a block of the geometry store is cut short";
 			return false;
 		}
-		Pieces.push_back({block.primitive.first_index, std::span{block.bytes}.subspan(offset, size)});
+		Pieces.emplace_back(block.primitive.first_index, std::span{block.bytes}.subspan(offset, size));
 	}
 	std::ranges::sort(Pieces, {}, &piece::offset);
 	return true;
