@@ -17,7 +17,7 @@ namespace {
 
 bool logged(std::vector<std::string> const &Lines, std::string_view const Text)
 {
-	return std::ranges::any_of(Lines, [&](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(Lines, [&](std::string_view const Line) { return Line.find(Text) != std::string_view::npos; });
 }
 
 } // namespace
