@@ -34,13 +34,22 @@ constexpr bool LightEngineSide(Neighbour const &Side)
 	return false == Side.present || (Side.control && Side.powered);
 }
 
-// whether the train brake of a vehicle acts: its distributor applies only once the pipe drops below its control reservoir
-// (Controlreservoir [bar]), which a vehicle started cold fills well after the pipe and the auxiliary reservoir: an EU07
-// moves off with it at 3.0-3.5 bar and the pipe at 5, and a service application doesn't brake it at all. Working: the
-// pressure the pipe is charged to [bar]
-constexpr bool TrainBrakeActs(double const Controlreservoir, double const Working)
+// what the distributor of a vehicle of the consist has to brake with
+struct Distributor {
+	double reservoir{0.0}; // its control reservoir, or the auxiliary one of a valve without (TBrake::GetCRP()) [bar]
+	bool control{true}; // it has a control reservoir (TBrake::HasControlReservoir())
+	bool applied{false}; // it's applied, the brake on or in lap (b_hld)
+};
+
+// whether the train brake of a vehicle acts: its distributor applies only once the pipe drops below its control reservoir,
+// which a vehicle started cold fills well after the pipe and the auxiliary reservoir: an EU07 moves off with it at
+// 3.0-3.5 bar and the pipe at 5, and a service application doesn't brake it at all. a Westinghouse valve (TWest, of the
+// EU04 and ET21) has no control reservoir and goes by the auxiliary one, which fills the cylinders and follows the pipe
+// down as the brake applies: low, it doesn't act only while it isn't applied. Working: the pressure the pipe is charged
+// to [bar]
+constexpr bool TrainBrakeActs(Distributor const &Valve, double const Working)
 {
-	return Controlreservoir >= Working - brake_charge::margin;
+	return Valve.reservoir >= Working - brake_charge::margin || (false == Valve.control && Valve.applied);
 }
 
 // whether a light engine of several powered vehicles coupled by control is braked with the independent brake of the

@@ -232,21 +232,18 @@ TController::check_departure() {
             // zakaz ruszania z miejsca bez otrzymania wolnej drogi
             WaitingTime = -WaitingExpireTime;
         }
-        else {
-            if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
-                PrepareDirection(); // zmieni ustawiony kierunek
-                SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
-                WaitingTime = 0.0;
-                fWarningDuration = 1.5; // a zatrąbić trochę
-            }
-            else { // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
-                if( eStopReason == stopBlock
-                 && Obstacle.distance > fDriverDist ) {
-                    PrepareDirection(); // zmieni ustawiony kierunek
-                    SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
-                    WaitingTime = 0.0;
-                }
-            }
+        else if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
+            PrepareDirection(); // zmieni ustawiony kierunek
+            SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
+            WaitingTime = 0.0;
+            fWarningDuration = 1.5; // a zatrąbić trochę
+        }
+        // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
+        else if( eStopReason == stopBlock
+              && Obstacle.distance > fDriverDist ) {
+            PrepareDirection(); // zmieni ustawiony kierunek
+            SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
+            WaitingTime = 0.0;
         }
     }
     else if( VelSignal == 0.0 && VelNext > 0.0 && occupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {

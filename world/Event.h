@@ -497,8 +497,6 @@ private:
 class animation_event : public basic_event {
 
 public:
-// destuctor
-    ~animation_event() override;
 // methods
     // prepares event for use
     void init() override;
@@ -526,8 +524,7 @@ private:
     std::string m_animationsubmodel;
 	std::list<std::weak_ptr<TAnimContainer>> m_animationcontainers;
     std::string m_animationfilename;
-    std::size_t m_animationfilesize{ 0 };
-    char *m_animationfiledata{ nullptr };
+    std::vector<char> m_animationfiledata;
 };
 
 

@@ -1043,17 +1043,52 @@ std::vector<double> body::state() const {
 	return numbers;
 }
 
+namespace {
+
+// a whole number within the range, or none
+std::optional<int> whole(double const Number, int const Min, int const Max) {
+	if (false == (Number >= Min && Number <= Max) || std::trunc(Number) != Number) {
+		return std::nullopt;
+	}
+	return static_cast<int>(Number);
+}
+
+// a member of the body read from the list of the numbers (body::state()) at the index; false where the number can't be one
+template <typename Value_> bool read_member(Value_ &Value, std::span<double const> const State, std::size_t const Index) {
+	auto const number{State[Index]};
+	if constexpr (std::is_same_v<Value_, glm::dvec3>) {
+		Value = glm::dvec3{State[Index], State[Index + 1], State[Index + 2]};
+	}
+	else if constexpr (std::is_same_v<Value_, bool>) {
+		Value = (number != 0.0);
+	}
+	else if constexpr (std::is_enum_v<Value_>) {
+		auto const choice{whole(number, 0, static_cast<int>(cause::road))};
+		if (false == choice.has_value()) {
+			return false;
+		}
+		Value = static_cast<Value_>(*choice);
+	}
+	else if constexpr (std::is_integral_v<Value_>) {
+		// the sides are -1, 0 or 1, the turns about of the heading a count
+		auto const choice{whole(number, -1000000, 1000000)};
+		if (false == choice.has_value()) {
+			return false;
+		}
+		Value = *choice;
+	}
+	else {
+		Value = number;
+	}
+	return true;
+}
+
+} // namespace
+
 bool body::state(std::span<double const> const State) {
 	auto restored{*this};
 	std::size_t index{0};
 	auto valid{true};
-	// a whole number within the range, or none
-	auto const whole = [](double const Number, int const Min, int const Max) -> std::optional<int> {
-		if (false == (Number >= Min && Number <= Max) || std::trunc(Number) != Number) {
-			return std::nullopt;
-		}
-		return static_cast<int>(Number);
-	};
 	members(restored, [&](auto &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
@@ -1066,32 +1101,8 @@ bool body::state(std::span<double const> const State) {
 			valid = false;
 			return;
 		}
-		auto const number{State[index]};
-		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
-			Value = glm::dvec3{State[index], State[index + 1], State[index + 2]};
-		}
-		else if constexpr (std::is_same_v<value_type, bool>) {
-			Value = (number != 0.0);
-		}
-		else if constexpr (std::is_enum_v<value_type>) {
-			if (auto const choice{whole(number, 0, static_cast<int>(cause::road))}; choice.has_value()) {
-				Value = static_cast<value_type>(*choice);
-			}
-			else {
-				valid = false;
-			}
-		}
-		else if constexpr (std::is_integral_v<value_type>) {
-			// the sides are -1, 0 or 1, the turns about of the heading a count
-			if (auto const choice{whole(number, -1000000, 1000000)}; choice.has_value()) {
-				Value = *choice;
-			}
-			else {
-				valid = false;
-			}
-		}
-		else {
-			Value = number;
+		if (false == read_member(Value, State, index)) {
+			valid = false;
 		}
 		index += count;
 	});

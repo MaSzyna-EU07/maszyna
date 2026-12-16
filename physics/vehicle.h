@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <unordered_map>
 #include "physics/brakes.h"
@@ -2212,7 +2213,7 @@ class Vehicle
 	bool fieldShuntSwitch = false;
 	int aiFlag{0};
 	bool eimCtrlMainEmergency = false;
-	double eAngleValue = M_PI * 0.5;
+	double eAngleValue = std::numbers::pi * 0.5;
 	int aiHintShuntPantstate{0};
 	double aiHintLocalBrakeAccFactor{1.05};
 	int derailSide{0};

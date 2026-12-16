@@ -973,8 +973,9 @@ void opengl46_renderer::SwapBuffers()
                 text += timeline(
                     3,
                     std::format(
-                        "movement on {} of {} threads: {} groups{}, update by kind in cpu time", counts.movementThreads, counts.capacity,
-                        counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "" ),
+                        "movement on {} of {} threads: {} groups{}, {} moved along the tracks with it, update by kind in cpu time", counts.movementThreads,
+                        counts.capacity, counts.movementGroups, counts.movementSerial ? " one after another (a vehicle coupled with one it doesn't see)" : "",
+                        counts.movedAhead ),
                     "" );
             }
             char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
@@ -6494,10 +6495,10 @@ std::pair<std::size_t, std::size_t> opengl46_renderer::Prewarm_Shaders( double c
 void opengl46_renderer::MakeScreenshot()
 {
     // rows are tightly packed RGB: the renderer sets GL_PACK_ALIGNMENT to 1
-    auto img = new char[Global.fb_size.x * Global.fb_size.y * 3];
-    glReadPixels(0, 0, Global.fb_size.x, Global.fb_size.y, GL_RGB, GL_UNSIGNED_BYTE, (GLvoid*)img);
+    auto img = std::make_unique<char[]>(static_cast<std::size_t>(Global.fb_size.x) * Global.fb_size.y * 3);
+    glReadPixels(0, 0, Global.fb_size.x, Global.fb_size.y, GL_RGB, GL_UNSIGNED_BYTE, img.get());
 	//m7t: use pbo
-	screenshot_manager::save(img, Global.fb_size.x, Global.fb_size.y);
+	screenshot_manager::save(std::move(img), Global.fb_size.x, Global.fb_size.y);
 }
 
 // model previews

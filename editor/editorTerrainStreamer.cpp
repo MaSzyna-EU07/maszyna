@@ -45,7 +45,7 @@ double constexpr pixel_distance{1920.0}; // m; a pixel of the top view is as big
 int constexpr top_radius{200}; // chunks the top view of the tracks loads around its centre at most
 double constexpr settled_walk{1.0}; // seconds; the chunks around the camera are looked over this often when nothing is coming
 double constexpr region_half{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 double steady_seconds()
 {
