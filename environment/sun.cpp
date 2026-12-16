@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/sun.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -112,9 +113,6 @@ void cSun::setPressure( float const Pressure ) {
 
 void cSun::move() {
 
-    double constexpr radtodeg { 180.0 / std::numbers::pi }; // converts from radians to degrees
-    double constexpr degtorad { std::numbers::pi / 180.0 }; // converts from degrees to radians
-
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
     if( m_observer.hour >= 0 ) { localtime.wHour = static_cast<uint16_t>(m_observer.hour); }
@@ -215,8 +213,6 @@ void cSun::move() {
 
 void cSun::refract() {
 
-	double constexpr raddeg { std::numbers::pi / 180.0 };					// converts from degrees to radians
-
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
 	double tanelev;		// tangent of the solar elevation angle
@@ -226,7 +222,7 @@ void cSun::refract() {
 		refcor = 0.0;
 	else {
 
-		tanelev = tan( raddeg * m_body.elevetr );
+		tanelev = tan( degtorad * m_body.elevetr );
 		if( m_body.elevetr >= 5.0 )
 			refcor	= 58.1 / tanelev
 					- 0.07 / pow( tanelev, 3 )

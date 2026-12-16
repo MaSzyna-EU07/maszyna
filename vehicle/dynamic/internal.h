@@ -63,7 +63,7 @@ http://mozilla.org/MPL/2.0/.
 #define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
 // the full turn [rad]
-constexpr double two_pi { 6.283185307179586476925286766559 };
+constexpr double two_pi { 2.0 * std::numbers::pi };
 
 TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );

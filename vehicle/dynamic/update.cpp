@@ -411,8 +411,8 @@ void TDynamicObject::computeTrackShape( TTrackShape &Shape )
         }
         else {
             // normalizacja
-                 if( Shape.R >  M_PI ) { Shape.R -= two_pi; }
-            else if( Shape.R < -M_PI ) { Shape.R += two_pi; }
+                 if( Shape.R >  std::numbers::pi ) { Shape.R -= two_pi; }
+            else if( Shape.R < -std::numbers::pi ) { Shape.R += two_pi; }
 
             if( Shape.R != 0.0 ) {
                 // sin(0) results in division by zero
