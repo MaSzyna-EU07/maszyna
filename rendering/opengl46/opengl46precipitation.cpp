@@ -41,7 +41,6 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
 
 } // namespace
 
-// TODO: release allocated resources
 opengl46_precipitation::~opengl46_precipitation() = default;
 
 void

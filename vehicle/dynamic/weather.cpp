@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "world/Track.h"
-#include "world/Traction.h"
 #include "environment/psychrometry.h"
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"

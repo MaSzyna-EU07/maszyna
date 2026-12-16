@@ -7,22 +7,13 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ConsoleH
-#define ConsoleH
+#pragma once
 #include "utilities/Globals.h"
 #include "application/application.h"
 //---------------------------------------------------------------------------
 class TConsoleDevice; // urządzenie podłączalne za pomocą DLL
 class TPoKeys55;
 class TLPT;
-
-// klasy konwersji znaków wprowadzanych z klawiatury
-class TKeyTrans
-{ // przekodowanie kodu naciśnięcia i zwolnienia klawisza
-  public:
-    short int iDown;
-    short int iUp;
-};
 
 class Console
 { // Ra: klasa statyczna gromadząca sygnały sterujące oraz informacje zwrotne
@@ -41,7 +32,6 @@ class Console
     // przy zmianie kabiny z PoKeys, do kabiny są wysyłane stany tych przycisków
     static int iSwitch[8]; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
     static int iButton[8]; // monostabilne w kabinie, załączane podczas trzymania klawisza
-    static TKeyTrans ktTable[4 * 256]; // tabela wczesnej konwersji klawiatury
   public:
     Console();
     ~Console();
@@ -61,13 +51,7 @@ class Console
 
     static void ValueSet(int x, double y);
     static void Update();
-    static float AnalogGet(int x);
 	static float AnalogCalibrateGet(int x);
-    static unsigned char DigitalGet(int x);
     static void OnKeyDown(int k);
     static void OnKeyUp(int k);
-    static int KeyDownConvert(int k);
-    static int KeyUpConvert(int k);
 };
-
-#endif

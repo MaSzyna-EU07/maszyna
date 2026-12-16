@@ -154,8 +154,6 @@ class nodebank_panel : public ui_panel
 	const std::string *get_active_template();
 	// nodebank groups (collapsing headers), in file order; entries listed before the first header form an unnamed group
 	std::vector<std::string> group_names() const;
-	// node templates of the group with specified index (as returned by group_names())
-	std::vector<std::string> group_templates(std::size_t const Group) const;
 
 	// model sets (user-defined sets and node bank groups)
 	// combo selecting a set. Manuallabel names the tool's own hand-made list; nullptr hides that choice. returns: true on change

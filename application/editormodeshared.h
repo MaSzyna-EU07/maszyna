@@ -70,6 +70,20 @@ inline int ascii_only_filter(ImGuiInputTextCallbackData *Data)
 	return 1;
 }
 
+// the next item on the line of the one before it when it fits in what's left of the line, at the start of the next line
+// otherwise, where SameLine would put it past the edge of the panel and cut it off; Width is the width of the next item
+inline void same_line_if_fits(float const Width)
+{
+	ImGui::SameLine();
+	if (ImGui::GetContentRegionAvail().x < Width)
+		ImGui::NewLine();
+}
+// the same for a button (or a small button) with this label, as drawn
+inline void same_line_if_fits(char const *Label)
+{
+	same_line_if_fits(ImGui::CalcTextSize(Label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+}
+
 // grid points without a height (or another value) take the one of the nearest point which has it (by steps along the grid)
 template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &Heights, std::vector<char> &Found, std::size_t const Side)
 {

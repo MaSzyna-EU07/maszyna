@@ -15,16 +15,10 @@ public:
     void init();
     void update();
 	void render();
-/*
-    // returns location of the sun in the 3d scene
-    glm::vec3 getPosition();
-*/
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
 	float getAngle() const;
-    // return current hour angle
-    double getHourAngle() const;
     // local mean sidereal time, degrees, and the latitude of the observer, degrees north: what turns the stars
     double getSiderealTime() const { return m_observer.lmst; }
     double getLatitude() const { return m_observer.latitude; }

@@ -13,10 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 
 namespace catenary {
 

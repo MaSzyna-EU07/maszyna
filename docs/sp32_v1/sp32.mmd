@@ -1,0 +1,244 @@
+// SP32 (FAUR LDE 1300), lokomotywy od nr 006: plik multimediow do docs/sp32_v1/sp32.fiz.
+// Modelu SP32 nie ma w danych gry: nazwy plikow modeli, nazwy submodeli, wymiary kabiny i skale wskaznikow ponizej
+// sa wzorcem dla modelarza (docs/sp32-model.md), a dzwieki sa zastepcze, z SU45/SU46 (silnik 1500 obr/min) i ST43
+// (ten sam silnik trakcyjny, sprezarka 2A320 i zawor FV4a). Wszystkie wpisy sa tymi, ktore czyta gra.
+// Os Z pojazdu: +Z to przod, czyli przedzial urzadzen elektrycznych i pulpit I; pulpit II jest od strony silnika.
+
+models: sp32.t3d
+// kola, drzwi, dzwignie, zderzaki, wozki, pantografy, naped parowozu, stopnie, lusterka, wycieraczki
+animations: 4 0 0 4 2 0 0 0 0 4 -1
+animwheelprefix: wheel0
+animwiperprefix: wiper0
+lowpolyinterior: sp32-kabina-lowpoly.t3d
+endmodels
+
+locations:
+ tractionmotors: -5.25 -2.75 2.75 5.25 end
+ bogies: -4.0 4.0 end
+endlocations
+
+sounds:
+curve: {
+ amplitudefactor: 1.35
+ amplitudeoffset: 1.35
+ range: 100
+ crossfade: 75
+ sound1: 20786_104e_curve_1.wav
+ sound15: 20786_104e_curve_2.wav
+ sound40: 20786_104e_curve_2.wav
+ sound60: 26284_curve-mix.wav
+ sound80: silence1.wav }
+wheel_clatter: 70.0 -5.25 wheel-heavy.wav -2.75 wheel-heavy.wav 2.75 wheel-heavy.wav 5.25 wheel-heavy.wav end
+oilpump: 697_su45-oilpump_v2.wav
+fuelpump: 697_su45-fuelpomp.wav
+engine: {
+ amplitudefactor: 0.75
+ amplitudeoffset: 1.25
+ range: 150
+ crossfade: 85
+ placement: engine
+ soundend: 697_su46-stop.wav
+ sound500: silence1.wav pitch500: 500
+ sound625: 697_su46-idle0.wav pitch625: 625
+ sound690: 697_su46-idle0.wav pitch690: 690
+ sound964: 697_su46-idle2.wav pitch964: 964
+ sound1098: 697_su46-idle3.wav pitch1098: 1098
+ sound1232: 697_su46-idle4.wav pitch1232: 1232
+ sound1433: 697_su46-idle5.wav pitch1433: 1433
+ sound1900: 697_su46-idle5.wav pitch1900: 1900 }
+tractionmotor: {
+ amplitudefactor: 0.1
+ amplitudeoffset: 0.6
+ frequencyfactor: 0.19
+ frequencyoffset: 0.1
+ range: 80
+ crossfade: 70
+ sound1: silence1.wav pitch1: 10
+ sound65: 697_st44-motor-20.wav pitch65: 95
+ sound101: 697_st44-motor-30.wav pitch101: 140
+ sound151: 697_st44-motor-45.wav pitch151: 210
+ sound720: silence1.wav pitch720: 900 }
+brake: {
+ amplitudefactor: 1.35
+ amplitudeoffset: 0.85
+ range: 130
+ crossfade: 50
+ sound1: 26284_brake-1.wav
+ sound5: 26284_brake-5.wav
+ sound10: silence1.wav
+ sound20: silence1.wav }
+brakesound: {
+ amplitudefactor: 1.7
+ amplitudeoffset: 0.1
+ range: 130
+ crossfade: 85
+ placement: external
+ soundproofing: [ 0 0.1 0 1 1 1 ]
+ sound0: silence1.wav
+ sound15: brake-15.wav
+ sound25: brake-25.wav
+ sound30: brake-30.wav
+ sound40: brake-40.wav
+ sound50: brake-50.wav
+ sound60: brake-60.wav
+ sound80: brake-80.wav
+ sound100: brake-100.wav
+ sound130: brake-130.wav
+ sound200: brake-130.wav }
+turbo: {
+ frequencyfactor: 4.0
+ frequencyoffset: -1.5
+ range: 45
+ placement: custom
+ soundmain: 697_su46-turbo.wav }
+derail: derail.wav 200
+// przycisk b44: syrena 470 Hz, syrena 660 Hz, buczek
+horn1: { soundset: [ 697_su45-horn1a.wav|697_su45-horn1b.wav|697_su45-horn1c.wav, 697_su45-horn3a.wav|697_su45-horn3b.wav|697_su45-horn3c.wav, 697_su45-horn4a.wav|697_su45-horn4b.wav|697_su45-horn4c.wav ] range: 1000 }
+horn2: 697_su45-horn2a.wav 697_su45-horn2b.wav 697_su45-horn2c.wav 1000
+horn3: { soundset: [ 697_sm42-klakson-start.wav|697_sm42-klakson-trwa.wav|697_sm42-klakson-stop.wav ] range: 100 }
+compressor: { soundset: [ 697_st43_compressor1.wav|697_st43_compressor2.wav|697_st43_compressor3.wav ] range: 200 }
+motorblower: { soundbegin: 697_su45-converter-1.wav soundmain: 697_su45-converter-2.wav soundend: 697_su45-converter-3.wav placement: custom }
+sand: sand_1.wav sand_2.wav sand_3.wav 15
+releaser: releaser_1.wav releaser_2.wav releaser_3.wav 15
+outernoise: { range: 170 soundmain: runningnoise.wav }
+unbrake: { soundmain: [1007]estluz.wav soundproofing: [ 0.0001 0.01 0.0001 1 1 1 ] }
+emergencybrake: { soundbegin: 20786_et22_emergency_brake_1 soundmain: 20786_et22_emergency_brake_2 soundend: 20786_et22_emergency_brake_3 }
+wiperfrompark: 8522_motorak_wiper_from_park.wav
+wipertopark: 8522_motorak_wiper_to_park.wav
+endsounds
+
+internaldata:
+rainsound: { sound0: rainsound_default.wav sound30: rain_normal.wav sound70: rain_heavy.wav amplitudefactor: 0.5 }
+buzzer: [ buczek.wav 24150_buczek_cashp.wav 20786_203e_buzzer.wav ]
+tachoclock: { sound1: hasler_1_km.wav sound2: hasler_2_km.wav sound3: hasler_3_km.wav sound4: hasler_4_km.wav sound5: 20786_hasler_5km.wav sound10: 20786_hasler_10_km.wav }
+relay: relay.wav
+pneumaticrelay: pneumaticrelay_18x.wav
+couplerattach: [ couplerattach_v2.wav couplerattach_default.wav couplerattach.wav ]
+couplerdetach: [ couplerdetach_v2.wav couplerdetach_default.wav couplerdetach.wav ]
+brakehoseattach: brakehoseattach.wav
+brakehosedetach: mainhosedetach.wav
+mainhoseattach: mainhoseattach.wav
+mainhosedetach: mainhosedetach.wav
+heatingattach: heatingattach.wav
+heatingdetach: heatingdetach.wav
+ignition: { soundmain: 697_su46-start.wav range: 150 }
+radiostop: [ 24150_radmor_rs_sygnal.wav 697_radiostop.wav ]
+
+brakesound: 697_brake.wav 0.15 0.0 1.5 0.2
+slipperysound: brake-slipp.wav 2.0 0.2
+airsound: { soundmain: [ 697_fv4a_syk.wav 697_ep05-hiss.wav ] amplitudefactor: 0.7 amplitudeoffset: -0.01 }
+airsound2: [1007]fv4a_luz.wav 0.05 -0.01
+airsound3: [1007]fv4a_e.wav 0.15 -0.01
+airsound4: { soundmain: [ [1007]fv4a_x.wav 20786_et22_popelnianie.wav ] amplitudefactor: 0.15 amplitudeoffset: -0.01 }
+airsound5: [1007]fv4a_t.wav 10.0 -0.01
+localbrakesound: { soundbegin: 697_303e_localbrake-start.wav soundmain: 697_303e_localbrake-end.wav soundend: silence1.wav placement: internal amplitudefactor: 0.3 }
+runningnoise: { range: -1 amplitudefactor: 0.4 soundmain: 697_303e_runningnoise2.wav }
+
+mechspring: 100 0.02 0.2 0.2 0.03 0.15 0.02 0.01
+enginespring: 1.5 150 0.3 400 0.3
+
+// jedna kabina posrodku z dwoma pulpitami po prawej stronie w kierunku jazdy: oba "cab" to ta sama przestrzen.
+// Naroza kabiny i miejsca maszynisty [m] ustawic wedlug modelu; ponizsze sa orientacyjne
+jointcabs: true
+
+cab1definition:
+-1.5 1.5 -1.6 1.5 1.5 1.6
+driver1pos:
+0.85 3.05 0.9
+driver1sitpos:
+0.85 2.85 0.9
+cab1model: sp32-kabina-1.t3d
+
+cab2definition:
+-1.5 1.5 -1.6 1.5 1.5 1.6
+driver2pos:
+-0.85 3.05 -0.9
+driver2sitpos:
+-0.85 2.85 -0.9
+cab2model: sp32-kabina-2.t3d
+
+// Wspolna lista obu pulpitow: w modelu kabiny 1 nazwy submodeli nosi pulpit I, w modelu kabiny 2 pulpit II.
+// Wpis: nazwa submodelu, rot|mov, skala, przesuniecie, tlumienie. Wskaznik obraca sie o (wartosc x skala + przesuniecie)
+// obrotu, wiec skale i przesuniecia ponizej dobrac do podzialek modelu.
+
+// nastawnik jazdy b1: 16 pozycji jazdy, 0 i 8 pozycji hamowania elektrodynamicznego na jednym wale (wartosci -8 .. 16)
+jointctrl: { nastawnik_jazdy rot 0.0125 0.0 0.1 soundinc: 697_st43_nast-1.wav sounddec: 697_st43_nast-2.wav }
+// nastawnik kierunku b2: P - 0 - T
+dirkey: { nastawnik_kierunku rot -0.1 0.01 0.1 soundinc: 697_st43_kier-1.wav sounddec: 697_st43_kier-2.wav sound0: 697_st43_kier-0.wav }
+// zawor maszynisty FV4a i zawor hamulca dodatkowego FD1
+brakectrl: { zawor_fv4a rot -0.05 0.0 0.1 sound-2: 697_e182-kran1.wav sound-1: 697_e182-kran2.wav sound0: 697_e182-kran3.wav sound1: 697_e182-kran4.wav }
+localbrake: { zawor_fd1 rot -0.05 0.0 0.1 soundinc: 20786_203e_additional_brake_1.wav sounddec: 20786_203e_additional_unbrake_1.wav }
+// kolo hamulca recznego w kabinie
+manualbrake: hamulec_reczny rot 0.25 0.0 0.1
+// przestawiacz hamulca b28: T - O - P
+brakeprofile_sw: { przestawiacz_top rot -0.1 0 0.1 soundinc: 697_et42_switch_9.wav sounddec: 697_et42_switch_7.wav }
+
+// lacznik rozruchu silnika b14 (Stop - Praca - Start) i przycisk zatrzymania awaryjnego b17
+main_sw: { lacznik_b14 rot -0.2 0 0.1 soundinc: 697_st43_switch-2a.wav sounddec: 697_st43_switch-2b.wav }
+main_off_bt: { przycisk_b17 mov 0.004 0 0.1 soundinc: 20786_st44_001_button_1_on.wav sounddec: 20786_st44_001_button_1_off.wav }
+// odlacznik baterii a3 i przelacznik sprezarki b24 w szafie NN
+battery_sw: { odlacznik_a3 rot -0.2 0 0.1 soundinc: 697_st43_switch-1a.wav sounddec: 697_st43_switch-1b.wav }
+compressor_sw: { przelacznik_b24 rot -0.2 0 0.1 soundinc: 697_st43_switch-1a.wav sounddec: 697_st43_switch-1b.wav }
+// klucz ogrzewania pociagu w szafie NN i wlacznik podgrzewacza Vapor
+trainheating_sw: { klucz_ogrzewania rot -0.2 0 0.1 soundinc: 697_et42_switch_7.wav sounddec: 697_et42_switch_9.wav }
+waterheater_sw: { podgrzewacz rot -0.2 0 0.1 soundinc: 697_et42_switch_7.wav sounddec: 697_et42_switch_9.wav }
+
+// laczniki pulpitu: b18 hamowanie przeciwposlizgowe, b27 piasecznica, b50 przyciemnianie reflektorow, b51-b55 swiatla,
+// b57 oswietlenie rozkladu jazdy, b58 oswietlenie kabiny
+antislip_bt: { lacznik_b18 mov -0.005 0 0.1 soundinc: 20786_st44_001_button_7_on.wav sounddec: 20786_st44_001_button_7_off.wav }
+sand_bt: { lacznik_b27 mov -0.005 0 0.1 soundinc: 20786_st44_001_button_7_on.wav sounddec: 20786_st44_001_button_7_off.wav }
+dimheadlights_sw: { lacznik_b50 rot -0.1 0 0.1 soundinc: 697_et42_switch_8_on.wav sounddec: 697_et42_switch_8_off.wav }
+leftend_sw: { lacznik_b51 rot -0.1 0 0.1 soundinc: 697_et42_switch_9.wav sounddec: 697_et42_switch_7.wav }
+leftlight_sw: { lacznik_b52 rot -0.1 0 0.1 soundinc: 697_et42_switch_9.wav sounddec: 697_et42_switch_8_off.wav }
+upperlight_sw: { lacznik_b53 rot -0.1 0 0.1 soundinc: 697_et42_switch_8_on.wav sounddec: 697_et42_switch_8_off.wav }
+rightlight_sw: { lacznik_b54 rot -0.1 0 0.1 soundinc: 697_et42_switch_8_on.wav sounddec: 697_et42_switch_9.wav }
+rightend_sw: { lacznik_b55 rot -0.1 0 0.1 soundinc: 697_st44-switch-2.wav sounddec: 697_st44-switch-1.wav }
+timetablelight_sw: { lacznik_b57 rot -0.1 0 0.1 soundinc: 697_et42_switch_8_on.wav sounddec: 697_et42_switch_8_off.wav }
+cablight_sw: { lacznik_b58 rot -0.1 0 0.1 soundinc: 697_st44-switch-1.wav sounddec: 697_st44-switch-2.wav }
+// przycisk syren b44: trzy z jego czterech pozycji
+hornlow_bt: { przycisk_b44_470 mov 0.01 0 0 soundinc: 20786_203E_switch_horn_pom_high_2_on.wav sounddec: 20786_203E_switch_horn_pom_high_2_of.wav }
+hornhigh_bt: { przycisk_b44_660 mov 0.01 0 0 soundinc: 20786_203E_switch_horn_pom_high_2_on.wav sounddec: 20786_203E_switch_horn_pom_high_2_of.wav }
+whistle_bt: { przycisk_b44_buczek mov 0.01 0 0 soundinc: 20786_203E_switch_horn_pom_high_2_on.wav sounddec: 20786_203E_switch_horn_pom_high_2_of.wav }
+// czuwak (przycisk nozny i na pulpicie), SHP, odluzniacz
+security_reset_bt: { przycisk_czuwaka mov -0.005 0 0.1 soundinc: 20786_st44_001_button_7_on.wav sounddec: 20786_st44_001_button_7_off.wav }
+shp_reset_bt: { przycisk_shp mov -0.005 0 0.1 soundinc: 20786_st44_001_button_7_on.wav sounddec: 20786_st44_001_button_7_off.wav }
+releaser_bt: { odluzniacz mov -0.005 0 0.1 soundinc: 20786_st44_001_button_8_on.wav sounddec: 20786_st44_001_button_7_off.wav }
+// zawor wycieraczek pneumatycznych: 0, wolno, szybko (WiperList w .fiz)
+wipers_sw: { zawor_wycieraczek rot -0.1 0 0.1 soundinc: 697_et42_switch_8_on.wav sounddec: 697_et42_switch_8_off.wav }
+// radiotelefon
+radio_sw: { swr-wl mov -0.004 0 0.002 soundinc: 20786_203e_button_radio_3_on.wav sounddec: 20786_203e_button_radio_3_of.wav }
+radiochannel_sw: swr-kanal rot -0.085 0 0.1
+radiostop_sw: radiostop mov -0.005 0 0
+
+// przyrzady pulpitu: amperomierze grup silnikow g2, g3 (0-1500 A), woltomierz pradnicy glownej g4 (0-1000 V),
+// amperomierz ogrzewania pociagu g92 (0-150 A), predkosciomierz TELOC, manometry [MPa]
+hvcurrent1: amperomierz_g2 rot 0.0005 0 0.3
+hvcurrent2: amperomierz_g3 rot 0.0005 0 0.3
+hvoltage: woltomierz_g4 rot 0.00075 0 0.3
+heatingcurrent: amperomierz_g92 rot 0.005 0 0.3
+tachometer: predkosciomierz rot 0.00536 -0.333 0
+brakepress: manometr_cylindrow rot 0.69 0 0
+pipepress: manometr_przewodu rot 0.52 0 0
+compressor: manometr_zbiornika rot 0.475 0 -0.26
+// przyrzady silnika: obroty [obr/s], woda obiegu A i olej [st. C], cisnienie oleju [MPa]; woltomierz NN [V]
+enrot1m: obrotomierz rot 0.024 0 0.3
+water1temp: temperatura_wody rot 0.005 0 0.2
+oiltemp: temperatura_oleju rot 0.005 0 0.2
+oilpress: cisnienie_oleju rot 0.9 0 0.2
+lvoltage: woltomierz_nn rot 0.005 0 0.3
+clock: analog
+
+// lampki (w modelu submodel <nazwa>_on, zapalony, i opcjonalnie <nazwa>_off): h3 przekaznik awarii, h4 poslizg, h91 czynne ogrzewanie pociagu, czuwak i SHP, podswietlenie przyrzadow
+i-malfunction: lampka_h3
+i-slippery: lampka_h4
+i-trainheating: lampka_h91
+i-security_aware: lampka_czuwak
+i-security_cabsignal: lampka_shp
+i-instrumentlight: podswietlenie
+
+// przedzialy: przejscie przez przedzial urzadzen elektrycznych i przedzial silnika
+cab0definition:
+-1.0 1.5 -7.0 1.0 1.5 7.0
+driver0pos:
+0.0 3.0 4.0
+cab0model: none
