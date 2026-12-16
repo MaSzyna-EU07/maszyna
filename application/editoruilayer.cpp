@@ -1520,6 +1520,7 @@ void editor_ui::render_menu_contents()
 		command_item(open_scenery);
 		ImGui::Separator();
 		command_item(save);
+		command_item(save_version);
 		if (ImGui::MenuItem(STR_C("Drive the nearest vehicle"), STR_C("Shift+F11")) && m_drive)
 			m_drive();
 		if (ImGui::IsItemHovered())

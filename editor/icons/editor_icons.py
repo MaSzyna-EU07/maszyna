@@ -1154,6 +1154,15 @@ def power_wire(d):
     circle(d, 54, 14, 5)
 
 
+def save_version(d):
+    # the floppy disk with a clock: a save with its time stamp, a version in the changelog
+    poly(d, [(4, 4), (36, 4), (44, 12), (44, 30), (30, 30), (30, 44), (4, 44)], outline=True, width=W - 8)
+    rect(d, 12, 4, 30, 16, outline=True, width=W - 10)
+    circle(d, 46, 46, 15, outline=True, width=W - 8)
+    line(d, [(46, 46), (46, 37)], W - 12)
+    line(d, [(46, 46), (53, 49)], W - 12)
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -1162,7 +1171,7 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
                  track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore, wireframe,
-                 work_power, power_low, power_medium, power_high, power_pole, power_wire]
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version]
 ICONS += COMMAND_ICONS
 
 

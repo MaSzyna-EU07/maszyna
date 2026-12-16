@@ -1218,41 +1218,69 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
-	// what the window of File / Open scenery shows of the scenery chosen: its working description and the journal of its saves, kept
-	// beside it by the editor (editor/sceneryJournal.hpp), with going back to a save and the deletion asked about
-	// (editormodeopenscenery.cpp)
+	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
+	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
+	// changed, suggested from the files, confirmed before anything is written. both kept beside the scenery by the editor
+	// (editor/sceneryJournal.hpp); a plain save makes no version. editormodeopenscenery.cpp
 	struct open_scenery_line
 	{
 		int number{0};
 		std::string time;
-		std::string summary;
+		std::string text;
 		std::string files;
-		std::array<char, 512> note{};
 	};
 	struct open_scenery_state
 	{
-		std::string read; // the choice the description and the journal were read for
-		std::array<char, 4096> notes{};
+		std::string read; // the choice the description and the changelog were read for
+		std::string notes;
 		std::vector<open_scenery_line> journal;
-		int restore{0}; // the entry to go back to, asked about
+		int restore{0}; // the version to go back to, asked about
 		bool restore_asked{false}; // the question is to be opened
+		bool unsaved_asked{false}; // opening with what isn't saved, asked about
 		std::vector<std::string> doomed; // what goes to the recycle bin with the scenery, asked about
 		std::string error;
 	};
 	open_scenery_state m_openscenery;
 	void open_scenery_scan();
 	void open_scenery_read(std::string const &Name);
-	void render_open_scenery_list(std::string const &Search);
-	void render_open_scenery_details();
-	void render_open_scenery_journal();
+	void open_scenery_chosen();
+	void render_open_scenery_list(std::string const &Search, float Height);
+	void render_open_scenery_details(float Height);
 	void render_open_scenery_buttons();
+	void render_open_scenery_unsaved();
 	void render_open_scenery_restore();
 	void render_open_scenery_delete();
 	bool open_scenery_is_current(std::string const &Name) const;
-	// the journal of the saves: the steps of the history counted from the last save, and the entry the save makes
-	std::size_t m_journal_mark{0};
-	std::string journal_summary() const;
-	void journal_record(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
+	struct save_version_state
+	{
+		bool asked{false};
+		bool confirming{false}; // the second step: what is written, the last word before it is
+		std::string since; // the version the changes are counted from, or that this is the first one
+		std::string suggestion;
+		std::array<char, 8192> text{};
+		std::array<char, 4096> notes{};
+		bool notes_open{false};
+		std::vector<std::string> files; // waiting for the version, saved already
+		std::string error;
+	};
+	save_version_state m_saveversion;
+	void render_save_version_popup();
+	void render_save_version_edit();
+	void render_save_version_confirm();
+	void save_version_prepare();
+	bool save_version();
+	// what isn't saved: the history since the last save, by the serial of its last step and its length
+	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
+	std::pair<std::uint64_t, std::size_t> history_state() const;
+	bool unsaved() const;
+	// the editor closing with what isn't saved: asked about, then confirmed (also by Open, New scenery and going back to a version,
+	// which ask themselves)
+	bool m_leave_asked{false};
+	bool m_leave_confirmed{false};
+	bool hold_quit() override;
+	void render_leave_popup();
+	// a plain save wrote these files: they wait for the next version
+	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();

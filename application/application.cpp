@@ -195,6 +195,13 @@ void focus_callback(GLFWwindow *window, int focus)
 	Application.on_focus_change(focus != 0);
 }
 
+// the close button of the window, Alt+F4: the mode may keep the window open to ask first
+void close_callback(GLFWwindow *window)
+{
+	if (Application.hold_quit())
+		glfwSetWindowShouldClose(window, GLFW_FALSE);
+}
+
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
 	if (scripted_input::HoldsMouse())
@@ -737,8 +744,15 @@ double eu07_application::generate_sync()
 	return sync;
 }
 
+bool eu07_application::hold_quit()
+{
+	return false == m_modestack.empty() && m_modes[m_modestack.top()] != nullptr && m_modes[m_modestack.top()]->hold_quit();
+}
+
 void eu07_application::queue_quit(bool direct)
 {
+	if (hold_quit())
+		return;
 	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
@@ -2062,6 +2076,7 @@ void eu07_application::init_callbacks()
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
+	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
 	{
 		// a test takes no input: keys and clicks sent to its hidden window would change the run

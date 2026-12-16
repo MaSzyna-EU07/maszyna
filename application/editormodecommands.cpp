@@ -98,6 +98,9 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || m_roadtool.lifting};
 	switch (Id)
 	{
+	case save_version:
+		// a version needs the files the scenery was loaded from, as a save does
+		return false == scene::Layers.empty();
 	case save:
 		// save() itself tells a scenery not opened with -edit how to open it so
 		return true;
@@ -292,6 +295,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	case save:
 		this->save();
+		return true;
+	case save_version:
+		m_saveversion.asked = true;
 		return true;
 	case export_dump:
 		export_scenery();

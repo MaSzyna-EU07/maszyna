@@ -69,8 +69,9 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::minimap, STRN("Minimap"), STRN("A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."), icon::minimap, fkey(12), everywhere, group::map},
     // file
     {command::new_scenery, STRN("New scenery..."), STRN("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."), icon::new_scenery, cs(keys::insert), everywhere, group::file},
-    {command::open_scenery, STRN("Open scenery..."), STRN("Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here. The window also keeps a description of each scenery and the journal of its saves, goes back to an earlier save and deletes a scenery into the recycle bin. Esc closes it."), icon::open_scenery, cs(keys::home), everywhere, group::file},
+    {command::open_scenery, STRN("Open scenery..."), STRN("Starts the editor again with another scenery, chosen from the scenery folder. Next to the list it shows the description of the scenery chosen and the changelog of its versions, opens one of the versions and deletes a scenery into the recycle bin. With anything here not saved it asks first. Esc closes it."), icon::open_scenery, chord{}, everywhere, group::file},
     {command::save, STRN("Save"), STRN("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."), icon::save, ctrl('S'), everywhere, group::file},
+    {command::save_version, STRN("Save version..."), STRN("Saves the scenery and makes a version of it in its changelog: a time stamp given at the save, which stays, and a text of what changed since the last version, suggested from the files. It is confirmed before anything is written. Open scenery shows the changelog and goes back to a version."), icon::save_version, chord{}, everywhere, group::file},
     {command::export_dump, STRN("Export scenery dump"), STRN("Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."), icon::export_dump, csf(11), everywhere, group::file},
     // edit
     {command::undo, STRN("Undo"), STRN("Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."), icon::undo, ctrl('Z'), everywhere, group::edit},
@@ -302,6 +303,7 @@ bool toggles(command const Id)
 	case new_scenery:
 	case open_scenery:
 	case save:
+	case save_version:
 	case export_dump:
 	case undo:
 	case redo:

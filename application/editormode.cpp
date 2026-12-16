@@ -1877,6 +1877,8 @@ bool editor_mode::update()
 
     render_new_scenery_popup();
     render_open_scenery_popup();
+    render_save_version_popup();
+    render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
     render_nmt_prompt();
@@ -3822,7 +3824,8 @@ bool editor_mode::save()
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
-        journal_record(result.files, result.previous);
+        journal_saved(result.files, result.previous);
+        m_saved_state = history_state();
     }
     if (result.success && controls)
         m_turntable_included = true;
@@ -5126,11 +5129,15 @@ void editor_mode::render_new_scenery_popup()
         ImGui::OpenPopup(STR_C("New scenery##restart"));
         m_newscenery_asked = false;
     }
+    if (false == ImGui::IsPopupOpen(STR_C("New scenery##restart")))
+        return;
+    // in the middle of the view, between the rail and the palette
+    ImGui::SetNextWindowPos(ImVec2((editor_ui::view_min().x + editor_ui::view_max().x) * 0.5f, (editor_ui::view_min().y + editor_ui::view_max().y) * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (false == ImGui::BeginPopupModal(STR_C("New scenery##restart"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
     ImGui::TextUnformatted(STR_C("The editor starts again, with the wizard of a new scenery."));
-    auto const editsession{false == scene::Layers.empty()};
-    if (false == m_history.empty())
+    auto const editsession{false == scene::Layers.empty() && unsaved()};
+    if (editsession)
         ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("What isn't saved of this scenery is lost."));
     if (editsession && ImGui::Button(STR_C("Save and start the wizard")))
     {
@@ -5195,6 +5202,8 @@ bool editor_mode::restart_editor(std::string const &Scenery)
         return false;
 #endif
     WriteLog(Scenery.empty() ? std::string{"Editor: started again for a new scenery"} : "Editor: started again with scenery " + Scenery);
+    // what isn't saved was asked about by whoever starts the editor again
+    m_leave_confirmed = true;
     Application.queue_quit(true);
     return true;
 }

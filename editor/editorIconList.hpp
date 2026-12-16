@@ -154,6 +154,8 @@ enum class icon
 	power_high,
 	power_pole,
 	power_wire,
+	// File / Save version: a save with a time stamp and what changed, in the changelog of the scenery
+	save_version,
 	count
 };
 
