@@ -66,6 +66,16 @@ existing data.
 - **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
   train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
   control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
+- **Locomotives coupled by control are braked with the train brake** (eu07/maszyna#733). The AI braked a consist made
+  only of powered vehicles coupled by control (two EU07 in multiple, a light ET40, whose halves are two vehicles coupled
+  by control) as a light engine, with the independent brake of the occupied one, which acts on that vehicle alone: the
+  pair slowed at about half the rate of one EU07 and ran past signals at stop. Now only a leading vehicle with induction
+  motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
+  the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
+  consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
+  application doesn't brake it), they keep the independent brake as before. Notices: AI multiple-unit locomotive pairs,
+  light ET40s (and EMUs whose every car is powered, without induction motors) brake with the train brake. Needs:
+  nothing.
 - **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
   towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
   behind a short derailer opened again. Needs: nothing.

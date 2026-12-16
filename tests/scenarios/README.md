@@ -577,6 +577,23 @@ the td/rozklad train, an EU07 with three coaches, with its head 80 m past the W4
 under the consist, behind the head, and the driver still counts Stacja1 and leaves at 10:35, since the scan of the
 route begins at the last vehicle and keeps a W4 behind the head.
 
+`td_loop_red_signal_moving.scn` puts the train on td's loop back towards Stacja1, its head 10 m past point 1 of
+`tdo_n240`, running at `vars.velocity` km/h towards the entry signal `stacja1_p` at stop, about 763 m ahead (the
+trainset is `reversed`, so its velocity is negative; placed with a velocity below 1 the vehicle with the driver starts
+with the independent brake full on, which the AI wants there anyway; the second EU07, with nobody in it, starts
+released). `eu07x2_td_control_coupled_red_signal` runs two EU07 coupled by control (flag 7) from 90 km/h,
+`eu07_td_loop_red_signal_moving` one EU07. The AI used to brake the two with the independent brake of the occupied one,
+which leaves the other unbraked (eu07/maszyna#733): with 4 bar in the cylinders they slowed at 0.33-0.37 m/s2 against
+0.62 of one EU07 and passed the signal at 31 km/h. With the train brake they stop after 756 m, one EU07 after 758 m.
+`eu07x2_td_reverse_cold_start` is the reversing case of #733 with the two EU07 (fragment `td_switch_run_through.scn`):
+they stand cold on track 1 of Stacja1, leave through zwr02, stop before the memory cell at stop at z 1500, change
+direction (the AI moves into the other cab) and back onto track 1. They move off with the control reservoirs of their
+distributors at 3.0-3.5 bar, and a service application of the train brake doesn't brake them until the pipe drops below
+that: braked with the train brake from the start they passed the cell at 34 km/h. Keeping the independent brake while a
+control reservoir is short, they stop before the cell (the run is staging's up to 334 s) and, with the train brake once
+the reservoirs are charged, in front of `stacja1_p` after reversing; on staging, braked with the independent brake of
+the occupied EU07 all the way, they passed `stacja1_p` at stop at 23 km/h.
+
 `eu07_coaches_td_timetable` is the timetable case with the EU07 and three coaches, a train that brakes with the train
 brake, beside the light EU07 and the SN61 alone, which brake with the independent brake. The `*_td_downgrade_w4_signal`
 cases (fragment `td_downgrade_w4_signal.scn`, timetable `td_downgrade.txt`) run on a line the fragment adds beside the
