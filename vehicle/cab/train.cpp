@@ -706,6 +706,8 @@ void TTrain::DynamicSet(TDynamicObject *d)
 	}
 
 	controlled = DynamicObject->FindPowered()->physics;
+	// a converter found running has started before the player came: its compressor running doesn't overload it
+	fConverterTimer = controlled->converter.IsRunning() ? fConverterPrzekaznik : 0.0f;
 	secondUnit = nullptr; // gdyby się nic nie znalazło
 	if (occupied->Power > 1.0) // dwuczłonowe lub ukrotnienia, żeby nie szukać każdorazowo
 	{
