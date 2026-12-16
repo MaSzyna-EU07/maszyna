@@ -278,8 +278,7 @@ std::vector<Stretch<Member>> Route( Layout const &layout, Place<Member> const &l
         return { { next.track, next.path, last.along, next.along } };
     }
     auto const left { JoinedEnd( layout, last.track, last.path, next.track ) };
-    auto const entered { JoinedEnd( layout, next.track, next.path, last.track ) };
-    if( left >= 0 && entered >= 0 ) {
+    if( auto const entered { JoinedEnd( layout, next.track, next.path, last.track ) }; left >= 0 && entered >= 0 ) {
         return {
             { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, left ) },
             { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
