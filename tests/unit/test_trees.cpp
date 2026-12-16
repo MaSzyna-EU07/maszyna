@@ -882,7 +882,6 @@ TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer b
 	}
 }
 
-
 TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level, further off by the level drawn there")
 {
 	// the levels of a tree of 6 m, squared as the model holds them
@@ -921,6 +920,7 @@ TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level,
 		CHECK(second * 2 < nearest);
 	}
 }
+
 TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its nearest, by the distances the models are written with")
 {
 	// the distances rise, and the one the occlusion asks with falls within its level
