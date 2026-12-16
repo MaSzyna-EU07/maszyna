@@ -142,8 +142,7 @@ struct forest_layers
 bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_check const &Stop, std::string &Answer)
 {
 	std::vector<std::uint8_t> body;
-	std::string error;
-	if (false == Client.get(Url, body, error, Stop))
+	if (std::string error; false == Client.get(Url, body, error, Stop))
 		return false;
 	Answer.append(body.begin(), body.end());
 	return true;
@@ -156,8 +155,7 @@ trees::forest_record ask_cell(editor_http::client &Client, editor_http::stop_che
 	Answered = Layers.bdot.empty() || ask(Client, question(bdot_service, Layers.bdot, Cell.x, Cell.y), Stop, answer);
 	auto record{trees::read_forest_answer(answer)};
 	// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
-	auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()};
-	if (false == forested || Layers.bdl.empty())
+	if (auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()}; false == forested || Layers.bdl.empty())
 		return record;
 	if (false == ask(Client, question(bdl_service, Layers.bdl, Cell.x, Cell.y), Stop, answer))
 		Answered = false;
@@ -171,8 +169,7 @@ std::string layers_matching(std::vector<std::pair<std::string, std::string>> con
 	std::string result;
 	for (auto const &[name, title] : Layers)
 	{
-		auto const text{lowered(name + " " + title)};
-		if (std::ranges::none_of(Words, [&text](std::string const &Word) { return text.find(Word) != std::string::npos; }))
+		if (auto const text{lowered(name + " " + title)}; std::ranges::none_of(Words, [&text](std::string const &Word) { return text.find(Word) != std::string::npos; }))
 			continue;
 		if (false == result.empty())
 			result += ',';
@@ -331,8 +328,7 @@ std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Poin
 	std::unordered_map<std::uint64_t, bool> taken;
 	for (auto const &point : Points)
 	{
-		auto const key{m_map.key(point.x, point.y)};
-		if (m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
+		if (auto const key{m_map.key(point.x, point.y)}; m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
 			continue;
 		// the middle of the cell
 		auto const step{m_map.step()};

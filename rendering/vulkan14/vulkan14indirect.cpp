@@ -373,8 +373,7 @@ vk14::scene_program *vulkan14_renderer::program_variant(vk14::scene_program &Pro
 		return (Program.*kind.slot).get();
 	}
 	Program.*kind.tried = true;
-	auto const scene{(Program.vertices == vk14::vertex_kind::scene) || ((false == Compact) && (Program.vertices == vk14::vertex_kind::scene_compact))};
-	if (Program.vertex_name.empty() || Program.fragment_name.empty() || (false == scene))
+	if (auto const scene{(Program.vertices == vk14::vertex_kind::scene) || ((false == Compact) && (Program.vertices == vk14::vertex_kind::scene_compact))}; Program.vertex_name.empty() || Program.fragment_name.empty() || (false == scene))
 	{
 		return nullptr;
 	}
@@ -967,8 +966,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull};
-	auto const &vp{m_viewports[Viewport]};
-	if ((false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
+	if (auto const &vp{m_viewports[Viewport]}; (false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
 	{
 		return;
 	}

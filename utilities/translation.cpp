@@ -31,8 +31,7 @@ void locale::init()
 	while (parse_translation(stream));
 
 	// texts of the scenery editor, kept apart from the translation of the simulator
-	std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary);
-	if (editor.is_open())
+	if (std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); editor.is_open())
 		while (parse_translation(editor));
 
 	WriteLog("translation: " + std::to_string(lang_mapping.size()) + " strings and " + std::to_string(plural_mapping.size()) + " plural strings loaded");
@@ -46,8 +45,7 @@ const std::string& locale::lookup_s(const std::string &msg, bool constant)
 			return *(const std::string *)it->second;
 	}
 
-	auto it = lang_mapping.find(msg);
-	if (it != lang_mapping.end()) {
+	if (auto it = lang_mapping.find(msg); it != lang_mapping.end()) {
 		if (constant)
 			pointer_cache.emplace(&msg, &it->second);
 		return it->second;
@@ -66,8 +64,7 @@ const char* locale::lookup_c(const char *msg, bool constant)
 			return (const char*)it->second;
 	}
 
-	auto it = lang_mapping.find(std::string(msg));
-	if (it != lang_mapping.end()) {
+	if (auto it = lang_mapping.find(std::string(msg)); it != lang_mapping.end()) {
 		if (constant)
 			pointer_cache.emplace(msg, it->second.c_str());
 		return it->second.c_str();

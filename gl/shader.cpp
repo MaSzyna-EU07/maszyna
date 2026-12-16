@@ -90,8 +90,7 @@ bool gl::shader_binaries_enabled()
             WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", logtype::shader);
             return false;
         }
-        std::vector<std::string> differences;
-        if (false == glsl_common_matches({}, differences))
+        if (std::vector<std::string> differences; false == glsl_common_matches({}, differences))
         {
             std::string text;
             for (auto const &difference : differences)

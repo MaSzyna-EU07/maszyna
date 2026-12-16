@@ -973,8 +973,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		if (now - found->second.checked < std::chrono::seconds{1})
 			return false;
 	}
-	std::error_code error;
-	if (std::filesystem::is_directory(Folder, error))
+	if (std::error_code error; std::filesystem::is_directory(Folder, error))
 	{
 		// named as it is on the disk
 		return keep_cased_path(Folder, Folder, now, Cased);
@@ -1210,11 +1209,10 @@ bool erase_extension(std::string &Filename)
 
 	auto const extensionpos{Filename.rfind('.')};
 	auto const folderend{Filename.find_last_of("/\\")};
-	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
 	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
 	// folder above (..) aren't an extension
-	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
+	if (auto const namestart{folderend == std::string::npos ? 0 : folderend + 1}; extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}

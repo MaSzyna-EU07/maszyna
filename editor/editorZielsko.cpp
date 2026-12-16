@@ -156,8 +156,7 @@ std::string sheet_of_file(std::string const &Name)
 {
 	auto start{Name.find_last_of('/')};
 	start = start == std::string::npos ? 0 : start + 1;
-	auto const underscore{Name.find('_', start)};
-	if (underscore != std::string::npos)
+	if (auto const underscore{Name.find('_', start)}; underscore != std::string::npos)
 		start = underscore + 1;
 	auto const end{Name.rfind('.')};
 	return Name.substr(start, end == std::string::npos || end < start ? std::string::npos : end - start);
@@ -686,8 +685,7 @@ bool harvest::ask_county(job &Job, probe const &Probe, county &Out)
 {
 	auto const where{std::to_string(std::llround(Probe.east)) + " " + std::to_string(std::llround(Probe.north))};
 	std::vector<std::uint8_t> answer;
-	std::string error;
-	if (false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
+	if (std::string error; false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
 	{
 		if (++Job.failed == 1)
 			WriteLog("ZIELSKO: the county under " + where + " not asked: " + error);

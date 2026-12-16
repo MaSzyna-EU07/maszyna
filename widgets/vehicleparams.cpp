@@ -97,9 +97,7 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 
 	ImVec2 size = ImGui::GetContentRegionAvail();
 	float x = size.x;
-	float y = x * ((float)tex.get_height() / tex.get_width());
-
-	if (ImGui::BeginChild("mini", ImVec2(x, y)))
+	if (float y = x * ((float)tex.get_height() / tex.get_width()); ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
 		using enum VehicleEnd;
 		ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(x, y), ImVec2(0, 1), ImVec2(1, 0));

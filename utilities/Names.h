@@ -169,8 +169,7 @@ public:
                     return false; } }
             // the current name leads to the item unless the item has none, or shares it with an item added later
             auto itemhandle { m_items.size() };
-            auto const current { m_itemmap.find( Item->name() ) };
-            if( current != m_itemmap.end()
+            if( auto const current { m_itemmap.find( Item->name() ) }; current != m_itemmap.end()
              && m_items[ current->second ] == Item ) {
                 itemhandle = current->second;
                 m_itemmap.erase( current ); }

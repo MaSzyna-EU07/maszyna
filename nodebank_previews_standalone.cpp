@@ -379,8 +379,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	}
 #endif
 	// settings of the simulator, for the paths and the graphics options which aren't set for the previews below
-	auto const inipath{user_config_path("eu07.ini")};
-	if (false == inipath.empty() && std::filesystem::exists(inipath))
+	if (auto const inipath{user_config_path("eu07.ini")}; false == inipath.empty() && std::filesystem::exists(inipath))
 	{
 		Global.LoadIniFile(inipath.string());
 	}

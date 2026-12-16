@@ -463,8 +463,7 @@ void pipeline_library::shutdown()
 	{
 		return;
 	}
-	auto const device{m_device->handle()};
-	if (device != VK_NULL_HANDLE)
+	if (auto const device{m_device->handle()}; device != VK_NULL_HANDLE)
 	{
 		for (auto const &[key, pipeline] : m_pipelines)
 		{
@@ -864,8 +863,7 @@ VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo cons
 	// no pipeline cache: the driver may have left a lock of it taken if it faulted in the middle. the drivers keep the compiled
 	// code on the disk themselves, so the pipeline is still made quickly in the sessions after
 	GuardedCompute job{m_device->handle(), &info};
-	auto const outcome{crashGuard.Run(key, &runGuardedCompute, &job)};
-	if (outcome != gfx::DriverCrashGuard::Outcome::made)
+	if (auto const outcome{crashGuard.Run(key, &runGuardedCompute, &job)}; outcome != gfx::DriverCrashGuard::Outcome::made)
 	{
 		log_error("the compute pipeline " + name + " isn't made: the driver crashed on it");
 		return VK_NULL_HANDLE;

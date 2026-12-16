@@ -349,8 +349,7 @@ cParser::parseNumber( std::string_view const Token, Type_ &Output ) {
         if( digits == last ) { return false; }
         if( ( *digits < '0' || *digits > '9' ) && *digits != '.' ) { return false; }
         type value {};
-        auto const result { std::from_chars( first, last, value ) };
-        if( result.ec != std::errc() || result.ptr != last ) { return false; }
+        if( auto const result { std::from_chars( first, last, value ) }; result.ec != std::errc() || result.ptr != last ) { return false; }
         Output = value;
         return true;
     }
