@@ -336,9 +336,15 @@ void vulkan14_renderer::draw_debug_ui()
 			gfx::exposure_settings::draw_debug_ui(scene.exposure.values);
 			ImGui::Separator();
 			// dlss (gfx.antialiasing dlss), set at the start
-			if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx))
+			if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::fsr))
 			{
 				m_context->dlss.draw_debug_ui();
+				ImGui::Separator();
+			}
+			// fsr (gfx.antialiasing fsr), set at the start
+			if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+			{
+				m_context->fsr.DrawDebugUi();
 				ImGui::Separator();
 			}
 			// the ambient occlusion (opengl46_ao::draw_debug_ui()): its images are made with the targets of the viewports
@@ -424,6 +430,7 @@ void vulkan14_renderer::draw_debug_ui()
 				ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
 				ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
 				ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+				ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
 			}
 			auto const info{cull_info()};
 			if (false == info.empty())

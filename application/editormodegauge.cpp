@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodegauge.h"
 #include "editor/editorTrack.hpp"
 #include "application/editoruilayer.h"
+#include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGauge.hpp"
 #include "editor/editorGeometry.hpp"
@@ -442,9 +443,9 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::Columns(3, "gaugeoutline", false);
 	ImGui::SetColumnWidth(0, 110.0f);
 	ImGui::SetColumnWidth(1, 110.0f);
-	ImGui::TextDisabled(STR_C("Half-width"));
+	ImGui::TextDisabled("%s", STR_C("Half-width"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("Height"));
+	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
 	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
@@ -454,10 +455,12 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputDouble("##width", &point.half_width, 0.0, 0.0, "%.3f");
 		edited |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("How far the point of the outline is from the track axis (a road: from the edge of the carriageway), in m");
 		ImGui::NextColumn();
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputDouble("##height", &point.height, 0.0, 0.0, "%.3f");
 		edited |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("How high the point of the outline is above the rail top (a road: above the road), in m");
 		ImGui::NextColumn();
 		if (ImGui::SmallButton("+"))
 		{
@@ -466,10 +469,12 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 			inserted = edited = true;
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Insert a point after this one"));
+			ImGui::SetTooltip("%s", STR_C("Insert a point after this one"));
 		ImGui::SameLine();
 		if (Points.size() > 2 && ImGui::SmallButton("x"))
 			remove = i;
+		if (Points.size() > 2)
+			item_tooltip("Removes this point from the outline");
 		ImGui::NextColumn();
 		ImGui::PopID();
 		if (inserted)
@@ -797,20 +802,36 @@ void gauge_tool::render_windows()
 		ImGui::End();
 		return;
 	}
+	gauge_load();
+	ImGui::SeparatorText(STR_C("View"));
+	item_tooltip("The gauge shown in the 3d view along the selected path");
 	if (ImGui::Checkbox(STR_C("Show along the selected path"), &m_gauge.enabled))
 		m_gauge.pending = true;
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
-	gauge_load();
+		ImGui::SetTooltip("%s", STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
+	ImGui::SeparatorText(STR_C("Scan"));
+	item_tooltip("The models entering the gauge: along the selected path, or in the whole scenery once it is scanned");
+	render_gauge_scan();
+	render_gauge_hits();
+	ImGui::SeparatorText(STR_C("Outlines"));
+	item_tooltip("The gauges checked against, of the railway tracks and of the roads, and their outlines to be changed");
 	bool changed{render_gauge_choice("Railway", m_gauge.profile, false)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("GPL: unified structure gauge, widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges, widened by 3750/R in all curves."));
+		ImGui::SetTooltip("%s", STR_C("GPL: unified structure gauge, above 1170 mm widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges.\nBelow 1170 mm, and the installation gauges all the way up, widened by 3750/R mm in the curves from 250 m\nand by the table of the standard under 250 m."));
 	if (m_gauge.profile >= 0)
 		gauge_sketch(m_gauge.profiles[m_gauge.profile]);
 	changed |= render_gauge_choice("Road", m_gauge.road, true);
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+		ImGui::SetTooltip("%s", STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+	changed |= render_gauge_outline(m_gauge.profile);
+	changed |= render_gauge_outline(m_gauge.road);
+	if (changed)
+		m_gauge.pending = true;
+	ImGui::End();
+}
 
+void gauge_tool::render_gauge_scan()
+{
 	if (m_gauge.scan)
 	{
 		auto const label{format(STR_C("Scanning the scenery %.0f%%, %zu found"), m_gauge.scan->progress * 100.f, m_gauge.map.hits.size())};
@@ -819,30 +840,25 @@ void gauge_tool::render_windows()
 		if (ImGui::SmallButton(STR_C("Cancel")))
 			finish_gauge_map();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Stops the scan and keeps the models found so far"));
+			ImGui::SetTooltip("%s", STR_C("Stops the scan and keeps the models found so far"));
 	}
 	else if (ImGui::Button(STR_C("Find the violations in the whole scenery")))
 		scan_gauge_map();
 	else if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
-	if (m_gauge.map.scanned && false == static_cast<bool>(m_gauge.scan))
+		ImGui::SetTooltip("%s", STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
+	if (false == m_gauge.map.scanned || static_cast<bool>(m_gauge.scan))
+		return;
+	ImGui::SameLine();
+	auto const cleared{ImGui::SmallButton(STR_C("Clear"))};
+	item_tooltip("Forgets the models the scan of the whole scenery found");
+	if (cleared)
 	{
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Clear")))
-		{
-			m_gauge.map = {};
-			m_gauge.current = -1;
-			m_gauge.published = false;
-		}
-		else if (m_gauge.map.history != m_history.history_revision())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
+		m_gauge.map = {};
+		m_gauge.current = -1;
+		m_gauge.published = false;
 	}
-	render_gauge_hits();
-	changed |= render_gauge_outline(m_gauge.profile);
-	changed |= render_gauge_outline(m_gauge.road);
-	if (changed)
-		m_gauge.pending = true;
-	ImGui::End();
+	else if (m_gauge.map.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
 }
 
 void gauge_tool::render_gauge_hits()
@@ -858,9 +874,11 @@ void gauge_tool::render_gauge_hits()
 	ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), STR_C("%zu models enter the gauge%s"), hits.size(), m_gauge.map.scanned ? STR_C(" in the whole scenery") : "");
 	if (ImGui::ArrowButton("##gaugeprevious", ImGuiDir_Left))
 		gauge_focus(m_gauge.current - 1);
+	item_tooltip("Shows the previous model of the list in the view");
 	ImGui::SameLine();
 	if (ImGui::ArrowButton("##gaugenext", ImGuiDir_Right))
 		gauge_focus(m_gauge.current + 1);
+	item_tooltip("Shows the next model of the list in the view");
 	ImGui::SameLine();
 	ImGui::Text("%d / %zu", m_gauge.current + 1, hits.size());
 	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * hits.size() + 8.0f)), true);
@@ -873,6 +891,7 @@ void gauge_tool::render_gauge_hits()
 			auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)};
 			if (ImGui::Selectable(label.c_str(), m_gauge.current == i))
 				gauge_focus(i);
+			item_tooltip("A model entering the gauge, by how deep in cm: a click shows it in the view");
 		}
 	ImGui::EndChild();
 }
@@ -904,12 +923,16 @@ bool gauge_tool::render_gauge_outline(int const Index)
 	if (Index < 0)
 		return false;
 	auto &profile{m_gauge.profiles[Index]};
-	if (false == ImGui::TreeNode(&profile, STR_C("Outline of %s (right half)"), profile.name.c_str()))
+	auto const open{ImGui::TreeNode(&profile, STR_C("Outline of %s (right half)"), profile.name.c_str())};
+	item_tooltip("The points of the outline of the gauge, to be changed: the left half is the mirror of it");
+	if (false == open)
 		return false;
-	ImGui::TextDisabled(profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
+	ImGui::TextDisabled("%s", profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
 	                                                      : STR_C("PKP PLK standard, volume II; below 1170 mm the limit installation gauge.\nMetres from the track axis and above the rail top, bottom up."));
 	bool edited{edit_points(profile.outline)};
-	if (ImGui::SmallButton(STR_C("Restore the starting outlines")))
+	auto const restored{ImGui::SmallButton(STR_C("Restore the starting outlines"))};
+	item_tooltip("All the outlines of the gauges back as the editor gives them, the changes to any of them lost");
+	if (restored)
 	{
 		m_gauge.profiles = gauge::default_profiles();
 		gauge_load();

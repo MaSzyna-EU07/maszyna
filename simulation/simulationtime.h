@@ -39,8 +39,6 @@ public:
     int
         year_day() const {
             return m_yearday; }
-    int
-        julian_day() const;
     inline
     double
         zone_bias() const {

@@ -831,7 +831,6 @@ void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data con
 			return; // już na maksimum i nie można cyklicznie
 		auto const dimPos = Train->occupied->DimmerPosition();
 		// update lightning
-		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
 
 		// visual feedback
@@ -850,7 +849,6 @@ void TTrain::OnCommand_modernlightdimmerdecrease(TTrain *Train, command_data con
 			return; // już na minimum i nie można cyklicznie
 		auto const dimPos = Train->occupied->DimmerPosition();
 
-		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
 
 		if (Train->ggModernLightDimSw.SubModel != nullptr)

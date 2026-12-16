@@ -394,7 +394,6 @@ private:
     void ZeroDirection();
     int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
     void Lights( int head, int rear );
-    std::string StopReasonText() const;
     double BrakeAccFactor() const;
     // modifies brake distance for low target speeds, to ease braking rate in such situations
     float
@@ -505,7 +504,6 @@ private:
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void UpdateBrakingHelper();
     void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
@@ -822,12 +820,8 @@ private:
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
-    void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;
-/*
-    void RouteSwitch(int d);
-*/
 // members
     int iLast{ 0 }; // ostatnia wypełniona pozycja w tabeli <iFirst (modulo iSpeedTableSize)
     int iTableDirection{ 0 }; // kierunek zapełnienia tabelki względem pojazdu z AI
@@ -867,7 +861,6 @@ public:
     const std::string &TrainName() const;
     Mtable::TTrainParameters const & TrainTimetable() const;
 private:
-    std::string Relation() const;
     std::string NextStop() const;
     // tests whether the train is delayed and sets accordingly a driving flag
     void UpdateDelayFlag();
@@ -967,11 +960,6 @@ public:
         return pVehicles[ Side ]; }
 private:
     std::string OwnerName() const;
-
-// leftovers
-/*
-    int iRouteWanted = 3; // oczekiwany kierunek jazdy (0-stop,1-lewo,2-prawo,3-prosto) np. odpala migacz lub czeka na stan zwrotnicy
-*/
 
 };
 

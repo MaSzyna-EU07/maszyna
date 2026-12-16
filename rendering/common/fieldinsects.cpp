@@ -204,23 +204,6 @@ int materialKind(std::string_view const name)
 	return -1;
 }
 
-// the kind of a model by the name of its file: -1 neither, 0 grass, 1 reeds by water
-int modelKind(std::string_view const name)
-{
-	std::array<std::string_view, 4> constexpr winter{"snow", "snieg", "zima", "winter"};
-	std::array<std::string_view, 4> constexpr reeds{"sitow", "trzcin", "reed", "palka"};
-	std::array<std::string_view, 9> constexpr grass{"grass", "traw", "turzyc", "laka", "meadow", "chwast", "zboz", "kwiat", "flower"};
-	if (containsAny(name, winter))
-	{
-		return -1;
-	}
-	if (inAWord(name, reeds))
-	{
-		return 1;
-	}
-	return inAWord(name, grass) ? 0 : -1;
-}
-
 // the share of the insects in a season of the year
 float seasonShare()
 {
@@ -246,6 +229,22 @@ int swarmsOf(bool const flyable, bool const water, float const waterShare, float
 }
 
 } // namespace
+
+int ModelKind(std::string_view const name)
+{
+	std::array<std::string_view, 4> constexpr winter{"snow", "snieg", "zima", "winter"};
+	std::array<std::string_view, 4> constexpr reeds{"sitow", "trzcin", "reed", "palka"};
+	std::array<std::string_view, 9> constexpr grass{"grass", "traw", "turzyc", "laka", "meadow", "chwast", "zboz", "kwiat", "flower"};
+	if (containsAny(name, winter))
+	{
+		return -1;
+	}
+	if (inAWord(name, reeds))
+	{
+		return 1;
+	}
+	return inAWord(name, grass) ? 0 : -1;
+}
 
 FieldInsects FieldInsects::Now()
 {
@@ -329,7 +328,7 @@ int InsectPlaces::kindOf(TModel3d const *model)
 	{
 		return lookup->second;
 	}
-	auto const kind{(model != nullptr) ? modelKind(lowered(model->NameGet())) : -1};
+	auto const kind{(model != nullptr) ? ModelKind(lowered(model->NameGet())) : -1};
 	modelKinds.emplace(model, kind);
 	return kind;
 }

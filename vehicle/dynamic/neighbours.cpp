@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/flankcontact.h"
 
@@ -228,13 +227,6 @@ TDynamicObject * TDynamicObject::ABuScanNearestObject(glm::vec3 pos, TTrack *Tra
         }
     } // Koniec szukania najblizszego toru z jakims obiektem.
     return FoundedObj;
-}
-
-// ABu 01.11.04 poczatek wyliczania przechylow pudla **********************
-void TDynamicObject::ABuModelRoll()
-{ // ustawienie przechyłki pojazdu i jego
-    // zawartości
-    // Ra: przechyłkę załatwiamy na etapie przesuwania modelu
 }
 
 // ABu 06.05.04 poczatek wyliczania obrotow wozkow **********************

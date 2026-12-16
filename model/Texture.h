@@ -125,7 +125,6 @@ struct texture_source : public ITexture {
 public:
 // methods
     void make_request();
-    void load_PNG();
     void load_DDS();
     void load_KTX();
     void load_KTX2();

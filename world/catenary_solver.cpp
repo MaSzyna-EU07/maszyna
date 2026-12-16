@@ -17,6 +17,13 @@ double network_type::y_length( double const Span ) const {
     return 0.0;
 }
 
+double network_type::y_length( double const Span, double const Height ) const {
+    auto const full { y_length( Span ) };
+    if( Height >= kLowHeight || y_length_by_span.empty() ) { return full; }
+    auto const shortest { std::ranges::min( y_length_by_span | std::views::values ) };
+    return std::min( full, shortest );
+}
+
 namespace {
 
 struct point_load { double x; double force; };
@@ -142,15 +149,18 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     }
 
     // strefa podwieszenia Y po obu stronach przęsła
-    auto ylength { Type.y_length( length ) };
-    if( ylength >= length ) { ylength = 0.0; }
-    if( Type.y_tension <= 0.0 ) { ylength = 0.0; }
-    auto const reachstart { Input.y_at_start ? 0.5 * ylength : 0.0 };
-    auto const reachend { Input.y_at_end ? 0.5 * ylength : 0.0 };
+    auto const typical { Type.y_length( length ) };
+    // Ly przy podwieszeniu: podana przy nim albo z typu wg rozpiętości; 0 gdy Y nie ma
+    auto const ylength_at = [ &Type, typical, length ]( bool const Yat, double const Own ) {
+        auto const ylength { Own >= 0.0 ? Own : typical };
+        return ( Yat && ylength < length && Type.y_tension > 0.0 ) ? ylength : 0.0;
+    };
+    auto const reachstart { 0.5 * ylength_at( Input.y_at_start, Input.y_length_start ) };
+    auto const reachend { 0.5 * ylength_at( Input.y_at_end, Input.y_length_end ) };
     auto const hasystart { reachstart > 0.0 };
     auto const hasyend { reachend > 0.0 };
     auto const hasy { hasystart || hasyend };
-    result.y_length = hasy ? ylength : 0.0;
+    result.y_length = 2.0 * std::max( reachstart, reachend );
 
     auto const on_y_start = [ & ]( double X ) { return hasystart && X < reachstart - 1e-9; };
     auto const on_y_end = [ & ]( double X ) { return hasyend && X > length - reachend + 1e-9; };

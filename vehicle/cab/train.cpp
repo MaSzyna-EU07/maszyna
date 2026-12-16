@@ -57,7 +57,6 @@ TTrain::TTrain()
 
 	// McZapkie-240302 - przyda sie do tachometru
 
-	// asMessage="";
 	DynamicSet(nullptr); // ustawia wszystkie mv*
 	//-----
 
@@ -100,10 +99,6 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 { // powiązanie ręcznego sterowania kabiną z pojazdem
 	if (NewDynamicObject->Mechanik == nullptr)
 	{
-		/*
-		ErrorLog( "Bad config: can't take control of inactive vehicle \"" + NewDynamicObject->asName + "\"" );
-		return false;
-		*/
 		auto const activecab{(NewDynamicObject->physics->CabOccupied() > 0 ? "1" : NewDynamicObject->physics->CabOccupied() < 0 ? "2" : "p")};
 		NewDynamicObject->create_controller(activecab, NewDynamicObject->ctOwner != nullptr);
 	}
@@ -135,18 +130,6 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 	}
 
 	// Ra: taka proteza - przesłanie kierunku do członów connected
-	/*
-	if (controlled->DirActive > 0)
-	{ // było do przodu
-	    controlled->DirectionBackward();
-	    controlled->DirectionForward();
-	}
-	else if (controlled->DirActive < 0)
-	{
-	    controlled->DirectionForward();
-	    controlled->DirectionBackward();
-	}
-	*/
 	if (false == DynamicObject->Mechanik->AIControllFlag())
 	{
 		DynamicObject->Mechanik->sync_consist_reversers();

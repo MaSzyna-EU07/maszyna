@@ -32,7 +32,13 @@ struct network_type {
     std::vector<std::pair<double, double>> y_length_by_span;
 
     double y_length( double Span ) const;
+    // długość Y przy podwieszeniu o wysokości konstrukcyjnej Height: poniżej kLowHeight najkrótsza z tablicy typu (karta 23-0587
+    // wyk. 7 przy linie 120), nie dłuższa niż wg rozpiętości (użytkownik 2026-12-13: przy hk poniżej 1 m Y wg katalogu, nie pełny)
+    double y_length( double Span, double Height ) const;
 };
+
+// wysokość konstrukcyjna, poniżej której Y przy podwieszeniu jest najkrótszy z tablicy typu
+constexpr double kLowHeight = 1.0;
 
 struct span_input {
     double              length { 0.0 };         // m, rozpiętość przęsła
@@ -41,6 +47,8 @@ struct span_input {
     double              height_end { -1.0 };    // m, to samo przy drugim podwieszeniu
     bool                y_at_start { true };    // czy przy pierwszym podwieszeniu jest linka Y (gdy typ ją przewiduje)
     bool                y_at_end { true };      // to samo przy drugim podwieszeniu
+    double              y_length_start { -1.0 }; // m, Ly przy pierwszym podwieszeniu (<0: z typu wg rozpiętości)
+    double              y_length_end { -1.0 };   // m, to samo przy drugim podwieszeniu
 };
 
 struct hanger {
