@@ -771,10 +771,19 @@ void ui_layer::begin_ui_frame_internal()
 	{
 		ImGui_ImplGlfw_NewFrame();
 #ifdef __APPLE__
-		if (false == Global.gfxRetina)
+		if (macos::HasFramebufferScale())
 		{
 			// imgui takes the scale from glfwGetFramebufferSize(), which counts the pixels of the screen (GetFramebufferSize())
-			ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.f, 1.f);
+			int width{0};
+			int height{0};
+			int framebufferWidth{0};
+			int framebufferHeight{0};
+			glfwGetWindowSize(m_window, &width, &height);
+			GetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
+			if ((width > 0) && (height > 0))
+			{
+				ImGui::GetIO().DisplayFramebufferScale = ImVec2(static_cast<float>(framebufferWidth) / static_cast<float>(width), static_cast<float>(framebufferHeight) / static_cast<float>(height));
+			}
 		}
 #endif
 		platformframe = true;

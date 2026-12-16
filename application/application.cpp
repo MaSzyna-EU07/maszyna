@@ -1321,8 +1321,8 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 
 	glfwWindowHint(GLFW_VISIBLE, visible);
 #ifdef __APPLE__
-	// gfx.retina no: the layer of the window at the scale 1, the system scales it up to the screen (GetFramebufferSize())
-	glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, Global.gfxRetina ? GLFW_TRUE : GLFW_FALSE);
+	// the scale of the layer is the game's (gfx.retina no, a resolution of its own in full screen): glfw keeps off it
+	glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, macos::HasFramebufferScale() ? GLFW_FALSE : GLFW_TRUE);
 #endif
 
 	if (share_ctx && (m_gfxbackend != nullptr) && (false == m_gfxbackend->gl_context))
@@ -1810,6 +1810,31 @@ std::string running_system()
 #endif
 }
 
+#ifdef __APPLE__
+// the scale of the layers of the windows (macos::SetFramebufferScale()): the pixels of the screen for a point, or 1 with
+// gfx.retina no. in full screen the window takes the whole screen, and the resolution picked, in points as the size of the
+// screen is, is the size it is drawn at: the scale shrinks by it and the system scales the image up. glfw's own scale where it
+// comes to the backing scale of the screen
+void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
+{
+	float backing{1.f};
+	glfwGetMonitorContentScale(monitor, &backing, nullptr);
+	auto scale{Global.gfxRetina ? backing : 1.f};
+	auto own{false == Global.gfxRetina};
+	if (auto const *mode{glfwGetVideoMode(monitor)}; fullScreen && (mode != nullptr))
+	{
+		if ((Global.window_size.x > 0) && (Global.window_size.x < mode->width))
+		{
+			scale *= static_cast<float>(Global.window_size.x) / static_cast<float>(mode->width);
+			own = true;
+		}
+		Global.window_size = {mode->width, mode->height};
+	}
+	macos::SetFramebufferScale(own ? scale : 0.f);
+	WriteLog(std::format("main window: {} pixels for a point of the screen{}", scale, own ? "" : " (the screen's)"));
+}
+#endif
+
 } // namespace
 
 void eu07_application::apply_gpu_policy()
@@ -1947,6 +1972,7 @@ int eu07_application::create_main_window()
 	// the system's full screen rather than glfw's: a window on the monitor picked, which the system then takes whole
 	auto const systemfullscreen{fullscreenmonitor != nullptr};
 	fullscreenmonitor = nullptr;
+	setFramebufferScale(monitor, systemfullscreen);
 #endif
 	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 

@@ -9,21 +9,19 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "utilities/Globals.h"
+#ifdef __APPLE__
+#include "application/macoswindow.h"
+#endif
 
 #include <GLFW/glfw3.h>
 
-// the size of the framebuffer of a window. on macOS with gfx.retina no it is the size in points: the window is made without
-// GLFW_SCALE_FRAMEBUFFER, so its layer has the scale 1, but glfwGetFramebufferSize() reports the pixels of the screen whatever the
-// hint (_glfwGetFramebufferSizeCocoa() takes the backing size of the view)
+// the size of the framebuffer of a window. on macOS the game may set the scale of its layer (gfx.retina no, a resolution of its
+// own in full screen), which glfwGetFramebufferSize() doesn't report: it gives the pixels of the screen whatever the scale
 inline void GetFramebufferSize(GLFWwindow *Window, int *Width, int *Height)
 {
 #ifdef __APPLE__
-	if (false == Global.gfxRetina)
-	{
-		glfwGetWindowSize(Window, Width, Height);
-		return;
-	}
-#endif
+	macos::GetFramebufferSize(Window, Width, Height);
+#else
 	glfwGetFramebufferSize(Window, Width, Height);
+#endif
 }

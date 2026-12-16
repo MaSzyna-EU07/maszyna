@@ -179,12 +179,16 @@ until the next start. The sharpness of the text on the screen was not looked at.
 
 ### Fullscreen
 
-Read from the GLFW 3.4 source and the Apple documentation, not run (the game was not started fullscreen). `fullscreen yes`
-makes a GLFW fullscreen window: it covers the whole display (`CGDisplayBounds`) above the menu bar, and keeps the video mode
-when the game asks for the current one, so it isn't a Space of its own. The green button of a window (the window is
-resizable) is the system's fullscreen, which GLFW leaves to macOS: its own Space, laid out by the system. On a MacBook with a
-camera housing the first covers the whole panel, so the top centre of the image is under the notch; the system's fullscreen
-keeps the content below it (Apple, `NSScreen.safeAreaInsets`). Not tested on the built-in display.
+`fullscreen yes` (or `fullscreenwindowed yes`) makes a window on the monitor picked and hands it to the system's full screen
+(`toggleFullScreen:`): a Space of its own, which Game Mode and direct-to-display need, and which keeps the content below the
+camera housing of a MacBook (Apple, `NSScreen.safeAreaInsets`). The display mode isn't changed. The window takes the whole
+screen, and `width` / `height`, in points as macOS gives the size of the screen, are the size the game draws at: the Metal
+layer of the window gets the scale `width` / the width of the screen in points (times the backing scale with `gfx.retina yes`),
+and the system scales the image up to the screen, as Apple describes for games ("Managing your game window for Metal in
+macOS": the drawable at an arbitrary size). A width of the screen or more leaves the scale at that of the screen. The size of
+the framebuffer comes from `macos::GetFramebufferSize()`, computed as MoltenVK computes the extent of the surface (the bounds of
+the layer times its scale, rounded half to even), and the scale is put on each layer GLFW makes for a surface. The windowed
+paths were run (one swapchain at the size expected); the full-screen one was not run by the agent, only by a player.
 
 ## Known limits
 
