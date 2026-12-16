@@ -33,8 +33,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/trees/treeexport.h"
 #include "utilities/utilities.h"
 #include "rendering/common/fieldinsects.h"
 #include <format>
@@ -200,7 +202,8 @@ VkAccessFlags2 const depth_access{VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
 // a depth resolved by a rendering: written in the stage of the colour output
 VkPipelineStageFlags2 const resolve_depth_stage{VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT};
 VkAccessFlags2 const resolve_depth_access{VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
-VkPipelineStageFlags2 const sampled_stage{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT};
+// the compute passes of the weather and of the ambient occlusion read the images too (the shadow map in the fog volume)
+VkPipelineStageFlags2 const sampled_stage{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT};
 VkAccessFlags2 const sampled_access{VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
 
 // the copies to the buffers the cpu reads back, made seen by the host once the gpu is done with the frame
@@ -1317,6 +1320,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.pushed_draw = ~0u;
 	draw.block = ~0u;
 	draw.cullface = true;
+	draw.twosided = false;
 	draw.glare = false;
 	draw.additive = false;
 	draw.depthmask_off = false;
@@ -1385,11 +1389,6 @@ void vulkan14_renderer::upload_light_header()
 		m_draw->light_offset = static_cast<std::uint32_t>(slice.offset);
 		m_draw->set_dirty = true;
 	}
-}
-
-void vulkan14_renderer::upload_lights()
-{
-	upload_light_header();
 }
 
 void vulkan14_renderer::setup_matrices()
@@ -1678,6 +1677,17 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_colorpass = m_renderpass;
 
 	scene_ubs.time = Timer::GetTime();
+	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
+	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
+	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
+	                                static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
+	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
+	// took them; without it, or without a last frame, the sway gives no velocity
+	scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+	if (vp.main)
+	{
+		m_treewindlast = scene_ubs.tree_wind;
+	}
 	{
 		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
 		scene_ubs.rain_params.x = percipitation_intensity;

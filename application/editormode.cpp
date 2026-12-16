@@ -636,6 +636,7 @@ editor_mode::editor_mode() {
 		render_object_menu();
 		render_view_menu();
 		render_map_menu();
+		render_treegenx_menu();
 		render_help_menu();
 	});
 	m_roadtool.settings.normalize();
@@ -1651,6 +1652,8 @@ bool editor_mode::update()
         m_terrain_stroke = false;
     if (m_terrain_open)
         draw_terrain_overlay();
+    // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
+    draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
 
     // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
@@ -1870,6 +1873,7 @@ bool editor_mode::update()
     render_outside_area_hint();
     render_switch_designer();
     render_environment_window();
+    render_treegenx_window();
     render_go_to_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
@@ -6221,9 +6225,11 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
 {
     // either way the array is done with following the settings
     m_array.base = nullptr;
+    // a step which took the copies out is taken back by putting them in
+    auto const take_out{Undo != Snapshot.copies_removed};
     for (auto &copy : Snapshot.copies)
     {
-        if (Undo)
+        if (take_out)
         {
             // NOTE: a copy which was deleted and brought back is another model by now, found by its uuid
             auto *model = dynamic_cast<TAnimModel *>(find_node_by_any(copy.model, copy.uuid.to_string(), std::string{}));
@@ -6237,6 +6243,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             copy.position = model->location();
             copy.rotation = model->Angles();
             copy.scale = model->Scale();
+            copy.layer = model->layer();
             if (m_node == model)
             {
                 m_node = nullptr;
@@ -6252,7 +6259,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
             auto *model = simulation::State.create_model(copy.serialized, copy.name, copy.position);
             if (model == nullptr)
                 continue;
-            scene::Layers.move(model, Snapshot.layer);
+            scene::Layers.move(model, copy.layer.value_or(Snapshot.layer));
             model->Angles(copy.rotation);
             model->Scale(copy.scale);
             model->uuid = copy.uuid;
@@ -6717,7 +6724,7 @@ void editor_mode::render_workspaces()
 	auto *list{ImGui::GetWindowDrawList()};
 	// bigger and bold, with the font made for it if there's one, or drawn twice a pixel apart
 	auto *font{ui_layer::font_bold != nullptr ? ui_layer::font_bold : ImGui::GetFont()};
-	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize : ImGui::GetFontSize() * 1.25f};
+	auto const fontsize{ui_layer::font_bold != nullptr ? ui_layer::font_bold->FontSize * ui_layer::font_bold->Scale * ImGui::GetIO().FontGlobalScale : ImGui::GetFontSize() * 1.25f};
 	auto const height{ImGui::GetWindowHeight()};
 	auto const padding{style.FramePadding.x * 3.0f};
 	// the icon of the field of work before its name
@@ -8894,6 +8901,15 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
         return;
     }
 
+    // the brush and the outline of TreeGenX take the left button while they're on
+    if (treegenx_takes_click() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    {
+        if (is_press(Action))
+            treegenx_click(Global.shiftState);
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
     // the chunk, spacing and water tools of the terrain work on a click (Shift: the other way round)
     if (terrain_clicking() && Button == GLFW_MOUSE_BUTTON_LEFT)
     {
@@ -9338,11 +9354,6 @@ void editor_mode::on_event_poll()
 bool editor_mode::is_command_processor() const
 {
     return false;
-}
-
-bool editor_mode::focus_active()
-{
-    return m_focus_active;
 }
 
 void editor_mode::set_focus_active(bool isActive)

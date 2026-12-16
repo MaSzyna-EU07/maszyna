@@ -49,23 +49,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 
-std::array<std::string, 13> StopReasonTable = {
-    // przyczyny zatrzymania ruchu AI
-    "", // stopNone, //nie ma powodu - powinien jechać
-    "Off", // stopSleep, //nie został odpalony, to nie pojedzie
-    "Semaphore", // stopSem, //semafor zamknięty
-    "Time", // stopTime, //czekanie na godzinę odjazdu
-    "End of track", // stopEnd, //brak dalszej części toru
-    "Change direction", // stopDir, //trzeba stanąć, by zmienić kierunek jazdy
-    "Joining", // stopJoin, //zatrzymanie przy (p)odczepianiu
-    "Block", // stopBlock, //przeszkoda na drodze ruchu
-    "A command", // stopComm, //otrzymano taką komendę (niewiadomego pochodzenia)
-    "Out of station", // stopOut, //komenda wyjazdu poza stację (raczej nie powinna zatrzymywać!)
-    "Radiostop", // stopRadio, //komunikat przekazany radiem (Radiostop)
-    "External", // stopExt, //przesłany z zewnątrz
-    "Error", // stopError //z powodu błędu w obliczeniu drogi hamowania
-};
-
 // zamiana kodu rozkazu na opis
 std::string TController::Order2Str(DriverOrders Order) const {
     using enum DriverOrder;
@@ -585,10 +568,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         return true;
     }
 
-	if (newCommand == "SetSignal") {
-		putCommandSetSignal( newValue1, newValue2 );
-	}
-
     return false; // nierozpoznana - wysłać bezpośrednio do pojazdu
 }
 
@@ -668,6 +647,12 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Change_direction")
     {
         putCommandChangeDirection( NewValue1, NewLocation );
+        return true;
+    }
+
+    if (NewCommand == "SetSignal")
+    { // the driver's own: not handed on to the vehicle, which doesn't know it
+        putCommandSetSignal( NewValue1, NewValue2 );
         return true;
     }
 
@@ -893,14 +878,6 @@ void TController::OrdersInit(double fVel)
 #endif
     // McZapkie! - zeby w ogole AI ruszyl to musi wykonac powyzsze rozkazy
     // Ale mozna by je zapodac ze scenerii
-};
-
-std::string TController::StopReasonText() const
-{ // informacja tekstowa o przyczynie zatrzymania
-    if (eStopReason != 7) // zawalidroga będzie inaczej
-        return StopReasonTable[eStopReason];
-    else
-        return "Blocked by " + pVehicles[0]->PrevAny()->name();
 };
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -1167,12 +1144,10 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
 
 // 3rd stage of the uncoupling: the buffers compressed and the vehicle uncoupled
 void TController::updateDisconnectUncouple() {
-    if( iVehicleCount >= 0 ) {
-        // zmieni się po odczepieniu
-        WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
-        cue_action( driver_hint::independentbrakerelease );
-        cue_action( driver_hint::bufferscompress );
-    }
+    // UpdateDisconnect() calls it only while iVehicleCount >= 0, which changes after the uncoupling
+    WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
+    cue_action( driver_hint::independentbrakerelease );
+    cue_action( driver_hint::bufferscompress );
 
     WriteLog( "Uncoupling [" + occupied->Name + "]: from " + ( occupied->DirAbsolute > 0 ? "front" : "rear" ) );
     int decoupledend; // numer sprzęgu, który sprawdzamy albo odczepiamy

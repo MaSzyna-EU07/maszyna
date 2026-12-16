@@ -382,6 +382,14 @@ std::vector<TTrack const *> const *RoadZones::ZonesOf(TTrack const *track) const
 	return found != byTrack.end() ? &found->second : nullptr;
 }
 
+void RoadZones::MakeRoom(std::size_t const vehicles)
+{
+	if (lookups.size() < vehicles)
+	{
+		lookups.resize(vehicles);
+	}
+}
+
 RoadZones::Zones const &RoadZones::ZonesOfVehicle(std::size_t const place, Tracks const &tracks)
 {
 	if (lookups.size() <= place)

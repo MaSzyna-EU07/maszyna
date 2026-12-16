@@ -862,6 +862,7 @@ struct vulkan14_renderer::draw_state
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
 	bool cullface{true};
+	bool twosided{false}; // the faces aren't culled whatever cullface says (scene_walk::walk_two_sided())
 	bool glare{false};
 	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending

@@ -61,7 +61,6 @@ class TTrainParameters
     // the relation and the name of given station for the player: utf-8, with the letters the timetable has
     std::string relation_caption() const;
     std::string station_caption( std::string const &Name ) const;
-    double WatchMTable(double DistCounter) const;
     std::string NextStop() const;
     // wpis rozkladu Offset pozycji za StationIndex (Offset>=1); poza zakresem 1..StationCount
     // zwraca techniczny wpis zerowy (TimeTable[0], StationName=="nowhere", Ah==-1)
@@ -69,7 +68,6 @@ class TTrainParameters
     sound_source next_stop_sound() const;
     sound_source last_stop_sound() const;
     bool IsStop() const;
-    bool IsLastStop() const;
     bool IsMaintenance() const;
     bool IsTimeToGo(double hh, double mm) const;
     // returns: difference between specified time and scheduled departure from current stop, in seconds
@@ -100,11 +98,9 @@ class TMTableTime
 
 {
   public:
-    int dd = 0;
     int hh = 0;
     int mm = 0;
     double mr = 0.0;
-    void UpdateMTableTime(double deltaT);
     TMTableTime(int InitH, int InitM ) :
         hh( InitH ),
         mm( InitM )

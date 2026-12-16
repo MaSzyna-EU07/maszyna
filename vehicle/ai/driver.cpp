@@ -442,11 +442,6 @@ TController::TrainTimetable() const {
     return TrainParams;
 }
 
-std::string TController::Relation() const
-{ // zwraca relację pociągu
-    return TrainParams.ShowRelation();
-};
-
 const std::string& TController::TrainName() const
 { // zwraca numer pociągu
     return TrainParams.TrainName;

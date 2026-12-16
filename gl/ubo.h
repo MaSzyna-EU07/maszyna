@@ -265,9 +265,13 @@ namespace gl
         glm::vec4 screen_display;
         // xyz: the gains of the white balance of the tonemapping, 0 when there is none (gfx::exposure_settings::white_balance())
         glm::vec4 screen_white_balance;
+        // tree_wind of the frame the velocities of the colour pass point to (model_ubs::future): the last frame with the temporal
+        // anti-aliasing, where the trees swayed as the wind of then took them; tree_wind itself without it, the sway giving no
+        // velocity. filled by the vulkan renderer only, the opengl one draws the velocities without the sway
+        glm::vec4 tree_wind_past{0.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1360 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1376 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)

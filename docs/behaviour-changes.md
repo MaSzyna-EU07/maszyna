@@ -66,6 +66,9 @@ existing data.
 - **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
   train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
   control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
+- **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
+  towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
+  behind a short derailer opened again. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
@@ -91,6 +94,10 @@ existing data.
   and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
   the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
   file of #768 goes in). Needs: nothing.
+- **`SetSignal` sent to a driver by the scenery stays with the driver** (#750). A `PutValues ... SetSignal` (or the
+  same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
+  `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
+  `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
 
 ## Cab controls
 
@@ -162,7 +169,10 @@ existing data.
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
   the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
   never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Nor is a pair that met from
+  outside, seen no deeper in than the stop of its buffers and the margin, however far in a frame takes it later (#753:
+  in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy collision, and the log no longer
+  says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
@@ -191,6 +201,10 @@ existing data.
   under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
   vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
   not affected.
+- **A closed derailer derails a vehicle at its first bogie** (#855), with any `physics.derailment`. Before, the vehicle ran over
+  it and derailed only as its trailing bogie got there, 9 m later for an EU07 and 20 m for a long coach. Notices: a vehicle
+  standing with just its other bogie on a closed derailer derails now, and so does one whose derailer opens between its bogies.
+  Needs: nothing.
 - **The coupling of a vehicle off the track (`physics.derailment new`) pulls hook to hook** (GH#579). It drew the two
   ends together along the line between the faces of their buffers, which for ends side by side, almost touching along
   the track and 0.4 m apart across it, ran at 80-90 degrees to the vehicles: a coach derailing next to its neighbours
@@ -429,6 +443,10 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **A session started while the local date and the UTC date differ starts on the local date** (#750). In Poland that
+  is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
+  Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
+  snapshots record another weekday. At any other time nothing changes. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter

@@ -131,6 +131,7 @@ else()
 endif()
 option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
+option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
 option(ENABLE_MCC "Enable multicore compilation" ON)
@@ -364,6 +365,8 @@ set(SOURCES
 "editor/editorTrackTrace.cpp"
 "editor/editorRoad.cpp"
 "editor/editorParcel.cpp"
+"editor/editorZielsko.cpp"
+"editor/editorTreeGenX.cpp"
 "editor/editorPlaces.cpp"
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
@@ -445,6 +448,7 @@ set(SOURCES
 "application/editormodefields.cpp"
 "application/editormodeterrainchunks.cpp"
 "application/editormodegrasspath.cpp"
+"application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
 "application/editormodesweep.cpp"
@@ -803,6 +807,12 @@ if (WITH_VULKAN)
 	set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
 	set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
 	add_subdirectory("${GLSLANG_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/glslang" EXCLUDE_FROM_ALL)
+	# glslang is not ours to fix: its warnings (GCC's -Wmaybe-uninitialized in Types.h) only bury ours in the build log
+	foreach (glslang_target glslang MachineIndependent GenericCodeGen OSDependent SPIRV glslang-default-resource-limits)
+		if (TARGET ${glslang_target})
+			target_compile_options(${glslang_target} PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>)
+		endif()
+	endforeach()
 endif()
 
 add_subdirectory("${DEPS_DIR}/glfw/" EXCLUDE_FROM_ALL)
@@ -1087,6 +1097,7 @@ set(CORE_SOURCES
 "vehicle/etcsroute.cpp"
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
+"scene/grassclumps.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1156,7 +1167,10 @@ add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 target_link_libraries(${PROJECT_NAME} eu07_core)
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
-	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}" "${VMA_DIR}")
+	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
+	# a system include: clang reports every pointer of vk_mem_alloc.h without a nullability specifier (-Wnullability-completeness,
+	# some 800 lines for vulkan14vma.cpp alone), which is the library's to settle
+	target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${VMA_DIR}")
 	target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS} glslang glslang-default-resource-limits)
 	if (APPLE)
 		target_link_libraries(${PROJECT_NAME} "-framework Metal" "-framework MetalFX")
@@ -1233,6 +1247,23 @@ set_target_properties( ${PROJECT_NAME}
 check_cxx_symbol_exists(__GNUC__ "" COMPILER_HAVE_GNUC)
 if (COMPILER_HAVE_GNUC)
 	target_compile_options(eu07_settings INTERFACE -fvisibility=hidden)
+endif()
+
+# only the targets of the project link eu07_settings: the libraries of ref/ keep building with their own settings. the sources of
+# others compiled into our targets take it too, so their warnings are made no errors again, one by one. not WARNINGS_AS_ERRORS:
+# discord-rpc has an option of that name, which would go on with ours
+set(EU07_THIRD_PARTY_SOURCES
+	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/dds-ktx/src/dds-ktx.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
+	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
+if (EU07_WARNINGS_AS_ERRORS)
+	target_compile_options(eu07_settings INTERFACE $<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>)
+	set_source_files_properties(${EU07_THIRD_PARTY_SOURCES} PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/WX-,-Wno-error>")
 endif()
 
 if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
@@ -1319,6 +1350,13 @@ target_link_libraries(eu07_settings INTERFACE nlohmann_json::nlohmann_json)
 if (WITH_DISCORD_RPC)
 	add_subdirectory(ref/discord-rpc)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
+	# discord-rpc builds itself with /Wall (MSVC) or -Wall -Wextra -Wpedantic, which the rapidjson it includes doesn't stand:
+	# some 80 lines of the build log on Windows and the rest. It is built with the compiler's default level instead, as the project sets none
+	get_target_property(EU07_DISCORD_OPTIONS discord-rpc COMPILE_OPTIONS)
+	if (EU07_DISCORD_OPTIONS)
+		list(REMOVE_ITEM EU07_DISCORD_OPTIONS /Wall -Wall -Wextra -Wpedantic)
+		set_target_properties(discord-rpc PROPERTIES COMPILE_OPTIONS "${EU07_DISCORD_OPTIONS}")
+	endif()
 	# discord-rpc adds /include to the folder of rapidjson it finds, right for its submodule thirdparty/rapidjson, but one of the
 	# system is found first, and is <prefix>/include/rapidjson. Homebrew's prefix isn't where the compiler looks by itself
 	if (APPLE)
@@ -1525,6 +1563,10 @@ if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/yaml-cpp/CMakeLists.txt")
 	message(FATAL_ERROR "the submodule ref/yaml-cpp is empty: git submodule sync && git submodule update --init --recursive")
 endif()
 add_subdirectory("ref/yaml-cpp" "${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp" EXCLUDE_FROM_ALL)
+# the dragonbox of yaml-cpp narrows size_t to int on purpose (MSVC C4267, 12 lines of the build log)
+if (MSVC AND TARGET yaml-cpp)
+	target_compile_options(yaml-cpp PRIVATE /wd4267)
+endif()
 target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 
 
@@ -1646,6 +1688,7 @@ add_library(eu07_trees STATIC
 	"world/trees/treemesh.cpp"
 	"world/trees/treeexport.cpp"
 	"world/trees/treepool.cpp"
+	"world/trees/treeclassic.cpp"
 	"world/trees/treemodels.cpp"
 	"world/trees/treehabitat.cpp"
 	"world/trees/treetexture.cpp")

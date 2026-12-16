@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -740,12 +741,6 @@ void eu07_application::queue_quit(bool direct)
 	relay.post(user_command::quitsimulation, 0.0, 0.0, GLFW_PRESS, 0);
 }
 
-bool eu07_application::is_server() const
-{
-
-	return m_network && m_network->servers;
-}
-
 bool eu07_application::is_client() const
 {
 
@@ -921,6 +916,14 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		{
+			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			std::vector<gfx::grass_kind> kinds;
+			std::vector<gfx::grass_chunk> chunks;
+			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			GfxRenderer->Terrain_Grass(kinds, chunks);
+		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
@@ -1009,20 +1012,6 @@ bool eu07_application::request(python_taskqueue::task_request const &Task)
 		// clean up allocated resources since the worker won't
 	}
 	return result;
-}
-
-// ensures the main thread holds the python gil and can safely execute python calls
-void eu07_application::acquire_python_lock()
-{
-
-	m_taskqueue.acquire_lock();
-}
-
-// frees the python gil and swaps out the main thread
-void eu07_application::release_python_lock()
-{
-
-	m_taskqueue.release_lock();
 }
 
 void eu07_application::exit()
@@ -2147,13 +2136,9 @@ bool eu07_application::init_network()
 		// we're simulation master
 		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
-
-		std::tm const tm_local = local_tm(utc_now);
-		std::tm const tm_utc = utc_tm(utc_now);
-
-		int64_t offset = tm_local.tm_hour * 3600 + tm_local.tm_min * 60 + tm_local.tm_sec - (tm_utc.tm_hour * 3600 + tm_utc.tm_min * 60 + tm_utc.tm_sec);
-
-		Global.starting_timestamp = utc_now + offset;
+		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
+		// clock, which around midnight isn't the one of UTC
+		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}
 
