@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 
+using namespace Mtable;
+
 double TTrainParameters::CheckTrainLatency() const
 {
     if (LastStationLatency > 1.0 || LastStationLatency < 0)

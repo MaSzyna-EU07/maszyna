@@ -423,7 +423,7 @@ timetable_panel::update() {
 			// header
 			m_tablelines.emplace_back(U8("┌─────┬────────────────────────────────────┬─────────┬─────┐"), Global.UITextColor);
 
-            TMTableLine const *tableline;
+            Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
                 // wyświetlenie pozycji z rozkładu
                 tableline = table.TimeTable + i; // linijka rozkładu

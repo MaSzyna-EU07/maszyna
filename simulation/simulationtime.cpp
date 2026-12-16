@@ -49,7 +49,7 @@ scenario_time::init(std::time_t timestamp) {
     // the live weather is the weather of now: the date of the system stands, whatever the scenario sets
     auto const live { live_weather::active() };
     if( ( Global.fMoveLight > 0.0 ) && ( false == live ) ) {
-        // day and month of the year can be overriden by scenario setup
+        // day and month of the year can be overridden by scenario setup
         daymonth( m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<WORD>( Global.fMoveLight ) );
     }
 

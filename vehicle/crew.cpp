@@ -24,7 +24,9 @@ char lower_ascii(char const Character) {
 
 // the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
 void cut_power(physics::Vehicle &Vehicle) {
-	using VehicleCommand::mainController, VehicleCommand::secondaryController, VehicleCommand::integratedController;
+	using VehicleCommand::mainController;
+	using VehicleCommand::secondaryController;
+	using VehicleCommand::integratedController;
 	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
 	Vehicle.SetScndCtrlPos(0);
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives

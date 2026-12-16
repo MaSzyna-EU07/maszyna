@@ -112,7 +112,7 @@ TEST_CASE("t3d edit: a transform is written number by number, in the layout of t
 	auto const moved{glm::translate(glm::mat4{1.f}, glm::vec3{0.25f, 0.f, 0.f}) * record.matrix};
 	std::vector<t3d_edit::Edit> edits;
 	for (std::size_t idx = 0; idx < 16; ++idx) {
-		edits.push_back({record.transform[idx], t3d_edit::Number(moved[static_cast<glm::length_t>(idx / 4)][static_cast<glm::length_t>(idx % 4)])});
+		edits.emplace_back(record.transform[idx], t3d_edit::Number(moved[static_cast<glm::length_t>(idx / 4)][static_cast<glm::length_t>(idx % 4)]));
 	}
 	auto const text{applied(lamp, edits)};
 	CHECK(text.find("  1 0 0 0\r\n  0 1 0 0\r\n  0 0 -1 0\r\n  0.25 0 4.5 1\r\n") != std::string::npos);

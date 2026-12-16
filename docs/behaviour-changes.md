@@ -66,6 +66,16 @@ existing data.
 - **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
   train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
   control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
+- **Locomotives coupled by control are braked with the train brake** (eu07/maszyna#733). The AI braked a consist made
+  only of powered vehicles coupled by control (two EU07 in multiple, a light ET40, whose halves are two vehicles coupled
+  by control) as a light engine, with the independent brake of the occupied one, which acts on that vehicle alone: the
+  pair slowed at about half the rate of one EU07 and ran past signals at stop. Now only a leading vehicle with induction
+  motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
+  the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
+  consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
+  application doesn't brake it), they keep the independent brake as before. Notices: AI multiple-unit locomotive pairs,
+  light ET40s (and EMUs whose every car is powered, without induction motors) brake with the train brake. Needs:
+  nothing.
 - **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
   towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
   behind a short derailer opened again. Needs: nothing.
@@ -126,6 +136,16 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
+  brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
+  term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already
+  worked that way. Before, an uncalibrated axis 0 held the brake handle at one position every frame, and the local
+  brake went by the calibration of axis 0. Notices: drivers on PoKeys desks with some axes not calibrated: those
+  handles go by the keyboard. Needs: nothing.
+- **The first stage braking lamp of an EMU goes out by the cylinder of the cab's own vehicle** (#747). `i-braking-ezt:`
+  lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
+  cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -443,6 +463,15 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **A diesel engine over its `EngineMaxTemperature` sets the fault and doesn't start** (#747). The engine too hot lights
+  the malfunction lamp (`PA`) as too hot water or oil do, and a start isn't possible until it is 8 degrees under the
+  limit; an engine already running keeps running. Before, it only lit the overheat lamp. Notices: vehicles with the
+  optional `.fiz` key; none of the Steam install has it. Needs: the key.
+- **Road vehicles: the collision search gives back the coupler of the vehicle found** (#747). A car passed by beside the
+  lane (oncoming, or parked on the other side) nearer than the car ahead made the search give the coupler of the one
+  passed by with the car ahead, and a hit then took the speed of the car ahead the wrong way round (the case
+  `eu07_td_road_pass_by_coupler`: 55 km/h instead of 36). Notices: road traffic hits with `physics.collisions new`.
+  Needs: nothing.
 - **A session started while the local date and the UTC date differ starts on the local date** (#750). In Poland that
   is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
   Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
@@ -499,6 +528,11 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
+  own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
+  every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
+  headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
+  night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
 ## Editor
 

@@ -107,7 +107,7 @@ TEST_CASE("events of a repeated name inserted out of the order of the file follo
 
 TEST_CASE("the event of a region let go of and loaded again takes the lead back, and nothing outside the region has it appended") {
 	events_of_name events;
-	auto *lead{events.insert(5)};
+	auto const *lead{events.insert(5)};
 	auto *kept{events.insert(9)};
 	events.take_out({lead});
 	// the event left runs, as it does with the region in
@@ -128,7 +128,7 @@ TEST_CASE("the event of a region let go of and loaded again takes the lead back,
 TEST_CASE("an event of a later statement than the first of its name doesn't take the lead while the first is let go of") {
 	// a name with events in three regions, of statements 1, 3 and 5
 	events_of_name events;
-	auto *first{events.insert(1)};
+	auto const *first{events.insert(1)};
 	auto *middle{events.insert(3)};
 	auto *last{events.insert(5)};
 	events.take_out({first});
@@ -225,7 +225,7 @@ TEST_CASE("the first event of a name of which only the first is kept runs, thoug
 TEST_CASE("an event taken out of the middle of the events of its name leaves the rest linked in their order") {
 	events_of_name events;
 	auto *first{events.insert(1)};
-	auto *second{events.insert(2)};
+	auto const *second{events.insert(2)};
 	auto *third{events.insert(3)};
 	events.take_out({second});
 	CHECK(events.chain() == std::vector<event *>{first, third});

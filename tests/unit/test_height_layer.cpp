@@ -309,7 +309,7 @@ TEST_CASE("the file is the same made on the threads of the pool as made on one, 
 	}
 	std::vector<scene::height_layer::Surface> surfaces;
 	for (std::size_t index = 0; index < rectangles.size(); ++index)
-		surfaces.push_back({rectangles[index], static_cast<std::uint32_t>(index % 3)});
+		surfaces.emplace_back(rectangles[index], static_cast<std::uint32_t>(index % 3));
 	auto const write = [&surfaces](bool const Threads, scene::height_layer::Summary &Summary) {
 		bool const was{Global.performance_multithreading};
 		Global.performance_multithreading = Threads;

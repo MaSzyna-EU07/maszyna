@@ -77,7 +77,6 @@ using instance_handle = std::uint32_t;
 namespace Mtable
 {
 class TTrainParameters; // rozkład jazdy
-class TMtableTime; // czas dla danego posterunku
 };
 
 class TController; // obiekt sterujący pociągiem (AI)

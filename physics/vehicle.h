@@ -2102,7 +2102,6 @@ class Vehicle
 	double Ftmax = 0.0;
 	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
 	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
-	TRotation Rot{0.0, 0.0, 0.0};
 	glm::vec3 Front{};
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
 	double dL = 0.0;

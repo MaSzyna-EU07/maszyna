@@ -89,7 +89,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         // próg opóźnienia dla zadziałania hamulca
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
     }
-    TrainParams = TTrainParameters("none"); // rozkład jazdy
+    TrainParams = Mtable::TTrainParameters("none"); // rozkład jazdy
     OrdersClear();
 
     if( true == Primary ) {

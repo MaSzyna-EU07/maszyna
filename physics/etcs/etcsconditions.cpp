@@ -110,6 +110,8 @@ void EtcsTrackConditions::Update(EtcsTrainPlace const &Place)
 
 void EtcsTrackConditions::updateOne(Stored &Condition, EtcsTrainPlace const &Place)
 {
+	using enum EtcsConditionPhase;
+
 	auto const kind{Condition.condition.kind};
 	auto const start{Condition.condition.start};
 	auto const end{start + Condition.condition.length};
@@ -117,21 +119,20 @@ void EtcsTrackConditions::updateOne(Stored &Condition, EtcsTrainPlace const &Pla
 	{
 		auto const time{actionTime(kind)};
 		auto const lead{time > 0.0 ? Place.speed / 3.6 * time + kAnnouncementMargin : 0.0};
-		Condition.phase = start - Place.front <= lead ? EtcsConditionPhase::announced : EtcsConditionPhase::ahead;
+		Condition.phase = start - Place.front <= lead ? announced : ahead;
 		return;
 	}
 	if (kind == tractionSystem)
 		tractionInForce = Condition.condition.value;
 	// the horn is asked for until the head leaves the area, the others until the rear does
-	auto const left{kind == soundHorn ? Place.front > end : Place.front - Place.length > end};
-	if (false == left)
+	if (auto const left{kind == soundHorn ? Place.front > end : Place.front - Place.length > end}; false == left)
 	{
-		Condition.phase = EtcsConditionPhase::inForce;
+		Condition.phase = inForce;
 		return;
 	}
 	if (Condition.endedAt < 0.0)
 		Condition.endedAt = Place.clock;
-	Condition.phase = EtcsConditionPhase::ending;
+	Condition.phase = ending;
 }
 
 EtcsConditionOrders EtcsTrackConditions::Orders() const

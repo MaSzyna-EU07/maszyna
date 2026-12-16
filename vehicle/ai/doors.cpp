@@ -73,8 +73,12 @@ closeManualDoors( TDynamicObject const *front ) {
 
 // the doors opened on the given sides
 void TController::openDoors( int const side ) {
-    using driver_hint::doorrightopen, driver_hint::doorleftopen, driver_hint::doorrightpermiton, driver_hint::doorleftpermiton,
-        driver_hint::doorstepon, driver_hint::doorstepoff;
+    using driver_hint::doorrightopen;
+    using driver_hint::doorleftopen;
+    using driver_hint::doorrightpermiton;
+    using driver_hint::doorleftpermiton;
+    using driver_hint::doorstepon;
+    using driver_hint::doorstepoff;
 
     auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
     auto const prawe = 3 - lewe;
