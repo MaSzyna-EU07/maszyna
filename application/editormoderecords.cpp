@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <span>
 
 namespace
 {
@@ -97,7 +98,7 @@ bool carried_rigidly(int const Record, std::vector<TTrack *> const &Tracks, std:
 	return true;
 }
 
-void measure_departure(int const Record, std::vector<TTrack *> const &Tracks, record_drift &Drift)
+void measure_departure(int const Record, std::span<TTrack *const> const Tracks, record_drift &Drift)
 {
 	auto const &records{alignment_store::records()};
 	auto const gauge{records[Record].design.norms.gauge};

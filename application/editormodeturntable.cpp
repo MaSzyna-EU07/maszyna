@@ -349,10 +349,7 @@ bool editor_mode::turntable_exit_at(glm::dvec3 const &Ground, double &Heading, d
 		return false;
 	Heading = turntable_snap(heading_of(plan_of(Ground - centre)));
 	Length = std::max(5.0, std::round((distance - rim) * 2.0) * 0.5);
-	for (auto const &end : rim_ends(tool.table, centre, rim))
-		if (std::abs(circular(end.heading - Heading)) < 0.05)
-			return false;
-	return true;
+	return std::ranges::all_of(rim_ends(tool.table, centre, rim), [&](auto const &End) { return false == (std::abs(circular(End.heading - Heading)) < 0.05); });
 }
 
 bool editor_mode::turntable_fit_end(editor_track::snap_target const &End, turntable_fit &Fit) const
