@@ -121,9 +121,8 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
 	drawnSwarms.clear();
-	for (auto &lamp : m_lamps)
+	for (auto &[key, entry] : m_lamps)
 	{
-		auto &entry{lamp.second};
 		if (false == entry.chosen)
 		{
 			continue;
