@@ -169,7 +169,10 @@ existing data.
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
   the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
   never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Nor is a pair that met from
+  outside, seen no deeper in than the stop of its buffers and the margin, however far in a frame takes it later (#753:
+  in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy collision, and the log no longer
+  says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
