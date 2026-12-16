@@ -979,11 +979,12 @@ bool MainCtrlLetsMainSwitchClose(physics::Vehicle const &Vehicle)
 // nullptr for none of them
 power_coupling const *ConnectedPowerCoupling(TCoupling const &Coupler, CouplingSet const Couplings)
 {
-	if (Couplings.HasAny(Coupling::highVoltage | Coupling::heating))
+	using enum Coupling;
+	if (Couplings.HasAny(highVoltage | heating))
 		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_high;
-	if (Couplings.HasAny(Coupling::power110v))
+	if (Couplings.HasAny(power110v))
 		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_110v;
-	if (Couplings.HasAny(Coupling::power24v))
+	if (Couplings.HasAny(power24v))
 		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_24v;
 	return nullptr;
 }

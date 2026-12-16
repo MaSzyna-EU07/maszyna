@@ -13,6 +13,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 */
 
 #include "stdafx.h"
+#include <numbers>
 #include "physics/brakes.h"
 #include <typeinfo>
 #include "physics/vehicle.h"
@@ -2341,7 +2342,7 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	{
 		for (auto &nozzle : Nozzles)
 		{
-			nozzle = nozzle * nozzle * 3.14159 / 4000;
+			nozzle = nozzle * nozzle * std::numbers::pi / 4000;
 		}
 	}
 }
