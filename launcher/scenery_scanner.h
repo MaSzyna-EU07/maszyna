@@ -1,7 +1,7 @@
 #pragma once
 
 #include <filesystem>
-#include "model/Texture.h"
+#include "interfaces/ITexture.h"
 #include "utilities/parser.h"
 #include "textures_scanner.h"
 

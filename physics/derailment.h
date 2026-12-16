@@ -238,7 +238,7 @@ std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_s
 
 // what put a vehicle off the rails, by any model of the derailment (physics.derailment new, monitor or old) and of the
 // collisions. the codes are public: the memory cell __simulation.derailment holds them in its value 2, and the black
-// box in its derailment records (blackbox_doc.md); 1 to 5 are the causes of the motion off the track
+// box in its derailment records (docs/blackbox_doc.md); 1 to 5 are the causes of the motion off the track
 enum class reason : std::uint8_t {
 	none = 0,
 	flange_climb = 1, // the flange climbed the rail (new)

@@ -578,7 +578,6 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
 void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 { // skanowanie trajektorii na odległość (fDistance) od (pVehicle) w kierunku przodu składu i
     // uzupełnianie tabelki
-    // WriteLog("Starting TableTraceRoute");
 
     TTrack *pTrack{ nullptr }; // zaczynamy od ostatniego analizowanego toru
     double fTrackLength{ 0.0 }; // długość aktualnego toru (krótsza dla pierwszego)
@@ -660,6 +659,7 @@ void TController::tableRescanFrom( int const index, double const scanDistance ) 
 
 // a track or an event of the speed table the train has run past stops counting
 void TController::tableCheckPassedPoint( int const index ) {
+    auto const &point { sSpeedTable[ index ] };
     if (sSpeedTable[index].flags & SpeedPointFlag::track) // jeśli odcinek
     {
         if( sSpeedTable[ index ].fDist + sSpeedTable[ index ].trTrack->Length() < -fLength ) // a skład wyjechał całą długością poza
@@ -672,12 +672,11 @@ void TController::tableCheckPassedPoint( int const index ) {
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
         }
     }
-    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*sSpeedTable[index].evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
+    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*point.evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
              sSpeedTable[index].fDist < -0.75) // jeśli event
     {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
-        // WriteLog("TableCheck: Event is behind. Delete from table: " + sSpeedTable[i].evEvent->asName);
         sSpeedTable[index].flags = sSpeedTable[index].flags.Without(SpeedPointFlag::enabled); // degradacja pozycji dla samochodu;
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
@@ -732,7 +731,6 @@ void TController::TableCheck(double fDistance)
         sSpeedTable[iLast].Update(); // aktualizacja ostatniego
         // a signal at stop often is the last, the scan doesn't go past it
         CheckSignalPassed( sSpeedTable[ iLast ], lastpassedbefore );
-        // WriteLog("TableCheck: Upate last track. Dist=" + AnsiString(sSpeedTable[iLast].fDist));
         if( sSpeedTable[ iLast ].fDist < fDistance ) {
             TableTraceRoute( fDistance, pVehicles[ VehicleEnd::rear ] ); // doskanowanie dalszego odcinka
             TableSort();

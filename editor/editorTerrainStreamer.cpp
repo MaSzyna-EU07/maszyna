@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/vertex.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
+#include "scene/grassclumps.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <functional>
 
 terrain_streamer EditorTerrain;
 
@@ -84,6 +86,108 @@ std::pair<int, int> index_range(double const Origin, double const Step, int cons
 	auto const first{std::max(0, static_cast<int>(std::ceil((Low - Origin) / Step - 1e-9)))};
 	auto const last{std::min(Count - 1, static_cast<int>(std::floor((High - Origin) / Step + 1e-9)))};
 	return {first, last};
+}
+
+// the samples of the grass of a chunk a brush reaches: Xs by Zs of the grid from Low, Step apart, Samples + 1 along a side
+struct grass_window
+{
+	glm::dvec2 low{0.0};
+	double step{0.0};
+	int samples{0};
+	std::pair<int, int> xs{0, -1};
+	std::pair<int, int> zs{0, -1};
+};
+
+// true if Amount gives some grass to any of the samples of the window
+template <typename Amount_>
+bool grass_reaches(grass_window const &Window, Amount_ const &Amount)
+{
+	for (int iz = Window.zs.first; iz <= Window.zs.second; ++iz)
+		for (int ix = Window.xs.first; ix <= Window.xs.second; ++ix)
+			if (Amount(Window.low.x + ix * Window.step, Window.low.y + iz * Window.step) > 0.0)
+				return true;
+	return false;
+}
+
+// a slot of the grass of a chunk for the kind Kind, its densities zero: -1 when the chunk has no room for another kind
+int take_grass_slot(heightmap::chunk_data &Data, std::uint16_t const Kind, std::size_t const Plane)
+{
+	Data.compact_grass();
+	Data.ensure_grass();
+	auto const count{Data.grass_count()};
+	if (count >= heightmap::max_chunk_grass)
+	{
+		WriteLog(std::format("Editor: chunk {},{} has {} kinds of grass already, no room for another", Data.key.first, Data.key.second, count), logtype::generic);
+		return -1;
+	}
+	auto const slot{static_cast<int>(count)};
+	Data.grass_kinds[slot] = Kind;
+	Data.grass_density.resize(Data.grass_density.size() + Plane, 0);
+	return slot;
+}
+
+// every kind of the grass of the sample thinned by Amount: true when a density changed
+bool erase_grass_sample(heightmap::chunk_data &Data, std::size_t const Count, std::size_t const Plane, std::size_t const Sample, double const Amount)
+{
+	bool changed{false};
+	for (std::size_t other = 0; other < Count; ++other)
+	{
+		auto &density{Data.grass_density[other * Plane + Sample]};
+		auto const target{static_cast<std::uint8_t>(std::lround(density * (1.0 - Amount)))};
+		changed |= (target != density);
+		density = target;
+	}
+	return changed;
+}
+
+// the kind of the slot Slot grown thicker by Amount at the sample, the other kinds giving way so the densities add up to the full
+// at most: true when it grew
+bool grow_grass_sample(heightmap::chunk_data &Data, std::size_t const Count, std::size_t const Plane, std::size_t const Sample, int const Slot, double const Amount)
+{
+	auto &own{Data.grass_density[Slot * Plane + Sample]};
+	auto const target{static_cast<int>(std::lround(own + (255 - own) * Amount))};
+	if (target == own)
+		return false;
+	own = static_cast<std::uint8_t>(target);
+	int others{0};
+	for (std::size_t other = 0; other < Count; ++other)
+		if (static_cast<int>(other) != Slot)
+			others += Data.grass_density[other * Plane + Sample];
+	if (auto const room{255 - target}; others > room)
+		for (std::size_t other = 0; other < Count; ++other)
+			if (static_cast<int>(other) != Slot)
+			{
+				auto &density{Data.grass_density[other * Plane + Sample]};
+				density = static_cast<std::uint8_t>(density * room / others);
+			}
+	return true;
+}
+
+// the grass of the window painted with Amount: the kind of the slot Slot grown, or with Erase every kind thinned out. true
+// when anything changed
+template <typename Amount_>
+bool paint_grass(heightmap::chunk_data &Data, grass_window const &Window, int const Slot, bool const Erase, Amount_ const &Amount)
+{
+	auto const count{Data.grass_count()};
+	auto const plane{static_cast<std::size_t>(Window.samples + 1) * (Window.samples + 1)};
+	bool grown{false};
+	for (int iz = Window.zs.first; iz <= Window.zs.second; ++iz)
+		for (int ix = Window.xs.first; ix <= Window.xs.second; ++ix)
+		{
+			auto const amount{std::clamp(Amount(Window.low.x + ix * Window.step, Window.low.y + iz * Window.step), 0.0, 1.0)};
+			if (amount <= 0.0)
+				continue;
+			auto const sample{static_cast<std::size_t>(iz) * (Window.samples + 1) + ix};
+			if (Erase)
+			{
+				if (erase_grass_sample(Data, count, plane, sample, amount))
+					grown = true;
+				continue;
+			}
+			if (grow_grass_sample(Data, count, plane, sample, Slot, amount))
+				grown = true;
+		}
+	return grown;
 }
 
 double falloff(double const Distance, double const Radius)
@@ -969,9 +1073,22 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			entry.bend = kind.bend;
 			entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 			entry.seasonal = kind.seasonal;
+			entry.archetype = static_cast<int>(kind.archetype);
+			entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+			entry.head_length = kind.head_length;
+			entry.head_width = kind.head_width;
+			entry.head_droop = kind.head_droop;
+			entry.awns = kind.awns;
+			entry.translucency = kind.translucency;
+			entry.sheen = kind.sheen;
+			entry.reach = kind.reach;
 			kinds.push_back(entry);
 		}
-		auto const reach{static_cast<double>(std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)) + 2.0};
+		// the crops can reach further than the grass
+		auto farthest{std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)};
+		for (auto const &kind : kinds)
+			farthest = std::max(farthest, kind.reach * Global.gfx_grass_crops);
+		auto const reach{static_cast<double>(farthest) + 2.0};
 		for (auto const &[chunkKey, owned] : m_chunks)
 		{
 			auto const &chunk{*owned};
@@ -1012,6 +1129,9 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			chunks.push_back(grass);
 		}
 	}
+	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
+	if (scene::ClassicGrassClumps::Wanted())
+		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 
@@ -1944,69 +2064,25 @@ bool terrain_streamer::grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 		data->ensure_grass();
 		auto const samples{data->grass};
 		auto const plane{static_cast<std::size_t>(samples + 1) * (samples + 1)};
+		grass_window window;
+		window.step = heightmap::chunk_size / samples;
+		window.low = data->corner();
+		window.samples = samples;
+		window.xs = index_range(window.low.x, window.step, samples + 1, Min.x, Max.x);
+		window.zs = index_range(window.low.y, window.step, samples + 1, Min.y, Max.y);
 		int slot{-1};
 		if (false == Erase)
 		{
 			slot = data->grass_slot_of(Kind);
+			// a chunk the grass doesn't reach, only its rectangle, takes no slot and isn't told to have no room for one
+			if (slot < 0 && false == grass_reaches(window, Amount))
+				continue;
 			if (slot < 0)
-			{
-				data->compact_grass();
-				data->ensure_grass();
-				auto const count{data->grass_count()};
-				if (count >= heightmap::max_chunk_grass)
-				{
-					WriteLog(std::format("Editor: chunk {},{} has {} kinds of grass already, no room for another", current.key.first, current.key.second, count), logtype::generic);
-					continue;
-				}
-				slot = static_cast<int>(count);
-				data->grass_kinds[slot] = Kind;
-				data->grass_density.resize(data->grass_density.size() + plane, 0);
-			}
+				slot = take_grass_slot(*data, Kind, plane);
+			if (slot < 0)
+				continue;
 		}
-		auto const count{data->grass_count()};
-		auto const step{heightmap::chunk_size / samples};
-		auto const low{data->corner()};
-		auto const xs{index_range(low.x, step, samples + 1, Min.x, Max.x)};
-		auto const zs{index_range(low.y, step, samples + 1, Min.y, Max.y)};
-		bool grown{false};
-		for (int iz = zs.first; iz <= zs.second; ++iz)
-			for (int ix = xs.first; ix <= xs.second; ++ix)
-			{
-				auto const amount{std::clamp(Amount(low.x + ix * step, low.y + iz * step), 0.0, 1.0)};
-				if (amount <= 0.0)
-					continue;
-				auto const sample{static_cast<std::size_t>(iz) * (samples + 1) + ix};
-				if (Erase)
-				{
-					for (std::size_t other = 0; other < count; ++other)
-					{
-						auto &density{data->grass_density[other * plane + sample]};
-						auto const target{static_cast<std::uint8_t>(std::lround(density * (1.0 - amount)))};
-						grown |= (target != density);
-						density = target;
-					}
-					continue;
-				}
-				auto &own{data->grass_density[slot * plane + sample]};
-				auto const target{static_cast<int>(std::lround(own + (255 - own) * amount))};
-				if (target == own)
-					continue;
-				own = static_cast<std::uint8_t>(target);
-				// the other kinds give way, so the densities add up to the full at most
-				int others{0};
-				for (std::size_t other = 0; other < count; ++other)
-					if (static_cast<int>(other) != slot)
-						others += data->grass_density[other * plane + sample];
-				if (auto const room{255 - target}; others > room)
-					for (std::size_t other = 0; other < count; ++other)
-						if (static_cast<int>(other) != slot)
-						{
-							auto &density{data->grass_density[other * plane + sample]};
-							density = static_cast<std::uint8_t>(density * room / others);
-						}
-				grown = true;
-			}
-		if (false == grown)
+		if (false == paint_grass(*data, window, slot, Erase, Amount))
 			continue;
 		data->compact_grass();
 		remember(*chunk);

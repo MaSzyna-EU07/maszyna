@@ -44,7 +44,7 @@ class post_processor
 // screens drawn by scripts, the counterpart of the python screens (scripting/PyInt.h): Lua scripts run by LuaJIT
 // (luascreen:, luadestinationsign:) and WebAssembly modules run by WAMR (wasmscreen:, wasmdestinationsign:). a script
 // gets the state a python screen gets, returns an RGBA image and, in the cab, may send commands. the interface is
-// described in script_screens_doc.md.
+// described in docs/script_screens_doc.md.
 // unlike the python screens, which refresh after a time, a script screen refreshes every so many rendered frames:
 // screens.cabframes in eu07.ini for the screens in the cab, screens.externalframes for the screens outside
 // (destination signs)

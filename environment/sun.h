@@ -15,10 +15,6 @@ public:
     void init();
     void update();
 	void render();
-/*
-    // returns location of the sun in the 3d scene
-    glm::vec3 getPosition();
-*/
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
