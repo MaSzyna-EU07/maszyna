@@ -597,7 +597,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	auto const count{m_indirectdraws.size()};
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
 	// whether the prepass of the class draws the draw, and with which diffuse texture (class 2)
-	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) -> bool {
+	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) {
 		auto const &entry{m_indirectdraws[Index]};
 		if ((entry.blending) || (entry.ubs.opacity < 0.f))
 		{
