@@ -611,7 +611,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		}
 		output.write(extra.data(), static_cast<std::streamsize>(extra.size()));
 		data.clear();
-		put(data, static_cast<std::uint64_t>(offset));
+		put(data, offset);
 		put(data, static_cast<std::uint32_t>(extra.size()));
 		output.seekp(static_cast<std::streamoff>(extraposition));
 		output.write(data.data(), static_cast<std::streamsize>(data.size()));
