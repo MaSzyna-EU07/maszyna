@@ -370,7 +370,6 @@ private:
     mutable std::mutex m_decodemutex;
     mutable std::mutex m_buildmutex; // see build_mutex()
 
-private:
 // methods:
     // create() subclass details
     virtual void create_( gfx::geometry_handle const &Geometry ) = 0;
