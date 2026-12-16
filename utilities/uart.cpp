@@ -313,7 +313,7 @@ void uart_input::poll()
     last_update = now;
 
 
-    /* if connection error occured, slow down reconnection tries */
+    /* if connection error occurred, slow down reconnection tries */
     if (!port && error_notified && std::chrono::duration<float>(now - last_setup).count() < 1.0) {
         return;
     }

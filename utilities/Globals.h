@@ -67,6 +67,7 @@ struct global_settings {
     // a point the free camera is to be moved to, as the map asks for it; driver_mode moves it there and clears it
     std::optional<glm::dvec3> CameraTeleport;
     std::array<glm::dvec3, 10> FreeCameraInit; // pozycje kamery
+    glm::dvec3 FreeFlyRead { 0.0 }; // the camera of the freefly key as read, before it's put onto the planet (world.planet); the settings log writes it back
     std::array<glm::vec3, 10> FreeCameraInitAngle;
     int iCameraLast{ -1 };
     int iSlowMotion{ 0 }; // info o malym FPS: 0-OK, 1-wyłączyć multisampling, 3-promień 1.5km, 7-1km

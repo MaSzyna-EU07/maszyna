@@ -649,7 +649,7 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
     }
 
 	if( false == material.name.empty() ) {
-		// if we have material name and shader it means resource was processed succesfully.
+		// if we have material name and shader it means resource was processed successfully.
 		//
 		// IMPORTANT: capture the handle ONLY after emplace_back succeeds. The
 		// previous version pre-assigned `materialhandle = m_materials.size()`
