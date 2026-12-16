@@ -451,9 +451,10 @@ std::vector<entry> flipped(std::vector<entry> const &Entries, double const Lengt
 	std::vector<entry> result;
 	for (auto const &item : Entries)
 	{
+		using enum side;
 		auto turned{item};
-		if (item.where != side::middle)
-			turned.where = (item.where == side::left ? side::right : side::left);
+		if (item.where != middle)
+			turned.where = (item.where == left ? right : left);
 		auto const end{end_of(item, Length)};
 		turned.from = (end >= Length - snap ? 0.f : static_cast<float>(Length - end));
 		turned.to = (item.from <= snap ? -1.f : static_cast<float>(Length - item.from));

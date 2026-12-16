@@ -131,17 +131,18 @@ bool physics::st44::MainCircuit::Decides(std::string_view const line)
 
 physics::DieselElectricMainCircuit::Section physics::st44::MainCircuit::SectionOf(std::string const &line)
 {
+	using enum SectionKind;
 	if (line.starts_with(excitationTitle))
 	{
-		return {.kind = SectionKind::values, .name = "DEExcitation"};
+		return {.kind = values, .name = "DEExcitation"};
 	}
 	if (line.starts_with(motorsTitle))
 	{
-		return {.kind = SectionKind::values, .name = "DEMotors"};
+		return {.kind = values, .name = "DEMotors"};
 	}
 	if (line.starts_with(settingsTitle))
 	{
-		return {.kind = SectionKind::list};
+		return {.kind = list};
 	}
 	return {};
 }

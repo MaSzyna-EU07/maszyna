@@ -979,22 +979,23 @@ void roadpoint_node::update(double const Deltatime)
 	}
 	switch (m_state.kind)
 	{
-	case kind_type::crossing:
+	using enum kind_type;
+	case crossing:
 	{
 		update_crossing(Deltatime);
 		break;
 	}
-	case kind_type::spawn:
+	case spawn:
 	{
 		update_spawn(Deltatime);
 		break;
 	}
-	case kind_type::despawn:
+	case despawn:
 	{
 		update_despawn();
 		break;
 	}
-	case kind_type::crosswalk:
+	case crosswalk:
 	{
 		// paint only
 		break;

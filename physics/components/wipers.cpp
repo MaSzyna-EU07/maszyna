@@ -151,22 +151,23 @@ WiperMotion Wipers::stepDriven(Arm &arm, int const wiper, bool const active, dou
 // a pneumatic wiper moved by the handle on its drive: out to the far end and back, again while the handle is held
 void Wipers::stepByHand(Arm &arm, bool const held, double const dt) const
 {
-	if (arm.handle == Handle::none)
+	using enum Handle;
+	if (arm.handle == none)
 	{
 		if (false == held)
 		{
 			return;
 		}
-		arm.handle = Handle::out;
+		arm.handle = out;
 	}
 	auto const step{dt / config.manualStrokeTime};
-	if (arm.handle == Handle::out)
+	if (arm.handle == out)
 	{
 		arm.returning = false;
 		arm.position = std::min(1.0, arm.position + step);
 		if (arm.position >= 1.0)
 		{
-			arm.handle = Handle::back;
+			arm.handle = back;
 		}
 		return;
 	}
@@ -175,7 +176,7 @@ void Wipers::stepByHand(Arm &arm, bool const held, double const dt) const
 	if (arm.position <= 0.0)
 	{
 		arm.returning = false;
-		arm.handle = held ? Handle::out : Handle::none;
+		arm.handle = held ? out : none;
 	}
 }
 
