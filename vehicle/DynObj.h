@@ -934,6 +934,8 @@ public:
     // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
     // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
     derailment::notice const *new_derailment();
+    // whether new_derailment() has anything to do: the vehicle derailed since the last look, or it's back on the rails
+    bool DerailmentUntold() const;
     // its derailment while it's off the rails, nothing on them
     derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
 private:
@@ -1240,6 +1242,10 @@ public:
     // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
     // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
     void update_track_ends();
+    // whether it has a hit of the frame before to tell the scenery of
+    bool HasTrackEndNotice() const;
+    // the stops ahead of its ends alone, without telling of anything: it reads the tracks and changes the vehicle only
+    void FindTrackEnds();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
@@ -1395,6 +1401,7 @@ private:
         std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
         bool loading { false }; // exchanging its load
+        bool stopnotice { false }; // physics.parallelchecks: a hit on a buffer stop to tell the scenery of
     };
 
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1493,6 +1500,10 @@ private:
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
         report_derailments( std::vector<std::uint8_t> const &Coarse );
+    // the buffer stops ahead of the ends of the vehicles (TDynamicObject::update_track_ends())
+    void
+        updateTrackEnds( std::vector<std::uint8_t> const &Coarse );
+    std::vector<std::uint32_t> m_flagged; // the places of the vehicles a check of physics.parallelchecks found, kept for the memory
     std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
@@ -1513,9 +1524,9 @@ private:
     // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
     void
         log_foul_vehicles() const;
-    // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
+    // the vehicle and those on the other way of the switch of a zone it is in, added to Pairs: the pairs of update_flank_contacts()
     void
-        gather_flank_pairs( TDynamicObject *Vehicle );
+        gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
@@ -1524,9 +1535,9 @@ private:
     // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
     void
         updateRoadContacts( double const deltaTime );
-    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()
     void
-        gatherRoadPairs( TDynamicObject *vehicle );
+        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
