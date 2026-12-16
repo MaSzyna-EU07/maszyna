@@ -2727,10 +2727,11 @@ namespace {
 // (przy ukośniku prawie równoległym do wysięgu pomocniczego wysokość wypada daleko za rurą)
 std::string brace_misfit( cantilever_catalog const &Catalog, assembler const &Builder, cantilever_result const &Result ) {
     auto const *link { Result.find( "link" ) }, *top { Result.find( "link_clamp" ) }, *foot { Result.find( "link_cord_clamp" ) }, *strut { Result.find( "strut" ) };
-    auto const *linkpart { Catalog.part( link != nullptr ? link->part : std::string() ) };
-    auto const *toppart { Catalog.part( top != nullptr ? top->part : std::string() ) };
-    auto const *footpart { Catalog.part( foot != nullptr ? foot->part : std::string() ) };
-    auto const *strutpart { Catalog.part( strut != nullptr ? strut->part : std::string() ) };
+    if( link == nullptr || top == nullptr || foot == nullptr || strut == nullptr ) { return "parts missing"; }
+    auto const *linkpart { Catalog.part( link->part ) };
+    auto const *toppart { Catalog.part( top->part ) };
+    auto const *footpart { Catalog.part( foot->part ) };
+    auto const *strutpart { Catalog.part( strut->part ) };
     if( linkpart == nullptr || toppart == nullptr || footpart == nullptr || strutpart == nullptr ) { return "parts missing"; }
     auto const gap = []( double const *A, double const *B ) { return std::hypot( A[ 1 ] - B[ 1 ], A[ 2 ] - B[ 2 ] ); };
     double const upper[ 3 ] { link->position[ 0 ] + link->rotation[ 1 ] * linkpart->length, link->position[ 1 ] + link->rotation[ 4 ] * linkpart->length,
