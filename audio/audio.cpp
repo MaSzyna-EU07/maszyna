@@ -136,7 +136,7 @@ struct buffer_manager::decoder {
 	}
 	~decoder() {
 		{
-			std::lock_guard<std::mutex> lock( mutex );
+			std::scoped_lock lock( mutex );
 			stop = true;
 		}
 		queued.notify_all();
@@ -155,7 +155,7 @@ struct buffer_manager::decoder {
 	}
 
 	void work() {
-		std::unique_lock<std::mutex> lock( mutex );
+		std::unique_lock lock( mutex );
 		while( true ) {
 			queued.wait( lock, [ this ]() { return stop || ( false == queue.empty() ); } );
 			if( stop ) {
@@ -173,7 +173,7 @@ struct buffer_manager::decoder {
 
 	// waits until the specified file is decoded. a file no worker has taken yet is decoded right away
 	void wait( std::shared_ptr<job> const &Item ) {
-		std::unique_lock<std::mutex> lock( mutex );
+		std::unique_lock lock( mutex );
 		if( Item->done ) {
 			return;
 		}
@@ -190,7 +190,7 @@ struct buffer_manager::decoder {
 	}
 
 	bool is_done( job const &Item ) {
-		std::lock_guard<std::mutex> lock( mutex );
+		std::scoped_lock lock( mutex );
 		return Item.done;
 	}
 
@@ -442,7 +442,7 @@ buffer_manager::emplace( std::string Filename ) {
         item->file = Filename;
         m_decoder->pending.emplace_back( item );
         {
-            std::lock_guard<std::mutex> lock( m_decoder->mutex );
+            std::scoped_lock lock( m_decoder->mutex );
             m_decoder->queue.emplace_back( item );
         }
         m_decoder->queued.notify_one();

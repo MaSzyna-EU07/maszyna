@@ -334,7 +334,7 @@ model_entry_run read_model_entries(std::string_view const Text, bool const Keywo
 		auto const threads{std::clamp<std::size_t>(Setup.threads != 0 ? Setup.threads : std::thread::hardware_concurrency(), 1, 16)};
 		auto const count{std::clamp<std::size_t>((limit - cursor) / std::max<std::size_t>(Setup.share, 1), 1, threads)};
 		std::string_view const endmark{"endmodel"};
-		std::vector<std::size_t> bounds{cursor};
+		std::vector bounds{cursor};
 		for (std::size_t idx = 1; idx < count; ++idx)
 		{
 			auto const mark{Text.find(endmark, cursor + (limit - cursor) / count * idx)};
@@ -349,7 +349,7 @@ model_entry_run read_model_entries(std::string_view const Text, bool const Keywo
 		}
 		bounds.emplace_back(limit);
 
-		std::vector<entry_reader> readers(bounds.size() - 1, entry_reader{Text});
+		std::vector readers(bounds.size() - 1, entry_reader{Text});
 		{
 			std::vector<std::future<void>> tasks;
 			for (std::size_t idx = 1; idx < readers.size(); ++idx)

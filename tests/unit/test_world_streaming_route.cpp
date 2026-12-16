@@ -222,7 +222,7 @@ TEST_CASE("world.streaming ring: the square of the ring holds the square the wal
 	constexpr int size{1000};
 	constexpr int side{500};
 	auto const edge{static_cast<double>(size) * side / 2.0};
-	std::vector<double> places{0.0, 1.0, 499.5, -0.001, 0.001, 999.999, 1000.0, 1000.001, 123456.789, -98765.4321, edge - 0.001, -edge + 0.001, edge - 1000.0};
+	std::vector places{0.0, 1.0, 499.5, -0.001, 0.001, 999.999, 1000.0, 1000.001, 123456.789, -98765.4321, edge - 0.001, -edge + 0.001, edge - 1000.0};
 	for (int k = -5; k <= 5; ++k) {
 		places.push_back(k * 1000.0 + 1e-4);
 		places.push_back(k * 1000.0 - 1e-4);

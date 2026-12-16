@@ -37,7 +37,7 @@ double const kSwitchResistance { 5.0e-4 };
 } // namespace
 
 void load_settings( std::string const &Path ) {
-    std::lock_guard<std::mutex> lock { SettingsMutex };
+    std::scoped_lock lock { SettingsMutex };
     SettingsLoaded = true;
     Settings = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
@@ -373,8 +373,8 @@ void circuit::solve_island( std::size_t const Island ) {
     };
     // pobór i rekuperacja w węzłach (numeracja rozkładu); rekuperację ogranicza napięcie sieci
     if( cache.position.empty() ) { factor_island( Island ); cache.pattern = pattern(); }
-    std::vector<double> load( count, 0.0 );
-    std::vector<double> regen( count, 0.0 );
+    std::vector load( count, 0.0 );
+    std::vector regen( count, 0.0 );
     for( auto const node : nodes ) {
         for( auto const index : m_nodebranches[ node ] ) {
             auto const &item { m_branches[ index ] };
@@ -643,7 +643,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
         return found->second;
     };
     std::vector<int> branches( count );
-    std::vector<int> after( count, -1 );
+    std::vector after( count, -1 );
     for( std::size_t item = 0; item < count; ++item ) {
         auto const &span { Spans[ item ] };
         auto const length { distance( span.ends[ 0 ], span.ends[ 1 ] ) };

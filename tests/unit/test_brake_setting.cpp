@@ -376,7 +376,7 @@ TEST_CASE("brake setting: a cut-out skipped on the run is reported, and done at 
 	test::vehicle first{passenger_car_definition()};
 	test::vehicle second{passenger_car_definition()};
 	test::vehicle wagon{test::definition::load("wagon").set("Cntrl", "BrakeDelays", "GP")};
-	std::vector<test::vehicle *> const vehicles{&first, &second, &wagon};
+	std::vector const vehicles{&first, &second, &wagon};
 	for (auto *vehicle : vehicles) {
 		charge_and_apply(*vehicle);
 	}
@@ -578,7 +578,7 @@ TEST_CASE("brake setting: cars with a magnetic rail brake run on R+Mg in a train
 }
 
 TEST_CASE("brake setting: a light engine runs on R where it has it") {
-	std::vector<brake_setting::vehicle> const consist{locomotive(), locomotive(G | P)};
+	std::vector const consist{locomotive(), locomotive(G | P)};
 	CHECK(brake_setting::choose_train_setting(consist) == train_setting::light_engine);
 	auto const settings{brake_setting::choose(consist, as_train)};
 	CHECK(settings[0] == R);
