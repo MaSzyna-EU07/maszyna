@@ -174,7 +174,7 @@ public:
                 itemhandle = current->second;
                 m_itemmap.erase( current ); }
             else {
-                auto const lookup { std::find( m_items.begin(), m_items.end(), Item ) };
+                auto const lookup { std::ranges::find( m_items, Item ) };
                 if( lookup == m_items.end() ) {
                     return false; }
                 itemhandle = static_cast<std::size_t>( std::distance( m_items.begin(), lookup ) ); }

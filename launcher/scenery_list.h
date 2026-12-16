@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "input/driverkeyboardinput.h"
 #include "application/uilayer.h"
 #include "scenery_scanner.h"
@@ -20,7 +22,7 @@ class dynamic_edit_popup : public popup
 		if (str.size() > array.size() - 1)
 			str.resize(array.size() - 1);
 
-		std::copy(str.begin(), str.end(), array.data());
+		std::ranges::copy(str, array.data());
 		array[str.size()] = 0;
 	}
 

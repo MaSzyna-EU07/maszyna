@@ -198,7 +198,7 @@ glm::dvec3 danger::at(double const Distance, std::pair<TTrack *, int> &Path) con
 {
 	if (line.empty())
 		return glm::dvec3{0.0};
-	auto const found{std::lower_bound(along.begin(), along.end(), Distance)};
+	auto const found{std::ranges::lower_bound(along, Distance)};
 	if (found == along.begin())
 	{
 		Path = paths.front();

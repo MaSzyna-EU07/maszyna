@@ -490,7 +490,7 @@ void command_stream::inheritState(piece &part, merged_state const &state)
 	}
 	refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
 	// in the order they were made: by the part, then by the place in its stream
-	std::sort(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
+	std::ranges::sort(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
 	refs.erase(std::ranges::unique(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }).begin(), refs.end());
 	for (auto const &ref : refs)
 	{

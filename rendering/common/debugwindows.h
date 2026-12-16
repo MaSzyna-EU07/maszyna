@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -52,10 +53,7 @@ inline bool &debug_window(char const *Name)
 
 inline bool debug_windows_any()
 {
-	for (auto const &window : debug_windows())
-		if (window.open)
-			return true;
-	return false;
+	return std::ranges::any_of(debug_windows(), [](auto const &Window) { return Window.open; });
 }
 
 inline void debug_windows_all(bool const Open)

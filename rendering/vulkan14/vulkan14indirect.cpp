@@ -937,7 +937,7 @@ void vulkan14_renderer::render_instances_indirect_pending()
 
 char const *vulkan14_renderer::shadow_fit_unavailable(viewport_config const &Viewport) const
 {
-	auto const shadowviews{std::count_if(m_viewports.begin(), m_viewports.end(), [](viewport_config const &View) { return View.shadow; })};
+	auto const shadowviews{std::ranges::count_if(m_viewports, [](viewport_config const &View) { return View.shadow; })};
 	return gfx::shadow_fit::unavailable(false == Global.gfx_skippipeline, Viewport.shadow, static_cast<std::size_t>(shadowviews));
 }
 

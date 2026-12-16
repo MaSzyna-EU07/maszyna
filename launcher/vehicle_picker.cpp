@@ -136,8 +136,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::InputText("##search", search_query.data(), search_query.size());
 	auto query_info = parse_search_query(search_query.data());
 	if (!query_info.empty())
-		skinset_list.erase(std::remove_if(skinset_list.begin(), skinset_list.end(),
-		                                  std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)),
+		skinset_list.erase(std::ranges::remove_if(skinset_list, std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)).begin(),
 		                   skinset_list.end());
 
 	if (ImGui::BeginChild("box3")) {

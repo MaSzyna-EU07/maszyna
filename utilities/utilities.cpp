@@ -1021,7 +1021,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 #else
 	// the folder, then the file in it: the folders can be named in another case as well as the file
 	auto text{Filename.string()};
-	std::replace(text.begin(), text.end(), '\\', '/');
+	std::ranges::replace(text, '\\', '/');
 	std::string folder{(false == text.empty()) && (text.front() == '/') ? "/" : ""};
 	std::string file;
 	for (std::size_t start{0}; start < text.size();)
