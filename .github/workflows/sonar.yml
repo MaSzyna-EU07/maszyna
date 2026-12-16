@@ -167,10 +167,27 @@ jobs:
             exit 1
           fi
 
+          # The unit tests are about a quarter of the CPU time of a full scan. A pull request that changes nothing
+          # in tests/unit has no new code there, so its scan leaves them out; the analysis of staging covers them
+          # always. When the list of files can't be read, or is cut (the API stops at 3000), they are analysed.
+          # The file names come from the pull request: they are only matched here, never executed or passed on.
+          exclusions="$SONAR_EXCLUSIONS"
+          if files=$(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)'); then
+            if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] \
+                && ! grep -q '^tests/unit/' <<< "$files"; then
+              exclusions="$exclusions,tests/unit/**"
+              echo "No change in tests/unit: left out of this scan."
+            fi
+          else
+            echo "::warning::could not list the files of the pull request, tests/unit is analysed"
+          fi
+
           {
             echo "pr=$pr"
             echo "base=$base"
             echo "head=$head"
+            echo "exclusions=$exclusions"
           } >> "$GITHUB_OUTPUT"
 
       # sonar.cfamily.taintAnalysis=false
@@ -191,7 +208,7 @@ jobs:
           args: >
             --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
             --define sonar.cfamily.taintAnalysis=false
-            --define sonar.exclusions=${{ env.SONAR_EXCLUSIONS }}
+            --define sonar.exclusions=${{ steps.meta.outputs.exclusions }}
             --define sonar.qualitygate.wait=true
             --define sonar.scm.revision=${{ github.event.workflow_run.head_sha }}
             --define sonar.pullrequest.key=${{ steps.meta.outputs.pr }}
