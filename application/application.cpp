@@ -71,6 +71,10 @@ http://mozilla.org/MPL/2.0/.
 #include <timeapi.h>
 #endif
 
+#ifdef __APPLE__
+#include "application/macoswindow.h"
+#endif
+
 #ifdef __unix__
 #include <unistd.h>
 #include <sys/stat.h>
@@ -1930,7 +1934,13 @@ int eu07_application::create_main_window()
 	// test mode keeps its window hidden: glfw, the ui and the input still need one, but nothing is shown in it.
 	// so does a selftest of the editor run while the computer is in use for something else: never shown nor focused
 	bool const shown{false == Global.test.enabled && selftest_script("EU07_EDITOR_SELFTEST_HIDDEN") == nullptr};
-	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, Global.bFullScreen && shown ? monitor : nullptr, true, false);
+	auto *fullscreenmonitor{Global.bFullScreen && shown ? monitor : nullptr};
+#ifdef __APPLE__
+	// the system's full screen rather than glfw's: a window on the monitor picked, which the system then takes whole
+	auto const systemfullscreen{fullscreenmonitor != nullptr};
+	fullscreenmonitor = nullptr;
+#endif
+	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 
 	if (mainwindow == nullptr)
 	{
@@ -1947,6 +1957,17 @@ int eu07_application::create_main_window()
 	{
 		return -1;
 	}
+
+#ifdef __APPLE__
+	if (systemfullscreen)
+	{
+		int x{0};
+		int y{0};
+		glfwGetMonitorPos(monitor, &x, &y);
+		glfwSetWindowPos(mainwindow, x, y);
+		macos::EnterFullScreen(mainwindow);
+	}
+#endif
 
 	{
 		int width, height;

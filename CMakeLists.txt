@@ -722,6 +722,9 @@ if (WITH_VULKAN)
 	if (APPLE)
 		set(SOURCES ${SOURCES} "rendering/vulkan14/vulkan14metalfx.mm")
 		set_source_files_properties("rendering/vulkan14/vulkan14metalfx.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+		# the system's full screen of the main window (application/macoswindow.h)
+		set(SOURCES ${SOURCES} "application/macoswindow.mm")
+		set_source_files_properties("application/macoswindow.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
 	endif()
 
 	# nvidia dlss of the vulkan renderer, from the dlss sdk (github.com/NVIDIA/DLSS) outside the repository: the headers and the
