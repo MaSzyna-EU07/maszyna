@@ -359,6 +359,8 @@ private:
 class imgui_renderer
 {
   public:
+	virtual ~imgui_renderer() = default;
+
 	// how an image of the user interface is sampled
 	struct image_options
 	{
