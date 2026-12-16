@@ -30,7 +30,7 @@ trees::species species_named(std::string_view const Id)
 {
 	auto found{trees::builtin_species(Id)};
 	REQUIRE(found.has_value());
-	return *found;
+	return found.value();
 }
 
 trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed, float const Share = 0.5f)
