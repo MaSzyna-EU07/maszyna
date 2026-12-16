@@ -87,6 +87,11 @@ bool is_tree_model(std::string_view const Filename)
 	return name.starts_with("models/" + std::string{pool_folder}) || name.starts_with(pool_folder);
 }
 
+bool two_sided_submodel(std::string_view const Filename, std::string_view const Submodel)
+{
+	return is_tree_model(Filename) && seen_from_both_sides(Submodel);
+}
+
 std::string variant::name() const
 {
 	return std::format("{}_h{}_{}_v{}", species, height, form_letter(grown), index);
