@@ -300,9 +300,9 @@ TEST_CASE("wipers: the common switch stays within the rows") {
 	CHECK(wipers.SelectorPosition() == 0);
 	CHECK(wipers.StepSelector(9));
 	CHECK(wipers.SelectorPosition() == 3);
-	physics::Wipers none;
-	CHECK_FALSE(none.StepSelector(1));
-	CHECK(none.SelectorPosition() == 0);
+	physics::Wipers noWipers;
+	CHECK_FALSE(noWipers.StepSelector(1));
+	CHECK(noWipers.SelectorPosition() == 0);
 }
 
 TEST_CASE("wipers: a wiper cut off its drive stops where it is while the others work") {

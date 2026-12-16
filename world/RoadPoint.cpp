@@ -710,16 +710,16 @@ void roadpoint_node::bind_crossing()
 	// orders for the drivers. the ones made before are used again, as a driver may still hold on to one
 	while (m_events.size() < m_stops.size())
 	{
-		auto *event{new stop_event()};
-		event->m_name = m_name + ":stop" + std::to_string(m_events.size() + 1);
-		m_events.emplace_back(event);
+		auto *stopEvent{new stop_event()};
+		stopEvent->m_name = m_name + ":stop" + std::to_string(m_events.size() + 1);
+		m_events.emplace_back(stopEvent);
 	}
 	for (std::size_t idx = 0; idx < m_stops.size(); ++idx)
 	{
-		auto *event{static_cast<stop_event *>(m_events[idx])};
-		event->m_location = m_stops[idx].position;
+		auto *stopEvent{static_cast<stop_event *>(m_events[idx])};
+		stopEvent->m_location = m_stops[idx].position;
 		// lanes are driven from their first point to the second, which is the way events of the second kind are for
-		m_stops[idx].track->m_events2.emplace_back(event->m_name, event);
+		m_stops[idx].track->m_events2.emplace_back(stopEvent->m_name, stopEvent);
 	}
 
 	// rails: the tracks passing between the stop lines, and what leads to them within the warning distance.
@@ -819,13 +819,13 @@ void roadpoint_node::unbind()
 	for (std::size_t idx = 0; idx < m_stops.size() && idx < m_events.size(); ++idx)
 	{
 		auto &events{m_stops[idx].track->m_events2};
-		auto const *event{m_events[idx]};
-		events.erase(std::ranges::remove_if(events, [event](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == event; }).begin(), events.end());
+		auto const *ownEvent{m_events[idx]};
+		events.erase(std::ranges::remove_if(events, [ownEvent](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == ownEvent; }).begin(), events.end());
 	}
 	// a driver who has one of the orders in sight keeps it; it's not to hold anyone anymore
-	for (auto *event : m_events)
+	for (auto *heldEvent : m_events)
 	{
-		static_cast<stop_event *>(event)->m_velocity = -1.0;
+		static_cast<stop_event *>(heldEvent)->m_velocity = -1.0;
 	}
 	m_stops.clear();
 	m_rails.clear();

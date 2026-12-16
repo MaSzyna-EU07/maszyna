@@ -227,9 +227,9 @@ int signedNibble(unsigned const value)
 bool TController::holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const
 {
     auto const track = [ &Track ]( TTrack const *Path ) { return Path != nullptr && Track( Path ); };
-    auto const event = [ &Event ]( basic_event const *Item ) { return Item != nullptr && Event( Item ); };
-    return track( tLast ) || event( eSignSkip ) || event( eSignNext )
-        || std::ranges::any_of( sSpeedTable, [ &track, &event ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || event( Point.evEvent ); } );
+    auto const eventHeld = [ &Event ]( basic_event const *Item ) { return Item != nullptr && Event( Item ); };
+    return track( tLast ) || eventHeld( eSignSkip ) || eventHeld( eSignNext )
+        || std::ranges::any_of( sSpeedTable, [ &track, &eventHeld ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || eventHeld( Point.evEvent ); } );
 }
 
 void TController::forget_route()
@@ -254,10 +254,10 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
 { // sprawdzanie eventów na podanym torze do podstawowego skanowania
     std::vector<basic_event *> events;
     auto const &eventsequence { ( fDirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &event : eventsequence ) {
-        if( event.second != nullptr
-         && event.second->m_passive ) {
-            events.emplace_back( event.second );
+    for( auto const &passingEvent : eventsequence ) {
+        if( passingEvent.second != nullptr
+         && passingEvent.second->m_passive ) {
+            events.emplace_back( passingEvent.second );
         }
     }
     return events;
@@ -398,22 +398,22 @@ void TController::traceRouteForwardSignal( TSpeedPos &newSpeedPoint ) {
 }
 
 // puts an event of the scanned track into the speed table
-void TController::traceRouteEvent( RouteTraceState &state, basic_event *event ) {
+void TController::traceRouteEvent( RouteTraceState &state, basic_event *routeEvent ) {
     // jeśli nie ma
     TableAddNew();
 
     if (Global.iWriteLogEnabled & 8)
     {
-        WriteLog("Speed table for " + OwnerName() + " found new event, " + event->m_name);
+        WriteLog("Speed table for " + OwnerName() + " found new event, " + routeEvent->m_name);
     }
     auto &newspeedpoint = sSpeedTable[iLast];
     // an order of a road junction or a level crossing lies on the lane it's on. it's measured along that lane: the search
     // for the events beside the track goes in steps of about a metre, and misplaces the ones on lanes shorter than a few metres
     auto const eventdistance{
-        typeid( *event ) == typeid( road_order ) ?
-            state.currentDistance + ProjectEventOnTrack( event, state.track, state.lastDirection ) :
-            GetDistanceToEvent( state.track, event, state.lastDirection, state.currentDistance ) };
-    if (newspeedpoint.Set(event, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
+        typeid( *routeEvent ) == typeid( road_order ) ?
+            state.currentDistance + ProjectEventOnTrack( routeEvent, state.track, state.lastDirection ) :
+            GetDistanceToEvent( state.track, routeEvent, state.lastDirection, state.currentDistance ) };
+    if (newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
     {
 
         traceRouteStopSignal( state, newspeedpoint );
