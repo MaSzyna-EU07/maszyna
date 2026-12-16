@@ -93,20 +93,31 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 }
 
 std::uint8_t engine_of(physics::Vehicle const &Physics) {
+	using enum TEngineType;
 	switch (Physics.EngineType) {
-	case TEngineType::ElectricSeriesMotor:
+	case ElectricSeriesMotor:
 		return blackbox::engines::electric;
-	case TEngineType::ElectricInductionMotor:
+	case ElectricInductionMotor:
 		return blackbox::engines::electric_induction;
-	case TEngineType::DieselEngine:
+	case DieselEngine:
 		return blackbox::engines::diesel;
-	case TEngineType::DieselElectric:
+	case DieselElectric:
 		return blackbox::engines::diesel_electric;
-	case TEngineType::SteamEngine:
+	case SteamEngine:
 		return blackbox::engines::steam;
 	default:
 		return blackbox::engines::none;
 	}
+}
+
+// what the driver of the train goes by, from its current orders
+std::uint8_t movement_of(DriverOrders const &Order) {
+	using enum DriverOrder;
+	if (Order.HasAny(obeyTrain))
+		return blackbox::movements::train;
+	if (Order.HasAny(shunt | looseShunt | connect))
+		return blackbox::movements::shunting;
+	return blackbox::movements::other;
 }
 
 // the lights at an end of the train: of its head or of its tail, at the end of that vehicle turned away from the rest
@@ -434,9 +445,7 @@ void blackbox_recorder::write_cab() {
 	sample.acceleration = static_cast<float>(controlling->AccS());
 	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
-		auto const order{owner->order_current()};
-		sample.movement = order.HasAny(DriverOrder::obeyTrain) ? blackbox::movements::train :
-		                  order.HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect) ? blackbox::movements::shunting : blackbox::movements::other;
+		sample.movement = movement_of(owner->order_current());
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
 		sample.light_hint_tail = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::rear));
 	}

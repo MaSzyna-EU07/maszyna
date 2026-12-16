@@ -1,0 +1,55 @@
+{
+  "description": "eu07/maszyna#733, the reversing case of the issue: two EU07 coupled by control (flag 7) stand cold on track 1 of Stacja1, leave through zwr02 set for them, stop on the line before a signal at stop (a memory cell at z 1500), change direction (the AI moves into the cab of the other EU07) and back onto track 1; the test passes back on tdo_n1744. Started cold, the distributors' control reservoirs are still at 3.0-3.5 bar when the pair moves off, and the train brake applies only once the pipe drops below them. On staging the pair, braked with the independent brake of the occupied EU07 alone, stops before the cell but after reversing passes stacja1_p at stop at the end of the loop; braked with the train brake from the start it passed the cell itself at about 34 km/h. Keeping the independent brake until the control reservoirs are charged, it stops before the cell as on staging and, with the train brake after reversing, in front of stacja1_p.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_run_through.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n1734 50.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "node -1 0 autotest_route_launcher eventlauncher 0 0 0 -1 none 1034 keyctrl04 end",
+    "throw": "none",
+    "throw_after": "none",
+    "order": "Obey_train 0 0"
+  },
+  "track_events": {
+    "tdo_n1734": [
+      "event0 autotest_wake",
+      "event2 autotest_throw"
+    ],
+    "tdo_n145": [
+      "event2 autotest_stop_info",
+      "event0 autotest_reverse"
+    ],
+    "tdo_n1744": [
+      "event1 autotest_back",
+      "event2 autotest_back"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "test_config": [
+    "test.timeout 900",
+    "test.standstill 300"
+  ],
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "EVENT LAUNCHED.*: autotest_reverse_done$"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}",
+      "max_offset": 0.6
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ]
+}

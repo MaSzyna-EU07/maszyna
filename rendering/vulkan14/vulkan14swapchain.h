@@ -69,8 +69,6 @@ class swapchain
 	acquire_result acquire(std::uint32_t const Frame, std::uint32_t const Generated = 0);
 	// the window has no size to draw into (minimized); the main thread only, as glfw wants
 	bool minimized() const;
-	// the image acquired, from undefined to cleared with Colour (linear) and ready to be shown
-	void record_clear(command_stream *Commands, glm::vec4 const &Colour) const;
 	// the image acquired and its view
 	VkImage image() const
 	{

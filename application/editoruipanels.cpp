@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruipanels.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneeditor.h"
 
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
@@ -167,7 +168,6 @@ void itemproperties_panel::update(scene::basic_node *Node)
 		return;
 	}
 	/*
-	    // TODO: bind receiver in the constructor
 	    if( ( m_itemproperties != nullptr )
 	     && ( m_itemproperties->node != nullptr ) )  {
 	        // fetch node data; skip properties which were changed until they're retrieved by the observer
@@ -542,7 +542,8 @@ void itemproperties_panel::render_transform_editor()
 		double pos[3] = { location.x, location.y, location.z };
 		if (ImGui::DragScalarN(STR_C("position (m)"), ImGuiDataType_Double, pos, 3, 0.05f, nullptr, nullptr, "%.6f"))
 		{
-			picked->location(glm::dvec3(pos[0], pos[1], pos[2]));
+			// into the cell of the new place, as a move with the mouse puts it
+			scene::basic_editor::place(picked, glm::dvec3(pos[0], pos[1], pos[2]));
 		}
 		item_tooltip("Where the model stands, x y z in metres of the scenery; drag a field, or Ctrl+click it to type");
 	}
@@ -565,7 +566,8 @@ void itemproperties_panel::render_transform_editor()
 		glm::vec3 scale = picked->Scale();
 		if (ImGui::DragFloat3(STR_C("scale (x,y,z)"), &scale.x, 0.01f, 0.001f, 100.0f, "%.3f"))
 		{
-			picked->Scale(scale);
+			// into its cell again, which then encloses it at the new size
+			scene::basic_editor::scale(picked, scale);
 		}
 		item_tooltip("The size of the model on each axis, as a factor (×): 1 is its own size, 2 twice as large");
 	}
@@ -573,7 +575,7 @@ void itemproperties_panel::render_transform_editor()
 	if (ImGui::Button(STR_C("reset rotation"))) { picked->Angles(glm::vec3(0.0f)); }
 	item_tooltip("Sets all three angles of the model back to 0°");
 	ImGui::SameLine();
-	if (ImGui::Button(STR_C("reset scale"))) { picked->Scale(glm::vec3(1.0f)); }
+	if (ImGui::Button(STR_C("reset scale"))) { scene::basic_editor::scale(picked, glm::vec3(1.0f)); }
 	item_tooltip("Sets the scale of the model back to 1× on every axis");
 }
 
@@ -1480,7 +1482,7 @@ std::vector<std::string const *> nodebank_panel::set_entries(model_set_ref const
 	}
 	else if (Ref.kind == model_set_ref::source::nodebank && Ref.id >= 0)
 	{
-		// same grouping as group_templates(), without copying the templates
+		// the templates grouped as group_names() lists the groups: a header opens the next group
 		int group{0};
 		bool started{false};
 		for (auto const &entry : m_nodebank)
@@ -1794,30 +1796,6 @@ std::vector<std::string> nodebank_panel::group_names() const
 			names.emplace_back(STR_C("(ungrouped)")); // templates listed before the first header
 	}
 	return names;
-}
-
-std::vector<std::string> nodebank_panel::group_templates(std::size_t const Group) const
-{
-	std::vector<std::string> templates;
-	std::size_t group{0};
-	bool started{false};
-	for (auto const &entry : m_nodebank)
-	{
-		if (entry.second->empty())
-		{
-			// header: opens the next group, unless it's the very first entry
-			if (started)
-				++group;
-			started = true;
-			continue;
-		}
-		started = true;
-		if (group == Group)
-			templates.emplace_back(*entry.second);
-		else if (group > Group)
-			break;
-	}
-	return templates;
 }
 
 std::string nodebank_panel::generate_node_label(std::string Input) const

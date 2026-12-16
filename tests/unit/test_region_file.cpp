@@ -9,6 +9,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the region file (<scenery>.sbt), the static geometry of a scenery the game caches beside it: a file cut short or
@@ -139,7 +140,7 @@ TEST_CASE("region file: the file of the classic square stands in for the missing
 	CHECK(to_read() == own);
 	folder.write("a.sbt", region({{250 * 500 + 250, "abc"}, {7 * 500 + 499, "d"}}));
 	CHECK(to_read() == own);
-	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}, {250 * 500 + 250, "d"}}).substr(0, 20));
+	folder.write("a.sbt", std::string_view{region({{1 * 500 + 1, "abc"}, {250 * 500 + 250, "d"}})}.substr(0, 20));
 	CHECK(to_read() == own);
 	folder.write("a.sbt", region({{1 * 500 + 1, "abc"}}, header, version + 1));
 	CHECK(to_read() == own);

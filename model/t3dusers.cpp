@@ -135,7 +135,7 @@ Includers ReadIncluders(std::filesystem::path const &Root, std::vector<std::file
 std::vector<std::string> UsersOf(Includers const &Index, std::string_view const File)
 {
 	auto const start{FileKey(File)};
-	std::set<std::string> users;
+	std::set<std::string, std::less<>> users;
 	std::vector<std::string> pending{start};
 	while (false == pending.empty())
 	{

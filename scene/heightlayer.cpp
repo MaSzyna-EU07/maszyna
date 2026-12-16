@@ -178,8 +178,7 @@ std::optional<Tile> finish( world_geometry::tile_id const Id, Grid const &Grid )
     auto previous { static_cast<float>( Grid.heights[ static_cast<std::size_t>( first - Grid.covered.begin() ) ] ) };
     tile.yMin = previous;
     tile.yMax = previous;
-    auto const holes { std::ranges::count( Grid.covered, std::uint8_t { 0 } ) };
-    if( holes > 0 ) { tile.holes.assign( Grid.heights.size(), 0 ); }
+    if( auto const holes { std::ranges::count( Grid.covered, std::uint8_t { 0 } ) }; holes > 0 ) { tile.holes.assign( Grid.heights.size(), 0 ); }
     for( std::size_t node = 0; node < Grid.heights.size(); ++node ) {
         if( Grid.covered[ node ] == 0 ) {
             tile.holes[ node ] = hole;
@@ -233,8 +232,8 @@ public:
         std::map<std::uint64_t, world_geometry::tile_id> tops;
         addTops( m_triangles, tops );
         addTops( m_chunks, tops );
-        for( auto const &entry : tops ) {
-            listFinest( entry.second );
+        for( auto const &[ raw, top ] : tops ) {
+            listFinest( top );
         }
         for( auto const &[ raw, top ] : tops ) {
             if( auto tile { build( top ) }; tile.has_value() ) {
@@ -377,7 +376,7 @@ private:
         std::map<heightmap::chunk_key, std::shared_ptr<heightmap::chunk_data const>> chunks;
         for( auto const &key : Keys ) {
             if( auto chunk { m_terrain.read( key ) }; ( chunk != nullptr ) && chunk->valid() ) {
-                chunks.emplace( key, std::move( chunk ) );
+                chunks.try_emplace( key, std::move( chunk ) );
             }
         }
         for( auto iz = 0; iz < Grid.samples; ++iz ) {
@@ -758,7 +757,7 @@ int drawnSegments( int const Cells, int const Stride ) {
 
 // the indices of the nodes along a side where the lines at multiples of Section metres fall on nodes, the ends included
 std::vector<int> splits( double const Corner, double const Spacing, int const Cells, double const Section ) {
-    std::vector<int> nodes { 0 };
+    std::vector nodes { 0 };
     if( Section > 0.0 ) {
         for( auto node = 1; node < Cells; ++node ) {
             auto const lines { ( Corner + node * Spacing ) / Section };
@@ -788,7 +787,7 @@ public:
     void Vertex( int const I, int const J, float const Drop, glm::dvec3 const &Origin, glm::dvec2 const &TextureBase, Mesh &Out ) const {
         auto const ix { NodeX( I ) };
         auto const iz { NodeZ( J ) };
-        glm::dvec3 const world { low.x + ix * tile.spacing, tile.heights[ index( ix, iz ) ], low.y + iz * tile.spacing };
+        glm::dvec3 const world { low.x + static_cast<float>( ix ) * tile.spacing, tile.heights[ index( ix, iz ) ], low.y + static_cast<float>( iz ) * tile.spacing };
         Out.low = glm::min( Out.low, world - glm::dvec3 { 0.0, Drop, 0.0 } );
         Out.high = glm::max( Out.high, world );
         gfx::basic_vertex vertex;
@@ -807,8 +806,7 @@ private:
         return static_cast<std::size_t>( Iz ) * tile.samples + Ix; }
     // the height of a node, or of the node at the centre where the node is a hole or past the edge of the tile
     double height( int const Ix, int const Iz, int const Centre ) const {
-        auto const cells { tile.samples - 1 };
-        if( ( Ix < 0 ) || ( Iz < 0 ) || ( Ix > cells ) || ( Iz > cells ) || tile.Hole( index( Ix, Iz ) ) ) {
+        if( auto const cells { tile.samples - 1 }; ( Ix < 0 ) || ( Iz < 0 ) || ( Ix > cells ) || ( Iz > cells ) || tile.Hole( index( Ix, Iz ) ) ) {
             return tile.heights[ static_cast<std::size_t>( Centre ) ];
         }
         return tile.heights[ index( Ix, Iz ) ];

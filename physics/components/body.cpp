@@ -289,7 +289,7 @@ void physics::Vehicle::SettleConsistBrakes()
 // *************************************************************************************************
 // Oblicza przemieszczenie taboru
 // *************************************************************************************************
-double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const &NewRot)
+double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const & /*NewRot*/)
 {
 
 	if (!DamageFlag.HasAll(VehicleDamage::derailed))
@@ -322,9 +322,10 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		offsetTrackH = Sign(RunningShape.R) * 0.2;
 	}
 
-	// TODO: investigate, seems supplied NewRot is always 0 although the code here suggests some actual values are expected
+	// NewRot (the heading of the vehicle, modelRot.z, from TDynamicObject) isn't used here or in FastComputeMovement(): the member
+	// Rot it was kept in had no reader left once CollisionDetect() went over to CollisionVelocity(). The parameter can go together
+	// with its callers
 	location = NewLoc;
-	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie}
 	{
@@ -433,10 +434,9 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 // Oblicza przemieszczenie taboru - uproszczona wersja
 // *************************************************************************************************
 
-double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const &NewRot)
+double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const & /*NewRot*/)
 {
 	location = NewLoc;
-	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie
 	{
@@ -985,6 +985,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
+			note_meeting(end, dt);
 		}
 		else
 		{

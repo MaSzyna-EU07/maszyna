@@ -231,7 +231,7 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 			continue;
 		model->location(Location + entry.offset);
 		model->Angles(entry.angles);
-		model->Scale(entry.scale);
+		scene::basic_editor::scale(model, entry.scale);
 		add_to_hierarchy(model);
 		EditorSnapshot::array_copy copy;
 		copy.model = model;

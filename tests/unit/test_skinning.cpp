@@ -133,7 +133,7 @@ TEST_CASE("skinning: the weights of the file add up to 1") {
 TEST_CASE("skinning: the bind pose leaves the vertices where they are") {
 	auto const tipbind{glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.f, 2.f})};
 	std::vector<glm::mat4> const joints{glm::mat4{1.f}, tipbind};
-	std::vector<glm::mat4> const inversebind{glm::mat4{1.f}, glm::inverse(tipbind)};
+	std::vector const inversebind{glm::mat4{1.f}, glm::inverse(tipbind)};
 	auto const palette{skinning::palette(glm::mat4{1.f}, joints, inversebind)};
 	CHECK(skinning::rest_pose(palette));
 	// the placement of the model is in both the mesh and the joints, and cancels out
@@ -144,14 +144,14 @@ TEST_CASE("skinning: the bind pose leaves the vertices where they are") {
 	auto const distant{glm::translate(glm::mat4{1.f}, glm::vec3{1500.f, 40.f, -2300.f})};
 	std::vector<glm::mat4> const distantjoints{distant, distant * tipbind};
 	CHECK(skinning::rest_pose(skinning::palette(distant, distantjoints, inversebind), 1e-5f, skinning::palette_scale(distant, distantjoints)));
-	std::vector<glm::mat4> const moved{glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.1f, 0.f})};
+	std::vector const moved{glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.1f, 0.f})};
 	CHECK_FALSE(skinning::rest_pose(moved));
 	CHECK_FALSE(skinning::rest_pose(moved, 1e-5f, skinning::palette_scale(distant, distantjoints)));
 }
 
 TEST_CASE("skinning: the normals of a part scaled unevenly stay square to its surface") {
 	// a joint stretched twice along x: a surface at 45 degrees leans towards y, its normal towards x less
-	std::vector<glm::mat4> const palette{glm::scale(glm::mat4{1.f}, glm::vec3{2.f, 1.f, 1.f})};
+	std::vector const palette{glm::scale(glm::mat4{1.f}, glm::vec3{2.f, 1.f, 1.f})};
 	auto vertex{vertex_at({0.f, 0.f, 0.f})};
 	vertex.normal = glm::normalize(glm::vec3{1.f, 1.f, 0.f});
 	std::vector<gfx::basic_vertex> const rest{vertex};
@@ -162,7 +162,7 @@ TEST_CASE("skinning: the normals of a part scaled unevenly stay square to its su
 	CHECK(out[0].tangent.w == doctest::Approx(vertex.tangent.w));
 	// a mirroring joint keeps the normal facing out, and turns the handedness of the tangent frame, so the bitangent rebuilt
 	// from the normal and the tangent mirrors with the surface
-	std::vector<glm::mat4> const mirror{glm::scale(glm::mat4{1.f}, glm::vec3{-1.f, 1.f, 1.f})};
+	std::vector const mirror{glm::scale(glm::mat4{1.f}, glm::vec3{-1.f, 1.f, 1.f})};
 	skinning::skin_vertices(rest, weights, mirror, out);
 	CHECK(close_to(out[0].normal, glm::normalize(glm::vec3{-1.f, 1.f, 0.f})));
 	CHECK(out[0].tangent.w == doctest::Approx(-vertex.tangent.w));
@@ -173,11 +173,11 @@ TEST_CASE("skinning: a joint turned moves its vertices, blended by the weights")
 	// the tip turned by 90 degrees about x at its place: +z goes to -y, +y to +z
 	auto const tipposed{tipbind * glm::rotate(glm::mat4{1.f}, std::numbers::pi_v<float> / 2.f, glm::vec3{1.f, 0.f, 0.f})};
 	std::vector<glm::mat4> const joints{glm::mat4{1.f}, tipposed};
-	std::vector<glm::mat4> const inversebind{glm::mat4{1.f}, glm::inverse(tipbind)};
+	std::vector const inversebind{glm::mat4{1.f}, glm::inverse(tipbind)};
 	auto const palette{skinning::palette(glm::mat4{1.f}, joints, inversebind)};
 	CHECK_FALSE(skinning::rest_pose(palette));
 
-	std::vector<gfx::basic_vertex> const rest{vertex_at({0.f, 0.f, 1.f}), vertex_at({0.f, 0.f, 3.f}), vertex_at({0.f, 0.f, 2.f})};
+	std::vector const rest{vertex_at({0.f, 0.f, 1.f}), vertex_at({0.f, 0.f, 3.f}), vertex_at({0.f, 0.f, 2.f})};
 	std::vector<skinning::vertex_weights> weights(3);
 	weights[0] = {{0, 0, 0, 0}, {1.f, 0.f, 0.f, 0.f}};
 	weights[1] = {{1, 0, 0, 0}, {1.f, 0.f, 0.f, 0.f}};
@@ -197,9 +197,9 @@ TEST_CASE("skinning: a joint turned moves its vertices, blended by the weights")
 }
 
 TEST_CASE("skinning: a joint the palette hasn't counts as the identity") {
-	std::vector<gfx::basic_vertex> const rest{vertex_at({1.f, 2.f, 3.f})};
+	std::vector const rest{vertex_at({1.f, 2.f, 3.f})};
 	std::vector<skinning::vertex_weights> const weights{{{7, 0, 0, 0}, {1.f, 0.f, 0.f, 0.f}}};
-	std::vector<glm::mat4> const palette{glm::translate(glm::mat4{1.f}, glm::vec3{5.f, 0.f, 0.f})};
+	std::vector const palette{glm::translate(glm::mat4{1.f}, glm::vec3{5.f, 0.f, 0.f})};
 	std::vector<gfx::basic_vertex> out(1);
 	skinning::skin_vertices(rest, weights, palette, out);
 	CHECK(close_to(out[0].position, {1.f, 2.f, 3.f}));
