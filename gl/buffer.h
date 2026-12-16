@@ -39,8 +39,8 @@ namespace gl
         static void unbind(targets target);
 		static void unbind();
 
-        void allocate(targets target, GLsizeiptr size, GLenum hint);
-	    void upload(targets target, const void *data, int offset, GLsizeiptr size);
-	    void download(targets target, void *data, int offset, GLsizeiptr size);
+        void allocate(targets target, GLsizeiptr size, GLenum hint) const;
+	    void upload(targets target, const void *data, int offset, GLsizeiptr size) const;
+	    void download(targets target, void *data, int offset, GLsizeiptr size) const;
     };
 }

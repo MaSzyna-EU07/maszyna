@@ -32,7 +32,7 @@ namespace gl
     public:
 	    ubo(size_t size, int index, GLenum hint = GL_DYNAMIC_DRAW);
 
-        void bind_uniform();
+        void bind_uniform() const;
 
         void update(const uint8_t *data, int offset, GLsizeiptr size);
         // the bytes given, put from the offset on
