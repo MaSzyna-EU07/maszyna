@@ -246,7 +246,7 @@ void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_a
             continue;
         }
         // due to duplicate removal our vertex will likely have different index in the processed set
-        Indices[ idx ] = indexedvertices.size();
+        Indices[ idx ] = static_cast<gfx::basic_index>( indexedvertices.size() );
         // see if there's any pointers in the remaining index subrange to similar enough vertices
         // if found, remap these to use our current vertex instead
         const auto& vertex { Vertices[ idx ] };
