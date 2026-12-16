@@ -111,7 +111,7 @@ void gl::framebuffer::blit(framebuffer const *src, framebuffer const *dst, int s
 void gl::framebuffer::setup_drawing(int attachments)
 {
     bind();
-    GLenum a[8] =
+    std::array<GLenum, 8> a =
     {
         GL_COLOR_ATTACHMENT0,
         GL_COLOR_ATTACHMENT1,
@@ -122,5 +122,5 @@ void gl::framebuffer::setup_drawing(int attachments)
         GL_COLOR_ATTACHMENT6,
         GL_COLOR_ATTACHMENT7
     };
-    glDrawBuffers(std::min(attachments, 8), &a[0]);
+    glDrawBuffers(std::min(attachments, 8), a.data());
 }

@@ -198,8 +198,8 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 		::glUniform4fv(m_uniforms.light, 4, glm::value_ptr(chunk.light[0]));
 		::glUniform4fv(m_uniforms.lods, 4, glm::value_ptr(chunk.lods[0]));
 		auto const &textures{m_textures[chunk.id]};
-		GLuint const units[]{textures.heights, textures.density, textures.holes};
-		::glBindTextures(0, 3, units);
+		std::array<GLuint, 3> const units{textures.heights, textures.density, textures.holes};
+		::glBindTextures(0, 3, units.data());
 		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
 		{
 			auto const &tile{tileDraws[i]};

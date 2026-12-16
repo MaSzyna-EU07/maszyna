@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "object.h"
 #include "bindable.h"
 
@@ -7,7 +9,7 @@ namespace gl
 {
     class buffer : public object
     {
-		thread_local static GLuint binding_points[13];
+		thread_local static std::array<GLuint, 13> binding_points;
 
     public:
         enum targets

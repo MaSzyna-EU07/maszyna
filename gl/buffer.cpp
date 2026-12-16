@@ -84,4 +84,4 @@ void gl::buffer::download(targets target, void *data, int offset, GLsizeiptr siz
     glGetBufferSubData(glenum_target(target), offset, size, data);
 }
 
-thread_local GLuint gl::buffer::binding_points[13];
+thread_local std::array<GLuint, 13> gl::buffer::binding_points;
