@@ -190,7 +190,7 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
 
 // połowa linki Y od strony wskazanego końca, do uzgodnienia z sąsiednim przęsłem; false gdy przęsła nie da się policzyć
 bool
-y_half( TTraction &Traction, int const End, catenary::y_half &Half ) {
+y_half( TTraction const &Traction, int const End, catenary::y_half &Half ) {
 
     catenary::span_solution solution;
     if( false == solve( Traction, solution ) ) { return false; }
@@ -200,7 +200,7 @@ y_half( TTraction &Traction, int const End, catenary::y_half &Half ) {
 
 // liczy przęsło i uzgadnia linki Y z sąsiednimi przęsłami, żeby połówki spotkały się w osi podwieszenia
 bool
-solve_joined( TTraction &Traction, catenary::span_solution &Solution ) {
+solve_joined( TTraction const &Traction, catenary::span_solution &Solution ) {
 
     if( false == solve( Traction, Solution ) ) { return false; }
     int end { 0 };
@@ -288,7 +288,7 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
 
 // zbiera elementy przęsła: policzone, z linkami Y uzgodnionymi z sąsiadami także w planie; Gaps - z przerwami na izolator sekcyjny
 bool
-build( TTraction &Traction, catenary::span_geometry &Geometry, bool const Gaps = true ) {
+build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const Gaps = true ) {
 
     catenary::span_solution solution;
     if( false == solve_joined( Traction, solution ) ) { return false; }
@@ -605,7 +605,7 @@ catenary_span_code( TTraction const &Traction ) {
 
 // odcinki przęsła policzone wg typu sieci; false gdy przęsło ma być narysowane po staremu
 bool
-catenary_span_lines( TTraction &Traction, gfx::vertex_array &Vertices ) {
+catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices ) {
 
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
