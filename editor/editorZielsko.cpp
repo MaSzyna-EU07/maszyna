@@ -54,8 +54,8 @@ std::uint16_t read16(std::uint8_t const *P)
 
 // the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares
 // beyond this is refused, not kept in memory
-std::uint64_t constexpr largest_packed{256ull * 1024 * 1024};
-std::uint64_t constexpr largest_unpacked{1024ull * 1024 * 1024};
+std::uint64_t constexpr largest_packed{256ULL * 1024 * 1024};
+std::uint64_t constexpr largest_unpacked{1024ULL * 1024 * 1024};
 
 // an entry of a zip as it has come whole
 struct zip_entry
@@ -416,7 +416,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 			// decimetres of the plan, centimetres of the height
 			std::int32_t const e{static_cast<std::int32_t>(std::lround(t.east * 10.0))};
 			std::int32_t const n{static_cast<std::int32_t>(std::lround(t.north * 10.0))};
-			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0l, 65535l))};
+			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0L, 65535L))};
 			out.write(reinterpret_cast<char const *>(&e), 4);
 			out.write(reinterpret_cast<char const *>(&n), 4);
 			out.write(reinterpret_cast<char const *>(&h), 2);

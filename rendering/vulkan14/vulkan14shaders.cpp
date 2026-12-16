@@ -158,7 +158,7 @@ void hash_bytes(std::uint64_t &Hash, void const *Data, std::size_t const Size)
 	for (std::size_t i = 0; i < Size; ++i)
 	{
 		Hash ^= bytes[i];
-		Hash *= 1099511628211ull;
+		Hash *= 1099511628211ULL;
 	}
 }
 
@@ -302,7 +302,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 		{
 			throw gfx::shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::vulkan14) + Name);
 		}
-		std::uint64_t hash{14695981039346656037ull};
+		std::uint64_t hash{14695981039346656037ULL};
 		hash_bytes(hash, code->source.text.data(), code->source.text.size());
 		hash_bytes(hash, m_compilerversion.data(), m_compilerversion.size());
 		auto const cachepath{m_cachedir + Name + (code->source.variant.empty() ? "" : "." + code->source.variant) + "." + hex(hash) + ".spv"};
@@ -512,7 +512,7 @@ std::size_t pipeline_library::count() const
 
 std::uint64_t pipeline_library::key_of(pipeline_desc const &Desc) const
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const &stage : Desc.stages)
 	{
 		hash_value(hash, stage.get());
@@ -793,7 +793,7 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
                                      PipelineGuard const Guard)
 {
-	std::uint64_t key{14695981039346656037ull};
+	std::uint64_t key{14695981039346656037ULL};
 	hash_value(key, Shader.get());
 	hash_value(key, Layout);
 	for (auto const value : Specialization)
@@ -839,7 +839,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	if (Guard == PipelineGuard::driverCrash)
 	{
 		// the program to the guard: the code and the constants, so a changed shader is tried again with a driver which crashed on it
-		std::uint64_t code{14695981039346656037ull};
+		std::uint64_t code{14695981039346656037ULL};
 		hash_bytes(code, Shader->spirv.data(), Shader->spirv.size() * sizeof(std::uint32_t));
 		for (auto const value : Specialization)
 		{
