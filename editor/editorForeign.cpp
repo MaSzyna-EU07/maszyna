@@ -1175,7 +1175,7 @@ void sample_rgba(raster const &Raster, source const &Source, target_grid const &
 			auto const found{samples_at(Raster, places, column, row)};
 			if (false == found.has_value())
 				continue;
-			auto const [c0, r0, c1, r1, fc, fr]{*found};
+			auto const &[c0, r0, c1, r1, fc, fr]{*found};
 			auto const at = [&](int const C, int const R) { return &Raster.rgba[(static_cast<std::size_t>(R) * Raster.width + C) * 4]; };
 			std::array<std::uint8_t const *, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			std::array<double, 4> const weights{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
@@ -1211,7 +1211,7 @@ void sample_heights(raster const &Raster, source const &Source, target_grid cons
 			auto const found{samples_at(Raster, places, column, row)};
 			if (false == found.has_value())
 				continue;
-			auto const [c0, r0, c1, r1, fc, fr]{*found};
+			auto const &[c0, r0, c1, r1, fc, fr]{*found};
 			auto const at = [&](int const C, int const R) { return Raster.heights[static_cast<std::size_t>(R) * Raster.width + C]; };
 			std::array<float, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
 			auto &value{Out[static_cast<std::size_t>(row) * Grid.width + column]};
