@@ -248,6 +248,11 @@ derailment::notice const *TDynamicObject::new_derailment() {
     // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
     auto const known { physics->DerailedBy() != derailment::reason::none };
     auto const *track { RaTrackGet() };
+    // off the rails where they are missing: a derailer closed is under the leading axle, the one tied to the track may not
+    // have got to it yet
+    if( auto const *norail { track_without_rails() }; ( physics->DerailedBy() == derailment::reason::end_of_track ) && ( norail != nullptr ) ) {
+        track = norail;
+    }
     // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
     if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
         track = track->CurrentPrev();

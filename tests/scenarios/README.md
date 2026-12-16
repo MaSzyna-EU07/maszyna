@@ -272,6 +272,28 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 100 km/h 150 m before a signal at stop got past it before its AI first looked ahead; at
 60 km/h it was caught). Outside the test mode the same is written to the log, nothing more.
 
+### A derailer
+
+A derailer ("wykolejnica", `kolejowe/wyk_tymcz_1l.inc` say) is an ordinary short track, some 4 m. The event
+`switch <delay> <track> 1` closes it: the track gets the damage flag of no rails (128), a rail vehicle on it derails
+(`Bad driving: <vehicle> derailed due to end of track`, cause 3 `end_of_track`, with `physics.derailment new` it then
+runs straight on off the rails on the ground), and the AI sees a speed of 0 on it. `switch <delay> <track> 0` opens it
+again. A vehicle derails as soon as either of its bogies (the outer axles of the simulation) gets onto a closed
+derailer; until 2026-12 only the axle the vehicle is tied to counted, the trailing one in the direction of travel,
+which ran a bogie spacing (8.55 m on an EU07, 19.5 m on a coach) past the derailer first. The free end of a track
+(the piece the simulation makes past it, `auto_null`) still counts under the tied axle only, so that a vehicle standing
+over the end of its track at the start doesn't derail.
+
+The cases on `td_derailer.scn` (a derailer of 4 m of its own in the fields of td.scn) check it:
+`eu07_td_derailer_closed` (an EU07 with no driver at 15 km/h derails with its middle half a bogie spacing before the
+derailer, check `derails_at`), `_closed_old` (the same with `physics.derailment old`), `_closed_turned` (the EU07
+running rear first), `eu07_td_derailer_push` and `_push_other_end` (an EU07 pushing three coaches onto it, from either
+end: the first coach derails, the rest stays on the rails), `eu07_td_derailer_opened` (opened again before the train
+gets there: nothing derails), `sm42_td_derailer_ai_stops` (the AI stops before a closed derailer) and
+`sm42_td_derailer_ai_waits_opened` (with the shunting signal of the include by it, the AI goes on once it opens). A
+derailer of 4 m without the signal, opened again, leaves the AI standing before it (also on the build of 2026-11-27;
+with a derailer of 20 m it goes on): not a case yet.
+
 ## Building the caches of the world format
 
 ```
@@ -1072,6 +1094,9 @@ the row instead, logged by builds from this branch on.
   `physics.derailment new` the black box has the vehicle leave the track and come to rest off it; at rest its
   distance from the axis of the track (either side) and the distance it went on the ground are within the
   bounds, and it lies on its side, or not, as `lying` says.
+- `derails_at` `vehicle`, `point` (`[x, z]` of the scenery), `max_distance`: the black box has the vehicle
+  derail (with either derailment model) with its middle within `max_distance` metres of the point, in the plan:
+  where along the track it ran off the rails, e.g. at a closed derailer with its leading axle.
 - `consist_folds` `vehicles` (the names of the train front to back, comma separated), `min_bend`, optional
   `min_folds` (1), `alternate`, `both_sides`: with `physics.derailment new` the train came to rest folded up off
   the track: at least `min_folds` of the bends between neighbours at rest (the angle between their headings in the
