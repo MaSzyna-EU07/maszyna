@@ -1390,11 +1390,6 @@ void vulkan14_renderer::upload_light_header()
 	}
 }
 
-void vulkan14_renderer::upload_lights()
-{
-	upload_light_header();
-}
-
 void vulkan14_renderer::setup_matrices()
 {
 	OpenGLMatrices.mode(GL_PROJECTION);

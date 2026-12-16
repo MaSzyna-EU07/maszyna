@@ -9340,11 +9340,6 @@ bool editor_mode::is_command_processor() const
     return false;
 }
 
-bool editor_mode::focus_active()
-{
-    return m_focus_active;
-}
-
 void editor_mode::set_focus_active(bool isActive)
 {
     m_focus_active = isActive;

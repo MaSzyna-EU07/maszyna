@@ -451,13 +451,6 @@ glm::dvec3 TSegment::stray( glm::dvec3 const &Point, track_uneven::amounts const
     return result;
 }
 
-double TSegment::buckle_bend( double const Distance, double const Base ) const {
-    if( false == m_setting.buckled || false == m_pieces.empty() ) {
-        return 0.0;
-    }
-    return track_buckle::mean_bend( pOwner->buckle(), Distance, Base );
-}
-
 glm::dvec3 TSegment::across_at( double const Distance ) const {
     glm::dvec3 point;
     glm::dvec3 across;
@@ -479,7 +472,7 @@ glm::dvec3 TSegment::uneven_bend( double const Distance ) const {
         if( auto const direction { FastGetDirection( t, 0.1 / fLength ) }; on != At && glm::length( direction ) > 0.0 ) {
             point += direction * ( ( At - on ) / glm::length( direction ) );
         }
-        // the buckle left out: its curvature is taken on its own, see buckle_bend()
+        // the buckle left out: its curvature is taken on its own, see track_buckle::mean_bend()
         auto const offset { stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ) };
         if( world_geometry::curved_here() ) {
             // in the local axes of the body at the point, see uneven_on_body()
@@ -543,7 +536,7 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         return;
     }
     // direction and slope stay as designed: the physics takes the curve radius and the grade from them, and the curvature of a buckle
-    // on its own (buckle_bend())
+    // on its own (track_buckle::mean_bend())
     auto const gauge { std::max( std::abs( pOwner->fTrackWidth ), 0.1f ) };
     auto const amount { m_setting.uneven ? pOwner->uneven_at( fDistance, m_setting.path ) : track_uneven::amounts {} };
     if( world_geometry::curved_here() ) {

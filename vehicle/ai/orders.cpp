@@ -49,23 +49,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 
-std::array<std::string, 13> StopReasonTable = {
-    // przyczyny zatrzymania ruchu AI
-    "", // stopNone, //nie ma powodu - powinien jechać
-    "Off", // stopSleep, //nie został odpalony, to nie pojedzie
-    "Semaphore", // stopSem, //semafor zamknięty
-    "Time", // stopTime, //czekanie na godzinę odjazdu
-    "End of track", // stopEnd, //brak dalszej części toru
-    "Change direction", // stopDir, //trzeba stanąć, by zmienić kierunek jazdy
-    "Joining", // stopJoin, //zatrzymanie przy (p)odczepianiu
-    "Block", // stopBlock, //przeszkoda na drodze ruchu
-    "A command", // stopComm, //otrzymano taką komendę (niewiadomego pochodzenia)
-    "Out of station", // stopOut, //komenda wyjazdu poza stację (raczej nie powinna zatrzymywać!)
-    "Radiostop", // stopRadio, //komunikat przekazany radiem (Radiostop)
-    "External", // stopExt, //przesłany z zewnątrz
-    "Error", // stopError //z powodu błędu w obliczeniu drogi hamowania
-};
-
 // zamiana kodu rozkazu na opis
 std::string TController::Order2Str(DriverOrders Order) const {
     using enum DriverOrder;
@@ -893,14 +876,6 @@ void TController::OrdersInit(double fVel)
 #endif
     // McZapkie! - zeby w ogole AI ruszyl to musi wykonac powyzsze rozkazy
     // Ale mozna by je zapodac ze scenerii
-};
-
-std::string TController::StopReasonText() const
-{ // informacja tekstowa o przyczynie zatrzymania
-    if (eStopReason != 7) // zawalidroga będzie inaczej
-        return StopReasonTable[eStopReason];
-    else
-        return "Blocked by " + pVehicles[0]->PrevAny()->name();
 };
 
 //----------------------------------------------------------------------------------------------------------------------

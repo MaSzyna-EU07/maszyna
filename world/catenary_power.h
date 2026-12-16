@@ -118,16 +118,12 @@ public:
     void solve( double Dt );
     // napięcie węzła względem szyn
     double voltage( int Node ) const;
-    // napięcie w środku gałęzi (tam przyjmowany jest pojazd): średnia końców minus spadek na połówkach od jej własnego poboru
-    double branch_voltage( int Branch ) const;
     // napięcie w miejscu Position gałęzi (0 - koniec a, 1 - b) przy własnym poborze Current w tym miejscu
     double branch_voltage_at( int Branch, double Position, double Current ) const;
     // prąd w gałęzi od a do b (bez jej własnego poboru)
     double branch_current( int Branch ) const;
     // wyspa węzła (numer części obwodu połączonej gałęziami)
     int island( int Node ) const;
-    // jaka część rekuperacji pojazdów wyspy węzła została przyjęta przez sieć w ostatnim kroku (1 - całość)
-    double regen_scale( int Node ) const;
     // podział na wyspy po zmianie układu (solve robi to sam); czy wyspa węzła ma jakikolwiek zasilacz
     void prepare();
     bool island_powered( int Node ) const;
