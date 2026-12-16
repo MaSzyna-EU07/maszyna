@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/cpu_features.h"
 #include "utilities/crashdump_channel.h"
 #include "utilities/crashdump_wer.h"
-#include "utilities/sessionstate.h"
 #include "version_info.h"
 
 #include <werapi.h>

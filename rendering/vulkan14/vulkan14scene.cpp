@@ -739,7 +739,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		if (Global.gfx_dlss() || Global.GfxMetalfx())
+		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
@@ -2028,6 +2028,11 @@ void vulkan14_renderer::walk_cull_face(bool const Enabled)
 	m_draw->cullface = Enabled;
 }
 
+void vulkan14_renderer::walk_two_sided(bool const Enabled)
+{
+	m_draw->twosided = Enabled;
+}
+
 void vulkan14_renderer::walk_decal(bool const Enabled)
 {
 	auto &draw{*m_draw};
@@ -3122,7 +3127,12 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	if (auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE}; cull != draw.cull)
+	VkCullModeFlags cull{VK_CULL_MODE_NONE};
+	if (draw.cullface && (false == draw.twosided))
+	{
+		cull = draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
+	}
+	if (cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;

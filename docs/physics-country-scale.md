@@ -87,12 +87,16 @@ that it isn't a stage of its own any more:
 - The force steps (`UpdateForce()`, `FastUpdate()`) run in groups of vehicles acting on each other
   (`vehicle_table::update_steps_parallel()`), the groups being the islands of the earlier design.
 - The air exchange through the hoses goes a cluster of trains at a time on the pool.
+- With `physics.parallelchecks` (off by default) so do the checks of every vehicle that find the few with something to do: those
+  off the track, the pairs at the switches and the crossings, the derailments to tell and the buffer stops ahead
+  (`vehicle/dynamic/parallelchecks.h`). Each check changes nothing but its own vehicle, and what they find is taken in the order
+  of the table, so the results are those of one thread.
 - Each group draws from an engine of its own, seeded from the run's engine and the group, so a run of a seed gives the same draws
   whichever thread takes the group. Where the draws mustn't depend on what else the scenery holds (a test run without the assets,
   and the logic loaded by regions, `world.regions` of #676), each vehicle and each event draw from an engine keyed by their names
   (`own_draw_seed()`, `own_draw_key()`).
 - What stays serial: the movement along the tracks in `Update()`, with its side effects (the occupancy, the events to the queue, the
-  power drawn), and the contacts off the track and at the flanks.
+  power drawn), and what the contacts off the track, at the flanks and on the roads do to the vehicles.
 
 **What's left is for a network session only**, and so it comes with the multiplayer at the end:
 

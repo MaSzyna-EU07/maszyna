@@ -63,6 +63,23 @@ class DumpPathsTest(unittest.TestCase):
         self.assertTrue(all(place.startswith("0x") for place in places))
         self.assertEqual(dump_paths.places(minidump(["eu07.exe"]), "c:\\users\\"), [])
 
+    def test_a_hit_in_a_context_is_named_after_it(self) -> None:
+        text = "D:\\a\\_temp".encode("utf-16-le")
+        # a thread list of one thread (id 7) and an exception stream, each with a context behind them
+        directory, threads = 32, 32 + 2 * 12
+        exception = threads + 4 + dump_paths.THREAD_SIZE
+        contexts = exception + 168
+        dump = bytearray(contexts) + text + text
+        dump[:4] = b"MDMP"
+        struct.pack_into("<II", dump, 8, 2, directory)
+        struct.pack_into("<IIIIII", dump, directory, dump_paths.THREAD_LIST_STREAM, 4 + dump_paths.THREAD_SIZE, threads,
+                         dump_paths.EXCEPTION_STREAM, 168, exception)
+        struct.pack_into("<II", dump, threads, 1, 7)
+        struct.pack_into("<II", dump, threads + 4 + 40, len(text), contexts)
+        struct.pack_into("<II", dump, exception + 160, len(text), contexts + len(text))
+        self.assertEqual([place.split(" ", 1)[1] for place in dump_paths.places(bytes(dump), "d:\\a\\_temp")],
+                         ["(context of thread 7)", "(context of the exception)"])
+
     def test_not_a_minidump_is_refused(self) -> None:
         with self.assertRaises(ValueError):
             dump_paths.module_names(b"ELF\x00" + bytes(40))

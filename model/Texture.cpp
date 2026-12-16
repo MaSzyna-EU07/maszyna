@@ -27,7 +27,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
 #include "stb/stb_image.h"
-//#include <png.h>
 #include "dds-ktx/dds-ktx.h"
 #include "winheaders.h"
 

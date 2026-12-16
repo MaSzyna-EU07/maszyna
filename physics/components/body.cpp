@@ -396,7 +396,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		if (!TestFlag(RunningTrack.CategoryFlag, CategoryFlag))
 			Derail(WRONG_TRACK_TYPE);
 
-		// dL:=(V+AccS*dt/2)*dt;
 		// przyrost dlugosci czyli przesuniecie
 		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
 		if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
@@ -436,8 +435,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 
 double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const &NewRot)
 {
-	// physics::Vehicle::FastComputeMovement(dt, Shape, Track, NewLoc, NewRot);
-
 	location = NewLoc;
 	Rot = NewRot;
 
@@ -988,6 +985,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
+			note_meeting(end, dt);
 		}
 		else
 		{
@@ -1247,6 +1245,8 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 // held to what the rails take, shared as the slip of the vehicle as a whole does
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
+	auto rail{wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
+	rail.mu0 *= wheelsetAdhesion.SpeedFactor(travelSpeed);
 	WheelsetAdhesion::Inputs const inputs{
 	    .speed = travelSpeed,
 	    .radius = 0.5 * wheelDiameter,
@@ -1256,11 +1256,12 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .powered = nPoweredAxles,
 	    .tractiveForce = FTrain,
 	    .brakeForce = brakingForce,
-	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
+	    .rail = rail,
 	    .dt = dt,
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,
 	    .forceShares = circuitForceShares(),
+	    .forceDivisor = wheelsetForceDivisor,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
 	slippingWheels = wheelsetAdhesion.IsSlipping();

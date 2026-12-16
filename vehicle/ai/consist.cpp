@@ -429,15 +429,6 @@ bool TController::CheckVehicles(DriverOrders user)
         if( brake_setting::inspects_train( OrderCurrentGet(), user == DriverOrder::connect ) ) {
             // nastawianie hamulca do jazdy pociągowej
             AutoRewident();
-/*
-            if( ( true == drivingFlags.connect )
-                && ( true == OrderCurrentGet().HasAll(DriverOrder::connect) ) ) {
-                iCoupler = {}; // dalsza jazda manewrowa już bez łączenia
-                drivingFlags.connect = false; // zdjęcie flagi doczepiania
-                SetVelocity( 0, 0, stopJoin ); // wyłączyć przyspieszanie
-                JumpToNextOrder(); // wykonanie następnej komendy
-            }
-*/
         }
 
         // detect push-pull train configurations and mark them accordingly
