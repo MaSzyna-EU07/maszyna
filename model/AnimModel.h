@@ -196,13 +196,19 @@ public:
     // optional `scale <factor>` / `scale <x> <y> <z>` token inside a `node model` block.
     // Per-axis values let you stretch a model along a single dimension; uniform input
     // (single float) broadcasts to all three axes.
+    // NOTE: the bounding radius goes with the scale, so a radius worked out before is dropped, to be worked out anew when it's
+    // asked for. the cell holding the instance isn't stretched by this: the instance is taken out of the region and put back
+    // for that (scene::basic_editor::scale())
     inline
     void
         Scale( glm::vec3 const &Factor ) {
-            m_scale = glm::vec3(
+            glm::vec3 const scale {
                 Factor.x > 0.0f ? Factor.x : 1.0f,
                 Factor.y > 0.0f ? Factor.y : 1.0f,
-                Factor.z > 0.0f ? Factor.z : 1.0f ); }
+                Factor.z > 0.0f ? Factor.z : 1.0f };
+            if( scale != m_scale ) {
+                m_scale = scale;
+                m_area.radius = -1.f; } }
     inline
     void
         Scale( float const Factor ) {

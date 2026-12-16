@@ -532,7 +532,8 @@ public:
     void
         erase( Type_ *Node ) {
             auto &targetcell { cell( Node->location() ) };
-            // TODO: re-calculate bounding area after removal
+            // NOTE: the bounding area of the section isn't shrunk, it only ever grows, as the area of the cell does
+            // (basic_cell::erase()): too large an area costs some culling and nothing else
             targetcell.erase( Node ); }
     // registers provided node in the lookup directory of the section enclosing specified point
     template <class Type_>
