@@ -908,9 +908,8 @@ void roadpoint_node::prepare()
 		auto const &definition{m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]};
 		// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
 		auto *vehicle{new TDynamicObject()};
-		auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
-		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")};
-		if (length == 0.0)
+		if (auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
+		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")}; length == 0.0)
 		{
 			ErrorLog("Bad road point: vehicle \"" + definition.folder + "/" + definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
 			if (vehicle->MyTrack != nullptr)

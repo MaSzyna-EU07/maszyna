@@ -64,8 +64,7 @@ bool read_number(std::string_view const Text, float &Value)
 {
 	float value{0.f};
 	auto const *last{Text.data() + Text.size()};
-	auto const result{std::from_chars(Text.data(), last, value)};
-	if (result.ec != std::errc{} || result.ptr != last || false == std::isfinite(value))
+	if (auto const result{std::from_chars(Text.data(), last, value)}; result.ec != std::errc{} || result.ptr != last || false == std::isfinite(value))
 		return false;
 	Value = value;
 	return true;
@@ -316,8 +315,7 @@ void add_box(std::vector<world_vertex> &Output, box const &Box)
 		side.texture = {glm::vec2{0.f, 0.f}, glm::vec2{0.1f, 0.f}, glm::vec2{0.1f, tall}, glm::vec2{0.f, tall}};
 		side.twosided = false;
 		// the sides look away from the middle of the box
-		auto const outside{0.5 * (base[idx] + base[next]) - Box.centre};
-		if (glm::dot(glm::cross(side.points[1] - side.points[0], side.points[3] - side.points[0]), outside) < 0.0)
+		if (auto const outside{0.5 * (base[idx] + base[next]) - Box.centre}; glm::dot(glm::cross(side.points[1] - side.points[0], side.points[3] - side.points[0]), outside) < 0.0)
 			std::swap(side.points[1], side.points[3]);
 		add_sheet(Output, side);
 	}

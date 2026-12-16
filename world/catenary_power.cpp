@@ -796,8 +796,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
 bool mapping::locate( std::size_t const Span, double Along, int &Branch, double &Position ) const {
     if( Span >= branch.size() ) { return false; }
     Along = std::clamp( Along, 0.0, 1.0 );
-    auto const gapped { Span < spans.size() && spans[ Span ].gap[ 0 ] >= 0.0 && spans[ Span ].gap[ 1 ] > spans[ Span ].gap[ 0 ] };
-    if( false == gapped ) {
+    if( auto const gapped { Span < spans.size() && spans[ Span ].gap[ 0 ] >= 0.0 && spans[ Span ].gap[ 1 ] > spans[ Span ].gap[ 0 ] }; false == gapped ) {
         Branch = branch[ Span ];
         Position = Along;
         return Branch >= 0;

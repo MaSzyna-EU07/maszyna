@@ -109,8 +109,7 @@ void encode_heights(std::vector<float> const &Heights, std::vector<std::uint8_t>
 		return;
 	auto const [low, high]{std::minmax_element(Heights.begin(), Heights.end())};
 	auto const base{static_cast<std::int64_t>(std::floor(*low / height_step))};
-	auto const top{static_cast<std::int64_t>(std::ceil(*high / height_step))};
-	if (top - base > 0xffff || base < std::numeric_limits<std::int32_t>::min() || top > std::numeric_limits<std::int32_t>::max())
+	if (auto const top{static_cast<std::int64_t>(std::ceil(*high / height_step))}; top - base > 0xffff || base < std::numeric_limits<std::int32_t>::min() || top > std::numeric_limits<std::int32_t>::max())
 	{
 		// too high a range for the steps: kept as they are
 		put<std::uint8_t>(Out, 1);

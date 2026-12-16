@@ -273,8 +273,7 @@ class conversion_renderer : public null_renderer
 			replace_slashes(name);
 			erase_leading_slashes(name);
 		}
-		auto const lookup{m_lookup.find(name)};
-		if (lookup != m_lookup.end())
+		if (auto const lookup{m_lookup.find(name)}; lookup != m_lookup.end())
 		{
 			return lookup->second;
 		}

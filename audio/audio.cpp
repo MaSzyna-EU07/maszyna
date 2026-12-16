@@ -177,8 +177,7 @@ struct buffer_manager::decoder {
 		if( Item->done ) {
 			return;
 		}
-		auto const lookup { std::find( std::begin( queue ), std::end( queue ), Item ) };
-		if( lookup != std::end( queue ) ) {
+		if( auto const lookup { std::find( std::begin( queue ), std::end( queue ), Item ) }; lookup != std::end( queue ) ) {
 			queue.erase( lookup );
 			lock.unlock();
 			decode( *Item );
