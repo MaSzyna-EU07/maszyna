@@ -3730,6 +3730,11 @@ void opengl46_renderer::Terrain_Release(material_handle const Material)
 	m_terrainmaterials.release(Material);
 }
 
+void opengl46_renderer::Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint)
+{
+	m_terrainmaterials.SetGrass(Material, Paint);
+}
+
 void opengl46_renderer::Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	m_grass.update(Kinds, Chunks);

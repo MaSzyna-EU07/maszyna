@@ -136,6 +136,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	material_handle Terrain_Material(material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
 	                                 int const HoleSamples = 0, std::uint8_t const *Holes = nullptr) override;
 	void Terrain_Release(material_handle const Material) override;
+	void Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint) override;
 	void Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks) override;
 	// shaders
 	std::shared_ptr<gfx::shader_program> Fetch_Shader(std::string const &name) override;

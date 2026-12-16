@@ -58,6 +58,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
+	# and the colour of the grass on the ground beyond the reach of its blades
+	"${CMAKE_SOURCE_DIR}/rendering/common/fargrass.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)

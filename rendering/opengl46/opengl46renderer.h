@@ -147,6 +147,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void
         Terrain_Release( material_handle const Material ) override;
     void
+        Terrain_Material_Grass( material_handle const Material, gfx::far_grass_paint const &Paint ) override;
+    void
         Terrain_Grass( std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks ) override;
     // shader methods
     auto Fetch_Shader( std::string const &name ) -> std::shared_ptr<gfx::shader_program> override;

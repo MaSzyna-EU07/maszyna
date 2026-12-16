@@ -1574,6 +1574,16 @@ void vulkan14_renderer::Terrain_Release(material_handle const Material)
 	}
 }
 
+void vulkan14_renderer::Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	if (m_context && m_context->scene.terrain)
+	{
+		m_context->scene.terrain->SetGrass(Material, Paint);
+	}
+}
+
 void vulkan14_renderer::Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)

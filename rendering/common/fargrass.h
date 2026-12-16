@@ -1,0 +1,76 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <vector>
+#include <glm/glm.hpp>
+
+#include "rendering/grasskind.h"
+
+namespace gfx
+{
+
+// the grass through the year, by the day of the year: x how dry it is, y how fresh (the green of spring), z how grown (share
+// of the height). the turns follow the seasons of the textures (world_environment::compute_season(): winter till day 65,
+// spring till 158, summer till 252, autumn till 341): dormant and dry in winter, greening up and growing through spring,
+// fresh in May, drying out from August, the dry grass lying lower towards winter
+glm::vec3 GrassSeason(int const Yearday);
+
+// the distances of the grass of a frame (as grass_field::frame_draw::lod: where it thins out, where it fades, where it ends) by
+// gfx.grass.distance and gfx.grass.fadedistance
+glm::vec4 GrassFrameLod(float const Distance, float const FadeDistance);
+
+// the distances of a kind (as grass_field::frame_draw::lod: where it thins out, where it fades, where it ends) and how much wider
+// its blades grow as fewer of them are drawn (the power of the share); the grass has those of the frame (Frame), a crop with a
+// reach of its own thins out later and keeps the field covered. Crops: gfx.grass.crops
+glm::vec4 GrassKindLod(gfx::grass_kind const &Kind, glm::vec4 const &Frame, float const Crops);
+
+// a kind which is a crop: a plant, or a kind with a reach of its own
+bool GrassKindIsCrop(gfx::grass_kind const &Kind);
+
+// whether the blades of a kind are drawn: with gfx.grass.crops 0 the crops (a plant, or a kind with a reach of its own) aren't
+bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops);
+
+// the colour of a field of the kind seen from afar (linear rgb), at the time of the year Season (as GrassSeason()): the tops of
+// the blades over their roots, dried out and greened up as the blades of grass_plant.glsl are on average, the heads of a crop
+glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season);
+
+// the grass painted on a chunk of the heightmap terrain, for the ground beyond the reach of the blades (gfx.grass.far)
+struct far_grass_paint
+{
+	int side{0}; // samples along a side; 0: no grass
+	std::vector<std::uint8_t> density; // side x side, the densities of the kinds in rgba, rows of growing z
+	std::array<gfx::grass_kind, 4> kinds{};
+	std::array<bool, 4> used{}; // the kinds of the channels
+};
+
+// the paint of a chunk: Samples + 1 samples along a side, the densities planar per kind of the chunk (Kinds: indices into
+// Palette, -1 unused), as gfx::grass_chunk has them
+far_grass_paint FarGrassPaint(int const Samples, std::uint8_t const *Density, std::array<int, 4> const &Kinds, std::vector<gfx::grass_kind> const &Palette);
+
+// what the far grass of every chunk is drawn with in a frame
+struct far_grass_frame
+{
+	glm::vec3 season{0.f}; // GrassSeason()
+	glm::vec4 lod{0.f}; // of the grass of the frame, as grass_field::frame_draw::lod
+	float crops{1.f}; // gfx.grass.crops
+	bool operator==(far_grass_frame const &) const = default;
+};
+
+// the table of the layers of a terrain chunk (mat_terrain.glsl) with the far grass of the chunk under it. Layers: the table of the
+// layers, Columns wide and two rows high, as rgba; Width, Height: of the table given back, the same as the table of the layers
+// when the paint has no grass. under the layers: a row of the colours of the kinds (FarGrassColour(), a: whether the kind is
+// drawn), a row of the distances the ground takes them over at (x: where the blades start to fade, y: where they end) with the
+// samples along a side in x of its fifth texel, and the side x side densities of the kinds, 0..1
+std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Columns, far_grass_paint const &Paint, far_grass_frame const &Frame, int &Width, int &Height);
+
+} // namespace gfx

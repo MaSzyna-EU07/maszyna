@@ -327,6 +327,10 @@ class terrain_streamer
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
+	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
+	void updateFarGrass(editor_terrain &Chunk) const;
+	// the far grass of every chunk is given anew: the grass palette changed
+	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
 	void upload_shape_material(editor_terrain &Chunk);
 	// takes the chunk out of the scene, its geometry slot and material given back

@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/terrainmaterials.h"
 
 #include "rendering/common/shadersource.h"
+#include "simulation/simulationtime.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -286,6 +288,8 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 	}
 	entry.count = count;
 	entry.layers = indices;
+	// the chunk gives its grass again after the material (SetGrass())
+	entry.grass = far_grass_paint{};
 	for (std::size_t i = 0; i < count; ++i)
 		entry.rotations[i] = Layers[i].rotation;
 	write_table(entry);
@@ -310,7 +314,7 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 void terrain_materials::write_table(slot const &Slot)
 {
 	// what the layers are: index in the arrays, repeat, which maps they have, reflection
-	std::array<float, max_layers * 2 * 4> table{};
+	std::vector<float> table(max_layers * 2 * 4, 0.f);
 	for (std::size_t i = 0; i < Slot.count; ++i)
 	{
 		auto const &layer{m_layers[Slot.layers[i]]};
@@ -324,7 +328,11 @@ void terrain_materials::write_table(slot const &Slot)
 		table[(max_layers + i) * 4 + 1] = static_cast<float>(std::cos(angle));
 		table[(max_layers + i) * 4 + 2] = static_cast<float>(std::sin(angle));
 	}
-	gpu_table(Slot.table, table.data());
+	auto width{static_cast<int>(max_layers)};
+	auto height{2};
+	if (m_grassframe != far_grass_frame{})
+		table = FarGrassTable(table, width, Slot.grass, m_grassframe, width, height);
+	gpu_table(Slot.table, table.data(), width, height);
 	gpu_changed();
 }
 
@@ -358,7 +366,35 @@ void terrain_materials::release(material_handle const Material)
 	if (lookup == m_slotof.end() || false == m_slots[lookup->second].used)
 		return;
 	m_slots[lookup->second].used = false;
+	m_slots[lookup->second].grass = far_grass_paint{};
 	m_free.push_back(lookup->second);
+}
+
+void terrain_materials::SetGrass(material_handle const Material, far_grass_paint const &Paint)
+{
+	auto const lookup{m_slotof.find(Material)};
+	if (lookup == m_slotof.end() || false == m_slots[lookup->second].used)
+		return;
+	auto &entry{m_slots[lookup->second]};
+	entry.grass = Paint;
+	write_table(entry);
+}
+
+void terrain_materials::updateGrass()
+{
+	far_grass_frame frame;
+	if (Global.gfx_grass && Global.gfx_grass_far)
+	{
+		frame.season = GrassSeason(simulation::Time.year_day());
+		frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
+		frame.crops = Global.gfx_grass_crops;
+	}
+	if (frame == m_grassframe)
+		return;
+	m_grassframe = frame;
+	for (auto const &entry : m_slots)
+		if (entry.used && entry.grass.side > 0)
+			write_table(entry);
 }
 
 bool terrain_materials::copy_layer(layer &Layer)
@@ -392,7 +428,10 @@ bool terrain_materials::copy_layer(layer &Layer)
 
 void terrain_materials::update()
 {
-	if (false == m_pending || m_state <= 0)
+	if (m_state <= 0)
+		return;
+	updateGrass();
+	if (false == m_pending)
 		return;
 
 	gpu_begin_copies();

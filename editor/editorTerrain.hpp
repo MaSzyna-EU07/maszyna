@@ -78,6 +78,7 @@ class editor_terrain
 	int m_stride{0}; // of the mesh in the slot, 0: none yet
 	std::uint64_t m_builtversion{0}; // shape version the mesh was made from
 	std::uint64_t m_paintedversion{0}; // paint version the material was made from
+	std::uint64_t m_grassedversion{0}; // grass version the far grass of the material was made from (gfx.grass.far)
 	bool m_neighbours{false}; // a neighbour came or changed, the edges of the mesh are to be made again
 	bool m_building{false}; // a mesh is being made by a worker
 	material_handle m_material{null_handle};
