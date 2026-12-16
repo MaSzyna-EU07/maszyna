@@ -2097,7 +2097,11 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
             [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
                 return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
     }
-    auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed ]( std::size_t const Group ) {
+    // the moves along the tracks made ahead need the vehicles next to each one in its group: not when they are groups of one vehicle
+    // each. nor in a view (world_geometry::view_scope) of this thread, which the threads of worker_pool don't have
+    auto const ahead { ( false == counts.movementSerial ) && ( world_geometry::current_view() == nullptr ) };
+    m_trackmoves.assign( itemcount, TDynamicObject::TrackMove::still );
+    auto const movement = [ this, &moving, &Coarse, Deltatime, Totaltime, seed, ahead ]( std::size_t const Group ) {
         auto const &members { m_groups[ m_movinggroups[ Group ] ] };
         lazy_random_engine engine;
         engine.seed[ 0 ] = seed;
@@ -2109,6 +2113,9 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
                 timed( update_time( index ), [ this, index, &Coarse, Deltatime, Totaltime ]() {
                     m_items[ index ]->UpdateMovement( step_time( Coarse, index, Deltatime, Totaltime ), Totaltime ); } );
             }
+        }
+        if( ahead ) {
+            move_ahead( members );
         }
         set_thread_lazy_random_engine( threadengine ); };
     // a thread for each MOVING_PER_THREAD vehicles moving, up to all the cores and the groups: with fewer, waking the threads takes
@@ -2122,10 +2129,37 @@ vehicle_table::update_movement( double const Deltatime, double const Totaltime, 
     counts.movementGroups = static_cast<unsigned int>( m_movinggroups.size() );
     if( threads > 1 ) {
         Workers().run( m_movinggroups.size(), threads, movement );
-        return;
     }
-    for( std::size_t group = 0; group < m_movinggroups.size(); ++group ) {
-        movement( group );
+    else {
+        for( std::size_t group = 0; group < m_movinggroups.size(); ++group ) {
+            movement( group );
+        }
+    }
+    counts.movedAhead = static_cast<unsigned int>( std::ranges::count( m_trackmoves, TDynamicObject::TrackMove::alone ) );
+}
+
+// the moves along the tracks of the stage after the movement of update_staged() which touch the vehicle alone, made ahead of that
+// stage for the Members of a group, right after their movement and on its thread (TDynamicObject::moveAhead()). the stage after
+// the movement goes one vehicle after another in the order of the table; a vehicle whose part of it looks at the vehicles next to it
+// would see those moved ahead where it would see them unmoved (track_moves::LeaveNextToWatchers()): a vehicle watching for forked
+// running leaves the vehicles next to it to that stage, and a vehicle derailing leaves its whole group, the vehicles it pulls off
+// the rails looking at theirs in turn. the vehicles next to each vehicle are in its group (make_groups()), so the group decides
+// alone. the moves of the vehicles are then those of the stage after the movement making all of them, whatever the threads, but
+// for one thing: an instant event of that stage (an updatevalues add, Lua with no delay) run by a vehicle which isn't moved ahead
+// sees the vehicles after it in the table moved already
+void
+vehicle_table::move_ahead( std::vector<std::uint32_t> const &Members ) {
+
+    for( auto const index : Members ) {
+        m_trackmoves[ index ] = m_items[ index ]->trackMoveAhead( m_stages[ index ] );
+    }
+    track_moves::LeaveNextToWatchers( Members, m_trackmoves, [ this ]( std::uint32_t const Index ) {
+        return m_facts[ Index ].neighbours; } );
+    for( auto const index : Members ) {
+        if( m_trackmoves[ index ] == TDynamicObject::TrackMove::alone ) {
+            timed( update_time( index ), [ this, index ]() {
+                m_items[ index ]->moveAhead(); } );
+        }
     }
 }
 

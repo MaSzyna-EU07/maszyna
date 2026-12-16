@@ -427,6 +427,37 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
     }
 };
 
+path_move::Axle TTrackFollower::PathState( bool const Events ) const {
+
+    path_move::Axle state;
+    state.track = ( pCurrentTrack != nullptr );
+    state.segment = ( pCurrentSegment != nullptr );
+    state.facingEntry = ( m_facingentry != nullptr );
+    // the events are looked up only when they count (path_move::Stays())
+    state.events = Events && state.track && state.segment && ( false == state.facingEntry ) && pCurrentTrack->has_events();
+    state.distance = fCurrentDistance;
+    state.direction = fDirection;
+    state.length = state.segment ? pCurrentSegment->GetLength() : 0.0;
+    return state;
+}
+
+bool TTrackFollower::StaysOnPath( double const Distance ) const {
+
+    return path_move::Stays( PathState( true ), Distance );
+}
+
+bool TTrackFollower::LeavesPath( double const Distance ) const {
+
+    return path_move::Leaves( PathState( false ), Distance );
+}
+
+void TTrackFollower::MoveOnPath( double const Distance ) {
+
+    // Move() with no events to queue and no track to change: the place on the path, and in the world
+    fCurrentDistance = path_move::End( fCurrentDistance, Distance, fDirection );
+    ComputatePosition();
+}
+
 int TTrackFollower::Path() const {
 
     if( pCurrentTrack == nullptr || pCurrentTrack->SwitchExtension == nullptr ) { return 0; }
