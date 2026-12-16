@@ -59,7 +59,7 @@ extern char **environ;
 #include "widgets/weatherpanel.h"
 #include "simulation/blackboxrecorder.h"
 #include "utilities/Timer.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "rendering/renderer.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"

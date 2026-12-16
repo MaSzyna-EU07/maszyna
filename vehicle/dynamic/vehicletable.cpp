@@ -52,7 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/hosetrains.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"

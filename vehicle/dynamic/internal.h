@@ -45,7 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/parallelchecks.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"

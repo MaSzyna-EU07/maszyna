@@ -28,7 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/texturealpha.h"
 #include "stb/stb_image.h"
 #include "dds-ktx/dds-ktx.h"
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 #include <bit>
 #include <format>
