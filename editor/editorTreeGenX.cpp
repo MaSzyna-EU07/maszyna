@@ -48,17 +48,18 @@ std::string question(std::string_view const Service, std::string_view const Laye
 
 char kind_letter(trees::cover const Kind)
 {
+	using enum trees::cover;
 	switch (Kind)
 	{
-	case trees::cover::forest:
+	case forest:
 		return 'f';
-	case trees::cover::young:
+	case young:
 		return 'y';
-	case trees::cover::trees:
+	case trees:
 		return 't';
-	case trees::cover::bushes:
+	case bushes:
 		return 'b';
-	case trees::cover::none:
+	case none:
 	default:
 		return '-';
 	}
@@ -66,32 +67,34 @@ char kind_letter(trees::cover const Kind)
 
 trees::cover kind_of_letter(char const Letter)
 {
+	using enum trees::cover;
 	switch (Letter)
 	{
 	case 'f':
-		return trees::cover::forest;
+		return forest;
 	case 'y':
-		return trees::cover::young;
+		return young;
 	case 't':
-		return trees::cover::trees;
+		return trees;
 	case 'b':
-		return trees::cover::bushes;
+		return bushes;
 	default:
-		return trees::cover::none;
+		return none;
 	}
 }
 
 char leaves_letter(trees::leaf_kind const Leaves)
 {
+	using enum trees::leaf_kind;
 	switch (Leaves)
 	{
-	case trees::leaf_kind::conifer:
+	case conifer:
 		return 'c';
-	case trees::leaf_kind::broadleaf:
+	case broadleaf:
 		return 'b';
-	case trees::leaf_kind::mixed:
+	case mixed:
 		return 'm';
-	case trees::leaf_kind::unknown:
+	case unknown:
 	default:
 		return '-';
 	}
@@ -99,16 +102,17 @@ char leaves_letter(trees::leaf_kind const Leaves)
 
 trees::leaf_kind leaves_of_letter(char const Letter)
 {
+	using enum trees::leaf_kind;
 	switch (Letter)
 	{
 	case 'c':
-		return trees::leaf_kind::conifer;
+		return conifer;
 	case 'b':
-		return trees::leaf_kind::broadleaf;
+		return broadleaf;
 	case 'm':
-		return trees::leaf_kind::mixed;
+		return mixed;
 	default:
-		return trees::leaf_kind::unknown;
+		return unknown;
 	}
 }
 
@@ -205,14 +209,15 @@ void forest_map::put(double const East, double const North, trees::forest_record
 
 void forest_map::counts(std::size_t &Forest, std::size_t &Trees, std::size_t &None) const
 {
+	using enum trees::cover;
 	Forest = 0;
 	Trees = 0;
 	None = 0;
 	for (auto const &[key, record] : m_cells)
 	{
-		if (record.kind == trees::cover::forest || record.kind == trees::cover::young)
+		if (record.kind == forest || record.kind == young)
 			++Forest;
-		else if (record.kind == trees::cover::none)
+		else if (record.kind == none)
 			++None;
 		else
 			++Trees;

@@ -447,20 +447,21 @@ std::string locale::label_cab_control(std::string const &Label)
 
 const std::string& locale::coupling_name(int c)
 {
+	using enum Coupling;
 	static std::unordered_map<Coupling, std::string> coupling_names =
 	{
-	    { Coupling::none, STRN("faux") },
-	    { Coupling::coupler, STRN("coupler") },
-	    { Coupling::brakeHose, STRN("brake hose") },
-	    { Coupling::control, STRN("control") },
-	    { Coupling::highVoltage, STRN("high voltage") },
-	    { Coupling::gangway, STRN("gangway") },
-	    { Coupling::mainHose, STRN("main hose") },
-	    { Coupling::heating, STRN("heating") },
-	    { Coupling::permanent, STRN("permanent") },
-        { Coupling::power24v, STRN("power 24V") },
-        { Coupling::power110v, STRN("power 110V") },
-        { Coupling::power3x400v, STRN("power 3x400V") },
+	    { none, STRN("faux") },
+	    { coupler, STRN("coupler") },
+	    { brakeHose, STRN("brake hose") },
+	    { control, STRN("control") },
+	    { highVoltage, STRN("high voltage") },
+	    { gangway, STRN("gangway") },
+	    { mainHose, STRN("main hose") },
+	    { heating, STRN("heating") },
+	    { permanent, STRN("permanent") },
+        { power24v, STRN("power 24V") },
+        { power110v, STRN("power 110V") },
+        { power3x400v, STRN("power 3x400V") },
 	};
 
 	static std::string unknown(STRN("unknown"));

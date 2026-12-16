@@ -615,21 +615,22 @@ geometry_bank::settled( float const Priority ) {
 // a streamed bank noted as used, and asked of the streamer when its data isn't there
 void
 geometry_bank::touch( float const Priority ) {
+    using enum residency;
 
     if( false == streamed() ) { return; }
     m_lastused.store( geometry_streamer::now() );
     auto current { state() };
     // a bank whose load failed is asked for again once in a while: a read error that passes (an antivirus, a lock of the file)
     // doesn't leave the model undrawn till a restart
-    if( ( current == residency::failed ) && retry_due_() ) {
-        auto expected { residency::failed };
-        if( m_residency.compare_exchange_strong( expected, residency::absent ) ) {
-            current = residency::absent;
+    if( ( current == failed ) && retry_due_() ) {
+        auto expected { failed };
+        if( m_residency.compare_exchange_strong( expected, absent ) ) {
+            current = absent;
         }
     }
     // a bank being loaded is asked for again only when it's wanted sooner, so the queue of the streamer isn't locked by every draw
-    if( ( current == residency::absent )
-     || ( ( current == residency::loading ) && ( Priority < requested_priority() ) ) ) {
+    if( ( current == absent )
+     || ( ( current == loading ) && ( Priority < requested_priority() ) ) ) {
         geometry_streamer::instance().request( *this, Priority );
     }
 }

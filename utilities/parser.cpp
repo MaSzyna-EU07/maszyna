@@ -858,17 +858,18 @@ void cParser::recordToken(std::string const &Token)
 
 void cParser::replaySideEffects()
 {
+	using enum parser_tape::entry_kind;
 	while (true)
 	{
 		switch (m_replay->next_kind())
 		{
-		case parser_tape::entry_kind::group_create:
+		case group_create:
 			scene::Groups.create();
 			break;
-		case parser_tape::entry_kind::group_close:
+		case group_close:
 			scene::Groups.close();
 			break;
-		case parser_tape::entry_kind::terrain_skipped:
+		case terrain_skipped:
 			++Global.file_binary_terrain_skipped;
 			break;
 		default:

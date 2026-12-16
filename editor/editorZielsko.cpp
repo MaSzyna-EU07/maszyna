@@ -78,6 +78,7 @@ class zip_stream
 	// false once the zip can't be read on
 	bool feed(std::uint8_t const *Data, std::size_t Size)
 	{
+		using enum step;
 		if (m_finished)
 			return true;
 		if (m_offset > 0 && m_offset >= m_pending.size() / 2)
@@ -86,10 +87,10 @@ class zip_stream
 			m_offset = 0;
 		}
 		m_pending.insert(m_pending.end(), Data, Data + Size);
-		auto more{step::entry};
-		while (more == step::entry)
+		auto more{entry};
+		while (more == entry)
 			more = next();
-		return more != step::broken;
+		return more != broken;
 	}
 	std::string const &error() const { return m_error; }
 
