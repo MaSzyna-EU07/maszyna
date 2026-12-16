@@ -609,6 +609,9 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 
 	if (Global.ParserLogIncludes) {
 		if (isTerrain) WriteLog("including terrain: " + includefile);
+		else {
+			// WriteLog("including: " + includefile);
+		}
 	}
 
 	auto includeparameters{readParameters(srcParser)};

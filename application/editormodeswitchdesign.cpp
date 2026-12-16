@@ -94,7 +94,7 @@ void mark(int &Pointing, int const Value)
 bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool const Editable, int &Pointing, int const Pointed)
 {
 	bool changed{false};
-	std::array kinds{STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
+	char const *kinds[] = {STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
 	ImGui::PushID(Id);
 	if (false == Editable)
 		ImGui::BeginDisabled();
@@ -110,7 +110,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 		ImGui::SameLine();
 		auto kind{static_cast<int>(kind_of(part))};
 		ImGui::SetNextItemWidth(130.0f);
-		if (ImGui::Combo("##kind", &kind, kinds.data(), static_cast<int>(kinds.size())))
+		if (ImGui::Combo("##kind", &kind, kinds, 3))
 		{
 			set_kind(part, static_cast<part_kind>(kind));
 			changed = true;
@@ -739,11 +739,11 @@ void editor_mode::render_switch_designer()
 			changed = true;
 		}
 		item_tooltip("The name of the template, as the switch tool lists it");
-		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
+		char const *types[] = {STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
 		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
 		field_row("Type##designtype");
-		if (ImGui::Combo("##designtype", &type, types.data(), static_cast<int>(types.size())))
+		if (ImGui::Combo("##designtype", &type, types, 4))
 		{
 			entry.type = codes[type];
 			if (type > 0 && entry.stagger <= 0.0)

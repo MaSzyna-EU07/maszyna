@@ -1884,7 +1884,7 @@ void eu07m_model_panel::renderList()
 
 void eu07m_model_panel::render_lights_page()
 {
-	if (m_placing.has_value())
+	if (m_placing)
 	{
 		ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
 		if (ImGui::Button(STR_C("Cancel")))
