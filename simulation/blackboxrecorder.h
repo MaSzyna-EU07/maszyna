@@ -133,7 +133,7 @@ private:
 	double m_cabdue{0.0};
 	double m_tapedue{0.0};
 	// the names of the logs begun by the recording
-	std::set<std::string> m_tapes;
+	std::set<std::string, std::less<>> m_tapes;
 	double m_lookdue{0.0};
 	double m_keyframedue{0.0};
 	std::unordered_map<TDynamicObject const *, vehicle_entry> m_vehicles;

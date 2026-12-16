@@ -230,7 +230,7 @@ outlet_map collect_outlets( std::unordered_map<std::string, bool> &used ) {
         if( station == nullptr ) { continue; }
         for( std::size_t outlet = 0; outlet < station->outlets.size(); ++outlet ) {
             if( false == station->outlets[ outlet ].disconnector.empty() ) {
-                outletof.emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
+                outletof.try_emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
                 used.emplace( station->name, true );
             }
         }

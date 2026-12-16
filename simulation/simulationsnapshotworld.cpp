@@ -1355,7 +1355,7 @@ void apply_regions(document const &Document, apply_summary &Summary)
 			++Summary.skipped;
 			continue;
 		}
-		states.emplace(*region, std::move(*state));
+		states.try_emplace(*region, std::move(*state));
 		++Summary.entries;
 	}
 	for (auto const *entry : Document.of("deferred"))
