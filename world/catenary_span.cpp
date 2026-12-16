@@ -431,7 +431,7 @@ read_metal( std::string const &Line, int const Linenumber ) {
     if( !( stream >> metal ) ) { return; } // pusty wiersz
     catenary_metal value {};
     stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
-    static std::map<std::string, int, std::less<>> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
+    static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
     static std::map<std::string, int> const partindices { { "wire", 0 }, { "fitting", 1 } };
     static std::map<std::string, int> const stateindices { { "new", 0 }, { "worn", 1 }, { "black", 2 }, { "tarnished", 3 } };
     auto const metalindex { word_index( metalindices, metal ) };
