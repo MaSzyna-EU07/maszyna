@@ -10384,11 +10384,35 @@ catenary_scene_add( std::string const &File, catenary::suspension const &Data ) 
     return index;
 }
 
+namespace {
+
+// zmienił się tylko wskaźnik We wysięgnika (rodzaj, zużycie, lico, położenie; użytkownik 2026-12-17: każda zmiana przycinała na pół
+// sekundy): druty, słup i wszystko, co od nich zależy, zostaje, więc bez przęseł łańcucha, kotwień i uszynienia
+bool
+only_sign_changed( catenary::suspension const &Old, catenary::suspension const &New ) {
+    if( Old.sign == New.sign && Old.sign_skin == New.sign_skin && Old.sign_back == New.sign_back && Old.sign_above == New.sign_above ) { return false; }
+    auto same { New };
+    same.sign = Old.sign;
+    same.sign_skin = Old.sign_skin;
+    same.sign_back = Old.sign_back;
+    same.sign_above = Old.sign_above;
+    return catenary::write_suspension( same ) == catenary::write_suspension( Old );
+}
+
+} // namespace
+
 bool
 catenary_scene_update( std::size_t const Index, catenary::suspension const &Data ) {
 
     if( Index >= Suspensions.size() || Suspensions[ Index ].removed ) { return false; }
     auto &suspension { Suspensions[ Index ] };
+    // sam wskaźnik We: od nowa tylko ten wysięgnik (only_sign_changed)
+    if( only_sign_changed( suspension.data, Data ) ) {
+        suspension.data = Data;
+        mark_changed( suspension.file );
+        reassemble( Index );
+        return true;
+    }
     // słup przesunięty albo zmieniony: wysięgniki, które zostają na starym miejscu, składają się od nowa bez niego
     auto const before { suspension.data.has_pole ? pole_group( Index ) : std::vector<std::size_t>{} };
     suspension.data = Data;
