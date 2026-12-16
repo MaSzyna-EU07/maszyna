@@ -783,7 +783,7 @@ TEST_CASE("a segment taken over from the cache written before holds an include w
 	std::vector<world_logic_cache::segment> full;
 	REQUIRE(world_logic_cache::split_tape(edited.tape, edited.files, edited.includes, fulltable, full).empty());
 	REQUIRE(full[1].opening != none);
-	auto const take{[&edited, &folder, engine](std::vector<world_logic_cache::segment> &Taken) {
+	auto const take{[&edited, &folder](std::vector<world_logic_cache::segment> &Taken) {
 		world_logic_cache::earlier_cache earlier;
 		REQUIRE(world_logic_cache::read_earlier(folder.path("a.logic.eu07"), folder.path(), engine, earlier).empty());
 		auto table{edited.table};
@@ -2100,7 +2100,7 @@ TEST_CASE("a region replayed from the statements and the tapes kept replays what
 	CHECK_FALSE(replayed_of(table, none, tapes, 5).has_value());
 
 	auto const used{world_logic_cache::SegmentsInUse(table, tapes.size(), kept)};
-	std::vector<std::size_t> const sizes{tapes[0].tape.size(), tapes[1].tape.size()};
+	std::vector const sizes{tapes[0].tape.size(), tapes[1].tape.size()};
 	auto const keptstatements{world_logic_cache::KeepStatements(table, kept, sizes)};
 	// the table goes, as state_serializer::trimRegions() lets it go
 	world_logic_cache::statement_table emptied;

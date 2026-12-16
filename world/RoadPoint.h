@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -113,7 +114,7 @@ class roadpoint_node : public scene::basic_node
 	void define(state const &State);
 	// scenery keyword for specified kind of point, and the statement closing its entry
 	static std::string keyword(kind_type const Kind);
-	static bool is_keyword(std::string const &Type);
+	static bool is_keyword(std::string_view Type);
 	// reads vehicles out of a text. each is given the way vehicles are put in a scenery, or, if there's no such entry
 	// in the text, as "<folder> <skin> <type> [<load> <load type>]" on a line of its own
 	static std::vector<vehicle_data> parse_vehicles(std::string const &Text);
@@ -141,7 +142,7 @@ class roadpoint_node : public scene::basic_node
 	{
 		return m_stops;
 	}
-	std::vector<TTrack *> const &lanes() const
+	std::span<TTrack const *const> lanes() const
 	{
 		return m_lanes;
 	}

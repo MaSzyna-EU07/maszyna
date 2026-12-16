@@ -106,7 +106,7 @@ template <typename Type_> void put(std::string &Output, Type_ Value)
 	std::memcpy(bytes, &Value, sizeof(Type_));
 	if (std::endian::native != std::endian::little)
 	{
-		std::reverse(std::begin(bytes), std::end(bytes));
+		std::ranges::reverse(bytes);
 	}
 	Output.append(bytes, sizeof(Type_));
 }
@@ -129,7 +129,7 @@ class data_reader
 		std::memcpy(bytes, m_data + m_position, sizeof(Type_));
 		if (std::endian::native != std::endian::little)
 		{
-			std::reverse(std::begin(bytes), std::end(bytes));
+			std::ranges::reverse(bytes);
 		}
 		std::memcpy(&value, bytes, sizeof(Type_));
 		m_position += sizeof(Type_);
@@ -273,8 +273,7 @@ class conversion_renderer : public null_renderer
 			replace_slashes(name);
 			erase_leading_slashes(name);
 		}
-		auto const lookup{m_lookup.find(name)};
-		if (lookup != m_lookup.end())
+		if (auto const lookup{m_lookup.find(name)}; lookup != m_lookup.end())
 		{
 			return lookup->second;
 		}
@@ -348,7 +347,7 @@ terrain_source::material fetch_material(std::string const &Name)
 		// geometry with blacklisted texture, part of old switch trackbed
 		auto const materialname{GfxRenderer->Material(material.handle)->GetName()};
 		material.skip =
-		    std::any_of(std::begin(switchtrackbedtextures), std::end(switchtrackbedtextures), [&](std::string const &Texture) { return contains(materialname, Texture); });
+		    std::ranges::any_of(switchtrackbedtextures, [&](std::string const &Texture) { return contains(materialname, Texture); });
 	}
 	return material;
 }
@@ -611,7 +610,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		}
 		output.write(extra.data(), static_cast<std::streamsize>(extra.size()));
 		data.clear();
-		put(data, static_cast<std::uint64_t>(offset));
+		put(data, offset);
 		put(data, static_cast<std::uint32_t>(extra.size()));
 		output.seekp(static_cast<std::streamoff>(extraposition));
 		output.write(data.data(), static_cast<std::streamsize>(data.size()));

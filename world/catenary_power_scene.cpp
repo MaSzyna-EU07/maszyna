@@ -211,7 +211,8 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     }
     input.resistivity = span_resistivity( span );
     // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
-    double from, to;
+    double from;
+    double to;
     auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) };
     if( plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
         input.gap[ 0 ] = std::clamp( from / plan, 0.0, 1.0 );
@@ -288,7 +289,8 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
 // odłącznik między dwoma punktami łańcuchów jako końcami przęseł
 void add_disconnector( std::size_t const item, catenary::disconnector const &data, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     TTraction *from { nullptr }, *to { nullptr };
-    int fromend { 0 }, toend { 0 };
+    int fromend { 0 };
+    int toend { 0 };
     if( false == catenary_disconnector_ends( item, from, fromend, to, toend ) ) {
         if( data.from_chain == data.to_chain && data.from_point == data.to_point ) {
             ErrorLog( "Bad catenary: disconnector \"" + data.name + "\" goes from \"" + data.from_point + "\" to itself with no section insulator there, it does nothing" );
@@ -313,7 +315,8 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
 // łączniki 0642 / 0648 (z innym łańcuchem) i 0650 / 0652 (przez linię 3 kV): zawsze zamknięte
 void add_connections( span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     for( auto const &connection : catenary_connection_links() ) {
-        auto const a { index.find( connection.a ) }, b { index.find( connection.b ) };
+        auto const a { index.find( connection.a ) };
+        auto const b { index.find( connection.b ) };
         if( a == index.end() || b == index.end() ) { continue; }
         catenary_power::link_input link;
         link.name = "connection";

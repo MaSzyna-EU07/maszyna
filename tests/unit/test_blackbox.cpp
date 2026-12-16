@@ -163,7 +163,7 @@ TEST_CASE("blackbox: the file starts with the magic and the version, then come r
 	auto const all{records(file_bytes)};
 
 	using blackbox::record;
-	std::vector<record> const expected{record::info, record::track, record::signal, record::vehicle, record::cab, record::vehicles, record::switch_state, record::signal_aspect,
+	std::vector const expected{record::info, record::track, record::signal, record::vehicle, record::cab, record::vehicles, record::switch_state, record::signal_aspect,
 	    record::command, record::driver_change, record::signal_passed, record::user_vehicle, record::clock, record::vehicle_removed, record::end};
 	REQUIRE(all.size() == expected.size());
 	for (std::size_t i = 0; i < all.size(); ++i)

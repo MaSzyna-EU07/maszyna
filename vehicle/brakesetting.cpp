@@ -104,24 +104,25 @@ int passenger_r_setting(vehicle const &Item) {
 } // namespace
 
 train_setting choose_train_setting(std::vector<vehicle> const &Consist) {
+	using enum train_setting;
 	wagon_counts const counts{Consist};
 	if (counts.wagons() == 0) {
-		return train_setting::light_engine;
+		return light_engine;
 	}
 	if (counts.passenger()) {
 		// wagons without R run on P, and a wagon with its brake cut out counts as one on P (Cw-1 §18.3). there may
 		// be no more than three of them, fewer than those on R
 		auto const pwagons{counts.g + counts.p + counts.r_cut_out};
 		auto const rwagons{counts.r - counts.r_cut_out};
-		return pwagons <= passenger_r_max_p_wagons && rwagons > pwagons ? train_setting::passenger_r : train_setting::passenger_p;
+		return pwagons <= passenger_r_max_p_wagons && rwagons > pwagons ? passenger_r : passenger_p;
 	}
 	if (counts.length > freight_p_max_length || counts.mass > freight_p_max_mass) {
-		return train_setting::freight_g;
+		return freight_g;
 	}
 	if (counts.length > freight_p_all_max_length || counts.mass > freight_p_all_max_mass) {
-		return train_setting::freight_gp;
+		return freight_gp;
 	}
-	return train_setting::freight_p;
+	return freight_p;
 }
 
 std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {

@@ -220,7 +220,6 @@ std::string catenary_earthing_holder_text( std::size_t Index, std::string const 
 bool catenary_earthing_beam( std::size_t Index, std::string const &Pole, double &Length, double &At );
 std::string catenary_scene_new_earthing_name( std::string const &File );
 
-class TTraction;
 // ---- odłączniki (wpisy "disconnector" w pliku sieci; na razie bez modelu - stan dla obwodu prądu) ---------------------------------
 std::size_t catenary_disconnector_size();
 catenary::disconnector const *catenary_disconnector_get( std::size_t Index );

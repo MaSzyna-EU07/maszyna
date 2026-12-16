@@ -87,7 +87,8 @@ bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Targ
 // kolor iskier albo rdzenia łuku: kolor sRGB, jasność, alfa
 bool read_spark_color( std::string const &Key, std::istringstream &Line, settings &Result ) {
     glm::vec3 color;
-    float brightness { 1.f }, alpha { 1.f };
+    float brightness { 1.f };
+    float alpha { 1.f };
     auto const good { read_color( Line, color, false ) && static_cast<bool>( Line >> brightness >> alpha ) };
     auto *target { Key == "core_color" ? &Result.core_color : nullptr };
     if( Key.size() == 13 && Key[ 11 ] == '_' && Key[ 12 ] >= '1' && Key[ 12 ] <= '4' ) { target = &Result.spark_color[ Key[ 12 ] - '1' ]; }
@@ -343,7 +344,7 @@ void update_sparks( float const dt ) {
         item.age += dt;
         item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
     }
-    Sparks.erase( std::remove_if( Sparks.begin(), Sparks.end(), []( spark const &Item ) { return Item.age >= Item.life; } ), Sparks.end() );
+    Sparks.erase(std::ranges::remove_if(Sparks, []( spark const &Item ) { return Item.age >= Item.life; }).begin(), Sparks.end());
 }
 
 } // namespace

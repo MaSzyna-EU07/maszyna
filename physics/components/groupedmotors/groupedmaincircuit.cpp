@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <iterator>
 
 #include "physics/components/dieselgovernor.h"
@@ -123,7 +124,7 @@ constexpr std::string_view loadScheduleEnd{"END-LSCH"};
 ValueSection const *findValueSection(std::string const &line)
 {
 	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
-	return found == valueSections.end() ? nullptr : &*found;
+	return found == valueSections.end() ? nullptr : std::to_address(found);
 }
 
 // the protections which made the emergency contactor act, as the bits of a number
@@ -158,12 +159,12 @@ std::string_view physics::GroupedMainCircuit::SharedSectionName(std::string cons
 	return section == nullptr ? std::string_view{} : section->name;
 }
 
-bool physics::GroupedMainCircuit::IsLoadSchedule(std::string const &line)
+bool physics::GroupedMainCircuit::IsLoadSchedule(std::string_view const line)
 {
 	return line.starts_with(loadScheduleTitle);
 }
 
-bool physics::GroupedMainCircuit::EndsLoadSchedule(std::string const &line)
+bool physics::GroupedMainCircuit::EndsLoadSchedule(std::string_view const line)
 {
 	return line.starts_with(loadScheduleEnd);
 }

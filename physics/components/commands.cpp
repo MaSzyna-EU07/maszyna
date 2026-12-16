@@ -482,39 +482,40 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 // RunCommand() for the motor blowers and the compartment lights; returns whether the command is one of them
 bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
+	using enum VehicleEnd;
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::front].is_enabled = CValue1 == 1;
+			MotorBlowers[front].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[front].start_type != start_t::manual && MotorBlowers[front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::front].is_disabled = CValue1 == 1;
+			MotorBlowers[front].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::rear].is_enabled = CValue1 == 1;
+			MotorBlowers[rear].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[rear].start_type != start_t::manual && MotorBlowers[rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[VehicleEnd::rear].is_disabled = CValue1 == 1;
+			MotorBlowers[rear].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -607,32 +608,33 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 // RunCommand() for the doors and the departure signal; returns whether the command is one of them
 bool physics::Vehicle::RunDoorsCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
-	if (Command == VehicleCommand::doorPermit)
+	using enum VehicleCommand;
+	if (Command == doorPermit)
 	{
 		DoorPermitCommand(CValue1, CValue2);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorOpen || Command == VehicleCommand::doorClose) /*NBMX*/
+	else if (Command == doorOpen || Command == doorClose) /*NBMX*/
 	{ // Ra: uwzględnić trzeba jeszcze zgodność sprzęgów
-		DoorRemoteCommand(Command == VehicleCommand::doorOpen, CValue1, CValue2);
+		DoorRemoteCommand(Command == doorOpen, CValue1, CValue2);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorLock)
+	else if (Command == doorLock)
 	{
 		Doors.lock_enabled = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorStep)
+	else if (Command == doorStep)
 	{
 		Doors.step_enabled = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::doorMode)
+	else if (Command == doorMode)
 	{
 		Doors.remote_only = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::departureSignal)
+	else if (Command == departureSignal)
 	{
 		departureSignalOn = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -662,6 +664,7 @@ void physics::Vehicle::DoorPermitCommand(double const CValue1, double const CVal
 // the doors opened or closed from afar on the sides the command names, unless they're only worked locally
 void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, double const CValue2)
 {
+	using enum VehicleSide;
 	using enum control_t;
 	if (auto const doorcontrol{Open ? Doors.open_control : Doors.close_control};
 	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.Is24vAvailable() && false == lowVoltage.Is110vAvailable()))
@@ -671,13 +674,13 @@ void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, 
 	auto const leftside{CValue2 > 0 ? 1 : 2};
 	if (auto const rightside{3 - leftside}; static_cast<int>(CValue1) & rightside)
 	{
-		Doors.instances[VehicleSide::right].remote_open = Open;
-		Doors.instances[VehicleSide::right].remote_close = false == Open;
+		Doors.instances[right].remote_open = Open;
+		Doors.instances[right].remote_close = false == Open;
 	}
 	if (static_cast<int>(CValue1) & leftside)
 	{
-		Doors.instances[VehicleSide::left].remote_open = Open;
-		Doors.instances[VehicleSide::left].remote_close = false == Open;
+		Doors.instances[left].remote_open = Open;
+		Doors.instances[left].remote_close = false == Open;
 	}
 }
 

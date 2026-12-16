@@ -89,7 +89,7 @@ inline std::string FizChanged(scratch_folder const &folder, std::string_view con
 // whether a line logged has the text
 inline bool Logged(log_capture const &log, std::string_view const text) {
 	auto const lines{log.lines()};
-	return std::ranges::any_of(lines, [text](std::string const &line) { return line.find(text) != std::string::npos; });
+	return std::ranges::any_of(lines, [text](std::string_view const line) { return line.find(text) != std::string::npos; });
 }
 
 // the entry of the vehicle in a snapshot, as a reader of the file gets it

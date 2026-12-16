@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include <algorithm>
+#include <memory>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -294,7 +295,7 @@ void scheme_tube_steps( block_reader &Reader, cantilever_scheme &Scheme, bool &G
     double value { 0.0 };
     while( Reader.index < Reader.count && to_number( Reader.tokens[ Reader.index ], value ) ) { Scheme.tube_steps.push_back( value ); ++Reader.index; }
     if( Scheme.tube_steps.empty() ) { Good = false; }
-    std::sort( Scheme.tube_steps.begin(), Scheme.tube_steps.end() );
+    std::ranges::sort(Scheme.tube_steps );
 }
 
 void scheme_mount( block_reader &Reader, cantilever_scheme &Scheme, bool &Good ) {
@@ -448,7 +449,7 @@ bool parse_earthing_line( block_reader &Reader, cantilever_catalog const &Catalo
 }
 
 void lpn_model_path( block_reader &Reader, catenary::lpn_model &Model, bool &Good ) {
-    if( Reader.index < Reader.count ) { Model.model = Reader.tokens[ Reader.index++ ]; std::replace( Model.model.begin(), Model.model.end(), '\\', '/' ); } else { Good = false; }
+    if( Reader.index < Reader.count ) { Model.model = Reader.tokens[ Reader.index++ ]; std::ranges::replace(Model.model, '\\', '/' ); } else { Good = false; }
 }
 
 void lpn_wire( block_reader &Reader, catenary::lpn_model &Model, bool &Good ) {
@@ -572,7 +573,7 @@ void arm_profile( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good 
 void arm_earth( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) {
     for( auto &value : Arm.earth ) { Reader.number( value, Good ); }
     Arm.has_earth = true;
-    std::copy( std::begin( Arm.earth ), std::end( Arm.earth ), Arm.earth_end );
+    std::ranges::copy(Arm.earth, Arm.earth_end );
 }
 
 constexpr auto kEarthingArmKeys { std::to_array<item_key<catenary::earthing_arm>>( {
@@ -614,7 +615,7 @@ bool parse_earthing_arm( block_reader &Reader, std::string const &Token, earthin
 // ścieżka modelu albo tekstury słupa: ukośniki w jedną stronę
 void pole_path( block_reader &Reader, std::string &Value, bool &Good ) {
     Reader.text( Value, Good );
-    std::replace( Value.begin(), Value.end(), '\\', '/' );
+    std::ranges::replace(Value, '\\', '/' );
 }
 
 void pole_guy( block_reader &Reader, cantilever_pole &Pole, bool &Good ) {
@@ -687,7 +688,7 @@ bool parse_mount( block_reader &Reader, std::map<std::string, cantilever_mount, 
 }
 
 constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
-    { "model", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.model, Good ); std::replace( Mast.model.begin(), Mast.model.end(), '\\', '/' ); } },
+    { "model", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.model, Good ); std::ranges::replace(Mast.model, '\\', '/' ); } },
     { "width", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.width, Good ); } },
     { "length", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.length, Good ); } },
     { "height", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.height, Good ); } },
@@ -757,7 +758,7 @@ bool parse_mast( block_reader &Reader, std::map<std::string, gantry_mast, std::l
 }
 
 constexpr auto kBeamKeys { std::to_array<item_key<gantry_beam>>( {
-    { "model", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.model, Good ); std::replace( Beam.model.begin(), Beam.model.end(), '\\', '/' ); } },
+    { "model", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.model, Good ); std::ranges::replace(Beam.model, '\\', '/' ); } },
     { "span", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.number( Beam.span, Good ); } },
     { "drop", []( block_reader &Reader, gantry_beam &Beam, bool &Good ) { Reader.text( Beam.drop, Good ); } },
     { "single", []( block_reader &, gantry_beam &Beam, bool & ) { Beam.single = true; } },
@@ -834,7 +835,7 @@ bool parse_assembly( block_reader &Reader, std::map<std::string, cantilever_asse
 bool parse_models( block_reader &Reader, std::string &Models ) {
     if( Reader.index >= Reader.count ) { Reader.report( "", "\"models\" without a path" ); return false; }
     Models = Reader.tokens[ Reader.index++ ];
-    std::replace( Models.begin(), Models.end(), '\\', '/' );
+    std::ranges::replace(Models, '\\', '/' );
     if( Models.back() != '/' ) { Models += '/'; }
     return true;
 }
@@ -845,11 +846,12 @@ void rules_pulloff_drop( block_reader &Reader, cantilever_rules &Rules, bool &Go
     Reader.number( pairs, Good );
     Rules.pulloff_drop.clear();
     for( int k = 0; Good && k < static_cast<int>( pairs ); ++k ) {
-        double a { 0.0 }, b { 0.0 };
+        double a { 0.0 };
+        double b { 0.0 };
         Reader.number( a, Good ); Reader.number( b, Good );
         Rules.pulloff_drop.emplace_back( a, b );
     }
-    std::sort( Rules.pulloff_drop.begin(), Rules.pulloff_drop.end() );
+    std::ranges::sort(Rules.pulloff_drop );
 }
 
 constexpr auto kRulesKeys { std::to_array<item_key<cantilever_rules>>( {
@@ -991,12 +993,12 @@ catenary::lpn_mount const *cantilever_catalog::lpn_mount_nearest( double const W
 
 catenary::disconnector_unit const *cantilever_catalog::disconnector_unit( std::string_view const Name ) const {
     auto const found { std::ranges::find_if( m_disconnector_units, [ Name ]( catenary::disconnector_unit const &Unit ) { return Unit.name == Name; } ) };
-    return ( found != m_disconnector_units.end() ? &*found : nullptr );
+    return ( found != m_disconnector_units.end() ? std::to_address( found ) : nullptr );
 }
 
 catenary::lpn_mount const *cantilever_catalog::lpn_gantry_mount() const {
     auto const found { std::ranges::find_if( m_lpn_mounts, []( catenary::lpn_mount const &Mount ) { return Mount.gantry; } ) };
-    return ( found != m_lpn_mounts.end() ? &*found : nullptr );
+    return ( found != m_lpn_mounts.end() ? std::to_address( found ) : nullptr );
 }
 
 catenary::earthing_arm const *cantilever_catalog::earthing_arm( std::string const &Name ) const {
@@ -1319,7 +1321,7 @@ std::vector<double> hole_pairs( cantilever_part const &Strut ) {
         if( found == Strut.points.end() ) { break; }
         marks.push_back( -found->second.first );
     }
-    std::sort( marks.begin(), marks.end() );
+    std::ranges::sort(marks );
     std::vector<double> pairs;
     for( std::size_t index = 0; index + 1 < marks.size(); ++index ) { pairs.push_back( 0.5 * ( marks[ index ] + marks[ index + 1 ] ) ); }
     return pairs;
@@ -1541,7 +1543,8 @@ private:
     // obrót wokół osi X przez punkt przewodu: położenie i osie części (Pc, Ps - cosinus i sinus kąta)
     void tilt_around_wire( cantilever_placement &Placement, double const pc, double const ps ) {
         auto const &wire { m_points[ "wire" ] };
-        auto const dy { Placement.position[ 1 ] - wire.y }, dz { Placement.position[ 2 ] - wire.z };
+        auto const dy { Placement.position[ 1 ] - wire.y };
+        auto const dz { Placement.position[ 2 ] - wire.z };
         Placement.position[ 1 ] = wire.y + dy * pc - dz * ps;
         Placement.position[ 2 ] = wire.z + dy * ps + dz * pc;
         double rotated[ 9 ];
@@ -1551,7 +1554,7 @@ private:
             rotated[ 3 + column ] = pc * r[ 3 + column ] - ps * r[ 6 + column ];
             rotated[ 6 + column ] = ps * r[ 3 + column ] + pc * r[ 6 + column ];
         }
-        std::copy( std::begin( rotated ), std::end( rotated ), std::begin( Placement.rotation ) );
+        std::ranges::copy(rotated, std::begin( Placement.rotation ) );
     }
     // zestaw ramion stawiany zerem w punkcie przewodu "wire"; Flip: zestaw od słupa (obrót o 180 stopni wokół pionu).
     // Zestaw ze składnikami (member) stawia składniki zamiast siebie
@@ -1560,7 +1563,8 @@ private:
     void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip, double const tilt = 0.0 ) {
         auto const side { flip ? -1.0 : 1.0 };
         auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
-        auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
+        auto const pc { std::cos( pitch_angle ) };
+        auto const ps { std::sin( pitch_angle ) };
         auto const turn = [ & ]( cantilever_placement &Placement ) {
             if( flip ) { turn_back( Placement ); }
             if( pitch_angle == 0.0 ) { return; }
@@ -2388,8 +2392,8 @@ private:
             clampplacement.role = clamprole + "." + std::to_string( index + 1 );
             clampplacement.part = clamp.name;
             clampplacement.model.clear();
-            std::fill( std::begin( clampplacement.scale ), std::end( clampplacement.scale ), 1.0 );
-            std::copy( std::begin( at ), std::end( at ), std::begin( clampplacement.position ) );
+            std::ranges::fill(clampplacement.scale, 1.0 );
+            std::ranges::copy(at, std::begin( clampplacement.position ) );
             put( clampplacement );
             double eye[ 3 ];
             placed_point( clampplacement, 0.0, 0.0, clamp.eye, eye );
@@ -2545,8 +2549,8 @@ private:
             cantilever_placement placement;
             placement.role = "registration";
             placement.part = item.part;
-            std::copy( std::begin( item.position ), std::end( item.position ), std::begin( placement.position ) );
-            std::copy( std::begin( item.rotation ), std::end( item.rotation ), std::begin( placement.rotation ) );
+            std::ranges::copy(item.position, std::begin( placement.position ) );
+            std::ranges::copy(item.rotation, std::begin( placement.rotation ) );
             m_result.parts.push_back( placement );
         }
     }
@@ -3110,14 +3114,15 @@ private:
             auto const c { std::cos( angle ) };
             auto const s { std::sin( angle ) };
             double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::copy( std::begin( turned ), std::end( turned ), m_poleparts.back().rotation.begin() );
+            std::ranges::copy(turned, m_poleparts.back().rotation.begin() );
         }
         // fundament ma to samo zero co słup (oś słupa na wysokości główki szyny)
         if( false == m_pole.foundation.empty() ) { add( "foundation", m_pole.name + "_foundation", m_pole.foundation, m_distance, m_railhead + m_pole.lift, m_polex ); }
     }
     // przechył słupa w stronę toru (-Y) wokół jego podstawy (Y = Distance, Z = RailHead)
     cantilever_point leaned( cantilever_point const &Point ) const {
-        auto const dy { Point.y - m_distance }, dz { Point.z - m_railhead };
+        auto const dy { Point.y - m_distance };
+        auto const dz { Point.z - m_railhead };
         return cantilever_point { m_distance + m_leancos * dy - m_leansin * dz, m_railhead + m_leansin * dy + m_leancos * dz };
     }
     // mocowanie z osią śrub na wysokości Bolts; zwraca punkt zaczepu izolatora
@@ -3253,16 +3258,18 @@ private:
                 rotated[ 3 + column ] = m_leancos * r[ 3 + column ] - m_leansin * r[ 6 + column ];
                 rotated[ 6 + column ] = m_leansin * r[ 3 + column ] + m_leancos * r[ 6 + column ];
             }
-            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
+            std::ranges::copy(rotated, placement.rotation.begin() );
         }
         m_result.values[ "pole.lean" ] = m_umbrella.lean;
     }
     // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
     void turn_pole() {
         auto const angle { m_umbrella.turn * 3.14159265358979323846 / 180.0 };
-        auto const c { std::cos( angle ) }, s { std::sin( angle ) };
+        auto const c { std::cos( angle ) };
+        auto const s { std::sin( angle ) };
         for( auto &placement : m_poleparts ) {
-            auto const dx { placement.position[ 0 ] - m_polex }, dy { placement.position[ 1 ] - m_distance };
+            auto const dx { placement.position[ 0 ] - m_polex };
+            auto const dy { placement.position[ 1 ] - m_distance };
             placement.position[ 0 ] = m_polex + c * dx - s * dy;
             placement.position[ 1 ] = m_distance + s * dx + c * dy;
             double rotated[ 9 ];
@@ -3272,7 +3279,7 @@ private:
                 rotated[ 3 + column ] = s * r[ 0 + column ] + c * r[ 3 + column ];
                 rotated[ 6 + column ] = r[ 6 + column ];
             }
-            std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
+            std::ranges::copy(rotated, placement.rotation.begin() );
         }
         m_result.values[ "pole.turn" ] = m_umbrella.turn;
     }

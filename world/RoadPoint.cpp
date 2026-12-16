@@ -110,7 +110,7 @@ class path_curve
 		{
 			return 1.0;
 		}
-		auto const idx{std::distance(m_stations.begin(), std::upper_bound(m_stations.begin(), m_stations.end(), Station))};
+		auto const idx{std::distance(m_stations.begin(), std::ranges::upper_bound(m_stations, Station))};
 		auto const span{m_stations[idx] - m_stations[idx - 1]};
 		return (static_cast<double>(idx - 1) + (span > 0.0 ? (Station - m_stations[idx - 1]) / span : 0.0)) / samples;
 	}
@@ -260,7 +260,7 @@ std::string roadpoint_node::keyword(kind_type const Kind)
 	return Kind == kind_type::spawn ? "spawn" : Kind == kind_type::despawn ? "despawn" : Kind == kind_type::crosswalk ? "crosswalk" : "crossing";
 }
 
-bool roadpoint_node::is_keyword(std::string const &Type)
+bool roadpoint_node::is_keyword(std::string_view const Type)
 {
 	return Type == "crossing" || Type == "spawn" || Type == "despawn" || Type == "crosswalk";
 }
@@ -820,7 +820,7 @@ void roadpoint_node::unbind()
 	{
 		auto &events{m_stops[idx].track->m_events2};
 		auto const *event{m_events[idx]};
-		events.erase(std::remove_if(events.begin(), events.end(), [event](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == event; }), events.end());
+		events.erase(std::ranges::remove_if(events, [event](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == event; }).begin(), events.end());
 	}
 	// a driver who has one of the orders in sight keeps it; it's not to hold anyone anymore
 	for (auto *event : m_events)
@@ -908,9 +908,8 @@ void roadpoint_node::prepare()
 		auto const &definition{m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]};
 		// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
 		auto *vehicle{new TDynamicObject()};
-		auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
-		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")};
-		if (length == 0.0)
+		if (auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
+		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")}; length == 0.0)
 		{
 			ErrorLog("Bad road point: vehicle \"" + definition.folder + "/" + definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
 			if (vehicle->MyTrack != nullptr)
@@ -952,7 +951,7 @@ void roadpoint_node::prepare()
 // true if specified vehicle stands in the line of vehicles held by the crossing
 bool roadpoint_node::holds(TDynamicObject const &Vehicle) const
 {
-	return m_state.kind == kind_type::crossing && m_closed && false == m_editorremoved && std::find(m_queue.begin(), m_queue.end(), Vehicle.MyTrack) != m_queue.end();
+	return m_state.kind == kind_type::crossing && m_closed && false == m_editorremoved && std::ranges::find(m_queue, Vehicle.MyTrack) != m_queue.end();
 }
 
 // true if specified vehicle is one of those of the spawn point, which it puts on the road again after it was taken off. those a
@@ -964,7 +963,7 @@ bool roadpoint_node::pools(TDynamicObject const &Vehicle) const
 
 std::size_t roadpoint_node::waiting() const
 {
-	return static_cast<std::size_t>(std::count_if(m_pool.begin(), m_pool.end(), [](pooled_vehicle const &Entry) { return false == Entry.vehicle->bEnabled && Entry.vehicle->MyTrack == nullptr; }));
+	return static_cast<std::size_t>(std::ranges::count_if(m_pool, [](pooled_vehicle const &Entry) { return false == Entry.vehicle->bEnabled && Entry.vehicle->MyTrack == nullptr; }));
 }
 
 // to be called with each step of the simulation
@@ -980,22 +979,23 @@ void roadpoint_node::update(double const Deltatime)
 	}
 	switch (m_state.kind)
 	{
-	case kind_type::crossing:
+	using enum kind_type;
+	case crossing:
 	{
 		update_crossing(Deltatime);
 		break;
 	}
-	case kind_type::spawn:
+	case spawn:
 	{
 		update_spawn(Deltatime);
 		break;
 	}
-	case kind_type::despawn:
+	case despawn:
 	{
 		update_despawn();
 		break;
 	}
-	case kind_type::crosswalk:
+	case crosswalk:
 	{
 		// paint only
 		break;
@@ -1434,7 +1434,7 @@ void roadpoint_table::bind_added(std::size_t const Firstpath) const
 // true if specified vehicle stands in the line of vehicles held by a closed level crossing
 bool roadpoint_table::holds(TDynamicObject const &Vehicle) const
 {
-	return std::any_of(m_items.begin(), m_items.end(), [&Vehicle](roadpoint_node const *Point) { return Point != nullptr && Point->holds(Vehicle); });
+	return std::ranges::any_of(m_items, [&Vehicle](roadpoint_node const *Point) { return Point != nullptr && Point->holds(Vehicle); });
 }
 
 // true if specified vehicle is one a spawn point puts on the road again after it was taken off

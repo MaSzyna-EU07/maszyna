@@ -521,7 +521,8 @@ TEST_CASE("odometer: a test run neither reads nor saves the player's store") {
 		test_mode(test_mode const &) = delete;
 		test_mode &operator=(test_mode const &) = delete;
 		~test_mode() { Global.test.enabled = was; }
-	} const testmode;
+	};
+	test_mode const testmode;
 	// stops before the player's file is touched, if the gate is gone
 	REQUIRE_FALSE(odometer::persistent());
 

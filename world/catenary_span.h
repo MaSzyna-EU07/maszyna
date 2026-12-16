@@ -64,7 +64,7 @@ std::string catenary_span_symbol( TTraction const &Traction );
 // kod typu sieci (traction_code, karta 0002) przęsła policzonego wg typu sieci; -1 gdy przęsło nie ma typu
 int catenary_span_code( TTraction const &Traction );
 // odcinki przęsła policzone wg typu sieci, dopisywane do Vertices; false gdy przęsło ma być narysowane po staremu
-bool catenary_span_lines( TTraction &Traction, gfx::vertex_array &Vertices );
+bool catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices );
 // bryły przęsła do oglądania z bliska: przewody i liny w prawdziwej grubości oraz osprzęt (bryły zastępcze w miejscach połączeń).
 // osobno, bo rysowane są z różnych materiałów; pusty uchwyt oznacza, że nie ma czego rysować
 // kubełki lin aluminiowych przęsła wg stanu (catenary_solid::alu)
