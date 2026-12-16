@@ -53,8 +53,7 @@ SnowWakeView SnowWakeViewOf(int const Level, double const Fogrange, bool const A
 	result.sight.range = range;
 	// the view of the window as the renderers set it up (the colour pass of the main viewport). one whose frustum isn't the
 	// camera's own, or which isn't the only one, takes the haze from all around
-	auto const plain{(false == Allaround) && (false == DebugCameraFlag) && (false == Global.headtrack_conf.magic_window) && Global.extra_viewports.empty() && (Global.window_size.y > 0)};
-	if (plain)
+	if (auto const plain{(false == Allaround) && (false == DebugCameraFlag) && (false == Global.headtrack_conf.magic_window) && Global.extra_viewports.empty() && (Global.window_size.y > 0)}; plain)
 	{
 		glm::dmat4 view{1.0};
 		Global.pCamera.SetMatrix(view);

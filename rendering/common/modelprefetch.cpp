@@ -100,7 +100,7 @@ model_prefetch::instance() {
 void
 model_prefetch::update( glm::dvec3 const &Camera, bool const Whole ) {
 
-    auto *region { simulation::Region };
+    auto const *region { simulation::Region };
     if( region == nullptr ) { return; }
     auto const start { std::chrono::steady_clock::now() };
     // as far as the walk draws anything (scene_walk::Render( TAnimModel * )): the draw range and the 250 m it adds

@@ -27,8 +27,7 @@ bool ui::keymapper_panel::key(int key)
 		key = 0;
 
 	// Replace the binding with a new key.
-	auto it2 = keyboard.bindings().find(bind_active);
-	if (it2 != keyboard.bindings().end()) {
+	if (auto it2 = keyboard.bindings().find(bind_active); it2 != keyboard.bindings().end()) {
 		it2->second = std::tuple<int, std::string>(key, std::get<std::string>(it2->second));
 	}
 	bind_active = user_command::none;
@@ -66,8 +65,7 @@ void ui::keymapper_panel::render_contents()
 		if (keycode & keyboard_input::keymodifier::shift)
 			label += "shift + ";
 
-		auto it = keyboard.keytonamemap.find(keycode & 0xFFFF);
-		if (it != keyboard.keytonamemap.end())
+		if (auto it = keyboard.keytonamemap.find(keycode & 0xFFFF); it != keyboard.keytonamemap.end())
 			label += it->second;
 
 		label = ToUpper(label);

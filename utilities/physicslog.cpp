@@ -52,8 +52,7 @@ std::string file_name(std::string const &Name) {
 	while (false == stem.empty() && stem.back() == ' ')
 		stem.pop_back();
 	std::ranges::transform(stem, stem.begin(), [](unsigned char const Character) { return static_cast<char>(std::toupper(Character)); });
-	auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'};
-	if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+	if (auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'}; numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
 		name.insert(0, 1, '_');
 	return name + ".dat";
 }

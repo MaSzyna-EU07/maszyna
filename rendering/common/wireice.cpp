@@ -24,9 +24,9 @@ wire_ice_state wire_ice_now()
 	if (false == state.weather)
 		return state;
 	auto const &snow{simulation::Environment.weather().snow()};
-	using icekind = snow_cover::ice_kind;
+	using enum snow_cover::ice_kind;
 	state.ice = snow.wire_ice();
-	state.kinds = glm::vec4{snow.wire_ice(icekind::glaze), snow.wire_ice(icekind::rime_hard), snow.wire_ice(icekind::rime_soft), snow.wire_ice(icekind::wet_snow)};
+	state.kinds = glm::vec4{snow.wire_ice(glaze), snow.wire_ice(rime_hard), snow.wire_ice(rime_soft), snow.wire_ice(wet_snow)};
 	return state;
 }
 

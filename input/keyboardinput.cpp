@@ -286,8 +286,7 @@ void keyboard_input::dump_bindings() const
 			stream << "none";
 		}
 
-        std::string description = std::get<std::string>(binding.second);
-        if (description.size() > 0)
+        if (std::string description = std::get<std::string>(binding.second); description.size() > 0)
             stream << " // " << description;
         stream << "\r\n";
 	}

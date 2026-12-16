@@ -112,7 +112,7 @@ void ui::vehiclepicker_panel::render_contents()
 			clipper.Begin(model_list.size());
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-					auto &desc = model_list[i];
+					auto const &desc = model_list[i];
 
 					deferred_image *image = nullptr;
 					for (auto const &skinset : desc->matching_skinsets) {
@@ -136,8 +136,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::InputText("##search", search_query.data(), search_query.size());
 	auto query_info = parse_search_query(search_query.data());
 	if (!query_info.empty())
-		skinset_list.erase(std::remove_if(skinset_list.begin(), skinset_list.end(),
-		                                  std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)),
+		skinset_list.erase(std::ranges::remove_if(skinset_list, std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)).begin(),
 		                   skinset_list.end());
 
 	if (ImGui::BeginChild("box3")) {
@@ -269,8 +268,7 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 		return ret;
 	}
 
-	GLuint tex = image->get();
-	if (tex != deferred_image::invalid_id) {
+	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
 		glm::ivec2 size = image->size();
 		float width = 30.0f / size.y * size.x;
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);

@@ -106,8 +106,10 @@ std::u32string decode_utf8(std::string_view const Text)
 		auto const lead{static_cast<std::uint8_t>(Text[idx])};
 		auto [length, code]{utf8_sequence(lead)};
 		auto valid{length > 0 && idx + length <= Text.size()};
-		for (std::size_t offset = 1; valid && offset < length; ++offset)
+		for (std::size_t offset = 1; offset < length; ++offset)
 		{
+			if (false == valid)
+				break;
 			auto const byte{static_cast<std::uint8_t>(Text[idx + offset])};
 			valid = continuation(byte);
 			code = (code << 6) | (byte & 0x3F);

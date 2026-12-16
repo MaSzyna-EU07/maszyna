@@ -48,17 +48,18 @@ std::string question(std::string_view const Service, std::string_view const Laye
 
 char kind_letter(trees::cover const Kind)
 {
+	using enum trees::cover;
 	switch (Kind)
 	{
-	case trees::cover::forest:
+	case forest:
 		return 'f';
-	case trees::cover::young:
+	case young:
 		return 'y';
-	case trees::cover::trees:
+	case trees:
 		return 't';
-	case trees::cover::bushes:
+	case bushes:
 		return 'b';
-	case trees::cover::none:
+	case none:
 	default:
 		return '-';
 	}
@@ -66,32 +67,34 @@ char kind_letter(trees::cover const Kind)
 
 trees::cover kind_of_letter(char const Letter)
 {
+	using enum trees::cover;
 	switch (Letter)
 	{
 	case 'f':
-		return trees::cover::forest;
+		return forest;
 	case 'y':
-		return trees::cover::young;
+		return young;
 	case 't':
-		return trees::cover::trees;
+		return trees;
 	case 'b':
-		return trees::cover::bushes;
+		return bushes;
 	default:
-		return trees::cover::none;
+		return none;
 	}
 }
 
 char leaves_letter(trees::leaf_kind const Leaves)
 {
+	using enum trees::leaf_kind;
 	switch (Leaves)
 	{
-	case trees::leaf_kind::conifer:
+	case conifer:
 		return 'c';
-	case trees::leaf_kind::broadleaf:
+	case broadleaf:
 		return 'b';
-	case trees::leaf_kind::mixed:
+	case mixed:
 		return 'm';
-	case trees::leaf_kind::unknown:
+	case unknown:
 	default:
 		return '-';
 	}
@@ -99,16 +102,17 @@ char leaves_letter(trees::leaf_kind const Leaves)
 
 trees::leaf_kind leaves_of_letter(char const Letter)
 {
+	using enum trees::leaf_kind;
 	switch (Letter)
 	{
 	case 'c':
-		return trees::leaf_kind::conifer;
+		return conifer;
 	case 'b':
-		return trees::leaf_kind::broadleaf;
+		return broadleaf;
 	case 'm':
-		return trees::leaf_kind::mixed;
+		return mixed;
 	default:
-		return trees::leaf_kind::unknown;
+		return unknown;
 	}
 }
 
@@ -142,8 +146,7 @@ struct forest_layers
 bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_check const &Stop, std::string &Answer)
 {
 	std::vector<std::uint8_t> body;
-	std::string error;
-	if (false == Client.get(Url, body, error, Stop))
+	if (std::string error; false == Client.get(Url, body, error, Stop))
 		return false;
 	Answer.append(body.begin(), body.end());
 	return true;
@@ -156,8 +159,7 @@ trees::forest_record ask_cell(editor_http::client &Client, editor_http::stop_che
 	Answered = Layers.bdot.empty() || ask(Client, question(bdot_service, Layers.bdot, Cell.x, Cell.y), Stop, answer);
 	auto record{trees::read_forest_answer(answer)};
 	// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
-	auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()};
-	if (false == forested || Layers.bdl.empty())
+	if (auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()}; false == forested || Layers.bdl.empty())
 		return record;
 	if (false == ask(Client, question(bdl_service, Layers.bdl, Cell.x, Cell.y), Stop, answer))
 		Answered = false;
@@ -171,8 +173,7 @@ std::string layers_matching(std::vector<std::pair<std::string, std::string>> con
 	std::string result;
 	for (auto const &[name, title] : Layers)
 	{
-		auto const text{lowered(name + " " + title)};
-		if (std::ranges::none_of(Words, [&text](std::string const &Word) { return text.find(Word) != std::string::npos; }))
+		if (auto const text{lowered(name + " " + title)}; std::ranges::none_of(Words, [&text](std::string_view const Word) { return text.find(Word) != std::string::npos; }))
 			continue;
 		if (false == result.empty())
 			result += ',';
@@ -208,14 +209,15 @@ void forest_map::put(double const East, double const North, trees::forest_record
 
 void forest_map::counts(std::size_t &Forest, std::size_t &Trees, std::size_t &None) const
 {
+	using enum trees::cover;
 	Forest = 0;
 	Trees = 0;
 	None = 0;
 	for (auto const &[key, record] : m_cells)
 	{
-		if (record.kind == trees::cover::forest || record.kind == trees::cover::young)
+		if (record.kind == forest || record.kind == young)
 			++Forest;
-		else if (record.kind == trees::cover::none)
+		else if (record.kind == none)
 			++None;
 		else
 			++Trees;
@@ -331,8 +333,7 @@ std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Poin
 	std::unordered_map<std::uint64_t, bool> taken;
 	for (auto const &point : Points)
 	{
-		auto const key{m_map.key(point.x, point.y)};
-		if (m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
+		if (auto const key{m_map.key(point.x, point.y)}; m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
 			continue;
 		// the middle of the cell
 		auto const step{m_map.step()};

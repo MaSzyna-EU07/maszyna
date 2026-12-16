@@ -373,8 +373,7 @@ vk14::scene_program *vulkan14_renderer::program_variant(vk14::scene_program &Pro
 		return (Program.*kind.slot).get();
 	}
 	Program.*kind.tried = true;
-	auto const scene{(Program.vertices == vk14::vertex_kind::scene) || ((false == Compact) && (Program.vertices == vk14::vertex_kind::scene_compact))};
-	if (Program.vertex_name.empty() || Program.fragment_name.empty() || (false == scene))
+	if (auto const scene{(Program.vertices == vk14::vertex_kind::scene) || ((false == Compact) && (Program.vertices == vk14::vertex_kind::scene_compact))}; Program.vertex_name.empty() || Program.fragment_name.empty() || (false == scene))
 	{
 		return nullptr;
 	}
@@ -598,7 +597,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	auto const count{m_indirectdraws.size()};
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
 	// whether the prepass of the class draws the draw, and with which diffuse texture (class 2)
-	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) -> bool {
+	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) {
 		auto const &entry{m_indirectdraws[Index]};
 		if ((entry.blending) || (entry.ubs.opacity < 0.f))
 		{
@@ -938,7 +937,7 @@ void vulkan14_renderer::render_instances_indirect_pending()
 
 char const *vulkan14_renderer::shadow_fit_unavailable(viewport_config const &Viewport) const
 {
-	auto const shadowviews{std::count_if(m_viewports.begin(), m_viewports.end(), [](viewport_config const &View) { return View.shadow; })};
+	auto const shadowviews{std::ranges::count_if(m_viewports, [](viewport_config const &View) { return View.shadow; })};
 	return gfx::shadow_fit::unavailable(false == Global.gfx_skippipeline, Viewport.shadow, static_cast<std::size_t>(shadowviews));
 }
 
@@ -967,8 +966,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull};
-	auto const &vp{m_viewports[Viewport]};
-	if ((false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
+	if (auto const &vp{m_viewports[Viewport]}; (false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
 	{
 		return;
 	}

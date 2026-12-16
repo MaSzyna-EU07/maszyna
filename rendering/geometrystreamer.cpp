@@ -228,8 +228,7 @@ geometry_streamer::finish( std::chrono::milliseconds const Timeout ) {
         hand_over( 0, {} );
         report_failures();
         std::unique_lock lock { m_mutex };
-        auto const left { m_queue.size() + m_working + m_done.size() };
-        if( ( left == 0 ) || ( std::chrono::steady_clock::now() >= deadline ) ) {
+        if( auto const left { m_queue.size() + m_working + m_done.size() }; ( left == 0 ) || ( std::chrono::steady_clock::now() >= deadline ) ) {
             return left;
         }
         m_idle.wait_for( lock, std::chrono::milliseconds { 50 } );

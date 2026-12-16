@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 
 #include <algorithm>
+#include <format>
 
 
 namespace
@@ -412,7 +413,7 @@ bool is_section_keyword(std::string const &Token)
 	static std::array<char const *, 21> const keywords{"metar",     "visibility", "haze", "groundfog",  "fognoise",  "noclouds", "clear",            "clouds",   "precipitation", "cloudwind", "temperature",
 	                                                   "elevation", "seed",       "transition", "snowcover", "wind",     "temperaturerange", "dewpoint", "humidity",      "location",  "climate"};
 	auto const token{lower(Token)};
-	return std::any_of(keywords.begin(), keywords.end(), [&](char const *Keyword) { return token == Keyword; });
+	return std::ranges::any_of(keywords, [&](char const *Keyword) { return token == Keyword; });
 }
 
 } // namespace
@@ -458,14 +459,14 @@ void weather_conditions::normalize()
 		layer.top = std::clamp(layer.top, layer.base + 50.f, 20000.f);
 		layer.density = std::clamp(layer.density, 0.f, 4.f);
 	}
-	clouds.erase(std::remove_if(clouds.begin(), clouds.end(), [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }), clouds.end());
+	clouds.erase(std::ranges::remove_if(clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), clouds.end());
 	if (clouds.size() > max_cloud_layers)
 	{
 		// the ones which cover the most are kept
-		std::stable_sort(clouds.begin(), clouds.end(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.coverage > Right.coverage; });
+		std::ranges::stable_sort(clouds, [](cloud_layer const &Left, cloud_layer const &Right) { return Left.coverage > Right.coverage; });
 		clouds.resize(max_cloud_layers);
 	}
-	std::stable_sort(clouds.begin(), clouds.end(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.base < Right.base; });
+	std::ranges::stable_sort(clouds, [](cloud_layer const &Left, cloud_layer const &Right) { return Left.base < Right.base; });
 	visibility = std::clamp(visibility, 10.f, 200000.f);
 	haze_height = std::clamp(haze_height, 10.f, 10000.f);
 	groundfog_thickness = std::clamp(groundfog_thickness, 0.f, 2000.f);
@@ -480,7 +481,7 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 {
 	// underscores may stand for the spaces too, as in the text of a memory cell
 	auto report{upper(Report)};
-	std::replace(report.begin(), report.end(), '_', ' ');
+	std::ranges::replace(report, '_', ' ');
 	auto const tokens{split(report)};
 	bool understood{false};
 	bool cloudsgiven{false};
@@ -1160,7 +1161,7 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 			for (auto &layer : mixed.clouds)
 				layer.coverage *= 2.f * t - 1.f;
 		}
-		mixed.clouds.erase(std::remove_if(mixed.clouds.begin(), mixed.clouds.end(), [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }), mixed.clouds.end());
+		mixed.clouds.erase(std::ranges::remove_if(mixed.clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), mixed.clouds.end());
 		m_current = mixed;
 		if (t >= 1.f)
 		{
@@ -1301,8 +1302,7 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 					conditions.snow_depth = report->snow_depth;
 				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
 				m_liveapplied = true;
-				char place_text[64];
-				std::snprintf(place_text, sizeof(place_text), "%.4f, %.4f", report->place.x, report->place.y);
+				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
 				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
 				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);
 			}
@@ -1354,13 +1354,14 @@ float world_weather::rails_leaves()
 
 void world_weather::update_snow(double const Deltatime)
 {
+	using enum snow_cover::ice_kind;
 	auto const weather{surface_weather()};
 	// the kinds of the ice on the wires the settings let the weather lay (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow)
 	auto const &settings{Global.physics_weather};
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::glaze)] = settings.glaze;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::rime_hard)] = settings.rime_hard;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::rime_soft)] = settings.rime_soft;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::wet_snow)] = settings.wet_snow;
+	m_snow.wire_ice_kinds[static_cast<int>(glaze)] = settings.glaze;
+	m_snow.wire_ice_kinds[static_cast<int>(rime_hard)] = settings.rime_hard;
+	m_snow.wire_ice_kinds[static_cast<int>(rime_soft)] = settings.rime_soft;
+	m_snow.wire_ice_kinds[static_cast<int>(wet_snow)] = settings.wet_snow;
 	m_snow.update(Deltatime, weather);
 	m_rails.time_scale = m_snow.time_scale;
 	m_rails.update(Deltatime, weather, rails_daylight(), rails_leaves());
