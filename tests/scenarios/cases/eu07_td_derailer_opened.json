@@ -1,0 +1,42 @@
+{
+  "description": "The derailer of td_derailer.scn closed at the start and opened again 2 s later (as the events of wyk_tymcz_1l.inc do), before an EU07 with no driver gets to it from 50 m away at 15 km/h: it runs over the derailer on the rails, nothing derails.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_a",
+    "offset": "150",
+    "velocity": "15",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "2",
+    "start_events": "autotest_wk_stop autotest_wk_v20",
+    "wk_a_events": "",
+    "signal": "",
+    "standing": [
+      "trainset none tdo_n1734 0.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "consist": "node -1 0 {{vehicle}}_wk dynamic pkp\\4e_v1 4e-004 4e 0 nobody 3 0 enddynamic"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 40,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_wk",
+      "max_offset": 0.6
+    }
+  ]
+}

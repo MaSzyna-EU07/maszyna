@@ -12,6 +12,11 @@ on:
       - synchronize
 
   workflow_dispatch:
+    inputs:
+      openvr:
+        description: Build Windows binaries with SteamVR support
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -147,7 +152,7 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
     concurrency:
-      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openvr && 'openvr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
 
     strategy:
@@ -235,10 +240,15 @@ jobs:
           Write-Host "Python root: $pythonRoot"
           Write-Host "Extra CMake flags: ${{ matrix.variant.cmake_flags }}"
 
+          $vrFlags = @()
+          if ('${{ inputs.openvr }}' -eq 'true') {
+            $vrFlags = @('-DWITH_OPENVR=ON')
+          }
           cmake -S . -B build `
             -G "Visual Studio 17 2022" `
             -A x64 `
             "-DPython3_ROOT_DIR=$pythonRoot" `
+            @vrFlags `
             ${{ matrix.variant.cmake_flags }}
 
       - name: Build
@@ -635,7 +645,7 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
+          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
           path: |
             build/bin/${{ env.CONFIG_WIN }}/
           if-no-files-found: error
@@ -644,7 +654,7 @@ jobs:
       - name: Upload Windows debug symbols
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
+          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
           path: |
             build/pdb/${{ env.CONFIG_WIN }}/*.pdb
             build/bin/${{ env.CONFIG_WIN }}/*.map
@@ -1144,7 +1154,7 @@ jobs:
     name: Publish public download
     needs: [changes, windows, linux, macos]
     # a failed or skipped macos job leaves out only the macOS download
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && !inputs.openvr && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

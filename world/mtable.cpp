@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
 
+using namespace Mtable;
+
 double TTrainParameters::CheckTrainLatency() const
 {
     if (LastStationLatency > 1.0 || LastStationLatency < 0)

@@ -14,6 +14,7 @@
 #include <map>
 #include <stack>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the source of the world format (world/worldsource.h): the maps of a scenario recorded on its tape are split into their packages,
@@ -103,7 +104,7 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 
 // reads the scenery, recording its tape when one is given and noting its statements as the loader does, the nodes in two regions
 // one after the other
-load read_scenery(cParser &Input, parser_tape::writer *Tape) {
+load read_scenery(cParser &Input, parser_tape::writer const *Tape) {
 	load result;
 	transformations location;
 	auto start{Tape != nullptr ? Tape->position() : 0};
@@ -664,7 +665,7 @@ TEST_CASE("a package isn't read in place of other includes, out of date, or of a
 		REQUIRE(read_file(written.packagefolder + "/package.eu07", bytes));
 		auto const at{bytes.find("stamp ")};
 		REQUIRE(at != std::string::npos);
-		written.replace_line(bytes.substr(at, bytes.find('\n', at) - at), "stamp 1a 2b");
+		written.replace_line(std::string_view{bytes}.substr(at, bytes.find('\n', at) - at), "stamp 1a 2b");
 		CHECK_FALSE(written.substituted(text, written.settings));
 	}
 }
@@ -729,14 +730,14 @@ void write_made(test::scratch_folder const &Folder, world_source::split_result &
 }
 
 // the files in the folder, by their names in it, with their bytes
-std::map<std::string, std::string> files_in(std::string const &Folder) {
-	std::map<std::string, std::string> files;
+std::map<std::string, std::string, std::less<>> files_in(std::filesystem::path const &Folder) {
+	std::map<std::string, std::string, std::less<>> files;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (false == entry.is_regular_file())
 			continue;
 		std::string bytes;
 		REQUIRE(read_file(entry.path().string(), bytes));
-		files.emplace(std::filesystem::relative(entry.path(), Folder).generic_string(), std::move(bytes));
+		files.try_emplace(std::filesystem::relative(entry.path(), Folder).generic_string(), std::move(bytes));
 	}
 	return files;
 }

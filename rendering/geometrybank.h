@@ -464,7 +464,7 @@ public:
     auto streamed( gfx::geometrybank_handle const &Bank ) const -> bool;
     template <typename Iterator_>
     void draw( Iterator_ First, Iterator_ Last, unsigned int const Streams = basic_streams ) {
-            while( First != Last ) { 
+            while( First != Last ) {
                 draw( *First, Streams );
                 ++First; } }
     // provides direct access to index data of specfied chunk

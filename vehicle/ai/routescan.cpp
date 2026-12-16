@@ -231,6 +231,12 @@ bool TController::holds( std::function<bool( TTrack const * )> const &Track, std
         || std::ranges::any_of( sSpeedTable, [ &track, &event ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || event( Point.evEvent ); } );
 }
 
+void TController::forget_route()
+{
+    TableClear();
+    eSignNext = nullptr;
+}
+
 void TController::TableClear()
 { // wyczyszczenie tablicy
     sSpeedTable.clear();
@@ -256,11 +262,10 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
     return events;
 }
 
-bool TController::TableAddNew()
+void TController::TableAddNew()
 { // zwiększenie użytej tabelki o jeden rekord
     sSpeedTable.emplace_back(); // add a new slot
     iLast = sSpeedTable.size() - 1;
-    return true; // false gdy się nałoży
 };
 
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const
@@ -395,7 +400,7 @@ void TController::traceRouteForwardSignal( TSpeedPos &newSpeedPoint ) {
 // puts an event of the scanned track into the speed table
 void TController::traceRouteEvent( RouteTraceState &state, basic_event *event ) {
     // jeśli nie ma
-    TableAddNew(); // zawsze jest true
+    TableAddNew();
 
     if (Global.iWriteLogEnabled & 8)
     {
@@ -516,12 +521,12 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
             traceRouteCrossing( state );
         }
     }
-    else if ( (state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
-              || tLast != nullptr && tLast->fRadius != 0.0
-              || curvelimit >= 0.0) &&
-             TableAddNew()) // koniec łuku też jest istotny
+    else if ( state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
+              || tLast != nullptr && tLast->fRadius != 0.0 // koniec łuku też jest istotny
+              || curvelimit >= 0.0)
     { // albo dla liczenia odległości przy pomocy cięciw - te usuwać po przejechaniu
       // dodanie odcinka do tabelki
+        TableAddNew();
         sSpeedTable[iLast].Set(state.track, state.currentDistance, state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::curve | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::curve);
         sSpeedTable[ iLast ].LimitCurve( curvelimit );
     }
@@ -556,14 +561,13 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
      || ( false == sSpeedTable[iLast].flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::trackEnd)
        && sSpeedTable[iLast].trTrack != tLast ) ) {
         // only if we haven't already marked end of the track and if the new track doesn't duplicate last one
-        if( TableAddNew() ) {
-            // zapisanie ostatniego sprawdzonego toru
-            sSpeedTable[iLast].Set(
-                tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
-                state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
-            if( tLast != nullptr ) {
-                sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
-            }
+        // zapisanie ostatniego sprawdzonego toru
+        TableAddNew();
+        sSpeedTable[iLast].Set(
+            tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
+            state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
+        if( tLast != nullptr ) {
+            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
     else if( sSpeedTable[iLast].trTrack == tLast && false == TestFlag(sSpeedTable[iLast].trTrack->iCategoryFlag, 0x100) ) {
@@ -624,12 +628,11 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
             return;
         }
     }
-    if( TableAddNew() ) {
-        // zapisanie ostatniego sprawdzonego toru
-        sSpeedTable[ iLast ].Set(
-            pTrack, fCurrentDistance,
-            fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
-    }
+    // zapisanie ostatniego sprawdzonego toru
+    TableAddNew();
+    sSpeedTable[ iLast ].Set(
+        pTrack, fCurrentDistance,
+        fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
 };
 
 // a switch of the speed table changed: drops what the table has behind it and scans from it anew

@@ -63,8 +63,7 @@ std::optional<double> height_in(mesh_ground::triangle const &Triangle, double co
 	auto const u{((b.z - c.z) * (X - c.x) + (c.x - b.x) * (Z - c.z)) / determinant};
 	auto const v{((c.z - a.z) * (X - c.x) + (a.x - c.x) * (Z - c.z)) / determinant};
 	auto const w{1.0 - u - v};
-	constexpr double edge{-1e-9};
-	if (u < edge || v < edge || w < edge) {
+	if (constexpr double edge{-1e-9}; u < edge || v < edge || w < edge) {
 		return std::nullopt;
 	}
 	return u * a.y + v * b.y + w * c.y;
@@ -174,9 +173,8 @@ meeting meet(end_point const &First, end_point const &Second) {
 	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
-	auto const facing{glm::dot(outward, otherward) < 0.0};
 	auto const depth{beam_depth + std::max(First.crush, 0.0) + std::max(Second.crush, 0.0)};
-	if (along <= 0.0 && facing && along > -depth && std::abs(across) < beam_reach) {
+	if (auto const facing{glm::dot(outward, otherward) < 0.0}; along <= 0.0 && facing && along > -depth && std::abs(across) < beam_reach) {
 		// the buffers press into each other
 		result.gap = along;
 	}
@@ -370,8 +368,7 @@ glm::dvec3 contact_impulse(contact const &Contact, contact_body const &First, co
 	glm::dvec3 result{normal * push};
 	// the friction of the sides sliding along each other, no more than stops the sliding
 	auto const sliding{relative - normal * closing};
-	auto const slide{glm::length(sliding)};
-	if (slide > 1e-6) {
+	if (auto const slide{glm::length(sliding)}; slide > 1e-6) {
 		auto const along{sliding / slide};
 		auto const alonginverse{inverse_mass(First, Contact.point, along) + inverse_mass(Second, Contact.point, along)};
 		if (alonginverse > 0.0) {
@@ -651,8 +648,7 @@ body::footing body::find_footing(ground const &Ground) const {
 
 void body::fall(double const Dt, double const Level, double const Travel) {
 	// on the ground it follows it down a slope as steep as 1:1.5; off a steeper drop it falls
-	constexpr double follows{1.0 / 1.5};
-	if (m_grounded && m_position.y - Level <= std::max(0.02, follows * Travel)) {
+	if (constexpr double follows{1.0 / 1.5}; m_grounded && m_position.y - Level <= std::max(0.02, follows * Travel)) {
 		m_position.y = Level;
 		return;
 	}
@@ -796,8 +792,7 @@ void body::kick(glm::dvec3 const &Velocity, double const YawRate) {
 		return;
 	}
 	auto const moving{m_front * m_speed + glm::dvec3{Velocity.x, 0.0, Velocity.z}};
-	auto const speed{glm::length(moving)};
-	if (speed > 1e-6) {
+	if (auto const speed{glm::length(moving)}; speed > 1e-6) {
 		m_front = moving / speed;
 		m_speed = speed;
 		if (glm::dot(m_front, m_axis) < 0.0) {

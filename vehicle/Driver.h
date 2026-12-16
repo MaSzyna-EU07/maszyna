@@ -333,6 +333,7 @@ public:
     door_closure_t ConsistDoorClosure() const { return DoorClosure; }
     bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
     bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    bool ConsistCompressorExplicitlyEnabled() const { return IsAnyCompressorExplicitlyEnabled; } // the automatic ones not counted
     double ConsistLength() const { return fLength; }
     int RadioChannel() const { return iRadioChannel; }
     void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }
@@ -475,6 +476,7 @@ private:
     void adjust_desired_speed_for_limits();
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
+    bool brakesAsLightEngine() const;
     void hold_train_coming_to_stand_uphill();
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
@@ -708,7 +710,7 @@ public:
 private:
     // Ra: metody obsługujące skanowanie toru
     std::vector<basic_event *> CheckTrackEvent( TTrack *Track, double const fDirection ) const;
-    bool TableAddNew();
+    void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
@@ -943,6 +945,9 @@ public:
     // world.regions: whether the speed table, or a track or a signal the driver keeps from its scan, is a track Track picks or an
     // event Event picks, so that the region of the logic holding it stays
     bool holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const;
+    // world.regions: lets go of all holds() looks at, as if the driver never scanned the route. for the driver of a vehicle gone from
+    // the simulation, which doesn't drive again, when the region of the tracks it knew is let go of
+    void forget_route();
     TDynamicObject const *Vehicle() const {
         return pVehicle; }
     // the physics log (physicslog/<vehicle>.dat): the name of its file without the extension, its first line and
