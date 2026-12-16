@@ -29,7 +29,7 @@ class dynamic_edit_popup : public popup
   public:
 	dynamic_edit_popup(ui_panel &panel, dynamic_desc &dynamic);
 
-	virtual void render_content() override;
+	void render_content() override;
 };
 
 class scenerylist_panel : public ui_panel

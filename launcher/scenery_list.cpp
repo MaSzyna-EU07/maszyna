@@ -121,7 +121,7 @@ void ui::scenerylist_panel::open_link(const std::string &link)
 void ui::scenerylist_panel::draw_scenery_image()
 {
 	if (!selected_scenery->image_path.empty()) {
-		scenery_desc *desc = const_cast<scenery_desc*>(selected_scenery);
+		scenery_desc *desc = selected_scenery;
         desc->image = GfxRenderer->Fetch_Texture(selected_scenery->image_path, true);
 		desc->image_path.clear();
 	}
