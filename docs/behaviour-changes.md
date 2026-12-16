@@ -73,9 +73,10 @@ existing data.
   motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
   the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
   consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
-  application doesn't brake it), they keep the independent brake as before. Notices: AI multiple-unit locomotive pairs,
-  light ET40s (and EMUs whose every car is powered, without induction motors) brake with the train brake. Needs:
-  nothing.
+  application doesn't brake it), they keep the independent brake as before. A Westinghouse distributor (`BrakeValve=K`
+  or `W`, as the EU04's) has no control reservoir and goes by the auxiliary one, which drops as the brake applies, so an
+  applied one counts as acting. Notices: AI multiple-unit locomotive pairs, light ET40s (and EMUs whose every car is
+  powered, without induction motors) brake with the train brake. Needs: nothing.
 - **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
   towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
   behind a short derailer opened again. Needs: nothing.
