@@ -172,7 +172,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, physics::Vehicle currentPhysics); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle const &currentPhysics); // ustawienie typu
 	    // members
     union
     {

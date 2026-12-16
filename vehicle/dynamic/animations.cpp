@@ -141,7 +141,7 @@ void TAnimPant::DSAx()
 	common_pantograph_settings();
 };
 //---------------------------------------------------------------------------
-int TAnim::TypeSet(int i, physics::Vehicle currentPhysics)
+int TAnim::TypeSet(int i, physics::Vehicle const &currentPhysics)
 { // ustawienie typu animacji i zależnej od niego ilości animowanych submodeli
     fMaxDist = -1.0; // normalnie nie pokazywać
     switch (i)

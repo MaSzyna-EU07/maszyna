@@ -1802,7 +1802,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
                 file.read( m_animationfiledata.data(), size ); // wczytanie pliku
             }
             else {
-                ErrorLog( std::format( "Bad event: \"{}\" (type: {}) can't read the animation file \"{}\"", m_name, type(), m_animationfilename ) );
+                ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
             }
         }
         Input.getTokens();
