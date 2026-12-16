@@ -167,28 +167,135 @@ jobs:
             exit 1
           fi
 
-          # The unit tests are about a quarter of the CPU time of a full scan. A pull request that changes nothing
-          # in tests/unit has no new code there, so its scan leaves them out; the analysis of staging covers them
-          # always. When the list of files can't be read, or is cut (the API stops at 3000), they are analysed.
-          # The file names come from the pull request: they are only matched here, never executed or passed on.
-          exclusions="$SONAR_EXCLUSIONS"
-          if files=$(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" \
-              --jq '.[] | .filename, (.previous_filename // empty)'); then
-            if [ -n "$files" ] && [ "$(wc -l <<< "$files")" -lt 3000 ] \
-                && ! grep -q '^tests/unit/' <<< "$files"; then
-              exclusions="$exclusions,tests/unit/**"
-              echo "No change in tests/unit: left out of this scan."
-            fi
-          else
-            echo "::warning::could not list the files of the pull request, tests/unit is analysed"
-          fi
-
           {
             echo "pr=$pr"
             echo "base=$base"
             echo "head=$head"
-            echo "exclusions=$exclusions"
           } >> "$GITHUB_OUTPUT"
+
+      # A pull request is judged by its new code only, so its scan gets the compile commands of the sources it
+      # changes, and for each header it changes of one source that includes it: the analyzer sees a header only
+      # through a source. All the sources that include a changed header would be hundreds of files in most pull
+      # requests. The other files stay in the scan (duplications are still looked for in all of them), they are
+      # only not analysed; what a change breaks in them shows in the analysis of staging, which is always full.
+      #
+      # The workspace and the list of files come from the pull request. They are read as data: the script is this
+      # one, python runs isolated (-I: nothing is imported from the workspace), and the result is written outside
+      # the workspace. If anything fails, the scan gets all the compile commands.
+      - name: Limit the scan to the files of the pull request
+        id: scope
+        if: steps.meta.outputs.event == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.meta.outputs.pr }}
+        run: |
+          set -euo pipefail
+          compile_commands="$GITHUB_WORKSPACE/$BUILD_WRAPPER_OUT_DIR/compile_commands.json"
+          if gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | [.status, .filename] | @json' > /tmp/changed-files.jsonl \
+              && timeout 300 python3 -I - "$compile_commands" /tmp/changed-files.jsonl /tmp/compile_commands.json <<'PY'
+          import json, os, re, shlex, sys
+          from os.path import dirname, getsize, isfile, join, normpath, relpath, splitext, basename
+
+          database, changes, result = sys.argv[1:]
+          root = normpath(os.environ["GITHUB_WORKSPACE"])
+          excluded = tuple(pattern[:-2] for pattern in os.environ["SONAR_EXCLUSIONS"].split(","))
+          source_types = (".c", ".cc", ".cpp", ".cxx")
+          header_types = (".h", ".hh", ".hpp", ".hxx", ".inl")
+
+          def analysed(path):
+              return not relpath(path, root).replace(os.sep, "/").startswith(("../",) + excluded)
+
+          with open(changes, encoding="utf-8") as file:
+              files = [json.loads(line) for line in file]
+          if not files or len(files) >= 3000:
+              sys.exit("the list of changed files is empty, or cut at the limit of the API")
+          changed = {normpath(join(root, name)) for status, name in files if status != "removed"}
+          changed = {path for path in changed if path.endswith(source_types + header_types) and analysed(path)}
+
+          # the sources with the headers their command includes (the precompiled one), and the include directories
+          with open(database, encoding="utf-8") as file:
+              commands = json.load(file)
+          sources, folders = {}, {}
+          for command in commands:
+              folder = command["directory"]
+              command["file"] = path = normpath(join(folder, command["file"]))
+              arguments = command.get("arguments") or shlex.split(command["command"])
+              forced = set()
+              for argument, value in zip(arguments, arguments[1:] + [""]):
+                  if argument == "-include":
+                      forced.add(normpath(join(folder, value)))
+                  elif argument in ("-I", "-isystem"):
+                      folders[normpath(join(folder, value))] = True
+                  elif argument.startswith("-I"):
+                      folders[normpath(join(folder, argument[2:]))] = True
+              if analysed(path) and isfile(path):
+                  sources.setdefault(path, set()).update(forced)
+          folders = [folder for folder in folders if analysed(folder)]
+
+          directive = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*["<]([^">\r\n]+)[">]', re.MULTILINE)
+          direct = {}
+
+          def includes(path):
+              if path not in direct:
+                  direct[path] = set()
+                  with open(path, "rb") as file:
+                      names = {os.fsdecode(name) for name in directive.findall(file.read())}
+                  for name in names:
+                      for folder in [dirname(path)] + folders:
+                          candidate = normpath(join(folder, name))
+                          if isfile(candidate):
+                              if analysed(candidate):
+                                  direct[path].add(candidate)
+                              break
+              return direct[path]
+
+          def headers_of(source):
+              seen, queue = set(), [source] + [path for path in sources[source] if isfile(path)]
+              while queue:
+                  for path in includes(queue.pop()) - seen:
+                      seen.add(path)
+                      queue.append(path)
+              return seen
+
+          def name_of(path):
+              return splitext(basename(path))[0].lower()
+
+          chosen = changed & sources.keys()
+          left = {path for path in changed if path.endswith(header_types)}
+          for source in chosen:
+              left -= headers_of(source)
+          if left:
+              # the source that covers most of the headers left; of equal ones the header's own, then the smallest
+              covers = {source: headers_of(source) & left for source in sources}
+              while left:
+                  best = max(covers, key=lambda source: (
+                      len(covers[source] & left),
+                      any(name_of(source) == name_of(header) for header in covers[source] & left),
+                      -getsize(source), source))
+                  if not covers[best] & left:
+                      break
+                  chosen.add(best)
+                  left -= covers[best]
+          missed = left | {path for path in changed - sources.keys() if path.endswith(source_types)}
+          # nothing to analyse in C++: one small source, as a database without commands may be refused
+          chosen = chosen or {min(sources, key=lambda source: (getsize(source), source))}
+
+          with open(result, "w", encoding="utf-8") as file:
+              json.dump([command for command in commands if command["file"] in chosen], file)
+          print(f"{len(changed)} C/C++ files changed, {len(chosen)} of {len(sources)} sources analysed:")
+          for path in sorted(chosen):
+              print("-", ascii(relpath(path, root)), "" if path in changed else "(not changed itself)")
+          for path in sorted(missed):
+              print("- not compiled in this build, not analysed:", ascii(relpath(path, root)))
+          PY
+          then
+            compile_commands=/tmp/compile_commands.json
+          else
+            echo "::warning::could not limit the scan to the files of the pull request, every file is analysed"
+          fi
+          echo "compile_commands=$compile_commands" >> "$GITHUB_OUTPUT"
 
       # sonar.cfamily.taintAnalysis=false
       # it's a deliberate choice, due to memory exhausting of a Github-hosted runner.
@@ -206,9 +313,9 @@ jobs:
           SONAR_HOST_URL: https://sonarcloud.io
         with:
           args: >
-            --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
+            --define sonar.cfamily.compile-commands=${{ steps.scope.outputs.compile_commands }}
             --define sonar.cfamily.taintAnalysis=false
-            --define sonar.exclusions=${{ steps.meta.outputs.exclusions }}
+            --define sonar.exclusions=${{ env.SONAR_EXCLUSIONS }}
             --define sonar.qualitygate.wait=true
             --define sonar.scm.revision=${{ github.event.workflow_run.head_sha }}
             --define sonar.pullrequest.key=${{ steps.meta.outputs.pr }}
