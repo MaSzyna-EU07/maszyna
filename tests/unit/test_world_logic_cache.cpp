@@ -88,6 +88,7 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
 		input.startRecording(recorder);
 		while (!input.getToken<std::string>().empty()) {
+			// reading the tokens is what the recorder needs
 		}
 	}
 	auto const files{recorder.files()};
@@ -175,6 +176,7 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
 		input.startRecording(recorder);
 		while (!input.getToken<std::string>().empty()) {
+			// reading the tokens is what the recorder needs
 		}
 	}
 	auto const files{recorder.files()};
@@ -1545,6 +1547,7 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
 		input.startRecording(recorder);
 		while (!input.getToken<std::string>().empty()) {
+			// reading the tokens is what the recorder needs
 		}
 	}
 	auto const files{recorder.files()};
@@ -1831,7 +1834,7 @@ reusing_recording record_reusing(test::scratch_folder const &Folder, std::string
 			auto const key{world_logic_cache::include_key(Include, Parameters, {}, 0, false)};
 			if (Cache != nullptr) {
 				if (auto const lookup{Cache->includes.find(key)}; lookup != Cache->includes.end()) {
-					result.runs.push_back({result.recorded.table.statements.size(), 0, lookup->second, Cache->first[lookup->second]});
+					result.runs.emplace_back( result.recorded.table.statements.size(), 0, lookup->second, Cache->first[lookup->second] );
 					return std::make_shared<parser_tape::reader>(Cache->segments[lookup->second].bytes());
 				}
 			}

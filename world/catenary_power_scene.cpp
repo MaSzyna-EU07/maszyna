@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 
 #include <cstdint>
+#include <format>
 
 #include <algorithm>
 #include <cmath>
@@ -380,9 +381,8 @@ void rebuild() {
     catenary_power::build( inputs, sources, State.map, previous, links, breakers );
     auto const kept { keep_numbers( spans ) };
     if( false == spans.empty() ) {
-        WriteLog( "Catenary power: " + std::to_string( kept ) + " of " + std::to_string( spans.size() ) + " spans in the circuit, "
-            + std::to_string( State.map.network.nodes() ) + " nodes, " + std::to_string( State.map.network.sources().size() ) + " feeders, "
-            + std::to_string( State.basic.size() ) + " spans without a substation (nominal voltage of the chain)" );
+        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain)",
+            kept, spans.size(), State.map.network.nodes(), State.map.network.sources().size(), State.basic.size() ) );
     }
 }
 

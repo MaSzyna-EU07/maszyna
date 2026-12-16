@@ -1317,7 +1317,7 @@ struct platform_frame {
 std::vector<double> hole_pairs( cantilever_part const &Strut ) {
     std::vector<double> marks;
     for( int index = 1; ; ++index ) {
-        auto const found { Strut.points.find( "hole_" + std::to_string( index ) ) };
+        auto const found { Strut.points.find( std::format( "hole_{}", index ) ) };
         if( found == Strut.points.end() ) { break; }
         marks.push_back( -found->second.first );
     }
@@ -1989,7 +1989,7 @@ private:
         auto const &holder { part( w[ 2 ] ) };
         std::vector<double> marks;
         for( int index = 1; ; ++index ) {
-            auto const mark { holder.points.find( w[ 3 ] + "_" + std::to_string( index ) ) };
+            auto const mark { holder.points.find( std::format( "{}_{}", w[ 3 ], index ) ) };
             if( mark == holder.points.end() ) { break; }
             marks.push_back( -mark->second.first );
         }
@@ -2060,13 +2060,13 @@ private:
     // punkty, którymi pręt górny łączy się z uchem ukośnika teowego: "eye", otwory hole_N, a bez nich koniec pręta
     std::vector<std::pair<std::string, vec2>> bar_joints( cantilever_part const &Bar ) {
         std::vector<std::pair<std::string, vec2>> joints;
-        if( Bar.points.contains( "eye" ) ) { joints.push_back( { "eye", point_of( Bar, "eye" ) } ); }
+        if( Bar.points.contains( "eye" ) ) { joints.emplace_back( "eye", point_of( Bar, "eye" ) ); }
         for( int index = 1; index < 20; ++index ) {
-            auto const name { "hole_" + std::to_string( index ) };
+            auto const name { std::format( "hole_{}", index ) };
             if( !Bar.points.contains( name ) ) { break; }
             joints.push_back( { name, point_of( Bar, name ) } );
         }
-        if( joints.empty() ) { joints.push_back( { "length", vec2 { -Bar.length, 0.0 } } ); }
+        if( joints.empty() ) { joints.emplace_back( "length", vec2 { -Bar.length, 0.0 } ); }
         return joints;
     }
     // kąt sprowadzony do przedziału -pi .. pi
@@ -2360,7 +2360,7 @@ private:
             auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
             double to[ 3 ];
             placed_point( arm, holdx, hold.first, hold.second, to );
-            put_cord( ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) ), cord, from, to, true );
+            put_cord( ( index == 0 ? rope : std::format( "{}.{}", rope, index + 1 ) ), cord, from, to, true );
         }
     }
 
@@ -2389,7 +2389,7 @@ private:
             double at[ 3 ];
             placed_point( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
             auto clampplacement { arm };
-            clampplacement.role = clamprole + "." + std::to_string( index + 1 );
+            clampplacement.role = std::format( "{}.{}", clamprole, index + 1 );
             clampplacement.part = clamp.name;
             clampplacement.model.clear();
             std::ranges::fill(clampplacement.scale, 1.0 );
@@ -2397,7 +2397,7 @@ private:
             put( clampplacement );
             double eye[ 3 ];
             placed_point( clampplacement, 0.0, 0.0, clamp.eye, eye );
-            auto const suffix { "." + std::to_string( index + 1 ) };
+            auto const suffix { std::format( ".{}", index + 1 ) };
             if( arms.size() == 1 ) {
                 for( auto const side : { -1.0, 1.0 } ) {
                     double const target[ 3 ] { side * spread, to.y, to.z };
@@ -2445,7 +2445,7 @@ private:
         std::pair<double, double> const *best { nullptr };
         std::string bestname;
         for( int hole = 1; hole < 20; ++hole ) {
-            auto const name { "hole_" + std::to_string( hole ) };
+            auto const name { std::format( "hole_{}", hole ) };
             auto const *found { find_point( Bracket, name.c_str() ) };
             if( found == nullptr ) { break; }
             if( best == nullptr || std::abs( Drop + found->second ) < std::abs( Drop + best->second ) ) { best = found; bestname = name; }

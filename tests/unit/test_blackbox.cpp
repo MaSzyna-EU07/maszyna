@@ -74,7 +74,7 @@ std::vector<record_view> records(std::string const &File) {
 		auto const type{file.get<std::uint8_t>()};
 		auto const length{file.get<std::uint32_t>()};
 		REQUIRE(file.position() + length <= File.size());
-		result.push_back({static_cast<blackbox::record>(type), File.substr(file.position(), length)});
+		result.emplace_back( static_cast<blackbox::record>(type), File.substr(file.position(), length) );
 		for (std::uint32_t i = 0; i < length; ++i)
 			file.get<std::uint8_t>();
 	}

@@ -444,7 +444,7 @@ region_state keep(region_objects const &Objects)
 	for (auto const *traction : Objects.traction)
 		state.traction.push_back(traction->visible());
 	for (auto const *cell : Objects.cells)
-		state.cells.push_back({cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible()});
+		state.cells.emplace_back( cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible() );
 	for (auto *model : Objects.models)
 		keep_model(model, state.models.emplace_back());
 	for (auto const *launcher : Objects.launchers)

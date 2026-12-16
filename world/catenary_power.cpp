@@ -297,7 +297,7 @@ void circuit::factor_island( std::size_t const Island ) {
                 auto const pb { cache.position[ link.first ] };
                 if( pa > pb ) {
                     cache.first[ pa ] = std::min( cache.first[ pa ], pb );
-                    cache.links.push_back( { pa, pb, link.second } );
+                    cache.links.emplace_back( pa, pb, link.second );
                 }
             }
         }

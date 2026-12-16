@@ -251,13 +251,36 @@ void roadpoint_node::state::normalize()
 
 roadpoint_node::roadpoint_node(scene::node_data const &Nodedata) : basic_node(Nodedata)
 {
-	m_state.kind = (Nodedata.type == "spawn" ? kind_type::spawn : Nodedata.type == "despawn" ? kind_type::despawn : Nodedata.type == "crosswalk" ? kind_type::crosswalk : kind_type::crossing);
+	if (Nodedata.type == "spawn")
+	{
+		m_state.kind = kind_type::spawn;
+	}
+	else if (Nodedata.type == "despawn")
+	{
+		m_state.kind = kind_type::despawn;
+	}
+	else if (Nodedata.type == "crosswalk")
+	{
+		m_state.kind = kind_type::crosswalk;
+	}
+	else
+	{
+		m_state.kind = kind_type::crossing;
+	}
 }
 
 // scenery keyword for specified kind of point
 std::string roadpoint_node::keyword(kind_type const Kind)
 {
-	return Kind == kind_type::spawn ? "spawn" : Kind == kind_type::despawn ? "despawn" : Kind == kind_type::crosswalk ? "crosswalk" : "crossing";
+	if (Kind == kind_type::spawn)
+	{
+		return "spawn";
+	}
+	if (Kind == kind_type::despawn)
+	{
+		return "despawn";
+	}
+	return Kind == kind_type::crosswalk ? "crosswalk" : "crossing";
 }
 
 bool roadpoint_node::is_keyword(std::string_view const Type)
@@ -711,7 +734,7 @@ void roadpoint_node::bind_crossing()
 	while (m_events.size() < m_stops.size())
 	{
 		auto *stopEvent{new stop_event()};
-		stopEvent->m_name = m_name + ":stop" + std::to_string(m_events.size() + 1);
+		stopEvent->m_name = std::format("{}:stop{}", m_name, m_events.size() + 1);
 		m_events.emplace_back(stopEvent);
 	}
 	for (std::size_t idx = 0; idx < m_stops.size(); ++idx)
@@ -899,7 +922,7 @@ void roadpoint_node::prepare()
 	m_timer = LocalRandom(0.0, m_state.interval);
 	// vehicles are known by their names, so a point without one makes something up for them
 	static int nameless{0};
-	auto const basename{m_name.empty() ? "roadspawn" + std::to_string(++nameless) : m_name};
+	auto const basename{m_name.empty() ? std::format("roadspawn{}", ++nameless) : m_name};
 	// the listed vehicles are gone through as many times as it takes, from a random one on, so the set gets each kind in turn
 	auto const kinds{m_state.vehicles.size()};
 	auto const start{kinds > 0 ? std::min(kinds - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(kinds)))) : 0};
@@ -1274,7 +1297,11 @@ void roadpoint_node::hide()
 // radius() subclass details, calculates node's bounding radius
 float roadpoint_node::radius_() const
 {
-	return m_state.kind == kind_type::crossing ? m_state.clearance + 5.f : m_state.kind == kind_type::crosswalk ? static_cast<float>(m_halfwidth) + m_state.length : m_state.radius;
+	if (m_state.kind == kind_type::crossing)
+	{
+		return m_state.clearance + 5.f;
+	}
+	return m_state.kind == kind_type::crosswalk ? static_cast<float>(m_halfwidth) + m_state.length : m_state.radius;
 }
 
 // serialize() subclass details, sends content of the subclass to provided stream

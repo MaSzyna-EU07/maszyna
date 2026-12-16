@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <map>
@@ -94,7 +95,7 @@ settings load_settings() {
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
         if( false == read_key( key, line, numbers, result ) ) {
-            ErrorLog( "Bad file \"" + filename + "\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
+            ErrorLog( std::format( "Bad file \"{}\" (line {}): unknown key or wrong values \"{}\"", filename, linenumber, text ) );
         }
     }
     return result;
