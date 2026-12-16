@@ -378,12 +378,12 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 		{
 			continue;
 		}
-		auto normal{cross / doubled};
-		if (normal.y < 0.f)
+		auto triangleNormal{cross / doubled};
+		if (triangleNormal.y < 0.f)
 		{
-			normal = -normal;
+			triangleNormal = -triangleNormal;
 		}
-		if (normal.y < level)
+		if (triangleNormal.y < level)
 		{
 			continue;
 		}
@@ -398,11 +398,11 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 			auto const r1{std::sqrt(unit(state))};
 			state = mix(state);
 			auto const r2{unit(state)};
-			auto const position{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
+			auto const pointPosition{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
 			state = mix(state);
-			entry.points.emplace_back(Point{position, state, normal, water, pickButterflies(state), pickFlies(state)});
-			entry.low = glm::min(entry.low, position);
-			entry.high = glm::max(entry.high, position);
+			entry.points.emplace_back(Point{pointPosition, state, triangleNormal, water, pickButterflies(state), pickFlies(state)});
+			entry.low = glm::min(entry.low, pointPosition);
+			entry.high = glm::max(entry.high, pointPosition);
 		}
 	}
 	pointRoom -= std::min(pointRoom, entry.points.size());

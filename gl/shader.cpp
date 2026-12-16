@@ -140,12 +140,12 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
     auto const values{glsl_settings_values()};
     std::vector<GLuint> indices;
     std::vector<GLuint> settings;
-    for (auto const id : gfx::spirv_specialization_ids(words))
+    for (auto const specializationId : gfx::spirv_specialization_ids(words))
     {
-        if (id < values.size())
+        if (specializationId < values.size())
         {
-            indices.push_back(id);
-            settings.push_back(values[id]);
+            indices.push_back(specializationId);
+            settings.push_back(values[specializationId]);
         }
     }
     glSpecializeShader(id, "main", static_cast<GLuint>(indices.size()), indices.data(), settings.data());

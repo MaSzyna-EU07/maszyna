@@ -337,8 +337,8 @@ geometry_bank::create_compact( gfx::index_array &Indices, gfx::position_array &P
 
     if( Positions.empty() || ( Positions.size() != Attributes.size() ) ) { return { 0, 0 }; }
 
-    gfx::vertex_array none;
-    m_chunks.emplace_back( Indices, none, Userdata, Type );
+    gfx::vertex_array noUserdata;
+    m_chunks.emplace_back( Indices, noUserdata, Userdata, Type );
     auto &chunk { m_chunks.back() };
     chunk.positions.swap( Positions );
     chunk.attributes.swap( Attributes );

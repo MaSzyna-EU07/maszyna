@@ -650,9 +650,9 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 			// the texels of the pyramid looked at reach as far as the cells a pixel takes its fog from: three and a half cells, each some
 			// pixels of the scene wide (fog_inject.comp); a texel of the level n is 2^(n + 1) pixels
 			auto const reach{3.5f * static_cast<float>(Size.x) / static_cast<float>(std::max(weather.fog_grid.x, 1))};
-			auto const level{std::clamp(static_cast<int>(std::ceil(std::log2(std::max(reach, 2.f)))) - 1, 0, hidden.levels - 1)};
+			auto const fogLevel{std::clamp(static_cast<int>(std::ceil(std::log2(std::max(reach, 2.f)))) - 1, 0, hidden.levels - 1)};
 			block.occlusion_projection_view = pyramid.projection_view();
-			block.occlusion = glm::vec4{static_cast<float>(level + 1), Projection[3][2], 0.f, 0.f};
+			block.occlusion = glm::vec4{static_cast<float>(fogLevel + 1), Projection[3][2], 0.f, 0.f};
 		}
 		auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)};
 		if (slice)
