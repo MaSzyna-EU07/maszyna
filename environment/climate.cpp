@@ -310,53 +310,57 @@ void make_heat(draft &Draft, weather_conditions &Result)
 
 void make_typical(month const &Month, bool const Warm, weather_conditions &Result)
 {
+	using enum cloud_type;
+
 	auto const cover{std::clamp(Month.cloudiness / 8.f, 0.f, 1.f)};
 	Result.visibility = Warm ? 20000.f : 10000.f;
 	if (Warm)
-		Result.clouds.push_back(layer(cloud_type::cumulus, cover * 0.8f, 1200.f, 2400.f));
+		Result.clouds.push_back(layer(cumulus, cover * 0.8f, 1200.f, 2400.f));
 	else
-		Result.clouds.push_back(layer(cloud_type::stratocumulus, cover, 600.f, 1300.f));
-	Result.clouds.push_back(layer(cloud_type::cirrus, 0.25f, 8500.f, 9200.f, 0.7f));
+		Result.clouds.push_back(layer(stratocumulus, cover, 600.f, 1300.f));
+	Result.clouds.push_back(layer(cirrus, 0.25f, 8500.f, 9200.f, 0.7f));
 }
 
 // the clouds, the visibility, what falls and how the kind of weather changes the temperatures, the moisture and the wind
 void shape(month const &Month, preset const Preset, draft &Draft, weather_conditions &Result)
 {
+	using enum preset;
+
 	auto const warm{Month.temperature() > 8.f};
 	auto const cold{Month.temperature() < 1.5f};
 	switch (Preset)
 	{
-	case preset::fair:
+	case fair:
 		make_fair(Month, warm, Draft, Result);
 		break;
-	case preset::overcast:
+	case overcast:
 		make_overcast(Draft, Result);
 		break;
-	case preset::precipitation:
+	case precipitation:
 		make_precipitation(cold, Draft, Result);
 		break;
-	case preset::showers:
+	case showers:
 		make_showers(Draft, Result);
 		break;
-	case preset::storm:
+	case storm:
 		make_storm(Draft, Result);
 		break;
-	case preset::fog:
+	case fog:
 		make_fog(Draft, Result);
 		break;
-	case preset::frost:
+	case frost:
 		make_frost(Draft, Result);
 		break;
-	case preset::thaw:
+	case thaw:
 		make_thaw(Draft, Result);
 		break;
-	case preset::blizzard:
+	case blizzard:
 		make_blizzard(Draft, Result);
 		break;
-	case preset::gale:
+	case gale:
 		make_gale(Draft, Result);
 		break;
-	case preset::heat:
+	case heat:
 		make_heat(Draft, Result);
 		break;
 	default:
@@ -503,6 +507,8 @@ table const &stations()
 
 float weight(station const &Station, int const Month, preset const Preset)
 {
+	using enum preset;
+
 	auto const index{static_cast<std::size_t>(month_index(Month))};
 	auto const &month{Station.months[index]};
 	auto const days{MONTH_DAYS[index]};
@@ -512,30 +518,30 @@ float weight(station const &Station, int const Month, preset const Preset)
 	auto const snowy{mean < 1.5f};
 	switch (Preset)
 	{
-	case preset::typical:
+	case typical:
 		return 0.2f;
-	case preset::fair:
+	case fair:
 		return (1.f - cover) * 0.6f;
-	case preset::overcast:
+	case overcast:
 		return cover * 0.5f;
-	case preset::precipitation:
+	case precipitation:
 		return wet * (mean < 8.f ? 0.8f : 0.5f);
-	case preset::showers:
+	case showers:
 		return wet * (mean > 8.f ? 0.4f : 0.1f);
-	case preset::storm:
+	case storm:
 		// the rare storm of a cold month isn't the summer one this kind of weather is
 		return (mean > 5.f) ? std::clamp(month.storm_days / days, 0.f, 1.f) : 0.f;
-	case preset::fog:
+	case fog:
 		return std::clamp(month.fog_days / days, 0.f, 1.f);
-	case preset::frost:
+	case frost:
 		return snowy ? (1.f - cover) * 0.5f : 0.f;
-	case preset::thaw:
+	case thaw:
 		return (snowy && (month.snow_days > 3.f)) ? 0.12f : 0.f;
-	case preset::blizzard:
+	case blizzard:
 		return (snowy && (month.snow_days > 3.f)) ? wet * 0.12f : 0.f;
-	case preset::gale:
+	case gale:
 		return 0.03f * month.wind_speed / 3.5f;
-	case preset::heat:
+	case heat:
 		return (month.temperature_max > 22.f) ? 0.1f : 0.f;
 	default:
 		return 0.f;
@@ -544,17 +550,19 @@ float weight(station const &Station, int const Month, preset const Preset)
 
 preset pick(station const &Station, int const Month, float const Random)
 {
+	using enum preset;
+
 	auto total{0.f};
-	for (int i = 0; i < static_cast<int>(preset::count); ++i)
+	for (int i = 0; i < static_cast<int>(count); ++i)
 		total += weight(Station, Month, static_cast<preset>(i));
 	auto left{std::clamp(Random, 0.f, 1.f) * total};
-	for (int i = 0; i < static_cast<int>(preset::count); ++i)
+	for (int i = 0; i < static_cast<int>(count); ++i)
 	{
 		left -= weight(Station, Month, static_cast<preset>(i));
 		if (left <= 0.f)
 			return static_cast<preset>(i);
 	}
-	return preset::typical;
+	return typical;
 }
 
 weather_conditions make(station const &Station, int const Month, preset const Preset, std::uint32_t const Seed)
@@ -585,7 +593,7 @@ weather_conditions make(station const &Station, int const Month, preset const Pr
 	result.dew_point = psychrometry::dew_point(mean, std::clamp(draft.humidity, 0.2f, 1.f));
 
 	result.wind_described = true;
-	result.wind_direction = draft.wind_direction ? std::fmod(*draft.wind_direction + (hashed(day, 3) - 0.5f) * 40.f + 360.f, 360.f) :
+	result.wind_direction = draft.wind_direction.has_value() ? std::fmod(*draft.wind_direction + (hashed(day, 3) - 0.5f) * 40.f + 360.f, 360.f) :
 	                                               rose_direction(Station.roses[static_cast<std::size_t>(season_of(Month))], hashed(day, 4), hashed(day, 5));
 	result.wind_speed = draft.wind_speed;
 	result.wind_gust = draft.wind_speed * draft.gusts;
@@ -596,8 +604,8 @@ weather_conditions make(station const &Station, int const Month, preset const Pr
 	// the snow lying: as often as the month has it, always in the weather which comes with it, never in a warm one
 	auto const days{MONTH_DAYS[index]};
 	auto const often{std::clamp(month.snow_days / days, 0.f, 1.f)};
-	auto const lying{(mean < 4.f) && (month.snow_days >= 1.f) && ((draft.snow_likely && (often > 0.08f)) || (hashed(day, 6) < often))};
-	if (lying || (Preset == preset::blizzard))
+	if (auto const lying{(mean < 4.f) && (month.snow_days >= 1.f) && ((draft.snow_likely && (often > 0.08f)) || (hashed(day, 6) < often))};
+	    lying || (Preset == preset::blizzard))
 	{
 		auto const deepest{std::max(month.snow_depth, Preset == preset::blizzard ? 15.f : 2.f) / 100.f};
 		result.snow_depth = deepest * draft.snow_share * (0.6f + 0.6f * hashed(day, 7));

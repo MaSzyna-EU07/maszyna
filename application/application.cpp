@@ -1533,7 +1533,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
 	if (false == snapshotcommandline.error.empty())
 	{
-		std::cerr << snapshotcommandline.error << std::endl;
+		std::cerr << snapshotcommandline.error << '\n';
 		simulation::test().conclude(simulation::test_result::error, snapshotcommandline.error);
 		return -1;
 	}

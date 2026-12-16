@@ -218,7 +218,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
 #if LOGSTOPS
     WriteLog("New timetable for " + pVehicle->asName + ": " + newCommand); // informacja
 #endif
-    TrainParams = TTrainParameters(newCommand); // rozkład jazdy
+    TrainParams = Mtable::TTrainParameters(newCommand); // rozkład jazdy
     tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
     m_lastexchangestop.clear();
     m_stopflags = {};
@@ -802,7 +802,7 @@ void TController::ordersInitTimetableStart( double const velocity ) {
 // the orders for the stations of the timetable where the train changes its direction
 void TController::ordersInitTimetableStops() {
     using enum DriverOrder;
-    TMTableLine const *t;
+    Mtable::TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
         t = TrainParams.TimeTable + i;
@@ -1052,7 +1052,7 @@ TController::UpdateConnect() {
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             updateConnectAttach( vehicleparameters, couplingend, neighbour );
         }
-        // NOTE: no else as the preceeding block can potentially establish expected connection
+        // NOTE: no else as the preceding block can potentially establish expected connection
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag == expectedcoupling ) {
             // jeżeli został podłączony
             CheckVehicles( DriverOrder::connect ); // sprawdzić światła nowego składu

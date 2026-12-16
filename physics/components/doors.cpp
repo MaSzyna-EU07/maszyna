@@ -283,7 +283,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (true == State)
 	{
 		// when door are put in remote control mode they're automatically open
-		// TBD, TODO: make it dependant on config switch?
+		// TBD, TODO: make it dependent on config switch?
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}

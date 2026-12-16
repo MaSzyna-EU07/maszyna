@@ -211,7 +211,7 @@ TEST_CASE("derailment: pushing a light wagon between heavy vehicles in a curve")
 	track.radius = 150.0;
 	auto const speed{20.0 * kmh};
 
-	auto const ratio = [&](dr::vehicle_state Vehicle, double const Compression) {
+	auto const ratio = [&track, &speed](dr::vehicle_state Vehicle, double const Compression) {
 		for (auto &end : Vehicle.ends) {
 			end.compression = Compression;
 			end.other_length = 15.915;
