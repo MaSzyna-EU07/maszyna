@@ -391,15 +391,15 @@ void TDynamicObject::computeTrackShape( TTrackShape &Shape )
     }
     else if (Axle0.vAngles.z != Axle1.vAngles.z)
     { // wyliczenie promienia z obrotów osi - modyfikację zgłosił youBy
-        Shape.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
+        Shape.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±two_pi
         if( Shape.R > 15000.0 || Shape.R < -15000.0 ) {
             // szkoda czasu na zbyt duże promienie, 4km to promień nie wymagający przechyłki
             Shape.R = 0.0;
         }
         else {
             // normalizacja
-                 if( Shape.R >  M_PI ) { Shape.R -= M_2PI; }
-            else if( Shape.R < -M_PI ) { Shape.R += M_2PI; }
+                 if( Shape.R >  M_PI ) { Shape.R -= two_pi; }
+            else if( Shape.R < -M_PI ) { Shape.R += two_pi; }
 
             if( Shape.R != 0.0 ) {
                 // sin(0) results in division by zero
