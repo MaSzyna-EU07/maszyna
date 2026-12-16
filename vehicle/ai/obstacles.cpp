@@ -165,15 +165,6 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
     return Track;
 }
 
-// sprawdzanie zdarzeń semaforów i ograniczeń szlakowych
-void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos )
-{ // Ra:przeslanie do AI prędkości
-    // an older version cut the distance by 10 m for a stop and sent the proximity velocity only beyond a rough
-    // braking distance of 0.1 * (V^2 - v^2) + 50 m; closer than that it set floor(0.2 * sqrt(dist) + vel) directly
-    // open: this should become a proper AI reaction to the proximity velocity rather than a command
-    PutCommand( "SetProximityVelocity", dist, vel, pos );
-}
-
 TCommandType TController::BackwardScan( double const Range )
 { // sprawdzanie zdarzeń semaforów z tyłu pojazdu, zwraca komendę
     // dzięki temu będzie można stawać za wskazanym sygnalizatorem, a zwłaszcza jeśli będzie jazda na kozioł

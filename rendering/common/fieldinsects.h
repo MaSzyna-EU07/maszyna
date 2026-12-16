@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -27,6 +28,10 @@ class TModel3d;
 
 namespace gfx
 {
+
+// the kind of a model of grass by the name of its file, or of the texture of the crossed planes of a clump of grass, lowered:
+// -1 neither, 0 grass (grass_l61, trawa...), 1 reeds by water (sitowie)
+int ModelKind(std::string_view name);
 
 // butterflies and flies (insects.vert, insects.frag) near the camera, drawn by both renderers over the grass of the heightmap
 // terrain with its tiles, and at the places of the classic terrain painted with grass or water (InsectPlaces): how many there

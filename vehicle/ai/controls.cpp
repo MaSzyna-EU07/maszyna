@@ -622,7 +622,8 @@ bool TController::IncSpeed()
 		}
 		break;
     case TEngineType::DieselElectric:
-        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press)) {
+        // up to the position which closes the line contactors the controller goes on; from it on, only with them closed
+        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press)) {
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			OK = IncSpeedEIM();
@@ -711,6 +712,8 @@ bool TController::IncSpeed()
             cue_action( compressoron );
         }
 		break;
+    default:
+        break;
     }
     return OK;
 }
@@ -786,6 +789,8 @@ bool TController::DecSpeed(bool force)
 			SpeedCntrl(0.0); //wylacz od razu tempomat
 			mvControlling->DecScndCtrl( 2 );
 		}
+        break;
+    default:
         break;
     }
     return OK;

@@ -29,7 +29,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
+#include <ranges>
 
 namespace
 {
@@ -630,6 +633,12 @@ void roadpoint_node::bind_memcell()
 		return;
 	}
 	m_memcell = simulation::Memory.find(name);
+	if (m_memcell == nullptr && m_memcellaway)
+	{
+		// the cell of the scenery comes back with its region (bind_added()): one made now would take its name
+		return;
+	}
+	m_memcellaway = false;
 	if (m_memcell == nullptr)
 	{
 		scene::node_data nodedata;
@@ -824,6 +833,43 @@ void roadpoint_node::unbind()
 	m_lanes.clear();
 	m_seen.clear();
 	m_onroad = false;
+}
+
+// lets go of what a region of the logic about to go away holds
+bool roadpoint_node::let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells)
+{
+	auto const gone = [&Tracks](TTrack const *Track) { return Tracks.contains(Track); };
+	auto const cell{m_memcell != nullptr && Cells.contains(m_memcell)};
+	if (false == cell && std::ranges::none_of(m_rails, gone) && std::ranges::none_of(m_queue, gone) && std::ranges::none_of(m_lanes, gone)
+	    && std::ranges::none_of(m_stops, [&gone](stop_data const &Stop) { return gone(Stop.track); }))
+	{
+		return false;
+	}
+	// the stop orders are taken off the lanes while those are still there
+	unbind();
+	if (cell)
+	{
+		m_memcell = nullptr;
+		m_memcellaway = true;
+	}
+	return true;
+}
+
+// true if specified track can be among the rails of the level crossing: within the warning distance, as the rails are reached
+// along them from the crossing
+bool roadpoint_node::reached_by(TTrack const &Track) const
+{
+	if (m_state.kind != kind_type::crossing || m_editorremoved || (Track.iCategoryFlag & 1) == 0)
+	{
+		return false;
+	}
+	auto const reach{std::max<double>(m_state.warning, m_state.clearance)};
+	return std::ranges::any_of(Track.m_paths, [this, reach](segment_data const &Path) { return false == out_of_reach(Path, m_state.position, reach); });
+}
+
+bool roadpoint_node::memcell_back() const
+{
+	return m_memcellaway && simulation::Memory.find(memcell_name()) != nullptr;
 }
 
 // makes the vehicles of a spawn point
@@ -1350,6 +1396,37 @@ void roadpoint_table::create_geometry()
 		if (point != nullptr)
 		{
 			point->show();
+		}
+	}
+}
+
+// lets go of what a region of the logic about to go away holds
+void roadpoint_table::let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) const
+{
+	for (auto *point : m_items)
+	{
+		if (point != nullptr)
+		{
+			point->let_go(Tracks, Cells);
+		}
+	}
+}
+
+// the points the regions of the logic loaded bring something for tie themselves anew
+void roadpoint_table::bind_added(std::size_t const Firstpath) const
+{
+	auto const &paths{simulation::Paths.sequence()};
+	auto const added{std::ranges::subrange(std::next(paths.begin(), static_cast<std::ptrdiff_t>(std::min(Firstpath, paths.size()))), paths.end())};
+	for (auto *point : m_items)
+	{
+		if (point == nullptr)
+		{
+			continue;
+		}
+		if (point->memcell_back() || std::ranges::any_of(added, [point](TTrack const *Track) { return Track != nullptr && point->reached_by(*Track); }))
+		{
+			// the next update ties it
+			point->unbind();
 		}
 	}
 }
