@@ -167,7 +167,6 @@ void itemproperties_panel::update(scene::basic_node *Node)
 		return;
 	}
 	/*
-	    // TODO: bind receiver in the constructor
 	    if( ( m_itemproperties != nullptr )
 	     && ( m_itemproperties->node != nullptr ) )  {
 	        // fetch node data; skip properties which were changed until they're retrieved by the observer

@@ -75,7 +75,6 @@ void driver_mode::drivermode_input::poll()
 	}
 #endif
 	/*
-	    // TBD, TODO: wrap current command in object, include other input sources?
 	    input::command = (
 	        mouse.command() != user_command::none ?
 	            mouse.command() :

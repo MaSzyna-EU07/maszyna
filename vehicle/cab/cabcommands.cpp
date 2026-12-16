@@ -345,7 +345,6 @@ void TTrain::OnCommand_etcsdmi(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &Command)
 {
-	// TODO: visual feedback
 	if (Command.action == GLFW_PRESS)
 	{
 		if (Train->occupied->SecuritySystem.has_separate_acknowledge())
