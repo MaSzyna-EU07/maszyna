@@ -817,7 +817,10 @@ private:
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
 
+	// the track the vehicle was put on. the load reads the track itself; later only its name is used, as the track may be gone
+	// with its region of the logic (world.regions) and is found again by the name when the region is back
 	TTrack *initial_track = nullptr;
+	std::string initial_track_name;
 
     TDynamicObject();
     ~TDynamicObject();
