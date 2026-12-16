@@ -227,8 +227,7 @@ std::string textOfBinary(std::string const &Model)
 std::optional<powerline::LampModel> moduleThere(std::string const &Model)
 {
 	auto const own{std::string{paths::models} + Model + ".t3d"};
-	std::error_code error;
-	if (std::filesystem::exists(own, error))
+	if (std::error_code error; std::filesystem::exists(own, error))
 		return lampOf(own);
 	if (auto const made{textOfBinary(Model)}; false == made.empty())
 		return lampOf(made);

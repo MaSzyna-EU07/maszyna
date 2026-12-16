@@ -731,8 +731,8 @@ void power_editor::run_to(powerpole_node &Pole)
 				continue;
 			powerline::LineDefinition line;
 			line.wire = *wire;
-			line.points.push_back({fixing, before.name(), true});
-			line.points.push_back({*next, Pole.name(), true});
+			line.points.emplace_back(fixing, before.name(), true);
+			line.points.emplace_back(*next, Pole.name(), true);
 			m_run.push_back(create_line(line));
 		}
 	}
@@ -1252,7 +1252,7 @@ bool power_editor::pick_instance(scene::basic_node const *Node)
 
 bool power_editor::delete_selected(bool const WholeLines)
 {
-	auto *node{m_selected_pole != nullptr ? static_cast<scene::basic_node *>(m_selected_pole) : static_cast<scene::basic_node *>(m_selected_line)};
+	auto const *node{m_selected_pole != nullptr ? static_cast<scene::basic_node const *>(m_selected_pole) : static_cast<scene::basic_node const *>(m_selected_line)};
 	if (node == nullptr)
 		return delete_at_hand(WholeLines);
 	std::string reason;
@@ -1373,7 +1373,15 @@ void power_editor::draw_overlay() const
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	auto const scale{Global.ui_scale};
-	ImU32 const pole_colour{IM_COL32(255, 210, 60, 200)};
+	draw_lines(drawlist, projection, camera, scale);
+	draw_poles(drawlist, projection, camera, scale);
+	if (ImGui::GetIO().WantCaptureMouse)
+		return;
+	draw_at_cursor(drawlist, projection, scale);
+}
+
+void power_editor::draw_lines(ImDrawList *Drawlist, screen_projection const &Projection, glm::dvec3 const &Camera, float const Scale) const
+{
 	ImU32 const line_colour{IM_COL32(255, 210, 60, 120)};
 	for (auto const *line : simulation::PowerLines.sequence())
 	{
@@ -1388,13 +1396,18 @@ void power_editor::draw_overlay() const
 			colour = overlay_color::highlight;
 		for (std::size_t index = 1; index < points.size(); ++index)
 		{
-			if (glm::distance(points[index].position, camera) < kRange)
-				projection.line(drawlist, points[index - 1].position, points[index].position, colour, (marked ? 2.5f : 1.0f) * scale);
+			if (glm::distance(points[index].position, Camera) < kRange)
+				Projection.line(Drawlist, points[index - 1].position, points[index].position, colour, (marked ? 2.5f : 1.0f) * Scale);
 		}
 	}
+}
+
+void power_editor::draw_poles(ImDrawList *Drawlist, screen_projection const &Projection, glm::dvec3 const &Camera, float const Scale) const
+{
+	ImU32 const pole_colour{IM_COL32(255, 210, 60, 200)};
 	for (auto const *pole : simulation::PowerPoles.sequence())
 	{
-		if (false == shown(pole) || glm::distance(pole->Definition().position, camera) > kRange)
+		if (false == shown(pole) || glm::distance(pole->Definition().position, Camera) > kRange)
 			continue;
 		auto const marked{pole == m_selected_pole || pole == m_hover_pole};
 		ImU32 colour{pole_colour};
@@ -1403,18 +1416,20 @@ void power_editor::draw_overlay() const
 		else if (pole == m_hover_pole || std::ranges::find(m_run_poles, pole) != m_run_poles.end())
 			colour = overlay_color::highlight;
 		auto const foot{pole->Definition().position};
-		projection.line(drawlist, foot, pole_top(*pole), colour, (marked ? 3.0f : 1.5f) * scale);
-		if (ImVec2 point; projection.project(foot, point))
-			drawlist->AddCircleFilled(point, (marked ? 4.0f : 2.5f) * scale, colour);
+		Projection.line(Drawlist, foot, pole_top(*pole), colour, (marked ? 3.0f : 1.5f) * Scale);
+		if (ImVec2 point; Projection.project(foot, point))
+			Drawlist->AddCircleFilled(point, (marked ? 4.0f : 2.5f) * Scale, colour);
 	}
-	if (ImGui::GetIO().WantCaptureMouse)
-		return;
+}
+
+void power_editor::draw_at_cursor(ImDrawList *Drawlist, screen_projection const &Projection, float const Scale) const
+{
 	if (m_aiming >= 0 && m_selected_pole != nullptr)
 	{
 		// the way the arm will reach out, from the pole to the cursor
 		auto const foot{m_selected_pole->Definition().position};
 		auto const cursor{std::as_const(e).cursor_ground()};
-		projection.line(drawlist, foot, glm::dvec3{cursor.x, foot.y, cursor.z}, overlay_color::grip, 2.5f * scale);
+		Projection.line(Drawlist, foot, glm::dvec3{cursor.x, foot.y, cursor.z}, overlay_color::grip, 2.5f * Scale);
 		return;
 	}
 	if (m_tool == tool::select)
@@ -1429,10 +1444,10 @@ void power_editor::draw_overlay() const
 			verdict = check_span(standing_pole(*m_hover_pole));
 		else if (m_tool == tool::pole && m_problem.empty())
 			verdict = check_span(planned_pole(cursor));
-		draw_span(drawlist, projection, {pole_top(*m_run_poles.back()), cursor + glm::dvec3{0.0, kBarePole, 0.0}, verdict.length, verdict.problem}, scale);
+		draw_span(Drawlist, Projection, {pole_top(*m_run_poles.back()), cursor + glm::dvec3{0.0, kBarePole, 0.0}, verdict.length, verdict.problem}, Scale);
 	}
 	if (m_tool == tool::pole && m_hover_pole == nullptr)
-		projection.line(drawlist, cursor, cursor + glm::dvec3{0.0, kBarePole, 0.0}, m_problem.empty() ? overlay_color::grip : overlay_color::invalid, 2.0f * scale);
+		Projection.line(Drawlist, cursor, cursor + glm::dvec3{0.0, kBarePole, 0.0}, m_problem.empty() ? overlay_color::grip : overlay_color::invalid, 2.0f * Scale);
 }
 
 // --- the panels ---
@@ -1840,6 +1855,39 @@ powerpole_node *pole_nearest(glm::dvec3 const &Point)
 
 bool power_editor::selftest(std::string const &Command, std::istringstream &Words)
 {
+	if (Command == "powerchoose")
+	{
+		selftest_choose(Words);
+		return true;
+	}
+	if (selftest_choice(Command, Words) || selftest_state(Command))
+		return true;
+	if (Command != "powerlean" && Command != "powerlamp")
+		return false;
+	if (m_selected_pole == nullptr)
+	{
+		WriteLog(format("SELFTEST %s: no pole selected", Command.c_str()));
+		return true;
+	}
+	auto &pole{*m_selected_pole};
+	if (Command == "powerlean")
+	{
+		auto entry{pole.Definition()};
+		Words >> entry.lean.x >> entry.lean.y;
+		++m_group;
+		redefine_pole(pole, entry);
+		WriteLog(format("SELFTEST powerlean: %.2f %.2f", entry.lean.x, entry.lean.y));
+		return true;
+	}
+	std::string what;
+	Words >> what;
+	auto const done{selftest_lamp(pole, what, Words)};
+	WriteLog(format("SELFTEST powerlamp %s: %s", what.c_str(), done ? "done" : "refused"));
+	return true;
+}
+
+bool power_editor::selftest_choice(std::string_view const Command, std::istringstream &Words)
+{
 	if (Command == "powerselect")
 	{
 		glm::dvec3 point{0.0};
@@ -1871,24 +1919,6 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		WriteLog(format("SELFTEST powertool: %s", name.c_str()));
 		return true;
 	}
-	if (Command == "powerchoose")
-	{
-		// the family of the next pole (0 E, 1 ZN, 2 EOP, 3 steel), its code and the conductor, by their codes
-		std::string code;
-		std::string conductor;
-		Words >> m_choice.family >> code >> conductor;
-		auto const codes{family_codes(PowerlineCatalogue(), m_choice.family)};
-		if (auto const found{std::ranges::find(codes, code)}; found != codes.end())
-			m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
-		auto const wires{codes_of(PowerlineCatalogue().Conductors())};
-		if (auto const found{std::ranges::find(wires, conductor)}; found != wires.end())
-			m_conductor = static_cast<int>(std::distance(wires.begin(), found));
-		m_choice.fitting = static_cast<int>(powerline::Fitting::clamp);
-		m_choice.lamp = false;
-		check_choice();
-		WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), conductor.c_str()));
-		return true;
-	}
 	if (Command == "powerpick")
 	{
 		// the model of the pole Back from the newest (1: the newest) as a click elsewhere in the editor meets it
@@ -1900,6 +1930,37 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		WriteLog(format("SELFTEST powerpick: %s, %s", pole != nullptr ? pole->name().c_str() : "none", picked ? "selected" : "not taken"));
 		return true;
 	}
+	if (Command == "powerwizard")
+	{
+		std::string model;
+		Words >> model;
+		m_wizard.show(model);
+		WriteLog(format("SELFTEST powerwizard: %s", model.c_str()));
+		return true;
+	}
+	return false;
+}
+
+void power_editor::selftest_choose(std::istringstream &Words)
+{
+	// the family of the next pole (0 E, 1 ZN, 2 EOP, 3 steel), its code and the conductor, by their codes
+	std::string code;
+	std::string conductor;
+	Words >> m_choice.family >> code >> conductor;
+	auto const codes{family_codes(PowerlineCatalogue(), m_choice.family)};
+	if (auto const found{std::ranges::find(codes, code)}; found != codes.end())
+		m_choice.code = static_cast<int>(std::distance(codes.begin(), found));
+	auto const wires{codes_of(PowerlineCatalogue().Conductors())};
+	if (auto const found{std::ranges::find(wires, conductor)}; found != wires.end())
+		m_conductor = static_cast<int>(std::distance(wires.begin(), found));
+	m_choice.fitting = static_cast<int>(powerline::Fitting::clamp);
+	m_choice.lamp = false;
+	check_choice();
+	WriteLog(format("SELFTEST powerchoose: %s %s", codes.empty() ? "-" : codes[static_cast<std::size_t>(m_choice.code)].c_str(), conductor.c_str()));
+}
+
+bool power_editor::selftest_state(std::string_view const Command) const
+{
 	if (Command == "powerstate")
 	{
 		auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))};
@@ -1911,64 +1972,41 @@ bool power_editor::selftest(std::string const &Command, std::istringstream &Word
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerLines.sequence(), [](powerline_node const *Line) { return shown(Line); }))));
 		return true;
 	}
-	if (Command == "powerwizard")
-	{
-		std::string model;
-		Words >> model;
-		m_wizard.show(model);
-		WriteLog(format("SELFTEST powerwizard: %s", model.c_str()));
-		return true;
-	}
 	if (Command == "powerdump")
 	{
 		WriteLog(format("SELFTEST powerdump: %s", m_selected_pole != nullptr ? powerline::PoleText(m_selected_pole->Definition(), glm::dvec3{0.0}).c_str() : "none"));
 		return true;
 	}
-	if (Command != "powerlean" && Command != "powerlamp")
-		return false;
-	if (m_selected_pole == nullptr)
-	{
-		WriteLog(format("SELFTEST %s: no pole selected", Command.c_str()));
-		return true;
-	}
-	auto &pole{*m_selected_pole};
-	if (Command == "powerlean")
-	{
-		auto entry{pole.Definition()};
-		Words >> entry.lean.x >> entry.lean.y;
-		++m_group;
-		redefine_pole(pole, entry);
-		WriteLog(format("SELFTEST powerlean: %.2f %.2f", entry.lean.x, entry.lean.y));
-		return true;
-	}
-	std::string what;
-	Words >> what;
-	auto done{false};
-	if (what == "add")
+	return false;
+}
+
+bool power_editor::selftest_lamp(powerpole_node &Pole, std::string_view const What, std::istringstream &Words)
+{
+	if (What == "add")
 	{
 		powerline::LampSpec lamp;
 		Words >> lamp.arm >> lamp.luminaire;
-		done = add_lamp(pole, std::move(lamp));
+		return add_lamp(Pole, std::move(lamp));
 	}
-	else if (int index{0}; what == "turn")
+	int index{0};
+	if (What == "turn")
 	{
 		double heading{0.0};
 		Words >> index >> heading;
-		done = turn_lamp(pole, index - 1, heading);
+		return turn_lamp(Pole, index - 1, heading);
 	}
-	else if (what == "remove")
+	if (What == "remove")
 	{
 		Words >> index;
-		done = remove_lamp(pole, index - 1);
+		return remove_lamp(Pole, index - 1);
 	}
-	else if (what == "aim")
+	if (What == "aim")
 	{
 		Words >> index;
 		m_aiming = index - 1;
-		done = true;
+		return true;
 	}
-	WriteLog(format("SELFTEST powerlamp %s: %s", what.c_str(), done ? "done" : "refused"));
-	return true;
+	return false;
 }
 
 void power_editor::render_line_selection(powerline_node &Line)

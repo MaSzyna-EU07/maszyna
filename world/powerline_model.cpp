@@ -345,12 +345,22 @@ struct LampParts
 	Luminaire const *luminaire{nullptr};
 };
 
-// the luminaire as the model of the game it's drawn with, taken in on the end of its arm (End) turned along it, lit as
+// where a luminaire is mounted: the end of its arm, the axis it's turned along and its up
+struct LuminaireMount
+{
+	glm::dvec3 end;
+	glm::dvec3 along;
+	glm::dvec3 up;
+};
+
+// the luminaire as the model of the game it's drawn with, taken in on the end of its arm turned along it (Mount), lit as
 // light_on<Index + 1>; its light shines from its lamp where the model shows it (Taken), else from under the middle of its
 // body. The light is under a part of the model taken in, so it's written in the frame of the mount
-void takeLuminaire(t3d::Model &Model, Luminaire const &Lamp, std::size_t const Index, glm::dvec3 const &End, glm::dvec3 const &Along, glm::dvec3 const &Up, double const ReferenceIntensity,
-                   LampModel const &Taken)
+void takeLuminaire(t3d::Model &Model, Luminaire const &Lamp, std::size_t const Index, LuminaireMount const &Mount, double const ReferenceIntensity, LampModel const &Taken)
 {
+	auto const &End{Mount.end};
+	auto const &Along{Mount.along};
+	auto const &Up{Mount.up};
 	auto const number{std::format("{:02}", Index + 1)};
 	auto &mount{Model.Mesh(std::format("lamp{}.mount", Index + 1), "luminaires")};
 	mount.frame = t3d::Frame{End, Along, Up};
@@ -408,7 +418,7 @@ void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, 
 	t3d::Builder const body{Model.Mesh("luminaires", "pole", {}, housing), 1.0};
 	if (Taken.has_value())
 	{
-		takeLuminaire(Model, lamp, Index, end, along, up, ReferenceIntensity, *Taken);
+		takeLuminaire(Model, lamp, Index, {end, along, up}, ReferenceIntensity, *Taken);
 		return;
 	}
 	body.Solid(luminaireBox(end, along, side, up, lamp));

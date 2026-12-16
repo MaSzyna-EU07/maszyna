@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class powerline_node;
+class screen_projection; // application/editorprojection.h
 class powerpole_node;
 
 struct power_editor
@@ -176,6 +177,12 @@ struct power_editor
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
   private:
+	// the parts of selftest(): the commands choosing things (false when the command isn't one of them), powerchoose,
+	// the commands writing the state in the log (the same), and powerlamp <What> on the Pole (true when it's done)
+	bool selftest_choice(std::string_view Command, std::istringstream &Words);
+	void selftest_choose(std::istringstream &Words);
+	bool selftest_state(std::string_view Command) const;
+	bool selftest_lamp(powerpole_node &Pole, std::string_view What, std::istringstream &Words);
 	// the spec of the pole of the options, nullopt when the catalogue has nothing to make it of
 	std::optional<powerline::PoleSpec> chosen_spec() const;
 	powerline::Conductor const *chosen_conductor() const;
@@ -183,6 +190,10 @@ struct power_editor
 	void check_choice();
 	void check_weak_poles(powerline::PoleSpec const &Spec);
 	void draw_overlay() const;
+	// the parts of the overlay: the lines and the poles near the Camera, and what the tool shows at the cursor
+	void draw_lines(ImDrawList *Drawlist, screen_projection const &Projection, glm::dvec3 const &Camera, float Scale) const;
+	void draw_poles(ImDrawList *Drawlist, screen_projection const &Projection, glm::dvec3 const &Camera, float Scale) const;
+	void draw_at_cursor(ImDrawList *Drawlist, screen_projection const &Projection, float Scale) const;
 	// the span from the end of the run to the Target, checked: the conductors clear the ground in every state they sag in,
 	// the pole before it bears what they pull with; the Target as an end of the line only warned of
 	span_verdict check_span(span_target const &Target) const;

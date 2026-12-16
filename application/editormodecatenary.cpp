@@ -4028,11 +4028,11 @@ powerline_node const *catenary_editor::catenary_span_crosses_low_voltage(glm::dv
 	{
 		for (auto const index : {Insert->from, Insert->to})
 		{
-			if (auto const *end{catenary_scene_get(index)}; end != nullptr)
-			{
-				if (auto const *crossed{low_voltage_across(wire_of(*end), Wire)}; crossed != nullptr)
-					return crossed;
-			}
+			auto const *end{catenary_scene_get(index)};
+			if (end == nullptr)
+				continue;
+			if (auto const *crossed{low_voltage_across(wire_of(*end), Wire)}; crossed != nullptr)
+				return crossed;
 		}
 		return nullptr;
 	}
