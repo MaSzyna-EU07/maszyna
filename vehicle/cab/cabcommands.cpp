@@ -326,8 +326,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
-			Train->occupied->SecuritySystem.acknowledge_release();
+		// whatever the reverser is set to now, it could have been moved to neutral with the button held down
+		Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }
 
@@ -362,6 +362,13 @@ void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &C
 
 void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 {
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the press has already switched the battery over, so its state doesn't tell which of the buttons is held down
+		OnCommand_batteryenable(Train, Command);
+		OnCommand_batterydisable(Train, Command);
+		return;
+	}
 	if (Train->allowBatteryToggle || Command.action != GLFW_REPEAT)
 	{
 		// keep the switch from flipping back and forth if key is held down

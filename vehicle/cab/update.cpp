@@ -402,7 +402,7 @@ bool TTrain::Update(double const Deltatime)
 
 	// wyprowadzenie sygnałów dla haslera na PoKeys (zaznaczanie na taśmie)
 	btHaslerBrakes.Turn(occupied->brakes.cylinderPressure > 0.4); // ciśnienie w cylindrach
-	btHaslerCurrent.Turn(occupied->Im != 0.0); // prąd na silnikach
+	btHaslerCurrent.Turn(controlled->Im != 0.0); // prąd na silnikach
 
 	updateCabLightLevels();
 
@@ -1226,6 +1226,7 @@ void TTrain::turnOffLamps()
 	btLampkaNadmSil.Turn(false);
 	btLampkaUkrotnienie.Turn(false);
 	btLampkaHamPosp.Turn(false);
+	btLampkaNadmWent.Turn(false);
 	btLampkaBoczniki.Turn(false);
 	btLampkaBocznik1.Turn(false);
 	btLampkaBocznik2.Turn(false);
@@ -1315,29 +1316,26 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 		if (controlled->Couplers[0].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() < 0)
 			tmp = DynamicObject->PrevConnected();
 
-		if (tmp)
+		if (tmp != nullptr && lowvoltagepower)
 		{
-			if (lowvoltagepower)
-			{
-				updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
-			}
-			else // wylaczone
-			{
-				btLampkaWylSzybkiB.Turn(false);
-				btLampkaWylSzybkiBOff.Turn(false);
-				btLampkaOporyB.Turn(false);
-				btLampkaStycznB.Turn(false);
-				btLampkaSprezarkaB.Turn(false);
-				btLampkaSprezarkaBOff.Turn(false);
-				btLampkaBezoporowaB.Turn(false);
-				btLampkaHamowanie2zes.Turn(false);
-				btLampkaNadmPrzetwB.Turn(false);
-				btLampkaPrzetwB.Turn(false);
-				btLampkaPrzetwBOff.Turn(false);
-				btLampkaHVoltageB.Turn(false);
-				btLampkaMalfunctionB.Turn(false);
-				btLampkaGensetB.Turn(false);
-			}
+			updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
+		}
+		else // no low voltage, or no second unit
+		{
+			btLampkaWylSzybkiB.Turn(false);
+			btLampkaWylSzybkiBOff.Turn(false);
+			btLampkaOporyB.Turn(false);
+			btLampkaStycznB.Turn(false);
+			btLampkaSprezarkaB.Turn(false);
+			btLampkaSprezarkaBOff.Turn(false);
+			btLampkaBezoporowaB.Turn(false);
+			btLampkaHamowanie2zes.Turn(false);
+			btLampkaNadmPrzetwB.Turn(false);
+			btLampkaPrzetwB.Turn(false);
+			btLampkaPrzetwBOff.Turn(false);
+			btLampkaHVoltageB.Turn(false);
+			btLampkaMalfunctionB.Turn(false);
+			btLampkaGensetB.Turn(false);
 		}
 	}
 }
@@ -1433,8 +1431,8 @@ void TTrain::updateBrakeControllers()
 		{
 			// standardowa prodedura z kranem powiązanym z klawiaturą
 			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
-			ggBrakeCtrl.Update();
 		}
+		ggBrakeCtrl.Update();
 	}
 
 	if (ggLocalBrake.SubModel != nullptr)
