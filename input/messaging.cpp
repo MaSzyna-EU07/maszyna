@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
 
+#include <cmath>
+
 #ifdef _WIN32
 extern "C"
 {
@@ -111,16 +113,22 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 5: // ustawienie parametrów
         {
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " params " + std::to_string(pRozkaz->iPar[0]) + " rcvd");
-            // sprawdzenie czasu
-            if (pRozkaz->iPar[0] == 0 && pRozkaz->iPar[0] & 1) // ustawienie czasu
+            if ((pRozkaz->iPar[0] & 1) && Global.ClockLocked)
             {
-                auto t = pRozkaz->fPar[1];
-                simulation::Time.data().wDay = static_cast<uint16_t>(std::floor(t)); // niby nie powinno być dnia, ale...
-                if (Global.fMoveLight >= 0)
-                    Global.fMoveLight = t; // trzeba by deklinację Słońca przeliczyć
-                simulation::Time.data().wHour = static_cast<uint16_t>(std::floor(24 * t) - 24.0 * simulation::Time.data().wDay);
-                simulation::Time.data().wMinute = static_cast<uint16_t>(std::floor(60 * 24 * t) - 60.0 * (24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour));
-                simulation::Time.data().wSecond = static_cast<uint16_t>(std::floor( 60 * 60 * 24 * t ) - 60.0 * ( 60.0 * ( 24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour ) + simulation::Time.data().wMinute ));
+                // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
+                WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+            }
+            else if ((pRozkaz->iPar[0] & 1) && std::isfinite(pRozkaz->fPar[1])) // ustawienie czasu
+            {
+                // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
+                // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
+                // and the day of the year (Global.fMoveLight) with it
+                auto const t = pRozkaz->fPar[1];
+                auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
+                auto &time{simulation::Time.data()};
+                time.wHour = static_cast<uint16_t>(second / 3600);
+                time.wMinute = static_cast<uint16_t>(second / 60 % 60);
+                time.wSecond = static_cast<uint16_t>(second % 60);
             }
             if (pRozkaz->iPar[0] & 2)
             { // ustawienie flag zapauzowania
@@ -163,12 +171,10 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             simulation::Paths.IsolatedBusy( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
             break;
         case 11: // ustawienie parametrów ruchu pojazdu
-            //    Ground.IsolatedBusy(AnsiString(pRozkaz->cString+1,(unsigned)(pRozkaz->cString[0])));
             break;
 		case 12: // skrocona ramka parametrow pojazdow AI (wszystkich!!)
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " obsadzone" + " rcvd");
             WyslijObsadzone();
-			//    Ground.IsolatedBusy(AnsiString(pRozkaz->cString+1,(unsigned)(pRozkaz->cString[0])));
 			break;
 		case 13: // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " " +
@@ -308,30 +314,22 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
 #endif
                 + Vehicle->physics->FuseFlag * 64
                 + Vehicle->physics->DepartureSignal() * 128;
-    // WriteLog("Zapisalem stare");
-    // WriteLog("Mam patykow "+IntToStr(t->DynamicObject->iAnimType[ANIM_PANTS]));
     for (int p = 0; p < 4; p++)
     {
-        //   WriteLog("Probuje pant "+IntToStr(p));
         if (p < Vehicle->iAnimType[ANIM_PANTS])
         {
             r.fPar[23 + p] = Vehicle->pants[p].fParamPants->PantWys; // stan pantografów 4
-            //     WriteLog("Zapisalem pant "+IntToStr(p));
         }
         else
         {
             r.fPar[23 + p] = -2;
-            //     WriteLog("Nie mam pant "+IntToStr(p));
         }
     }
-    // WriteLog("Zapisalem pantografy");
     for (int p = 0; p < 3; p++)
         r.fPar[27 + p] =
             Vehicle->physics->ShowCurrent(p + 1); // amperomierze kolejnych grup
-    // WriteLog("zapisalem prady");
     r.iPar[30] = Vehicle->physics->WarningSignal(); // trabienie
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
-    // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów
     r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować
     strcpy(r.cString + i + 1, Vehicle->asName.c_str()); // zakończony zerem
@@ -339,9 +337,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i + j); // 8+licznik i zero kończące
     cData.lpData = &r;
-    // WriteLog("Ramka gotowa");
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-    // WriteLog("Ramka poszla!");
 	CommLog( Now() + " " + std::to_string(r.iComm) + " " + Vehicle->asName + " sent");
 #endif
 }
@@ -388,7 +384,6 @@ WyslijObsadzone()
     cData.dwData = EU07_MESSAGEHEADER;     // sygnatura
 	cData.cbData = 8 + 1984; // 8+licznik i zero kończące
 	cData.lpData = &r;
-	// WriteLog("Ramka gotowa");
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
 	CommLog( Now() + " " + std::to_string(r.iComm) + " obsadzone" + " sent");
 #endif

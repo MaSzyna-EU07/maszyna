@@ -11,22 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
-#include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
-#include "utilities/Logs.h"
-#include "utilities/Timer.h"
-#include "utilities/parser.h"
-#include "simulation/simulation.h"
-#include "vehicle/fieldshunting.h"
-#include <algorithm>
-#include <charconv>
 #include <cmath>
-#include <format>
-#include <functional>
-#include <limits>
-#include <utility>
-#include <vector>
-#include "physics/components/internal.h"
 
 
 bool physics::Vehicle::DirectionForward()

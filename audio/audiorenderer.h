@@ -226,4 +226,4 @@ private:
 extern openal_renderer renderer;
 extern bool event_volume_change;
 
-} // namespace audio
+} // namespace audio

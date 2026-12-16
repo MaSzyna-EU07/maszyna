@@ -54,11 +54,6 @@ public:
                     ++releasecount;
                 }
             }
-/*
-            if( releasecount ) {
-                WriteLog( "Resource garbage sweep released " + std::to_string( releasecount ) + " " + ( releasecount == 1 ? m_resourcename : m_resourcename + "s" ) );
-            }
-*/
             m_resourcesweepindex = m_resourcesweepindex + m_unusedresourcesweepsize >= m_container.size() ? 0 : // if the next sweep chunk is beyond actual data, so start anew
 		                                                                                                    m_resourcesweepindex + m_unusedresourcesweepsize;
     

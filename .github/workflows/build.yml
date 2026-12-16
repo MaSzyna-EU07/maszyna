@@ -18,7 +18,7 @@ on:
 permissions: {}
 
 # A newer push to a pull request makes the run for its older commit pointless, so that run is
-# cancelled (sonar.yml then marks the analysis of the older commit as skipped). A push to staging
+# cancelled (sonar.yml then cancels the analysis of the older commit too, if one is going). A push to staging
 # gets a group of its own, its commit, so the runs on staging are neither cancelled nor held back
 # by one another (sonar.yml queues their analyses).
 concurrency:

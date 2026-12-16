@@ -162,6 +162,12 @@ class terrain_streamer
 	{
 		return grass_area(Min, Max, Kind, Erase, true, Amount);
 	}
+	// the material of the palette entry Layer painted within the rectangle, Amount (0..1) of the way at each paint sample as
+	// Amount gives it for its place; the chunks are loaded where needed
+	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, std::function<double(double X, double Z)> const &Amount)
+	{
+		return paint_area(Min, Max, Layer, true, Amount);
+	}
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index

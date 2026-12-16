@@ -114,11 +114,6 @@ void boiler::set_ambient(ambient_parameters const &Ambient)
 	m_parameters.ambient = Ambient;
 }
 
-double boiler::carbon_air() const
-{
-	return m_air_need;
-}
-
 double boiler::heat_capacity_superheater() const
 {
 	return m_parameters.superheater.pipe_mass * m_parameters.superheater.pipe_heat;

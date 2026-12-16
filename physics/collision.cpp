@@ -12,9 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
-
-#include "physics/derailment.h"
 
 namespace collision {
 

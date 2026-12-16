@@ -161,8 +161,8 @@ void TSpeedPos::CommandCheck()
         // nie manewrowa, nie przystanek, nie zatrzymać na SBL
         // jak nieznana komenda w komórce sygnałowej, to zatrzymujemy
         fVelNext = 0.0;
-        // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
-        // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
+        // TODO: check whether clearing the shuntSignal flag doesn't cause problems
+        // potentially it can invalidate a shunt signal used to transmit timetable or similar command
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
     }
 };
@@ -293,7 +293,6 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
     CommandCheck(); // sprawdzenie typu komendy w evencie i określenie prędkości
 	// zależnie od trybu sprawdzenie czy jest tutaj gdzieś semafor lub tarcza manewrowa
 	// jeśli wskazuje stop wtedy wystawiamy true jako koniec sprawdzania
-	// WriteLog("EventSet: Vel=" + AnsiString(fVelNext) + " flags=" + AnsiString(flags) + " order="+AnsiString(order));
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal) && fVelNext == 0.0)

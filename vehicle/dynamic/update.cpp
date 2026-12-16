@@ -58,7 +58,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -509,10 +508,6 @@ void TDynamicObject::switchOffMainsWithoutBattery()
                 // NOTE: this isn't universal behaviour
                 // TODO: have this dependant on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
-/*
-                physics->PantFront( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-                physics->PantRear( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
-*/
             }
         }
     }
@@ -673,14 +668,6 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         // TotalCurrent to bedzie prad nietrakcyjny (niezwiazany z napedem)
         double fCurrent = physics->CatenaryCurrent();
         // fCurrent+=fabs(physics->Voltage)*1e-6; //prąd płynący przez woltomierz, rozładowuje kondensator orgromowy 4µF
-/*
-        double fPantCurrent = fCurrent; // normalnie cały prąd przez jeden pantograf
-        if (iAnimType[ANIM_PANTS] > 1) { // a jeśli są dwa pantografy //Ra 1014-11: proteza, trzeba zrobić sensowniej
-            if (pants[0].fParamPants->hvPowerWire && pants[1].fParamPants->hvPowerWire) { // i oba podłączone do drutów
-                fPantCurrent = fCurrent * 0.5; // to dzielimy prąd równo na oba (trochę bez sensu, ale lepiej tak niż podwoić prąd)
-            }
-        }
-*/
         // test whether more than one pantograph touches the wire
         // NOTE: we're duplicating lot of code from below
         // TODO: clean this up

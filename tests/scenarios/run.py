@@ -318,7 +318,7 @@ def read_text(path: Path | None) -> str:
         return ""
 
 
-# the black box of a run, see blackbox_doc.md: written along with the physicslogs, to
+# the black box of a run, see docs/blackbox_doc.md: written along with the physicslogs, to
 # physicslog/<scenery>_<date>.blackbox. A header, then records: a byte of the kind, the length, the content
 BLACKBOX_MAGIC = b"EU07BBX\0"
 BLACKBOX_HEADER = 12  # the magic, the version of the format, two bytes reserved

@@ -66,7 +66,6 @@ bool closeDoors(TTrain *train, command_data const &command, DoorSide const &door
 {
 	if (train->ggDoorAllOffButton.SubModel != nullptr && door.offButton.SubModel == nullptr)
 	{
-		// OnCommand_doorcloseall( Train, Command );
 		// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
 		return false;
 	}
