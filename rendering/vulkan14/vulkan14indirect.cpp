@@ -259,6 +259,7 @@ void vulkan14_renderer::resume_rendering()
 	auto const shadows{draw.shadows};
 	auto const blending{draw.blending};
 	auto const cullface{draw.cullface};
+	auto const twosided{draw.twosided};
 	auto const glare{draw.glare};
 	auto const additive{draw.additive};
 	auto const depthmask_off{draw.depthmask_off};
@@ -269,6 +270,7 @@ void vulkan14_renderer::resume_rendering()
 	start_draws(*draw.targets, static_cast<int>(draw.extent.width), static_cast<int>(draw.extent.height), set, shadows);
 	draw.blending = blending;
 	draw.cullface = cullface;
+	draw.twosided = twosided;
 	draw.glare = glare;
 	draw.additive = additive;
 	draw.depthmask_off = depthmask_off;
@@ -438,7 +440,11 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	}
 	// the prepass draws the triangles of the draws (draw_indirect_depth())
 	auto const triangles{(first.type == GL_TRIANGLES) || (first.type == GL_TRIANGLE_STRIP) || (first.type == GL_TRIANGLE_FAN)};
+	// the faces culled as the walk had them for the draws; the walk goes on with its own
+	auto const twosided{draw.twosided};
+	draw.twosided = first.twosided;
 	apply_draw_state(triangles);
+	draw.twosided = twosided;
 	// the blocks of the draws, one after another in the window of the blocks: the multi draw picks them by the number of the draw
 	std::uint32_t block{~0u};
 	if (Count == 1)
@@ -662,7 +668,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 				// material doesn't matter to the depth
 				texture_handle othertexture;
 				while ((last < count) && (last - index < longest) && (m_indirectdraws[last].group == entry.group) && (m_indirectdraws[last].type == entry.type) &&
-				       (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) && (prepass_texture(last, prepassclass, othertexture)) && (othertexture == texture))
+				       (m_indirectdraws[last].twosided == entry.twosided) && (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) &&
+				       (prepass_texture(last, prepassclass, othertexture)) && (othertexture == texture))
 				{
 					++last;
 				}
@@ -714,7 +721,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14:
 		{
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test
 			while ((last < count) && (last - index < longest) && (m_indirectdraws[last].group == entry.group) && (m_indirectdraws[last].type == entry.type) &&
-			       (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) && (Indirect_Shadow_Texture(m_indirectdraws[last].material) == texture) &&
+			       (m_indirectdraws[last].twosided == entry.twosided) && (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) &&
+			       (Indirect_Shadow_Texture(m_indirectdraws[last].material) == texture) &&
 			       (own_shadow_program(m_indirectdraws[last].material) == own) && ((own == nullptr) || (m_indirectdraws[last].material == entry.material)))
 			{
 				++last;

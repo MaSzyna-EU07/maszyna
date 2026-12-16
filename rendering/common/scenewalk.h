@@ -279,6 +279,9 @@ class scene_walk
 	// the runs written to the instance buffer of the frame, each as the modelview of its origin times its transforms
 	virtual void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) {}
 	virtual void walk_cull_face(bool const Enabled) = 0;
+	// the draws of a submodel seen from both sides (TSubModel::two_sided()) between true and false: their faces aren't culled, in
+	// whatever way the pass culls them. at false the culling is as it was before
+	virtual void walk_two_sided(bool const Enabled) { /* nothing to change for a backend whose passes cull no faces */ }
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
 	virtual void walk_decal(bool const Enabled) {}
@@ -521,6 +524,7 @@ class scene_walk
 		unsigned int type; // primitive
 		bool blending; // drawn with the transparency hack of submodels faded out
 		std::uint32_t group{0}; // the buffers of the geometry, which the draws of a multi draw share (geometrybank_manager::draw_group())
+		bool twosided{false}; // its faces not culled (walk_two_sided())
 	};
 	std::vector<indirect_draw> m_indirectdraws;
 	std::vector<gl::instance_draw_command> m_indirectcommands; // in the order of m_indirectdraws
@@ -528,6 +532,8 @@ class scene_walk
 	std::uint32_t m_indirectentry{0}; // entry (group and lod band) recorded
 	material_handle m_indirectmaterial{null_handle}; // what the last material bind noted while recording
 	TSubModel const *m_indirectsubmodel{nullptr};
+	bool m_twosided{false}; // the submodel drawn is seen from both sides (walk_two_sided()), which the draws recorded keep
+	void Two_Sided(bool Enabled); // walk_two_sided() where it changes
 	// the walks Walk_Indirect_Draws() made for the cascades of the sun shadows in the frame, for the other cascades to copy: the
 	// draws and commands recorded for a group (model and skins) in each of its lod bands, first none where no cascade walked it
 	struct cascade_band
@@ -628,10 +634,11 @@ class scene_walk
 		unsigned int type;
 		std::uint32_t indexed;
 		bool blending;
+		bool twosided;
 		std::uint32_t draw;
 		auto tie() const
 		{
-			return std::tie(material, variant, bank, type, indexed, blending);
+			return std::tie(material, variant, bank, type, indexed, blending, twosided);
 		}
 	};
 	std::vector<indirect_state_key> m_indirectstatekeys;

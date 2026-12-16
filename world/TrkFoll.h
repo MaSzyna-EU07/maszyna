@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef TrkFollH
-#define TrkFollH
+#pragma once
 
 #include "utilities/Classes.h"
 #include "world/Segment.h"
@@ -68,6 +67,9 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
+    // takes the axle off the tracks for good: it's on no track and remembers none, its count stays in the sections of the track it
+    // was on. for a vehicle gone from the simulation whose tracks are let go of (world.regions); Init() puts it on a track again
+    void Detach();
     // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
     // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
     // given, gets the stretches of the tracks it ran along (the antennas of the train protection, TDynamicObject). it's put on
@@ -123,4 +125,3 @@ public:
     std::vector<Passage> *passages = nullptr;
 };
 //---------------------------------------------------------------------------
-#endif

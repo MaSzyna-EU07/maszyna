@@ -252,7 +252,7 @@ class AtpTool final : public editor_tool
 	std::optional<double> pickDistance(TTrack const *Track, glm::dvec3 const &Point) const;
 	// a route from the selected group runs over the track: the switches ahead can lead it there
 	bool reachableVia(TTrack const &Track) const;
-	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
+	bool renderData(std::vector<std::pair<std::string, std::string>> &Data) const;
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);
 	void selftestSet(std::map<std::string, std::string> const &Values);

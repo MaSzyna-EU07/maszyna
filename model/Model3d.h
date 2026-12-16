@@ -123,6 +123,10 @@ public:
 	// the pass bits (0x30) weren't in the file but guessed on load from the material (BinInit); a converter keeps them out,
 	// so the guess is made again with the real material where the model is drawn
 	bool m_passguessed{false};
+	// drawn from both sides, its faces not culled: the leaves of a tree of TreeGenX, written once (trees::seen_from_both_sides()).
+	// told by the model on load (trees::two_sided_submodel()), never by the file, which has no mark for it
+	bool m_twosided{false};
+	bool two_sided() const { return m_twosided; }
 	union
 	{ // transform, nie każdy submodel musi mieć
 		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza

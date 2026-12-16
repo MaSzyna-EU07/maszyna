@@ -218,7 +218,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
 #if LOGSTOPS
     WriteLog("New timetable for " + pVehicle->asName + ": " + newCommand); // informacja
 #endif
-    TrainParams = TTrainParameters(newCommand); // rozkład jazdy
+    TrainParams = Mtable::TTrainParameters(newCommand); // rozkład jazdy
     tsGuardSignal = sound_source { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // wywalenie kierownika
     m_lastexchangestop.clear();
     m_stopflags = {};
@@ -568,10 +568,6 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         return true;
     }
 
-	if (newCommand == "SetSignal") {
-		putCommandSetSignal( newValue1, newValue2 );
-	}
-
     return false; // nierozpoznana - wysłać bezpośrednio do pojazdu
 }
 
@@ -651,6 +647,12 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Change_direction")
     {
         putCommandChangeDirection( NewValue1, NewLocation );
+        return true;
+    }
+
+    if (NewCommand == "SetSignal")
+    { // the driver's own: not handed on to the vehicle, which doesn't know it
+        putCommandSetSignal( NewValue1, NewValue2 );
         return true;
     }
 
@@ -800,7 +802,7 @@ void TController::ordersInitTimetableStart( double const velocity ) {
 // the orders for the stations of the timetable where the train changes its direction
 void TController::ordersInitTimetableStops() {
     using enum DriverOrder;
-    TMTableLine const *t;
+    Mtable::TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
         t = TrainParams.TimeTable + i;
@@ -1050,7 +1052,7 @@ TController::UpdateConnect() {
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             updateConnectAttach( vehicleparameters, couplingend, neighbour );
         }
-        // NOTE: no else as the preceeding block can potentially establish expected connection
+        // NOTE: no else as the preceding block can potentially establish expected connection
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag == expectedcoupling ) {
             // jeżeli został podłączony
             CheckVehicles( DriverOrder::connect ); // sprawdzić światła nowego składu
@@ -1142,12 +1144,10 @@ void TController::uncoupleVehicle( TDynamicObject *decoupledVehicle, int const d
 
 // 3rd stage of the uncoupling: the buffers compressed and the vehicle uncoupled
 void TController::updateDisconnectUncouple() {
-    if( iVehicleCount >= 0 ) {
-        // zmieni się po odczepieniu
-        WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
-        cue_action( driver_hint::independentbrakerelease );
-        cue_action( driver_hint::bufferscompress );
-    }
+    // UpdateDisconnect() calls it only while iVehicleCount >= 0, which changes after the uncoupling
+    WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
+    cue_action( driver_hint::independentbrakerelease );
+    cue_action( driver_hint::bufferscompress );
 
     WriteLog( "Uncoupling [" + occupied->Name + "]: from " + ( occupied->DirAbsolute > 0 ? "front" : "rear" ) );
     int decoupledend; // numer sprzęgu, który sprawdzamy albo odczepiamy

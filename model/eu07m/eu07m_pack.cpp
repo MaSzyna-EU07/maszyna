@@ -211,8 +211,8 @@ pack_result pack_folder(std::filesystem::path const &Folder, std::size_t const M
 	std::erase_if(candidates, [](auto const &Entry) { return Entry.second.uses < 2 || Entry.second.collision; });
 	std::vector<std::vector<std::byte>> blocks;
 	blocks.reserve(candidates.size());
-	for (auto const &entry : candidates)
-		blocks.push_back(entry.second.bytes);
+	for (auto const &[id, kept] : candidates)
+		blocks.push_back(kept.bytes);
 	auto const storefile{write_store(blocks)};
 	geometry_store store;
 	if (std::string reason; false == store.open(storefile, reason)) {

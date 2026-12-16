@@ -31,7 +31,10 @@ namespace editor_foreign
 // a rectangle of PUWG 1992, metres
 struct area
 {
-	double west{0.0}, south{0.0}, east{0.0}, north{0.0};
+	double west{0.0};
+	double south{0.0};
+	double east{0.0};
+	double north{0.0};
 };
 
 enum class kind

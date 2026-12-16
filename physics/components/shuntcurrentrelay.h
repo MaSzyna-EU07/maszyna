@@ -127,8 +127,7 @@ class ShuntCurrentRelay
 		}
 		// the speed contact of the next stage, closed at its threshold, opens again only under it less the hysteresis: the
 		// excitation at its minimum while the stage waits must not stop it from coming
-		auto const upContact{pending > 0 ? In.upSpeed - config.speedHysteresis : In.upSpeed};
-		if (In.stage < In.stages && In.speed >= upContact)
+		if (auto const upContact{pending > 0 ? In.upSpeed - config.speedHysteresis : In.upSpeed}; In.stage < In.stages && In.speed >= upContact)
 		{
 			return In.stage + 1;
 		}

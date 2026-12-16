@@ -86,8 +86,7 @@ fitting( std::string const &Model ) {
     }
     auto stem { std::filesystem::path( Model ).stem().string() };
     for( int lod = 0; lod < kFittingLods; ++lod ) {
-        auto const *submodel { model->GetFromName( std::format( "{}_LOD{}", stem, lod ) ) };
-        if( submodel != nullptr ) { entry.lods[ static_cast<std::size_t>( lod ) ] = submodel_triangles( *submodel ); }
+        if( auto const *submodel { model->GetFromName( std::format( "{}_LOD{}", stem, lod ) ) }; submodel != nullptr ) { entry.lods[ static_cast<std::size_t>( lod ) ] = submodel_triangles( *submodel ); }
         // brakujący LOD - poprzedni
         if( entry.lods[ static_cast<std::size_t>( lod ) ].empty() && lod > 0 ) { entry.lods[ static_cast<std::size_t>( lod ) ] = entry.lods[ static_cast<std::size_t>( lod - 1 ) ]; }
     }
@@ -104,7 +103,7 @@ fitting_point( std::string const &Model, std::string const &Name, glm::dvec3 &Po
     if( auto const found { entry.points.find( Name ) }; found != entry.points.end() ) { Point = found->second; return true; }
     auto const *submodel { entry.model->GetFromName( Name ) };
     Point = submodel != nullptr ? glm::dvec3( submodel->offset() ) : glm::dvec3 { 0.0 };
-    entry.points.emplace( Name, Point );
+    entry.points.try_emplace( Name, Point );
     return true;
 }
 

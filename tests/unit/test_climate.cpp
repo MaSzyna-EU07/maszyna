@@ -143,17 +143,18 @@ TEST_CASE("climate: a frost is far below the average of the month, a thaw above 
 }
 
 TEST_CASE("climate: the same seed makes the same day, another seed another one") {
+	using enum climate::preset;
 	auto const &station{climate::default_station()};
-	auto const first{climate::make(station, 9, climate::preset::typical, 42)};
-	auto const again{climate::make(station, 9, climate::preset::typical, 42)};
-	auto const other{climate::make(station, 9, climate::preset::typical, 43)};
+	auto const first{climate::make(station, 9, typical, 42)};
+	auto const again{climate::make(station, 9, typical, 42)};
+	auto const other{climate::make(station, 9, typical, 43)};
 	CHECK(*first.temperature_min == *again.temperature_min);
 	CHECK(first.wind_direction == again.wind_direction);
 	CHECK(((*first.temperature_min != *other.temperature_min) || (first.wind_direction != other.wind_direction)));
 	// the wind of the typical days comes mostly from the west and the south-west, as the rose has it
 	int westerly{0};
 	for (std::uint32_t seed = 1; seed <= 400; ++seed) {
-		auto const direction{climate::make(station, 9, climate::preset::typical, seed).wind_direction};
+		auto const direction{climate::make(station, 9, typical, seed).wind_direction};
 		if ((direction > 200.f) && (direction < 295.f))
 			++westerly;
 	}

@@ -566,10 +566,10 @@ void TTrain::OnCommand_distancecounteractivate(TTrain *Train, command_data const
 		if (Train->occupied->isDoubleClickForMeasureNeeded)
 		{
 			// handler tempomatu dla podwojnego kliku
-			if (Train->trainLenghtMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
+			if (Train->trainLengthMeasureTimer >= 0.f) // jesli zdazylismy w czasie sekundy
 				Train->m_distancecounter = 0.f; // rozpoczynamy pomiar
 			else
-				Train->trainLenghtMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
+				Train->trainLengthMeasureTimer = Train->occupied->DistanceCounterDoublePressPeriod; // odpalamy zegarek od nowa
 		}
 		else
 		{

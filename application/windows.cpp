@@ -2,8 +2,6 @@
 #include "input/messaging.h"
 #include "utilities/utilities.h"
 
-#pragma warning (disable: 4091)
-
 extern "C"
 {
 __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;

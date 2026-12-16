@@ -70,6 +70,16 @@ bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
     return true;
 }
 
+void TTrackFollower::Detach()
+{
+    pCurrentTrack = nullptr;
+    pCurrentSegment = nullptr;
+    iSegment = 0;
+    iPath = -1;
+    m_paths.clear();
+    m_facingentry = nullptr;
+}
+
 void TTrackFollower::Reset()
 {
 	fCurrentDistance = 0.0;
@@ -332,15 +342,6 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
         // podziału energii kinetycznej.
         // Współczynnik normalnie 1, z dziurą np. 0.99, a -1 będzie oznaczało 100% odbicia (kozioł).
         // Albo w postaci kąta: normalnie 0°, a 180° oznacza 100% odbicia (cosinus powyższego).
-        /*
-          if (pCurrentTrack->eType==tt_Cross)
-          {//zjazdu ze skrzyżowania nie da się określić przez (iPrevDirection) i (iNextDirection)
-           //int segment=Owner->RouteWish(pCurrentTrack); //numer segmentu dla skrzyżowań
-           //pCurrentTrack->SwitchForced(abs(segment)-1,NULL); //tymczasowo ustawienie tego segmentu
-           //pCurrentSegment=pCurrentTrack->CurrentSegment(); //odświeżyć sobie wskaźnik segmentu
-          (?)
-          }
-        */
         if (s < 0)
         { // jeśli przekroczenie toru od strony Point1
             bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
