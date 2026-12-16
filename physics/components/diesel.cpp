@@ -1246,7 +1246,7 @@ void physics::Vehicle::dizel_ClutchByIntegratedController()
 bool physics::Vehicle::dizel_StartupCheck()
 {
 
-	auto engineisready{true}; // make inital optimistic presumption, then watch the reality crush it
+	auto engineisready{true}; // make initial optimistic presumption, then watch the reality crush it
 
 	// test the fuel pump
 	// TODO: add fuel pressure check
