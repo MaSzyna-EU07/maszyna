@@ -35,7 +35,7 @@ class dynamic_edit_popup : public popup
 class scenerylist_panel : public ui_panel
 {
   public:
-	scenerylist_panel(scenery_scanner &scanner);
+	explicit scenerylist_panel(scenery_scanner &scanner);
 
 	void render_contents() override;
 	bool on_key(int key, int action);

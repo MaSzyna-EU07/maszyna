@@ -133,7 +133,7 @@ std::vector<std::string> catenary_entries()
 {
 	std::vector<std::string> entries;
 	std::ifstream file("data/traction_supports.txt", std::ios_base::in | std::ios_base::binary);
-	std::set<std::string> models;
+	std::set<std::string, std::less<>> models;
 	// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
 	// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
 	struct beam
@@ -141,7 +141,7 @@ std::vector<std::string> catenary_entries()
 		std::string model;
 		double span{0.0};
 	};
-	std::map<std::string, std::vector<beam>> beams;
+	std::map<std::string, std::vector<beam>, std::less<>> beams;
 	std::string line;
 	while (std::getline(file, line))
 	{

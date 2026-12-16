@@ -232,7 +232,7 @@ void minimap_tool::render_search()
 		// the field lets the keys go, they drive the ride from there; a click on the station goes on to its next stop
 		go_to(m_stations[shown.front()]);
 	}
-	if (ImGui::BeginChild("##stations", ImVec2(0.0f, (rows + 0.3f) * ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders))
+	if (ImGui::BeginChild("##stations", ImVec2(0.0f, (static_cast<float>(rows) + 0.3f) * ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders))
 	{
 		for (auto const index : shown)
 		{

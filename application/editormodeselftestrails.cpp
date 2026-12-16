@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
@@ -238,8 +239,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			Hash = (Hash ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)))) * 1099511628211ULL;
 		};
 		auto const exact = [](std::uint64_t &Hash, float const Value) {
-			std::uint32_t bits;
-			std::memcpy(&bits, &Value, sizeof(bits));
+			auto const bits{std::bit_cast<std::uint32_t>(Value)};
 			Hash = (Hash ^ bits) * 1099511628211ULL;
 		};
 		auto const named = [](std::uint64_t &Hash, material_handle const Material) {

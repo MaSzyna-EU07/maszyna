@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <bit>
 #include <cstring>
 #include <map>
 #include <vector>
@@ -45,8 +46,7 @@ bool read(std::vector<std::uint8_t> const &Data, Square &Out, float const Missin
 		std::uint64_t bits{0};
 		for (int i = 0; i < 8; ++i)
 			bits |= static_cast<std::uint64_t>(At + i < Data.size() ? Data[At + (little ? i : 7 - i)] : 0) << (8 * i);
-		double value;
-		std::memcpy(&value, &bits, sizeof(value));
+		auto const value{std::bit_cast<double>(bits)};
 		return value;
 	};
 	if (u16(2) != 42)

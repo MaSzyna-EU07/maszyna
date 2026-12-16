@@ -137,7 +137,7 @@ bool wheel_zone(profile::point const &Point)
 }
 
 // names of the kinds in the file
-char const *const kind_names[]{"unified", "installation", "road"};
+std::array const kind_names{"unified", "installation", "road"};
 
 // outline from the points listed top down, in millimetres, as in the tables of the standard, over the lower part
 profile installation(std::string const &Name, std::vector<std::pair<int, int>> const &Points)
@@ -155,7 +155,11 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 	// the step at the top of the lower part belongs to it from below
 	bool const lower{point.height < lower_part - 1e-9 || (point.height < lower_part + 1e-9 && Index > 0 && Profile.outline[Index - 1].height < lower_part - 1e-9)};
 	auto const i{Side > 0 ? 1 : 0};
-	auto const widening{wheel_zone(point) ? 0.0 : lower ? Section.lower[i] : Section.upper[i] + Section.cant[i] * point.height / 1.5};
+	auto const widening{[&] {
+		if (wheel_zone(point))
+			return 0.0;
+		return lower ? Section.lower[i] : Section.upper[i] + Section.cant[i] * point.height / 1.5;
+	}()};
 	auto const width{Section.base + point.half_width + widening};
 	place const result{Side * width, point.height};
 	return lower && Section.tilt != 0.0 ? turn(Section, result, Section.tilt) : result;
@@ -164,11 +168,18 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 // sign of the curvature at the points, from the nearest curve along the line where it's straight
 std::vector<double> curve_sides(std::vector<double> const &Curvature)
 {
-	auto const side{[](double const Curvature) { return std::abs(Curvature) > 1e-6 ? (Curvature > 0.0 ? 1.0 : -1.0) : 0.0; }};
+	auto const side{[](double const Curvature) {
+		if (std::abs(Curvature) <= 1e-6)
+			return 0.0;
+		return Curvature > 0.0 ? 1.0 : -1.0;
+	}};
 	std::vector sides(Curvature.size(), 0.0);
 	double last{0.0};
 	for (std::size_t i = 0; i < Curvature.size(); ++i)
-		sides[i] = last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;
+	{
+		last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;
+		sides[i] = last;
+	}
 	last = 0.0;
 	for (std::size_t i = Curvature.size(); i-- > 0;)
 	{
@@ -293,8 +304,8 @@ std::vector<section> sections(kind const Kind, std::vector<double> const &Chaina
 		                     {Chainage, std::move(lowerouter)}, {Chainage, std::move(cantinner)},  {Chainage, std::move(cantouter)}};
 		for (std::size_t i = 0; i < count; ++i)
 		{
-			auto const inner{[&](field const &Field) { return Field.ahead(Chainage[i], 0.0, inner_lead); }};
-			auto const outer{[&](field const &Field) { return Field.ahead(Chainage[i], outer_full, outer_lead); }};
+			auto const inner{[&Chainage, i](field const &Field) { return Field.ahead(Chainage[i], 0.0, inner_lead); }};
+			auto const outer{[&Chainage, i](field const &Field) { return Field.ahead(Chainage[i], outer_full, outer_lead); }};
 			result[i].upper[side] = inner(fields[0]) + outer(fields[1]);
 			result[i].lower[side] = inner(fields[2]) + outer(fields[3]);
 			result[i].cant[side] = inner(fields[4]) - outer(fields[5]);

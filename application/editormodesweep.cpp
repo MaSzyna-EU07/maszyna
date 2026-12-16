@@ -103,10 +103,10 @@ void platform_edge(sweep_node::state &State, std::string const &Model, double co
 
 bool platform_distance()
 {
-	double const distances[]{1.725, 1.675, 1.650};
+	std::array const distances{1.725, 1.675, 1.650};
 	auto const current{EditorSettings.platform_edge()};
 	int chosen{0};
-	for (int i = 0; i < IM_ARRAYSIZE(distances); ++i)
+	for (int i = 0; i < static_cast<int>(distances.size()); ++i)
 		if (std::abs(current - distances[i]) < std::abs(current - distances[chosen]))
 			chosen = i;
 	ImGui::TextDisabled("%s", STR_C("The edge of the platform from the axis of the track"));
@@ -601,7 +601,7 @@ void editor_mode::sweeps_captured(TTrack const &Track)
 				if (false == along && false == against)
 					continue;
 				if (std::none_of(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep && Link.piece == i; }))
-					m_sweep_links.push_back({sweep, i, const_cast<TTrack *>(&Track), path, against});
+					m_sweep_links.emplace_back(sweep, i, const_cast<TTrack *>(&Track), path, against);
 			}
 	}
 }
@@ -621,7 +621,7 @@ void editor_mode::sweep_relink(sweep_node const &Sweep)
 			{
 				auto const along{same_piece(pieces[i], track->m_paths[path])};
 				if (along || same_piece(pieces[i], reversed(track->m_paths[path])))
-					m_sweep_links.push_back({const_cast<sweep_node *>(&Sweep), i, track, path, false == along});
+					m_sweep_links.emplace_back(const_cast<sweep_node *>(&Sweep), i, track, path, false == along);
 			}
 	}
 }
@@ -670,7 +670,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 				{
 					auto const along{same_piece(pieces[i], track->m_paths[path])};
 					if (along || same_piece(pieces[i], reversed(track->m_paths[path])))
-						m_sweep_links.push_back({sweep, i, track, path, false == along});
+						m_sweep_links.emplace_back(sweep, i, track, path, false == along);
 				}
 		}
 	}
@@ -696,7 +696,7 @@ void editor_mode::sweeps_split(TTrack &Original, TTrack &Created)
 				++other.piece;
 		if (link.reversed)
 			++link.piece;
-		added.push_back({link.sweep, at, &Created, 0, link.reversed});
+		added.emplace_back(link.sweep, at, &Created, 0, link.reversed);
 		link.sweep->define(state);
 	}
 	m_sweep_links.insert(m_sweep_links.end(), added.begin(), added.end());
@@ -777,7 +777,7 @@ void editor_mode::render_sweep_ui()
 				auto const slash{prefix.rfind('/')};
 				auto const folder{std::string{"textures/"} + prefix.substr(0, slash)};
 				auto const start{prefix.substr(slash + 1)};
-				std::set<std::string> variants;
+				std::set<std::string, std::less<>> variants;
 				std::error_code error;
 				for (std::filesystem::directory_iterator entry{folder, error}, end; entry != end; entry.increment(error))
 				{
@@ -927,8 +927,8 @@ void editor_mode::render_sweep_ui()
 			item_tooltip("How far from the axis of the track the model stands, in metres: + to the right, - to the left");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			char const *sides[] = {STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle")};
-			edited(ImGui::Combo("##sweepsideanchor", &settings.side_anchor, sides, IM_ARRAYSIZE(sides)));
+			std::array sides{STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle")};
+			edited(ImGui::Combo("##sweepsideanchor", &settings.side_anchor, sides.data(), static_cast<int>(sides.size())));
 			item_tooltip("The point of the model the sideways distance is measured to");
 			field_row("Up (m, from the rail top)");
 			ImGui::SetNextItemWidth(split());
@@ -936,8 +936,8 @@ void editor_mode::render_sweep_ui()
 			item_tooltip("How high over the top of the rails the model stands, in metres");
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			char const *heights[] = {STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track")};
-			edited(ImGui::Combo("##sweepheightanchor", &settings.height_anchor, heights, IM_ARRAYSIZE(heights)));
+			std::array heights{STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track")};
+			edited(ImGui::Combo("##sweepheightanchor", &settings.height_anchor, heights.data(), static_cast<int>(heights.size())));
 			item_tooltip("The point of the model the height is measured to");
 			if (settings.bend)
 			{
@@ -1868,7 +1868,12 @@ void editor_mode::bend_drag_begin(int const Kind)
 	tool.drag_first = tool.drag_line->distance_at(sweep->start());
 	tool.drag_last = tool.drag_line->distance_at(sweep->end());
 	auto const ends{bend_ends(*sweep)};
-	tool.drag_anchor = Kind == 4 ? ends[0] : Kind == 5 ? ends[1] : bend_marker(*sweep);
+	if (Kind == 4)
+		tool.drag_anchor = ends[0];
+	else if (Kind == 5)
+		tool.drag_anchor = ends[1];
+	else
+		tool.drag_anchor = bend_marker(*sweep);
 	tool.drag_station = distance_of(*tool.drag_line, tool.drag_anchor);
 	tool.drag_label.clear();
 }
@@ -1984,22 +1989,22 @@ void editor_mode::render_bend()
 	if (tool.edited != nullptr && tool.edited->m_editorremoved)
 		tool.edited = nullptr;
 	ImGui::PushID("bend");
-	char const *alongs[] = {STR_C("start"), STR_C("model origin"), STR_C("middle"), STR_C("end"), STR_C("picked point")};
-	char const *sides[] = {STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle"), STR_C("picked point")};
-	char const *heights[] = {STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track"), STR_C("picked point")};
+	std::array alongs{STR_C("start"), STR_C("model origin"), STR_C("middle"), STR_C("end"), STR_C("picked point")};
+	std::array sides{STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle"), STR_C("picked point")};
+	std::array heights{STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track"), STR_C("picked point")};
 	auto anchors = [&](bool &Changed) {
 		ImGui::TextDisabled("%s", STR_C("Reference point"));
 		if (begin_fields("##bendanchors", 0.35f))
 		{
 			field_row("Along the track");
-			Changed |= ImGui::Combo("##bendalong", &tool.along_anchor, alongs, IM_ARRAYSIZE(alongs));
+			Changed |= ImGui::Combo("##bendalong", &tool.along_anchor, alongs.data(), static_cast<int>(alongs.size()));
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Reference point: the model bends about it, the line through it keeps its length, the offsets are its place"));
 			field_row("Across");
-			Changed |= ImGui::Combo("##bendacross", &tool.side_anchor, sides, IM_ARRAYSIZE(sides));
+			Changed |= ImGui::Combo("##bendacross", &tool.side_anchor, sides.data(), static_cast<int>(sides.size()));
 			item_tooltip("Which point of the model across the track is the reference point");
 			field_row("Up");
-			Changed |= ImGui::Combo("##bendup", &tool.height_anchor, heights, IM_ARRAYSIZE(heights));
+			Changed |= ImGui::Combo("##bendup", &tool.height_anchor, heights.data(), static_cast<int>(heights.size()));
 			item_tooltip("Which point of the model in height is the reference point");
 			if (tool.along_anchor == 4 || tool.side_anchor == 4 || tool.height_anchor == 4)
 			{
@@ -2400,7 +2405,14 @@ bool editor_mode::bend_drag_start(int const Mods)
 	};
 	auto const ends{bend_ends(*sweep)};
 	if (close_to(marker, 18.0f))
-		bend_drag_begin((Mods & GLFW_MOD_SHIFT) != 0 ? 2 : (Mods & GLFW_MOD_CONTROL) != 0 ? 3 : 1);
+	{
+		int dragKind{1};
+		if ((Mods & GLFW_MOD_SHIFT) != 0)
+			dragKind = 2;
+		else if ((Mods & GLFW_MOD_CONTROL) != 0)
+			dragKind = 3;
+		bend_drag_begin(dragKind);
+	}
 	else if (close_to(ends[1], 14.0f))
 		bend_drag_begin(5);
 	else if (close_to(ends[0], 14.0f))

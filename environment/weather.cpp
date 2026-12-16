@@ -130,9 +130,17 @@ cloud_type report_genus(float const Base, float const Coverage, bool const Preci
 	if (Base < 2000.f)
 	{
 		if (Coverage >= 0.99f)
-			return Precipitation ? nimbostratus : (Base < 600.f ? stratus : stratocumulus);
+		{
+			if (Precipitation)
+				return nimbostratus;
+			return Base < 600.f ? stratus : stratocumulus;
+		}
 		if (Coverage > 0.5f)
-			return (Showers ? cumulus : (Base < 400.f ? stratus : stratocumulus));
+		{
+			if (Showers)
+				return cumulus;
+			return Base < 400.f ? stratus : stratocumulus;
+		}
 		return cumulus;
 	}
 	if (Base < 6000.f)
@@ -620,7 +628,7 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 			cloudsgiven = true;
 			understood = true;
 			if (all_digits(height))
-				layers.push_back({coverage_from_amount(token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind});
+				layers.emplace_back(coverage_from_amount(token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
 			continue;
 		}
 		if (token.size() == 5 && token.starts_with("VV"))
@@ -968,7 +976,7 @@ void world_weather::init()
 	{
 		// the description wins over the atmo section, wherever it was in the scenery
 		m_target = *m_scenery;
-		if (m_target.temperature)
+		if (m_target.temperature.has_value())
 			Global.AirTemperature = *m_target.temperature;
 		m_described_clouds = true;
 		m_described_fog = true;
@@ -984,7 +992,7 @@ void world_weather::init()
 	}
 	m_from = m_current;
 	apply_snow();
-	if (m_elevation)
+	if (m_elevation.has_value())
 	{
 		m_ground = *m_elevation;
 		m_ground_set = true;
@@ -1196,14 +1204,14 @@ glm::vec2 world_weather::ground_wind() const
 
 float world_weather::dew_point() const
 {
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		return std::min(*m_current.dew_point, Global.AirTemperature);
 	return psychrometry::dew_point(Global.AirTemperature, humidity());
 }
 
 float world_weather::humidity() const
 {
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		return psychrometry::relative_humidity(Global.AirTemperature, *m_current.dew_point);
 	// what the weather is likely to have: saturated in a fog, nearly so while something falls, drier the clearer the sky
 	if ((m_current.groundfog_thickness > 0.f) || (m_current.visibility < 1000.f))
@@ -1227,7 +1235,7 @@ psychrometry::falling world_weather::falling() const
 		rain = (*kind == precipitation_type::rain);
 	// without a described moisture the air temperature decides, as it always did
 	std::optional<float> wetbulb;
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		wetbulb = wet_bulb();
 	return psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain);
 }
@@ -1239,7 +1247,7 @@ std::optional<glm::vec2> world_weather::location() const
 
 void world_weather::update_air()
 {
-	if (m_current.temperature_min && m_current.temperature_max)
+	if (m_current.temperature_min.has_value() && m_current.temperature_max.has_value())
 	{
 		auto const &time{simulation::Time.data()};
 		auto const hour{static_cast<float>(time.wHour) + static_cast<float>(time.wMinute) / 60.f + static_cast<float>(time.wSecond) / 3600.f};
@@ -1255,7 +1263,7 @@ void world_weather::update_air()
 
 void world_weather::apply_snow()
 {
-	if (!m_target.snow_depth)
+	if (false == m_target.snow_depth.has_value())
 		return;
 	m_snow.set(*m_target.snow_depth, m_target.snow_drift, ground_wind(), m_target.snow_fresh, m_target.snow_tracks);
 	WriteLog(std::format("Weather: snow cover {:f} m", *m_target.snow_depth));
@@ -1388,7 +1396,7 @@ void world_weather::apply(weather_conditions const &Conditions, float const Tran
 	m_from = m_current;
 	m_target = Conditions;
 	m_target.normalize();
-	if (m_target.temperature)
+	if (m_target.temperature.has_value())
 		Global.AirTemperature = *m_target.temperature;
 	m_described_clouds = true;
 	m_described_fog = true;

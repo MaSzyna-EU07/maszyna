@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <bit>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -680,8 +681,7 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 		if (At + 8 > Data.size())
 			return 0.0;
 		auto const bits{bytes_at(Data.data() + At, 8, little)};
-		double value;
-		std::memcpy(&value, &bits, sizeof(value));
+		auto const value{std::bit_cast<double>(bits)};
 		return value;
 	};
 	struct entry
@@ -773,12 +773,11 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 		if (format == 3 && size == 4)
 		{
 			auto const narrow{static_cast<std::uint32_t>(raw)};
-			float single;
-			std::memcpy(&single, &narrow, sizeof(single));
+			auto const single{std::bit_cast<float>(narrow)};
 			value = single;
 		}
 		else if (format == 3)
-			std::memcpy(&value, &raw, sizeof(value));
+			value = std::bit_cast<double>(raw);
 		else if (format == 2)
 			value = size == 2 ? static_cast<double>(static_cast<std::int16_t>(raw)) : static_cast<double>(static_cast<std::int32_t>(raw));
 		else
@@ -1120,7 +1119,8 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 				Out.height = down * tile_pixels;
 				Out.x = first_x * size - world / 2.0;
 				Out.y = world / 2.0 - first_y * size;
-				Out.step_x = Out.step_y = size / tile_pixels;
+				Out.step_y = size / tile_pixels;
+				Out.step_x = Out.step_y;
 				if (terrain)
 					Out.heights.assign(static_cast<std::size_t>(Out.width) * Out.height, std::numeric_limits<float>::quiet_NaN());
 				else
@@ -1713,7 +1713,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 			if (seen > 0)
 			{
 				auto const weight{std::min<double>(1.0, seen / 200.0)};
-				tally.first += weight * sum / seen;
+				tally.first += weight * sum / static_cast<double>(seen);
 				tally.second += weight;
 			}
 			if (tally.second > 0.0)

@@ -60,7 +60,13 @@ bool is_utf8(std::string const &Text, bool &HasExtended)
 			continue;
 		}
 		HasExtended = true;
-		auto const length{(lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0};
+		auto const length{[lead] {
+			if ((lead & 0xE0) == 0xC0)
+				return 2;
+			if ((lead & 0xF0) == 0xE0)
+				return 3;
+			return (lead & 0xF8) == 0xF0 ? 4 : 0;
+		}()};
 		if (length == 0 || idx + length > Text.size())
 		{
 			return false;
@@ -901,7 +907,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = number(Location.z);
 		}
-		else if (role == "rot.y" && Yaw)
+		else if (role == "rot.y" && Yaw.has_value())
 		{
 			value = number(*Yaw);
 		}

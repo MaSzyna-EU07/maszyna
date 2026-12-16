@@ -89,7 +89,9 @@ const char* locale::lookup_n(const char *singular, const char *plural, long long
 
 	auto const &forms = *cached->second;
 	auto const form = std::min(plural_form(n), forms.size() - 1);
-	return forms[form].empty() ? (n == 1 ? singular : plural) : forms[form].c_str();
+	if (forms[form].empty())
+		return n == 1 ? singular : plural;
+	return forms[form].c_str();
 }
 
 std::string locale::translated_texts() const
@@ -208,8 +210,8 @@ std::string locale::parse_c_literal(const std::string &str)
 			else if (c == '"')
 				out += '"';
 			else if (c == 'x') {
-				char n1 = stream.get() - 48;
-				char n2 = stream.get() - 48;
+				char n1 = static_cast<char>(stream.get() - 48);
+				char n2 = static_cast<char>(stream.get() - 48);
 				if (n1 > 9)
 					n1 -= 7;
 				if (n1 > 16)

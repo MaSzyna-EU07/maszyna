@@ -153,7 +153,7 @@ bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Cou
 		std::uint16_t delta{0};
 		input.get(delta);
 		value = static_cast<std::uint16_t>(value + delta);
-		Out[i] = static_cast<float>((static_cast<std::int64_t>(base) + value) * height_step);
+		Out[i] = static_cast<float>(static_cast<double>(static_cast<std::int64_t>(base) + value) * height_step);
 	}
 	return true;
 }
@@ -972,10 +972,10 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 						result.layers.push_back(entry);
 				}
 				else
-					result.layers.push_back({layer.as<std::string>(), 0.f});
+					result.layers.emplace_back(layer.as<std::string>(), 0.f);
 			}
 		if (result.layers.empty())
-			result.layers.push_back({"grass", 0.f});
+			result.layers.emplace_back("grass", 0.f);
 		if (auto const node{document["water"]}; node && node.IsSequence())
 			for (auto const &entry : node)
 			{
@@ -1892,10 +1892,10 @@ void build_indices(int const Cells, int const Stride, gfx::index_array &Out)
 				Out.insert(Out.end(), {a, b, la, b, lb, la});
 		}
 	};
-	skirt(grid, [&](gfx::basic_index const K) { return at(K, 0); }, false);
-	skirt(grid + row, [&](gfx::basic_index const K) { return at(K, n); }, true);
-	skirt(grid + 2 * row, [&](gfx::basic_index const K) { return at(0, K); }, true);
-	skirt(grid + 3 * row, [&](gfx::basic_index const K) { return at(n, K); }, false);
+	skirt(grid, [&at](gfx::basic_index const K) { return at(K, 0); }, false);
+	skirt(grid + row, [&at, n](gfx::basic_index const K) { return at(K, n); }, true);
+	skirt(grid + 2 * row, [&at](gfx::basic_index const K) { return at(0, K); }, true);
+	skirt(grid + 3 * row, [&at, n](gfx::basic_index const K) { return at(n, K); }, false);
 }
 
 void cut_indices(chunk_data const &Chunk, int const Stride, gfx::index_array &Indices)
@@ -1974,10 +1974,10 @@ void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Ori
 					deviation = std::max(deviation, std::abs(Height(k) - (a + (b - a) * (k - start) / double(end - start))));
 			}
 		};
-		edge([&](int const K) { return static_cast<double>(Chunk.height(K, 0)); });
-		edge([&](int const K) { return static_cast<double>(Chunk.height(K, cells)); });
-		edge([&](int const K) { return static_cast<double>(Chunk.height(0, K)); });
-		edge([&](int const K) { return static_cast<double>(Chunk.height(cells, K)); });
+		edge([&Chunk](int const K) { return static_cast<double>(Chunk.height(K, 0)); });
+		edge([&Chunk, cells](int const K) { return static_cast<double>(Chunk.height(K, cells)); });
+		edge([&Chunk](int const K) { return static_cast<double>(Chunk.height(0, K)); });
+		edge([&Chunk, cells](int const K) { return static_cast<double>(Chunk.height(cells, K)); });
 	}
 	auto const skirtdepth{static_cast<float>(0.5 + 2.0 * deviation + 0.05 * stride * spacing)};
 

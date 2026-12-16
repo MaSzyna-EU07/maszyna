@@ -193,7 +193,7 @@ void physicslog_writer::flush_safely() noexcept {
 }
 
 void physicslog_writer::write() {
-	std::map<std::string, pending> taken;
+	std::map<std::string, pending, std::less<>> taken;
 	{
 		std::scoped_lock lock{m_mutex};
 		taken.swap(m_pending);
@@ -202,7 +202,7 @@ void physicslog_writer::write() {
 		return;
 	std::error_code error;
 	std::filesystem::create_directories(m_folder, error);
-	std::map<std::string, pending> failed;
+	std::map<std::string, pending, std::less<>> failed;
 	for (auto &[name, lines] : taken) {
 		if (lines.text.empty() && false == lines.fresh)
 			continue;

@@ -627,7 +627,14 @@ void editor_mode::turntable_store_exits()
 	if (false == editor_includes::parse_directive(scene::Layers.directive(tool.include), target, values))
 		return;
 	for (int i = 0; i < kind.positions && kind.angles - 1 + i < static_cast<int>(values.size()); ++i)
-		values[kind.angles - 1 + i] = editor_includes::number(i < static_cast<int>(lines.size()) ? lines[i] : lines.empty() ? 0.0 : lines.front());
+	{
+		double line{0.0};
+		if (i < static_cast<int>(lines.size()))
+			line = lines[i];
+		else if (false == lines.empty())
+			line = lines.front();
+		values[kind.angles - 1 + i] = editor_includes::number(line);
+	}
 	auto const directive{editor_includes::compose_directive(target, values)};
 	if (auto before{scene::Layers.directive(tool.include)}; directive != before)
 	{

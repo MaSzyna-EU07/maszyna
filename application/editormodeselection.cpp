@@ -132,7 +132,11 @@ void editor_mode::draw_selection_overlay()
 		if (false == projection.project(node->location(), point))
 			continue;
 		auto const chosen{std::ranges::find(direct, node) != direct.end()};
-		auto const color{node == m_node ? overlay_color::highlight : chosen ? overlay_color::selected : overlay_color::marked};
+		auto const color{[&] {
+			if (node == m_node)
+				return overlay_color::highlight;
+			return chosen ? overlay_color::selected : overlay_color::marked;
+		}()};
 		drawlist->AddCircle(point, node == m_node ? 9.0f : 7.0f, color, 16, 2.0f);
 	}
 }

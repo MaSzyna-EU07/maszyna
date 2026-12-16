@@ -337,7 +337,7 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		tokens.clear();
 	}
 	std::string token; 
-	for (unsigned int i = tokens.size(); i < Count; ++i)
+	for (unsigned int i = static_cast<unsigned int>(tokens.size()); i < Count; ++i)
 	{
 		readToken(token, ToLower, Break);
 		if (token.empty())
@@ -473,7 +473,7 @@ void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *
 				++mLine;
 			}
 
-			const unsigned char uc = static_cast<unsigned char>(c);
+			auto const uc = static_cast<unsigned char>(c);
 			if (mCharClasses[uc] & char_break) {
 				// separator ends token (or continues skipping if token empty)
 				if (!token.empty()) {
@@ -539,7 +539,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		const std::string idxStr = token.substr(pos + 2, close - (pos + 2));
 		token.erase(pos, close - pos + 1);
 
-		const size_t nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
+		auto const nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
 		const std::string repl = nr >= 1 && nr - 1 < parameters.size()
 			? parameters[nr - 1]
 			: std::string("none");
@@ -609,9 +609,6 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 
 	if (Global.ParserLogIncludes) {
 		if (isTerrain) WriteLog("including terrain: " + includefile);
-		else {
-			// WriteLog("including: " + includefile);
-		}
 	}
 
 	auto includeparameters{readParameters(srcParser)};
@@ -1175,7 +1172,7 @@ int cParser::LineMain() const
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : mLine;
+	return mIncludeParser ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const

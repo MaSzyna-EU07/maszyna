@@ -47,8 +47,8 @@ float const kFoulingPick{12.0f}; // px from a point of the fouling overlay a cli
 double const kFoulingTrace{250.0}; // m from the start of a switch the tracks are followed for
 double const kRailHeight{0.18}; // m from the points of a track to the heads of its rails
 int const kRailCategory{1};
-char const *const kHektoStyles[] = {"nowy", "stary", "zgnity"};
-char const *const kFoulingModels[] = {"ip/pkp/w17.inc", "ip/pkp/w17_new.inc", "ip/pkp/w17_old.inc", "ip/pkp/w17_dwuteo.inc"};
+std::array const kHektoStyles{"nowy", "stary", "zgnity"};
+std::array const kFoulingModels{"ip/pkp/w17.inc", "ip/pkp/w17_new.inc", "ip/pkp/w17_old.inc", "ip/pkp/w17_dwuteo.inc"};
 
 std::string number(double const Value, int const Decimals)
 {
@@ -121,9 +121,18 @@ std::string hekto_file(int const Hectometres, int const Style)
 	if (style > 2)
 	{
 		auto const pick{LocalRandom(0.0, 1.0)};
-		style = pick < 0.6 ? 0 : pick < 0.9 ? 1 : 2;
+		if (pick < 0.6)
+			style = 0;
+		else if (pick < 0.9)
+			style = 1;
+		else
+			style = 2;
 	}
-	auto const size{Hectometres < 100 ? "1" : Hectometres < 1000 ? "10" : "100"};
+	auto const size{[Hectometres] {
+		if (Hectometres < 100)
+			return "1";
+		return Hectometres < 1000 ? "10" : "100";
+	}()};
 	return std::string{"przytorowe/slupek_hekto_"} + kHektoStyles[style] + "_" + size + ".inc";
 }
 
@@ -582,7 +591,7 @@ void hekto_tool::hekto_place()
 		items.push_back(std::move(item));
 	}
 	std::string error;
-	auto const layer{items.empty() ? null_handle : m_templates.output_layer("hektometry")};
+	auto const layer{static_cast<scene::layer_handle>(items.empty() ? null_handle : m_templates.output_layer("hektometry"))};
 	auto const placed{m_templates.place_templates(items, error, layer)};
 	tool.status = placed > 0 ? format(STR_P("%zu hectometre post placed, Ctrl+Z takes it back", "%zu hectometre posts placed, Ctrl+Z takes them back", static_cast<long long>(placed)), placed) : error;
 	if (placed > 0 && layer != null_handle)
@@ -745,7 +754,7 @@ void hekto_tool::render_options()
 				hekto_fix();
 			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
 		}
-		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, std::min(6, static_cast<int>(wrong + duplicates)) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
+		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(wrong + duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
 		for (auto const &post : tool.found)
 		{
 			if (false == post.wrong && false == post.duplicate)
@@ -1013,7 +1022,7 @@ void fouling_tool::render_options()
 		{
 			// each one: a click flies there, the button fixes it alone; in the view a click on its point does the same
 			ImGui::TextDisabled("%s", STR_C("Click the green or red point in the view: that one only"));
-			ImGui::BeginChild("##foulinglist", ImVec2(0.0f, std::min(8, static_cast<int>(missing + wrong)) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
+			ImGui::BeginChild("##foulinglist", ImVec2(0.0f, static_cast<float>(std::min(8, static_cast<int>(missing + wrong))) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
 			auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
 			for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
 			{

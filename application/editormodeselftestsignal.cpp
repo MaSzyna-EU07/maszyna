@@ -140,7 +140,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 			for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
 				if (&tool.templates[k] == item)
 				{
-					static char const *const kinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
+					static std::array const kinds{"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
 					for (int i = 0; i < 8; ++i)
 						if (item->kind == kinds[i])
 						{

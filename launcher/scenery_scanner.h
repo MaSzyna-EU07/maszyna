@@ -56,7 +56,7 @@ struct scenery_desc {
 
 class scenery_scanner {
 public:
-	scenery_scanner(ui::vehicles_bank &bank);
+	explicit scenery_scanner(ui::vehicles_bank &bank);
 
 	std::vector<scenery_desc> scenarios;
 	std::map<std::string, std::vector<scenery_desc*>> categories;

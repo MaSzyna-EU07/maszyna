@@ -429,7 +429,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 void editor_mode::treegenx_count()
 {
 	m_treegenx_preview = treegenx_candidates();
-	std::map<std::string, std::size_t> counts;
+	std::map<std::string, std::size_t, std::less<>> counts;
 	for (auto const &candidate : m_treegenx_preview)
 		++counts[candidate.species];
 	m_treegenx_status = format(STR_C("%zu trees would be planted"), m_treegenx_preview.size());

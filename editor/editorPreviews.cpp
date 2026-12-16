@@ -309,8 +309,8 @@ void image_cache::work()
 		{
 			// scaled down by the average of the pixels which make each one, the longer side to the size of the cache
 			auto const scale{std::max(1.0f, static_cast<float>(std::max(width, height)) / m_size)};
-			image.width = std::max(1, static_cast<int>(width / scale));
-			image.height = std::max(1, static_cast<int>(height / scale));
+			image.width = std::max(1, static_cast<int>(static_cast<float>(width) / scale));
+			image.height = std::max(1, static_cast<int>(static_cast<float>(height) / scale));
 			image.rgba.resize(static_cast<std::size_t>(image.width) * image.height * 4);
 			for (int y = 0; y < image.height; ++y)
 			{
