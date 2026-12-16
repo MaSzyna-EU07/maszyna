@@ -32,7 +32,7 @@ GLuint make_map(GLenum const Format, int const Side)
 
 opengl46_sky_occlusion::~opengl46_sky_occlusion()
 {
-	gpu_release();
+	opengl46_sky_occlusion::gpu_release();
 	if (m_emptyheights != 0)
 		glDeleteTextures(1, &m_emptyheights);
 	if (m_emptyocclusion != 0)

@@ -95,9 +95,9 @@ void setup_drawing(GLuint const Framebuffer, int const Size)
 
 opengl46_local_shadows::~opengl46_local_shadows()
 {
-	gpu_release();
-	gpu_release_lamps();
-	gpu_release_headlights();
+	opengl46_local_shadows::gpu_release();
+	opengl46_local_shadows::gpu_release_lamps();
+	opengl46_local_shadows::gpu_release_headlights();
 	if (m_empty != 0)
 		glDeleteTextures(1, &m_empty);
 	if (m_emptyheadlights != 0)
