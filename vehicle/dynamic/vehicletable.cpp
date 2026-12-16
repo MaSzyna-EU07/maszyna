@@ -2286,21 +2286,23 @@ vehicle_table::erase_disabled() {
             if( simulation::Train != nullptr
              && simulation::Train->Dynamic() == vehicle ) {
                 // clear potential train binding
-                // TBD, TODO: kill vehicle sounds
 				simulation::Train = nullptr;
             }
+            // the sounds go quiet on their own: those of the vehicle have it for their owner, and sound_source::update()
+            // stops a sound of a disabled owner at the next audio update; those of the cab go with the TTrain deleted here
 			simulation::Trains.purge(vehicle->name());
             // remove potential entries in the light array
             simulation::Lights.remove( vehicle );
             simulation::Blackbox.vehicle_removed( vehicle );
-/*
-            // finally get rid of the vehicle and its record themselves
-            // BUG: deleting the vehicle leaves dangling pointers in event->Activator and potentially elsewhere
-            // TBD, TODO: either mark 'dead' vehicles with additional flag, or delete the references as well
-            SafeDelete( vehicle );
-            vehicleiter = m_items.erase( vehicleiter );
-*/
-            ++vehicleiter; // NOTE: instead of the erase in the disabled section
+            // the vehicle itself stays in the table, disabled, and is deleted with the table at the end of the scenario.
+            // it can't be deleted here:
+            // - the road traffic spawn points (roadpoint_node::m_pool) keep their cars and put them back on the road,
+            //   bEnabled set again; the snapshots save a disabled vehicle as removed and look it up by name to take
+            //   the scenery's copy of it off the tracks (TDynamicObject::snapshot_place(), waits_off_the_road())
+            // - raw pointers to it stay with nothing to clear them: basic_event::m_activator of the events it ran over
+            //   (kept after the launch too, and read by the queued ones), the camera (TCamera::m_owner), the drivers
+            //   and their scans of other trains, the panels of the user interface, the particles, the renderer caches
+            ++vehicleiter;
         }
     }
     // ...and call it a day
