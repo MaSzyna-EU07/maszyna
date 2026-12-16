@@ -283,25 +283,44 @@ std::string other_file(std::string const &PoleFile, std::string const &AnchorFil
 	return PoleFile == AnchorFile ? std::string{} : PoleFile;
 }
 
+// the heading of a guy along Along (in the plan: x, z of the scenery)
+double guy_heading(glm::dvec2 const &Along)
+{
+	return std::fmod(std::atan2(Along.y, Along.x) * 180.0 / std::numbers::pi + 360.0, 360.0);
+}
+
+// a guy that way on the pole of suspension Index, on the entry that stands the pole; none where one goes that way already
+template <typename UndoList>
+void guy_on_pole(std::size_t const Index, double const Heading, int const Group, UndoList &Undo)
+{
+	auto const owner{catenary_scene_pole_owner(Index)};
+	auto const *standing{catenary_scene_get(owner)};
+	if (standing == nullptr || false == standing->has_pole || guy_facing(standing->guys, Heading) || standing->guys.size() >= catenary::kGuysMax)
+		return;
+	auto changed{*standing};
+	catenary::pole_guy guy;
+	guy.heading = Heading;
+	changed.guys.push_back(guy);
+	typename UndoList::value_type change;
+	change.group = Group;
+	change.index = owner;
+	change.before = *standing;
+	Undo.push_back(change);
+	catenary_scene_update(owner, changed);
+}
+
 // File - the catenary file of the anchor (its pole is in Data.file, if that's given)
 template <typename UndoList>
 void anchor_guy(catenary::anchor &Data, std::string const &File, int const Group, UndoList &Undo, glm::dvec2 const &Along = glm::dvec2{0.0})
 {
-	auto const heading{glm::length(Along) > 1e-6 ? std::fmod(std::atan2(Along.y, Along.x) * 180.0 / std::numbers::pi + 360.0, 360.0)
-	                                              : away_heading(glm::dvec2{Data.pole[0], Data.pole[2]}, glm::dvec2{Data.toward[0], Data.toward[2]})};
-	auto const facing = [heading](std::vector<catenary::pole_guy> const &Guys) {
-		return std::ranges::any_of(Guys, [heading](catenary::pole_guy const &Guy) {
-			auto const off{std::abs(std::fmod(Guy.heading - heading + 540.0, 360.0) - 180.0)};
-			return off < 20.0;
-		});
-	};
-	catenary::pole_guy guy;
-	guy.heading = heading;
+	auto const heading{glm::length(Along) > 1e-6 ? guy_heading(Along) : away_heading(glm::dvec2{Data.pole[0], Data.pole[2]}, glm::dvec2{Data.toward[0], Data.toward[2]})};
 	if (false == Data.gantry.empty())
 		return;
 	if (Data.on.empty())
 	{
-		if (false == facing(Data.guys) && Data.guys.size() < catenary::kGuysMax)
+		catenary::pole_guy guy;
+		guy.heading = heading;
+		if (false == guy_facing(Data.guys, heading) && Data.guys.size() < catenary::kGuysMax)
 			Data.guys.push_back(guy);
 		return;
 	}
@@ -310,19 +329,37 @@ void anchor_guy(catenary::anchor &Data, std::string const &File, int const Group
 		auto const *carrier{catenary_scene_get(index)};
 		if (carrier == nullptr || carrier->name != Data.on || false == carrier->has_pole || catenary_scene_file_of(index) != (Data.file.empty() ? File : Data.file))
 			continue;
-		auto const owner{catenary_scene_pole_owner(index)};
-		auto const *standing{catenary_scene_get(owner)};
-		if (standing == nullptr || facing(standing->guys) || standing->guys.size() >= catenary::kGuysMax)
-			return;
-		auto changed{*standing};
-		changed.guys.push_back(guy);
-		typename UndoList::value_type change;
-		change.group = Group;
-		change.index = owner;
-		change.before = *standing;
-		Undo.push_back(change);
-		catenary_scene_update(owner, changed);
+		guy_on_pole(index, heading, Group, Undo);
 		return;
+	}
+}
+
+// the middle anchor on pole Middle of the chain (2026-12-16): the poles on both sides of it, where its ropes go, get a guy to the
+// ground going on from the rope, away from the middle pole (on the ground they always have one); not on drops and gantry masts
+template <typename UndoList>
+void middle_guys(std::size_t const Chain, std::string const &Middle, int const Group, UndoList &Undo)
+{
+	auto const *chain{catenary_chain_get(Chain)};
+	auto const members{catenary_chain_members(Chain)};
+	if (chain == nullptr || members.size() != chain->suspensions.size())
+		return;
+	auto const found{std::ranges::find(chain->suspensions, Middle)};
+	if (found == chain->suspensions.end() || found == chain->suspensions.begin() || found + 1 == chain->suspensions.end())
+		return;
+	auto const at{static_cast<std::size_t>(found - chain->suspensions.begin())};
+	auto const *middle{catenary_scene_get(members[at])};
+	auto const *catalog{catenary_scene_catalog()};
+	if (middle == nullptr || catalog == nullptr)
+		return;
+	for (auto const side : {at - 1, at + 1})
+	{
+		auto const *pole{catenary_scene_get(members[side])};
+		auto const *type{pole != nullptr && pole->has_pole ? catalog->pole(pole->pole_type) : nullptr};
+		if (type == nullptr || false == type->drop.empty() || type->gantry)
+			continue;
+		glm::dvec2 const along{pole->pole[0] - middle->pole[0], pole->pole[2] - middle->pole[2]};
+		if (glm::length(along) > 1e-6)
+			guy_on_pole(members[side], guy_heading(along), Group, Undo);
 	}
 }
 
@@ -9554,6 +9591,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		}
 		ImGui::PushItemWidth(180.0f);
 		auto edited{false};
+		auto picked{false}; // another pole picked for the middle anchor: its neighbours get their guys
 		// the same text as the header above: told apart by the id after ##, or ImGui takes them for one item
 		if (ImGui::BeginCombo((std::string(STR_C("Middle anchor")) + "##middlepole").c_str(), labels[chosen].c_str()))
 		{
@@ -9564,6 +9602,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 					changed.middle_heights[0] = 0.0;
 					changed.middle_heights[1] = 0.0;
 					edited = true;
+					picked = k > 0;
 				}
 			ImGui::EndCombo();
 		}
@@ -9650,6 +9689,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
 				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 			catenary_chain_update(Chain, changed);
+			if (picked)
+				middle_guys(Chain, changed.middle, tool.group, tool.undo);
 			chain = catenary_chain_get(Chain);
 			if (chain == nullptr)
 				return;
@@ -12961,6 +13002,8 @@ void catenary_editor::render_catenary_middle_button(std::size_t const Chain)
 	changed.middle_heights[1] = 0.0;
 	tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
 	catenary_chain_update(Chain, changed);
+	if (false == changed.middle.empty())
+		middle_guys(Chain, changed.middle, tool.group, tool.undo);
 }
 
 void catenary_editor::render_catenary_anchors_page()
