@@ -942,7 +942,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 
 // keeps the folder by the name it's given with as Name, or as missing since the time given when Name is empty, and puts Name into
 // Cased; false when it's missing
-bool keep_cased_path(std::string const &Folder, std::string const &Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
+bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
 	auto &path{cased_paths[Folder]};
 	path.name = Name;

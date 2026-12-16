@@ -173,7 +173,7 @@ std::string layers_matching(std::vector<std::pair<std::string, std::string>> con
 	std::string result;
 	for (auto const &[name, title] : Layers)
 	{
-		if (auto const text{lowered(name + " " + title)}; std::ranges::none_of(Words, [&text](std::string const &Word) { return text.find(Word) != std::string::npos; }))
+		if (auto const text{lowered(name + " " + title)}; std::ranges::none_of(Words, [&text](std::string_view const Word) { return text.find(Word) != std::string::npos; }))
 			continue;
 		if (false == result.empty())
 			result += ',';

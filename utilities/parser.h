@@ -100,7 +100,7 @@ class cParser //: public std::stringstream
             readToken(out); };
     inline
     bool
-        expectToken( std::string const &Value ) {
+        expectToken( std::string_view const Value ) {
 		std::string out;
 		readToken(out);
             return out == Value; };
@@ -259,7 +259,7 @@ class cParser //: public std::stringstream
 	parser_tape::state const &replayState() const;
 	static std::vector<std::string> readParameters( cParser &Input );
     std::string readQuotes( char const Quote = '\"' );
-    void skipComment( std::string const &Endmark );
+    void skipComment( std::string_view const Endmark );
     bool findQuotes( std::string &String );
     bool trimComments( std::string &String );
     std::size_t count();
