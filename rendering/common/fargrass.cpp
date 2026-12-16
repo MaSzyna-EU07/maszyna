@@ -11,7 +11,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/fargrass.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace gfx
 {
@@ -25,6 +27,32 @@ int constexpr far_grass_rows{4};
 float constexpr far_tops{0.7f};
 // the share of a field of a crop its heads cover, seen from afar
 float constexpr far_heads{0.35f};
+// the densities kept along a side of a chunk, less one: about one every 4 m of a chunk of 250 m. the far grass is seen from where
+// the blades end, 70 m and more away, and the table of a chunk stays small: 64 x 68 texels rather than 251 x 255 for a paint of a
+// sample per metre
+int constexpr far_grass_intervals{63};
+
+// the samples of a paint of Samples intervals along a side the point Index of Intervals along it stands for: those nearer to it
+// than to its neighbours
+std::pair<int, int> far_grass_span(int const Index, int const Intervals, int const Samples)
+{
+	auto const step{static_cast<float>(Samples) / static_cast<float>(Intervals)};
+	auto const centre{static_cast<float>(Index) * step};
+	return {std::max(0, static_cast<int>(std::ceil(centre - step * 0.5f))), std::min(Samples, static_cast<int>(std::floor(centre + step * 0.5f)))};
+}
+
+// the average of a plane of Samples + 1 x Samples + 1 densities over the samples point (Column, Row) of Intervals stands for
+std::uint8_t far_grass_average(std::uint8_t const *Plane, int const Samples, int const Intervals, int const Column, int const Row)
+{
+	auto const [first, last]{far_grass_span(Column, Intervals, Samples)};
+	auto const [top, bottom]{far_grass_span(Row, Intervals, Samples)};
+	auto sum{0};
+	for (auto row{top}; row <= bottom; ++row)
+		for (auto column{first}; column <= last; ++column)
+			sum += Plane[static_cast<std::size_t>(row) * static_cast<std::size_t>(Samples + 1) + static_cast<std::size_t>(column)];
+	auto const count{(last - first + 1) * (bottom - top + 1)};
+	return static_cast<std::uint8_t>((sum + count / 2) / count);
+}
 
 } // namespace
 
@@ -92,7 +120,9 @@ far_grass_paint FarGrassPaint(int const Samples, std::uint8_t const *Density, st
 	far_grass_paint paint;
 	if (Samples < 1 || Density == nullptr)
 		return paint;
-	paint.side = Samples + 1;
+	auto const intervals{std::min(Samples, far_grass_intervals)};
+	paint.side = intervals + 1;
+	auto const plane{static_cast<std::size_t>(Samples + 1) * static_cast<std::size_t>(Samples + 1)};
 	auto const samples{static_cast<std::size_t>(paint.side) * paint.side};
 	paint.density.assign(samples * 4, 0);
 	for (std::size_t kind = 0; kind < Kinds.size(); ++kind)
@@ -104,8 +134,9 @@ far_grass_paint FarGrassPaint(int const Samples, std::uint8_t const *Density, st
 			continue;
 		paint.kinds[kind] = Palette[index];
 		paint.used[kind] = true;
-		for (std::size_t i = 0; i < samples; ++i)
-			paint.density[i * 4 + kind] = Density[kind * samples + i];
+		for (auto row{0}; row < paint.side; ++row)
+			for (auto column{0}; column < paint.side; ++column)
+				paint.density[(static_cast<std::size_t>(row) * paint.side + column) * 4 + kind] = far_grass_average(Density + kind * plane, Samples, intervals, column, row);
 	}
 	return paint;
 }
@@ -133,7 +164,10 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		auto const colour{FarGrassColour(Paint.kinds[kind], Frame.season)};
 		auto const lod{GrassKindLod(Paint.kinds[kind], Frame.lod, Frame.crops)};
 		std::ranges::copy(std::array{colour.r, colour.g, colour.b, 1.f}, texel(kind, 2));
-		std::ranges::copy(std::array{lod.y, lod.z}, texel(kind, 3));
+		// the blades of a sparse kind, or fewer of them drawn (gfx.grass.density), hide less of the ground: the cover was fitted to
+		// those of a kind of the default density
+		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density / gfx::grass_kind{}.density)};
+		std::ranges::copy(std::array{lod.y, lod.z, thickness}, texel(kind, 3));
 	}
 	*texel(4, 3) = static_cast<float>(Paint.side);
 	auto const side{static_cast<std::size_t>(Paint.side)};

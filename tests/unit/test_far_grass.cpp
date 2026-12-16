@@ -81,6 +81,8 @@ TEST_CASE("far grass: the table keeps the layers and adds the kinds, their dista
 	CHECK(texel(table, width, 0, 3).y == doctest::Approx(70.f));
 	CHECK(texel(table, width, 1, 3).y == doctest::Approx(200.f));
 	CHECK(texel(table, width, 4, 3).x == doctest::Approx(3.f));
+	// a kind of the default density covers the ground as the cover was fitted to
+	CHECK(texel(table, width, 0, 3).z == doctest::Approx(1.f));
 	// the densities, a kind to a channel
 	CHECK(texel(table, width, 1, 4 + 1).x == doctest::Approx(1.f));
 	CHECK(texel(table, width, 2, 4 + 2).y == doctest::Approx(0.2f));
@@ -102,4 +104,56 @@ TEST_CASE("far grass: a chunk without grass keeps the table of its layers as it 
 	CHECK(height == 2);
 	CHECK(table == layers);
 	CHECK(gfx::FarGrassPaint(0, nullptr, {0, -1, -1, -1}, {}).side == 0);
+}
+
+TEST_CASE("far grass: a paint of a sample per metre is kept every 4 m, each density the average around it") {
+	// a chunk of 250 m painted a sample per metre: a meadow on the west half, full
+	int constexpr samples{250};
+	int constexpr side{samples + 1};
+	std::vector<std::uint8_t> density(static_cast<std::size_t>(side) * side, 0);
+	for (int row = 0; row < side; ++row)
+		for (int column = 0; column < 125; ++column)
+			density[static_cast<std::size_t>(row) * side + column] = 255;
+	auto const paint{gfx::FarGrassPaint(samples, density.data(), {0, -1, -1, -1}, {meadow()})};
+	REQUIRE(paint.side == 64);
+	REQUIRE(paint.density.size() == 64u * 64u * 4u);
+	auto const at = [&paint](int const Column, int const Row) { return paint.density[(static_cast<std::size_t>(Row) * 64 + Column) * 4]; };
+	CHECK(at(0, 0) == 255);
+	CHECK(at(63, 63) == 0);
+	// the point at the edge of the meadow (31 of 63, 123 m) takes part of it, those 4 m either side are in it and out of it
+	CHECK(at(30, 10) == 255);
+	CHECK(at(33, 10) == 0);
+	CHECK(at(31, 10) > 0);
+	CHECK(at(32, 10) < 255);
+	// a smaller table: 64 x 68 texels
+	int width{0};
+	int height{0};
+	gfx::far_grass_frame frame;
+	frame.season = gfx::GrassSeason(180);
+	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
+	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	auto const table{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(width == 64);
+	CHECK(height == 68);
+}
+
+TEST_CASE("far grass: a sparse kind, or fewer blades drawn, cover less of the ground") {
+	auto sparse{meadow()};
+	sparse.density = 15.f;
+	std::vector<std::uint8_t> const density(9 * 2, 255);
+	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, 1, -1, -1}, {meadow(), sparse})};
+	gfx::far_grass_frame frame;
+	frame.season = gfx::GrassSeason(180);
+	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
+	frame.density = 0.5f;
+	int width{0};
+	int height{0};
+	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	auto const table{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(texel(table, width, 0, 3).z == doctest::Approx(0.5f));
+	CHECK(texel(table, width, 1, 3).z == doctest::Approx(0.125f));
+	// none drawn (gfx.grass.density 0), none of the ground covered
+	frame.density = 0.f;
+	auto const none{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(texel(none, width, 0, 3).z == doctest::Approx(0.f));
 }

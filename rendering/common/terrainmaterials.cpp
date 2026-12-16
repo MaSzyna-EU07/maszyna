@@ -388,13 +388,24 @@ void terrain_materials::updateGrass()
 		frame.season = GrassSeason(simulation::Time.year_day());
 		frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
 		frame.crops = Global.gfx_grass_crops;
+		frame.density = Global.gfx_grass_density;
 	}
-	if (frame == m_grassframe)
-		return;
-	m_grassframe = frame;
-	for (auto const &entry : m_slots)
+	if (frame != m_grassframe)
+	{
+		m_grassframe = frame;
+		m_grassstale.clear();
+		for (std::size_t index = 0; index < m_slots.size(); ++index)
+			if (m_slots[index].used && m_slots[index].grass.side > 0)
+				m_grassstale.push_back(index);
+	}
+	// a few tables a frame, so a new day or another setting doesn't upload those of every chunk in one frame
+	for (auto count{0}; count < grass_tables_per_frame && false == m_grassstale.empty(); ++count)
+	{
+		auto const &entry{m_slots[m_grassstale.back()]};
+		m_grassstale.pop_back();
 		if (entry.used && entry.grass.side > 0)
 			write_table(entry);
+	}
 }
 
 bool terrain_materials::copy_layer(layer &Layer)

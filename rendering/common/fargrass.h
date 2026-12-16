@@ -54,7 +54,8 @@ struct far_grass_paint
 };
 
 // the paint of a chunk: Samples + 1 samples along a side, the densities planar per kind of the chunk (Kinds: indices into
-// Palette, -1 unused), as gfx::grass_chunk has them
+// Palette, -1 unused), as gfx::grass_chunk has them. kept coarser where the paint is finer than a sample every 4 m, each
+// density the average of the samples around it
 far_grass_paint FarGrassPaint(int const Samples, std::uint8_t const *Density, std::array<int, 4> const &Kinds, std::vector<gfx::grass_kind> const &Palette);
 
 // what the far grass of every chunk is drawn with in a frame
@@ -63,13 +64,15 @@ struct far_grass_frame
 	glm::vec3 season{0.f}; // GrassSeason()
 	glm::vec4 lod{0.f}; // of the grass of the frame, as grass_field::frame_draw::lod
 	float crops{1.f}; // gfx.grass.crops
+	float density{1.f}; // gfx.grass.density
 	bool operator==(far_grass_frame const &) const = default;
 };
 
 // the table of the layers of a terrain chunk (mat_terrain.glsl) with the far grass of the chunk under it. Layers: the table of the
 // layers, Columns wide and two rows high, as rgba; Width, Height: of the table given back, the same as the table of the layers
 // when the paint has no grass. under the layers: a row of the colours of the kinds (FarGrassColour(), a: whether the kind is
-// drawn), a row of the distances the ground takes them over at (x: where the blades start to fade, y: where they end) with the
+// drawn), a row of the distances the ground takes them over at (x: where the blades start to fade, y: where they end, z: how
+// thick they are against a kind of the default density, with gfx.grass.density) with the
 // samples along a side in x of its fifth texel, and the side x side densities of the kinds, 0..1
 std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Columns, far_grass_paint const &Paint, far_grass_frame const &Frame, int &Width, int &Height);
 

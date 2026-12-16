@@ -127,7 +127,8 @@ class terrain_materials
 	void read_material(layer &Layer);
 	int layer_index(gfx::terrain_layer const &Layer);
 	void write_table(slot const &Slot);
-	// the tables of the chunks with grass made anew when the far grass changes: turned on or off, another day, other distances
+	// the tables of the chunks with grass made anew when the far grass changes (turned on or off, another day, other distances),
+	// grass_tables_per_frame of them a frame
 	void updateGrass();
 	bool copy_layer(layer &Layer);
 	std::size_t acquire_slot(material_handle const Reuse);
@@ -139,7 +140,9 @@ class terrain_materials
 	std::vector<layer> m_layers;
 	bool m_pending{false};
 	std::vector<slot> m_slots;
-	far_grass_frame m_grassframe; // what the tables were written with; all zero: without the far grass
+	far_grass_frame m_grassframe; // what the tables were written with; as made by default: without the far grass
+	std::vector<std::size_t> m_grassstale; // the slots whose tables are still to be written with it
+	static int constexpr grass_tables_per_frame{16};
 	std::vector<std::size_t> m_free;
 	std::unordered_map<material_handle, std::size_t> m_slotof;
 	std::shared_ptr<gfx::shader_program> m_program; // of the chunks, mat_terrain

@@ -49,7 +49,8 @@ layout(binding = 6) uniform highp sampler2D layertable;
 
 // the far grass (gfx.grass.far, terrain_materials): under the two rows of the layers, the table of a chunk with grass has a row
 // of the colours of its kinds (a: whether the kind is drawn), a row of the distances the ground takes them over at (x: where the
-// blades start to fade, y: where they end; x of its fifth texel: the samples along a side) and the densities of the kinds
+// blades start to fade, y: where they end, z: how thick they are against a kind of the default density; x of its fifth texel:
+// the samples along a side) and the densities of the kinds
 const int FAR_GRASS_ROWS = 4;
 // metres, the side of a pack of chunks: f_coord starts anew in every pack, the clumps go on across them
 const float FAR_GRASS_PERIOD = 4000.0;
@@ -107,7 +108,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 		if (kindcolour.a < 0.5)
 			continue;
 		vec4 reach = texelFetch(layertable, ivec2(kind, 3), 0);
-		float share = density[kind] * smoothstep(reach.x, reach.y, distance);
+		float share = density[kind] * reach.z * smoothstep(reach.x, reach.y, distance);
 		colour += kindcolour.rgb * share;
 		cover += share;
 	}

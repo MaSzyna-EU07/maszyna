@@ -662,12 +662,13 @@ void terrain_streamer::update_material(editor_terrain &Chunk)
 
 void terrain_streamer::updateFarGrass(editor_terrain &Chunk) const
 {
-	Chunk.m_grassedversion = Chunk.grass_version();
+	Chunk.m_grassedversion = Chunk.far_grass_version();
 	auto const &data{Chunk.data()};
 	auto const count{data.grass_count()};
 	if (Chunk.m_material == null_handle)
 		return;
-	if (count == 0 || m_manifest.grass.empty() || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count)
+	// without the far grass the material keeps no copy of the paint (forgetFarGrass() when it's turned on)
+	if (false == m_fargrass || count == 0 || m_manifest.grass.empty() || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count)
 	{
 		// the grass taken away
 		GfxRenderer->Terrain_Material_Grass(Chunk.m_material, gfx::far_grass_paint{});
@@ -766,7 +767,7 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 
 	if (Chunk.m_material == null_handle || Chunk.m_paintedversion != Chunk.m_paintversion)
 		update_material(Chunk);
-	else if (Chunk.m_grassedversion != Chunk.grass_version())
+	else if (Chunk.m_grassedversion != Chunk.far_grass_version())
 		updateFarGrass(Chunk);
 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
@@ -1069,6 +1070,11 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	}
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
+	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	{
+		m_fargrass = fargrass;
+		forgetFarGrass();
+	}
 	for (auto &entry : m_chunks)
 	{
 		auto &chunk{*entry.second};
@@ -1083,8 +1089,12 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			upload_shape_material(chunk);
 			++materials;
 		}
-		else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.grass_version())
+		else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.far_grass_version() && materials < materials_per_frame)
+		{
+			// within the same limit: a new palette, or the far grass turned on, gives the far grass of every chunk anew
 			updateFarGrass(chunk);
+			++materials;
+		}
 		if (chunk.m_building)
 			continue;
 		auto const stride{wanted_stride(chunk, Camera)};
