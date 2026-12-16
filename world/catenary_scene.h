@@ -69,7 +69,8 @@ struct catenary_insulator_mark {
     std::string after;                      // podwieszenie przed nim
     std::string kind;
     double point[ 3 ] { 0.0, 0.0, 0.0 };     // środek części izolatora w scenerii
-    std::string power_before, power_after;
+    std::string power_before;
+    std::string power_after;
 };
 std::vector<catenary_insulator_mark> catenary_chain_insulators( std::size_t Index );
 int catenary_scene_part_owner( void const *Part, std::size_t &Index, std::size_t *Span = nullptr );
@@ -121,7 +122,11 @@ void catenary_scene_target( std::string const &File );
 void catenary_scene_target_request( std::string const &File );
 std::string catenary_scene_target_take();
 struct catenary_move_result {
-    std::size_t suspensions { 0 }, chains { 0 }, anchors { 0 }, gantries { 0 }, earthings { 0 };
+    std::size_t suspensions { 0 };
+    std::size_t chains { 0 };
+    std::size_t anchors { 0 };
+    std::size_t gantries { 0 };
+    std::size_t earthings { 0 };
     std::size_t renamed { 0 };          // wpisy, które w pliku docelowym dostały nową nazwę
     std::size_t total() const { return suspensions + chains + anchors + gantries + earthings; }
 };
@@ -177,7 +182,9 @@ int catenary_scene_second_net_chain( std::size_t Index );
 struct catenary_overlap_miss {
     std::size_t other { 0 };
     std::size_t span { 0 };     // przęsło tego łańcucha
-    double across { 0.0 }, height { 0.0 }, along { 0.0 };
+    double across { 0.0 };
+    double height { 0.0 };
+    double along { 0.0 };
 };
 bool catenary_chain_overlap_miss( std::size_t Index, catenary_overlap_miss &Miss );
 

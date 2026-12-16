@@ -31,8 +31,7 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color ) {
     glm::vec3 color;
     if( word[ 0 ] == '#' && word.size() == 7 ) {
         unsigned int value { 0 };
-        std::istringstream hex { word.substr( 1 ) };
-        if( false == static_cast<bool>( hex >> std::hex >> value ) ) { return false; }
+        if( std::istringstream hex { word.substr( 1 ) }; false == static_cast<bool>( hex >> std::hex >> value ) ) { return false; }
         color = glm::vec3 { ( value >> 16 ) & 0xff, ( value >> 8 ) & 0xff, value & 0xff } / 255.f;
     }
     else {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <ranges>
@@ -58,15 +59,16 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
         }
         else if( key == "curve_messenger" ) {
             // curve_messenger <promień> <przesunięcie liny na zewnątrz łuku>
-            double radius { 0.0 }, outward { 0.0 };
+            double radius { 0.0 };
+            double outward { 0.0 };
             if( index + 2 <= count && to_number( Tokens[ index ], radius ) && to_number( Tokens[ index + 1 ], outward ) && radius > 0.0 ) {
                 if( false == m_messengeroutwardread ) { m_messengeroutward.clear(); m_messengeroutwardread = true; }
                 m_messengeroutward.emplace_back( radius, outward );
-                std::sort( m_messengeroutward.begin(), m_messengeroutward.end() );
+                std::ranges::sort( m_messengeroutward );
                 index += 2;
             }
             else {
-                Errors.push_back( "Bad layout file \"" + Source + "\": \"curve_messenger\" needs a radius and a shift" );
+                Errors.push_back( "Bad layout file \"" + Source + R"(": "curve_messenger" needs a radius and a shift)" );
                 index = std::min( index + 2, count );
             }
         }
@@ -92,7 +94,7 @@ bool line_tables::load( std::string const &Filename, std::vector<std::string> &E
         if( false == row.empty() && row.back() == '\r' ) { row.pop_back(); }
         if( row.empty() || row.compare( 0, 2, "//" ) == 0 ) { continue; }
         if( false == parse_row( row ) ) {
-            Errors.push_back( "Bad file of the lines \"" + Filename + "\", row " + std::to_string( number ) + ": \"" + row + "\"" );
+            Errors.push_back( std::format( R"(Bad file of the lines "{}", row {}: "{}")", Filename, number, row ) );
         }
     }
     return true;
@@ -117,7 +119,8 @@ bool line_tables::parse_row( std::string const &Row ) {
     }
     if( key != "line" && key != "type" ) { return false; }
     // numer linii albo symbol sieci, a dalej tekst do końca wiersza
-    std::string name, text;
+    std::string name;
+    std::string text;
     words >> name;
     if( words.fail() ) { return false; }
     std::getline( words >> std::ws, text );
@@ -140,7 +143,7 @@ line_span const *line_tables::find( std::string const &Number, char const Track,
 
     auto const *entry { line( Number ) };
     if( entry == nullptr ) { return nullptr; }
-    auto const lookup { std::find_if( entry->spans.begin(), entry->spans.end(), [Track, Km]( line_span const &Span ) {
+    auto const lookup { std::ranges::find_if( entry->spans, [Track, Km]( line_span const &Span ) {
         return Span.track == Track && Km >= Span.from && Km <= Span.to; } ) };
     return lookup != entry->spans.end() ? &*lookup : nullptr;
 }
@@ -157,10 +160,10 @@ double layout_tables::messenger_outward( double const Radius ) const {
     if( Radius <= m_messengeroutward.front().first ) { return m_messengeroutward.front().second; }
     if( Radius >= m_messengeroutward.back().first ) { return 0.0; }
     for( std::size_t row = 1; row < m_messengeroutward.size(); ++row ) {
-        auto const &a { m_messengeroutward[ row - 1 ] }, &b { m_messengeroutward[ row ] };
-        if( Radius > b.first ) { continue; }
-        auto const t { ( Radius - a.first ) / ( b.first - a.first ) };
-        return a.second + ( b.second - a.second ) * t;
+        auto const &[ lowRadius, lowShift ] { m_messengeroutward[ row - 1 ] };
+        auto const &[ highRadius, highShift ] { m_messengeroutward[ row ] };
+        if( Radius > highRadius ) { continue; }
+        return std::lerp( lowShift, highShift, ( Radius - lowRadius ) / ( highRadius - lowRadius ) );
     }
     return 0.0;
 }
