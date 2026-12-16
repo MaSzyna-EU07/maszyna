@@ -21,8 +21,8 @@ namespace {
 
 // HH:MM moved by the minutes, round the clock. any other text stays as it is
 std::string movedClock(std::string const &text, int const minutes) {
-	auto const digit = [&text](std::size_t const index) { return std::isdigit(static_cast<unsigned char>(text[index])) != 0; };
-	if (text.size() != 5 || text[2] != ':' || false == (digit(0) && digit(1) && digit(3) && digit(4))) {
+	if (auto const digit = [&text](std::size_t const index) { return std::isdigit(static_cast<unsigned char>(text[index])) != 0; };
+	    text.size() != 5 || text[2] != ':' || false == (digit(0) && digit(1) && digit(3) && digit(4))) {
 		return text;
 	}
 	auto constexpr day{24 * 60};
