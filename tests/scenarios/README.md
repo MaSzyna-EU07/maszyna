@@ -36,8 +36,11 @@ With `--test` the simulator:
   stays as it is,
 - keeps all of the above whatever the `config` block of the scenery says: the settings of the
   test mode are applied again after it,
-- runs the simulation as fast as it can in fixed steps of 0.03 s of simulation time per
-  frame (three 10 ms physics steps), whatever the real time, the time speed or the machine,
+- runs the simulation as fast as it can in drawn frames of 0.03 s of simulation time,
+  whatever the real time, the time speed or the machine. With `physics.fixedstep` (the default)
+  the simulation runs in frames of its own of 20 ms (two 10 ms physics steps), one or two of
+  them in each drawn frame in turn; with `physics.fixedstep no` each drawn frame is one frame
+  of the simulation of three 10 ms physics steps,
 - seeds its random numbers with a fixed seed unless `-seed` or `randomseed` gives one, so,
   with the fixed step above, two runs of a scenery come out the same (the physicslogs of two
   runs are byte for byte equal; a seed without the fixed step isn't enough, see
@@ -168,7 +171,7 @@ Every derailment, whatever the model (`physics.derailment new`: overturning, the
 a coupling pulling a vehicle off, the end of the track, a collision; `old` and `monitor`: the legacy draw in a curve,
 the end of the track, the gauge, a collision, a trailed switch with a movable nose), goes to the log as
 `derailment: <vehicle> derailed (<cause>) on track <track> at <speed> km/h`, once for each time a vehicle leaves the
-rails, and to the black box (record 0x38, phase 2, see `blackbox_doc.md`). A scenery that wants to react declares what
+rails, and to the black box (record 0x38, phase 2, see `docs/blackbox_doc.md`). A scenery that wants to react declares what
 it needs, nothing is made for it otherwise:
 
 ```
@@ -208,6 +211,7 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 14 | `run_through` | it ran through a switch set the other way faster than 60 km/h (`new`, see [A switch run through](#a-switch-run-through)) |
 | 15 | `split_switch` | running onto a switch run through before from its points it ran forked on the loose blades (`new`) |
 | 16 | `flank_collision` | hit on the rails by the side or the corner of a vehicle on another track, at a switch or short of its fouling point (`physics.collisions new`) |
+| 17 | `road_collision` | a road vehicle wrecked in a road collision, with a train at a level crossing or with another road vehicle (`physics.collisions new`, `physics.collisions.road yes`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
@@ -271,6 +275,28 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 100 km/h 150 m before a signal at stop got past it before its AI first looked ahead; at
 60 km/h it was caught). Outside the test mode the same is written to the log, nothing more.
 
+### A derailer
+
+A derailer ("wykolejnica", `kolejowe/wyk_tymcz_1l.inc` say) is an ordinary short track, some 4 m. The event
+`switch <delay> <track> 1` closes it: the track gets the damage flag of no rails (128), a rail vehicle on it derails
+(`Bad driving: <vehicle> derailed due to end of track`, cause 3 `end_of_track`, with `physics.derailment new` it then
+runs straight on off the rails on the ground), and the AI sees a speed of 0 on it. `switch <delay> <track> 0` opens it
+again. A vehicle derails as soon as either of its bogies (the outer axles of the simulation) gets onto a closed
+derailer; until 2026-12 only the axle the vehicle is tied to counted, the trailing one in the direction of travel,
+which ran a bogie spacing (8.55 m on an EU07, 19.5 m on a coach) past the derailer first. The free end of a track
+(the piece the simulation makes past it, `auto_null`) still counts under the tied axle only, so that a vehicle standing
+over the end of its track at the start doesn't derail.
+
+The cases on `td_derailer.scn` (a derailer of 4 m of its own in the fields of td.scn) check it:
+`eu07_td_derailer_closed` (an EU07 with no driver at 15 km/h derails with its middle half a bogie spacing before the
+derailer, check `derails_at`), `_closed_old` (the same with `physics.derailment old`), `_closed_turned` (the EU07
+running rear first), `eu07_td_derailer_push` and `_push_other_end` (an EU07 pushing three coaches onto it, from either
+end: the first coach derails, the rest stays on the rails), `eu07_td_derailer_opened` (opened again before the train
+gets there: nothing derails), `sm42_td_derailer_ai_stops` (the AI stops before a closed derailer) and
+`sm42_td_derailer_ai_waits_opened` (with the shunting signal of the include by it, the AI goes on once it opens). A
+derailer of 4 m without the signal, opened again, leaves the AI standing before it (also on the build of 2026-11-27;
+with a derailer of 20 m it goes on): not a case yet.
+
 ## Building the caches of the world format
 
 ```
@@ -320,7 +346,11 @@ eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file
 - `--snapshot-at <seconds> <file>` writes a snapshot once the simulation has run that long and goes on. The
   time is the simulation time since the scenery started, which a run loaded from a snapshot carries on with
   (a snapshot taken at 600 s and loaded starts at 600 s, so `--snapshot-at 900` is written 300 s later). The
-  switch can be given several times.
+  switch can be given several times. With `physics.fixedstep` (the default) it's written at the end of a drawn
+  frame, once that frame has run all its frames of the simulation, not between them: the first such end at that
+  time or later. The snapshot keeps the time the drawn frames gave which the simulation hadn't yet run in its
+  frames (`frameleftover` of its header, 0 without `physics.fixedstep`), and a run loaded from it starts its frames from there, so they fall
+  between its drawn frames where they fell in the run it was taken in.
 - `--load-snapshot <file>` puts the snapshot over the scenery given with `-s` once it has loaded. Without
   `-seed` the random seed is taken from the snapshot, so the scenery loads the way it did then; without
   `-v` the player starts in the vehicle they were in. A file the reader finds damaged (an entry cut short, or
@@ -418,8 +448,10 @@ the speeds, the pressures and the moments the AI decides things. Two runs of one
 one seed then drift apart, the more so on a busy machine.
 
 - The test mode (`--test`, what `run.py` runs by default) sets a fixed step itself: 0.03 s of
-  simulation time per frame, three 10 ms steps, whatever the wall clock
-  (`Timer::set_fixed_step()` in `driver_mode::enter()`). A case run twice with the same
+  simulation time per drawn frame, whatever the wall clock (`Timer::set_fixed_step()` in
+  `driver_mode::enter()`). With `physics.fixedstep` (the default) the simulation runs it in its
+  own frames of 20 ms (two 10 ms steps), and the time a drawn frame leaves over goes to the next
+  one; with `physics.fixedstep no`, in three 10 ms steps. A case run twice with the same
   `--seed`, or with none, comes out the same. This is the way to repeat a run.
 - `--watch` doesn't use the test mode: it runs on the wall clock, so a watched run isn't
   repeatable, seed or not. Use it to look at a case, not to repeat one.
@@ -762,6 +794,15 @@ brake of the Vectron switched on), and `event0` of the track gives the driver `O
 starts up, charges the brake pipe and leaves on time (the stop after 209 s and 1393 m); without the `H`
 the pipe stays below 1 bar and the case ends as a standstill after 300 s.
 
+`eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` (fragment `td_leaked_pipe.scn`) are an EU07 and an SM42,
+both with the FV4a handle and the LSt valve, with three coaches, standing cold as in `td_cold_timetable.scn`, but the
+order to run as a train comes only at 10:44 (`vars.order_time`), 10 minutes in. Until then nothing feeds the brake
+pipe, which is empty after 30 s, far below the 2.75 bar under which the FV4a of an LSt locomotive is cut off the main
+reservoir (`lock_old` in `MainValveSupply`). The AI lifts that with the brake releaser, which it works while the pipe
+is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h after 661 s and 655 s) and stop at
+Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
+after the stop and before the next leg.
+
 `eu07_td_reinspect_brakes_after_coupling` (fragment `td_reinspect_brakes.scn`, eu07/maszyna#350 and #282) is about the
 wagon inspector of the AI (`TController::AutoRewident()`) on a train formed by coupling. An EU07 stands cold on the line
 from Stacja1 (`koniec`) and a cut stands 45 m ahead of it, braked, with nobody in it: 16 coaches with P alone (BDhpumn)
@@ -846,10 +887,10 @@ axles that come to the points after the throw take the other way. Two axles that
 two ways run forked, the vehicle between them (its bogies) or two coupled vehicles; the log tells
 (`Switch "<switch>" thrown under <vehicle>: running forked, ...`). Once the bogies turn under the body more than in the
 tightest curve the vehicle runs through (`Rmin` of its definition, 80 m for the bdhpumn coach; 150 m without one), or
-the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` derails the
-vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
-emergency. With `monitor` (the default) the log tells it once (`derailment monitor: <vehicle> derailed running forked,
-...`) and the vehicle runs on forked, as before. The facing cases turn on the speed table of the AI in the log
+the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` (the default) derails
+the vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
+emergency. With `monitor` the log tells it once (`derailment monitor: <vehicle> derailed running forked, ...`) and the
+vehicle runs on forked, as before; the cases without `_derails` set `monitor` for that. The facing cases turn on the speed table of the AI in the log
 (`debuglog 11`) to check the route it traces; `on_track` leaves out the vehicle that runs forked (`exclude`).
 
 | case | throw | result |
@@ -1062,6 +1103,9 @@ the row instead, logged by builds from this branch on.
   `physics.derailment new` the black box has the vehicle leave the track and come to rest off it; at rest its
   distance from the axis of the track (either side) and the distance it went on the ground are within the
   bounds, and it lies on its side, or not, as `lying` says.
+- `derails_at` `vehicle`, `point` (`[x, z]` of the scenery), `max_distance`: the black box has the vehicle
+  derail (with either derailment model) with its middle within `max_distance` metres of the point, in the plan:
+  where along the track it ran off the rails, e.g. at a closed derailer with its leading axle.
 - `consist_folds` `vehicles` (the names of the train front to back, comma separated), `min_bend`, optional
   `min_folds` (1), `alternate`, `both_sides`: with `physics.derailment new` the train came to rest folded up off
   the track: at least `min_folds` of the bends between neighbours at rest (the angle between their headings in the
@@ -1095,8 +1139,7 @@ the row instead, logged by builds from this branch on.
 
 New check types go in `CHECKS` in `run.py`; each gets the physicslog rows and the check's
 parameters and returns `(passed, detail)`. Checks on the log go in `LOG_CHECKS` and get the
-text of `log.txt` instead of the rows. Checks on the black box (`blackbox_doc.md` in the root of
-the repo; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
+text of `log.txt` instead of the rows. Checks on the black box (`docs/blackbox_doc.md`; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
 what `read_blackbox()` read of it: the names of the vehicles, the coupling records, and the
 states of each vehicle from the `vehicles` records (position, speed, driver; a vehicle is listed
 when it moved, changed speed or got another driver, and all of them every 60 s). A check

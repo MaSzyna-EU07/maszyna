@@ -676,7 +676,8 @@ Branch `funkcja/tekstury-sieci` (od `f02b7d2`).
 - Wymaga: nic.
 
 ### Edytor: F7 – wireframe — `d0e05a8`
-- F7 w edytorze przełącza widok siatki (jak w trybie jazdy z debugiem). Wymaga: nic.
+- F7 w edytorze przełącza widok siatki (jak w trybie jazdy z debugiem). Wymaga: nic. Po scaleniu z polem pracy Modele
+  (#596, F7) siatka jest pod F8.
 
 ### Teren z NMT: arkusze .asc z folderu — `22092b7`
 - „Teren z arkuszy z folderu” w oknie NMT (pamiętane dla scenerii): arkusze ESRI ASCII pobrane ręcznie z Geoportalu,

@@ -12,9 +12,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/Globals.h"
 #include "scene/sn_utils.h"
+
+#include <chrono>
+#include <map>
 
 // stores content of the struct in provided output stream
 void
@@ -506,8 +511,12 @@ shape_node::merge( shape_node &Shape ) {
 
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
-     || m_data.terrainfile != Shape.m_data.terrainfile ) {
-        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from)
+     || m_data.terrainfile != Shape.m_data.terrainfile
+     || m_data.terrain != Shape.m_data.terrain
+     || m_data.clumpPlanes != Shape.m_data.clumpPlanes ) {
+        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
+        // the terrain files from the others, so that the height layer is made of those alone. the planes of the clumps of grass are
+        // left out near the camera, so nothing else goes in with them)
         // can't merge nodes with different appearance
         return false;
     }
@@ -528,6 +537,23 @@ shape_node::merge( shape_node &Shape ) {
 void
 shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
 
+    if( m_data.geometry != null_handle ) {
+        // made already, from the block of the cache of the shapes (basic_section::create_geometry())
+        return;
+    }
+    if( CompactGeometry() ) {
+        auto const start { std::chrono::steady_clock::now() };
+        if( gfx::CompactMesh mesh; MakeCompactMesh( mesh ) ) {
+            auto &stats { gfx::CompactShapeStats() };
+            stats.microseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+            ++stats.meshes;
+            stats.vertices += m_data.vertices.size();
+            stats.welded += mesh.positions.size();
+            stats.indices += mesh.indices.size();
+            CreateGeometry( Bank, mesh );
+            return;
+        }
+    }
     gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
 
     for( auto const &vertex : m_data.vertices ) {
@@ -535,6 +561,49 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     m_data.geometry = GfxRenderer->Insert(vertices, m_data.userdata, Bank, GL_TRIANGLES);
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
+}
+
+shape_node &
+shape_node::Restore( std::string Name, shapenode_data Data ) {
+
+    m_name = std::move( Name );
+    m_data = std::move( Data );
+    restored = true;
+    return *this;
+}
+
+bool
+shape_node::MakeCompactMesh( gfx::CompactMesh &Mesh ) const {
+
+    gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
+    for( auto const &vertex : m_data.vertices ) {
+        vertices.emplace_back( gfx::basic_vertex::convert( vertex, m_data.origin ) );
+    }
+    // the tangents of the triangles apart, as the renderer makes them of basic_vertex, so the welding changes nothing drawn
+    gfx::calculate_tangents( vertices, gfx::index_array(), GL_TRIANGLES );
+    return gfx::MakeCompactMesh( vertices, m_data.userdata, m_data.translucent, Mesh );
+}
+
+void
+shape_node::CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh ) {
+
+    m_data.geometry = GfxRenderer->Insert_Compact( Mesh.indices, Mesh.positions, Mesh.attributes, Mesh.userdata, Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
+void
+shape_node::CreateStreamedGeometry( gfx::geometrybank_handle const &Bank ) {
+
+    m_data.geometry = GfxRenderer->Insert_Streamed( Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
+bool
+shape_node::CompactGeometry() {
+
+    return Global.gfx_geometry_compact && GfxRenderer->Keeps_Compact();
 }
 
 // calculates shape's bounding radius
@@ -548,6 +617,63 @@ shape_node::compute_radius() {
             glm::length2( vertex.position - m_data.area.center ) );
     }
     m_data.area.radius = static_cast<float>( std::sqrt( squaredradius ) );
+}
+
+namespace {
+
+// the middle of the vertices, the centre of the area of a shape
+glm::dvec3
+middleOfVertices( std::vector<world_vertex> const &vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : vertices ) {
+        middle += vertex.position;
+    }
+    return vertices.empty() ? middle : middle / static_cast<double>( vertices.size() );
+}
+
+} // namespace
+
+std::vector<shape_node>
+shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+
+    std::vector<shape_node> parts;
+    if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
+    // the vertices aside, so the parts copy the rest of the data without them
+    auto vertices { std::move( m_data.vertices ) };
+    m_data.vertices.clear();
+    std::vector<world_vertex> kept;
+    std::map<std::int64_t, std::size_t> partOf;
+    auto const triangles { vertices.size() / 3 * 3 };
+    for( std::size_t first = 0; first < triangles; first += 3 ) {
+        auto const begin { vertices.begin() + static_cast<std::ptrdiff_t>( first ) };
+        auto const group { keyOf( &vertices[ first ] ) };
+        if( false == group.has_value() ) {
+            kept.insert( kept.end(), begin, begin + 3 );
+            continue;
+        }
+        auto const [ entry, added ] { partOf.try_emplace( *group, parts.size() ) };
+        if( added ) {
+            auto &part { parts.emplace_back() };
+            part.m_name = m_name;
+            part.m_data = m_data;
+        }
+        auto &target { parts[ entry->second ].m_data.vertices };
+        target.insert( target.end(), begin, begin + 3 );
+    }
+    if( true == parts.empty() ) {
+        m_data.vertices = std::move( vertices );
+        return parts;
+    }
+    kept.insert( kept.end(), vertices.begin() + static_cast<std::ptrdiff_t>( triangles ), vertices.end() );
+    m_data.vertices = std::move( kept );
+    m_data.area.center = middleOfVertices( m_data.vertices );
+    invalidate_radius();
+    for( auto &part : parts ) {
+        part.m_data.area.center = middleOfVertices( part.m_data.vertices );
+        part.compute_radius();
+    }
+    return parts;
 }
 
 void shape_node::invalidate_radius() {

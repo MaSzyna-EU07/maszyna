@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruipanels.h"
 #include "input/editormouseinput.h"
 #include "input/editorkeyboardinput.h"
+#include "input/driverkeyboardinput.h"
 #include "vehicle/Camera.h"
 #include "application/editormodegauge.h"
 #include "application/editormoderide.h"
@@ -29,14 +30,21 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodekm.h"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
+#include "application/editorsourcecompile.h"
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorCommands.hpp"
+#include "application/editorcommandmenu.h"
+#include "editor/editorZielsko.hpp"
+#include "editor/editorTreeGenX.hpp"
+#include "world/trees/treeskeleton.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -56,6 +64,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGauge.hpp"
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorParcel.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -73,12 +82,14 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class TAnimModel;
 // a tool of a field of work of the editor, a button in the toolbar and over the 3d view
 struct editor_tool_button;
 class TTrack;
+class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
 
@@ -111,11 +122,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool is_command_processor() const override;
 	// takes the last change back; changes made together (e.g. to the models of a selection) are taken back together
 	void undo_last();
-	static bool focus_active();
 	static void  set_focus_active(bool isActive);
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
 	void toggle_ortho();
+	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
+	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
+	// command can't be run now (run_command), or no command has the key (command_key)
+	std::uint8_t command_scopes() const;
+	bool run_command(editor_commands::command const Id);
+	bool command_enabled(editor_commands::command const Id) const;
+	bool command_on(editor_commands::command const Id) const;
+	bool command_key(int const Key, int const Mods);
+	// the entry of a menu for a command, run when clicked: returns true when it ran
+	bool command_menu_item(editor_commands::command const Id);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }
@@ -143,7 +163,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct stored_profile;
 	struct EditorSnapshot
 	{
-		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, TrackPoints };
+		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, Lamps, TrackPoints, Fill };
 		// copy of a model an array made
 		struct array_copy
 		{
@@ -155,6 +175,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 position{0.0};
 			glm::vec3 rotation{0.0f};
 			glm::vec3 scale{1.0f};
+			std::optional<scene::layer_handle> layer; // the layer it goes back to, kept as it's taken out; none: the one of the step
 		};
 
 		Action action{Action::Other};
@@ -184,9 +205,31 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<std::vector<switch_store::record>> switch_records; // the kept switches changed too, these were the ones before
 		std::optional<srk_hand_joints> hand_joints; // the joints of a station put by hand changed too, these were the ones before
 		std::optional<kilometrage::state> kilometrage; // the kilometrage before the change (Action::Kilometrage)
+		std::vector<float> lamps; // the states the lamps of a model start with in the scenery, before the change (Action::Lamps)
 		std::vector<array_copy> copies; // models an array added to the one it was made of
+		bool copies_removed{false}; // the step took the copies out of the scene instead: undo puts them back, redo takes them out
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
+		// a model of an area fill as it stood
+		struct fill_model
+		{
+			std::string name;
+			glm::dvec3 position{0.0};
+			glm::vec3 rotation{0.0f};
+			glm::vec3 scale{1.0f};
+		};
+		// an area fill made, changed or removed (Action::Fill): the area as it was before the step and as the step left it, none
+		// where there was no area. its models aren't kept: the area gives the same ones again from its seed
+		struct fill_change
+		{
+			std::string id;
+			std::optional<fill_store::area> before;
+			std::optional<fill_store::area> after;
+			// the models of the area as they stood before the step, with what was removed or moved since it was filled: the seed
+			// gives back the ones it was filled with, as they were placed
+			std::vector<fill_model> models;
+		};
+		std::optional<fill_change> fill;
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
 		static std::uint64_t next_serial()
 		{
@@ -378,6 +421,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
+	// the camera flown to look at a sphere of the world, from the side it views it from now
+	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6);
 
 	// drops the node straight down onto the nearest surface below (terrain or another object). its group goes along with it,
 	// unless Alone: then the node goes by itself. Joined: undone together with the change before
@@ -385,6 +430,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the heightmap terrain of the scenery (terrain/<name>/): chunks, sculpting, painting, water
 	void render_terrain_ui();
+	// the panels of render_terrain_ui: the settings of the terrain tool chosen, one panel a tool, then what all of them share
+	void render_terrain_tool_panel();
+	void render_terrain_chunks_panel();
+	void render_terrain_spacing_panel();
+	void render_terrain_brush_panel();
+	void render_terrain_materials_panel();
+	void render_terrain_fill_panel();
+	// the outline of the fill cut as a hole or closed, grass grown in it or taken away
+	void render_terrain_outline_tools();
+	void render_terrain_water_panel();
+	// the bodies of water made, the one chosen changed
+	void render_terrain_water_list();
+	void render_terrain_modifiers_panel();
+	void render_terrain_files_panel();
+	// the slopes of the formation modifiers made natural, in the panel of the modifiers
+	void render_natural_slopes_ui();
 	// the terrain as a field of work of its own: the terrain tools and the orthophoto in the tool options window
 	void render_terrain_tool_options();
 	// opens or leaves the terrain; leaving it puts the terrain tools away, so the mouse doesn't stay with them
@@ -552,6 +613,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
 	editor_map m_nmt_map;
+	// Map, Go to (editormodegoto.cpp): the map with the camera, the towns and villages found, the places of the camera kept
+	struct camera_place
+	{
+		glm::dvec3 position{0.0};
+		glm::dvec3 angle{0.0}; // pitch, yaw, roll
+		std::string name;
+	};
+	bool m_goto_open{false};
+	editor_map m_goto_map;
+	std::array<char, 64> m_goto_query{};
+	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
+	editor_places::search m_goto_towns; // the places found for the name, asked of GUGiK's UUG
+	std::vector<camera_place> m_camera_places;
+	std::string m_camera_places_of; // the scenery they were read for
+	std::array<char, 64> m_camera_place_name{};
+	void go_to_plan(glm::dvec2 const &Plan); // the camera taken to x, z of the scenery
+	void read_camera_places();
+	void write_camera_places() const;
+	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
+	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
+	// the list of the places found; a click shows one on the map, a double click goes there
+	void render_go_to_found(std::optional<glm::dvec2> const &Origin);
+	void render_camera_places();
+	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	void nmt_locate() override;
 	void nmt_fit();
@@ -730,7 +815,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool terrain_brush() const
 	{
 		return m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level || m_terrain_tool == terrain_tool::paint ||
-		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || m_terrain_tool == terrain_tool::grass;
+		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || (m_terrain_tool == terrain_tool::grass && false == m_grass_path);
 	}
 	// the point of the ground of the terrain under the cursor, found along the ray through the cursor, so it's found also over
 	// a hole and behind the grass. returns: false if the ray meets no terrain
@@ -751,10 +836,23 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		using enum terrain_tool;
 		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
-		       m_terrain_tool == fields;
+		       m_terrain_tool == fields || grass_on_path();
 	}
+	// the 3D grass tool grows the grass under the brush, or (m_grass_path) in a band along a path clicked on the ground
+	bool grass_on_path() const { return m_terrain_tool == terrain_tool::grass && m_grass_path; }
+	// the grass grown (or taken away, Erase) in the band along the path clicked, as one step of the history
+	void grow_grass_along(bool Erase);
+	void render_grass_path_ui();
+	// Alt+LMB with the ground texture or the 3D grass: the material or the kind of grass under the cursor chosen in its palette
+	void pick_terrain_under_cursor();
+	// the kind of grass growing the densest under the cursor
+	bool grass_at_cursor(std::uint16_t &Kind) const;
+	// what's painted at the point of the terrain under the cursor: the materials with their share (%), the slots of the chunk in use
+	bool paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const;
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
+	// TreeGenX: the trees of the generator planted on the scenery
+#include "application/editormodetreegenx.h"
 
 	// the fields (editormodefields.cpp): surfaces cut out of the terrain within the outline of the Fill tool, each with a material
 	// of its own, kept in a list to be changed later; painted into the paint of the chunks, or as a mesh of its own over a hole
@@ -774,7 +872,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a field made wavy: rolling hills, furrows of a field, bumps, long waves, a hollow or a mound
 	struct terrain_waves
 	{
-		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, count };
+		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, field, count };
 		// the profile of a wave: rounded as a sine, sharp ridges, sharp valleys, terraces, flat tops; how sharp it goes
 		enum profile { smooth, ridges, valleys, terraces, plateaus, profiles };
 		bool on{false};
@@ -788,8 +886,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float sharpness{0.5f}; // 0..1: 0 the profile still rounded, 1 its corners and edges as sharp as it gets
 		int steps{4}; // of the terraces, from the bottom of a wave to its top
 		float roughness{0.0f}; // 0..1, small bumps over the whole surface, as clods of a field
+		// the cultivated field: the rows (height and length above) along the angle, or along the longest side of the outline
+		bool auto_direction{true};
+		float drift{0.8f}; // metres the rows wander sideways over a hundred, as a tractor drives them
+		float lands{30.0f}; // metres, of the lands ploughed with a crown in the middle and a dead furrow between them; 0: none
+		float land_height{0.12f}; // metres, of the crown of a land over its dead furrows
+		float headland{18.0f}; // metres, of the headland along the edge, where the tractor turns and the rows go round; 0: none
+		float tramlines{24.0f}; // metres between the tramlines, the two ruts of the sprayer; 0: none
+		float ruts{0.07f}; // metres, how deep the ruts of the tramlines go
 	};
 	terrain_waves m_waves;
+	// the crop sown in the field cut out: 0 none (the material of the palette, the grass chosen), else a preset of
+	// editormodefields.cpp which gives the material, the 3D grass and the layout of the field
+	int m_crop{0};
+	float m_crop_sown{0.f}; // stalks per square metre of the crop sown in the field cut out, "dens=" of its field
+	void render_crop_options();
+	// the preset Crop put in the settings of the Fields: the waves of the ground, the edge
+	void choose_crop(int Crop);
+	// the kinds of the grass palette named as the crops take the plants of the presets as they are now
+	void update_crop_kinds();
+	void render_field_layout();
+	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
+	void sow_crop(heightmap::surface_patch &Patch);
+	// From data: the outline of the field taken from the cadastral parcels of ULDK (GUGiK), a click on the ground or the number
+	bool m_parcel_click{false};
+	std::array<char, 64> m_parcel_number{};
+	std::vector<std::vector<glm::dvec2>> m_parcels; // taken so far, joined into the outline
+	std::vector<std::string> m_parcel_ids;
+	std::string m_parcel_status;
+	void render_parcel_options();
+	parcel::request m_parcel_request; // the parcel being fetched, in a thread of its own
+	bool m_parcel_add{false}; // what's being fetched is joined to those taken
+	// the parcel under World (or of Number when it isn't empty) asked for; Add: joined to those taken, or taken away when it's one
+	// of them. The answer is taken by parcel_answer() once it has come
+	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
+	void parcel_answer();
+	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
+	void grow_patch_grass(heightmap::surface_patch const &Patch);
+	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned
+	void paint_tramlines(heightmap::surface_patch const &Patch);
 	heightmap::modifier::natural_shape m_natural{0.8, 15.0, 0.15, 0.3, 0.08};
 	int m_patch_selected{-1}; // field chosen in the list
 	heightmap::surface_patch m_patch_edit; // its copy the widgets edit, kept while one of them is held
@@ -879,7 +1014,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// replaces the chosen triangles of the chosen terrain files with chunks of heightmap terrain of their shape, painted with
 	// their materials; the files lose them on save. returns: summary for the user
 	std::string convert_ground();
-	void render_ground_conversion();
+	// the conversion of the terrain files (.txtf/.btf) to heightmap terrain: its button, the choice of files and materials
+	void render_terrain_conversion();
 	// handles a click of the chunk, spacing and water tools (Shift: the other way round)
 	void handle_terrain_click(bool const Shift);
 	// writes the changes to the files of scenery opened for editing (Ctrl+S)
@@ -913,6 +1049,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// samples the selected model instance's geometry into the chunks of the terrain it covers, then removes it
 	void capture_terrain();
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
+	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
+	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
+	void place_model_file(std::string const &File, std::string const &Parameters = {});
+	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
+	bool modelsClick(scene::basic_node *Node);
+	// the states of the lamps of the model, picked in the window of the models, made those it starts with in the scenery; Before are
+	// those it had. false when the node can't be changed
+	bool setDefaultLamps(TAnimModel &Model, std::vector<float> const &Before);
+	// the lamps of the model of the snapshot (Action::Lamps) set as it has them, and the snapshot given those they had
+	void swapLamps(EditorSnapshot &Snapshot);
+	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
+	bool takeCab(TDynamicObject &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
+	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
+	void aim_cab_camera();
+	// the cab model of the vehicle drawn in place of its low poly inside (none: the one drawn before as it was)
+	void display_cab(TDynamicObject *Vehicle);
+	// the vehicle driven before the first "Get in the cab" of the editor (its name; empty when none was), driven again as the editor
+	// is left: the cab entered is the editor's, not the player's
+	std::optional<std::string> m_driven_before_cab;
+	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
+	std::optional<std::pair<std::string, bool>> m_cabdisplayed; // the vehicle whose cab model is drawn for the editor, and whether it was before
+	// the vehicles nobody drove whose front cab the editor took to get in, given back as the editor is left
+	std::set<std::string> m_cabstaken;
+	// the vehicles whose cab was changed in the editor, with the index of the cab they were in before (take_cab())
+	std::map<std::string, int> cabsBefore;
+	// the keys of the game, read from its file when the view of the cab first needs them: those of the lights of the cab switch them
+	// there (cabLightKey())
+	std::optional<driverkeyboard_input> cabKeys;
+	bool cabLightKey(int Key, int Action, int Mods);
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera
@@ -929,6 +1094,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_terrain_stroke{false}; // a stroke of the brush is under way
 	bool m_terrain_picking{false}; // the next click picks the target height
 	int m_terrain_layer{0};               // entry of the palette painted
+	bool m_grass_path{false};             // the 3D grass along a path clicked, not under the brush
+	std::vector<glm::dvec3> m_grass_path_points;
+	scatter::band_settings m_grass_band{1.0, 1.0, 1.0}; // the band of the 3D grass along the path
 	int m_grass_kind{0};                  // entry of the grass palette grown
 	heightmap::grass_def m_grass_edit;    // the chosen kind of grass while it's edited
 	int m_grass_edit_of{-1};              // the kind in m_grass_edit, -1: none
@@ -986,6 +1154,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the heightmap terrain, shared with the scenery loader so it shows in every mode
 	terrain_streamer &m_streamer{EditorTerrain};
+	// with world.source: the source and the caches of the scenery made anew after a save (E2, docs/world-format-eu07.md, section 10)
+	EditorSourceCompile sourceCompile;
 
 	// geoportal orthophoto layer drawn under the other viewport overlays
 	void render_orthophoto_ui();
@@ -1046,6 +1216,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1154,6 +1325,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// clear history/redo pointers that reference the given node (prevent dangling pointers)
 	void nullify_history_pointers(scene::basic_node *node);
 	void render_change_history();
+	// the short name of a kind of step in the list of the history
+	static char const *history_tag(EditorSnapshot::Action Action);
 	void render_settings();
 
 	// area fill: scatters models from a package over a polygon outlined in the viewport. a filled area goes on the list of the
@@ -1169,7 +1342,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void edit_fill_area(std::string const &Id);
 	void remove_fill_area(std::string const &Id);
 	void show_fill_area(std::string const &Id);
+	// the button of the tool: the last step of the area fills still in the history taken back, with the steps done since
 	void undo_last_area_fill();
+	// the last step of the area fills in the history, none if it holds no such step
+	std::optional<std::size_t> last_fill_step() const;
+	// a fill made, changed or removed becomes a step of the history: Ctrl+Z takes it back, Ctrl+Y makes it again
+	void push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After, std::vector<EditorSnapshot::fill_model> Models);
+	// the models of the area as they stand now
+	std::vector<EditorSnapshot::fill_model> fill_models_now(std::string const &Id) const;
+	// the models of the area, filled again from its seed, brought to how they stood: the ones not listed are removed, the others
+	// put where they were. returns how many are left
+	std::size_t keep_fill_models(std::string const &Id, std::vector<EditorSnapshot::fill_model> const &Models);
+	// the name of an area changed in the list: the steps of the history which bring the area back bring it with this name
+	void relabel_fill_steps(std::string const &Id, std::string const &Label);
+	// the area of the step as it was before it (Back) or as the step left it, with its models
+	void restore_fill(EditorSnapshot const &Snapshot, bool Back);
 	// the settings of the tool as an area, without its outline, id and label
 	fill_store::area fill_settings() const;
 	// the models the area is filled with, from its seed: the same each time for the same area. returns how many were placed
@@ -1183,20 +1370,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_fill_editing_panel_mode{-1};
 	float m_fill_editing_panel_value{0.0f};
 	std::string m_fill_hover; // the area under the cursor in the list, drawn brighter
-	// what "Undo last fill" takes back: the area filled, changed or removed last, and how it was before
-	struct fill_undo
-	{
-		enum class kind
-		{
-			added,
-			changed,
-			removed
-		};
-		kind what{kind::added};
-		std::string id;
-		fill_store::area before;
-	};
-	std::optional<fill_undo> m_fill_undo;
 	std::vector<std::string> m_fill_custom; // user-assembled package of node templates
 	int m_fill_custom_idx{-1};
 	model_set_ref m_fill_source; // manual = m_fill_custom, otherwise a user set or node bank group
@@ -1275,7 +1448,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		tracks,
 		roads,
 		terrain,
-		catenary // the catenary tool of the tracks, as a field of work of its own
+		catenary, // the catenary tool of the tracks, as a field of work of its own
+		models    // the EU07M models of the scenery and of the vehicles
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -2421,6 +2595,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		char const *tooltip;
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
+		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
 	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
@@ -2481,7 +2656,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_selection();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra; }
-	bool track_shortcut(int const Key);
+	bool track_shortcut(editor_commands::command const Command);
 	bool track_busy() const; // something going on in the mode, which Esc drops before it leaves the mode
 	std::string track_mode_name() const;
 	void render_turnout_ui();
@@ -2619,7 +2794,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable bool m_follow_preview{false};
 	glm::dvec3 lay_bed(glm::dvec3 const &Point);
 	std::optional<glm::dvec3> m_cursor_override;
-	bool sweep_grabs(glm::dvec3 const &Point);
 	// menu of the path a click of the right mouse button lands on
 	struct track_context
 	{
@@ -2660,6 +2834,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		TTrack *hovered{nullptr};
 	};
 	track_box m_track_box;
+	// which tracks a box or the spread along the joins takes into the selection: switches, plain straights, plain curves
+	struct track_filter
+	{
+		bool switches{true};
+		bool straights{true};
+		bool curves{true};
+		bool all() const { return switches && straights && curves; }
+	};
+	track_filter m_track_filter;
+	bool track_filter_takes(TTrack const &Track) const;
+	void render_track_filter_ui();
+	// the plain tracks joined to the selected ones up to the switches on both sides. returns: false with no plain track selected
+	bool select_between_switches(std::vector<TTrack *> const &Tracks);
+	// the curve of the selected plain tracks and the size of the selected switches, roughly, with the speed of the switch from it
+	void render_track_geometry(std::vector<TTrack *> const &Tracks);
+	// the template of the catalogue a switch is of: the one it was laid by, or the nearest to its measured shape
+	struct switch_reading
+	{
+		std::string name; // empty: none near enough
+		double radius{0.0}; // [m] of the diverging path, measured where no template is near
+		double ratio{0.0};
+		bool measured{false}; // no template known for it, the nearest one by its shape
+	};
+	switch_reading read_switch(TTrack &Switch);
+	// the speed of the diverging path of the switches set as their radius allows, in one step of the undo. returns: the switches
+	// changed
+	std::size_t switch_speeds_from_radius(std::vector<TTrack *> const &Switches);
+	bool set_speed_from_radius(TTrack &Switch);
+	void selftest_geometry(std::vector<TTrack *> const &Tracks);
 	glm::mat4 m_track_set_gizmo{1.0f};
 	bool m_track_set_using{false};
 	glm::dvec3 m_track_set_pivot{0.0};
@@ -3188,6 +3391,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_select(scene::instance_handle const Instance);
 	std::string signal_next_name(std::string const &Name) const;
 	void render_signal_ui();
+	// More settings of the signals: the plate and the link of the one placed next, and the settings all the next ones take
+	void render_signal_own_settings(signal_template const *Armed);
+	// the fields of the plate of the signal placed next; true while a texture is typed or the one typed isn't there
+	bool render_signal_plate_fields();
+	void render_signal_defaults(signal_template const *Armed);
 	void render_signal_palette();
 	void render_signal_selected();
 	// the paths reading the signal, each turned the other way or removed, a path picked or the one the editor gives. returns: true when they changed
@@ -3233,6 +3441,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	// the digits typed are the span of the next pole from the last one
@@ -3307,12 +3516,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void sweep_measure();
 	sweep_node::state sweep_definition() const;
 	void sweep_create();
-	void sweep_apply();
 	void sweep_delete(sweep_node &Sweep);
-	void sweep_edit(sweep_node &Sweep);
 	std::vector<sweep_node *> sweeps_near(TTrack const &Track) const;
 	bool sweep_press();
-	void sweep_drag();
 	void sweep_release();
 	// the same at a point of the world: Anywhere takes the press however far from the track it is
 	bool sweep_press_at(glm::dvec3 const &Point, bool const Anywhere);
@@ -3773,6 +3979,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
 		float sag{800.0f}; // m
+		std::optional<std::array<float, 3>> pavedlimits; // the three above as they were before the road was made dirt, to go back to
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with
@@ -3800,6 +4007,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_road_selection();
 	bool render_road_layout(road_node::state &State);
 	bool render_road_material(char const *Label, std::string &Value);
+	static bool render_texture_angle(std::optional<float> &Angle);
+	void road_surface_type_changed(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State);
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it
@@ -3868,6 +4078,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();
+	void render_road_barriers();
+	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
 	void road_cancel();

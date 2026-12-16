@@ -134,8 +134,8 @@ std::vector<std::string> drift_notes(record_drift const &Drift)
 	if (Drift.followed > 0)
 		notes.push_back(STR("The kept design of the line went along with its paths"));
 	if (Drift.departed > 0)
-		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays it by the design again or forgets the design",
-		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays them by the design again or forgets it", Drift.departed),
+		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays it by the design again or forgets the design",
+		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays them by the design again or forgets it", Drift.departed),
 		                       Drift.departed, Drift.layer.c_str(), Drift.departure));
 	if (Drift.cant > 5.0)
 		notes.push_back(format(STR_C("The cant differs from the kept design by up to %.0f mm"), Drift.cant));
@@ -565,7 +565,7 @@ void editor_mode::render_switch_record(TTrack const &Track) const
 			entry.km = km * 1000.0;
 			changed = true;
 		}
-		item_tooltip("Chainage of the start of the switch; taken from the horizontal alignment kept in the scenery when the switch lies on one");
+		item_tooltip("Chainage of the start of the switch, in km (0.000: none kept). When the switch is moved, it's taken anew from the horizontal alignment kept in the scenery, or cleared off one");
 		ImGui::EndTable();
 	}
 	if (changed)

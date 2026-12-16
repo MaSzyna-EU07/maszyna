@@ -259,9 +259,19 @@ namespace gl
         // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
         // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
         glm::vec4 tree_wind;
+        // the script screens drawn as displays (gfx::exposure_settings::screen_display()): x 1 when they are (screens.display), y the
+        // fixed exposure multiplier the tonemapping applies, z 1 when it applies the automatic exposure too, w the share of the bloom
+        // in the image
+        glm::vec4 screen_display;
+        // xyz: the gains of the white balance of the tonemapping, 0 when there is none (gfx::exposure_settings::white_balance())
+        glm::vec4 screen_white_balance;
+        // tree_wind of the frame the velocities of the colour pass point to (model_ubs::future): the last frame with the temporal
+        // anti-aliasing, where the trees swayed as the wind of then took them; tree_wind itself without it, the sway giving no
+        // velocity. filled by the vulkan renderer only, the opengl one draws the velocities without the sway
+        glm::vec4 tree_wind_past{0.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1328 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1376 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -364,6 +374,8 @@ namespace gl
 
         glm::mat4 future;
         float opacity;
+        // the light of a lit submodel, 0 for the rest. negative for the surface of a script screen drawn as a display (screens.display):
+        // the shaders take the same light from it (abs), and show the image of the script as it is on the monitor
         float emission;
         float fog_density;
         float alpha_mult;
@@ -371,10 +383,13 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
+        // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):
+        // 0 none, 1 + slot for the part lit (Light_On##), 9 + slot for the part dark (Light_Off##). the shaders hide it for the
+        // instances whose light state (the word in their matrix) doesn't show it
+        float light_part{0.f};
         // 1 while a tree of TreeGenX is drawn (TModel3d::sways()): its vertices sway in the wind by their userdata (tree_sway.glsl).
         // a flag of the draw, not a mark in the vertices: the userdata of other geometry (the blending of the tracks) holds anything
         float swaying{0.f};
-        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {

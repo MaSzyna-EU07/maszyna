@@ -969,6 +969,43 @@ TEST_CASE("collisions: road vehicles keep the legacy rule") {
 	}
 }
 
+TEST_CASE("collisions: road vehicles on a lane with physics.collisions.road: a bump, a hit past 15 km/h makes wrecks of both") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	// the rear one runs into the one ahead, 2 m away, at the velocity [km/h]
+	consist road;
+	road.add(definition::fiz("road/man/nl293"));
+	SUBCASE("10 km/h: they bump and stay on the road") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 10.0, 2.0);
+		road.run(5.0);
+		CHECK_FALSE(derailed(road[0].physics()));
+		CHECK_FALSE(derailed(road[1].physics()));
+	}
+	SUBCASE("30 km/h: both are wrecks, whatever their masses") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(road[0]->RoadWreck());
+		CHECK(road[1]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::road_collision);
+	}
+	SUBCASE("a queue standing touching: nothing") {
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 0.0, 0.0);
+		road.run(5.0);
+		for (std::size_t index = 0; index < 3; ++index) {
+			CHECK_FALSE(derailed(road[index].physics()));
+		}
+	}
+	SUBCASE("physics.collisions.road no: the legacy rule") {
+		flag_setting const off{Global.collisionsRoad, false};
+		road.add(definition::fiz("road/man/nl293"), 0, Coupling::none, 30.0, 2.0);
+		road.run(5.0);
+		CHECK(derailed(road[0].physics()));
+		CHECK_FALSE(road[0]->RoadWreck());
+		CHECK(road[0]->DerailedBy() == derailment::reason::collision);
+	}
+}
+
 TEST_CASE("collisions: a vehicle off the rails by the new model stays in the chain of forces") {
 	model_setting const physical{global_settings::collision_model::physical};
 	flag_setting const crashdamage{Global.crash_damage, true};
@@ -1816,5 +1853,54 @@ TEST_CASE("collisions: vehicles put down inside each other at ends crushed in an
 		CHECK(front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush == doctest::Approx(0.4));
 		CHECK_FALSE(derailed(front.physics()));
 		CHECK_FALSE(derailed(back.physics()));
+	}
+}
+
+TEST_CASE("collisions: vehicles which ran into each other aren't put down inside each other, however far in a frame took them") {
+	// Szczekociny on td.scn: TLK coach 2 met coach 1 at the stop of their buffers; a step that began with the pair parting
+	// left the knock of 38 km/h to the legacy collision, the frame took them 0.5 m further in, and a second after their
+	// last crush the pair 0.73 m past the stop was logged as put down inside each other by the scenery, its buffers
+	// taking in nothing from then on
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	auto const inside = [](consist &Train) {
+		return Train[0]->Couplers[VehicleEnd::rear].inside_reported || Train[1]->Couplers[VehicleEnd::front].inside_reported;
+	};
+	SUBCASE("ran into each other") {
+		consist train;
+		train.add(heated_coach(44.0e3));
+		train.add(heated_coach(44.0e3), 0, Coupling::none, 6.0, 0.2);
+		// the pair seen apart, closing in
+		train.run(0.1);
+		REQUIRE(train.gap(0) > 0.0);
+		// a frame takes the coach behind 1.5 m on, into the one ahead, with no crush to tell of a hit
+		train.shift(1, 1.5);
+		train.run(0.1);
+		CHECK_FALSE(inside(train));
+	}
+	SUBCASE("put down inside each other") {
+		consist train;
+		train.add(heated_coach(44.0e3));
+		train.add(heated_coach(44.0e3), 0, Coupling::none, 3.0, -1.6);
+		train.run(0.1);
+		CHECK(inside(train));
+	}
+	SUBCASE("one of them repaired, then put down inside the other") {
+		// the repair rebuilds the ends of the repaired vehicle alone: the other one still remembers the pair meeting, and
+		// whichever of the two looked at the pair first decided whether it crushed or was put down inside each other
+		for (std::size_t const repaired : {0u, 1u}) {
+			CAPTURE(repaired);
+			consist train;
+			train.add(heated_coach(44.0e3));
+			train.add(heated_coach(44.0e3), 0, Coupling::none, 30.0, 1.5);
+			train.run(0.1);
+			REQUIRE(train.gap(0) > 0.0);
+			train[repaired]->repair_damage();
+			train.shift(1, 2.5);
+			train.run(0.1);
+			CHECK(inside(train));
+			CHECK(train[0]->Couplers[VehicleEnd::rear].crush == 0.0);
+			CHECK(train[1]->Couplers[VehicleEnd::front].crush == 0.0);
+		}
 	}
 }

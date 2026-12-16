@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "scene/prefabcensus.h"
 
 #include <chrono>
 #include <cstdint>
@@ -33,7 +34,7 @@ namespace simulation {
 struct deserializer_state {
 	std::string scenariofile;
 	// the file the tape being recorded goes out to as it's recorded, next to the cache, rather than held in memory: the tape of a
-	// scenery whose geometry is read from its text holds every token of it. none when the file couldn't be made
+	// scenery whose geometry is read from its text holds every token of it. none when no tape is recorded
 	std::filesystem::path tapefile;
 	std::optional<std::ofstream> tapestream;
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
@@ -45,17 +46,8 @@ struct deserializer_state {
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
-	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
-	// tracks under them, the names of the vehicles, and whether any of those keeps regions loaded (simulation::keeps_regions)
-	struct recorded_trainset {
-		std::size_t first { 0 };
-		std::size_t last { 0 };
-		std::vector<std::uint64_t> regions;
-		std::vector<std::string> vehicles;
-		bool keeps { false };
-	};
-	std::vector<recorded_trainset> trainsets;
-	std::size_t trainsetstart { 0 };
+	// the trainsets recorded
+	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
 	struct binding_source {
 		std::string_view reason;
@@ -71,9 +63,22 @@ struct deserializer_state {
 	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
 	// the region of that statement. the nodes made by no statement, as the cells built into the simulation, aren't here
 	std::unordered_map<void const *, std::size_t> nodestatements;
+	// while the tape is recorded: the include of the scenario file which opened at each place on it, as world_logic_cache::include_key()
+	// names it, so that its shared segment can stand in for it in a load of another version of the scenario file
+	std::map<std::size_t, std::uint64_t> includekeys;
+	// the logic cache whose shared segments stand in for the includes of the scenario file which are as they were, while only the rest
+	// is recorded: one out of date of the scenario, or that of the scenario the launcher wrote this one from. the runs of statements
+	// taken from them so far, and why the tape recorded with them can't be written after all
+	std::string reusefile;
+	std::optional<world_logic_cache::reusable_cache> reused;
+	std::vector<world_logic_cache::reused_run> reusedruns;
+	std::string reusefailure;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
+	// with world.regions, once the start is loaded: the statements the regions loaded later and let go of can still replay, cut out of
+	// the table, whose statements and contexts go (state_serializer::trimRegions())
+	world_logic_cache::KeptStatements kept;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
 	std::size_t ordercursor { 0 };
@@ -85,6 +90,15 @@ struct deserializer_state {
 	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
+	// the source hash of the logic cache the scenery was replayed from or recorded into, 0 without it; the cache of the shapes goes
+	// with it (scene/shapeblocks.h)
+	std::uint64_t logicsource { 0 };
+	// world.terrain: the cache of the shapes, current with the logic cache replayed; none while the tape is recorded, until the
+	// shapes read with it are written there
+	std::shared_ptr<scene::shape_blocks::Reader> shapes;
+	// world.terrain, while the tape is recorded: the census of the prefabs of the shapes read, logged when the cache of the shapes is
+	// written (scene/prefabcensus.h)
+	std::optional<scene::prefab_census::Census> census;
 	// the files and folders of the caches the load wrote (the logic cache, its shared segments, the packages of the source) and what
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
@@ -171,7 +185,9 @@ private:
     // the hash of this build for the logic cache
     static std::uint64_t logic_cache_engine();
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
-    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
+    // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
+    // with that cache current
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
@@ -180,6 +196,10 @@ private:
     void replay_statement( deserializer_state &State, std::size_t Index );
     // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
     void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // with world.regions, once the start is loaded: what is kept for the regions loaded later and let go of, and only that. the state of
+    // the load goes when nothing is left to load later; otherwise the statements no region can replay any more and their tapes go, and
+    // the tapes kept in memory are mapped from temporary files (world_logic_cache::KeepStatements(), KeepSegments())
+    void trimRegions();
     // replays the statements of the regions, in the order of the tape, and initializes what they made
     void load_regions( std::vector<std::uint64_t> const &Regions );
     // with world.regions: lets go of the regions of the logic no vehicle has needed for a while (simulation/regionrelease.h)
@@ -239,6 +259,11 @@ private:
     TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
+	// terrain, the cache of the shapes). returns: false when the model couldn't be loaded
+	bool readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// imports the 3d terrain model of the node as shapes of the region. returns: false when the model couldn't be loaded
+	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation
@@ -265,12 +290,15 @@ private:
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
+    // the census of the prefabs of that load (deserializer_state::census), while deserialize_continue() runs; nullptr otherwise
+    scene::prefab_census::Census *prefabCensus { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
-    // surroundings, and whether it is a node of geometry
+    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
         std::size_t models { 0 };
         std::uint64_t tile { 0 };
         bool geometry { false };
+        bool cachedShapes { false };
     } m_statementmade;
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]

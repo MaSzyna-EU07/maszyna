@@ -141,6 +141,9 @@ class scene_walk
 	void Render(section_sequence::iterator First, section_sequence::iterator Last);
 	void Render(cell_sequence::iterator First, cell_sequence::iterator Last);
 	void Render(scene::shape_node const &Shape, bool const Ignorerange);
+	// the far terrain (gfx.terrain.far, scene/farterrain.h) beyond the grid of the sections drawn within Range, seen by the side planes of
+	// the view, not cut off by its far plane
+	void renderFarTerrain(scene::basic_region const &Region, float const Range);
 	void Render(TAnimModel *Instance);
 	// batched render path for many TAnimModel instances that share the same TModel3d.
 	// Caller guarantees every instance was instanceable when bucketed (no per-instance lights,
@@ -168,6 +171,8 @@ class scene_walk
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
+	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
@@ -274,6 +279,9 @@ class scene_walk
 	// the runs written to the instance buffer of the frame, each as the modelview of its origin times its transforms
 	virtual void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) {}
 	virtual void walk_cull_face(bool const Enabled) = 0;
+	// the draws of a submodel seen from both sides (TSubModel::two_sided()) between true and false: their faces aren't culled, in
+	// whatever way the pass culls them. at false the culling is as it was before
+	virtual void walk_two_sided(bool const Enabled) { /* nothing to change for a backend whose passes cull no faces */ }
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
 	virtual void walk_decal(bool const Enabled) {}
@@ -289,6 +297,11 @@ class scene_walk
 	virtual void walk_region_begin() {}
 	// the opaque ground of the colour pass is drawn, the editor takes the position of the cursor from the depth
 	virtual void walk_editor_cursor() {}
+	// the pass is the colour pass of the main view, the only one the far terrain is drawn in (renderFarTerrain())
+	virtual bool walkMainView() const
+	{
+		return false;
+	}
 	// a bucket of instances of a cell: false when the gpu culling took the instances (the walk leaves them out); Area is the cell's
 	bool walk_bucket(scene::basic_cell::instance_bucket_key const &Key, scene::basic_cell::instance_bucket const &Bucket, bool const Bucketrange, scene::bounding_area const &Area);
 	// a bucket left out of the pass as wholly out of sight
@@ -374,7 +387,10 @@ class scene_walk
 	// members
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
+	// those of them left out as their shapes aren't there yet (world.streaming, scene::basic_section::ShapesReady())
+	section_sequence m_sectionswaiting;
 	cell_sequence m_cellqueue;
+	std::vector<scene::shape_node const *> farTerrain; // the pieces of the far terrain drawn in the pass
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead
@@ -397,6 +413,21 @@ class scene_walk
 	// when > 0, the walk is inside a Render_Instanced() call: the draws are made for this many instances from
 	// m_current_instance_base onwards. The vertex shader reads per-instance modelview from the instance buffer
 	std::size_t m_current_instance_count{0};
+	// the instanced walk of a model with numbered lights (gfx.instancedlights): the submodels of the parts of its lights and
+	// their values of gl::model_ubs::light_part, and the value of the subtree walked now
+	std::vector<std::pair<TSubModel const *, float>> m_lightparts;
+	float m_lightpart{0.f};
+	// fills m_lightparts for the model, from the instance which prepares it
+	void light_parts_of(TModel3d &Model);
+	// m_lightparts emptied after the walk of a model, and the part of the model block reset
+	void end_light_parts();
+	// the instance which prepares the model of a group of the gpu culling, for the walk of Walk: of the instances of a bucket
+	// (Instanced) of a model with lights, with the parts of its lights walked for all the instances; otherwise as for itself
+	static void prepare_group_instance(scene_walk &Walk, TAnimModel *Instance, bool Instanced, TModel3d &Model);
+	// whether the instances of the bucket are of a model with numbered lights
+	static bool bucket_has_lights(scene::basic_cell::instance_bucket const &Bucket);
+	// the light states of the instances of the bucket put in their records, for the culling of the gpu (once a frame)
+	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket);
 	std::uint32_t m_current_instance_base{0};
 	// the sleepers and timbers drawn by Render_Timbers, by the model and its part or its level of detail: their camera-space
 	// transforms, or with walk_timbers_gpu() the runs of their instances on the gpu; kept from frame to frame to reuse their allocations
@@ -493,6 +524,7 @@ class scene_walk
 		unsigned int type; // primitive
 		bool blending; // drawn with the transparency hack of submodels faded out
 		std::uint32_t group{0}; // the buffers of the geometry, which the draws of a multi draw share (geometrybank_manager::draw_group())
+		bool twosided{false}; // its faces not culled (walk_two_sided())
 	};
 	std::vector<indirect_draw> m_indirectdraws;
 	std::vector<gl::instance_draw_command> m_indirectcommands; // in the order of m_indirectdraws
@@ -500,6 +532,8 @@ class scene_walk
 	std::uint32_t m_indirectentry{0}; // entry (group and lod band) recorded
 	material_handle m_indirectmaterial{null_handle}; // what the last material bind noted while recording
 	TSubModel const *m_indirectsubmodel{nullptr};
+	bool m_twosided{false}; // the submodel drawn is seen from both sides (walk_two_sided()), which the draws recorded keep
+	void Two_Sided(bool Enabled); // walk_two_sided() where it changes
 	// the walks Walk_Indirect_Draws() made for the cascades of the sun shadows in the frame, for the other cascades to copy: the
 	// draws and commands recorded for a group (model and skins) in each of its lod bands, first none where no cascade walked it
 	struct cascade_band
@@ -536,6 +570,8 @@ class scene_walk
 	};
 	std::unordered_map<scene::basic_cell::instance_bucket_key, walk_record, scene::basic_cell::instance_bucket_key_hash> m_walkrecords;
 	int m_walkrankcutoff{0}; // Global.gfx_shadow_rank_cutoff the walks were made with
+	// how many times the streamer had given banks their data when the walks were made (gfx::geometry_streamer::adoptions())
+	std::uint64_t m_streamadoptions{0};
 	// what the walks of the frame did, for the panel: walks made, of them not kept, walks taken from earlier frames, and the cpu time
 	// of the walks and of putting the draws in order with their blocks uploaded
 	struct walk_counts
@@ -598,10 +634,11 @@ class scene_walk
 		unsigned int type;
 		std::uint32_t indexed;
 		bool blending;
+		bool twosided;
 		std::uint32_t draw;
 		auto tie() const
 		{
-			return std::tie(material, variant, bank, type, indexed, blending);
+			return std::tie(material, variant, bank, type, indexed, blending, twosided);
 		}
 	};
 	std::vector<indirect_state_key> m_indirectstatekeys;

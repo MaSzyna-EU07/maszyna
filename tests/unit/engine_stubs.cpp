@@ -7,8 +7,11 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "input/command.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneterrain.h"
+#include "world/worldcache.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -32,6 +35,12 @@ global_settings &global_settings_detail::make() {
 
 namespace Timer {
 subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
+}
+
+// the commands the keyboard posts (input/keyboardinput.cpp), which the tests of its bindings don't press -----------------
+
+void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, std::string const *) const { // NOSONAR signature from input/command.h
+	// nothing to post them to
 }
 
 // logs: quiet, unless EU07_UNIT_TESTS_LOG is set --------------------------------------------------
@@ -120,6 +129,11 @@ void node_layers::instance_begin(std::string const &, source_span const &) { // 
 // the same as the game's, in scene/scenenode.cpp
 float basic_node::radius_() const {
 	return 0.f;
+}
+
+// the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
+std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
+	return world_cache::crc32({reinterpret_cast<std::byte const *>(Data), Size});
 }
 
 } // namespace scene

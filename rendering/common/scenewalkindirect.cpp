@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // queueing of buckets, the walks of the submodel trees of the culled groups and the order of the recorded draws
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/swayscope.h"
@@ -418,6 +419,12 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 		m_walkrecords.clear();
 		m_walkrankcutoff = Global.gfx_shadow_rank_cutoff;
 	}
+	// and when a streamed model got its geometry (modelstreaming): a walk made while it hadn't it left its draws out
+	if (auto const adoptions{gfx::geometry_streamer::instance().adoptions()}; adoptions != m_streamadoptions)
+	{
+		m_walkrecords.clear();
+		m_streamadoptions = adoptions;
+	}
 	if (walkcache && ((m_framestamp % 256) == 0))
 	{
 		// the groups not drawn for a while
@@ -488,7 +495,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 					// a model drawn on its own: its lights and animations, the way Render( TAnimModel * ) sets them up
 					group.instance->RaAnimate(m_framestamp);
 				}
-				group.instance->RaPrepare();
+				prepare_group_instance(*this, group.instance, group.key->instance == nullptr, *model);
 				auto const *material{group.instance->Material()};
 				if (material != nullptr)
 				{
@@ -591,6 +598,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				m_cascadecommands.insert(m_cascadecommands.end(), m_indirectcommands.begin() + walkfirst, m_indirectcommands.end());
 			}
 		}
+		end_light_parts();
 	}
 	m_indirectrecording = false;
 	m_walkcounts.walktime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walkstart).count();
@@ -687,7 +695,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					{
 						group.instance->RaAnimate(m_framestamp);
 					}
-					group.instance->RaPrepare();
+					prepare_group_instance(Helper, group.instance, group.key->instance == nullptr, *model);
 					auto const *material{group.instance->Material()};
 					if (material != nullptr)
 					{
@@ -761,6 +769,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				result.spans.push_back(group_span{static_cast<std::uint32_t>(index), band, static_cast<std::uint32_t>(walkfirst), static_cast<std::uint32_t>(Helper.m_indirectdraws.size() - walkfirst)});
 			}
+			Helper.end_light_parts();
 		}
 		result.draws.swap(Helper.m_indirectdraws);
 		result.commands.swap(Helper.m_indirectcommands);
@@ -838,7 +847,7 @@ void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 	if (walk_indirect_source(Geometry, source))
 	{
 		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
-		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry));
+		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry), m_twosided);
 	}
 }
 
@@ -890,7 +899,7 @@ texture_handle scene_walk::Indirect_Shadow_Texture(material_handle const Materia
 }
 
 // the order of the recorded draws for multi draws. draws go in one multi draw when they follow one another with the same
-// state (material and its texture variant, geometry bank, primitive, blending; Indirect_Mergeable()). the draws of one entry,
+// state (material and its texture variant, geometry bank, primitive, blending, faces culled; Indirect_Mergeable()). the draws of one entry,
 // the walk of one submodel tree in one lod band, keep their order: submodels of a model may lie on one another and rely on
 // the later one being drawn over the earlier one. the draws of different entries are drawn for different instances, which
 // the gpu draws in no particular order anyway, so they're free to move. the entries are queues of draws; the draws at the
@@ -913,7 +922,7 @@ void scene_walk::Order_Indirect_Draws()
 		auto const &draw{m_indirectdraws[index]};
 		if (shadows)
 		{
-			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
+			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 			continue;
 		}
 		auto variant{0u};
@@ -925,7 +934,7 @@ void scene_walk::Order_Indirect_Draws()
 				variant = TSubModel::VariantId(draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
 			}
 		}
-		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
+		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 	}
 	std::sort(std::begin(m_indirectstatekeys), std::end(m_indirectstatekeys), [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
 	m_indirectdrawstates.resize(count);
@@ -1018,7 +1027,7 @@ bool scene_walk::Indirect_Mergeable(std::size_t const First, std::size_t const O
 	auto const &first{m_indirectdraws[First]};
 	auto const &other{m_indirectdraws[Other]};
 	if ((first.material != other.material) || (first.blending != other.blending) || (first.type != other.type) || (first.group != other.group) ||
-	    (m_indirectcommands[First].indexed != m_indirectcommands[Other].indexed))
+	    (first.twosided != other.twosided) || (m_indirectcommands[First].indexed != m_indirectcommands[Other].indexed))
 	{
 		return false;
 	}

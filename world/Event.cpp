@@ -154,7 +154,6 @@ basic_event::event_conditions::test() const {
         for( auto &cellwrapper : *memcompare_cells ) {
             auto *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
             if( cell == nullptr ) {
-//                ErrorLog( "Event " + asName + " trying conditional_memcompare with nonexistent memcell" );
                 continue; // though this is technically error, we treat it as a success to maintain backward compatibility
             }
             auto const comparisonresult =
@@ -305,16 +304,10 @@ basic_event::export_as_text( std::ostream &Output ) const {
 }
 
 void
-basic_event::append( basic_event *Event ) {
-    // doczepienie kolejnych z tą samą nazwą
-    // TODO: remove recursion
-    if( m_sibling )
-        m_sibling->append( Event ); // rekurencja! - góra kilkanaście eventów będzie potrzebne
-    else {
-        m_sibling = Event;
-        Event->m_passive = false; // ten doczepiony może być tylko kolejkowany
-    }
-};
+basic_event::LeadRepeatedName( bool const Lead ) {
+
+    leadsName = Lead;
+}
 
 // returns: true if the event should be executed immediately
 bool
@@ -451,7 +444,6 @@ updatevalues_event::run_() {
             m_input.data_value_2,
             m_input.flags );
         WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-//        targetcell->LogValues();
         if( targetcell->Track == nullptr ) { continue; }
         // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
         for( auto vehicle : targetcell->Track->Dynamics ) {
@@ -885,7 +877,6 @@ copyvalues_event::run_() {
             m_input.data_value_2,
             m_input.flags );
         WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-//        targetcell->LogValues();
         if( targetcell->Track == nullptr ) { continue; }
         // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
         auto const location { targetcell->location() };
@@ -1197,7 +1188,8 @@ logvalues_event::export_as_text_( std::ostream &Output ) const {
 void
 multi_event::init() {
 
-    auto const conditiontchecksmemcell { ( m_conditions.flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
+    // the lead of a repeated name has its comparison off (LeadRepeatedName()), and the cells it compares named as for any other
+    auto const conditiontchecksmemcell { ( ( m_conditions.flags | leadComparison ) & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
     // not all multi-events have memory cell checks, for the ones which don't we can keep quiet about it
     init_targets( simulation::Memory, "memory cell", conditiontchecksmemcell );
     if( m_ignored ) {
@@ -1213,6 +1205,7 @@ multi_event::init() {
                 otherconditions ? std::string() : " and it always runs the events before its else" ) );
         }
         m_conditions.flags &= ~( flags::text | flags::value1 | flags::value2 );
+        leadComparison = 0;
         m_ignored = false;
     }
     // conditional data
@@ -1374,6 +1367,23 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
                 m_children.emplace_back( token, nullptr, m_conditions.has_else == false );
             }
         }
+    }
+}
+
+void
+multi_event::LeadRepeatedName( bool const Lead ) {
+
+    if( Lead == LeadsRepeatedName() ) {
+        return;
+    }
+    basic_event::LeadRepeatedName( Lead );
+    auto constexpr comparison { static_cast<unsigned int>( flags::text | flags::value1 | flags::value2 ) };
+    if( Lead ) {
+        leadComparison = m_conditions.flags & comparison;
+        m_conditions.flags &= ~comparison;
+    }
+    else {
+        m_conditions.flags |= std::exchange( leadComparison, 0u );
     }
 }
 
@@ -1671,6 +1681,10 @@ animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        // clips and channels go by the model, not by its submodels
+        return;
+    }
     if( m_animationtype == 4 ) {
         // vmd animations target whole model
         return;
@@ -1752,6 +1766,35 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 2 ]
             >> m_animationparams[ 3 ];
     }
+    else if( token == "clip" ) {
+        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
+        // stops the clips playing
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = clip_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 1.0;
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
+    else if( token == "channel" ) {
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = channel_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 0.0;
+            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
@@ -1787,6 +1830,10 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        run_clips();
+        return;
+    }
 	// animation modes target specific submodels
 	m_animationcontainers.remove_if([this](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1817,6 +1864,27 @@ animation_event::run_() {
 }
 
 void
+animation_event::run_clips() const {
+
+    for( auto const &target : m_targets ) {
+        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        if( model == nullptr ) { continue; }
+        if( m_animationtype == channel_animation ) {
+            if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+                ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find channel " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+            }
+            continue;
+        }
+        if( m_animationparams[ 0 ] <= 0.0 ) {
+            model->stop_clips();
+        }
+        else if( false == model->play_clip( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find clip " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+        }
+    }
+}
+
+void
 animation_event::finish() const {
 
     for (auto const &container : m_animationcontainers) {
@@ -1830,6 +1898,10 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        Output << ( m_animationtype == clip_animation ? "clip " : "channel " ) << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+        return;
+    }
     // animation type
     Output << (
         m_animationtype == 1 ? "rotate" :
@@ -2571,58 +2643,47 @@ event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 // TBD, TODO: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
+    // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)
+    Event->statementOrder = table_statement_order().value_or( lastOrder + 1 );
+    lastOrder = std::max( lastOrder, Event->statementOrder );
     // najpierw sprawdzamy, czy nie ma, a potem dopisujemy
     auto lookup = m_eventmap.find( Event->m_name );
+    auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
-        auto const size = Event->m_name.size();
-        // zawsze jeden znak co najmniej jest
-        if( Event->m_name[ 0 ] == '#' ) {
-            // utylizacja duplikatu z krzyżykiem
-            return false;
-        }
-        // tymczasowo wyjątki:
-        else if( Event->m_name.ends_with("lineinfo:") ) {
-            // tymczasowa utylizacja duplikatów W5
-            return false;
-        }
-        else if( Event->m_name.ends_with("_warning") ) {
-            // tymczasowa utylizacja duplikatu z trąbieniem
-            return false;
-        }
-        else if( Event->m_name.ends_with("_shp") ) {
-            // nie podlegają logowaniu
-            // tymczasowa utylizacja duplikatu SHP
+        if( keeps_first_only( Event->m_name ) ) {
+            // utylizacja duplikatu, nie podlega logowaniu
             return false;
         }
 
-        auto *duplicate = m_events[ lookup->second ];
-        if( Global.bJoinEvents ) {
-            // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->append( Event );
-        }
-        else {
-            // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
-            // can be cleaned up if pointers to events were replaced with handles
+        // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
+        // can be cleaned up if pointers to events were replaced with handles
+        if( false == Global.bJoinEvents && false == m_quietstart ) {
+            // a region of the logic loading again told it when it loaded first
             ErrorLog( "Bad scenario: duplicate event name \"" + Event->m_name + "\"" );
-            duplicate->append( Event ); // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->m_ignored = true; // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
         }
+        comesfirst = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
     }
 
     m_events.emplace_back( Event );
     m_eventbirths.resize( m_events.size(), 0 );
     ++m_lastbirth;
     m_eventbirths.back() = m_lastbirth;
+    if( comesfirst ) {
+        lookup->second = m_events.size() - 1;
+    }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
         m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
-        if( Event->m_ignored != true
+        if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
         }
+        // the first of a repeated name leads it also while the events after it aren't loaded, as a whole load ignores it. given after
+        // the start queue, as a whole load queues it there before the next event of the name comes in
+        Event->LeadRepeatedName( repeatedNames.LeadsAlone( *Event, Global.bJoinEvents ) );
     }
 
     return true;
@@ -2683,7 +2744,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     Event->m_activator = Owner;
     if( Event->is_instant() ) {
         // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
-        if( false == Event->m_ignored ) {
+        if( false == Event->Ignored() ) {
             Event->run();
         }
         // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki (and if there's no joint event it'll be set to null and processing will end here)
@@ -2696,7 +2757,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
                 || Event->m_inqueue > 0 ) );
     }
     if( Event != nullptr
-     && false == Event->m_ignored ) {
+     && false == Event->Ignored() ) {
         // standardowe dodanie do kolejki
         Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
         Event->m_lostcalllogged = false;
@@ -2810,7 +2871,7 @@ event_manager::CheckQuery() {
         }
         else // a jak nazwa jest unikalna, to kolejka idzie dalej
             QueryRootEvent = QueryRootEvent->m_next; // NULL w skrajnym przypadku
-        if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
+        if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
             if( Global.own_draws() ) {
@@ -2932,6 +2993,9 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     }
     m_events = std::move( events );
     m_eventbirths = std::move( births );
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    // the events of a name left stay in their order
+    repeated_names<basic_event>::Relink( m_events, taken );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
     std::unordered_set<std::string> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
@@ -2944,13 +3008,17 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
             entry = m_eventmap.erase( entry );
         }
     }
-    // one pass over the events left for all the names: the first of each takes it
+    // one pass over the events left for all the names: the first of each in the order of the statements takes it, and doesn't lead
     for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
-        if( m_events[ index ] != nullptr && orphaned.contains( m_events[ index ]->m_name ) ) {
-            m_eventmap.try_emplace( m_events[ index ]->m_name, index );
+        auto const *event { m_events[ index ] };
+        if( event == nullptr || false == orphaned.contains( event->m_name ) ) {
+            continue;
+        }
+        if( auto const [ entry, added ] { m_eventmap.try_emplace( event->m_name, index ) };
+            false == added && event->StatementOrder() < m_events[ entry->second ]->StatementOrder() ) {
+            entry->second = index;
         }
     }
-    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
     std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
     auto const unbind = [ &taken ]( basic_event *&Event ) {
         if( taken.contains( Event ) ) {
@@ -3104,16 +3172,4 @@ event_manager::export_as_text( std::ostream &Output ) const {
             launcher->export_as_text( Output );
         }
     }
-}
-
-std::vector<TEventLauncher*> event_manager::find_eventlaunchers(glm::vec2 center, float radius) const {
-	std::vector<TEventLauncher *> results;
-
-	for (auto &launcher : m_inputdrivenlaunchers.sequence()) {
-		glm::dvec3 location = launcher->location();
-		if (glm::distance2(glm::vec2(location.x, location.z), center) < radius)
-			results.push_back(launcher);
-	}
-
-	return results;
 }

@@ -38,7 +38,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "pole_lift", "guy", "foundation", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -130,6 +130,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                         auto const which { end == "end" ? 1 : 0 };
                         line.isolated[ which ] = true;
                         if( index < count && Tokens[ index ] == "at" ) { ++index; number( line.isolated_at[ which ] ); }
+                        if( index < count && Tokens[ index ] == "hidden" ) { ++index; line.isolated_hidden[ which ] = true; }
                     }
                 }
                 else if( key == "middle_device" ) { one( line.middle_device ); }
@@ -193,6 +194,7 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                         insulator.power = ( power == "-" ? std::string() : power );
                         if( index < count && Tokens[ index ] == "at" ) { ++index; number( insulator.at ); }
                         if( index < count && Tokens[ index ] == "skin" ) { ++index; one( insulator.skin ); }
+                        if( index < count && Tokens[ index ] == "name" ) { ++index; one( insulator.name ); }
                         line.insulators.push_back( insulator );
                     }
                 }
@@ -284,6 +286,13 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                     std::istringstream stream { Tokens[ index++ ] };
                     stream.imbue( std::locale::classic() );
                     stream >> line.height;
+                }
+                else if( key == "other_side" ) { line.other_side = true; }
+                else if( ( key == "from_at" || key == "to_at" ) && index < count ) {
+                    auto &at { key == "from_at" ? line.from_at : line.to_at };
+                    if( false == to_number( Tokens[ index++ ], at ) || std::abs( at ) > 200.0 ) {
+                        report( line.name, "\"" + key + "\" needs a number of metres from the pole, up to a span either way" ); at = 1.5; good = false;
+                    }
                 }
                 else if( ( key == "from" || key == "to" ) && index + 1 < count ) {
                     ( key == "from" ? line.from_chain : line.to_chain ) = Tokens[ index++ ];
@@ -577,6 +586,10 @@ void parse_suspensions( std::vector<std::string> const &Tokens, std::string cons
                 if( list.empty() ) { entry.above_pole = true; }
                 else { report( entry.name, "\"above_pole\" takes no values" ); good = false; }
             }
+            else if( key == "no_y" ) {
+                if( list.empty() ) { entry.no_y = true; }
+                else { report( entry.name, "\"no_y\" takes no values" ); good = false; }
+            }
             else if( key == "arrester" ) {
                 if( list.size() == 1 && to_number( list[ 0 ], entry.arrester_drop ) && entry.arrester_drop >= 0.0 && entry.arrester_drop <= 5.0 ) { entry.arrester = true; }
                 else { report( entry.name, "\"arrester\" needs one number: metres below the default place, 0-5" ); entry.arrester_drop = 0.0; good = false; }
@@ -735,7 +748,7 @@ void check_chain_references( suspension_file &File, std::string const &Source, s
     for( auto chain { File.chains.begin() }; chain != File.chains.end(); ) {
         std::string missing;
         for( auto const &name : chain->suspensions ) {
-            if( std::none_of( File.entries.begin(), File.entries.end(), [ & ]( suspension const &Entry ) { return Entry.name == name; } ) ) { missing = name; break; }
+            if( std::ranges::none_of( File.entries, [ &name ]( suspension const &Entry ) { return Entry.name == name; } ) ) { missing = name; break; }
         }
         if( missing.empty() ) { ++chain; continue; }
         Errors.push_back( "Bad catenary file \"" + Source + "\", suspension \"" + chain->name + "\": chain refers to suspension \"" + missing + "\" which isn't in the file; the chain is left out" );
@@ -772,6 +785,7 @@ std::string write_suspension( suspension const &Entry ) {
     if( Entry.has_spread ) { text += " spread " + point( Entry.spread.data() ); }
     if( Entry.shared_pole ) { text += " shared_pole"; }
     if( Entry.above_pole ) { text += " above_pole"; }
+    if( Entry.no_y ) { text += " no_y"; }
     if( Entry.stay_shift != 0.0 ) { text += " stay_shift " + number( Entry.stay_shift, 3 ); }
     if( Entry.strut_shift != 0.0 ) { text += " strut_shift " + number( Entry.strut_shift, 3 ); }
     if( Entry.turn_by_hand != 0.0 ) { text += " turn_by_hand " + number( Entry.turn_by_hand, 2 ); }
@@ -848,12 +862,14 @@ std::string write_chain( chain const &Entry ) {
         if( false == Entry.isolated[ end ] ) { continue; }
         text += end == 0 ? " isolated start" : " isolated end";
         if( Entry.isolated_at[ end ] >= 0.0 ) { text += " at " + number( std::round( Entry.isolated_at[ end ] * 100.0 ) / 100.0 ); }
+        if( Entry.isolated_hidden[ end ] ) { text += " hidden"; }
     }
     for( auto const &shared : Entry.shared ) { text += " shared " + shared.first + ( shared.second ? " on" : " off" ); }
     for( auto const &insulator : Entry.insulators ) {
         text += " insulator " + insulator.after + " " + insulator.kind + " " + ( insulator.power.empty() ? std::string( "-" ) : insulator.power );
         if( insulator.at >= 0.0 ) { text += " at " + number( std::round( insulator.at * 100.0 ) / 100.0 ); }
         if( false == insulator.skin.empty() ) { text += " skin " + insulator.skin; }
+        if( false == insulator.name.empty() ) { text += " name " + insulator.name; }
     }
     for( auto const &connection : Entry.connections ) {
         text += " connection " + connection.after + " " + connection.card + " " + connection.other;
@@ -875,7 +891,7 @@ char const *dismantled_name( int const State ) {
     }
 }
 
-int dismantled_of( std::string const &Name ) {
+int dismantled_of( std::string_view const Name ) {
     if( Name == "intact" ) { return 0; }
     if( Name == "wires" ) { return 1; }
     if( Name == "looted" ) { return 2; }
@@ -898,7 +914,11 @@ int anchor_wreck_of( std::string const &Name ) {
 }
 
 char const *disconnector_state_name( int const State ) {
-    return State == 1 ? "open" : State == 2 ? "earthed" : "closed";
+    switch( State ) {
+        case 1: return "open";
+        case 2: return "earthed";
+        default: return "closed";
+    }
 }
 
 std::string write_disconnector( disconnector const &Entry ) {
@@ -915,6 +935,9 @@ std::string write_disconnector( disconnector const &Entry ) {
     if( false == Entry.card.empty() ) { text += " card " + Entry.card; }
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
     if( Entry.height > 0.0 ) { text += " height " + number( Entry.height ); }
+    if( Entry.from_at != 1.5 ) { text += " from_at " + number( Entry.from_at ); }
+    if( Entry.to_at != 1.5 ) { text += " to_at " + number( Entry.to_at ); }
+    if( Entry.other_side ) { text += " other_side"; }
     return text + " enddisconnector";
 }
 
@@ -937,7 +960,7 @@ std::string write_substation( substation const &Entry ) {
         if( false == outlet.disconnector.empty() ) { text += " disconnector " + outlet.disconnector; }
         if( outlet.trip > 0.0 ) { text += " trip " + number( outlet.trip ); }
         if( outlet.reclose != 1.0 ) { text += " reclose " + number( outlet.reclose ); }
-        if( outlet.repeat != 3 ) { text += " repeat " + std::to_string( outlet.repeat ); }
+        if( outlet.repeat != 3 ) { text += std::format( " repeat {}", outlet.repeat ); }
         if( outlet.lockout != 60.0 ) { text += " lockout " + number( outlet.lockout ); }
         if( false == outlet.partner.empty() ) { text += " partner " + outlet.partner; }
     }
@@ -1006,7 +1029,7 @@ std::string write_gantry( gantry const &Entry ) {
     for( int mast = 0; mast < 2; ++mast ) {
         if( Entry.masts[ mast ].empty() ) { continue; }
         for( auto const &guy : Entry.guys[ static_cast<std::size_t>( mast ) ] ) {
-            text += " guy " + std::to_string( mast + 1 ) + write_guys( { guy } ).substr( 4 );
+            text += std::format( " guy {}{}", mast + 1, write_guys( { guy } ).substr( 4 ) );
         }
     }
     return text + " endgantry";
@@ -1030,7 +1053,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( false == Entry.network.empty() ) { text += " network " + Entry.network; }
     text += " pole " + Entry.pole_type + " " + point( Entry.pole );
     if( false == Entry.on.empty() ) { text += " on " + Entry.on; }
-    if( false == Entry.gantry.empty() ) { text += " gantry " + Entry.gantry + " " + std::to_string( Entry.mast + 1 ); }
+    if( false == Entry.gantry.empty() ) { text += std::format( " gantry {} {}", Entry.gantry, Entry.mast + 1 ); }
     text += " toward " + point( Entry.toward.data() ) + " distance " + number( Entry.distance, 1 );
     if( false == Entry.color.empty() ) { text += " color " + Entry.color; }
     if( false == Entry.top_color.empty() ) { text += " top_color " + Entry.top_color; }

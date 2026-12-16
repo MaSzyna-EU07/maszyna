@@ -30,6 +30,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include <bit>
 #include <filesystem>
+#include <initializer_list>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -150,9 +151,6 @@ void TSubModel::SetVisibilityLevel(float const Level, bool const Includechildren
 // sets light level (alpha component of illumination color) to specified value
 void TSubModel::SetLightLevel(glm::vec4 const &Level, bool const Includechildren, bool const Includesiblings)
 {
-	/*
-	f4Emision = Level;
-	*/
 	f4Diffuse = {Level.r, Level.g, Level.b, f4Diffuse.a};
 	f4Emision.a = Level.a;
 	if (true == Includesiblings)
@@ -317,34 +315,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (type != "false")
 		{
 			iFlags |= 0x4000; // jak animacja, to trzeba przechowywać macierz zawsze
-			if (type == "seconds_jump")
-				b_Anim = b_aAnim = TAnimType::at_SecondsJump; // sekundy z przeskokiem
-			else if (type == "minutes_jump")
-				b_Anim = b_aAnim = TAnimType::at_MinutesJump; // minuty z przeskokiem
-			else if (type == "hours_jump")
-				b_Anim = b_aAnim = TAnimType::at_HoursJump; // godziny z przeskokiem
-			else if (type == "hours24_jump")
-				b_Anim = b_aAnim = TAnimType::at_Hours24Jump; // godziny z przeskokiem
-			else if (type == "seconds")
-				b_Anim = b_aAnim = TAnimType::at_Seconds; // minuty płynnie
-			else if (type == "minutes")
-				b_Anim = b_aAnim = TAnimType::at_Minutes; // minuty płynnie
-			else if (type == "hours")
-				b_Anim = b_aAnim = TAnimType::at_Hours; // godziny płynnie
-			else if (type == "hours24")
-				b_Anim = b_aAnim = TAnimType::at_Hours24; // godziny płynnie
-			else if (type == "billboard")
-				b_Anim = b_aAnim = TAnimType::at_Billboard; // obrót w pionie do kamery
-			else if (type == "wind")
-				b_Anim = b_aAnim = TAnimType::at_Wind; // ruch pod wpływem wiatru
-			else if (type == "sky")
-				b_Anim = b_aAnim = TAnimType::at_Sky; // aniamacja nieba
-			else if (type == "digital")
-				b_Anim = b_aAnim = TAnimType::at_Digital; // licznik mechaniczny
-			else if (type == "digiclk")
-				b_Anim = b_aAnim = TAnimType::at_DigiClk; // zegar cyfrowy
-			else
-				b_Anim = b_aAnim = TAnimType::at_Undefined; // nieznana forma animacji
+			b_aAnim = AnimTypeOf(type);
+			b_Anim = b_aAnim;
 		}
 	}
 	if (eType < TP_ROTATOR)
@@ -504,12 +476,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else
 		{
 			Name_Material(material);
-			/*
-			            if( material.find_first_of( "/" ) == material.npos ) {
-			                // jeśli tylko nazwa pliku, to dawać bieżącą ścieżkę do tekstur
-			                material.insert( 0, Global.asCurrentTexturePath );
-			            }
-			*/
 			m_material = GfxRenderer->Fetch_Material(material);
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
@@ -529,17 +495,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	if (m_material > 0)
 	{
 		const IMaterial *mat = GfxRenderer->Material(m_material);
-		/*
-		        // if material does have opacity set, replace submodel opacity with it
-		        if (mat.opacity)
-		        {
-		            iFlags &= ~0x30;
-		            if (*mat.opacity == 0.0f)
-		                iFlags |= 0x20; // translucent
-		            else
-		                iFlags |= 0x10; // opaque
-		        }
-		*/
 		// and same thing with selfillum
 		if (mat->GetSelfillum())
 			fLight = *mat->GetSelfillum();
@@ -738,11 +693,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 									wsp[adjacenvertextidx] = vertexidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
-								/*
-								else {
-								    ErrorLog( "Bad model: opposite normals in the same smoothing group, check sub-model \"" + pName + "\" for two-sided faces and/or scaling", logtype::model );
-								}
-								*/
 								// i szukanie od kolejnego trójkąta
 								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
 							}
@@ -864,7 +814,7 @@ basic_vertex *TSubModel::TrianglePtr(int tex, int pos, glm::vec3 const &Ambient,
             s = s->Next;
     }
     if (!s)
-        return NULL; // coś nie tak poszło
+        return nullptr; // coś nie tak poszło
     if (!s->Vertices)
     { // utworznie tabeli trójkątów
         s->Vertices = new basic_vertex[s->iNumVerts];
@@ -1101,6 +1051,38 @@ void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 	}
 }
 
+TAnimType AnimTypeOf(std::string_view const Type)
+{
+	using enum TAnimType;
+	if (Type == "seconds_jump")
+		return at_SecondsJump; // sekundy z przeskokiem
+	if (Type == "minutes_jump")
+		return at_MinutesJump; // minuty z przeskokiem
+	if (Type == "hours_jump")
+		return at_HoursJump; // godziny z przeskokiem
+	if (Type == "hours24_jump")
+		return at_Hours24Jump; // godziny z przeskokiem
+	if (Type == "seconds")
+		return at_Seconds; // minuty płynnie
+	if (Type == "minutes")
+		return at_Minutes; // minuty płynnie
+	if (Type == "hours")
+		return at_Hours; // godziny płynnie
+	if (Type == "hours24")
+		return at_Hours24; // godziny płynnie
+	if (Type == "billboard")
+		return at_Billboard; // obrót w pionie do kamery
+	if (Type == "wind")
+		return at_Wind; // ruch pod wpływem wiatru
+	if (Type == "sky")
+		return at_Sky; // aniamacja nieba
+	if (Type == "digital")
+		return at_Digital; // licznik mechaniczny
+	if (Type == "digiclk")
+		return at_DigiClk; // zegar cyfrowy
+	return at_Undefined; // nieznana forma animacji
+}
+
 uint32_t TSubModel::FlagsCheck()
 { // analiza koniecznych zmian pomiędzy submodelami
   // samo pomijanie glBindTexture() nie poprawi wydajności
@@ -1194,14 +1176,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 struct ToLower
 {
 	char operator()(char input)
@@ -1213,9 +1187,6 @@ struct ToLower
 TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 {
 	TSubModel *result;
-	// std::transform(search.begin(),search.end(),search.begin(),ToLower());
-	// search=search.LowerCase();
-	// AnsiString name=AnsiString();
 	std::string search_lc = search;
 	if (i)
 		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
@@ -1290,11 +1261,9 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wMinute * 6.0f + (float)simulation::Time.second() * 0.1f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours: // godziny płynnie 12h/360°
-	                          // glRotatef(GlobalTime->hh*30.0+GlobalTime->mm*0.5+GlobalTime->mr/120.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians(2.0f * (float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours24: // godziny płynnie 24h/360°
-	                            // glRotatef(GlobalTime->hh*15.0+GlobalTime->mm*0.25+GlobalTime->mr/240.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians((float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
@@ -1312,6 +1281,11 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	case TAnimType::at_Sky: // animacja nieba
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
 		m = glm::rotate(m, glm::radians((float)-fmod(Global.fTimeAngleDeg, 360.0)), glm::vec3(0.0f, 1.0f, 0.0f));
+		break;
+	case TAnimType::at_Clip:
+		if (iAnimOwner != iInstance)
+			break; // cudza animacja
+		m *= m_clipanimation;
 		break;
 	case TAnimType::at_DigiClk: // animacja zegara cyfrowego
 	{ // ustawienie animacji w submodelach potomnych
@@ -1331,6 +1305,8 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		} while (sm);
 	}
 	break;
+	default:
+		break;
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{
@@ -1338,6 +1314,42 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		mAnimMatrix.reset(); // jak animator będzie potrzebował, to ustawi ponownie
 	}
 };
+
+void TSubModel::SetClipTransform(glm::mat4 const &Local)
+{
+	// the walk applies the matrix of the submodel and then the animation: the clip replaces both
+	glm::mat4 const own{fMatrix ? glm::make_mat4(fMatrix->readArray()) : glm::mat4{1.f}};
+	m_clipanimation = glm::inverse(own) * Local;
+	b_aAnim = TAnimType::at_Clip;
+	iAnimOwner = iInstance;
+}
+
+glm::mat4 TSubModel::posed_transform()
+{
+	glm::mat4 result{1.f};
+	for (auto *submodel = this; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if ((submodel->iFlags & 0xC000) == 0)
+		{
+			continue;
+		}
+		glm::mat4 local{1.f};
+		if (submodel->fMatrix)
+		{
+			local = glm::make_mat4(submodel->fMatrix->readArray());
+		}
+		// a billboard turns by the modelview of the draw, which there's none of here
+		if ((submodel->b_aAnim != TAnimType::at_None) && (submodel->b_aAnim != TAnimType::at_Billboard))
+		{
+			// RaAnimation() lets go of the matrix of a quaternion animation once applied: kept for the draw which follows
+			auto const animmatrix{submodel->mAnimMatrix};
+			submodel->RaAnimation(local, submodel->b_aAnim);
+			submodel->mAnimMatrix = animmatrix;
+		}
+		result = local * result;
+	}
+	return result;
+}
 
 //---------------------------------------------------------------------------
 
@@ -1488,9 +1500,10 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// since we're comparing squared radii, we need to square it back for correct results
 		m_boundingradius *= m_boundingradius;
 		auto const submodeloffset{offset(std::numeric_limits<float>::max())};
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for it
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			squaredradius = glm::length2(submodeloffset + vertex.position);
+			squaredradius = glm::length2(submodeloffset + position);
 			if (squaredradius > m_boundingradius)
 			{
 				m_boundingradius = squaredradius;
@@ -1521,18 +1534,6 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 	f4Ambient = glm::vec4(Ambient, 1.0f);
 	f4Diffuse = glm::vec4(Diffuse, 1.0f);
 	f4Specular = glm::vec4(Specular, 1.0f);
-	/*
-	    int i;
-	    if (a)
-	        for (i = 0; i < 4; ++i)
-	            f4Ambient[i] = a[i] / 255.0;
-	    if (d)
-	        for (i = 0; i < 4; ++i)
-	            f4Diffuse[i] = d[i] / 255.0;
-	    if (s)
-	        for (i = 0; i < 4; ++i)
-	            f4Specular[i] = s[i] / 255.0;
-	*/
 };
 
 bool TSubModel::is_emitter() const
@@ -1614,9 +1615,9 @@ float TSubModel::MaxY(float4x4 const &m)
 	if (m_geometry.handle != null_handle)
 	{
 
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			maxy = std::max(maxy, m[0][1] * vertex.position.x + m[1][1] * vertex.position.y + m[2][1] * vertex.position.z + m[3][1]);
+			maxy = std::max(maxy, m[0][1] * position.x + m[1][1] * position.y + m[2][1] * position.z + m[3][1]);
 		}
 	}
 	else if (false == Vertices.empty())
@@ -1758,17 +1759,30 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// offset of zero generally means the submodel has optimized identity matrix
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
-		auto const &vertices{(m_geometry.handle != null_handle ? GfxRenderer->Vertices(m_geometry.handle) : Vertices)};
-		if (false == vertices.empty())
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
+		gfx::position_array positions;
+		if (m_geometry.handle != null_handle)
+		{
+			positions = GfxRenderer->Positions(m_geometry.handle);
+		}
+		else
+		{
+			positions.reserve(Vertices.size());
+			for (auto const &vertex : Vertices)
+			{
+				positions.push_back(vertex.position);
+			}
+		}
+		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,
 			// so we pass the vertex positions through it rather than just grab them directly
 			offset = glm::vec3();
-			auto const vertexfactor{1.f / vertices.size()};
+			auto const vertexfactor{1.f / positions.size()};
 			auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
-			for (auto const &vertex : vertices)
+			for (auto const &position : positions)
 			{
-				offset += glm::vec3{transformationmatrix * glm::vec4{vertex.position, 1}} * vertexfactor;
+				offset += glm::vec3{transformationmatrix * glm::vec4{position, 1}} * vertexfactor;
 			}
 		}
 	}
@@ -1778,6 +1792,27 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 
 namespace
 {
+// modelformat ng3d: an .ng3d older than the .e3d / .t3d it was made from isn't used, the model was changed after it was
+// converted (the hash of the source in its header would need the source read whole to be compared)
+bool eu07m_up_to_date(std::string const &Eu07m, std::initializer_list<std::string> const Sources)
+{
+	std::error_code error;
+	auto const made{std::filesystem::last_write_time(Eu07m, error)};
+	if (error)
+		return false;
+	for (auto const &source : Sources)
+	{
+		if (source.empty())
+			continue;
+		if (auto const changed{std::filesystem::last_write_time(source, error)}; (false == bool(error)) && (changed > made))
+		{
+			WriteLog("Model \"" + source + "\" is newer than its \"" + Eu07m + "\", which isn't used", logtype::model);
+			return false;
+		}
+	}
+	return true;
+}
+
 // Fazy szczegółowości nazwane "<nazwa>_LOD<n>" (części sieci trakcyjnej) dostają zakresy widoczności tutaj,
 // żeby nie trzeba było wpisywać ich w modelach: kolejne fazy zmieniają się na 20, 40, 100, 300 i 400 m,
 // a ostatnia faza, jaką część ma, zostaje widoczna do 400 m (drobnica: model mieszczący się w promieniu 0,5 m
@@ -1858,20 +1893,21 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 {
 	// wczytanie modelu z pliku
-	/*
-	    // NOTE: disabled, this work is now done by the model manager
-	    std::string name = ToLower(FileName);
-	    // trim extension if needed
-	    if( name.rfind( '.' ) != std::string::npos )
-	    {
-	        name.erase(name.rfind('.'));
-	    }
-	*/
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
@@ -1896,6 +1932,14 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
+	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".ng3d") : std::string{}};
+	         (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}) && LoadFromEU07M(eu07mfile, dynamic))
+	{
+		// modelformat ng3d: the .ng3d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
+		asBinary = "";
+		Init();
+		assign_lod_ranges(Root, name);
+	}
 	else if (false == binaryfile.empty())
 	{
 		LoadFromBinFile(binaryfile, dynamic);
@@ -1911,6 +1955,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
@@ -2676,6 +2721,12 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	if (!Root)
 		throw std::runtime_error("e3d: no submodels");
 
+	finish_binary(dynamic, hastangents);
+}
+
+// the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
+void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
+{
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
 		Root[i].BinInit(Root, Matrices.data(), &Textures, &Names, dynamic);
@@ -2706,6 +2757,21 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 			// no geometry, nothing to draw: the counts of the header would promise vertices that aren't there
 			Root[i].m_geometry.vertex_count = 0;
 			Root[i].m_geometry.index_count = 0;
+			continue;
+		}
+		if (m_streamed)
+		{
+			// a submodel of a streamed model: an empty chunk, filled with the data of the bank when it's drawn or read
+			if (Root[i].m_geometry.vertex_count > 0)
+			{
+				Root[i].m_geometry.handle = GfxRenderer->Insert_Streamed(m_geometrybank, type);
+			}
+			continue;
+		}
+		if (false == Root[i].CompactPositions.empty())
+		{
+			// a submodel of an EU07M model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
+			Root[i].m_geometry.handle = GfxRenderer->Insert_Compact(Root[i].Indices, Root[i].CompactPositions, Root[i].CompactAttributes, Root[i].Userdata, m_geometrybank, type);
 			continue;
 		}
 		if (false == hastangents)
@@ -2758,11 +2824,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 		if (materialindex < t->size())
 		{
 			m_materialname = t->at(materialindex);
-			/*
-			            if( m_materialname.find_last_of( "/" ) == std::string::npos ) {
-			                m_materialname = Global.asCurrentTexturePath + m_materialname;
-			            }
-			*/
 			m_material = GfxRenderer->Fetch_Material(m_materialname);
 			// if we don't have phase flags set for some reason, try to fix it
 			if (!(iFlags & 0x30) && m_material != null_handle)
@@ -2781,17 +2842,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 			if (m_material != null_handle)
 			{
 				IMaterial const *mat = GfxRenderer->Material(m_material);
-				/*
-				                // if material does have opacity set, replace submodel opacity with it
-				                if (mat.opacity)
-				                {
-				                    iFlags &= ~0x30;
-				                    if (*mat.opacity == 0.0f)
-				                        iFlags |= 0x20; // translucent
-				                    else
-				                        iFlags |= 0x10; // opaque
-				                }
-				*/
 				// replace submodel selfillum with material one
 				if (mat->GetSelfillum())
 				{
@@ -2990,7 +3040,6 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 	while (token != "" || parser.eof())
 	{
 		std::string parent;
-		// parser.getToken(parent);
 		parser.getTokens(1, false); // nazwa submodelu nadrzędnego bez zmieny na małe
 		parser >> parent;
 		if (parent == "")
@@ -3059,12 +3108,38 @@ void mark_variant_group(TSubModel *Submodel, int const Group, bool const Include
 	}
 }
 
+// the corners of the bounds of the node of a submodel of a streamed model, in the space of the model
+std::array<glm::vec3, 8> model_corners(TSubModel const &Submodel)
+{
+	float4x4 parentmatrix;
+	Submodel.ParentMatrix(&parentmatrix);
+	auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
+	auto const &bounds{*Submodel.m_nodebounds};
+	std::array<glm::vec3, 8> corners;
+	for (std::size_t idx = 0; idx < corners.size(); ++idx)
+	{
+		glm::vec3 const corner{bounds[idx & 1].x, bounds[(idx >> 1) & 1].y, bounds[(idx >> 2) & 1].z};
+		corners[idx] = glm::vec3{transformationmatrix * glm::vec4{corner, 1.f}};
+	}
+	return corners;
+}
+
 // expands provided bounding area to cover geometry carried by the submodel and all of its children
 void accumulate_mesh_bounds(TSubModel const *Submodel, glm::vec3 &Minimum, glm::vec3 &Maximum, bool &Isempty, bool const Includesiblings)
 {
 	while (Submodel != nullptr)
 	{
-		if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
+		if ((Submodel->m_nodebounds != nullptr) && (Submodel->m_geometry.handle != null_handle))
+		{
+			// a submodel of a streamed model, whose vertices may not be there: the corners of the bounds of its node
+			for (auto const &corner : model_corners(*Submodel))
+			{
+				Minimum = glm::min(Minimum, corner);
+				Maximum = glm::max(Maximum, corner);
+			}
+			Isempty = false;
+		}
+		else if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
 		    false == vertices.empty())
 		{
 			// the transformation chain can still hold a rotation, so the vertices go through it
@@ -3145,6 +3220,38 @@ void TModel3d::assign_variant_groups()
 	}
 }
 
+// the bounding radius of a streamed model from the bounds of its nodes: the farthest corner of them from the origin of the model.
+// TSubModel::create_geometry() takes it from the vertices, which a streamed model doesn't read at its load
+void TModel3d::bounds_from_nodes()
+{
+	if (Root == nullptr)
+	{
+		return;
+	}
+	float squaredradius{0.f};
+	for (int idx = 0; idx < iSubModelsCount; ++idx)
+	{
+		auto const &submodel{Root[idx]};
+		if ((submodel.m_nodebounds == nullptr) || (submodel.m_geometry.handle == null_handle))
+		{
+			continue;
+		}
+		for (auto const &corner : model_corners(submodel))
+		{
+			squaredradius = std::max(squaredradius, glm::length2(corner));
+		}
+	}
+	Root->m_boundingradius = std::max(Root->m_boundingradius, std::sqrt(squaredradius));
+}
+
+// the geometry of a streamed model loaded now and kept for good
+void TModel3d::pin_geometry()
+{
+	if (m_streamed && (m_geometrybank != null_handle))
+	{
+		GfxRenderer->Pin_Bank(m_geometrybank);
+	}
+}
 namespace
 {
 
@@ -3184,7 +3291,12 @@ void TModel3d::Init()
 			Root->InitialRotate(true);
 		}
 		iFlags |= Root->FlagsCheck() | 0x8000; // flagi całego modelu
-		if (m_vertexcount)
+		if (m_streamed)
+		{
+			// the vertices of a streamed model aren't read at its load: its radius comes from the bounds of its nodes
+			bounds_from_nodes();
+		}
+		else if (m_vertexcount)
 		{
 			if (m_geometrybank == null_handle)
 			{

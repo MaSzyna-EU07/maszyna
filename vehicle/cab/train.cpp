@@ -57,7 +57,6 @@ TTrain::TTrain()
 
 	// McZapkie-240302 - przyda sie do tachometru
 
-	// asMessage="";
 	DynamicSet(nullptr); // ustawia wszystkie mv*
 	//-----
 
@@ -100,10 +99,6 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 { // powiązanie ręcznego sterowania kabiną z pojazdem
 	if (NewDynamicObject->Mechanik == nullptr)
 	{
-		/*
-		ErrorLog( "Bad config: can't take control of inactive vehicle \"" + NewDynamicObject->asName + "\"" );
-		return false;
-		*/
 		auto const activecab{(NewDynamicObject->physics->CabOccupied() > 0 ? "1" : NewDynamicObject->physics->CabOccupied() < 0 ? "2" : "p")};
 		NewDynamicObject->create_controller(activecab, NewDynamicObject->ctOwner != nullptr);
 	}
@@ -135,18 +130,6 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 	}
 
 	// Ra: taka proteza - przesłanie kierunku do członów connected
-	/*
-	if (controlled->DirActive > 0)
-	{ // było do przodu
-	    controlled->DirectionBackward();
-	    controlled->DirectionForward();
-	}
-	else if (controlled->DirActive < 0)
-	{
-	    controlled->DirectionForward();
-	    controlled->DirectionBackward();
-	}
-	*/
 	if (false == DynamicObject->Mechanik->AIControllFlag())
 	{
 		DynamicObject->Mechanik->sync_consist_reversers();
@@ -633,6 +616,35 @@ void TTrain::add_distance(double const Distance)
 	{
 		m_distancecounter = -1.f;
 	}
+}
+
+std::array<bool, 3> TTrain::DefinedCabs() const
+{
+	return cab_definitions::Find(occupied->TypeName + ".mmd", DynamicObject->asBaseDir).defined;
+}
+
+bool TTrain::TakeCab(int const Index)
+{
+	if ((Index < 0) || (Index > 2) || (false == DefinedCabs()[static_cast<std::size_t>(Index)]))
+	{
+		return false;
+	}
+	if (Index == iCabn)
+	{
+		return true;
+	}
+	// setting up the cab puts the dimmer of the instruments to its default: the player's setting stays
+	auto const dimmer{occupied->DimmerPosition()};
+	if (false == InitializeCab(cab_definitions::CabNumber(Index), occupied->TypeName + ".mmd"))
+	{
+		return false;
+	}
+	occupied->SetDimmerPosition(dimmer);
+	if (ggModernLightDimSw.SubModel != nullptr)
+	{
+		ggModernLightDimSw.PutValue(static_cast<float>(dimmer));
+	}
+	return true;
 }
 
 bool TTrain::CabChange(int iDirection)

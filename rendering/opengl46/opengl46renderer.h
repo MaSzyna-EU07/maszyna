@@ -91,6 +91,20 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::geometry_handle Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
     // creates a new geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// the compact streams stay as they are: a bank whose chunks are all of them keeps them on the gpu, 28 bytes a vertex
+	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// until a program can't be had in its variant for the compact layout (gfx::opengl46_vaogeometrybank::CompactUsable())
+	bool Keeps_Compact() const override;
+	std::vector<std::string> Memory_Lines() override;
+    // the streaming of the geometry (modelstreaming)
+	bool Streams_Geometry() const override;
+	void Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source ) override;
+	gfx::geometry_handle Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type ) override;
+	void Pin_Bank( gfx::geometrybank_handle const &Bank ) override;
+	void Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority ) override;
+	bool Streams_Banks() const override;
+	bool Bank_Settled( gfx::geometrybank_handle const &Bank, float const Priority ) override;
+	bool Supply_Bank( gfx::geometrybank_handle const &Bank, gfx::bank_data &Data ) override;
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 	bool Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) override;
 	// replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts
@@ -98,6 +112,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     // adds supplied vertex data at the end of specified chunk
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase( gfx::geometry_handle const &Geometry ) override;
+	void ClearBank( gfx::geometrybank_handle const &Bank ) override;
     // provides direct access to index data of specfied chunk
     gfx::index_array const &
         Indices( gfx::geometry_handle const &Geometry ) const override;
@@ -237,6 +252,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::uint32_t walk_instances_reserve(std::size_t const Count) override;
 	void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) override;
 	void walk_cull_face(bool const Enabled) override;
+	void walk_two_sided(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
 	void walk_additive(bool const Enabled) override;
@@ -245,6 +261,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the gpu culling of the instances, models and sleepers, the depth pass of the whole scene
 	void walk_region_begin() override;
 	void walk_editor_cursor() override;
+	bool walkMainView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
+	}
 	bool walk_instances_begin() override;
 	void walk_instances_end() override;
 	gfx::geometrybank_manager &walk_geometry() override;
@@ -494,6 +514,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_gpu_particles::view Particles_View() const;
 	// the grass of the heightmap terrain around the camera of the main view; Future: the matrix of the motion vectors
 	void Render_grass(glm::mat4 const &Future);
+	void renderInsectPlaces(glm::mat4 const &future);
+	void renderMoths(glm::mat4 const &future);
+	texture_handle butterflyAtlas();
+	void modelviewOfDraws(glm::mat4 const &modelview);
 	// the surface of the drifts of the snow, over the ground drawn (opengl46_snow)
 	void Render_snow(glm::mat4 const &Future);
   void Render_vr_models();
@@ -569,6 +593,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	texture_handle m_suntexture{-1};
     texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
+	// the atlas of the butterflies and the moths (butterflyAtlas()), looked for once they're first drawn
+	texture_handle butterflyAtlasHandle{null_handle};
+	bool butterflyAtlasTried{false};
+	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
     texture_handle m_headlightstexture{-1};
 
 	// main shadowmap resources
@@ -729,6 +757,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		int prepassclass { 0 }; // Prepass_Class(), 0 as well for what the depth pass leaves out (blending, opacity < 0)
 		bool blending { false };
 		bool batch { false }; // drawn with draw_batch() (neighbouring tracks)
+		bool twosided { false }; // its faces not culled (walk_two_sided())
 		bool instances { false }; // no draw: the colour of the instances culled in the walk goes here
 	};
 	struct scene_chunk {
@@ -759,10 +788,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		unsigned int type;
 		std::uint32_t indexed;
 		GLuint instancebuffer; // 0 for a draw which isn't instanced, which reads the identity every buffer starts with
+		bool twosided;
 		std::uint32_t chunk;
 		gl::instance_draw_command command;
 		auto tie() const {
-			return std::tie( prepassclass, texture, bank, type, indexed, instancebuffer, chunk ); }
+			return std::tie( prepassclass, texture, bank, type, indexed, instancebuffer, twosided, chunk ); }
 	};
 	std::vector<scene_prepass_item> m_sceneprepassitems;
 	std::vector<gl::model_ubs> m_sceneprepassblocks;
@@ -1003,6 +1033,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	material_handle m_invalid_material;
 
     bool m_blendingenabled;
+	bool m_twosidedculled { false }; // the culling walk_two_sided() turned off, turned on again with it
 
 	struct headlight_config_s
 	{

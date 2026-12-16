@@ -1,0 +1,36 @@
+{
+  "description": "A queue at a level crossing doesn't collide (physics.collisions new, physics.collisions.road yes, physics.derailment new): three cars stand one behind another on road d1 of td.scn, the first 5 m short of the axis of the line at the level crossing przej1, as a queue waits at a closed crossing. An EU07 with no driver runs along the line past them at 60 km/h. Neither the train nor the cars standing touching each other make a road collision.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n585 50.0 60.0",
+      "node -1 0 {{vehicle}}_train dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none d1 5.0 0.0",
+      "node -1 0 {{vehicle}}_car1 dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_car2 dynamic road\\fiat126p 73blue 73a 0 nobody 0 0 enddynamic",
+      "node -1 0 {{vehicle}}_car3 dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new"
+  ],
+  "expect": "timeout",
+  "duration": 30,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "road collisions: the crossing zones of [1-9]\\d* level crossings"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "road collision: |wrecked in a road collision|collided|derailment: autotest_"
+    }
+  ]
+}

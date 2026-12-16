@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 
 class TTraction;
 
@@ -44,8 +45,11 @@ struct catenary_power_feeder {
 };
 bool catenary_power_feeder_state( std::string const &Name, catenary_power_feeder &State );
 // podgląd obwodów w edytorze (użytkownik 2026-11-30): część obwodu (wyspa), do której należy przęsło w miejscu Point (rzut na
-// przęsło; przęsło z izolatorem sekcyjnym ma dwie). Ten sam numer - połączone ze sobą elektrycznie; -1 - bez zasilacza (odpięte,
-// za otwartym odłącznikiem, poza obwodem). Earthed: w tej części jest zwarcie z szynami (odłącznik uszyniony)
+// przęsło; przęsło z izolatorem sekcyjnym ma dwie). Numer to skrót nazwy zasilacza części (circuit::island_feed): nie zmienia się,
+// gdy obwód dzieli się gdzie indziej, ale nie znaczy sam przez się "połączone": dwie części zasilane z jednej podstacji (np. z
+// obu stron, z otwartym odłącznikiem sekcyjnym między nimi) łączy jej szyna, więc mają ten sam numer, choć wzdłuż toru są
+// rozcięte. -1 - bez zasilacza (odpięte, za otwartym odłącznikiem, poza obwodem). Earthed: w tej części jest zwarcie z szynami
+// (odłącznik uszyniony)
 int catenary_power_island_near( TTraction const &Span, glm::dvec3 const &Point, bool &Earthed );
 // tryb uproszczony (użytkownik 2026-11-30): przęsło łańcucha bez podstacji / kabiny i bez zasilacza scenerii, niepołączone z takimi -
 // ma napięcie nominalne łańcucha, bez obwodu (odłączniki, izolatory i wyłączniki nic nie robią)
@@ -59,4 +63,4 @@ struct catenary_power_outlet {
     double timer { 0.0 };          // s, od wyłączenia
     int trips { 0 };
 };
-bool catenary_power_outlet_state( std::string const &Name, catenary_power_outlet &Outlet );
+bool catenary_power_outlet_state( std::string_view Name, catenary_power_outlet &Outlet );

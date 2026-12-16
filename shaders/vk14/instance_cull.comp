@@ -238,14 +238,17 @@ void write(uint entry, instance_record record, vec3 location, instance_cull_job 
 		modelviews[slot] = originview * mat4(record.rotationscale[0], record.rotationscale[1], record.rotationscale[2], vec4(record.position, 1.0));
 		return;
 	}
-	// w of the first two columns: the rails of the pole of a part of the catenary, for the dust (world/catenary_dust.h) - the height
-	// above the origin of the instance and 1. they go to the bottom row of the matrix (effective_modelview() in common.glsl takes
-	// them out), as the height of the rails relative to the camera; scene_walk::Render_Instanced() does the same
+	// the w of the columns of the record go into the bottom row after the product, so a view with a translation can't add to the
+	// columns with them: the word of the light parts (w of the first column, instance_light_bits()) into [0][3]; the rails of the
+	// pole of a part of the catenary, for the dust (world/catenary_dust.h), when w of the second column says they're known: 1 into
+	// [1][3] and their height relative to the camera into [2][3] (w of the third column holds it above the origin of the instance).
+	// effective_modelview() in common.glsl takes them out; scene_walk::Render_Instanced() does the same
 	mat4 modelview = view * mat4(vec4(record.rotationscale[0].xyz, 0.0), vec4(record.rotationscale[1].xyz, 0.0), vec4(record.rotationscale[2].xyz, 0.0), vec4(location, 1.0));
+	modelview[0][3] = record.rotationscale[0].w;
 	if (record.rotationscale[1].w > 0.5)
 	{
-		modelview[0][3] = location.y + record.rotationscale[0].w;
 		modelview[1][3] = 1.0;
+		modelview[2][3] = location.y + record.rotationscale[2].w;
 	}
 	modelviews[slot] = modelview;
 }
