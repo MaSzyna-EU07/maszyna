@@ -80,8 +80,6 @@ struct global_settings {
     float ZoomFactor{ 1.f }; // determines current camera zoom level. TODO: move it to the renderer
     bool CabWindowOpen{ false }; // controls sound attenuation between cab and outside
     bool ControlPicking{ true }; // indicates controls pick mode is active
-    bool DLFont{ false }; // switch indicating presence of basic font
-    bool bActive{ true }; // czy jest aktywnym oknem
     int iPause{ 0 }; // globalna pauza ruchu: b0=start,b1=klawisz,b2=tło,b3=lagi,b4=wczytywanie
     float AirTemperature{ 15.f };
     std::string asCurrentSceneryPath{ "scenery/" };
@@ -92,7 +90,6 @@ struct global_settings {
     // settings
     // filesystem
     bool bLoadTraction{ true };
-    bool bSmoothTraction{ true };
     bool CatenaryProcedural{ true }; // przęsła z dopiskiem "type" rysowane wg typu sieci (lina nośna, wieszaki i Y liczone)
     bool CreateSwitchTrackbeds{ true };
     bool Frogs{ false }; // whether the rails are cut where they cross other rails into frogs, wing rails and check rails; off, they're laid whole as before
@@ -317,8 +314,6 @@ struct global_settings {
     float ScenarioTimeOffset{ 0.f }; // time shift (in hours) applied to train timetables
     bool ScenarioTimeCurrent{ false }; // automatic time shift to match scenario time with local clock
     bool bInactivePause{ true }; // automatyczna pauza, gdy okno nieaktywne
-    int iSlowMotionMask{ -1 }; // maska wyłączanych właściwości
-    bool bHideConsole{ false }; // hunter-271211: ukrywanie konsoli
     bool bRollFix{ true }; // czy wykonać przeliczanie przechyłki
     bool bJoinEvents{ false }; // czy grupować eventy o tych samych nazwach
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
@@ -343,17 +338,14 @@ struct global_settings {
     bool bFullScreen{ false };
     bool VSync{ false };
     bool bWireFrame{ false };
-    bool bAdjustScreenFreq{ true };
     float BaseDrawRange{ 2500.f };
     int DynamicLightCount{ 7 };
     bool ScaleSpecularValues{ true };
     std::string GfxRenderer{ "default" };
-    bool RenderShadows{ true };
 	bool applicationQuitOrder{false};
 	// the flashlight of the player is on: a cone of light from the camera where it looks (gfx::local_lights), switched with
 	// flashlighttoggle (Ctrl+Shift+F). off at the start, not kept between the runs
 	bool flashlight{false};
-    int RenderCabShadowsRange{ 0 };
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
         float range{ 250.f };
@@ -439,8 +431,6 @@ struct global_settings {
     std::string asSky{ "1" };
     float fFpsAverage{ 0.f }; // oczekiwana wartosć FPS
     float fFpsDeviation{ 5.f }; // odchylenie standardowe FPS
-    double fFpsMin{ 30.0 }; // dolna granica FPS, przy której promień scenerii będzie zmniejszany
-    double fFpsMax{ 65.0 }; // górna granica FPS, przy której promień scenerii będzie zwiększany
     // audio
     bool bSoundEnabled{ true };
     float AudioVolume{ 1.f };
@@ -596,6 +586,10 @@ struct global_settings {
 	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
 	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
+	// physics.parallelchecks: the checks of every vehicle the update of the vehicles makes, for the pairs at the switches and the
+	// crossings, the derailments to tell and the buffer stops ahead, on the threads of performance.multithreading when the
+	// vehicles are many (vehicle/dynamic/parallelchecks.h); the results are those of one thread
+	bool physics_parallelchecks = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;
 	bool gui_showtranscripts = true;
@@ -651,7 +645,6 @@ struct global_settings {
     // with gfx_gpucull 1 or 2: the instances of the cascades of the sun shadows and of the faces of the environment map are
     // culled in compute passes as well (drawn from their result, or compared), not only those of the main view
     bool gfx_gpucull_shadows = true;
-    bool gfx_gpucull_reflections = true;
     // with gfx_gpucull 1 or 2: the same for the maps of the headlights of vehicles and for the scenery parts of the maps of
     // scenery lamps, each map with a culling of its own
     bool gfx_gpucull_shadows_headlights = true;

@@ -3127,7 +3127,12 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	if (auto const cull{(draw.cullface && (false == draw.twosided)) ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE}; cull != draw.cull)
+	VkCullModeFlags cull{VK_CULL_MODE_NONE};
+	if (draw.cullface && (false == draw.twosided))
+	{
+		cull = draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
+	}
+	if (cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;

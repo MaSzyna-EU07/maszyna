@@ -125,14 +125,6 @@ double circuit::voltage( int const Node ) const {
     return ( Node >= 0 && Node < static_cast<int>( m_voltage.size() ) ) ? m_voltage[ Node ] : 0.0;
 }
 
-double circuit::branch_voltage( int const Branch ) const {
-    if( Branch < 0 || Branch >= static_cast<int>( m_branches.size() ) ) { return 0.0; }
-    auto const &item { m_branches[ Branch ] };
-    // pobór w środku gałęzi: dopływa połówkami z obu końców, każda przez pół oporu
-    // stały pobór przy przeciążeniu daje w modelu liniowym napięcie ujemne - pojazd widzi wtedy zero
-    return std::max( 0.0, 0.5 * ( voltage( item.a ) + voltage( item.b ) ) - item.load * item.resistance * 0.25 );
-}
-
 double circuit::branch_voltage_at( int const Branch, double Position, double const Current ) const {
     if( Branch < 0 || Branch >= static_cast<int>( m_branches.size() ) ) { return 0.0; }
     auto const &item { m_branches[ Branch ] };
@@ -150,11 +142,6 @@ double circuit::branch_current( int const Branch ) const {
 
 int circuit::island( int const Node ) const {
     return ( m_islandsvalid && Node >= 0 && Node < static_cast<int>( m_island.size() ) ) ? m_island[ Node ] : -1;
-}
-
-double circuit::regen_scale( int const Node ) const {
-    auto const which { island( Node ) };
-    return ( which >= 0 && which < static_cast<int>( m_regenscale.size() ) ) ? m_regenscale[ which ] : 1.0;
 }
 
 void circuit::prepare() {

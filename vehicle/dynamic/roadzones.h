@@ -43,6 +43,8 @@ public:
 	// the zones of those tracks, each once: kept for the vehicle at the place in the vehicle table, and looked up again only when
 	// its tracks change. most vehicles have none, for the price of comparing three pointers
 	Zones const &ZonesOfVehicle(std::size_t place, Tracks const &tracks);
+	// room for the zones of that many vehicles of the table, so that ZonesOfVehicle() of different ones can be called at once
+	void MakeRoom(std::size_t vehicles);
 	// the pairs of tracks found crossing: a road and the rails, and two roads
 	std::size_t RailCrossings() const { return railCrossings; }
 	std::size_t RoadCrossings() const { return roadCrossings; }

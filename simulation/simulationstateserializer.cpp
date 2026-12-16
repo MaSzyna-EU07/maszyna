@@ -2058,6 +2058,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
+    // the level crossings near the tracks the regions made take them among their rails, and those which lost the memory cell of the
+    // scenery get it back. ahead of settle(), which moves the tracks made anew from the end of the table of the paths
+    simulation::Roadpoints.bind_added( firstpath );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
     if( false == regionsLetGo() ) {
@@ -3181,10 +3184,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( false == insert_named( simulation::Powergrid, powersource ) ) {
             ErrorLog( "Bad scenario: duplicate power grid source name \"" + powersource->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
-/*
-        // TODO: implement this
-        simulation::Region.insert_powersource( powersource, Scratchpad );
-*/
+        // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
+        // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
+        // the export of the scenery goes through as well
     }
     else if( nodedata.type == "model"
           && nodedata.range_min < 0.0

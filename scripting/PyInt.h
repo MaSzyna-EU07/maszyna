@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef PYINT_H
-#define PYINT_H
+#pragma once
 
 #ifdef _POSIX_C_SOURCE
 #undef _POSIX_C_SOURCE
@@ -176,5 +175,3 @@ class python_external_utils
   public:
 	static std::vector<std::string> PyObjectToStringArray(PyObject *pyList);
 };
-
-#endif
