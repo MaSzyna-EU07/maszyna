@@ -39,3 +39,7 @@ __pycache__/
 /pr-reviews/
 .crash-work/
 .crash-cache/
+
+# Git Bash / MSYS crash dumps, alternative build directories (build-noavx2/ ...)
+*.stackdump
+build-*/
