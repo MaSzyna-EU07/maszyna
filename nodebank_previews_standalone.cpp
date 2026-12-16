@@ -147,11 +147,15 @@ std::vector<std::string> catenary_entries()
 		if (auto const comment{line.find("//")}; comment != std::string::npos)
 			line.erase(comment);
 		std::istringstream words{line};
-		std::string kind, name, token, model;
+		std::string kind;
+		std::string name;
+		std::string token;
+		std::string model;
 		words >> kind >> name;
 		if (kind != "pole" && kind != "mast" && kind != "beam")
 			continue;
-		auto drop{false}, single{false};
+		auto drop{false};
+		auto single{false};
 		double span{0.0};
 		while (words >> token)
 		{

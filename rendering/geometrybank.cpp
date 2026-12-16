@@ -133,7 +133,9 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
 
     for (size_t a = 0; a < triangle_count; a++)
     {
-        size_t i1, i2, i3;
+        size_t i1;
+        size_t i2;
+        size_t i3;
         if (type == GL_TRIANGLES)
         {
             i1 = a * 3;
