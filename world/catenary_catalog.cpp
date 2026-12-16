@@ -13,9 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <exception>
 #include <fstream>
-#include <sstream>
 #include <format>
+#include <sstream>
 
 namespace catenary {
 
@@ -59,7 +60,7 @@ bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
         for( int card = from; card <= to; ++card ) { Cards.push_back( card ); }
         return true;
     }
-    catch( ... ) { return false; }
+    catch( std::exception const & ) { return false; }
 }
 
 // wpisy katalogu, do których czytane są pliki
