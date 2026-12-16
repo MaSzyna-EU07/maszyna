@@ -256,6 +256,24 @@ TEST_CASE("commands: every command run on every real vehicle") {
 	}
 }
 
+// the positions are indices of the tables of the controllers, and an event of a scenery can send any number
+TEST_CASE("commands: a position of a controller out of its range isn't taken") {
+	for (auto const &path : test::real_vehicles()) {
+		CAPTURE(path);
+		vehicle real{definition::fiz(path), 0.0, "test", 1};
+		real->CommandIn.Location = real->Loc();
+		for (auto const value : {-1.0, -0.5, -1e10, 1e10}) {
+			CAPTURE(value);
+			auto const main{real->MainCtrlPos()};
+			auto const secondary{real->ScndCtrlPos()};
+			real->RunCommand(VehicleCommand::mainController, value, 1.0, Coupling::control);
+			real->RunCommand(VehicleCommand::secondaryController, value, 1.0, Coupling::control);
+			CHECK(real->MainCtrlPos() == main);
+			CHECK(real->ScndCtrlPos() == secondary);
+		}
+	}
+}
+
 namespace {
 
 // a switch of the cab, worked on the driven vehicle

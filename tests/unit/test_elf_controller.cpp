@@ -171,7 +171,7 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency leaves DirChangeMaxPos of the fi
 
 TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlMainEmergency") {
 	// the key added to the old files, DirChangeMaxPos=3 in them
-	elf unit{{data::emergency_old_layout}};
+	elf unit({data::emergency_old_layout});
 	REQUIRE(unit.ready);
 	auto &physics{unit.cab()};
 	REQUIRE(physics.MainCtrlPos() == physics.MainCtrlNoPowerPos());
@@ -395,7 +395,7 @@ TEST_CASE("elf holding brake: SBDReleaseDelay holds it for that long of a demand
 
 TEST_CASE("elf holding brake: the controller held at power") {
 	SUBCASE("without SBDReleaseDelay the brake lets go at the first step of the power position, at 1%") {
-		elf unit{{data::plain}};
+		elf unit({data::plain});
 		REQUIRE(unit.ready);
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		CHECK(release == doctest::Approx(0.0));
@@ -484,7 +484,7 @@ TEST_CASE("elf holding brake: the train doesn't move before the brake lets go, a
 	// the driver and the AI both put the controller to power and keep it there: TController::CheckTimeControllers()
 	// drops it to holding the power once there's a demand, but IncSpeedEIM() puts it back to power in the same update
 	// of the AI, so the physics sees it held
-	elf now{{data::plain}};
+	elf now({data::plain});
 	elf delayed{{data::plain}, elf_delay};
 	REQUIRE(now.ready);
 	REQUIRE(delayed.ready);
@@ -518,7 +518,7 @@ TEST_CASE("elf holding brake: the flick to power doesn't move the train before t
 TEST_CASE("elf holding brake: the force of the motors at 1% against the holding brake") {
 	// the numbers for the report: the holding force of the train (SBD times its mass), and what the motors of the cab
 	// car make at the 1% of the first step of the controller with no brake holding them back
-	elf unit{{data::plain}};
+	elf unit({data::plain});
 	REQUIRE(unit.ready);
 	auto const &cab{unit.cab()};
 	auto mass{0.0};

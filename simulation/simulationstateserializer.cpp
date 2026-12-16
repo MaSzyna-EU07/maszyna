@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TreeGenXModels.h"
+#include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
@@ -823,6 +824,7 @@ current_load_settings( bool const Binaryterrain ) {
     settings.binary_terrain = Binaryterrain;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.classicTrees = Global.treegenx_classic;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -1253,6 +1255,17 @@ deserializer_state::~deserializer_state() {
 
 namespace {
 
+// treegenx.classic: the classic trees are read as trees of TreeGenX, the include files opened as they were
+void
+read_classic_trees( cParser &Parser ) {
+
+    if( false == Global.treegenx_classic ) {
+        return;
+    }
+    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
+        return trees::classic_tree_text( File, Parameters, trees::pool_settings{} ); } );
+}
+
 // the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
 void
 remove_segment_files( std::vector<world_logic_cache::segment> const &Segments ) {
@@ -1306,7 +1319,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
-    auto const classicterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    // treegenx.classic: the scenario's own binary terrain file holds the quads of the classic trees, or lacks them when written with the
+    // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was
+    auto const classicterrain {
+        true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
@@ -1330,6 +1346,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
 
 	state->scratchpad.name = Scenariofile;
+    read_classic_trees( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
     // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
     state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
@@ -2041,6 +2058,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
+    // the level crossings near the tracks the regions made take them among their rails, and those which lost the memory cell of the
+    // scenery get it back. ahead of settle(), which moves the tracks made anew from the end of the table of the paths
+    simulation::Roadpoints.bind_added( firstpath );
     // what went by the places from the end of the tables on is done: the objects made anew go where they were
     region_release::settle( reborn.first, reborn.second );
     if( false == regionsLetGo() ) {
@@ -2225,6 +2245,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     world_geometry::clear_scenery_placement();
 
 	if( true == Global.file_binary_terrain
+     && false == Global.treegenx_classic
      && false == state->partial
      && false == state->scratchpad.binary.terrain
      && false == state->scratchpad.binary.terrainBlocks
@@ -2975,10 +2996,6 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // duplicates of named tracks are currently experimentally allowed
         if( false == insert_named( simulation::Paths, path ) ) {
             ErrorLog( "Bad scenario: duplicate track name \"" + path->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
-/*
-            delete path;
-            delete pathnode;
-*/
         }
         scene::Groups.insert( scene::Groups.handle(), path );
         simulation::Region->insert_and_register( path );
@@ -3167,10 +3184,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( false == insert_named( simulation::Powergrid, powersource ) ) {
             ErrorLog( "Bad scenario: duplicate power grid source name \"" + powersource->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
-/*
-        // TODO: implement this
-        simulation::Region.insert_powersource( powersource, Scratchpad );
-*/
+        // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
+        // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
+        // the export of the scenery goes through as well
     }
     else if( nodedata.type == "model"
           && nodedata.range_min < 0.0
@@ -4444,60 +4460,7 @@ state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scr
     return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
 }
 
-/*
 // stores class data in specified file, in legacy (text) format
-void
-state_serializer::export_as_text(std::string const &Scenariofile) const {
-
-    if( Scenariofile == "$.scn" ) {
-        ErrorLog( "Bad file: scenery export not supported for file \"$.scn\"" );
-    }
-    else {
-        WriteLog( "Scenery data export in progress..." );
-    }
-
-	auto filename { Scenariofile };
-	while( filename[ 0 ] == '$' ) {
-        // trim leading $ char rainsted utility may add to the base name for modified .scn files
-		filename.erase( 0, 1 );
-    }
-	erase_extension( filename );
-	auto absfilename = Global.asCurrentSceneryPath + filename + "_export";
-
-	std::ofstream scmdirtyfile { absfilename + "_dirty.scm" };
-	export_nodes_to_stream(scmdirtyfile, true);
-
-	std::ofstream scmfile { absfilename + ".scm" };
-	export_nodes_to_stream(scmfile, false);
-
-	// sounds
-	// NOTE: sounds currently aren't included in groups
-	scmfile << "// sounds\n";
-	Region->export_as_text( scmfile );
-
-	// heightmap terrain: the directive which opens its folder, so the scenery streams it on load (in every mode)
-	if( EditorTerrain.active() ) {
-		scmfile << "// heightmap terrain\nheightmap_terrain " << EditorTerrain.name() << " endheightmap_terrain\n";
-	}
-
-	scmfile << "// modified objects\ninclude " << filename << "_export_dirty.scm\n";
-
-	std::ofstream ctrfile { absfilename + ".ctr" };
-	// mem cells
-	ctrfile << "// memory cells\n";
-	for( auto const *memorycell : Memory.sequence() ) {
-		if( ( true == memorycell->is_exportable )
-		 && ( memorycell->group() == null_handle ) ) {
-			memorycell->export_as_text( ctrfile );
-		}
-	}
-
-	// events
-	Events.export_as_text( ctrfile );
-
-    WriteLog( "Scenery data export done." );
-}
-*/
 void
 state_serializer::export_as_text(std::string const &Scenariofile) const {
 
@@ -4716,6 +4679,8 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
+	// a classic tree edited stays the tree of TreeGenX it was loaded as
+	read_classic_trees(parser);
 	// the template is processed with the placement its directive is going to be loaded with
 	scene::scratch_data scratch;
 	scratch.location.offset.emplace(Context.offset);

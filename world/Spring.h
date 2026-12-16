@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ParticlesH
-#define ParticlesH
+#pragma once
 
 class TSpring {
 
@@ -26,4 +25,3 @@ public:
 };
 
 //---------------------------------------------------------------------------
-#endif
