@@ -686,7 +686,7 @@ TEST_CASE("parser: the includes kept in a text substituted for a file are rewrit
 		substitute.name = "map.scm";
 		return substitute;
 	});
-	parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+	parser.rewriteIncludes([](std::string_view const File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
 		if (File != "tree.inc")
 			return std::nullopt;
 		return "model " + Parameters.front();

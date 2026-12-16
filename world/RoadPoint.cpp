@@ -260,7 +260,7 @@ std::string roadpoint_node::keyword(kind_type const Kind)
 	return Kind == kind_type::spawn ? "spawn" : Kind == kind_type::despawn ? "despawn" : Kind == kind_type::crosswalk ? "crosswalk" : "crossing";
 }
 
-bool roadpoint_node::is_keyword(std::string const &Type)
+bool roadpoint_node::is_keyword(std::string_view const Type)
 {
 	return Type == "crossing" || Type == "spawn" || Type == "despawn" || Type == "crosswalk";
 }

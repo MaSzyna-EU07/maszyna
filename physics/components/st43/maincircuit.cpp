@@ -139,7 +139,7 @@ void physics::st43::ReadMainGenerator(CompoundGenerator &generator, std::string 
 	ReadNotNegative(config.heatResistance, "HeatRes", line);
 }
 
-bool physics::st43::MainCircuit::Decides(std::string const &line)
+bool physics::st43::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(mainGeneratorTitle);
 }
@@ -186,7 +186,7 @@ void physics::st43::MainCircuit::ReadSection(std::string const &line)
 	}
 }
 
-bool physics::st43::MainCircuit::EndsList(std::string const &line)
+bool physics::st43::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(fieldRheostatEnd) || EndsLoadSchedule(line);
 }

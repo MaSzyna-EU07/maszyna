@@ -104,7 +104,7 @@ ValueSection const *findValueSection(std::string const &line)
 
 } // namespace
 
-bool physics::sp32::MainCircuit::Decides(std::string const &line)
+bool physics::sp32::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(alternatorTitle);
 }
@@ -151,7 +151,7 @@ void physics::sp32::MainCircuit::ReadSection(std::string const &line)
 	}
 }
 
-bool physics::sp32::MainCircuit::EndsList(std::string const &line)
+bool physics::sp32::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(alternatorLimitEnd) || EndsLoadSchedule(line);
 }

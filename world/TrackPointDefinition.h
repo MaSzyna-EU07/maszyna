@@ -110,4 +110,4 @@ TrackPointDefinition ReadTrackPoint(cParser &Input, std::vector<std::string> &Pr
 std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 const &Offset = glm::dvec3{0.0});
 
 // what the point tells a train running over it towards the end of the path of its track (Along) or towards its start
-physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, std::string const &Name, bool const Along);
+physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, std::string_view const Name, bool const Along);

@@ -460,7 +460,7 @@ struct earthing {
     // (traction_materials.txt); -1 - bez wpisu, dotychczasowy kolor zmatowiałego AFL
     int wires { -1 };
     // ustawienia uchwytu na słupie (podwieszeniu) o tej nazwie; domyślne, gdy nie ma wpisu
-    earthing_holder holder( std::string const &Pole ) const {
+    earthing_holder holder( std::string_view const Pole ) const {
         for( auto const &item : holders ) { if( item.pole == Pole ) { return item; } }
         earthing_holder plain; plain.pole = Pole; return plain;
     }

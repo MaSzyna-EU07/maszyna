@@ -159,12 +159,12 @@ std::string_view physics::GroupedMainCircuit::SharedSectionName(std::string cons
 	return section == nullptr ? std::string_view{} : section->name;
 }
 
-bool physics::GroupedMainCircuit::IsLoadSchedule(std::string const &line)
+bool physics::GroupedMainCircuit::IsLoadSchedule(std::string_view const line)
 {
 	return line.starts_with(loadScheduleTitle);
 }
 
-bool physics::GroupedMainCircuit::EndsLoadSchedule(std::string const &line)
+bool physics::GroupedMainCircuit::EndsLoadSchedule(std::string_view const line)
 {
 	return line.starts_with(loadScheduleEnd);
 }

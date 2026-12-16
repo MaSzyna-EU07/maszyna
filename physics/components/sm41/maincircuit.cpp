@@ -170,7 +170,7 @@ std::optional<std::size_t> listOf(std::string const &line)
 
 } // namespace
 
-bool physics::sm41::MainCircuit::Decides(std::string const &line)
+bool physics::sm41::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(exciterTitle);
 }
@@ -192,7 +192,7 @@ physics::DieselElectricMainCircuit::Section physics::sm41::MainCircuit::SectionO
 	return {};
 }
 
-bool physics::sm41::MainCircuit::EndsList(std::string const &line)
+bool physics::sm41::MainCircuit::EndsList(std::string_view const line)
 {
 	return std::ranges::any_of(listSections, [&line](ListTitles const &entry) { return line.starts_with(entry.end); });
 }

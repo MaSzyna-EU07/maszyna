@@ -124,7 +124,7 @@ void readMotors(TractionCircuit &motors, std::string const &line)
 
 } // namespace
 
-bool physics::st44::MainCircuit::Decides(std::string const &line)
+bool physics::st44::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(excitationTitle) || line.starts_with(motorsTitle) || line.starts_with(settingsTitle);
 }
@@ -146,7 +146,7 @@ physics::DieselElectricMainCircuit::Section physics::st44::MainCircuit::SectionO
 	return {};
 }
 
-bool physics::st44::MainCircuit::EndsList(std::string const &line)
+bool physics::st44::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(settingsEnd);
 }
