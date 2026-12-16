@@ -96,10 +96,10 @@ class CountingSource final : public gfx::geometry_source {
 
 // a bank keeping nothing on a gpu
 class CpuBank final : public gfx::geometry_bank {
-	void create_(gfx::geometry_handle const & /*Geometry*/) override {}
-	void replace_(gfx::geometry_handle const & /*Geometry*/) override {}
+	void create_(gfx::geometry_handle const & /*Geometry*/) override { /* nothing to create: the bank keeps no geometry */ }
+	void replace_(gfx::geometry_handle const & /*Geometry*/) override { /* nothing to replace: the bank keeps no geometry */ }
 	auto draw_(gfx::geometry_handle const & /*Geometry*/, gfx::stream_units const & /*Units*/, unsigned int const /*Streams*/) -> std::size_t override { return 0; }
-	void release_() override {}
+	void release_() override { /* nothing to release: the bank keeps no geometry */ }
 };
 
 // the meshes of a section, as the block of the cache gives them to its bank: they don't count against modelstreaming.budget; the loads
