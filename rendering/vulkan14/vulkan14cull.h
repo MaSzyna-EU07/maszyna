@@ -102,7 +102,7 @@ class instance_cull : public gfx::instance_cull
 	std::uint64_t sets_generation{0};
 	VkBuffer sets_output{VK_NULL_HANDLE};
 	// the gpu time of the passes, for the panel (the parts of the pass list)
-	std::string info_times(std::string_view const Label = "instance cull") const
+	std::string info_times(std::string_view const /*Label*/ = "instance cull") const
 	{
 		return {};
 	}

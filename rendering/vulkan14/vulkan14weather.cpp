@@ -257,7 +257,7 @@ std::shared_ptr<vk14::image> weather_image(vk14::allocator const &Memory, vk14::
 {
 	if (Image)
 	{
-		Deletions.push(Value, [old = std::move(Image)]() {});
+		Deletions.push(Value, [old = std::move(Image)]() { /* keeps the image alive until the deletion queue runs it */ });
 	}
 	vk14::image_desc desc;
 	desc.type = Type;
