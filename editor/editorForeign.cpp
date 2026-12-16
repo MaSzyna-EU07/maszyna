@@ -384,7 +384,7 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 	}
 	if (false == system_by_code(Out.epsg, Out.system))
 	{
-		Problem = "crs=" + std::to_string(Out.epsg) + " isn't known";
+		Problem = std::format("crs={} isn't known", Out.epsg);
 		return false;
 	}
 	return true;
@@ -1094,7 +1094,7 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 			auto url{replace_all(Source.url, "{z}", std::to_string(zoom))};
 			url = replace_all(url, "{x}", std::to_string(tx));
 			url = replace_all(url, "{y}", std::to_string(ty));
-			auto const path{Cache / Source.name / std::to_string(zoom) / std::to_string(tx) / (std::to_string(ty) + ".img")};
+			auto const path{Cache / Source.name / std::to_string(zoom) / std::to_string(tx) / std::format("{}.img", ty)};
 			std::vector<std::uint8_t> data;
 			auto const result{download(Client, url, path, false, data, Error, Stop)};
 			if (result == fetched::failed)

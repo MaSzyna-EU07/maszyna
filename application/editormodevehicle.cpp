@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <optional>
 #include <limits>
+#include <format>
 
 namespace
 {
@@ -187,7 +188,7 @@ bool vehicle_tool::place()
 		std::string name;
 		for (int index = 1; index < 10000; ++index)
 		{
-			name = ToLower("editor_" + stem + "_" + std::to_string(index));
+			name = ToLower(std::format("editor_{}_{}", stem, index));
 			if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
 				break;
 		}

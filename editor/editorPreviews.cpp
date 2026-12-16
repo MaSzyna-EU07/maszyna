@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <string_view>
+#include <format>
 
 namespace editor_previews
 {
@@ -122,11 +123,11 @@ std::string variant(std::string const &Path, std::set<std::string> const &Taken)
 		return Path;
 	}
 	auto number{2};
-	while (Taken.contains(Path + "~" + std::to_string(number)))
+	while (Taken.contains(std::format("{}~{}", Path, number)))
 	{
 		++number;
 	}
-	return Path + "~" + std::to_string(number);
+	return std::format("{}~{}", Path, number);
 }
 
 namespace

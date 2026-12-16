@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <format>
 
 editorTrackPresets EditorTrackPresets;
 
@@ -228,6 +229,6 @@ std::string editorTrackPresets::unique_name(std::string const &Base, int const I
 	};
 	auto name = base;
 	for (int suffix = 2; taken(name); ++suffix)
-		name = base + " " + std::to_string(suffix);
+		name = std::format("{} {}", base, suffix);
 	return name;
 }

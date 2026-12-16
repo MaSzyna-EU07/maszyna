@@ -2,6 +2,7 @@
 #include "keymapper.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include <format>
 
 ui::keymapper_panel::keymapper_panel()
     : ui_panel(STR("Keymapper"), false)
@@ -78,7 +79,7 @@ void ui::keymapper_panel::render_contents()
 			styles_pushed = true;
 		}
 
-		label += "##" + std::to_string((int)binding.first);
+		label += std::format("##{}", (int)binding.first);
 
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - 150);
 		if (ImGui::Button(label.c_str(), ImVec2(150, 0))) {

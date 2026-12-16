@@ -376,7 +376,7 @@ void editor_mode::sweep_create()
 	data.layer = scene::Layers.active();
 	do
 	{
-		data.name = "sweep_" + std::to_string(++counter);
+		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
 	auto *sweep{new sweep_node(data)};
 	sweep->define(sweep_definition());
@@ -1567,7 +1567,7 @@ void editor_mode::bend_selection()
 	data.layer = scene::Layers.accepts(source.layer) ? source.layer : scene::Layers.active();
 	do
 	{
-		data.name = "sweep_" + std::to_string(++counter);
+		data.name = std::format("sweep_{}", ++counter);
 	} while (simulation::Sweeps.find(data.name) != nullptr);
 	auto *sweep{new sweep_node(data)};
 	sweep->define(state);

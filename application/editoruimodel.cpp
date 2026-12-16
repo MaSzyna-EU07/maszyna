@@ -1590,7 +1590,7 @@ void eu07m_model_panel::render_bank()
 			{
 				label += std::string{"  "} + STR_C("(driven)");
 			}
-			label += "##vehicle" + std::to_string(idx);
+			label += std::format("##vehicle{}", idx);
 			if (ImGui::Selectable(label.c_str(), vehicle == m_target.vehicle))
 			{
 				m_pickedvehicle = vehicle;
@@ -2040,7 +2040,7 @@ void eu07m_model_panel::render_elements_page()
 		{
 			continue;
 		}
-		auto const label{name + "##found" + std::to_string(idx)};
+		auto const label{std::format("{}##found{}", name, idx)};
 		if (ImGui::Selectable(label.c_str(), picked(idx), ImGuiSelectableFlags_AllowDoubleClick))
 		{
 			clicked(idx);
@@ -2057,7 +2057,7 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 {
 	auto const &node{m_model.nodes[Index]};
 	auto const components{node_components(m_model, Index)};
-	auto const label{node_label(m_model, Index, components) + "##node" + std::to_string(Index)};
+	auto const label{std::format("{}##node{}", node_label(m_model, Index, components), Index)};
 	auto flags{ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth};
 	if (node.subtree_end == Index + 1)
 	{
@@ -3740,7 +3740,7 @@ void eu07m_model_panel::renderParent(std::uint32_t const Index)
 			{
 				continue;
 			}
-			auto const label{part_name(idx) + "##hang" + std::to_string(idx)};
+			auto const label{std::format("{}##hang{}", part_name(idx), idx)};
 			if (ImGui::Selectable(label.c_str(), false))
 			{
 				chosen = idx;
@@ -5532,7 +5532,7 @@ void eu07m_model_panel::renderMotion(std::uint32_t const Index)
 	auto const space{model_space(*submodel(Index))};
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		auto const label{std::string{axis_label(space, axis)} + "##motionaxis" + std::to_string(axis)};
+		auto const label{std::format("{}##motionaxis{}", axis_label(space, axis), axis)};
 		if (ImGui::RadioButton(label.c_str(), moved.axis == axis))
 		{
 			moved.axis = axis;

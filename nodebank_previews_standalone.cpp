@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <format>
 
 // standalone generation of preview images of the models of the node bank of the scenery editor:
 // -generate-nodebank-previews [-entries "node ... endmodel" ...] [-catenary] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]
@@ -482,7 +483,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		{
 			++failures;
 		}
-		report("[" + std::to_string(idx + 1) + "/" + std::to_string(entries.size()) + "] " + entries[idx] + (success ? " -> " : ": ") + outcome, (false == success));
+		report(std::format("[{}/{}] {}{}{}", idx + 1, entries.size(), entries[idx], success ? " -> " : ": ", outcome), (false == success));
 	}
 	report(std::to_string(saved.size()) + " previews saved in " + editor_previews::folder + (failures > 0 ? ", " + std::to_string(failures) + " entries failed" : ""));
 

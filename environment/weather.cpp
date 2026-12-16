@@ -214,7 +214,7 @@ bool describe_climate(weather_conditions &Conditions, std::string const &Kind)
 	auto const kept{Conditions.location};
 	Conditions = climate::make(station, month, preset, seed);
 	Conditions.location = kept;
-	WriteLog(std::string{"Weather: "} + climate::preset_name(preset) + " of month " + std::to_string(month + 1) + " at " + station.name);
+	WriteLog(std::format("Weather: {} of month {} at {}", climate::preset_name(preset), month + 1, station.name));
 	return true;
 }
 
@@ -1258,7 +1258,7 @@ void world_weather::apply_snow()
 	if (!m_target.snow_depth)
 		return;
 	m_snow.set(*m_target.snow_depth, m_target.snow_drift, ground_wind(), m_target.snow_fresh, m_target.snow_tracks);
-	WriteLog("Weather: snow cover " + std::to_string(*m_target.snow_depth) + " m");
+	WriteLog(std::format("Weather: snow cover {:f} m", *m_target.snow_depth));
 	// applied once; a later change of the weather keeps the snow as it lies then
 	m_target.snow_depth.reset();
 	m_current.snow_depth.reset();
@@ -1399,7 +1399,7 @@ void world_weather::apply(weather_conditions const &Conditions, float const Tran
 	apply_snow();
 	write_globals();
 	if (false == Quiet)
-		WriteLog("Weather: changed to " + to_metar(m_target) + (m_transition > 0.0 ? " over " + std::to_string(static_cast<int>(m_transition)) + " s" : ""));
+		WriteLog(std::format("Weather: changed to {}{}", to_metar(m_target), m_transition > 0.0 ? std::format(" over {} s", static_cast<int>(m_transition)) : std::string{}));
 }
 
 bool world_weather::apply_text(std::string_view const Text, float const Transition)

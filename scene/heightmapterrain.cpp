@@ -278,7 +278,7 @@ glm::dvec2 pack_corner(pack_key const &Key)
 
 std::string pack_file_name(pack_key const &Key)
 {
-	return std::to_string(Key.first) + "_" + std::to_string(Key.second) + ".tch";
+	return std::format("{}_{}.tch", Key.first, Key.second);
 }
 
 // chunk_data
@@ -1276,7 +1276,7 @@ bool pack_file::open(std::string const &Path, std::string *Error)
 	if (magic != pack_magic)
 		return fail("not a terrain chunks file");
 	if (version != pack_version)
-		return fail("unsupported version " + std::to_string(version));
+		return fail(std::format("unsupported version {}", version));
 	if (side != pack_side || std::abs(size - chunk_size) > 1e-3)
 		return fail("unsupported chunk layout");
 	m_key = {px, pz};
@@ -1388,7 +1388,7 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 {
 	auto const fail = [&](std::string const &Message) -> std::shared_ptr<chunk_data> {
 		if (Error != nullptr)
-			*Error = m_path + ": chunk " + std::to_string(Key.first) + "," + std::to_string(Key.second) + ": " + Message;
+			*Error = std::format("{}: chunk {},{}: {}", m_path, Key.first, Key.second, Message);
 		return nullptr;
 	};
 	if (false == has(Key))

@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
 #include "physics/vehicle.h"
+#include <format>
 
 void locale::init()
 {
@@ -34,7 +35,7 @@ void locale::init()
 	if (std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); editor.is_open())
 		while (parse_translation(editor));
 
-	WriteLog("translation: " + std::to_string(lang_mapping.size()) + " strings and " + std::to_string(plural_mapping.size()) + " plural strings loaded");
+	WriteLog(std::format("translation: {} strings and {} plural strings loaded", lang_mapping.size(), plural_mapping.size()));
 }
 
 const std::string& locale::lookup_s(const std::string &msg, bool constant)

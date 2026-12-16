@@ -9,6 +9,7 @@
 #ifdef __linux__
 #include <unistd.h>
 #include <sys/stat.h>
+#include <format>
 #endif
 
 trainingcard_panel::trainingcard_panel() : ui_panel("Raport szkolenia", false)
@@ -50,10 +51,10 @@ void trainingcard_panel::clear()
 void trainingcard_panel::save_thread_func()
 {
 	std::tm tm = local_tm(*start_time_wall);
-	std::string date = std::to_string(tm.tm_year + 1900) + "-" + std::to_string(tm.tm_mon + 1) + "-" + std::to_string(tm.tm_mday);
-	std::string from = std::to_string(tm.tm_hour) + ":" + std::to_string(tm.tm_min);
+	std::string date = std::format("{}-{}-{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+	std::string from = std::format("{}:{}", tm.tm_hour, tm.tm_min);
 	tm = local_tm(std::time(nullptr));
-	std::string to = std::to_string(tm.tm_hour) + ":" + std::to_string(tm.tm_min);
+	std::string to = std::format("{}:{}", tm.tm_hour, tm.tm_min);
 
 	std::fstream temp("reports/" + recording_timestamp + ".html", std::ios_base::out | std::ios_base::binary);
 	std::fstream input("report_template.html", std::ios_base::in | std::ios_base::binary);
@@ -124,8 +125,7 @@ void trainingcard_panel::render_contents()
 	if (start_time_wall.has_value())
 	{
 		std::tm const tm = local_tm(*start_time_wall);
-		std::string rep = "Czas rozpoczęcia: " + std::to_string(tm.tm_year + 1900) + "-" + std::to_string(tm.tm_mon + 1) + "-" + std::to_string(tm.tm_mday) + " " + std::to_string(tm.tm_hour) +
-		                  ":" + std::to_string(tm.tm_min);
+		std::string rep = std::format("Czas rozpoczęcia: {}-{}-{} {}:{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
 		ImGui::TextUnformatted(rep.c_str());
 	}
 
@@ -162,8 +162,7 @@ void trainingcard_panel::render_contents()
 		{
 			start_time_wall = std::time(nullptr);
 			std::tm const tm = local_tm(*start_time_wall);
-			recording_timestamp = std::to_string(tm.tm_year + 1900) + std::to_string(tm.tm_mon + 1) + std::to_string(tm.tm_mday) + std::to_string(tm.tm_hour) + std::to_string(tm.tm_min) + "_" +
-			                      std::string(trainee_name.c_str()) + "_" + std::string(instructor_name.c_str());
+			recording_timestamp = std::format("{}{}{}{}{}_{}_{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, trainee_name.c_str(), instructor_name.c_str());
 
 			int ret = StartRecording();
 			if (ret != 1)

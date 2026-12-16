@@ -192,8 +192,8 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 	std::string set = "trainset ";
 	set += trainset.name + " ";
 	set += trainset.track + " ";
-	set += std::to_string(trainset.offset) + " ";
-	set += std::to_string(trainset.velocity) + (trainset.reversed ? " reversed\n" : "\n");
+	set += std::format("{:f} ", trainset.offset);
+	set += std::format("{:f}{}", trainset.velocity, trainset.reversed ? " reversed\n" : "\n");
 	for (const auto &veh : trainset.vehicles) {
 		if (!veh.skin) {
 			ErrorLog("trainset contains invalid vehicle " + veh.name);
@@ -204,11 +204,11 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 		set += veh.vehicle->path.parent_path().generic_string() + " ";
 		set += veh.skin->skin + " ";
 		set += veh.vehicle->path.stem().generic_string() + " ";
-		set += std::to_string(veh.offset) + " " + veh.drivertype + " ";
+		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
 		set += std::to_string(veh.coupling);
 		if (veh.params.size() > 0)
 			set += "." + veh.params;
-		set += " " + std::to_string(veh.loadcount) + " ";
+		set += std::format(" {} ", veh.loadcount);
 		if (veh.loadcount > 0)
 			set += veh.loadtype + " ";
 		set += "enddynamic\n";

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <format>
 
 namespace station
 {
@@ -1126,7 +1127,7 @@ std::string prefix(std::string const &Code)
 
 std::string switch_name(std::string const &Code, int const Number, std::size_t const Part, std::size_t const Parts)
 {
-	auto result{prefix(Code) + std::to_string(Number)};
+	auto result{std::format("{}{}", prefix(Code), Number)};
 	if (Parts > 1)
 		result += static_cast<char>('a' + std::min<std::size_t>(Part, 25));
 	return result;
@@ -1754,7 +1755,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 	std::ranges::sort(shunting, [&](signal const &A, signal const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; });
 	for (std::size_t index = 0; index < shunting.size(); ++index)
 	{
-		shunting[index].name = "Tm" + std::to_string(index + 1);
+		shunting[index].name = std::format("Tm{}", index + 1);
 		result.push_back(std::move(shunting[index]));
 	}
 	return result;

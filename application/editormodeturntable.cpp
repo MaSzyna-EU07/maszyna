@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <sstream>
 #include <string_view>
+#include <format>
 
 namespace
 {
@@ -245,7 +246,7 @@ std::string editor_mode::turntable_name_for_new() const
 		return ToLower(m_turntable.name);
 	for (int i = 1;; ++i)
 	{
-		auto const name{"obr" + std::to_string(i)};
+		auto const name{std::format("obr{}", i)};
 		if (simulation::Paths.find(name) == nullptr && simulation::Instances.find(name) == nullptr)
 			return name;
 	}
@@ -1192,7 +1193,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 				events.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 				events = ToLower(events);
 				std::replace_if(events.begin(), events.end(), [](char const Character) { return Character == '\t' || Character == '\r' || Character == '\n'; }, ' ');
-				auto const parameter{"(p" + std::to_string(kind->track) + ")"};
+				auto const parameter{std::format("(p{})", kind->track)};
 				for (auto at{events.find(parameter)}; at != std::string::npos; at = events.find(parameter, at + name.size()))
 					events.replace(at, parameter.size(), name);
 			}
@@ -1211,7 +1212,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		for (auto const position : slots)
 		{
 			// the events of a turntable placed in this session get loaded only with the scenery loaded again
-			auto const event{name + "_tor" + std::to_string(position)};
+			auto const event{std::format("{}_tor{}", name, position)};
 			if (events.find(" " + event + " ") != std::string::npos || simulation::Events.FindEvent(event) != nullptr)
 				positions.push_back(position);
 		}
