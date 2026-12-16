@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
+#include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -2275,21 +2276,27 @@ bool TTrack::Switch(int i, float const t, float const d)
         }
         else if (eType == tt_Table)
         { // blokowanie (0, szukanie torów) lub odblokowanie (1, rozłączenie) obrotnicy
-            if (i) // NOTE: this condition seems opposite to intention/comment? TODO: investigate this
-            { // 0: rozłączenie sąsiednich torów od obrotnicy
+            // the thread laying out the sleepers reads the directories of the cells and the links of the tracks with no lock
+            track_sleepers::settle_background();
+            // 1 releases the turntable to turn and 0 locks it, as the comment above says: the state is kept in CurrentIndex, which
+            // RaAnimate() and InMovement() take as 0 locked (not animated), 1 turning
+            if (i)
+            { // 1: rozłączenie sąsiednich torów od obrotnicy
                 detachNeighbour( trPrev, iPrevDirection ); // tor od Point1 obrotnicy
                 detachNeighbour( trNext, iNextDirection ); // tor od Point2 obrotnicy
                 trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
+                // the ends leave the lookup directories of their cells before they move, as they're registered there
+                node_ends::TableReleased( *simulation::Region, this );
                 if (SwitchExtension->pOwner)
                     SwitchExtension->pOwner->RaTrackAnimAdd(this); // dodanie do listy animacyjnej
-                // TODO: unregister path ends in the owner cell
             }
             else
-            { // 1: ustalenie finalnego położenia (gdy nie było animacji)
+            { // 0: ustalenie finalnego położenia (gdy nie było animacji)
                 RaAnimate(); // ostatni etap animowania
                 // zablokowanie pozycji i połączenie do sąsiednich torów
-                // TODO: register new position of the path endpoints with the region
+                // the ends go into the lookup directories of the cells they're locked in
+                node_ends::TableLocked( *simulation::Region, this );
                 simulation::Region->TrackJoin( this );
                 if (trNext || trPrev)
                 {
