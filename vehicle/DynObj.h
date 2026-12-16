@@ -204,9 +204,6 @@ public:
     TSubModel *smInterior { nullptr };
 
     TUpdate yUpdate; // metoda TDynamicObject aktualizująca animację
-/*
-    void Parovoz(); // wykonanie obliczeń animacji
-*/
 };
 
 //---------------------------------------------------------------------------
@@ -275,9 +272,6 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-    // Dev tools
-	void Reload();
-
 	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu
@@ -340,9 +334,6 @@ private:
     std::vector<TAnim> pAnimations;
     TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
-/*
-    void UpdateNone(TAnim *pAnim){}; // animacja pusta (funkcje ustawiania submodeli, gdy blisko kamery)
-*/
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
@@ -359,12 +350,6 @@ private:
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim); // mirror animation
 	void UpdateWiper(TAnim *pAnim); // wiper animation
-	/*
-    void UpdateLeverDouble(TAnim *pAnim); // animacja gałki zależna od double
-    void UpdateLeverFloat(TAnim *pAnim); // animacja gałki zależna od float
-    void UpdateLeverInt(TAnim *pAnim); // animacja gałki zależna od int (wartość)
-    void UpdateLeverEnum(TAnim *pAnim); // animacja gałki zależna od int (lista kątów)
-*/
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
@@ -571,7 +556,6 @@ private:
 // methods
     void ABuLittleUpdate(double ObjSqrDist);
     void ABuBogies();
-    void ABuModelRoll();
     void on_season_update();
     void TurnOff();
     // update state of load exchange operation
@@ -785,7 +769,6 @@ private:
 	TDynamicObject * PrevAny() const;
 	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
-    void SetdMoveLen(double dMoveLen);
     void ResetdMoveLen();
     double GetdMoveLen();
 
@@ -946,9 +929,6 @@ public:
     derailment::notice const *new_derailment();
     // its derailment while it's off the rails, nothing on them
     derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
-    // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
-    // buffers pressed in
-    double off_track_gap( VehicleEnd End ) const;
 private:
     // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
     // the passengers getting on and off, the rail joints under it, the lights of its compartments
@@ -1116,8 +1096,6 @@ public:
     // the colour of the headlights, 0..1
     glm::vec3 HeadlightsColor() const;
     double radius() const;
-    // calculates distance between event-starting axle and front of the vehicle
-    double tracing_offset() const;
     inline TTrack * GetTrack() {
         return iAxleFirst ? Axle1.GetTrack() : Axle0.GetTrack(); };
 
@@ -1274,7 +1252,6 @@ public:
     TDynamicObject * FindPantographCarrier();
     template <typename UnaryFunction_>
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
-    void ParamSet(int what, int into);
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
     int RouteWish(TTrack *tr);
     void DestinationSet(std::string const &to, std::string const &numer);

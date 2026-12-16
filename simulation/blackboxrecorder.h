@@ -34,7 +34,7 @@ enum class user_command;
 
 namespace simulation {
 
-// the black box of the session (see blackbox_doc.md): written along with the physics logs, in driver mode,
+// the black box of the session (see docs/blackbox_doc.md): written along with the physics logs, in driver mode,
 // from the moment the scenario is loaded until the simulator closes or the editor is entered. the tapes of the user's
 // vehicles, with the physics logs off, go on after the editor until the simulator closes
 class blackbox_recorder {

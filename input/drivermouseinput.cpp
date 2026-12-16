@@ -9,10 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/drivermouseinput.h"
+#ifdef __APPLE__
+#include "input/scrollstep.h"
+#endif
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -312,16 +314,26 @@ drivermouse_input::move( double Mousex, double Mousey ) {
 void
 drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
 
+#ifdef __APPLE__
+    // a trackpad scrolls by many small steps (GLFW gives a tenth of its precise deltas, ref/glfw/src/cocoa_window.m): one
+    // command per whole notch of them, 0 until then
+    auto const step { input::ScrollStep( scrollGathered, Yoffset, Global.ctrlState ) };
+#else
+    auto const step { Yoffset > 0.0 ? 1 : -1 };
+#endif
     if( Global.ctrlState ) {
         // ctrl + scroll wheel adjusts fov
 		Global.FieldOfView = std::clamp( static_cast<float>( Global.FieldOfView - Yoffset * 20.0 / Timer::subsystem.mainloop_total.average() ), 15.0f, 75.0f );
     }
     else {
+        if( step == 0 ) {
+            return;
+        }
         // scroll adjusts master controller
         // TODO: allow configurable scroll commands
         auto command {
             adjust_command(
-                Yoffset > 0.0 ?
+                step > 0 ?
                     m_wheelbindings.up :
                     m_wheelbindings.down ) };
 
@@ -623,6 +635,21 @@ drivermouse_input::default_bindings() {
             none } },
         { "emergencymotors_sw:", {
             emergencymotorstoggle,
+            none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
             none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,

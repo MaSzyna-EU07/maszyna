@@ -3,7 +3,6 @@
 #include "editor/editorArcReading.hpp"
 
 #include <cmath>
-#include <numbers>
 
 // the radius of a curve read from the plan of its tracks (editor/editorArcReading.hpp), for the inspector of the editor
 

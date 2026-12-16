@@ -1,3 +1,5 @@
+#pragma once
+
 #include "application/uilayer.h"
 
 class trainingcard_panel : public ui_panel
