@@ -38,6 +38,8 @@ class speed_tool final : public editor_tool
 		bool open{false};
 		int scope{0}; // 0: the line through the selected path, 1: the whole scenery
 		speed_check::options options;
+		// the limits of the norms typed in by hand: they stay as typed, the norms of the line no longer replace them at a check
+		bool norms_typed{false};
 		std::vector<std::pair<TTrack *, int>> queue;
 		std::size_t next{0};
 		std::vector<speed_check::verdict> results;
@@ -48,6 +50,7 @@ class speed_tool final : public editor_tool
 		std::string status;
 	};
 	speed_state m_speed;
+	void take_norms(speed_state &State) const;
 	void speed_start();
 	void speed_focus(int const Index);
 	// with Branches the limits of the switch branches count too, otherwise they're only warnings

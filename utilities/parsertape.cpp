@@ -210,7 +210,8 @@ std::uint32_t writer::file_index(std::string_view const Name) {
 }
 
 void writer::token(std::string_view const Token, std::string_view const File, state State) {
-	State.file = file_index(File);
+	// the tokens come mostly from the file of the token before: its name is compared, not looked up
+	State.file = (m_previous.file < m_files.size() && m_files[m_previous.file] == File) ? m_previous.file : file_index(File);
 	m_bytes.push_back(static_cast<char>(entry_kind::token));
 	put_string(m_bytes, Token);
 	put_state(m_bytes, State, m_previous, Token.size());
@@ -280,7 +281,7 @@ std::string writer::finish() {
 	return {};
 }
 
-reader::reader(std::string_view const Bytes, bool const Includes) : m_bytes{Bytes}, m_includes{Includes} {
+reader::reader(std::string_view const Bytes, bool const Includes, bool const Files) : m_bytes{Bytes}, m_includes{Includes}, m_fileentries{Files} {
 	decoder input{m_bytes, m_position};
 	if (input.byte() != tape_version) {
 		m_broken = true;
@@ -304,11 +305,13 @@ std::string const &reader::file_name(std::uint32_t const Index) const {
 void reader::decode() {
 	m_next = entry_kind::end;
 	m_nexttext = {};
+	m_nextoffset = m_position;
 	if (m_position >= m_end) {
 		// the end of the part seek() set
 		return;
 	}
 	while (!m_broken && m_position < m_bytes.size()) {
+		m_nextoffset = m_position;
 		decoder input{m_bytes, m_position};
 		auto const kind{input.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
@@ -317,6 +320,11 @@ void reader::decode() {
 				m_files.emplace_back(name);
 			if (!input.ok())
 				m_broken = true;
+			else if (m_fileentries) {
+				m_next = entry_kind::file;
+				m_nexttext = name;
+				return;
+			}
 			if (m_position >= m_end)
 				return;
 			continue;

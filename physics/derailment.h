@@ -119,7 +119,17 @@ inline constexpr int railwear{2};
 inline constexpr int freerail{4};
 inline constexpr int thinrail{8};
 inline constexpr int railbend{16};
+// no rails (dtrack_norail): a derailer its event closed, or a track laid without them; the vehicle runs off it
+inline constexpr int norail{128};
 } // namespace track_damage
+
+// whether an axle on a track of the damage flags (dtrack_*) and the category flag (iCategoryFlag) of the track has no rails
+// under it, so that the vehicle runs off them (physics::Vehicle::ComputeMovement()): a derailer closed, wherever the axle
+// is, the leading one in the direction of travel first. the vehicle runs onto the rest of the tracks without rails by the
+// axle it is tied to only (TDynamicObject::MyTrack, the trailing one, which the events go with): the piece made past the
+// free end of a track (TTrack::NullCreate(), category flag 0x80), so that a vehicle stood over the free end of its track,
+// a trainset reaching past it, isn't put off the rails at the start
+bool rails_missing(int Damage, int Category);
 
 // the track under the vehicle
 struct track_state {
@@ -238,7 +248,7 @@ std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_s
 
 // what put a vehicle off the rails, by any model of the derailment (physics.derailment new, monitor or old) and of the
 // collisions. the codes are public: the memory cell __simulation.derailment holds them in its value 2, and the black
-// box in its derailment records (blackbox_doc.md); 1 to 5 are the causes of the motion off the track
+// box in its derailment records (docs/blackbox_doc.md); 1 to 5 are the causes of the motion off the track
 enum class reason : std::uint8_t {
 	none = 0,
 	flange_climb = 1, // the flange climbed the rail (new)
@@ -281,10 +291,12 @@ std::string describe(notice const &Notice);
 // ---- the speed limits of the tracks trusted (physics.derailment.trustlimits in eu07.ini)
 //
 // some tracks of the sceneries allow more speed than a vehicle survives in their curves (physics.trackcheck finds
-// them). a vehicle the curve and the cant alone would derail there at a speed under the trusted one below runs as the
-// scenery tells its driver to: the limit is the defect, not the driving, so the vehicle stays on the rails and the log
-// tells of the track. over the trusted speed the driver went too fast, and the verdict goes. a verdict the forces of the
-// couplings, a buckle, the damage flags or the unevenness of the track bring about goes at any speed
+// them): the curve and the cant alone derail the vehicle at the trusted speed below. on such a track a vehicle runs as
+// the scenery tells its driver to: the limit is the defect, not the driving, so under the trusted speed the vehicle
+// stays on the rails and the log tells of the track, whatever the curve, the cant and the forces of its couplings bring
+// about (a train braking or pushing under the limit doesn't overturn where one at the limit stays on). over the trusted
+// speed the driver went too fast, and the verdict goes. a verdict a buckle, the damage flags or the unevenness of the
+// track bring about goes at any speed, and so does every verdict on a track whose limit the curve takes
 
 // the speed limit of a track is trusted up to limit * factor + margin [km/h]: the overspeed a driver keeps to, and a
 // margin for the slow limits
@@ -294,14 +306,40 @@ inline constexpr double trusted_limit_margin{5.0}; // [km/h]
 // negative one): there the drivers go by the signals and the timetable, and the criteria decide
 std::optional<double> trusted_speed(double Limit);
 
-// whether the curve and the cant alone give the verdict: its criterion holds as well for the vehicle without the forces
-// of its couplings, on the track without a buckle, damage flags and unevenness (the track physics.trackcheck checks the
-// limits on). the condition at the step of the verdict; the window it held over is the verdict's
-bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity);
+// whether the speed limit [km/h] of the track is too high for its curve, a defect of the scenery: the curve and the
+// cant alone, for the vehicle without the forces of its couplings on the track without a buckle, damage flags and
+// unevenness (the track physics.trackcheck checks the limits on), overturn it or let its flange climb at the trusted
+// speed of the limit, or at the speed [m/s] it runs at. never for a track without a limit
+bool limit_too_high(vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Limit);
+
+// ---- the AI on a curve without a speed limit (physics.derailment new)
+//
+// a curve without a limit leaves the speed to the driver, and the timetable of the AI may ask for more than the curve
+// takes (moczniki_eu06_eu07: su46-041 at 94 km/h on an unlimited 220 m curve without cant, where it overturns). the AI
+// keeps there to the limit the scenery should have given: the highest one the curve takes at its trusted speed, so one
+// limit_too_high() takes for right. a player is left to the criteria, as on any track
+
+// the lowest speed [m/s] from the one the cant balances at which the vehicle, without the forces of its couplings,
+// overturns or its flange climbs the rail on the curve and the cant of the track (without a buckle, damage flags and
+// unevenness); none when it doesn't at the fastest [m/s]
+std::optional<double> curve_speed(vehicle_state const &Vehicle, track_state const &Track, double Fastest);
+
+// the speed limit [km/h] whose trusted speed is the speed [km/h] a curve takes (curve_speed()), in whole km/h; none
+// when it would be 0 or less (no train gets round such a curve, and the criteria decide as before)
+std::optional<double> curve_limit(double CurveSpeed);
+
+// whether the criterion of the verdict holds as well on the track without a buckle, damage flags and unevenness: the
+// curve, the cant and the forces of the couplings give it. the condition at the step of the verdict; the window it held
+// over is the verdict's
+bool without_track_faults(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity);
+
+// both of the above: the verdict is one the speed limit of the track answers for, held back under its trusted speed
+bool limit_answers_for(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Limit);
 
 // the verdict that goes with the speed limits trusted, at the speed [m/s] on a track with the limit [km/h]: the given
-// one, or one with no outcome (and the values of the given one) when the track alone gives it under the trusted speed
-verdict limited_verdict(verdict const &Verdict, bool TrackAlone, double Velocity, double Limit);
+// one, or one with no outcome (and the values of the given one) when the limit answers for it (Held,
+// limit_answers_for()) and the speed is under the trusted one
+verdict limited_verdict(verdict const &Verdict, bool Held, double Velocity, double Limit);
 
 // what the log tells of a verdict held back, after the name of the vehicle: "held on the rails on track t1 under its
 // trusted speed of 159 km/h (speed limit 140 km/h, too high for the curve: a defect of the scenery): " and the report

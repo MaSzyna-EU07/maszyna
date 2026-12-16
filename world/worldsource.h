@@ -57,6 +57,11 @@ struct package {
 	// were read with, whole, and a rotation set ahead of the includes doesn't add to them as an origin would: the package stands for
 	// the includes only where the scenario has the same rotation ahead of them
 	std::array<float, 3> rotation{};
+	// the key of the run of statements on the tape the package is made of (split()), 0 for none: the next split takes the package
+	// over while its run has the same key
+	std::uint64_t key{0};
+	// taken over from the package written before, whose files hold it already: the header alone, its runs not made again
+	bool taken{false};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -86,13 +91,31 @@ struct statement_surroundings {
 	std::uint64_t tile{0};
 };
 
+// the packages written before, which a split takes over where the run of statements of a map is as it was then, after an edit of
+// another part of the scenery (docs/world-format-eu07.md, section 10, E2)
+struct earlier_packages {
+	// the hash of the build, which goes into the keys: what a package is made of its run may change with any version
+	std::uint64_t engine{0};
+	// the places on the tape the outermost parser opened its includes at (parser_tape::writer::includes()): the include entries
+	// there go into the keys without their places in the scenario file, which an edit ahead of them moves
+	std::vector<std::size_t> includes;
+	// the header (read_header()) of the package written before of the map whose first include opens the file, if it is whole and
+	// the files of the map are as its stamps say, to the time, with the source hash of the settings of the load; none otherwise
+	std::function<std::optional<package>(std::string const &File)> read;
+};
+
 // splits the maps of the scenario recorded on the tape (whole, with its include entries; see parser_tape::writer::include) into their
 // packages. returns the empty string on success, the reason why the scenario can't be split otherwise
 // Surroundings: what each statement of the table made; the statements past its end are of the logic. a model instance of the
 // surroundings goes into the layer of the surroundings, in the tile it stands in, and so does a template instance (the include of a
 // template, or of a file given parameters) made of model instances and geometry of the surroundings and of transformations alone, in
 // the tile of the first of them. the rest stays in the logic
-std::string split(std::string_view Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings = {});
+// Earlier: given, each package gets the key of its run of statements, a hash of its entries on the tape, the statements of the table
+// it holds and the one after it, the names of the files of the tape and the build, and a run whose key, first file and text in the
+// scenario file are those of the package written before (Earlier.read) is taken over (package::taken) rather than read off the tape
+// again: the same key stands for the same package
+std::string split(std::string_view Tape, std::vector<std::string> const &Files, world_logic_cache::statement_table const &Table, file_reader const &Read, split_result &Result, std::vector<statement_surroundings> const &Surroundings = {},
+                  earlier_packages const *Earlier = nullptr);
 // the tile of the layer of the surroundings at the point, in metres of the scenery: of level 13 of the plane body (1024 m), 0 outside
 // the square of the plane
 std::uint64_t surroundings_tile(double X, double Z);
@@ -106,12 +129,22 @@ std::string region_file_name(std::uint64_t Region);
 // the file of a tile of the surroundings in the folder of the package
 std::string surroundings_file_name(std::uint64_t Tile);
 
-// writes the package into its folder: the package file, the text it stands for and the file of each region. returns the empty
-// string on success, the reason of the failure otherwise
-std::string write(std::string const &Folder, package const &Package);
-// what the package file says of a package: the text it stands for, its files, their stamps and the hash of its sources; false if
-// there's no package of this version
+// what write() did with the files of a package
+struct write_counts {
+	std::size_t written{0}; // new or changed
+	std::size_t kept{0}; // already there with the same bytes, left as they were
+	std::size_t removed{0}; // there, but no longer of the package
+};
+// writes the package into its folder: the package file, the text it stands for and the file of each region. a file which holds
+// its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
+// regions the package no longer has are removed. returns the empty string on success, the reason of the failure otherwise
+std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr);
+// what the package file says of a package: the text it stands for, its files, their stamps, the hash of its sources and the key of
+// its run; false if there's no package of this version
 bool read_header(std::string const &Folder, package &Header);
+// the header of the package in the folder, if split() can take it over: its files are all there, and the files of its map have the
+// stamps it holds, to the time (the package file holds them), with its source hash under the settings
+std::optional<package> earlier_package(std::string const &Folder, world_logic_cache::load_settings const &Settings);
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
 std::string read(std::string const &Folder, std::string &Text);

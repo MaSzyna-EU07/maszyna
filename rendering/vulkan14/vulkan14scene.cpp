@@ -198,6 +198,7 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	case WATER_SSBO:
 	case RAIN_CELLS_SSBO:
 	case CAB_PROBE_SSBO:
+	case EXPOSURE_SSBO:
 		return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	case ATMOSPHERE_UBO:
 	case WEATHER_HORIZON_UBO:
@@ -738,7 +739,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		if (Global.gfx_dlss())
+		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
@@ -1163,6 +1164,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	VkDescriptorBufferInfo const water{scene.water.storage(), 0, VK_WHOLE_SIZE};
 	VkDescriptorBufferInfo const raincells{scene.water.rain_cells(), 0, VK_WHOLE_SIZE};
 	VkDescriptorBufferInfo const cabprobe{scene.cabprobe_bounce.handle(), 0, sizeof(gl::cab_probe_data)};
+	VkDescriptorBufferInfo const exposure{scene.exposure.data.handle(), 0, sizeof(gl::exposure_data)};
 	VkDescriptorImageInfo const headlightsinfo{scene.headlights_sampler, scene.headlights_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::vector<VkWriteDescriptorSet> writes;
 	std::vector<std::unique_ptr<VkDescriptorImageInfo>> images;
@@ -1221,6 +1223,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, SKY_OCCLUSION_HEIGHT_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_HEIGHT_TEX]));
 		write(handle, SKY_OCCLUSION_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_TEX]));
 		write(handle, SNOW_WAKE_TEX, nullptr, image(ctx.sampling.clamp_linear, views[SNOW_WAKE_TEX]));
+		write(handle, EXPOSURE_SSBO, &exposure, nullptr);
 	}
 	vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
@@ -1414,6 +1417,21 @@ void vulkan14_renderer::Touch_Bank(gfx::geometrybank_handle const &Bank, float c
 	m_geometry.touch(Bank, Priority);
 }
 
+bool vulkan14_renderer::Streams_Banks() const
+{
+	return m_context != nullptr;
+}
+
+bool vulkan14_renderer::Bank_Settled(gfx::geometrybank_handle const &Bank, float const Priority)
+{
+	return m_geometry.settled(Bank, Priority);
+}
+
+bool vulkan14_renderer::Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data)
+{
+	return m_geometry.supply(Bank, Data);
+}
+
 gfx::geometry_handle vulkan14_renderer::Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)
@@ -1451,6 +1469,13 @@ void vulkan14_renderer::Erase(gfx::geometry_handle const &Geometry)
 	// made while no walk of the passes draws (gfx::walk_sync)
 	gfx::walk_sync::change change;
 	m_geometry.erase(Geometry);
+}
+
+void vulkan14_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	m_geometry.clear(Bank);
 }
 
 gfx::index_array const &vulkan14_renderer::Indices(gfx::geometry_handle const &Geometry) const

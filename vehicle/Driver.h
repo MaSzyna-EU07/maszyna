@@ -160,6 +160,9 @@ class TSpeedPos
 	bool bMoved{ false }; // czy przesunięty (dotyczy punktu zatrzymania w peronie)
 	double fMoved{ 0.0 }; // ile przesunięty (dotyczy punktu zatrzymania w peronie) 
     bool bSeenAhead{ false }; // the head of the train had it ahead once: only such a point can be passed by the train
+    // physics.derailment new: the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its
+    // own (TController::curveSpeedLimit()), negative for none
+    double curveLimit{ -1.0 };
     glm::dvec3 vPos; // współrzędne XYZ do liczenia odległości
     struct
     {
@@ -189,6 +192,8 @@ class TSpeedPos
     // Standing: the train stands, so an event found behind its head wasn't passed by it
     bool Set(basic_event *e, double d, double length, DriverOrders order = DriverOrder::waitForOrders, bool Standing = false);
     void Set(TTrack *t, double d, SpeedPointFlags f);
+    // the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its own, negative for none
+    void LimitCurve( double Limit );
     std::string TableText() const;
     std::string GetName() const;
     bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders);
@@ -328,12 +333,15 @@ public:
     door_closure_t ConsistDoorClosure() const { return DoorClosure; }
     bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
     bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    bool ConsistCompressorExplicitlyEnabled() const { return IsAnyCompressorExplicitlyEnabled; } // the automatic ones not counted
     double ConsistLength() const { return fLength; }
     int RadioChannel() const { return iRadioChannel; }
     void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }
     int Helper() const { return HelperState; }
     // what the driver goes by on the route, for the screens of the cab and the events
     double DesiredVelocity() const { return VelDesired; }
+    // the resultant acceleration the driver wants, gravity included, as it compares it with AbsAccS [m/s2]
+    double DesiredAcceleration() const { return AccDesired + fAccDesiredGravity; }
     double RoadVelocity() const { return VelRoad; }
     double LastLimitVelocity() const { return VelLimitLast; }
     double LastSignalVelocity() const { return VelSignalLast; }
@@ -387,7 +395,6 @@ private:
     void ZeroDirection();
     int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
     void Lights( int head, int rear );
-    std::string StopReasonText() const;
     double BrakeAccFactor() const;
     // modifies brake distance for low target speeds, to ease braking rate in such situations
     float
@@ -499,7 +506,6 @@ private:
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void UpdateBrakingHelper();
     void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
@@ -704,7 +710,7 @@ public:
 private:
     // Ra: metody obsługujące skanowanie toru
     std::vector<basic_event *> CheckTrackEvent( TTrack *Track, double const fDirection ) const;
-    bool TableAddNew();
+    void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
@@ -719,6 +725,12 @@ private:
     void traceRouteEvents( RouteTraceState &state );
     void traceRouteCrossing( RouteTraceState &state );
     void traceRouteNewTrack( RouteTraceState &state );
+    // physics.derailment new: the speed limit [km/h] the AI keeps to on the curve of a rail track without a limit of its
+    // own, the lowest the vehicles of the consist take there (derailment::curve_limit()); negative for none: a human
+    // driver, another model of the derailment, a track with a limit, a straight one, a switch or a road
+    double curveSpeedLimit( TTrack const &Track ) const;
+    // sets the limits of curveSpeedLimit() on the track points of the speed table anew, for the consist and driver it has now
+    void limitCurves();
     void traceRouteNextTrack( RouteTraceState &state );
     void traceRouteEnd( RouteTraceState const &state );
     void tableRescanFrom( int const index, double const scanDistance );
@@ -810,12 +822,8 @@ private:
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
-    void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;
-/*
-    void RouteSwitch(int d);
-*/
 // members
     int iLast{ 0 }; // ostatnia wypełniona pozycja w tabeli <iFirst (modulo iSpeedTableSize)
     int iTableDirection{ 0 }; // kierunek zapełnienia tabelki względem pojazdu z AI
@@ -855,7 +863,6 @@ public:
     const std::string &TrainName() const;
     Mtable::TTrainParameters const & TrainTimetable() const;
 private:
-    std::string Relation() const;
     std::string NextStop() const;
     // tests whether the train is delayed and sets accordingly a driving flag
     void UpdateDelayFlag();
@@ -955,11 +962,6 @@ public:
         return pVehicles[ Side ]; }
 private:
     std::string OwnerName() const;
-
-// leftovers
-/*
-    int iRouteWanted = 3; // oczekiwany kierunek jazdy (0-stop,1-lewo,2-prawo,3-prosto) np. odpala migacz lub czeka na stan zwrotnicy
-*/
 
 };
 

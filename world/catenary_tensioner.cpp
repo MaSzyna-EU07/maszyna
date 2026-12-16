@@ -273,7 +273,7 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             if( keyword == "contact" ) { links_of( words, 1, device->contact ); continue; }
             if( keyword == "cascade" ) { links_of( words, 1, device->cascade ); continue; }
             if( keyword == "series" && words.size() >= 4 ) {
-                // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder <uchwyt stały>]
+                // series <mała rolka> <odstęp osi w bloku> <zaczep liny od osi dużej stałej> [holder [~]<uchwyt stały>] (~ - odwrócony: zero w zaczepie liny)
                 device->small_pulley = words[ 1 ];
                 if( false == number_of( words[ 2 ], device->small_spacing ) || false == number_of( words[ 3 ], device->dead_end ) ) { report( "series: bad numbers" ); }
                 if( words.size() >= 6 && words[ 4 ] == "holder" ) { device->fixed_holder = words[ 5 ]; }
@@ -605,8 +605,17 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
         }
         report( "unknown keyword \"" + keyword + "\"" );
     }
+    resolve_type_clamps();
     if( table != nullptr ) { report( "table " + table->name + " without endtable" ); }
     if( device != nullptr ) { report( "device " + device->name + " without enddevice" ); }
+}
+
+void tensioner_catalog::resolve_type_clamps() {
+    for( auto &device : m_devices ) {
+        for( auto &type : device.types ) {
+            if( auto const found { m_lengths.find( type.messenger_clamp ) }; found != m_lengths.end() ) { type.messenger_clamp_length = found->second; }
+        }
+    }
 }
 
 tensioner_table const *tensioner_catalog::table( std::string_view Name ) const {
@@ -658,6 +667,12 @@ tensioner_device const *tensioner_catalog::device( std::string_view Name ) const
 }
 
 namespace {
+
+// długość uchwytu krańcowego liny nośnej: podmienionego przez typ sieci, gdy katalog ją zna, inaczej uchwytu urządzenia
+double messenger_clamp_length( tensioner_device const &Device, tensioner_type const &Type ) {
+    if( Type.messenger_clamp.empty() || Type.messenger_clamp_length <= 0.0 ) { return Device.messenger_clamp.length; }
+    return Type.messenger_clamp_length;
+}
 
 // kotwienie stałe: przegubowy uchwyt (4430) w parze uchwytów konstrukcji na wysokości liny i drugi na wysokości przewodów,
 // łańcuchy do drutów wycelowane w ostatnie podwieszenie. Uchwyty w układzie konstrukcji (structure_angle) jak przy ciężarowym
@@ -773,9 +788,10 @@ bool solve_fixed( tensioner_device const &Device, tensioner_type const &Type, te
     std::vector<vec> contacts;
     auto messengerclamp { Device.messenger_clamp };
     if( false == Type.messenger_clamp.empty() ) { messengerclamp.name = Type.messenger_clamp; }
-    // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny
+    messengerclamp.length = messenger_clamp_length( Device, Type );
+    // kotwienie samych przewodów (only contact, 0404): bez łańcucha liny; dwie liny za messenger_equalizer w jego rozstawie
     if( Device.only != "contact" ) {
-        wires( "messenger", messengerheight, Input.messenger_target.data(), Device.messenger, Device.messenger_equalizer, Input.messengers, Device.equalizer_spread,
+        wires( "messenger", messengerheight, Input.messenger_target.data(), Device.messenger, Device.messenger_equalizer, Input.messengers, Device.messenger_spread,
             Device.messenger_each, messengerclamp, true, ropes );
     }
     auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp };
@@ -939,7 +955,6 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         auto const drop { Result.nominal_tension - Result.tension };
         auto const messenger0 { Result.nominal_tension * ropeshare };
         auto const messenger { Result.tension * ropeshare };
-        auto const contact0 { Result.nominal_tension * wires };
         auto const contact { Result.tension * wires };
         double sagmessengershift { 0.0 };
         double sagcontactshift { 0.0 };
@@ -1087,7 +1102,14 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         spun( "pulley_fixed_small", smallpulley->name, fixedsmall, Result.turn_fixed_a );
         spun( "pulley_moving", smallpulley->name, movingaxle, Result.turn_moving_a );
         spun( "pulley_moving_big", pulley->name, movingbig, Result.turn_moving_b );
-        if( false == Device.fixed_holder.empty() ) { Result.parts.push_back( placed_along( "holder_fixed", Device.fixed_holder, fixedaxle, out ) ); }
+        // uchwyt stały: od osi dużej rolki; "~uchwyt" - odwrócony (użytkownik 2026-12-13, 4440 w 0471: zero modelu w zaczepie liny,
+        // hole_2 w osi dużej rolki, hole_1 przy małej)
+        if( false == Device.fixed_holder.empty() ) {
+            auto const reversed { Device.fixed_holder.front() == '~' };
+            auto const name { reversed ? Device.fixed_holder.substr( 1 ) : Device.fixed_holder };
+            Result.parts.push_back( reversed ? placed_along( "holder_fixed", name, fixedaxle + out * Device.dead_end, out * -1.0 )
+                                             : placed_along( "holder_fixed", name, fixedaxle, out ) );
+        }
     }
     else {
         // krążki obracają się o linę przewiniętą od położenia przy +10 °C (bez wydłużenia). Przy przesunięciu rolki ruchomej
@@ -1284,12 +1306,13 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     // lina nośna z otworu dźwigni do uchwytu krańcowego; Role: messenger albo messenger2
     // druga (dolna) lina nośna celuje o odstęp lin niżej niż pierwsza
     double const lowertarget[ 3 ] { Input.messenger_target[ 0 ], Input.messenger_target[ 1 ], Input.messenger_target[ 2 ] - Input.messenger_stack };
+    auto const messengerclamplength { messenger_clamp_length( Device, *type ) };
     auto const rope_chain = [ & ]( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
         auto const way { aimed( Start, Target ) };
         auto end { place_chain( Links, Role, Start, way, Result ) };
         if( auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp }; false == clamp.empty() ) {
             Result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
-            end = end + way * Device.messenger_clamp.length;
+            end = end + way * messengerclamplength;
         }
         End[ 0 ] = end.x;
         End[ 1 ] = end.y;
@@ -1316,7 +1339,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
             auto at { place_chain( Device.messenger_each, tag, from, own, Result ) };
             if( false == clamp.empty() ) {
                 Result.parts.push_back( placed_along( "messenger_clamp." + std::to_string( k + 1 ), clamp, at, own ) );
-                at = at + own * Device.messenger_clamp.length;
+                at = at + own * messengerclamplength;
             }
             auto *out { k == 1 ? Result.messenger_end.data() : Result.messenger2_end.data() };
             out[ 0 ] = at.x; out[ 1 ] = at.y; out[ 2 ] = at.z;

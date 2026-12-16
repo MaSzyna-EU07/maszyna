@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
+#include "physics/components/st44/maincircuit.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -401,7 +402,7 @@ bool TTrain::Update(double const Deltatime)
 
 	// wyprowadzenie sygnałów dla haslera na PoKeys (zaznaczanie na taśmie)
 	btHaslerBrakes.Turn(occupied->brakes.cylinderPressure > 0.4); // ciśnienie w cylindrach
-	btHaslerCurrent.Turn(occupied->Im != 0.0); // prąd na silnikach
+	btHaslerCurrent.Turn(controlled->Im != 0.0); // prąd na silnikach
 
 	updateCabLightLevels();
 
@@ -692,8 +693,6 @@ void TTrain::resetUnitStates()
 		bConv[i] = false;
 		bComp[i][0] = false;
 		bComp[i][1] = false;
-		// bComp[i][2] = false;
-		// bComp[i][3] = false;
 		bHeat[i] = false;
 	}
 	bCompressors.clear();
@@ -754,8 +753,6 @@ void TTrain::updateUnitStates()
 				bBatt[in] = p->physics->lowVoltage.IsBatteryOn();
 				bConv[in] = p->physics->converter.IsRunning();
 				bHeat[in] = p->physics->trainHeating.IsOn();
-				// bComp[in][2] = (p->physics->CompressorAllow || (p->physics->CompressorStart == start_t::automatic));
-				// bComp[in][3] = (p->physics->CompressorFlag);
 				in++;
 				iPowerNo = in;
 			}
@@ -1192,6 +1189,10 @@ void TTrain::updateTrainLamps()
 	btLampkaMalfunction.Turn(controlled->diesel.heat.PA || genset::shown(*controlled).fault);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
+	// the ST44's lamp of the load taken off (lamp 15): steady with the load off by the temperatures, blinking with the slip
+	// relays picked up
+	auto const *st44circuit{dynamic_cast<physics::st44::MainCircuit const *>(controlled->DieselCircuit())};
+	btLampkaLoadOff.Turn(controlled->LoadShed() || (st44circuit != nullptr && st44circuit->MotorCircuit().IsSlipping() && simulation::Time.data().wSecond % 2 < 1));
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
 	btLampkaWaterAuxOverheat.Turn(controlled->diesel.heat.water_aux.is_hot);
 	btLampkaEngineOverheat.Turn(controlled->diesel.heat.engine_is_hot);
@@ -1225,6 +1226,7 @@ void TTrain::turnOffLamps()
 	btLampkaNadmSil.Turn(false);
 	btLampkaUkrotnienie.Turn(false);
 	btLampkaHamPosp.Turn(false);
+	btLampkaNadmWent.Turn(false);
 	btLampkaBoczniki.Turn(false);
 	btLampkaBocznik1.Turn(false);
 	btLampkaBocznik2.Turn(false);
@@ -1258,6 +1260,7 @@ void TTrain::turnOffLamps()
 	btLampkaSpringBrakeInactive.Turn(false);
 	// overheat indicator lamps off
 	btLampkaOilOverheat.Turn(false);
+	btLampkaLoadOff.Turn(false);
 	btLampkaWaterOverheat.Turn(false);
 	btLampkaWaterAuxOverheat.Turn(false);
 	btLampkaEngineOverheat.Turn(false);
@@ -1313,29 +1316,26 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 		if (controlled->Couplers[0].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() < 0)
 			tmp = DynamicObject->PrevConnected();
 
-		if (tmp)
+		if (tmp != nullptr && lowvoltagepower)
 		{
-			if (lowvoltagepower)
-			{
-				updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
-			}
-			else // wylaczone
-			{
-				btLampkaWylSzybkiB.Turn(false);
-				btLampkaWylSzybkiBOff.Turn(false);
-				btLampkaOporyB.Turn(false);
-				btLampkaStycznB.Turn(false);
-				btLampkaSprezarkaB.Turn(false);
-				btLampkaSprezarkaBOff.Turn(false);
-				btLampkaBezoporowaB.Turn(false);
-				btLampkaHamowanie2zes.Turn(false);
-				btLampkaNadmPrzetwB.Turn(false);
-				btLampkaPrzetwB.Turn(false);
-				btLampkaPrzetwBOff.Turn(false);
-				btLampkaHVoltageB.Turn(false);
-				btLampkaMalfunctionB.Turn(false);
-				btLampkaGensetB.Turn(false);
-			}
+			updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
+		}
+		else // no low voltage, or no second unit
+		{
+			btLampkaWylSzybkiB.Turn(false);
+			btLampkaWylSzybkiBOff.Turn(false);
+			btLampkaOporyB.Turn(false);
+			btLampkaStycznB.Turn(false);
+			btLampkaSprezarkaB.Turn(false);
+			btLampkaSprezarkaBOff.Turn(false);
+			btLampkaBezoporowaB.Turn(false);
+			btLampkaHamowanie2zes.Turn(false);
+			btLampkaNadmPrzetwB.Turn(false);
+			btLampkaPrzetwB.Turn(false);
+			btLampkaPrzetwBOff.Turn(false);
+			btLampkaHVoltageB.Turn(false);
+			btLampkaMalfunctionB.Turn(false);
+			btLampkaGensetB.Turn(false);
 		}
 	}
 }
@@ -1431,8 +1431,8 @@ void TTrain::updateBrakeControllers()
 		{
 			// standardowa prodedura z kranem powiązanym z klawiaturą
 			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
-			ggBrakeCtrl.Update();
 		}
+		ggBrakeCtrl.Update();
 	}
 
 	if (ggLocalBrake.SubModel != nullptr)
@@ -1489,6 +1489,18 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	updateWiperGauges();
 	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
+	ggEmergencyMotorsSwitch.UpdateValue(controlled->EmergencyMotors() ? 1.f : 0.f);
+	ggEmergencyMotorsSwitch.Update();
+	ggEmergencyExcitationSwitch.UpdateValue(controlled->EmergencyExcitation() ? 1.f : 0.f);
+	ggEmergencyExcitationSwitch.Update();
+	ggCoolingAutoSwitch.UpdateValue(controlled->CoolingControl().automatic ? 1.f : 0.f);
+	ggCoolingAutoSwitch.Update();
+	ggWaterShuttersSwitch.UpdateValue(controlled->CoolingControl().waterShutters ? 1.f : 0.f);
+	ggWaterShuttersSwitch.Update();
+	ggOilShuttersSwitch.UpdateValue(controlled->CoolingControl().oilShutters ? 1.f : 0.f);
+	ggOilShuttersSwitch.Update();
+	ggRadiatorFanSwitch.UpdateValue(controlled->CoolingControl().fan ? 1.f : 0.f);
+	ggRadiatorFanSwitch.Update();
 	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	ggAutoRelayButton.Update();
 	// NBMX wrzesien 2003 - drzwi

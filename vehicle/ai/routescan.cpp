@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/station.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
@@ -255,11 +256,10 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
     return events;
 }
 
-bool TController::TableAddNew()
+void TController::TableAddNew()
 { // zwiększenie użytej tabelki o jeden rekord
     sSpeedTable.emplace_back(); // add a new slot
     iLast = sSpeedTable.size() - 1;
-    return true; // false gdy się nałoży
 };
 
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const
@@ -394,7 +394,7 @@ void TController::traceRouteForwardSignal( TSpeedPos &newSpeedPoint ) {
 // puts an event of the scanned track into the speed table
 void TController::traceRouteEvent( RouteTraceState &state, basic_event *event ) {
     // jeśli nie ma
-    TableAddNew(); // zawsze jest true
+    TableAddNew();
 
     if (Global.iWriteLogEnabled & 8)
     {
@@ -450,6 +450,48 @@ void TController::traceRouteCrossing( RouteTraceState &state ) {
     }
 }
 
+double TController::curveSpeedLimit( TTrack const &Track ) const {
+    if( Global.derailment != global_settings::derailment_model::physical
+     || false == aiControlled
+     || ( Track.iCategoryFlag & 1 ) == 0
+     || Track.eType != tt_Normal
+     || Track.velocity_limit() >= 0.0 ) {
+        return -1.0;
+    }
+    derailment::track_state curve;
+    curve.radius = Track.TightestRadius();
+    if( curve.radius == 0.0 ) {
+        return -1.0;
+    }
+    // with the cant both ends have at the least, as physics.trackcheck takes it
+    auto roll1 { 0.f };
+    auto roll2 { 0.f };
+    Track.Segment->GetRolls( roll1, roll2 );
+    curve.cant = std::min( std::abs( roll1 ), std::abs( roll2 ) );
+    curve.gauge = Track.fTrackWidth;
+    // a curve which takes the consist at the trusted speed of its top speed needs no limit
+    auto const fastest { derailment::trusted_speed( fVelMax ).value_or( 720.0 ) / 3.6 };
+    auto limit { -1.0 };
+    for( auto const *vehicle = pVehicles[ VehicleEnd::front ]; vehicle != nullptr; vehicle = vehicle->Next() ) {
+        auto const speed { derailment::curve_speed( vehicle->physics->DerailmentState(), curve, fastest ) };
+        if( false == speed.has_value() ) {
+            continue;
+        }
+        if( auto const vehiclelimit { derailment::curve_limit( *speed * 3.6 ) }; vehiclelimit.has_value() ) {
+            limit = min_speed( limit, *vehiclelimit );
+        }
+    }
+    return limit;
+}
+
+void TController::limitCurves() {
+    for( auto &point : sSpeedTable ) {
+        if( point.flags.HasAll( SpeedPointFlag::track ) && point.trTrack != nullptr ) {
+            point.LimitCurve( curveSpeedLimit( *point.trTrack ) );
+        }
+    }
+}
+
 // a track the scan gets to for the first time: its events, and the track itself where it matters for the driving
 void TController::traceRouteNewTrack( RouteTraceState &state ) {
     if( Global.iWriteLogEnabled & 8 ) {
@@ -458,6 +500,8 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
 
     traceRouteEvents( state );
 
+    // physics.derailment new: a curve without a limit the AI is to slow down for counts like a limit
+    auto const curvelimit { curveSpeedLimit( *state.track ) };
     if( state.track->VelocityGet() == 0.0 // zatrzymanie
      || state.track->iAction // jeśli tor ma własności istotne dla skanowania
      || state.track->VelocityGet() != fLastVel ) // następuje zmiana prędkości
@@ -466,16 +510,19 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
         sSpeedTable[ iLast ].Set(
             state.track, state.currentDistance,
             state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::reverse : SpeedPointFlag::enabled ); // dodanie odcinka do tabelki z flagą kierunku wejścia
+        sSpeedTable[ iLast ].LimitCurve( curvelimit );
         if (state.track->eType == tt_Cross) {
             traceRouteCrossing( state );
         }
     }
-    else if ( (state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
-              || tLast != nullptr && tLast->fRadius != 0.0) &&
-             TableAddNew()) // koniec łuku też jest istotny
+    else if ( state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
+              || tLast != nullptr && tLast->fRadius != 0.0 // koniec łuku też jest istotny
+              || curvelimit >= 0.0)
     { // albo dla liczenia odległości przy pomocy cięciw - te usuwać po przejechaniu
       // dodanie odcinka do tabelki
+        TableAddNew();
         sSpeedTable[iLast].Set(state.track, state.currentDistance, state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::curve | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::curve);
+        sSpeedTable[ iLast ].LimitCurve( curvelimit );
     }
 }
 
@@ -495,6 +542,7 @@ void TController::traceRouteNextTrack( RouteTraceState &state ) {
             sSpeedTable[iLast].Set(tLast,
                                    state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track
                                    (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? SpeedPointFlag::enabled : SpeedPointFlag::enabled | SpeedPointFlag::reverse);
+            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
     // zwiększenie skanowanej odległości tylko jeśli istnieje dalszy tor
@@ -507,11 +555,13 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
      || ( false == sSpeedTable[iLast].flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::trackEnd)
        && sSpeedTable[iLast].trTrack != tLast ) ) {
         // only if we haven't already marked end of the track and if the new track doesn't duplicate last one
-        if( TableAddNew() ) {
-            // zapisanie ostatniego sprawdzonego toru
-            sSpeedTable[iLast].Set(
-                tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
-                state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
+        // zapisanie ostatniego sprawdzonego toru
+        TableAddNew();
+        sSpeedTable[iLast].Set(
+            tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
+            state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
+        if( tLast != nullptr ) {
+            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
     else if( sSpeedTable[iLast].trTrack == tLast && false == TestFlag(sSpeedTable[iLast].trTrack->iCategoryFlag, 0x100) ) {
@@ -519,13 +569,13 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
         // TODO: investigate exactly how we can wind up not marking the last existing track as actual end
         // don't mark portals, as these aren't exactly track ends, but teleport devices
         sSpeedTable[iLast].flags |= SpeedPointFlag::enabled | SpeedPointFlag::trackEnd;
+        sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *sSpeedTable[ iLast ].trTrack ) );
     }
 }
 
 void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 { // skanowanie trajektorii na odległość (fDistance) od (pVehicle) w kierunku przodu składu i
     // uzupełnianie tabelki
-    // WriteLog("Starting TableTraceRoute");
 
     TTrack *pTrack{ nullptr }; // zaczynamy od ostatniego analizowanego toru
     double fTrackLength{ 0.0 }; // długość aktualnego toru (krótsza dla pierwszego)
@@ -572,12 +622,11 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
             return;
         }
     }
-    if( TableAddNew() ) {
-        // zapisanie ostatniego sprawdzonego toru
-        sSpeedTable[ iLast ].Set(
-            pTrack, fCurrentDistance,
-            fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
-    }
+    // zapisanie ostatniego sprawdzonego toru
+    TableAddNew();
+    sSpeedTable[ iLast ].Set(
+        pTrack, fCurrentDistance,
+        fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
 };
 
 // a switch of the speed table changed: drops what the table has behind it and scans from it anew
@@ -607,6 +656,7 @@ void TController::tableRescanFrom( int const index, double const scanDistance ) 
 
 // a track or an event of the speed table the train has run past stops counting
 void TController::tableCheckPassedPoint( int const index ) {
+    auto const &point { sSpeedTable[ index ] };
     if (sSpeedTable[index].flags & SpeedPointFlag::track) // jeśli odcinek
     {
         if( sSpeedTable[ index ].fDist + sSpeedTable[ index ].trTrack->Length() < -fLength ) // a skład wyjechał całą długością poza
@@ -619,12 +669,11 @@ void TController::tableCheckPassedPoint( int const index ) {
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
         }
     }
-    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*sSpeedTable[index].evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
+    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*point.evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
              sSpeedTable[index].fDist < -0.75) // jeśli event
     {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
-        // WriteLog("TableCheck: Event is behind. Delete from table: " + sSpeedTable[i].evEvent->asName);
         sSpeedTable[index].flags = sSpeedTable[index].flags.Without(SpeedPointFlag::enabled); // degradacja pozycji dla samochodu;
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
@@ -679,7 +728,6 @@ void TController::TableCheck(double fDistance)
         sSpeedTable[iLast].Update(); // aktualizacja ostatniego
         // a signal at stop often is the last, the scan doesn't go past it
         CheckSignalPassed( sSpeedTable[ iLast ], lastpassedbefore );
-        // WriteLog("TableCheck: Upate last track. Dist=" + AnsiString(sSpeedTable[iLast].fDist));
         if( sSpeedTable[ iLast ].fDist < fDistance ) {
             TableTraceRoute( fDistance, pVehicles[ VehicleEnd::rear ] ); // doskanowanie dalszego odcinka
             TableSort();

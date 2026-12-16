@@ -1,6 +1,4 @@
 #pragma once
-#ifndef INCLUDED_OERLIKON_EST_H
-#define INCLUDED_OERLIKON_EST_H
 /*fizyka hamulcow Oerlikon ESt dla symulatora*/
 
 /*
@@ -215,5 +213,4 @@ class TNESt3 : public TBrake {
 
 extern double d2A( double const d );
 
-#endif // INCLUDED_OERLIKON_EST_H
 // END

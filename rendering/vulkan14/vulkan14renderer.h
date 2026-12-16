@@ -31,19 +31,26 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
+#include "rendering/common/fieldinsects.h"
+#include "rendering/common/moths.h"
 #include "rendering/particles.h"
 #include "model/material.h"
 #include "vehicle/Camera.h"
 #include "gl/ubo.h"
+#ifdef __APPLE__
+#include "rendering/vulkan14/vulkan14metalfx.h"
+#endif
 
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <string_view>
 
 class world_environment;
 struct texture_source;
 struct VkRenderingInfo;
+struct VkDescriptorImageInfo;
 namespace vk14
 {
 struct scene_program;
@@ -95,6 +102,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometry_handle Insert_Streamed(gfx::geometrybank_handle const &Bank, int const Type) override;
 	void Pin_Bank(gfx::geometrybank_handle const &Bank) override;
 	void Touch_Bank(gfx::geometrybank_handle const &Bank, float const Priority) override;
+	bool Streams_Banks() const override;
+	bool Bank_Settled(gfx::geometrybank_handle const &Bank, float const Priority) override;
+	bool Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data) override;
 	// the streaming of the textures (gfx.textures.streaming): read ahead by the prefetch of the models
 	bool Prefetches_Textures() const override;
 	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
@@ -106,6 +116,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Replace_Indexed(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry) override;
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase(gfx::geometry_handle const &Geometry) override;
+	void ClearBank(gfx::geometrybank_handle const &Bank) override;
 	bool Skin_Geometry(gfx::geometry_handle const &Geometry, std::shared_ptr<skinning::skinned_geometry const> const &Source, std::span<glm::mat4 const> Palette) override;
 	gfx::index_array const &Indices(gfx::geometry_handle const &Geometry) const override;
 	gfx::vertex_array const &Vertices(gfx::geometry_handle const &Geometry) const override;
@@ -161,6 +172,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// ui
 	imgui_renderer *GetImguiRenderer() override;
 	void MakeScreenshot() override;
+	void MakeInterfaceScreenshot() override;
 	bool Render_Preview(TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image) override;
 
 	static std::unique_ptr<gfx_renderer> create_func();
@@ -236,6 +248,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// for long are dropped, now and then
 	void settle_glares();
 	void walk_editor_cursor() override;
+	bool walkMainView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
+	}
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
 	// the walks of the groups of a culling split among the helpers (vulkan14walkers.cpp, the stage M3, gfx.vulkan.parallelmodels)
@@ -423,6 +439,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
+	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
+	glm::vec4 m_treewindlast{0.f};
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};
@@ -437,6 +455,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	void render_dlss(std::size_t const Viewport);
+	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
+	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
+	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
+	void beginUpscalerPass(char const *name, std::size_t const index, vk14::image *const exposure);
+#ifdef __APPLE__
+	void renderMetalfx(std::size_t const index);
+#endif
+	void renderFsr(std::size_t const index);
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
@@ -451,7 +477,6 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	// the light buffer and its header written for the draws which follow
 	void upload_light_header();
-	void upload_lights();
 	void upload_scene_block();
 	void setup_sunlight_intensity(float const Factor = 1.f);
 	void setup_shadow_color(glm::vec4 const &Shadowcolor);
@@ -560,6 +585,18 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::FieldInsects)
+	void renderInsects(gfx::FieldInsects const &insects);
+	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::InsectPlaces)
+	void renderInsectPlaces(glm::mat4 const &future);
+	// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the atlas of the butterflies
+	void renderMoths(glm::mat4 const &future);
+	// a program of the insects or the moths, made the first time; nullptr when it can't be
+	vk14::scene_program *insectProgram(std::shared_ptr<vk14::scene_program> &program, bool &tried, std::string_view vertex);
+	// the atlas of the butterflies, looked for the first time: whether it's made (Atlas its image, white till then)
+	bool butterflyAtlas(VkDescriptorImageInfo &atlas);
+	// the draws of the insects of a chunk of the grass which follow: its textures and constants. returns: false when no draw is left
+	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
 	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
@@ -642,8 +679,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
-	// dlss of the main viewport (gfx.antialiasing dlss): the size the scene is drawn at and the window it's upscaled to, planned at
-	// the start (0: dlss is off); the next frame starts its history anew
+	// dlss, metalfx or fsr of the main viewport (gfx.antialiasing dlss, metalfx or fsr): the size the scene is drawn at and the window it's
+	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
 	glm::ivec2 m_dlssoutput{0};
 	bool m_dlssreset{true};
@@ -662,9 +699,31 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void start_dlss();
 	// dlss is used for the main viewport this frame
 	bool dlss_active() const;
+	// metalfx is used for the main viewport this frame (always false off macOS)
+	bool metalfxActive() const;
+	// fsr is used for the main viewport this frame
+	bool fsrActive() const;
+	// either of the two upscales the main viewport this frame
+	bool upscalerActive() const
+	{
+		return dlss_active() || metalfxActive() || fsrActive();
+	}
+	// the offsets of the jitter the one of them which is active goes through
+	std::uint32_t upscalerJitterPhases() const;
+#ifdef __APPLE__
+	void startMetalfx();
+	// the scaler of the frame recorded (renderMetalfx()), for its submit
+	bool metalfxFrame{false};
+	vk14::MetalFx::FrameInputs metalfxInputs;
+#endif
+	void startFsr();
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
+	// the atlas of the butterflies and the moths (butterflyAtlas()), looked for once they're first drawn
+	texture_handle butterflyAtlasHandle{null_handle};
+	bool butterflyAtlasTried{false};
+	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
 	float m_precipitationovercast{-1.f};

@@ -193,10 +193,6 @@ public:
             return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
-/*
-    Math3D::vector3
-        GetPoint(double const fDistance) const;
-*/
 
 	/// <summary>
 	/// ustalenie pozycji osi na torze, przechyłki, pochylenia i kierunku jazdy
@@ -230,10 +226,6 @@ public:
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
         uneven_bend( double const Distance ) const;
-    // the curvature the buckle of the track adds to the path at the distance, 1/m, positive bending towards its right; averaged over Base
-    // around it, as a bogie or a body takes it
-    double
-        buckle_bend( double const Distance, double const Base = 0.0 ) const;
     // the unit vector across the path at the distance, towards its right
     glm::dvec3
         across_at( double const Distance ) const;
@@ -274,10 +266,6 @@ public:
     void
         set_baked_roll( std::optional<float> const Roll ) {
             m_baked_roll = Roll; }
-/*
-    void
-        Render();
-*/
     inline
     double
         GetLength() const {

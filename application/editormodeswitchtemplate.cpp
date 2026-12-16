@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <sstream>
 #include <string>
@@ -191,6 +192,46 @@ std::string editor_mode::template_name(editor_track::switch_template const &Temp
 		return Template.title();
 	auto const speed{Template.double_slip && Template.type == "Skrz" ? 0.0 : speed_of(Template)};
 	return switch_name_translated(Template.title()) + (speed > 0.0 ? format(", %.0f km/h", speed) : std::string{});
+}
+
+editor_mode::switch_reading editor_mode::read_switch(TTrack &Switch)
+{
+	auto &tool{m_switch};
+	if (false == tool.collected)
+	{
+		tool.templates = editor_track::standard_switch_templates();
+		tool.collected = true;
+	}
+	switch_reading reading;
+	if (auto const index{switch_template_index(Switch)}; index >= 0 && index < static_cast<int>(tool.templates.size()))
+	{
+		auto const &known{tool.templates[index]};
+		reading.name = template_name(known);
+		reading.radius = known.radius;
+		reading.ratio = known.ratio;
+		return reading;
+	}
+	auto const measured{editor_track::template_of_switch(&Switch)};
+	if (false == measured.has_value() || measured->radius <= 0.0 || measured->ratio <= 0.0)
+		return reading;
+	reading.measured = true;
+	reading.radius = measured->radius;
+	reading.ratio = measured->ratio;
+	// the nearest plain switch of the catalogue, its radius and its angle off by some 5 % together at most
+	auto nearest{0.05};
+	for (auto const &candidate : tool.templates)
+	{
+		if (candidate.source != nullptr || candidate.double_slip || candidate.twofold() || candidate.radius <= 0.0 || candidate.ratio <= 0.0)
+			continue;
+		auto const off{std::abs(std::log(candidate.radius / measured->radius)) + std::abs(std::log(candidate.ratio / measured->ratio))};
+		if (off >= nearest)
+			continue;
+		nearest = off;
+		reading.name = template_name(candidate);
+		reading.radius = candidate.radius;
+		reading.ratio = candidate.ratio;
+	}
+	return reading;
 }
 
 int editor_mode::matching_template(switch_store::record const &Record, bool const Lengths, std::optional<bool> const Movable) const
@@ -506,7 +547,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 			int pick{static_cast<int>(std::find(rails.begin(), rails.end(), tool.rail_pick) - rails.begin())};
 			std::vector<segment_option> options;
 			for (std::size_t i = 0; i < rails.size(); ++i)
-				options.push_back({static_cast<int>(i), rails[i].c_str()});
+				options.push_back({static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail"});
 			ImGui::SameLine();
 			if (choice_chips("##rails", pick, options))
 				tool.rail_pick = rails[pick];
@@ -548,7 +589,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		std::vector<segment_option> options;
 		auto label{labels.begin()};
 		for (auto const &[value, index] : speeds)
-			options.push_back({value, (label++)->c_str()});
+			options.push_back({value, (label++)->c_str(), "Picks the usual switch of the rail for this speed on the diverging track, in km/h"});
 		if (choice_chips("##speeds", speed, options))
 			picked = speeds[speed];
 	}
@@ -580,7 +621,9 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	if (false == Popup)
 		ImGui::EndChild();
 	// all of them: the switches of the scenery, the own templates, then the catalogue rail by rail
-	if (ImGui::TreeNode(STR_C("All templates")))
+	auto const all{ImGui::TreeNode(STR_C("All templates"))};
+	item_tooltip("Every template of this kind: the switches of the scenery, the own templates, then the catalogue rail by rail");
+	if (all)
 	{
 		auto const whole_group = [](editor_track::switch_template const &Template) {
 			return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);

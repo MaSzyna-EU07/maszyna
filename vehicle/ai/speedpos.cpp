@@ -66,6 +66,7 @@ void TSpeedPos::Clear()
     fPointDist = 0.0;
     fDist = 0.0;
     bSeenAhead = false;
+    curveLimit = -1.0;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
@@ -160,8 +161,8 @@ void TSpeedPos::CommandCheck()
         // nie manewrowa, nie przystanek, nie zatrzymać na SBL
         // jak nieznana komenda w komórce sygnałowej, to zatrzymujemy
         fVelNext = 0.0;
-        // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
-        // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
+        // TODO: check whether clearing the shuntSignal flag doesn't cause problems
+        // potentially it can invalidate a shunt signal used to transmit timetable or similar command
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
     }
 };
@@ -175,6 +176,9 @@ updateTrackPoint( TSpeedPos &point ) {
     // może być NULL, jeśli koniec toru (???)
     if( point.trTrack == nullptr ) { return false; }
     point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+    if( point.fVelNext < 0.0 && point.curveLimit >= 0.0 ) {
+        point.fVelNext = point.curveLimit;
+    }
 
     if( point.trTrack->iCategoryFlag & 1 ) {
         using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
@@ -289,7 +293,6 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
     CommandCheck(); // sprawdzenie typu komendy w evencie i określenie prędkości
 	// zależnie od trybu sprawdzenie czy jest tutaj gdzieś semafor lub tarcza manewrowa
 	// jeśli wskazuje stop wtedy wystawiamy true jako koniec sprawdzania
-	// WriteLog("EventSet: Vel=" + AnsiString(fVelNext) + " flags=" + AnsiString(flags) + " order="+AnsiString(order));
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal) && fVelNext == 0.0)
@@ -308,6 +311,7 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
     trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    curveLimit = -1.0;
     if (trTrack)
     {
         crossRoute = 0;
@@ -327,3 +331,11 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::LimitCurve( double const Limit ) {
+    curveLimit = Limit;
+    // a point the scan only marks its place by isn't driven by, nor updated
+    if( flags.HasAll( SpeedPointFlag::enabled ) && fVelNext < 0.0 && curveLimit >= 0.0 ) {
+        fVelNext = curveLimit;
+    }
+}
