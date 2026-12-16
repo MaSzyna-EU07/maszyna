@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
 
+#include <cmath>
+
 #ifdef _WIN32
 extern "C"
 {
@@ -111,16 +113,22 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 5: // ustawienie parametrów
         {
 			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " params " + std::to_string(pRozkaz->iPar[0]) + " rcvd");
-            // sprawdzenie czasu
-            if (pRozkaz->iPar[0] == 0 && pRozkaz->iPar[0] & 1) // ustawienie czasu
+            if ((pRozkaz->iPar[0] & 1) && Global.ClockLocked)
             {
-                auto t = pRozkaz->fPar[1];
-                simulation::Time.data().wDay = static_cast<uint16_t>(std::floor(t)); // niby nie powinno być dnia, ale...
-                if (Global.fMoveLight >= 0)
-                    Global.fMoveLight = t; // trzeba by deklinację Słońca przeliczyć
-                simulation::Time.data().wHour = static_cast<uint16_t>(std::floor(24 * t) - 24.0 * simulation::Time.data().wDay);
-                simulation::Time.data().wMinute = static_cast<uint16_t>(std::floor(60 * 24 * t) - 60.0 * (24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour));
-                simulation::Time.data().wSecond = static_cast<uint16_t>(std::floor( 60 * 60 * 24 * t ) - 60.0 * ( 60.0 * ( 24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour ) + simulation::Time.data().wMinute ));
+                // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
+                WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+            }
+            else if ((pRozkaz->iPar[0] & 1) && std::isfinite(pRozkaz->fPar[1])) // ustawienie czasu
+            {
+                // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
+                // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
+                // and the day of the year (Global.fMoveLight) with it
+                auto const t = pRozkaz->fPar[1];
+                auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
+                auto &time{simulation::Time.data()};
+                time.wHour = static_cast<uint16_t>(second / 3600);
+                time.wMinute = static_cast<uint16_t>(second / 60 % 60);
+                time.wSecond = static_cast<uint16_t>(second % 60);
             }
             if (pRozkaz->iPar[0] & 2)
             { // ustawienie flag zapauzowania
