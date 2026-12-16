@@ -76,7 +76,7 @@ std::string files_of(gfx::shader_source const &Source)
 	std::string result;
 	for (std::size_t i = 0; i < Source.files.size(); ++i)
 	{
-		result += (i > 0 ? ", " : "") + std::to_string(i) + ": " + Source.files[i];
+		result += std::format("{}{}: {}", i > 0 ? ", " : "", i, Source.files[i]);
 	}
 	return result;
 }
@@ -121,7 +121,7 @@ void write_file(std::string const &Path, void const *Data, std::size_t const Siz
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), error);
 	// a temporary file of each thread: two of them may write the same file of the cache at once
-	auto const temporary{Path + ".tmp" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()))};
+	auto const temporary{std::format("{}.tmp{}", Path, std::hash<std::thread::id>{}(std::this_thread::get_id()))};
 	{
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		if (false == file.is_open())
@@ -212,7 +212,7 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	}
 	m_glslang = true;
 	auto const version{glslang::GetVersion()};
-	m_compilerversion = "glslang " + std::to_string(version.major) + "." + std::to_string(version.minor) + "." + std::to_string(version.patch) + " vulkan1.4 spirv1.6";
+	m_compilerversion = std::format("glslang {}.{}.{} vulkan1.4 spirv1.6", version.major, version.minor, version.patch);
 	m_cachedir = user_cache_dir("shaders");
 
 	m_binaries = Global.gfx_shader_binaries;
@@ -368,7 +368,7 @@ std::vector<std::uint32_t> shader_library::compile(gfx::shader_source const &Sou
 std::string shader_library::info() const
 {
 	std::scoped_lock lock(m_mutex);
-	return "shaders: " + std::to_string(m_shaders.size()) + " (" + std::to_string(m_frombinary) + " binaries, " + std::to_string(m_fromcache) + " from the cache, " + std::to_string(m_compiled) + " compiled)";
+	return std::format("shaders: {} ({} binaries, {} from the cache, {} compiled)", m_shaders.size(), m_frombinary, m_fromcache, m_compiled);
 }
 
 // pipeline library
@@ -440,7 +440,7 @@ bool pipeline_library::init(device const &Device, std::string &Reason)
 			return false;
 		}
 	}
-	log_info("pipeline cache " + m_cachepath + (data.empty() ? " (empty)" : " (" + std::to_string(data.size() / 1024) + " KiB)"));
+	log_info(std::format("pipeline cache {}{}", m_cachepath, data.empty() ? " (empty)" : std::format(" ({} KiB)", data.size() / 1024)));
 
 	// the driver the records of the crashes name: its build, as the identity of the pipeline cache tells it apart
 	auto const &caps{Device.caps()};
@@ -1001,7 +1001,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("CLUSTER_CULL_GROUP_SIZE", gl::CLUSTER_CULL_GROUP_SIZE);
 	// the sizes of the stages P: the light of the sky, the exposure, the weather, the culling on the gpu, the shadow fit, the particles
 	define("ENVMAP_GGX_LEVELS", static_cast<unsigned int>(gl::ENVMAP_GGX_LEVELS), "U");
-	preamble += "#define ENVMAP_GGX_ROUGHNESS_MIN " + std::to_string(gl::ENVMAP_GGX_ROUGHNESS_MIN) + "\n";
+	preamble += std::format("#define ENVMAP_GGX_ROUGHNESS_MIN {:f}\n", gl::ENVMAP_GGX_ROUGHNESS_MIN);
 	define("ENVMAP_GGX_GROUP_SIZE", static_cast<unsigned int>(gl::ENVMAP_GGX_GROUP_SIZE));
 	define("EXPOSURE_HISTOGRAM_BINS", gl::EXPOSURE_HISTOGRAM_BINS);
 	define("EXPOSURE_HISTOGRAM_GROUP_SIZE", gl::EXPOSURE_HISTOGRAM_GROUP_SIZE);
@@ -1014,7 +1014,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("MAX_CLOUD_LAYERS", static_cast<unsigned int>(gl::MAX_CLOUD_LAYERS));
 	define("FOG_HORIZON_SAMPLES", static_cast<unsigned int>(gl::FOG_HORIZON_SAMPLES));
 	define("WEATHER_GROUP_SIZE", gl::WEATHER_GROUP_SIZE);
-	preamble += "#define FOG_VOLUME_BIAS " + std::to_string(gl::FOG_VOLUME_BIAS) + "\n";
+	preamble += std::format("#define FOG_VOLUME_BIAS {:f}\n", gl::FOG_VOLUME_BIAS);
 	define("INSTANCE_CULL_GROUP_SIZE", gl::INSTANCE_CULL_GROUP_SIZE);
 	define("INSTANCE_OFFSETS_GROUP_SIZE", gl::INSTANCE_OFFSETS_GROUP_SIZE);
 	define("INSTANCE_COMMAND_GROUP_SIZE", gl::INSTANCE_COMMAND_GROUP_SIZE);
@@ -1022,7 +1022,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("INSTANCE_JOB_SLEEPERS", static_cast<unsigned int>(gl::INSTANCE_JOB_SLEEPERS), "U");
 	define("HIZ_GROUP_SIZE", gl::HIZ_GROUP_SIZE);
 	define("SHADOW_FIT_GROUP_SIZE", gl::SHADOW_FIT_GROUP_SIZE);
-	preamble += "#define LOCAL_SHADOW_NEAR " + std::to_string(gfx::local_shadows::shadow_near) + "\n";
+	preamble += std::format("#define LOCAL_SHADOW_NEAR {:f}\n", gfx::local_shadows::shadow_near);
 	define("PARTICLE_GROUP_SIZE", gl::PARTICLE_GROUP_SIZE);
 	define("WATER_SLOTS", gl::WATER_SLOTS);
 	define("WATER_DROPS", gl::WATER_DROPS);

@@ -48,7 +48,7 @@ std::string files_of(gfx::shader_source const &Source)
 {
     std::string result;
     for (std::size_t i = 0; i < Source.files.size(); ++i)
-        result += (i > 0 ? ", " : "") + std::to_string(i) + ": " + Source.files[i];
+        result += std::format("{}{}: {}", i > 0 ? ", " : "", i, Source.files[i]);
     return result;
 }
 
