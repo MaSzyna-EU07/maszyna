@@ -2599,7 +2599,7 @@ void editor_mode::draw_terrain_overlay()
         std::vector<glm::dvec3> circle;
         for (int i = 0; i < 64; ++i)
         {
-            auto const angle = i * 6.283185307179586 / 64.0;
+            auto const angle = i * 2.0 * std::numbers::pi / 64.0;
             auto const x = cursor.x + std::cos(angle) * m_terrain_brush_radius;
             auto const z = cursor.z + std::sin(angle) * m_terrain_brush_radius;
             circle.emplace_back(x, ground(x, z, cursor.y) + 0.1, z);
@@ -8127,7 +8127,7 @@ void editor_mode::toggle_ortho()
     if (Global.EditorOrtho)
     {
         m_ortho_pitch = Camera.Angle.x;
-        Camera.Angle.x = -M_PI_2;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     else
@@ -8229,7 +8229,7 @@ void editor_mode::update_camera(double const Deltatime)
         aim_cab_camera();
     if (Global.EditorOrtho)
     {
-        Camera.Angle.x = -M_PI_2;
+        Camera.Angle.x = -0.5f * std::numbers::pi_v<float>;
         Camera.Angle.z = 0.0;
     }
     // riding along the track the camera goes where the track takes it, a framing doesn't fly it off
@@ -8253,7 +8253,7 @@ void editor_mode::update_camera(double const Deltatime)
         Camera.Pos = glm::mix(m_focus_start_pos, m_focus_target_pos, static_cast<double>(s));
 
         // interpolate angles, taking the shortest path around the yaw wrap-around
-        constexpr float TWO_PI = 6.283185307179586f;
+        constexpr float TWO_PI = 2.0f * std::numbers::pi_v<float>;
         float const dyaw = std::remainder(m_focus_target_angle.y - m_focus_start_angle.y, TWO_PI);
         Camera.Angle.x = m_focus_start_angle.x + (m_focus_target_angle.x - m_focus_start_angle.x) * s;
         Camera.Angle.y = m_focus_start_angle.y + dyaw * s;

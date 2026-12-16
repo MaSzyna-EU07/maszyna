@@ -189,7 +189,7 @@ void geographic(double const East, double const North, double &Latitude, double 
 	double latitude{chi};
 	for (int j = 1; j <= 3; ++j)
 		latitude += delta[j - 1] * std::sin(2.0 * j * chi);
-	constexpr double degrees{180.0 / 3.14159265358979323846};
+	constexpr double degrees{180.0 / std::numbers::pi};
 	Latitude = latitude * degrees;
 	Longitude = 19.0 + std::atan2(std::sinh(eta_), std::cos(xi_)) * degrees;
 }

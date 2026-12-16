@@ -118,7 +118,7 @@ double TController::ESMVelocity(bool Main)
 		std::max(abs(IF) / (abs(IF) + motorparam.Isat) - motorparam.fi0, 0.0);
 	double Us = abs(mvControlling->EngineVoltage) - IF*R;
 	double ns = std::max(0.0, Us / (pole*mvControlling->RList[MCPN].Mn));
-	ESMVel = ns * mvControlling->WheelDiameter()*M_PI*3.6/mvControlling->Transmision.Ratio;
+	ESMVel = ns * mvControlling->WheelDiameter()*std::numbers::pi*3.6/mvControlling->Transmision.Ratio;
 	return ESMVel;
 }
 

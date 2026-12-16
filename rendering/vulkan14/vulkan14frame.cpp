@@ -141,24 +141,24 @@ struct precipitation_mesh
 		auto const verticaltexturestretchfactor{1.5f};
 		auto const latitudes{3};
 		auto const longitudes{Tesselation};
-		auto const longitudehalfstep{0.5f * static_cast<float>(2.0 * M_PI * 1.f / longitudes)};
+		auto const longitudehalfstep{0.5f * static_cast<float>(2.0 * std::numbers::pi * 1.f / longitudes)};
 		std::uint16_t index = 0;
 		std::vector radii{25.f, 10.f, 5.f, 1.f};
 		for (auto radius : radii)
 		{
 			for (int i = 0; i <= latitudes; ++i)
 			{
-				auto const latitude{static_cast<float>(M_PI * (-0.5f + (float)(i) / latitudes))};
+				auto const latitude{static_cast<float>(std::numbers::pi * (-0.5f + (float)(i) / latitudes))};
 				auto const z{std::sin(latitude)};
 				auto const zr{std::cos(latitude)};
 				for (int j = 0; j <= longitudes; ++j)
 				{
-					auto const longitude{static_cast<float>(2.0 * M_PI * (float)(j) / longitudes)};
+					auto const longitude{static_cast<float>(2.0 * std::numbers::pi * (float)(j) / longitudes)};
 					auto const x{std::cos(longitude)};
 					auto const y{std::sin(longitude)};
 					vertices.emplace_back(glm::vec3(-x * zr, -z * heightfactor, -y * zr) * radius);
 					auto u = (i == 0 ? longitude + longitudehalfstep : i == latitudes ? longitude - longitudehalfstep : longitude);
-					uvs.emplace_back(u / (2.0 * M_PI) * radius, 1.f - (float)(i) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor);
+					uvs.emplace_back(u / (2.0 * std::numbers::pi) * radius, 1.f - (float)(i) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor);
 					if ((i == 0) || (j == 0))
 					{
 						++index;

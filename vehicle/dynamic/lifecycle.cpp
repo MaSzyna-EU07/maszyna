@@ -56,7 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 
-const float maxrot = (float)(M_PI / 3.0); // 60°
+const float maxrot = (float)(std::numbers::pi / 3.0); // 60°
 
 bool TDynamicObject::bDynamicRemove { false };
 

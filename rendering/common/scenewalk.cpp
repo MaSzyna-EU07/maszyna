@@ -3560,7 +3560,7 @@ void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
 		::glPushMatrix();
 		::glLoadIdentity();
 		::glTranslatef(center.x, center.y, center.z);
-		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / std::numbers::pi, 0.0, 1.0, 0.0);
 		// the billboard is 2.5 m across: the flash some 0.6..1 m
 		auto const scale{0.25f + 0.15f * strength};
 		::glScalef(scale, scale, scale);
@@ -3761,7 +3761,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					::glPushMatrix();
 					::glLoadIdentity(); // macierz jedynkowa
 					::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
-					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
+					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / std::numbers::pi, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
 
 					auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
 					                           Submodel->f4Diffuse :
