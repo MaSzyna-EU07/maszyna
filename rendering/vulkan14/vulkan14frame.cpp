@@ -1320,6 +1320,7 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.pushed_draw = ~0u;
 	draw.block = ~0u;
 	draw.cullface = true;
+	draw.twosided = false;
 	draw.glare = false;
 	draw.additive = false;
 	draw.depthmask_off = false;
@@ -1388,11 +1389,6 @@ void vulkan14_renderer::upload_light_header()
 		m_draw->light_offset = static_cast<std::uint32_t>(slice.offset);
 		m_draw->set_dirty = true;
 	}
-}
-
-void vulkan14_renderer::upload_lights()
-{
-	upload_light_header();
 }
 
 void vulkan14_renderer::setup_matrices()
@@ -5198,7 +5194,7 @@ void vulkan14_renderer::update_screenshot()
 	auto const *rgba{scene.screenshot->mapped()};
 	// rgb rows as glReadPixels() of the opengl renderer gives them: the rows of the images are those of opengl (decision K8),
 	// while those of the window, flipped into it, start at the top
-	auto *image = new char[static_cast<std::size_t>(width) * height * 3];
+	auto image = std::make_unique<char[]>(static_cast<std::size_t>(width) * height * 3);
 	std::size_t const red{scene.screenshotBgra ? 2u : 0u};
 	std::size_t const blue{2u - red};
 	for (std::size_t row = 0; row < static_cast<std::size_t>(height); ++row)
@@ -5214,7 +5210,7 @@ void vulkan14_renderer::update_screenshot()
 		}
 	}
 	scene.screenshot.reset();
-	screenshot_manager::save(image, width, height);
+	screenshot_manager::save(std::move(image), width, height);
 }
 
 // textures used only by vehicles farther than gfx.textures.releasedistance times the draw range give their images back

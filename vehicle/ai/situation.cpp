@@ -239,24 +239,22 @@ void TController::controlPantographsIdle( bool const useRegularPantographLayout 
     if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
     {
         // the pantographs stay as they are
+        return;
+    }
+    // spending a longer at a stop, raise also front pantograph
+    if (iDirection >= 0 && useRegularPantographLayout)
+    {
+        // jak jedzie w kierunku sprzęgu 0
+        if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
+        {
+            cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
+        }
     }
     else
     {
-        // spending a longer at a stop, raise also front pantograph
-        if (iDirection >= 0 && useRegularPantographLayout)
+        if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
         {
-            // jak jedzie w kierunku sprzęgu 0
-            if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
-            {
-                cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-            }
-        }
-        else
-        {
-            if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
-            {
-                cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
-            }
+            cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
         }
     }
 }

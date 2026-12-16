@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "audio/sound.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
@@ -131,6 +132,34 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     return *this;
 }
 
+namespace {
+
+// the threshold of the chunk a numbered key of a sound is for (soundN:, pitchN:). a key whose number can't be read
+// ("sound-:") is logged and gives nothing: the entry is left out, rather than taken as 0, where it would retune the
+// chunk of sound0: or put a second one at its threshold
+std::optional<int> chunk_threshold( std::string const &Key, cParser const &Input ) {
+    auto const number { data_number::numbered_key( Key ) };
+    if( false == number.value.has_value() ) {
+        ErrorLog( std::format( R"(Bad data: the key "{}" in {} has no number to read, the entry is left out)", Key, data_number::where( Input ) ), logtype::sound );
+    }
+    return number.value;
+}
+
+// a chunk of the sound read from Files at the Threshold, none for a key without a number
+template<typename Chunks_>
+void add_chunk( Chunks_ &Chunks, std::optional<int> const Threshold, std::string const &Files ) {
+    if( false == Threshold.has_value() ) {
+        return;
+    }
+    Chunks.emplace_back( typename Chunks_::value_type {
+        // sound data
+        { audio::renderer.fetch_buffer( Files ), {} },
+        // chunk data
+        { *Threshold, 0, 0, 1.f } } );
+}
+
+} // namespace
+
 // imports member data pair from the config file
 bool
 sound_source::deserialize_mapping( cParser &Input ) {
@@ -173,15 +202,10 @@ sound_source::deserialize_mapping( cParser &Input ) {
     else if( key.starts_with("sound") ) {
         // sound chunks, defined with key soundX where X = activation threshold
         auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
         if( indexstart != std::string::npos ) {
             // NOTE: we'll sort the chunks at the end of deserialization
-            m_soundchunks.emplace_back(
-                soundchunk_pair {
-                    // sound data
-                    { audio::renderer.fetch_buffer( deserialize_random_set( Input, "\n\r\t ,;" ) ), {} },
-                    // chunk data
-                    { std::stoi( key.substr( indexstart, indexend - indexstart ) ), 0, 0, 1.f } } );
+            auto const threshold { chunk_threshold( key, Input ) };
+            add_chunk( m_soundchunks, threshold, deserialize_random_set( Input, "\n\r\t ,;" ) );
         }
     }
     else if( key == "pitchvariation:" ) {
@@ -201,9 +225,9 @@ sound_source::deserialize_mapping( cParser &Input ) {
 	else if ( key.starts_with("pitch") ) {
         // sound chunk pitch, defined with key pitchX where X = activation threshold
         auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
         if( indexstart != std::string::npos ) {
-            auto const index { std::stoi( key.substr( indexstart, indexend - indexstart ) ) };
+            // a key without a number to read gives nothing, which matches no chunk: its pitch is read and dropped
+            auto const index { chunk_threshold( key, Input ) };
             auto const pitch { Input.getToken<float>( false, "\n\r\t ,;" ) };
             for( auto &[chunkbuffer, chunkdata] : m_soundchunks ) {
                 if( chunkdata.threshold == index ) {

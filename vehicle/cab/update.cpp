@@ -101,7 +101,7 @@ void tripConverterOverload(physics::Vehicle *controlled)
 {
 	controlled->converter.Overload();
 	if (controlled->TrainType() != train_type::emu)
-		controlled->MainSwitch(false, controlled->TrainType() == train_type::emu ? range_t::unit : range_t::local);
+		controlled->MainSwitch(false, range_t::local);
 }
 
 // the voltage across the motors shown by its gauge
@@ -193,7 +193,7 @@ void updateBrakingStageLamp(TTrain &train)
 		{
 			train.btLampkaHamowanie1zes.Turn(true);
 		}
-		if (controlled->brakes.cylinderPressure < 0.75f)
+		if (occupied->brakes.cylinderPressure < 0.75f)
 		{
 			train.btLampkaHamowanie1zes.Turn(false);
 		}
@@ -350,6 +350,26 @@ bool instrumentLightActive(TTrain const &train)
 	                   train.InstrumentLightActive;
 }
 
+#ifdef _WIN32
+// the position of the driver's brake valve handle the first analog input of the console (PoKeys) sets
+double brakeHandleFromConsole(physics::Vehicle const &occupied)
+{
+	double b = Console::AnalogCalibrateGet(0);
+	if (occupied.brakes.config.driverValveType == TBrakeHandle::FV4a)
+	{
+		b = b * 8.0 - 2.0;
+		return safe_clamp(b, -2.0, (double)occupied.brakes.config.handlePositions); // przycięcie zmiennej do granic
+	}
+	if (occupied.brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
+	{
+		b = b * 7.0 - 1.0;
+		return safe_clamp(b, -1.0, (double)occupied.brakes.config.handlePositions); // przycięcie zmiennej do granic
+	}
+	b = b * (occupied.brakes.driverValve->GetPos(bh_MAX) - occupied.brakes.driverValve->GetPos(bh_MIN)) + occupied.brakes.driverValve->GetPos(bh_MIN);
+	return safe_clamp(b, occupied.brakes.driverValve->GetPos(bh_MIN), occupied.brakes.driverValve->GetPos(bh_MAX)); // przycięcie zmiennej do granic
+}
+#endif
+
 } // namespace
 
 bool TTrain::Update(double const Deltatime)
@@ -402,7 +422,7 @@ bool TTrain::Update(double const Deltatime)
 
 	// wyprowadzenie sygnałów dla haslera na PoKeys (zaznaczanie na taśmie)
 	btHaslerBrakes.Turn(occupied->brakes.cylinderPressure > 0.4); // ciśnienie w cylindrach
-	btHaslerCurrent.Turn(occupied->Im != 0.0); // prąd na silnikach
+	btHaslerCurrent.Turn(controlled->Im != 0.0); // prąd na silnikach
 
 	updateCabLightLevels();
 
@@ -518,11 +538,11 @@ void TTrain::updateTimers(double const Deltatime)
 	}
 
 	// train measurement timer
-	if (trainLenghtMeasureTimer >= 0.f)
+	if (trainLengthMeasureTimer >= 0.f)
 	{
-		trainLenghtMeasureTimer -= static_cast<float>(Deltatime);
-		if (trainLenghtMeasureTimer < 0.f)
-			trainLenghtMeasureTimer = -1.f;
+		trainLengthMeasureTimer -= static_cast<float>(Deltatime);
+		if (trainLengthMeasureTimer < 0.f)
+			trainLengthMeasureTimer = -1.f;
 	}
 
 	// battery timer
@@ -1226,6 +1246,7 @@ void TTrain::turnOffLamps()
 	btLampkaNadmSil.Turn(false);
 	btLampkaUkrotnienie.Turn(false);
 	btLampkaHamPosp.Turn(false);
+	btLampkaNadmWent.Turn(false);
 	btLampkaBoczniki.Turn(false);
 	btLampkaBocznik1.Turn(false);
 	btLampkaBocznik2.Turn(false);
@@ -1315,29 +1336,26 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 		if (controlled->Couplers[0].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() < 0)
 			tmp = DynamicObject->PrevConnected();
 
-		if (tmp)
+		if (tmp != nullptr && lowvoltagepower)
 		{
-			if (lowvoltagepower)
-			{
-				updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
-			}
-			else // wylaczone
-			{
-				btLampkaWylSzybkiB.Turn(false);
-				btLampkaWylSzybkiBOff.Turn(false);
-				btLampkaOporyB.Turn(false);
-				btLampkaStycznB.Turn(false);
-				btLampkaSprezarkaB.Turn(false);
-				btLampkaSprezarkaBOff.Turn(false);
-				btLampkaBezoporowaB.Turn(false);
-				btLampkaHamowanie2zes.Turn(false);
-				btLampkaNadmPrzetwB.Turn(false);
-				btLampkaPrzetwB.Turn(false);
-				btLampkaPrzetwBOff.Turn(false);
-				btLampkaHVoltageB.Turn(false);
-				btLampkaMalfunctionB.Turn(false);
-				btLampkaGensetB.Turn(false);
-			}
+			updatePoweredSecondUnitLamps(*this, tmp, fTachoVelocity);
+		}
+		else // no low voltage, or no second unit
+		{
+			btLampkaWylSzybkiB.Turn(false);
+			btLampkaWylSzybkiBOff.Turn(false);
+			btLampkaOporyB.Turn(false);
+			btLampkaStycznB.Turn(false);
+			btLampkaSprezarkaB.Turn(false);
+			btLampkaSprezarkaBOff.Turn(false);
+			btLampkaBezoporowaB.Turn(false);
+			btLampkaHamowanie2zes.Turn(false);
+			btLampkaNadmPrzetwB.Turn(false);
+			btLampkaPrzetwB.Turn(false);
+			btLampkaPrzetwBOff.Turn(false);
+			btLampkaHVoltageB.Turn(false);
+			btLampkaMalfunctionB.Turn(false);
+			btLampkaGensetB.Turn(false);
 		}
 	}
 }
@@ -1399,49 +1417,28 @@ void TTrain::updateBrakeControllers()
 	if (ggBrakeCtrl.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag() ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
-		                              false && Global.fCalibrateIn[0][1] != 0.0) // nie blokujemy AI
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
+		    && Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/ && Global.fCalibrateIn[0][1] != 0.0)
 		{ // Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
-			if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * 8.0 - 2.0;
-				b = safe_clamp(b, -2.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
-			else if (occupied->brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * 7.0 - 1.0;
-				b = safe_clamp(b, -1.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
-			else
-			{
-				double b = Console::AnalogCalibrateGet(0);
-				b = b * (occupied->brakes.driverValve->GetPos(bh_MAX) - occupied->brakes.driverValve->GetPos(bh_MIN)) + occupied->brakes.driverValve->GetPos(bh_MIN);
-				b = safe_clamp(b, occupied->brakes.driverValve->GetPos(bh_MIN), occupied->brakes.driverValve->GetPos(bh_MAX)); // przycięcie zmiennej do granic
-				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
-				occupied->BrakeLevelSet(b);
-			}
+			auto const b{brakeHandleFromConsole(*occupied)};
+			ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
+			occupied->BrakeLevelSet(b);
 		}
 		else
 #endif
 		{
 			// standardowa prodedura z kranem powiązanym z klawiaturą
 			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
-			ggBrakeCtrl.Update();
 		}
+		ggBrakeCtrl.Update();
 	}
 
 	if (ggLocalBrake.SubModel != nullptr)
 	{
 #ifdef _WIN32
 		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
-		    && occupied->brakes.config.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
+		    && occupied->brakes.config.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[1][1] != 0.0)
 		{
 			// Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console

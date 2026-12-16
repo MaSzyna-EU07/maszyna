@@ -588,6 +588,103 @@ TEST_CASE("trees: the leaves are lit out of the crown on both sides, and deeper 
 	CHECK(text.str().find("Name: lod0_leaves2") != std::string::npos);
 }
 
+namespace
+{
+
+// the triangles of each submodel of a text model, by its name
+std::vector<std::pair<std::string, std::size_t>> submodel_triangles(std::string const &Text)
+{
+	std::vector<std::pair<std::string, std::size_t>> submodels;
+	std::istringstream in{Text};
+	std::string line;
+	std::string name;
+	while (std::getline(in, line))
+	{
+		if (line.starts_with("Name: "))
+			name = line.substr(6);
+		else if (line.starts_with("NumIndices: "))
+			submodels.emplace_back(name, static_cast<std::size_t>(std::stoul(line.substr(12))) / 3);
+	}
+	return submodels;
+}
+
+} // namespace
+
+TEST_CASE("trees: only the leaves of a tree of the generator are drawn from both sides, every other submodel is culled")
+{
+	constexpr std::string_view tree{"models/treegenx/summer_40_g16/dab_szypulkowy_h14_o_v2"};
+	CHECK(trees::two_sided_submodel(tree, "lod0_leaves0"));
+	CHECK(trees::two_sided_submodel(tree, "lod3_leaves2"));
+	CHECK(trees::two_sided_submodel("treegenx/brzoza_h12_o_v1", "lod1_twigs"));
+	// the wood and the petals, written with a back of their own, are culled
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_bark"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_branches"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_flowers"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_fruits"));
+	// a model which isn't a tree of the generator keeps its culling whatever its submodels are named
+	CHECK_FALSE(trees::two_sided_submodel("models/drzewa/dab01", "lod0_leaves0"));
+	CHECK_FALSE(trees::two_sided_submodel("models/moje/treegenx/dab", "lod0_twigs"));
+	CHECK_FALSE(trees::two_sided_submodel("", "lod0_leaves0"));
+}
+
+TEST_CASE("trees: only the textures of the leaves of a tree of the generator let the sun through")
+{
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves0"));
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves2.tga"));
+	CHECK(trees::translucent_leaves("Models\\TreeGenX\\winter_100_g16\\topola_wloska_leaves1"));
+	// the bark and the twigs of the tree, and a fourth shade nobody writes
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_bark"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_twig"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves3"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves"));
+	// the leaves of any other model are drawn as they always were
+	CHECK_FALSE(trees::translucent_leaves("models/drzewa/dab_leaves0"));
+	CHECK_FALSE(trees::translucent_leaves("textures/l61_plants/drzewo1024a"));
+	CHECK_FALSE(trees::translucent_leaves(""));
+}
+
+TEST_CASE("trees: the leaves are written once, the petals with their backs, and the nearest level has far fewer triangles")
+{
+	// the plum in the spring: its leaves and its flowers
+	auto const plum{species_named("mirabelka")};
+	auto const tree{tree_of(plum, 5)};
+	auto const skeleton{trees::grow(plum, tree)};
+	auto const share{trees::pool_settings{}.share};
+	auto const mesh{trees::build_mesh(skeleton, plum, tree, 0, share)};
+	auto const *leaves{mesh.find(trees::part::leaves)};
+	auto const *flowers{mesh.find(trees::part::flowers)};
+	REQUIRE(leaves != nullptr);
+	REQUIRE(flowers != nullptr);
+	REQUIRE(flowers->two_sided);
+	REQUIRE_FALSE(flowers->lit_as_crown);
+	trees::export_settings settings;
+	settings.time = trees::season::summer;
+	std::ostringstream summer;
+	trees::write_t3d(summer, std::vector<trees::tree_mesh>{mesh}, plum, settings);
+	// in the summer every leaf is on, each in one of the shades
+	std::size_t leafTriangles{0};
+	std::size_t written{0};
+	for (auto const &[name, triangles] : submodel_triangles(summer.str()))
+	{
+		written += triangles;
+		if (trees::seen_from_both_sides(name))
+			leafTriangles += triangles;
+	}
+	CHECK(leafTriangles == leaves->indices.size() / 3);
+	// the leaves were written twice before: of the nearest level as it was, about two in five triangles are gone
+	auto const before{written + leafTriangles};
+	MESSAGE("level 0 of the plum: ", written, " triangles, ", before, " with the leaves written twice");
+	CHECK(static_cast<double>(written) < 0.7 * static_cast<double>(before));
+	// the flowers of the spring keep their backs, which face the other way
+	settings.time = trees::season::spring;
+	std::ostringstream spring;
+	trees::write_t3d(spring, std::vector<trees::tree_mesh>{mesh}, plum, settings);
+	auto const submodels{submodel_triangles(spring.str())};
+	auto const flowersWritten{std::ranges::find(submodels, std::string{"lod0_flowers"}, &std::pair<std::string, std::size_t>::first)};
+	REQUIRE(flowersWritten != submodels.end());
+	CHECK(flowersWritten->second == 2 * (flowers->indices.size() / 3));
+}
+
 TEST_CASE("trees: a number of a profile out of its bounds is brought into them, one which isn't a number leaves what was there")
 {
 	std::string error;

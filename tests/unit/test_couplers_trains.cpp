@@ -71,7 +71,8 @@ TEST_CASE("couplers: coupled by hand, touching or apart, of the same kind or not
 }
 
 TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with the hoses alone, or broken") {
-	using Coupling::coupler, Coupling::brakeHose;
+	using Coupling::coupler;
+	using Coupling::brakeHose;
 	constexpr auto noCoupling{Coupling::none};
 	struct state {
 		char const *name;

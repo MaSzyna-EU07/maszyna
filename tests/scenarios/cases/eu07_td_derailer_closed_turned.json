@@ -1,0 +1,46 @@
+{
+  "description": "eu07_td_derailer_closed with the EU07 turned, running with its rear end first: the bogie that gets onto the derailer first derails it, whichever end of the vehicle it is.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_a",
+    "offset": "190",
+    "velocity": "15",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "2",
+    "start_events": "autotest_wk_stop",
+    "wk_a_events": "",
+    "signal": "",
+    "standing": [
+      "trainset none tdo_n1734 0.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "consist": "node -1 0 {{vehicle}}_wk dynamic pkp\\4e_v1 4e-004 4e -1 nobody 3 0 enddynamic"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "derails_at",
+      "vehicle": "{{vehicle}}_wk",
+      "point": [
+        -150.0,
+        695.7
+      ],
+      "max_distance": 1.0
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_wk\\S* derailed \\(end_of_track\\) on track autotest_wk at 1[45] km/h"
+    }
+  ]
+}

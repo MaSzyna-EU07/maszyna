@@ -1120,7 +1120,7 @@ std::string const expectedRecognize{R"==(== one sample
 == two grades meeting bare
   join=se points=3
   0 100 R0
-  300 101.5 R714 set
+  300 101.5 R0 set
   600 100.9 R0
 == two grades meeting bare, the gap between them too short for a curve
   join=se points=3
@@ -1254,4 +1254,19 @@ TEST_CASE("grade line: the humps of the ground") {
 
 TEST_CASE("grade line: the line fit_ground lays onto the ground") {
 	CHECK(fitted(fitCases()) == expectedFit);
+}
+
+TEST_CASE("grade line: recognize, a change of grade the track passes right through has no curve") {
+	// a level grade and one of 5 per mille meeting bare at 230 m, the grades between 200 and 260 told wrong: the gap between
+	// the two grades read gives a radius of its own, which the sagitta, the track through the very point, takes back to none.
+	// A sagitta of a few nanometres made it none before too; one of exactly 0 left the radius of the gap
+	auto samples{sampled(lineOf({{0.0, 100.0}, {230.0, 100.0}, {600.0, 101.85}}), 5.0)};
+	for (std::size_t i = 40; i <= 52; ++i) {
+		samples.grades[i] = i % 2 == 0 ? 0.012 : -0.008;
+	}
+	auto const read{profile::recognize(samples.chainages, samples.elevations, samples.grades, profile::recognition{})};
+	CAPTURE(dump(read));
+	REQUIRE(read.points.size() == 3);
+	CHECK(read.points[1].chainage == doctest::Approx(230.0).epsilon(1e-6));
+	CHECK(read.points[1].radius == 0.0);
 }

@@ -228,7 +228,7 @@ void submodel_builder::reportUndrawnPrimitives(std::uint32_t const Index) {
 		return;
 	m_meshesreported[meshindex] = true;
 	auto const nodename{node.name != eu07m::no_index ? std::string{m_model.string(node.name)} : std::format("#{}", Index)};
-	ErrorLog(std::format("Bad model: \"{}\": the mesh of the node \"{}\" has {} primitives, only the first one is drawn", m_filename, nodename, mesh.primitive_count),
+	ErrorLog(std::format(R"(Bad model: "{}": the mesh of the node "{}" has {} primitives, only the first one is drawn)", m_filename, nodename, mesh.primitive_count),
 	         logtype::model);
 }
 
@@ -285,15 +285,14 @@ void submodel_builder::geometry(eu07m::primitive_record const &Primitive, legacy
 	m_indexoffset += Submodel.m_geometry.index_count;
 	vertex_count += Submodel.m_geometry.vertex_count;
 	index_count += Submodel.m_geometry.index_count;
-	m_jobs.push_back({&Primitive, Parts.stars, &Submodel});
+	m_jobs.emplace_back(&Primitive, Parts.stars, &Submodel);
 }
 
 void submodel_builder::fill(geometry_job const &Job) const {
 	auto const &primitive{*Job.primitive};
 	auto &submodel{*Job.submodel};
 	auto const stars{false == Job.stars.empty()};
-	auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()};
-	if (userdata) {
+	if (auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()}; userdata) {
 		submodel.Userdata.clear();
 		submodel.Userdata.reserve(primitive.vertex_count);
 		for (auto const &data : std::span{m_model.vertex_userdata}.subspan(primitive.base_vertex, primitive.vertex_count))
@@ -469,10 +468,11 @@ animation::clip make_clip(eu07m::model const &Model, eu07m::clip_record const &R
 		auto const index{static_cast<int>(clip.tracks.size())};
 		clip.tracks.push_back(make_track(Model, record));
 		auto &node{node_entry(clip, Model, record.node)};
+		using enum eu07m::track_path;
 		switch (record.path) {
-			case eu07m::track_path::translation: node.translation = index; break;
-			case eu07m::track_path::rotation: node.rotation = index; break;
-			case eu07m::track_path::scale: node.scale = index; break;
+			case translation: node.translation = index; break;
+			case rotation: node.rotation = index; break;
+			case scale: node.scale = index; break;
 		}
 	}
 	return clip;
@@ -630,8 +630,8 @@ model_read read_model(std::string const &FileName, bool const Streamable, eu07m:
 	options.blocks = eu07m::store_source(eu07m::family_store(FileName));
 	std::error_code sizeerror;
 	auto const filesize{std::filesystem::file_size(FileName, sizeerror)};
-	auto const largeenough{(false == bool(sizeerror)) && (filesize >= static_cast<std::uint64_t>(std::max(0, Global.modelstreaming_minsize)) * 1024)};
-	if (Streamable && largeenough && GfxRenderer->Streams_Geometry()) {
+	if (auto const largeenough{(false == bool(sizeerror)) && (filesize >= static_cast<std::uint64_t>(std::max(0, Global.modelstreaming_minsize)) * 1024)};
+	    Streamable && largeenough && GfxRenderer->Streams_Geometry()) {
 		auto structure{options};
 		structure.streams = false;
 		auto const structureread{eu07m::read_file(FileName, Model, structure)};
@@ -916,7 +916,7 @@ void TModel3d::SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bo
 		Submodel.iFlags &= ~0x3Fu;
 		editor_material(Submodel, Look.map, NewMap);
 		if (Submodel.m_material > 0) {
-			if (auto const selfillum{GfxRenderer->Material(Submodel.m_material)->GetSelfillum()}; selfillum)
+			if (auto const selfillum{GfxRenderer->Material(Submodel.m_material)->GetSelfillum()}; selfillum.has_value())
 				Submodel.fLight = *selfillum;
 		}
 		// an animation of the kind keeps its matrix, which a part with none is given
@@ -950,9 +950,10 @@ bool TModel3d::ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset)
 		vertex.position += Offset;
 	gfx::userdata_array userdata{Submodel.Userdata};
 	gfx::index_array indices{GfxRenderer->Indices(geometry)};
-	auto const replaced{indices.empty() ? GfxRenderer->Replace(vertices, userdata, geometry, Submodel.eType < TP_ROTATOR ? Submodel.eType : GL_POINTS)
-	                                    : GfxRenderer->Replace_Indexed(indices, vertices, userdata, geometry)};
-	if (false == replaced)
+	auto const primitive{Submodel.eType < TP_ROTATOR ? Submodel.eType : GL_POINTS};
+	if (auto const replaced{indices.empty() ? GfxRenderer->Replace(vertices, userdata, geometry, primitive)
+	                                        : GfxRenderer->Replace_Indexed(indices, vertices, userdata, geometry)};
+	    false == replaced)
 		return false;
 	for (auto &vertex : Submodel.Vertices)
 		vertex.position += Offset;

@@ -7,11 +7,13 @@
 #include <map>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <locale>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace catenary {
 
@@ -78,7 +80,7 @@ type_registry &types() {
 }
 
 void type_registry::directory( std::string_view Path ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     m_directory = Path;
     if( false == m_directory.empty() && m_directory.back() != '/' && m_directory.back() != '\\' ) { m_directory += '/'; }
 }
@@ -106,14 +108,17 @@ void type_registry::load_tables() {
         if( line.empty() || line[ 0 ] == '#' ) { continue; }
         std::istringstream stream { line };
         stream.imbue( std::locale::classic() );
-        std::string kind, key;
+        std::string kind;
+        std::string key;
         stream >> kind >> key;
         if( kind == "wire" ) {
-            double mass { 0.0 }, diameter { 0.0 };
+            double mass { 0.0 };
+            double diameter { 0.0 };
             stream >> mass >> diameter;
             if( stream.fail() || mass <= 0.0 ) { report( std::format( "Catenary: bad wire entry in \"{}\" (line {})", filename, linenumber ) ); continue; }
             // dalej opcjonalnie: przekrój mm² i moduł sprężystości GPa
-            double area { 0.0 }, modulus { 0.0 };
+            double area { 0.0 };
+            double modulus { 0.0 };
             if( stream >> area ) { stream >> modulus; }
             m_wires[ key ] = { mass, diameter * 0.001, std::max( 0.0, area ) * 1e-6, std::max( 0.0, modulus ) * 1e9 };
         }
@@ -133,29 +138,56 @@ void type_registry::load_tables() {
     }
 }
 
-std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
-    auto const filename { m_directory + "traction_" + Symbol + ".txt" };
-    std::ifstream file { filename };
-    if( !file ) {
-        report( "Catenary: unknown network type \"" + Symbol + "\", can't open file \"" + filename + "\"" );
-        return nullptr;
+namespace {
+
+// typ sieci z wpisów jego pliku
+class type_reader {
+public:
+    using wire_map = std::map<std::string, wire_data, std::less<>>;
+    using spacing_map = std::map<std::string, std::map<int, std::vector<double>>, std::less<>>;
+
+    type_reader( std::istream &File, wire_map const &Wires, spacing_map const &Spacing, std::function<void( std::string const & )> Warn, network_definition &Definition )
+        : wires( Wires ), spacing( Spacing ), warn( std::move( Warn ) ), definition( Definition ), type( Definition.type ) {
+        std::string line;
+        while( std::getline( File, line ) ) {
+            line = strip_comment( line );
+            auto const colon { line.find( ':' ) };
+            if( colon == std::string::npos ) { continue; } // nawiasy, puste wiersze
+            values[ trim( line.substr( 0, colon ) ) ] = trim( line.substr( colon + 1 ) );
+        }
     }
-    std::map<std::string, std::string, std::less<>> values;
-    std::string line;
-    while( std::getline( file, line ) ) {
-        line = strip_comment( line );
-        auto const colon { line.find( ':' ) };
-        if( colon == std::string::npos ) { continue; } // nawiasy, puste wiersze
-        values[ trim( line.substr( 0, colon ) ) ] = trim( line.substr( colon + 1 ) );
+    // false, gdy typ jest niekompletny albo błędny
+    bool read() {
+        double value { 0.0 };
+        if( number( "traction_code", value, false ) ) { type.code = static_cast<int>( value ); }
+        if( number( "contact_wire_num", value, true ) ) { type.contact_count = static_cast<int>( value ); }
+        if( number( "catenary_wire_num", value, true ) ) { type.messenger_count = static_cast<int>( value ); }
+        if( wire( "contact_wire", definition.contact_wire, true ) ) { type.contact_mass = definition.contact_wire.mass; }
+        if( wire( "catenary_wire", definition.messenger_wire, true ) ) { type.messenger_mass = definition.messenger_wire.mass; }
+        read_messenger_metal();
+        if( number( "catenary_tension", value, true ) ) { type.messenger_tension = value * dan; }
+        number( "contact_wire_spacing", definition.contact_spacing, false );
+        number( "catenary_stack", type.messenger_stack, false );
+        number( "hanger_mass", type.hanger_mass, false );
+        number( "height", type.structure_height, true );
+        number( "y_hanger_correction", type.y_hanger_drop, false );
+        number( "y_junction_drop", type.y_junction_drop, false );
+        number( "y_plan_offset", definition.y_plan_offset, false );
+        if( number( "contact_tension", value, false ) ) { type.contact_tension = value * dan; }
+        read_hanger_wire();
+        read_y();
+        read_hanger_table();
+        if( good ) { check_ranges(); }
+        return good;
     }
-    bool good { true };
-    auto const warn = [ & ]( std::string const &Reason ) { report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason ); };
-    auto const fail = [ & ]( std::string const &Reason ) {
+
+private:
+    void fail( std::string const &Reason ) {
         warn( Reason );
         good = false;
-    };
+    }
     // zły zapis wpisu wymaganego psuje typ; opcjonalnego jest zgłaszany, a typ zostaje z wartością domyślną
-    auto const number = [ & ]( char const *Key, double &Value, bool const Required ) {
+    bool number( char const *Key, double &Value, bool const Required ) {
         auto const lookup { values.find( Key ) };
         if( lookup == values.end() || lookup->second.empty() ) {
             if( Required ) { fail( std::string( "missing entry \"" ) + Key + "\"" ); }
@@ -166,56 +198,41 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         if( Required ) { fail( std::string( "entry \"" ) + Key + "\" is not a number" ); }
         else { warn( std::string( "entry \"" ) + Key + "\" is not a number, it is left out" ); }
         return false;
-    };
-    auto const wire = [ & ]( char const *Key, wire_data &Wire, bool const Required ) {
+    }
+    bool wire( char const *Key, wire_data &Wire, bool const Required ) {
         auto const lookup { values.find( Key ) };
         if( lookup == values.end() || lookup->second.empty() ) {
             if( Required ) { fail( std::string( "missing entry \"" ) + Key + "\"" ); }
             return false;
         }
-        auto const data { m_wires.find( lookup->second ) };
-        if( data == m_wires.end() ) { fail( "wire \"" + lookup->second + "\" isn't listed in traction_tables.txt" ); return false; }
+        auto const data { wires.find( lookup->second ) };
+        if( data == wires.end() ) { fail( "wire \"" + lookup->second + "\" isn't listed in traction_tables.txt" ); return false; }
         Wire = data->second;
         return true;
-    };
-
-    auto definition { std::make_unique<network_definition>() };
-    auto &type { definition->type };
-    type.symbol = Symbol;
-    double value { 0.0 };
-    if( number( "traction_code", value, false ) ) { type.code = static_cast<int>( value ); }
-    if( number( "contact_wire_num", value, true ) ) { type.contact_count = static_cast<int>( value ); }
-    if( number( "catenary_wire_num", value, true ) ) { type.messenger_count = static_cast<int>( value ); }
-    if( wire( "contact_wire", definition->contact_wire, true ) ) { type.contact_mass = definition->contact_wire.mass; }
-    if( wire( "catenary_wire", definition->messenger_wire, true ) ) { type.messenger_mass = definition->messenger_wire.mass; }
-    if( auto const metal { values.find( "catenary_wire_metal" ) }; metal != values.end() ) {
-        if( metal->second == "steel" ) { definition->messenger_metal = rope_metal::steel; }
-        else if( metal->second == "bronze" ) { definition->messenger_metal = rope_metal::bronze; }
+    }
+    void read_messenger_metal() {
+        auto const metal { values.find( "catenary_wire_metal" ) };
+        if( metal == values.end() ) { return; }
+        if( metal->second == "steel" ) { definition.messenger_metal = rope_metal::steel; }
+        else if( metal->second == "bronze" ) { definition.messenger_metal = rope_metal::bronze; }
         else if( metal->second != "copper" ) { fail( "entry \"catenary_wire_metal\" has to be copper, steel or bronze" ); }
     }
-    if( number( "catenary_tension", value, true ) ) { type.messenger_tension = value * dan; }
-    number( "contact_wire_spacing", definition->contact_spacing, false );
-    number( "catenary_stack", type.messenger_stack, false );
-    number( "hanger_mass", type.hanger_mass, false );
-    number( "height", type.structure_height, true );
-    number( "y_hanger_correction", type.y_hanger_drop, false );
-    number( "y_junction_drop", type.y_junction_drop, false );
-    number( "y_plan_offset", definition->y_plan_offset, false );
-    if( number( "contact_tension", value, false ) ) { type.contact_tension = value * dan; }
-    {
-        // linka wieszaków: domyślnie L10, jak na kartach wieszaków; nieznana jest zgłaszana i zostaje L10
+    // linka wieszaków: domyślnie L10, jak na kartach wieszaków; nieznana jest zgłaszana i zostaje L10
+    void read_hanger_wire() {
         auto const lookup { values.find( "hanger_wire" ) };
         auto const name { lookup != values.end() && false == lookup->second.empty() ? lookup->second : std::string( "L10" ) };
-        auto data { m_wires.find( name ) };
-        if( data == m_wires.end() ) {
+        auto data { wires.find( name ) };
+        if( data == wires.end() ) {
             warn( "hanger wire \"" + name + "\" isn't listed in traction_tables.txt, " + ( name != "L10" ? "L10 is used" : "the hangers have no wire data" ) );
-            data = m_wires.find( "L10" );
+            data = wires.find( "L10" );
         }
-        if( data != m_wires.end() ) { definition->hanger_wire = data->second; }
+        if( data != wires.end() ) { definition.hanger_wire = data->second; }
     }
-    if( number( "y_tension", value, false ) && value > 0.0 ) {
+    void read_y() {
+        double value { 0.0 };
+        if( false == ( number( "y_tension", value, false ) && value > 0.0 ) ) { return; }
         type.y_tension = value * dan;
-        if( wire( "y_wire", definition->y_wire, true ) ) { type.y_mass = definition->y_wire.mass; }
+        if( wire( "y_wire", definition.y_wire, true ) ) { type.y_mass = definition.y_wire.mass; }
         // pary: najmniejsza rozpiętość, długość Y; zapisane malejąco wg rozpiętości
         auto const lookup { values.find( "y_length" ) };
         auto const pairs { lookup != values.end() ? to_numbers( lookup->second ) : std::vector<double>{} };
@@ -224,20 +241,44 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         std::sort( type.y_length_by_span.begin(), type.y_length_by_span.end(), []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
         if( type.y_tension >= type.messenger_tension ) { fail( R"("y_tension" has to be lower than "catenary_tension")" ); }
     }
-    {
+    void read_hanger_table() {
         auto const lookup { values.find( "hanger_table" ) };
-        if( lookup == values.end() || lookup->second.empty() ) { fail( "missing entry \"hanger_table\"" ); }
-        else {
-            definition->hanger_table = lookup->second;
-            if( !m_spacing.contains( definition->hanger_table ) ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
+        if( lookup == values.end() || lookup->second.empty() ) {
+            fail( "missing entry \"hanger_table\"" );
+            return;
         }
+        definition.hanger_table = lookup->second;
+        if( !spacing.contains( definition.hanger_table ) ) { fail( "hanger table \"" + definition.hanger_table + "\" isn't listed in traction_tables.txt" ); }
     }
-    if( good ) {
+    void check_ranges() {
         if( type.contact_count < 1 || type.contact_count > 2 ) { fail( "\"contact_wire_num\" has to be 1 or 2" ); }
         if( type.messenger_count < 1 || type.messenger_count > 2 ) { fail( "\"catenary_wire_num\" has to be 1 or 2" ); }
         if( type.messenger_tension <= 0.0 ) { fail( "\"catenary_tension\" has to be greater than zero" ); }
     }
-    if( false == good ) { return nullptr; }
+
+    std::map<std::string, std::string, std::less<>> values;
+    wire_map const &wires;
+    spacing_map const &spacing;
+    std::function<void( std::string const & )> warn;
+    network_definition &definition;
+    network_type &type;
+    bool good { true };
+};
+
+} // namespace
+
+std::unique_ptr<network_definition> type_registry::load_type( std::string const &Symbol ) {
+    auto const filename { m_directory + "traction_" + Symbol + ".txt" };
+    std::ifstream file { filename };
+    if( !file ) {
+        report( "Catenary: unknown network type \"" + Symbol + "\", can't open file \"" + filename + "\"" );
+        return nullptr;
+    }
+    auto definition { std::make_unique<network_definition>() };
+    definition->type.symbol = Symbol;
+    auto const warn = [ & ]( std::string const &Reason ) { report( "Catenary: network type \"" + Symbol + "\" (file \"" + filename + "\"): " + Reason ); };
+    type_reader reader { file, m_wires, m_spacing, warn, *definition };
+    if( false == reader.read() ) { return nullptr; }
     return definition;
 }
 
@@ -402,86 +443,92 @@ double wire_diameter( wire_data const &Wire ) {
     return std::sqrt( 4.0 * ( Wire.mass / 8900.0 ) / ( pi * 0.76 ) );
 }
 
-void build_geometry( network_definition const &Definition, span_solution const &Solution, span_points const &Points,
-                     double const Fallbackoffset, span_geometry &Output, y_plan const &Ystart, y_plan const &Yend ) {
+namespace {
 
-    auto const &type { Definition.type };
-    auto const &c0 { Points.contact_start };
-    auto const &c1 { Points.contact_end };
-    auto const &m0 { Points.messenger_start };
-    auto const &m1 { Points.messenger_end };
-    auto const length { Solution.length };
-    auto const &result { Solution.result };
-
-    // kierunek przęsła w poziomie i wektor poziomy w bok od osi przęsła
-    vec3 const along { ( c1.x - c0.x ) / length, 0.0, ( c1.z - c0.z ) / length };
-    vec3 const side { along.z, 0.0, -along.x };
-    auto const offset { type.contact_count > 1 ? ( Definition.contact_spacing > 0.0 ? 0.5 * Definition.contact_spacing : Fallbackoffset ) : 0.0 };
-    // inny rozstaw przewodów w uchwytach na końcach (ramiona 6207/6208): od uchwytu do pierwszego wieszaka przechodzi w rozstaw typu
-    double firsthanger { 0.0 }, lasthanger { length };
-    if( false == result.hangers.empty() ) {
-        firsthanger = length; lasthanger = 0.0;
+// zbiera elementy i miejsca połączeń jednego przęsła
+class geometry_builder {
+public:
+    geometry_builder( network_definition const &Definition, span_solution const &Solution, span_points const &Points,
+                      double const Fallbackoffset, span_geometry &Output, y_plan const &Ystart, y_plan const &Yend )
+        : type( Definition.type ), result( Solution.result ), points( Points ), length( Solution.length ), output( Output ), ystart( Ystart ), yend( Yend ),
+          along { ( c1.x - c0.x ) / length, 0.0, ( c1.z - c0.z ) / length }, side { along.z, 0.0, -along.x },
+          offset( type.contact_count > 1 ? ( Definition.contact_spacing > 0.0 ? 0.5 * Definition.contact_spacing : Fallbackoffset ) : 0.0 ), lasthanger( length ) {
+        if( result.hangers.empty() ) { return; }
+        firsthanger = length;
+        lasthanger = 0.0;
         for( auto const &hanger : result.hangers ) { firsthanger = std::min( firsthanger, hanger.x ); lasthanger = std::max( lasthanger, hanger.x ); }
     }
-    auto const spread = [ & ]( double const X ) {
+
+    void build() {
+        // przewody jezdne; w przęśle bez wieszaków ze zwisem, o ile typ podaje ich naciąg
+        for( int wire = 0; wire < type.contact_count; ++wire ) { add_contact( wire ); }
+        add_messenger();
+        add_y_ropes();
+        // uchwyty odległościowe dwóch przewodów jezdnych (użytkownik 2026-11-30; Iet-107 4.6.1.8 i Głowacki rys. 7.17): przęsło do 24 m bez,
+        // do 50 m jeden w środku, dłuższe dwa w 1/3 i 2/3. Tylko przęsło z wieszakami (przewody na wysokości punktów; odcinek do kotwienia
+        // - przewody schodzą się do kotwy, bez uchwytów)
+        if( type.contact_count > 1 && length > 24.0 && false == result.hangers.empty() ) { add_spacers(); }
+        // wieszaki, przy dwóch przewodach jezdnych na przemian
+        for( std::size_t index = 0; index < result.hangers.size(); ++index ) { add_hanger( index ); }
+    }
+
+private:
+    // połowa rozstawu przewodów jezdnych w odległości X od początku
+    double spread( double const X ) const {
         auto half { offset };
-        if( Points.contact_spread[ 0 ] > 0.0 && X < firsthanger ) {
+        if( points.contact_spread[ 0 ] > 0.0 && X < firsthanger ) {
             auto const t { firsthanger > 1e-6 ? X / firsthanger : 1.0 };
-            half = 0.5 * Points.contact_spread[ 0 ] * ( 1.0 - t ) + offset * t;
+            half = 0.5 * points.contact_spread[ 0 ] * ( 1.0 - t ) + offset * t;
         }
-        if( Points.contact_spread[ 1 ] > 0.0 && X > lasthanger ) {
+        if( points.contact_spread[ 1 ] > 0.0 && X > lasthanger ) {
             auto const t { length - lasthanger > 1e-6 ? ( length - X ) / ( length - lasthanger ) : 1.0 };
-            half = 0.5 * Points.contact_spread[ 1 ] * ( 1.0 - t ) + offset * t;
+            half = 0.5 * points.contact_spread[ 1 ] * ( 1.0 - t ) + offset * t;
         }
         return half;
-    };
-    // punkt przewodu jezdnego w odległości X od początku, przesunięty w bok o Shift (przewód -1 / +1 razy połowę rozstawu w tym miejscu,
-    // gdy Shift to znak; inaczej wprost)
-    auto const contact = [ & ]( double const X, double const Shift ) {
+    }
+    // punkt przewodu jezdnego w odległości X od początku, przesunięty w bok o Shift
+    vec3 contact( double const X, double const Shift ) const {
         auto const t { X / length };
         return vec3 { c0.x + ( c1.x - c0.x ) * t + side.x * Shift, c0.y + ( c1.y - c0.y ) * t, c0.z + ( c1.z - c0.z ) * t + side.z * Shift };
-    };
+    }
     // punkt liny: w poziomie na cięciwie liny nośnej, w pionie Height nad przewodem jezdnym
-    auto const rope = [ & ]( double const X, double const Height ) {
+    vec3 rope( double const X, double const Height ) const {
         auto const t { X / length };
         return vec3 { m0.x + ( m1.x - m0.x ) * t, c0.y + ( c1.y - c0.y ) * t + Height, m0.z + ( m1.z - m0.z ) * t };
-    };
+    }
     // punkt linki Y: w planie wg policzonego przebiegu, a gdy go nie ma (albo w zacisku) na cięciwie liny nośnej
-    auto const yrope = [ & ]( double const X, double const Height, y_plan const &Plan, bool const Atend ) {
+    vec3 yrope( double const X, double const Height, y_plan const &Plan, bool const Atend ) const {
         auto point { rope( X, Height ) };
         if( false == Plan.valid ) { return point; }
         auto const plan { Plan.point( Atend ? length - X : X ) };
         point.x = plan.x;
         point.z = plan.z;
         return point;
-    };
+    }
     // linka Y przy jednym podwieszeniu; na łuku dzielona na krótsze odcinki, żeby przebieg w planie był gładki
-    auto const yline = [ & ]( std::vector<point2> const &Line, y_plan const &Plan, bool const Atend ) {
-        std::vector<vec3> points;
+    std::vector<vec3> yline( std::vector<point2> const &Line, y_plan const &Plan, bool const Atend ) const {
+        std::vector<vec3> line;
         for( std::size_t index = 0; index < Line.size(); ++index ) {
-            if( index > 0 && Plan.valid ) {
-                auto const &from { Line[ index - 1 ] };
-                auto const &to { Line[ index ] };
-                auto const pieces { static_cast<int>( std::ceil( ( to.x - from.x ) / 1.0 - 1e-9 ) ) };
-                for( int piece = 1; piece < pieces; ++piece ) {
-                    auto const t { static_cast<double>( piece ) / pieces };
-                    points.push_back( yrope( from.x + ( to.x - from.x ) * t, from.y + ( to.y - from.y ) * t, Plan, Atend ) );
-                }
-            }
-            points.push_back( yrope( Line[ index ].x, Line[ index ].y, Plan, Atend ) );
+            if( index > 0 && Plan.valid ) { add_pieces( Line[ index - 1 ], Line[ index ], Plan, Atend, line ); }
+            line.push_back( yrope( Line[ index ].x, Line[ index ].y, Plan, Atend ) );
         }
-        return points;
-    };
-    auto const polyline = [ & ]( std::vector<vec3> const &Line, element_kind const Kind ) {
+        return line;
+    }
+    // punkty linki Y między From a To
+    void add_pieces( point2 const &from, point2 const &to, y_plan const &Plan, bool const Atend, std::vector<vec3> &Line ) const {
+        auto const pieces { static_cast<int>( std::ceil( ( to.x - from.x ) / 1.0 - 1e-9 ) ) };
+        for( int piece = 1; piece < pieces; ++piece ) {
+            auto const t { static_cast<double>( piece ) / pieces };
+            Line.push_back( yrope( from.x + ( to.x - from.x ) * t, from.y + ( to.y - from.y ) * t, Plan, Atend ) );
+        }
+    }
+    void polyline( std::vector<vec3> const &Line, element_kind const Kind ) {
         for( std::size_t index = 0; index + 1 < Line.size(); ++index ) {
-            Output.elements.push_back( { Line[ index ], Line[ index + 1 ], Kind } );
+            output.elements.push_back( { Line[ index ], Line[ index + 1 ], Kind } );
         }
-    };
-    auto const reachstart { result.y_half_start.reach };
-    auto const reachend { result.y_half_end.reach };
+    }
 
-    // przewody jezdne; w przęśle bez wieszaków ze zwisem, o ile typ podaje ich naciąg
-    for( int wire = 0; wire < type.contact_count; ++wire ) {
+    void add_contact( int const wire ) {
         auto const sign { type.contact_count > 1 ? ( wire == 0 ? -1.0 : 1.0 ) : 0.0 };
         std::vector<vec3> line;
         if( result.contact.size() > 1 ) {
@@ -497,54 +544,55 @@ void build_geometry( network_definition const &Definition, span_solution const &
         polyline( line, element_kind::contact );
     }
     // górna lina nośna
-    {
+    void add_messenger() {
         std::vector<vec3> line;
         for( auto const &point : result.messenger ) { line.push_back( rope( point.x, point.y ) ); }
         polyline( line, element_kind::messenger );
     }
     // linki Y, a przy dwóch linach dolna lina nośna: przy podwieszeniu przebieg jak linka Y, dalej pod górną liną
-    {
-        auto const start { yline( result.y_start, Ystart, false ) };
-        auto const end { yline( result.y_end, Yend, true ) };
+    void add_y_ropes() {
+        auto const start { yline( result.y_start, ystart, false ) };
+        auto const end { yline( result.y_end, yend, true ) };
         polyline( start, element_kind::y_rope );
-        if( type.messenger_count > 1 ) {
-            std::vector<vec3> middle;
-            if( false == start.empty() ) { middle.push_back( start.back() ); }
-            // końce dolnej liny podane osobno (kotwienie): przesunięcie rozłożone liniowo wzdłuż przęsła
-            vec3 shiftstart { 0.0, 0.0, 0.0 };
-            vec3 shiftend { 0.0, 0.0, 0.0 };
-            if( Points.messenger2_start_set && false == result.messenger.empty() ) {
-                auto const from { rope( result.messenger.front().x, result.messenger.front().y - type.messenger_stack ) };
-                shiftstart = vec3 { Points.messenger2_start.x - from.x, Points.messenger2_start.y - from.y, Points.messenger2_start.z - from.z };
-            }
-            if( Points.messenger2_end_set && false == result.messenger.empty() ) {
-                auto const to { rope( result.messenger.back().x, result.messenger.back().y - type.messenger_stack ) };
-                shiftend = vec3 { Points.messenger2_end.x - to.x, Points.messenger2_end.y - to.y, Points.messenger2_end.z - to.z };
-            }
-            for( auto const &point : result.messenger ) {
-                auto const instart { reachstart > 0.0 && point.x < reachstart + 1e-6 };
-                auto const inend { reachend > 0.0 && point.x > length - reachend - 1e-6 };
-                if( false == instart && false == inend ) {
-                    auto at { rope( point.x, point.y - type.messenger_stack ) };
-                    auto const t { length > 1e-9 ? point.x / length : 0.0 };
-                    at.x += shiftstart.x * ( 1.0 - t ) + shiftend.x * t;
-                    at.y += shiftstart.y * ( 1.0 - t ) + shiftend.y * t;
-                    at.z += shiftstart.z * ( 1.0 - t ) + shiftend.z * t;
-                    middle.push_back( at );
-                }
-            }
-            if( false == end.empty() ) { middle.push_back( end.front() ); }
-            polyline( middle, element_kind::messenger );
-        }
+        if( type.messenger_count > 1 ) { add_lower_messenger( start, end ); }
         polyline( end, element_kind::y_rope );
         // zaciski linki Y na linie nośnej
-        if( false == start.empty() ) { Output.fittings.push_back( { start.back(), along, fitting_kind::y_clamp } ); }
-        if( false == end.empty() ) { Output.fittings.push_back( { end.front(), along, fitting_kind::y_clamp } ); }
+        if( false == start.empty() ) { output.fittings.push_back( { start.back(), along, fitting_kind::y_clamp } ); }
+        if( false == end.empty() ) { output.fittings.push_back( { end.front(), along, fitting_kind::y_clamp } ); }
     }
-    // uchwyty odległościowe dwóch przewodów jezdnych (użytkownik 2026-11-30; Iet-107 4.6.1.8 i Głowacki rys. 7.17): przęsło do 24 m bez,
-    // do 50 m jeden w środku, dłuższe dwa w 1/3 i 2/3. Tylko przęsło z wieszakami (przewody na wysokości punktów; odcinek do kotwienia
-    // - przewody schodzą się do kotwy, bez uchwytów)
-    if( type.contact_count > 1 && length > 24.0 && false == result.hangers.empty() ) {
+    void add_lower_messenger( std::vector<vec3> const &start, std::vector<vec3> const &end ) {
+        std::vector<vec3> middle;
+        if( false == start.empty() ) { middle.push_back( start.back() ); }
+        // końce dolnej liny podane osobno (kotwienie): przesunięcie rozłożone liniowo wzdłuż przęsła
+        vec3 shiftstart { 0.0, 0.0, 0.0 };
+        vec3 shiftend { 0.0, 0.0, 0.0 };
+        if( points.messenger2_start_set && false == result.messenger.empty() ) {
+            auto const from { rope( result.messenger.front().x, result.messenger.front().y - type.messenger_stack ) };
+            shiftstart = vec3 { points.messenger2_start.x - from.x, points.messenger2_start.y - from.y, points.messenger2_start.z - from.z };
+        }
+        if( points.messenger2_end_set && false == result.messenger.empty() ) {
+            auto const to { rope( result.messenger.back().x, result.messenger.back().y - type.messenger_stack ) };
+            shiftend = vec3 { points.messenger2_end.x - to.x, points.messenger2_end.y - to.y, points.messenger2_end.z - to.z };
+        }
+        for( auto const &point : result.messenger ) {
+            if( at_support( point.x ) ) { continue; }
+            auto at { rope( point.x, point.y - type.messenger_stack ) };
+            auto const t { length > 1e-9 ? point.x / length : 0.0 };
+            at.x += shiftstart.x * ( 1.0 - t ) + shiftend.x * t;
+            at.y += shiftstart.y * ( 1.0 - t ) + shiftend.y * t;
+            at.z += shiftstart.z * ( 1.0 - t ) + shiftend.z * t;
+            middle.push_back( at );
+        }
+        if( false == end.empty() ) { middle.push_back( end.front() ); }
+        polyline( middle, element_kind::messenger );
+    }
+    // strefa linki Y przy którymś podwieszeniu
+    bool at_support( double const X ) const {
+        auto const reachstart { result.y_half_start.reach };
+        auto const reachend { result.y_half_end.reach };
+        return ( reachstart > 0.0 && X < reachstart + 1e-6 ) || ( reachend > 0.0 && X > length - reachend - 1e-6 );
+    }
+    void add_spacers() {
         std::vector<double> const places { length <= 50.0 ? std::vector<double> { 0.5 } : std::vector<double> { 1.0 / 3.0, 2.0 / 3.0 } };
         for( auto const place : places ) {
             // w połowie między najbliższymi wieszakami po obu stronach (Jan 2026-12-04: w wieszaku uchwyt wypadał w jego uchwytach)
@@ -555,29 +603,55 @@ void build_geometry( network_definition const &Definition, span_solution const &
                 else { after = std::min( after, hanger.x ); }
             }
             x = 0.5 * ( before + after );
-            Output.fittings.push_back( { contact( x, 0.0 ), along, fitting_kind::spacer, 2.0 * spread( x ) } );
+            output.fittings.push_back( { contact( x, 0.0 ), along, fitting_kind::spacer, 2.0 * spread( x ) } );
         }
     }
-    // wieszaki, przy dwóch przewodach jezdnych na przemian
-    for( std::size_t index = 0; index < result.hangers.size(); ++index ) {
+    void add_hanger( std::size_t const index ) {
         auto const &hanger { result.hangers[ index ] };
         auto const top { hanger.length + ( hanger.on_y ? type.y_hanger_drop : 0.0 ) };
-        if( top <= 0.01 ) { continue; } // lina przy samym przewodzie, wieszaka nie ma
+        if( top <= 0.01 ) { return; } // lina przy samym przewodzie, wieszaka nie ma
         auto const shift { type.contact_count > 1 ? ( index % 2 == 0 ? -offset : offset ) : 0.0 };
         auto const atstart { hanger.x < 0.5 * length };
-        auto const upper { hanger.on_y ? yrope( hanger.x, top, atstart ? Ystart : Yend, false == atstart ) : rope( hanger.x, top ) };
+        auto const upper { hanger.on_y ? yrope( hanger.x, top, atstart ? ystart : yend, false == atstart ) : rope( hanger.x, top ) };
         auto const lower { contact( hanger.x, shift ) };
-        Output.elements.push_back( { upper, lower, element_kind::hanger } );
-        Output.fittings.push_back( { upper, along, fitting_kind::rope_clamp, 0.0, hanger.on_y } );
-        Output.fittings.push_back( { lower, along, fitting_kind::wire_clamp } );
+        output.elements.push_back( { upper, lower, element_kind::hanger } );
+        output.fittings.push_back( { upper, along, fitting_kind::rope_clamp, 0.0, hanger.on_y } );
+        output.fittings.push_back( { lower, along, fitting_kind::wire_clamp } );
         // przy dwóch linach nośnych: łącznik między liną dolną a górną w każdym punkcie wieszaka,
         // poza strefą przy podwieszeniu, gdzie dolna lina odchodzi od górnej i sama niesie wieszaki
         if( type.messenger_count > 1 && false == hanger.on_y && type.messenger_stack > 0.0 ) {
             auto const above { rope( hanger.x, top + type.messenger_stack ) };
-            Output.elements.push_back( { upper, above, element_kind::link } );
-            Output.fittings.push_back( { { upper.x, 0.5 * ( upper.y + above.y ), upper.z }, along, fitting_kind::link_clamp } );
+            output.elements.push_back( { upper, above, element_kind::link } );
+            output.fittings.push_back( { { upper.x, 0.5 * ( upper.y + above.y ), upper.z }, along, fitting_kind::link_clamp } );
         }
     }
+
+    network_type const &type;
+    span_result const &result;
+    span_points const &points;
+    double const length;
+    span_geometry &output;
+    y_plan const &ystart;
+    y_plan const &yend;
+    vec3 const &c0 { points.contact_start };
+    vec3 const &c1 { points.contact_end };
+    vec3 const &m0 { points.messenger_start };
+    vec3 const &m1 { points.messenger_end };
+    // kierunek przęsła w poziomie i wektor poziomy w bok od osi przęsła
+    vec3 const along;
+    vec3 const side;
+    // połowa rozstawu przewodów jezdnych wg typu
+    double const offset;
+    // inny rozstaw przewodów w uchwytach na końcach (ramiona 6207/6208): od uchwytu do pierwszego wieszaka przechodzi w rozstaw typu
+    double firsthanger { 0.0 };
+    double lasthanger;
+};
+
+} // namespace
+
+void build_geometry( network_definition const &Definition, span_solution const &Solution, span_points const &Points,
+                     double const Fallbackoffset, span_geometry &Output, y_plan const &Ystart, y_plan const &Yend ) {
+    geometry_builder( Definition, Solution, Points, Fallbackoffset, Output, Ystart, Yend ).build();
 }
 
 void build_lines( network_definition const &Definition, span_solution const &Solution, span_points const &Points,
@@ -600,7 +674,7 @@ double norm( vec3 const &Vector ) { return std::sqrt( Vector.x * Vector.x + Vect
 // normalne promieniowe, żeby graniastosłup cieniował się jak walec
 // zaślepki końców (Jan 2026-12-04: na końcach linki Y i odcinka ogranicznika widać było dziurę): CapFrom / CapTo - wachlarz z obrzeża
 void add_prism( std::vector<solid_vertex> &Output, vec3 const &From, vec3 const &To, double const Radius, int const Sides, bool const CapFrom = false, bool const CapTo = false ) {
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     auto axis { To - From };
     auto const length { norm( axis ) };
     if( length < 1e-6 ) { return; }
@@ -639,8 +713,10 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
     auto const u { cross( v, axis ) };  // cross( axis, u ) == v, jak w add_prism
     auto const unit = []( vec3 const &Vector ) { auto const n { norm( Vector ) }; return n > 1e-12 ? Vector * ( 1.0 / n ) : Vector; };
     for( auto const &edge : Edges ) {
-        auto const p0 { u * edge.u0 + v * edge.v0 }, p1 { u * edge.u1 + v * edge.v1 };
-        vec3 n0, n1;
+        auto const p0 { u * edge.u0 + v * edge.v0 };
+        auto const p1 { u * edge.u1 + v * edge.v1 };
+        vec3 n0;
+        vec3 n1;
         if( edge.round ) {
             n0 = unit( p0 );
             n1 = unit( p1 );
@@ -650,7 +726,10 @@ void add_profile( std::vector<solid_vertex> &Output, vec3 const &From, vec3 cons
             n0 = unit( u * ( edge.v1 - edge.v0 ) - v * ( edge.u1 - edge.u0 ) );
             n1 = n0;
         }
-        solid_vertex const f0 { From + p0, n0 }, f1 { From + p1, n1 }, t0 { To + p0, n0 }, t1 { To + p1, n1 };
+        solid_vertex const f0 { From + p0, n0 };
+        solid_vertex const f1 { From + p1, n1 };
+        solid_vertex const t0 { To + p0, n0 };
+        solid_vertex const t1 { To + p1, n1 };
         Output.insert( Output.end(), { f0, f1, t0,  f1, t1, t0 } );
         // przekrój obiega się przeciwnie do ruchu wskazówek patrząc od strony osi (u × v = oś); profil gwiaździsty względem osi
         if( CapTo ) { Output.insert( Output.end(), { { To, axis }, { t0.position, axis }, { t1.position, axis } } ); }
@@ -687,21 +766,26 @@ void add_box( std::vector<solid_vertex> &Output, vec3 const &Center, vec3 const 
 // proporcje (ZAŁOŻENIE: wymiary przeskalowane z Djp 100). Na stronę: łuk spodu w 3 odcinkach, dolna i górna ścianka rowka, łuk
 // główki w 2; spód starty płasko o Wear
 std::vector<profile_edge> contact_profile_edges( double const Diameter, double const Wear ) {
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     auto const radius { 0.5 * Diameter };
     auto const scale { Diameter / 0.012 };
-    auto const neckx { 0.5 * ( 0.0087 - 0.0025 ) * scale }, necky { 0.00138 * scale };
+    auto const neckx { 0.5 * ( 0.0087 - 0.0025 ) * scale };
+    auto const necky { 0.00138 * scale };
     auto const headx { 0.5 * 0.0087 * scale };
     auto const heady { std::sqrt( std::max( 0.0, radius * radius - headx * headx ) ) };
     // dolna ścianka rowka od szyjki na zewnątrz i w dół pod 27°, do koła
-    auto const dx { std::cos( 27.0 * pi / 180.0 ) }, dy { -std::sin( 27.0 * pi / 180.0 ) };
+    auto const dx { std::cos( 27.0 * pi / 180.0 ) };
+    auto const dy { -std::sin( 27.0 * pi / 180.0 ) };
     auto const b { neckx * dx + necky * dy };
     auto const t { -b + std::sqrt( std::max( 0.0, b * b - ( neckx * neckx + necky * necky - radius * radius ) ) ) };
-    auto const meetx { neckx + t * dx }, meety { necky + t * dy };
+    auto const meetx { neckx + t * dx };
+    auto const meety { necky + t * dy };
     // spód starty: cięciwa na wysokości -R + Wear (najwyżej do 40% średnicy)
     auto const bottom { -radius + std::clamp( Wear, 0.0, 0.4 * Diameter ) };
     auto const wearx { std::sqrt( std::max( 0.0, radius * radius - bottom * bottom ) ) };
-    auto const start { std::atan2( bottom, wearx ) }, meet { std::atan2( meety, meetx ) }, head { std::atan2( heady, headx ) };
+    auto const start { std::atan2( bottom, wearx ) };
+    auto const meet { std::atan2( meety, meetx ) };
+    auto const head { std::atan2( heady, headx ) };
     // prawa połowa od spodu do wierzchu: punkty i czy odcinek do następnego jest łukiem
     std::vector<std::pair<double, double>> points;
     std::vector<bool> round;
@@ -719,9 +803,9 @@ std::vector<profile_edge> contact_profile_edges( double const Diameter, double c
     points.emplace_back( 0.0, radius ); round.push_back( true );
     std::vector<profile_edge> edges;
     // spód (płaski, gdy starty) - od lewej do prawej
-    if( wearx > 1e-6 && bottom > -radius + 1e-6 ) { edges.push_back( { -wearx, bottom, wearx, bottom, false } ); }
+    if( wearx > 1e-6 && bottom > -radius + 1e-6 ) { edges.emplace_back( -wearx, bottom, wearx, bottom, false ); }
     for( std::size_t k = 0; k + 1 < points.size(); ++k ) {
-        edges.push_back( { points[ k ].first, points[ k ].second, points[ k + 1 ].first, points[ k + 1 ].second, round[ k ] } );
+        edges.emplace_back( points[ k ].first, points[ k ].second, points[ k + 1 ].first, points[ k + 1 ].second, round[ k ] );
     }
     // lewa połowa: lustro prawej, od wierzchu do spodu
     auto const right { edges.size() };
@@ -747,7 +831,8 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
         return std::array<long long, 3> { std::llround( P.x * 1e4 ), std::llround( P.y * 1e4 ), std::llround( P.z * 1e4 ) }; };
     for( auto const &element : Geometry.elements ) { ++ends[ key( element.from ) ]; ++ends[ key( element.to ) ]; }
     for( auto const &element : Geometry.elements ) {
-        auto const capfrom { ends[ key( element.from ) ] == 1 }, capto { ends[ key( element.to ) ] == 1 };
+        auto const capfrom { ends[ key( element.from ) ] == 1 };
+        auto const capto { ends[ key( element.to ) ] == 1 };
         switch( element.kind ) {
             case element_kind::contact: {
                 if( profile.empty() ) { add_prism( Wires, element.from, element.to, contactradius, 6, capfrom, capto ); }
@@ -785,35 +870,38 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
 }
 
 
-void find_crossings( span_geometry const &Mine, span_geometry const &Other, std::vector<crossing_point> &Output ) {
+namespace {
 
-    std::vector<crossing_point> found;
-    for( auto const &a : Mine.elements ) {
-        if( a.kind != element_kind::contact ) { continue; }
-        auto const ax { a.to.x - a.from.x }, az { a.to.z - a.from.z };
-        for( auto const &b : Other.elements ) {
-            if( b.kind != element_kind::contact ) { continue; }
-            auto const bx { b.to.x - b.from.x }, bz { b.to.z - b.from.z };
-            // przecięcie odcinków w planie (x, z)
-            auto const denominator { ax * bz - az * bx };
-            if( std::abs( denominator ) < 1e-9 ) { continue; } // równoległe: to nie skrzyżowanie
-            auto const cx { b.from.x - a.from.x }, cz { b.from.z - a.from.z };
-            auto const t { ( cx * bz - cz * bx ) / denominator };
-            auto const u { ( cx * az - cz * ax ) / denominator };
-            if( t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0 ) { continue; }
-            auto const mine { a.from + ( a.to - a.from ) * t };
-            auto const other { b.from + ( b.to - b.from ) * u };
-            auto const gap { other.y - mine.y };
-            // drugi przewód wyżej o więcej niż 0 (z dokładnością do 0,1 mm), ale mniej niż kCrossingLimiterGap
-            if( gap <= 1e-4 || gap >= kCrossingLimiterGap ) { continue; }
-            auto const length { std::sqrt( ax * ax + az * az ) };
-            if( length < 1e-6 ) { continue; }
-            found.push_back( { mine, { ax / length, 0.0, az / length }, gap } );
-        }
-    }
-    // każdy dolny przewód jezdny ma swój ogranicznik (Jan 2026-11-07: „osobny na każdym przewodzie chyba”). Dwa górne przewody
-    // przecinają ten sam dolny w odstępie ok. 0,7 m (skos 1:9, rozstaw 8 cm) - jeden ogranicznik na nim, odcinek 2 m obejmuje oba.
-    // Ten sam dolny przewód: punkty do 2 m od siebie wzdłuż i do 2 cm w bok od jego kierunku (przewody sieci są 8 cm od siebie)
+// przecięcie dwóch odcinków w planie (x, z): punkt na odcinku A i wysokość B nad nim
+bool crossed( span_element const &A, span_element const &B, vec3 &Point, double &Gap ) {
+    auto const ax { A.to.x - A.from.x }, az { A.to.z - A.from.z };
+    auto const bx { B.to.x - B.from.x }, bz { B.to.z - B.from.z };
+    auto const denominator { ax * bz - az * bx };
+    if( std::abs( denominator ) < 1e-9 ) { return false; } // równoległe: to nie skrzyżowanie
+    auto const cx { B.from.x - A.from.x }, cz { B.from.z - A.from.z };
+    auto const t { ( cx * bz - cz * bx ) / denominator };
+    auto const u { ( cx * az - cz * ax ) / denominator };
+    if( t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0 ) { return false; }
+    Point = A.from + ( A.to - A.from ) * t;
+    auto const other { B.from + ( B.to - B.from ) * u };
+    Gap = other.y - Point.y;
+    return true;
+}
+
+// kierunek przewodu jezdnego w planie; false, gdy to nie przewód jezdny albo odcinek jest za krótki
+bool contact_direction( span_element const &Element, vec3 &Along ) {
+    if( Element.kind != element_kind::contact ) { return false; }
+    auto const x { Element.to.x - Element.from.x }, z { Element.to.z - Element.from.z };
+    auto const length { std::sqrt( x * x + z * z ) };
+    if( length < 1e-6 ) { return false; }
+    Along = { x / length, 0.0, z / length };
+    return true;
+}
+
+// każdy dolny przewód jezdny ma swój ogranicznik (Jan 2026-11-07: „osobny na każdym przewodzie chyba”). Dwa górne przewody
+// przecinają ten sam dolny w odstępie ok. 0,7 m (skos 1:9, rozstaw 8 cm) - jeden ogranicznik na nim, odcinek 2 m obejmuje oba.
+// Ten sam dolny przewód: punkty do 2 m od siebie wzdłuż i do 2 cm w bok od jego kierunku (przewody sieci są 8 cm od siebie)
+void merge_near( std::vector<crossing_point> const &found, std::vector<crossing_point> &Output ) {
     std::vector<bool> taken( found.size(), false );
     for( std::size_t i = 0; i < found.size(); ++i ) {
         if( taken[ i ] ) { continue; }
@@ -834,86 +922,105 @@ void find_crossings( span_geometry const &Mine, span_geometry const &Other, std:
     }
 }
 
+} // namespace
+
+void find_crossings( span_geometry const &Mine, span_geometry const &Other, std::vector<crossing_point> &Output ) {
+
+    std::vector<crossing_point> found;
+    for( auto const &a : Mine.elements ) {
+        vec3 along;
+        if( false == contact_direction( a, along ) ) { continue; }
+        for( auto const &b : Other.elements ) {
+            vec3 mine;
+            double gap;
+            if( b.kind != element_kind::contact || false == crossed( a, b, mine, gap ) ) { continue; }
+            // drugi przewód wyżej o więcej niż 0 (z dokładnością do 0,1 mm), ale mniej niż kCrossingLimiterGap
+            if( gap <= 1e-4 || gap >= kCrossingLimiterGap ) { continue; }
+            found.push_back( { mine, along, gap } );
+        }
+    }
+    merge_near( found, Output );
+}
+
 void crossing_points( span_geometry const &Mine, span_geometry const &Other, double const Limit, std::vector<crossing_raw> &Output ) {
 
     for( auto const &a : Mine.elements ) {
-        if( a.kind != element_kind::contact ) { continue; }
-        auto const ax { a.to.x - a.from.x }, az { a.to.z - a.from.z };
-        auto const length { std::sqrt( ax * ax + az * az ) };
-        if( length < 1e-6 ) { continue; }
+        vec3 along;
+        if( false == contact_direction( a, along ) ) { continue; }
         for( auto const &b : Other.elements ) {
-            if( b.kind != element_kind::contact ) { continue; }
-            auto const bx { b.to.x - b.from.x }, bz { b.to.z - b.from.z };
-            auto const denominator { ax * bz - az * bx };
-            if( std::abs( denominator ) < 1e-9 ) { continue; }
-            auto const cx { b.from.x - a.from.x }, cz { b.from.z - a.from.z };
-            auto const t { ( cx * bz - cz * bx ) / denominator };
-            auto const u { ( cx * az - cz * ax ) / denominator };
-            if( t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0 ) { continue; }
-            auto const mine { a.from + ( a.to - a.from ) * t };
-            auto const other { b.from + ( b.to - b.from ) * u };
-            auto const gap { other.y - mine.y };
+            vec3 mine;
+            double gap;
+            if( b.kind != element_kind::contact || false == crossed( a, b, mine, gap ) ) { continue; }
             if( std::abs( gap ) >= Limit ) { continue; }
             // ten sam punkt na styku dwóch odcinków przewodu (t = 1 i t = 0) - raz
-            auto const duplicate { std::any_of( Output.begin(), Output.end(), [ & ]( crossing_raw const &P ) { return norm( P.position - mine ) < 1e-3 && std::abs( P.gap - gap ) < 1e-4; } ) };
-            if( duplicate ) { continue; }
-            Output.push_back( { mine, { ax / length, 0.0, az / length }, gap } );
+            if( std::ranges::any_of( Output, [ &mine, gap ]( crossing_raw const &P ) { return norm( P.position - mine ) < 1e-3 && std::abs( P.gap - gap ) < 1e-4; } ) ) { continue; }
+            Output.push_back( { mine, along, gap } );
         }
     }
 }
 
+namespace {
+
+// punkty przejść na jednym dolnym przewodzie
+struct crossing_group { std::vector<std::size_t> members; vec3 along; };
+
+// na tym samym przewodzie: blisko w bok od kierunku przewodu względem któregokolwiek punktu grupy, nie dalej niż 25 m
+bool on_wire_of( crossing_group const &Group, std::vector<crossing_raw> const &Points, crossing_raw const &Point ) {
+    return std::ranges::any_of( Group.members, [ & ]( std::size_t const Member ) {
+        auto const offset { Point.position - Points[ Member ].position };
+        auto const &along { Points[ Member ].along };
+        auto const aside { std::abs( along.x * offset.z - along.z * offset.x ) };
+        return aside <= 0.03 && std::hypot( offset.x, offset.z ) <= 25.0;
+    } );
+}
+
+// ogranicznik na przejściach jednej grupy
+crossing_point limiter_of( crossing_group const &item, std::vector<crossing_raw> const &Points ) {
+    // skrajne punkty wzdłuż przewodu
+    auto const &along { item.along };
+    auto const &origin { Points[ item.members.front() ].position };
+    auto low { item.members.front() }, high { item.members.front() };
+    double lowest { 0.0 }, highest { 0.0 };
+    auto gap { 0.0 };
+    for( auto const member : item.members ) {
+        auto const offset { Points[ member ].position - origin };
+        auto const at { along.x * offset.x + along.z * offset.z };
+        if( at < lowest ) { lowest = at; low = member; }
+        if( at > highest ) { highest = at; high = member; }
+        gap = std::max( gap, std::abs( Points[ member ].gap ) );
+    }
+    crossing_point crossing;
+    crossing.along = along;
+    crossing.gap = gap;
+    // przejścia bliżej niż 2 m (dwa przewody górne nad jednym dolnym, skos 1:9) - jak dotąd jeden 2-metrowy ogranicznik w środku
+    if( highest - lowest <= 2.0 ) {
+        vec3 sum { 0.0, 0.0, 0.0 };
+        for( auto const member : item.members ) { sum = sum + Points[ member ].position; }
+        crossing.position = sum * ( 1.0 / item.members.size() );
+    }
+    else {
+        crossing.position = Points[ low ].position;
+        crossing.last = Points[ high ].position;
+        crossing.spread = true;
+        auto direction { crossing.last - crossing.position };
+        direction.y = 0.0;
+        crossing.along = direction * ( 1.0 / norm( direction ) );
+    }
+    return crossing;
+}
+
+} // namespace
+
 void group_crossings( std::vector<crossing_raw> const &Points, std::vector<crossing_point> &Output ) {
 
-    struct group { std::vector<std::size_t> members; vec3 along; };
-    std::vector<group> groups;
+    std::vector<crossing_group> groups;
     for( std::size_t i = 0; i < Points.size(); ++i ) {
         auto const &point { Points[ i ] };
-        auto joined { false };
-        for( auto &item : groups ) {
-            // na tym samym przewodzie: blisko w bok od kierunku przewodu względem któregokolwiek punktu grupy, nie dalej niż 25 m
-            for( auto const member : item.members ) {
-                auto const offset { point.position - Points[ member ].position };
-                auto const &along { Points[ member ].along };
-                auto const aside { std::abs( along.x * offset.z - along.z * offset.x ) };
-                if( aside <= 0.03 && std::hypot( offset.x, offset.z ) <= 25.0 ) { joined = true; break; }
-            }
-            if( joined ) { item.members.push_back( i ); break; }
-        }
-        if( false == joined ) { groups.push_back( { { i }, point.along } ); }
+        auto const group { std::ranges::find_if( groups, [ & ]( crossing_group const &Group ) { return on_wire_of( Group, Points, point ); } ) };
+        if( group != groups.end() ) { group->members.push_back( i ); }
+        else { groups.push_back( { { i }, point.along } ); }
     }
-    for( auto const &item : groups ) {
-        // skrajne punkty wzdłuż przewodu
-        auto const &along { item.along };
-        auto const &origin { Points[ item.members.front() ].position };
-        auto low { item.members.front() }, high { item.members.front() };
-        double lowest { 0.0 }, highest { 0.0 };
-        auto gap { 0.0 };
-        for( auto const member : item.members ) {
-            auto const offset { Points[ member ].position - origin };
-            auto const at { along.x * offset.x + along.z * offset.z };
-            if( at < lowest ) { lowest = at; low = member; }
-            if( at > highest ) { highest = at; high = member; }
-            gap = std::max( gap, std::abs( Points[ member ].gap ) );
-        }
-        crossing_point crossing;
-        crossing.along = along;
-        crossing.gap = gap;
-        // przejścia bliżej niż 2 m (dwa przewody górne nad jednym dolnym, skos 1:9) - jak dotąd jeden 2-metrowy ogranicznik w środku
-        if( highest - lowest <= 2.0 ) {
-            vec3 sum { 0.0, 0.0, 0.0 };
-            for( auto const member : item.members ) { sum = sum + Points[ member ].position; }
-            crossing.position = sum * ( 1.0 / item.members.size() );
-        }
-        else {
-            crossing.position = Points[ low ].position;
-            crossing.last = Points[ high ].position;
-            crossing.spread = true;
-            auto direction { crossing.last - crossing.position };
-            direction.y = 0.0;
-            crossing.along = direction * ( 1.0 / norm( direction ) );
-        }
-        Output.push_back( crossing );
-    }
+    for( auto const &item : groups ) { Output.push_back( limiter_of( item, Points ) ); }
 }
 
 void build_crossing_limiter( crossing_point const &Crossing, double const Radius, std::vector<solid_vertex> &Wires, std::vector<solid_vertex> &Fittings,
@@ -928,7 +1035,7 @@ void build_crossing_limiter( crossing_point const &Crossing, double const Radius
     if( Profile != nullptr && Profile->profiled ) {
         for( auto const &edge : contact_profile_edges( 2.0 * Radius, 0.0 ) ) {
             // lustro w poziomie odwraca obieg - końce zamienione, żeby został przeciwny do ruchu wskazówek zegara
-            flipped.push_back( { edge.u1, -edge.v1, edge.u0, -edge.v0, edge.round } );
+            flipped.emplace_back( edge.u1, -edge.v1, edge.u0, -edge.v0, edge.round );
         }
     }
     auto const segment = [ &Wires, &flipped, Radius ]( vec3 const &From, vec3 const &To ) {
@@ -947,7 +1054,8 @@ void build_crossing_limiter( crossing_point const &Crossing, double const Radius
     };
     if( Crossing.spread ) {
         // od przed pierwszym do za ostatnim przejściem: odcinek przewodu 1,0 m poza skrajne przejścia, zaciski 0,9 m poza nie
-        auto first { Crossing.position - along * 1.0 }, second { Crossing.last + along * 1.0 };
+        auto first { Crossing.position - along * 1.0 };
+        auto second { Crossing.last + along * 1.0 };
         first.y += lift; second.y += lift;
         segment( first, second );
         clamp( Crossing.position - along * 0.9 );
