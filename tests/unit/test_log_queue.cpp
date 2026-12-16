@@ -63,7 +63,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 	auto const keep{[&taken](log_queue::lines &&Taken) { taken.push_back(std::move(Taken)); }};
 
 	// the log service: takes what there is, as the threads log; after the stop, what is left
-	std::thread service([&queue, &keep] {
+	std::thread service([&queue, &keep] { // NOSONAR(cpp:S6168): no std::jthread in the libc++ of the macOS build
 		for (bool last{false}; false == last;)
 		{
 			last = queue.stopped();
@@ -132,7 +132,7 @@ TEST_CASE("log queue: the stop ends the wait of the log service at once, rather 
 {
 	log_queue queue;
 	auto const start{std::chrono::steady_clock::now()};
-	std::thread service([&queue] { queue.wait_for(std::chrono::seconds{30}); });
+	std::thread service([&queue] { queue.wait_for(std::chrono::seconds{30}); }); // NOSONAR(cpp:S6168): as above
 	std::this_thread::sleep_for(std::chrono::milliseconds{20});
 	queue.stop();
 	service.join();
