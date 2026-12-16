@@ -2450,6 +2450,12 @@ float scene_walk::Level_Square_Distance() const
 	return trees::shadow_square_distance(TSubModel::fSquareDist, TSubModel::pRoot->NearestLevelEnd());
 }
 
+bool scene_walk::Drawn_At_Distance(TSubModel const *Submodel) const
+{
+	auto const squaredistance{Level_Square_Distance()};
+	return (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f);
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2465,8 +2471,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		model_ubs.light_part = m_lightpart;
 	}
 
-	if (auto const squaredistance{Level_Square_Distance()};
-	    (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -3649,8 +3654,7 @@ void scene_walk::Render_Alpha_text(TSubModel *Submodel)
 void scene_walk::Render_Alpha(TSubModel *Submodel)
 {
 	// renderowanie przezroczystych przez DL
-	if (auto const squaredistance{Level_Square_Distance()};
-	    (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 

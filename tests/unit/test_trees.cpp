@@ -910,7 +910,8 @@ TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level,
 		auto const skeleton{trees::grow(kind, tree)};
 		auto const triangles{[&skeleton, &kind, &tree, share](int const Level) {
 			std::size_t count{0};
-			for (auto const &part : trees::build_mesh(skeleton, kind, tree, Level, share).parts)
+			auto const mesh{trees::build_mesh(skeleton, kind, tree, Level, share)};
+			for (auto const &part : mesh.parts)
 				count += part.indices.size() / 3;
 			return count;
 		}};
