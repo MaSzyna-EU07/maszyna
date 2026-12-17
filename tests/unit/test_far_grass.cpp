@@ -157,3 +157,25 @@ TEST_CASE("far grass: a sparse kind, or fewer blades drawn, cover less of the gr
 	auto const none{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
 	CHECK(texel(none, width, 0, 3).z == doctest::Approx(0.f));
 }
+
+TEST_CASE("far grass: the table says whether the ground takes the grass over far away and whether it's tinted among the blades") {
+	std::vector<std::uint8_t> const density(9, 255);
+	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, -1, -1, -1}, {meadow()})};
+	gfx::far_grass_frame frame;
+	frame.season = gfx::GrassSeason(180);
+	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
+	int width{0};
+	int height{0};
+	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	// gfx.grass.far alone, as before gfx.grass.light
+	auto const distant{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(texel(distant, width, 4, 3).y == doctest::Approx(0.f));
+	CHECK(texel(distant, width, 4, 3).z == doctest::Approx(1.f));
+	// gfx.grass.light alone: the ground among the blades only
+	frame.distant = false;
+	frame.under = true;
+	auto const among{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(texel(among, width, 4, 3).x == doctest::Approx(3.f));
+	CHECK(texel(among, width, 4, 3).y == doctest::Approx(1.f));
+	CHECK(texel(among, width, 4, 3).z == doctest::Approx(0.f));
+}

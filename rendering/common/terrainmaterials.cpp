@@ -383,8 +383,10 @@ void terrain_materials::SetGrass(material_handle const Material, far_grass_paint
 void terrain_materials::updateGrass()
 {
 	far_grass_frame frame;
-	if (Global.gfx_grass && Global.gfx_grass_far)
+	if (Global.gfx_grass && (Global.gfx_grass_far || Global.gfx_grass_light))
 	{
+		frame.distant = Global.gfx_grass_far;
+		frame.under = Global.gfx_grass_light;
 		frame.season = GrassSeason(simulation::Time.year_day());
 		frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
 		frame.crops = Global.gfx_grass_crops;

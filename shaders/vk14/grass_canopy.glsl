@@ -29,5 +29,13 @@ vec3 canopy_light(vec3 fragnormal, vec3 albedo)
 	vec3 through = albedo * vec3(1.05, 1.15, 0.7) * (f_canopy.x * against * (0.3 + 0.7 * top));
 	float grazing = pow(1.0 - max(dot(fragnormal, V), 0.0), 4.0);
 	vec3 sheen = vec3(0.85, 0.9, 1.0) * (f_canopy.y * grazing * top * 0.25);
-	return sunlight * through + (sunlight * max(dot(fragnormal, L), 0.0) + ambient) * sheen;
+	vec3 light = sunlight * through + (sunlight * max(dot(fragnormal, L), 0.0) + ambient) * sheen;
+	if (f_canopy.w < -0.5)
+	{
+		// a blade lit as a blade (gfx.grass.light): a thin leaf lets some 40% of the light through, so the side turned away from
+		// the sun glows green; and down in the sward the light of the sky comes bounced off the other blades, green as they are
+		light += sunlight * albedo * vec3(0.9, 1.0, 0.5) * (0.4 * max(dot(-fragnormal, L), 0.0));
+		light += albedo * dot(ambient, vec3(0.3, 0.59, 0.11)) * (0.8 * f_canopy.z);
+	}
+	return light;
 }

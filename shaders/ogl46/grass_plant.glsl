@@ -126,6 +126,17 @@ float ground(vec2 point, out vec3 normal)
 	return h11 + (1.0 - t.x) * (h01 - h11) + (1.0 - t.y) * (h10 - h11);
 }
 
+// gfx.grass.light: the middle of the tuft the blade at Point (in the chunk) grows in, one in a cell of a quarter of a metre, placed at
+// random in it by the place in the world, as the patches of the colour have it
+vec2 tuft_of(vec2 point)
+{
+	vec2 offset = grass_part.zw * grass_tile.z - grass_tile.xy;
+	vec2 cell = floor((point + offset) / 0.25);
+	uint state = hash(uint(int(cell.x)) * 0x9E3779B9U ^ hash(uint(int(cell.y)) + 0x7F4A7C15U));
+	vec2 middle = (cell + 0.2 + 0.6 * vec2(random(state), random(state))) * 0.25;
+	return middle - offset;
+}
+
 void collapse()
 {
 	gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -348,6 +359,11 @@ void main()
 	// place: R2 spreads the first blades evenly at any count, a little jitter breaks its lattice
 	vec2 spot = fract(shift + float(blade) * vec2(0.7548776662466927, 0.5698402909980532));
 	vec2 point = grass_tile.xy + fract(spot + jitter * (0.7 / sqrt(grass_tile.w))) * grass_tile.z;
+	// gfx.grass.light: the blades grow in tufts, each blade drawn a third of the way to the middle of its tuft, a hand or two
+	// across and placed at random in its cell
+	bool bladelight = (grass_chunk.w > 0.5);
+	if (bladelight)
+		point = mix(point, tuft_of(point), 0.35);
 	if (any(lessThan(point, vec2(0.0))) || any(greaterThanEqual(point, vec2(grass_chunk.x))))
 	{
 		collapse();
@@ -419,6 +435,9 @@ void main()
 	// the blades drawn further away stand for more of them, so they're wider (the crops as much as it takes to keep the
 	// field covered)
 	float width = shape.z * (0.8 + 0.4 * widthrandom) / pow(lod_thinning(kind, distance), grass_lods[kind].w);
+	// gfx.grass.light: most blades narrower than the widest ones, and bowed further
+	if (bladelight)
+		width *= 0.6 + 0.4 * widthrandom;
 
 	// the face of the blade turns towards the camera further away, so the blades don't vanish edge on
 	vec2 facing = vec2(cos(turnrandom), sin(turnrandom));
@@ -430,6 +449,8 @@ void main()
 
 	// the lean of the blade and the wind: a steady push along it, with gusts running across the field, and a flutter
 	vec2 lean = vec2(cos(leanrandom), sin(leanrandom)) * (shape.w * (0.4 + 0.6 * leanamount));
+	if (bladelight)
+		lean *= 1.0 + 0.8 * leanamount;
 	float gust = 0.5 + 0.5 * sin(grass_wind.w * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
 	float flutter = sin(grass_wind.w * (2.0 + phase) + phase * 6.2831853);
 	vec2 sway = grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
@@ -439,7 +460,6 @@ void main()
 
 	int segments = int(grass_part.y);
 	// gfx.grass.light: the blades lit as blades (rounded across, the sun through them, a darker root, the colour in patches)
-	bool bladelight = (grass_chunk.w > 0.5);
 	vec3 position;
 	vec3 normal;
 	float t;
@@ -458,7 +478,11 @@ void main()
 		if (bladelight)
 		{
 			// rounded across, its edges turned aside; near the camera only, where a blade is wider than a pixel
-			normal += vec3(across.x, 0.0, across.y) * (side * 1.2 * (1.0 - smoothstep(4.0, 15.0, distance)));
+			float near = 1.0 - smoothstep(4.0, 15.0, distance);
+			normal += vec3(across.x, 0.0, across.y) * (side * 1.2 * near);
+			// its face, the side the camera sees, up to 25 m: the blades turned to the sun lit, those turned away from it darker
+			vec2 face = (dot(facing, grass_camera.xz - root.xz) < 0.0) ? -facing : facing;
+			normal += vec3(face.x, 0.0, face.y) * (0.45 * (1.0 - smoothstep(10.0, 25.0, distance)));
 		}
 		normal = normalize(normal);
 	}
@@ -500,9 +524,8 @@ void main()
 	{
 		if (bladelight)
 		{
-			// the root deeper in the shade of the others; patches of lusher and of bleached grass, a few metres across, by the
-			// place in the world (the number of the tile goes on from chunk to chunk)
-			albedo *= mix(0.5, 1.0, sqrt(t));
+			// patches of lusher and of bleached grass, a few metres across, by the place in the world (the number of the tile goes on
+			// from chunk to chunk)
 			vec2 place = grass_part.zw * grass_tile.z + (point - grass_tile.xy);
 			float patches = patch_noise(place / 7.0) * 0.65 + patch_noise(place / 2.3 + 17.0) * 0.35;
 			albedo *= mix(vec3(0.8, 0.9, 0.95), vec3(1.2, 1.1, 1.0), patches);
@@ -510,10 +533,13 @@ void main()
 			// the next, by the randoms it has already drawn, so the sequence of the others stays as it was
 			float clumps = patch_noise(place / 23.0 + 41.0) * 2.0 - 1.0;
 			float blade = fract(shade * 13.7 + early * 7.3) * 2.0 - 1.0;
-			float hue = 0.7 * clumps + 0.3 * blade;
-			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.1 * blade);
+			float hue = 0.85 * clumps + 0.15 * blade;
+			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.05 * blade);
+			// the colours of the kinds are picked as they look (sRGB); the light works with what the blade reflects, a quarter
+			// of that or less, as grass does; and the root deeper in the shade of the others
+			albedo = pow(max(albedo, vec3(0.0)), vec3(2.2)) * mix(0.45, 1.0, sqrt(t));
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
-			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.15, 1.0 - t, 0.0);
+			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.15, 1.0 - t, -1.0);
 		}
 		else
 		{

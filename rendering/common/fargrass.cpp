@@ -170,6 +170,8 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		std::ranges::copy(std::array{lod.y, lod.z, thickness}, texel(kind, 3));
 	}
 	*texel(4, 3) = static_cast<float>(Paint.side);
+	*(texel(4, 3) + 1) = Frame.under ? 1.f : 0.f;
+	*(texel(4, 3) + 2) = Frame.distant ? 1.f : 0.f;
 	auto const side{static_cast<std::size_t>(Paint.side)};
 	for (std::size_t row = 0; row < side; ++row)
 		for (std::size_t column = 0; column < side; ++column)
