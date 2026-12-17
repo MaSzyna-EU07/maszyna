@@ -245,22 +245,6 @@ class TimetableReader {
 			record.tm = static_cast<float>(atof(s.c_str()));
 	}
 
-	// the radio channel of a station, of the channels its station ware lists
-	void readRadioChannel(TMTableEntry &record) {
-		for (auto const &entry : Split(record.StationWare, ',')) {
-			auto const radiochannel{radioChannelOf(entry)};
-			if (radiochannel != -1 && (record.radio_channel == -1 || radiochannel != activeRadioChannel)) {
-				// if the station has more than one radiochannel listed,
-				// it generally means we should switch to the one we weren't using so far
-				// TODO: reverse this behaviour (keep the channel used so far) once W28 signs are included in the system
-				record.radio_channel = radiochannel;
-			}
-		}
-		if (record.radio_channel != -1) {
-			activeRadioChannel = record.radio_channel;
-		}
-	}
-
 	// the station ware in the second row of a station, up to the number of the tracks, and what it holds
 	void readStationWare(TMTableEntry &record, TMTableEntry const &previous) {
 		// stationware. added fix for empty entry
@@ -274,7 +258,7 @@ class TimetableReader {
 		record.StationWare = timetable::extract_flags(record.StationWare, record.flags);
 		// pt in the station ware: a maintenance (technical) stop, no passenger exchange there
 		record.is_maintenance = contains(record.StationWare, "pt");
-		readRadioChannel(record);
+		read_radio_channel(record, activeRadioChannel);
 	}
 
 	// the second row of a station: its station ware and the departure
@@ -368,6 +352,21 @@ class TimetableReader {
 };
 
 } // namespace
+
+void read_radio_channel(TMTableEntry &Record, int &Activechannel) {
+	for (auto const &entry : Split(Record.StationWare, ',')) {
+		auto const radiochannel{radioChannelOf(entry)};
+		if (radiochannel != -1 && (Record.radio_channel == -1 || radiochannel != Activechannel)) {
+			// if the station has more than one radiochannel listed,
+			// it generally means we should switch to the one we weren't using so far
+			// TODO: reverse this behaviour (keep the channel used so far) once W28 signs are included in the system
+			Record.radio_channel = radiochannel;
+		}
+	}
+	if (Record.radio_channel != -1) {
+		Activechannel = Record.radio_channel;
+	}
+}
 
 // the reader as TTrainParameters::LoadTTfile had it, but for: the row "Flagi" of the header and the flags of the
 // station ware; the loops end with the end of the file, where they used to spin forever (on a truncated file, or one

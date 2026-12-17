@@ -42,6 +42,8 @@ int ui_layer::m_accent{-1};
 ImFont *ui_layer::font_default{nullptr};
 ImFont *ui_layer::font_mono{nullptr};
 ImFont *ui_layer::font_loading{nullptr};
+ImFont *ui_layer::font_card{nullptr};
+ImFont *ui_layer::font_card_bold{nullptr};
 ImFont *ui_layer::font_bold{nullptr};
 
 ui_panel::ui_panel(std::string Identifier, bool const Isopen) : is_open(Isopen), m_name(std::move(Identifier)) {}
@@ -562,6 +564,16 @@ bool ui_layer::init(GLFWwindow *Window)
 		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48.f * rasterScale, nullptr, &ranges[0]);
 		if (font_loading)
 			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f * rasterScale);
+	}
+
+	if (gamefonts)
+	{
+		// drawn smaller than this, at any size the card is zoomed to
+		auto const cardsize{std::clamp(Global.ui_fontsize * 2.f, 26.f, 48.f) * rasterScale};
+		if (FileExists("fonts/times.ttf"))
+			font_card = m_imguiio->Fonts->AddFontFromFileTTF("fonts/times.ttf", cardsize, nullptr, &ranges[0]);
+		if (FileExists("fonts/timesbd.ttf"))
+			font_card_bold = m_imguiio->Fonts->AddFontFromFileTTF("fonts/timesbd.ttf", cardsize, nullptr, &ranges[0]);
 	}
 
 	if (!font_default && !font_mono)

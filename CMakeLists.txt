@@ -352,6 +352,7 @@ set(SOURCES
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
+"application/timetablecardview.cpp"
 "input/editorkeyboardinput.cpp"
 "editor/editorSettings.cpp"
 "editor/editorModelSets.cpp"
@@ -1084,6 +1085,8 @@ set(CORE_SOURCES
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
+"world/timetablejson.cpp"
+"world/timetablecard.cpp"
 "world/stationnames.cpp"
 # the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
 "world/powerline_catalog.cpp"
