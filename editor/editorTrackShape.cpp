@@ -423,7 +423,7 @@ double editor_track::diverging_speed(double const Radius)
 namespace
 {
 
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 double constexpr kHalfPi{0.5 * kPi};
 double constexpr kReverseNoInsert{106.5};
 

@@ -39,6 +39,44 @@ scene::basic_cell::instance_bucket_key sleeper_key(TTrack const &Track)
 	return key;
 }
 
+// the walks of a group: one per lod band, and for a tree crossfading its levels as many more, of the instances fading in to the
+// level past the bound of their band (instance_cull.comp, Band_Lod_Fade())
+std::uint32_t walk_count(gfx::instance_cull::draw_group const &Group)
+{
+	return (Group.lodcount + 1) * (Group.lodfade ? 2u : 1u);
+}
+
+// the walks kept for a group across the passes: for a tree room for those fading in too, made only by the passes which crossfade
+std::size_t kept_walk_count(gfx::instance_cull::draw_group const &Group)
+{
+	return (Group.lodcount + 1) * (Group.key->pModel->sways() ? 2u : 1u);
+}
+
+// whether walk Walk of the group can have instances, those of a band within the distances they're at, and the squared distance
+// the walk picks the levels at: the nearest of its band, for the instances fading in the bound they fade to
+bool walk_range(gfx::instance_cull::draw_group const &Group, std::vector<float> const &Lodbounds, std::uint32_t const Walk, float &Distance)
+{
+	auto const fadein{Walk > Group.lodcount};
+	auto const band{fadein ? Walk - Group.lodcount - 1 : Walk};
+	if (band == Group.lodcount)
+	{
+		// the farthest band: no bound to fade in past
+		Distance = (band == 0 ? 0.f : Lodbounds[Group.lodfirst + band - 1]);
+		return (false == fadein) && (Distance <= Group.distancemax);
+	}
+	auto const bandmin{band == 0 ? 0.f : Lodbounds[Group.lodfirst + band - 1]};
+	auto const bandmax{Lodbounds[Group.lodfirst + band]};
+	Distance = (fadein ? bandmax : bandmin);
+	return (bandmin <= Group.distancemax) && (bandmax > Group.distancemin);
+}
+
+// the walks of the bands of a tree fade out in every pass, as the cpu walks them (Render_Instanced()), so the passes share them: the
+// instances not in a fade, all of them where the passes don't crossfade (shadows, reflections), draw as they did
+lod_fade_walk walk_lod_fade(gfx::instance_cull::draw_group const &Group, std::vector<float> const &Lodbounds, std::uint32_t const Walk)
+{
+	return Band_Lod_Fade(Walk, std::span{Lodbounds}.subspan(Group.lodfirst, Group.lodcount), Global.treegenx_lodfade && Group.key->pModel->sways());
+}
+
 } // namespace
 
 void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
@@ -62,6 +100,7 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 		setup.zoom = Global.ZoomFactor;
 		setup.lightpoints = Keeps_Light_Points(true);
 		setup.drawing = (Global.gfx_gpucull == 1);
+		setup.lodfade = Global.treegenx_lodfade && (m_renderpass.draw_mode == rendermode::color);
 		m_passcull->begin_pass(setup);
 	}
 	// the sleepers of tracks go with the instances of the main view
@@ -466,10 +505,10 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 			kept = &m_walkrecords[*group.key];
 			kept->frame = m_framestamp;
 			auto &bands{kept->bands[shadows ? 1 : 0]};
-			if (bands.size() != group.lodcount + 1)
+			if (bands.size() != kept_walk_count(group))
 			{
 				bands.clear();
-				bands.resize(group.lodcount + 1);
+				bands.resize(kept_walk_count(group));
 			}
 		}
 		auto const modelversion{model->state_version()};
@@ -510,21 +549,21 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 		if (cascade)
 		{
 			walks = &m_cascaderecords[*group.key];
-			if ((walks->frame != m_framestamp) || (walks->bands.size() != group.lodcount + 1))
+			if ((walks->frame != m_framestamp) || (walks->bands.size() != walk_count(group)))
 			{
 				walks->frame = m_framestamp;
-				walks->bands.assign(group.lodcount + 1, cascade_band{nowalk, 0});
+				walks->bands.assign(walk_count(group), cascade_band{nowalk, 0});
 			}
 		}
 		else if (kept == nullptr)
 		{
 			prepare();
 		}
-		for (std::uint32_t band = 0; band <= group.lodcount; ++band)
+		for (std::uint32_t band = 0; band < walk_count(group); ++band)
 		{
 			// a band holds the squared distances from its lower bound up to the next one; any of them selects the same lod
-			auto const bandmin{band == 0 ? 0.f : lodbounds[group.lodfirst + band - 1]};
-			if (auto const bandmax{band == group.lodcount ? std::numeric_limits<float>::max() : lodbounds[group.lodfirst + band]}; (bandmin > group.distancemax) || (bandmax <= group.distancemin))
+			float bandmin;
+			if (false == walk_range(group, lodbounds, band, bandmin))
 			{
 				continue;
 			}
@@ -568,7 +607,9 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				model->Root->fSquareDist = bandmin;
 				model->Root->ReplacableSet(skins, alpha);
 				model->Root->pRoot = model;
+				m_lodfade = walk_lod_fade(group, lodbounds, band);
 				Render(model->Root);
+				m_lodfade = {};
 				::glPopMatrix();
 				++m_walkcounts.walked;
 				if (m_indirectchanging)
@@ -627,28 +668,22 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 			plan.kept = &m_walkrecords[*group.key];
 			plan.kept->frame = m_framestamp;
 			auto &bands{plan.kept->bands[Shadows ? 1 : 0]};
-			if (bands.size() != group.lodcount + 1)
+			if (bands.size() != kept_walk_count(group))
 			{
 				bands.clear();
-				bands.resize(group.lodcount + 1);
+				bands.resize(kept_walk_count(group));
 			}
 		}
 		if (Cascade)
 		{
 			plan.walks = &m_cascaderecords[*group.key];
-			if ((plan.walks->frame != m_framestamp) || (plan.walks->bands.size() != group.lodcount + 1))
+			if ((plan.walks->frame != m_framestamp) || (plan.walks->bands.size() != walk_count(group)))
 			{
 				plan.walks->frame = m_framestamp;
-				plan.walks->bands.assign(group.lodcount + 1, cascade_band{nowalk, 0});
+				plan.walks->bands.assign(walk_count(group), cascade_band{nowalk, 0});
 			}
 		}
 	}
-	// the bands of a group: those within the distances its instances are at
-	auto const band_range = [&](gfx::instance_cull::draw_group const &Group, std::uint32_t const Band, float &Bandmin) {
-		Bandmin = (Band == 0 ? 0.f : lodbounds[Group.lodfirst + Band - 1]);
-		auto const bandmax{Band == Group.lodcount ? std::numeric_limits<float>::max() : lodbounds[Group.lodfirst + Band]};
-		return (Bandmin <= Group.distancemax) && (bandmax > Group.distancemin);
-	};
 	// the groups split among the tasks one run after another, each walked by a helper as Walk_Indirect_Draws() walks it (the walks the
 	// cascades made before are copied below)
 	auto const tasks{std::max<std::size_t>(1, std::min<std::size_t>(groups.size() / 8, 4))};
@@ -709,10 +744,10 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 			{
 				prepare();
 			}
-			for (std::uint32_t band = 0; band <= group.lodcount; ++band)
+			for (std::uint32_t band = 0; band < walk_count(group); ++band)
 			{
 				float bandmin;
-				if (false == band_range(group, band, bandmin))
+				if (false == walk_range(group, lodbounds, band, bandmin))
 				{
 					continue;
 				}
@@ -744,7 +779,9 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					model->Root->fSquareDist = bandmin;
 					model->Root->ReplacableSet(skins, alpha);
 					model->Root->pRoot = model;
+					Helper.m_lodfade = walk_lod_fade(group, lodbounds, band);
 					Helper.Render(model->Root);
+					Helper.m_lodfade = {};
 					::glPopMatrix();
 					++result.counts.walked;
 					if (Helper.m_indirectchanging)
@@ -793,9 +830,9 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 			continue;
 		}
 		auto const &group{groups[index]};
-		for (std::uint32_t band = 0; band <= group.lodcount; ++band)
+		for (std::uint32_t band = 0; band < walk_count(group); ++band)
 		{
-			if (float bandmin; false == band_range(group, band, bandmin))
+			if (float bandmin; false == walk_range(group, lodbounds, band, bandmin))
 			{
 				continue;
 			}
@@ -847,7 +884,7 @@ void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 	if (walk_indirect_source(Geometry, source))
 	{
 		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
-		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry));
+		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry), m_twosided);
 	}
 }
 
@@ -899,7 +936,7 @@ texture_handle scene_walk::Indirect_Shadow_Texture(material_handle const Materia
 }
 
 // the order of the recorded draws for multi draws. draws go in one multi draw when they follow one another with the same
-// state (material and its texture variant, geometry bank, primitive, blending; Indirect_Mergeable()). the draws of one entry,
+// state (material and its texture variant, geometry bank, primitive, blending, faces culled; Indirect_Mergeable()). the draws of one entry,
 // the walk of one submodel tree in one lod band, keep their order: submodels of a model may lie on one another and rely on
 // the later one being drawn over the earlier one. the draws of different entries are drawn for different instances, which
 // the gpu draws in no particular order anyway, so they're free to move. the entries are queues of draws; the draws at the
@@ -922,7 +959,7 @@ void scene_walk::Order_Indirect_Draws()
 		auto const &draw{m_indirectdraws[index]};
 		if (shadows)
 		{
-			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
+			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 			continue;
 		}
 		auto variant{0u};
@@ -934,7 +971,7 @@ void scene_walk::Order_Indirect_Draws()
 				variant = TSubModel::VariantId(draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
 			}
 		}
-		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
+		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 	}
 	std::sort(std::begin(m_indirectstatekeys), std::end(m_indirectstatekeys), [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
 	m_indirectdrawstates.resize(count);
@@ -1027,7 +1064,7 @@ bool scene_walk::Indirect_Mergeable(std::size_t const First, std::size_t const O
 	auto const &first{m_indirectdraws[First]};
 	auto const &other{m_indirectdraws[Other]};
 	if ((first.material != other.material) || (first.blending != other.blending) || (first.type != other.type) || (first.group != other.group) ||
-	    (m_indirectcommands[First].indexed != m_indirectcommands[Other].indexed))
+	    (first.twosided != other.twosided) || (m_indirectcommands[First].indexed != m_indirectcommands[Other].indexed))
 	{
 		return false;
 	}

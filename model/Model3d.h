@@ -123,6 +123,10 @@ public:
 	// the pass bits (0x30) weren't in the file but guessed on load from the material (BinInit); a converter keeps them out,
 	// so the guess is made again with the real material where the model is drawn
 	bool m_passguessed{false};
+	// drawn from both sides, its faces not culled: the leaves of a tree of TreeGenX, written once (trees::seen_from_both_sides()).
+	// told by the model on load (trees::two_sided_submodel()), never by the file, which has no mark for it
+	bool m_twosided{false};
+	bool two_sided() const { return m_twosided; }
 	union
 	{ // transform, nie każdy submodel musi mieć
 		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza
@@ -253,7 +257,6 @@ public:
 	void SetRotateXYZ(float3 vNewAngles);
 	void SetTranslate(glm::vec3 vNewTransVector);
 	void SetTranslate(float3 vNewTransVector);
-	void SetRotateIK1(float3 vNewAngles);
 	TSubModel * GetFromName( std::string const &search, bool i = true );
     // text display (TP_TEXT): returns sub-models of the characters to draw for provided text, in drawing order
     std::vector<TSubModel *> const & text_letters( std::string const &Text );
@@ -340,6 +343,7 @@ private:
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
     bool m_sways{false};
+    float m_nearestlevelend{0.f};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
@@ -459,6 +463,9 @@ public:
 	std::string NameGet() const { return m_filename; };
 	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
 	bool sways() const { return m_sways; }
+	// the square of the distance the nearest level of detail of a tree of TreeGenX ends at (its submodels drawn from 0, the levels
+	// following them), 0 for any other model and for a tree with a single level
+	float NearestLevelEnd() const { return m_nearestlevelend; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -31,7 +32,7 @@ namespace trees
 // the folder of the models of the pool among the models of the game, as the sceneries name them
 inline constexpr std::string_view pool_folder{"treegenx/"};
 // raised with every change to what the generator makes: the models made before are then made again, in a folder of their own
-inline constexpr int generator_version{14};
+inline constexpr int generator_version{16};
 
 struct pool_settings
 {
@@ -44,6 +45,12 @@ struct pool_settings
 // does: treegenx/...) is a tree the generator made. such a model, and no other, sways in the wind (gl::model_ubs::swaying,
 // tree_sway.glsl)
 bool is_tree_model(std::string_view Filename);
+// a submodel of a model drawn from both sides, its faces not culled: the leaves of a tree of TreeGenX (seen_from_both_sides()).
+// every submodel of any other model is culled as it always was. Filename: of the model, as is_tree_model() takes it
+bool two_sided_submodel(std::string_view Filename, std::string_view Submodel);
+// a texture of the leaves of a tree of TreeGenX (<species>_leaves<shade> in its folder), with or without the extension: the
+// material made for it lets the sun through (treegenx.translucency, mat_leaves.frag). no texture of any other model is
+bool translucent_leaves(std::string_view Texture);
 
 // a variant of the pool
 struct variant
@@ -97,6 +104,42 @@ constexpr float level_distance(int const Level)
 {
 	auto const level{static_cast<std::size_t>(std::clamp(Level, 0, levels - 1))};
 	return 0.5f * ((level == 0 ? 0.f : pool_distances[level - 1]) + pool_distances[level]);
+}
+// the height of a tree which keeps the distances of the pool, metres
+inline constexpr float lod_reference_height{20.f};
+// how far each level of detail of a variant of Height metres is drawn. a smaller tree is as small on the screen nearer by, so its
+// nearest two levels, which carry nearly all the triangles, end the nearer (no nearer than a quarter of the pool's); a tree of
+// lod_reference_height and taller keeps the pool's. the far two are the pool's, so the sky occlusion finds its level at
+// level_distance() whatever the height
+constexpr std::array<float, levels> variant_distances(int const Height)
+{
+	auto const scale{std::clamp(static_cast<float>(Height) / lod_reference_height, 0.25f, 1.f)};
+	auto result{pool_distances};
+	result[0] *= scale;
+	result[1] *= scale;
+	return result;
+}
+// the square of the distance the shadows of a tree pick its levels of detail by (treegenx.shadowlod): no nearer than the end of
+// its nearest level (NearestEnd, squared), so near by the shadow is cast by its second level, of far fewer and larger leaves, and
+// further off by the level drawn there. SquareDistance: of the tree, squared, as its levels are picked by in the colour pass
+constexpr float shadow_square_distance(float const SquareDistance, float const NearestEnd)
+{
+	return std::max(SquareDistance, NearestEnd);
+}
+// the crossfade of the levels of detail of a tree (treegenx.lodfade): over the last lod_fade_width of the distance to a bound
+// between two levels the level ending there is dithered out while the level starting there is dithered in, each pixel shown by
+// exactly one of them (lod_fade.glsl), so the level changes with no jump. the shadows switch at the bound, as before
+inline constexpr float lod_fade_width{0.1f};
+// how far a tree is through the fade before Bound: 0 short of it, rising to 1 at the bound, 0 past it. SquareDistance and Bound
+// squared, as the levels are picked by
+inline float lod_fade(float const SquareDistance, float const Bound)
+{
+	auto const distance{std::sqrt(SquareDistance)};
+	auto const bound{std::sqrt(Bound)};
+	auto const start{bound * (1.f - lod_fade_width)};
+	if ((distance <= start) || (distance >= bound))
+		return 0.f;
+	return (distance - start) / (bound * lod_fade_width);
 }
 // the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand
 // triangles and not of tens of thousands, which a wood over a tile would make millions of to gather on the main thread

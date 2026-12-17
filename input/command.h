@@ -483,6 +483,11 @@ enum class user_command
 	// physics::EtcsRequest numbers it. sent by the screen of the vehicle
 	etcsdmi,
 	emergencymotorstoggle, // running on part of the motors (PoweredAxlesEmergency), at the end as the commands above
+	emergencyexcitationtoggle, // the emergency excitation of the generator (DEExcitation), at the end as the commands above
+	coolingautomatictoggle, // the automatic control of the radiators (CoolingModel=HeatBalance)
+	watershutterstoggle, // the shutters of the water radiator by hand
+	oilshutterstoggle, // the shutters of the oil radiator by hand
+	radiatorfantoggle, // the fan of the radiators by hand
 	none = -1
 };
 
@@ -595,7 +600,7 @@ using commanddescription_sequence = std::vector<command_description>;
 
 extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
-extern commanddescription_sequence Commands_descriptions;
+extern commanddescription_sequence const Commands_descriptions;
 
 extern std::unordered_map<std::string, user_command> const commandMap;
 }

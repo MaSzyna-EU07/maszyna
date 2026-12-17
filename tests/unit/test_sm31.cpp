@@ -34,7 +34,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 
 // started up the way the driver does it, the brakes released and the direction forward
 void get_going(test::driven const &Driven) {
@@ -361,7 +361,7 @@ void hold_speed(test::driven const &Driven, double const Speed, double const Sec
 
 // standing on a rig: the wheels kept from slipping, as the book measures the current of the short circuit with the
 // locomotive braked
-constexpr test::track rig{0.6, 0.0};
+test::track const rig{0.6, 0.0};
 
 // the controller up to full power with the speed held
 void notch_up_held(test::driven const &Driven, double const Speed, test::track const &Track = level) {

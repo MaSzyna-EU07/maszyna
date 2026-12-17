@@ -20,8 +20,9 @@ struct reversed_train {
 	vehicle last{definition::fiz("4e_v1/4e"), 0.0, "last"};
 
 	reversed_train() {
-		head->Attach(VehicleEnd::rear, VehicleEnd::rear, &middle.physics(), test::consist::full_coupling, true, false);
-		middle->Attach(VehicleEnd::front, VehicleEnd::front, &last.physics(), test::consist::full_coupling, true, false);
+		using enum VehicleEnd;
+		head->Attach(rear, rear, &middle.physics(), test::consist::full_coupling, true, false);
+		middle->Attach(front, front, &last.physics(), test::consist::full_coupling, true, false);
 	}
 };
 

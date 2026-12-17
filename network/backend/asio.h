@@ -1,3 +1,5 @@
+#pragma once
+
 #ifdef DBG_NEW
 #undef new
 #endif

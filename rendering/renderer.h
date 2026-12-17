@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/IMaterial.h"
 #include "interfaces/ITexture.h"
 #include "utilities/Globals.h"
+#include "rendering/grasskind.h"
 
 struct lighting_data;
 
@@ -32,6 +33,7 @@ struct skinned_geometry;
 namespace gfx
 {
 class shader_program;
+struct far_grass_paint;
 }
 
 namespace script_screens
@@ -47,20 +49,6 @@ struct terrain_layer
 	material_handle material{null_handle};
 	float size{0.f};
 	float rotation{0.f}; // degrees the textures are turned by
-};
-
-// kind of grass grown over the heightmap terrain (heightmap::grass_def), colours in linear rgb
-struct grass_kind
-{
-	glm::vec3 base{0.f}; // at the root of the blades
-	glm::vec3 tip{0.f};
-	float height{0.3f}; // metres
-	float variation{0.4f}; // share of the height the blades differ by, either way
-	float width{0.012f}; // metres, at the root
-	float density{60.f}; // blades per square metre where painted fully
-	float bend{0.3f}; // share of the height the tips lean over by
-	glm::vec3 dry{0.f}; // the tips dried out, in autumn and winter
-	float seasonal{1.f}; // how much the kind follows the seasons, 0..1
 };
 
 // a chunk of the heightmap terrain the grass grows on, see gfx_renderer::Terrain_Grass()
@@ -228,6 +216,10 @@ public:
                                    int const HoleSamples = 0, std::uint8_t const *Holes = nullptr ) -> material_handle;
     // gives back a material made by Terrain_Material, once its chunk is gone
     virtual void Terrain_Release( material_handle const Material ) {}
+    // the grass painted on the chunk of a material made by Terrain_Material, for the ground beyond the reach of the blades
+    // (gfx.grass.far); an empty paint: none. Terrain_Material forgets it, the chunk gives it again after. backends which can't
+    // draw it ignore it
+    virtual void Terrain_Material_Grass( material_handle const Material, gfx::far_grass_paint const &Paint ) {}
     // heightmap terrain: the grass to draw, the kinds of the grass palette and the chunks near the camera which have grass.
     // the data of the chunks is read during the call only; a chunk the renderer has with the same id and version isn't read
     // again. chunks left out are dropped. backends which can't draw grass ignore it
@@ -292,6 +284,8 @@ public:
     // imgui renderer
 	  virtual class imgui_renderer *GetImguiRenderer() = 0;
 	  virtual void MakeScreenshot() = 0;
+	  // the window as shown, the user interface included; a renderer that reads the window back has it in MakeScreenshot()
+	  virtual void MakeInterfaceScreenshot() { MakeScreenshot(); }
     // draws the model of a scenery instance on its own into a square image of Size pixels on white background, the model
     // seen in perspective from the front, side and above and filling the image less Margin pixels at each edge.
     // Image receives rgb rows, top row first. returns false if the backend can't make previews or there's nothing to draw
@@ -336,7 +330,6 @@ public:
     // the description of the backend registered by the name, null if there's none (e.g. not built in)
     gfx_backend_desc const *backend(const std::string &name) const;
     std::unique_ptr<gfx_renderer> create(const std::string &name);
-    bool has_backend(const std::string &name) const;
 
     static gfx_renderer_factory* get_instance();
 

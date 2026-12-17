@@ -68,6 +68,7 @@ class instance_cull
 		float zoom{1.f};
 		bool lightpoints{false}; // instances of models with light points are kept however small in the view (scene_walk::Keeps_Light_Points())
 		bool drawing{false}; // the instances are drawn from the result (Global.gfx_gpucull 1), not compared
+		bool lodfade{false}; // the trees of TreeGenX cross fade their levels of detail (treegenx.lodfade, the colour pass)
 	};
 	// a group of instances (model and skins) of the pass, for the renderer to make the draw commands of
 	struct draw_group
@@ -80,6 +81,9 @@ class instance_cull
 		std::uint32_t entryfirst;
 		float distancemin; // squared distances (scaled as the culling does) the instances of the group can be at
 		float distancemax;
+		// a tree crossfading its levels (pass_setup::lodfade): its entries from entryfirst + lodcount + 1 on are those of the
+		// instances drawn again by the level starting at the bound of their band (gl::instance_cull_group::lodfade)
+		bool lodfade;
 	};
 	// copies of the commands in the command buffer
 	enum class command_set : std::uint32_t
@@ -229,6 +233,7 @@ class instance_cull
 		std::uint32_t entrycount;
 		float distancemin;
 		float distancemax;
+		bool lodfade;
 	};
 	// counts of the cpu of a pass, waiting for those of the gpu
 	struct cpu_pass
@@ -270,6 +275,8 @@ class instance_cull
 	group_map m_groupmap;
 	group_map m_sleepergroupmap; // groups of the sleepers
 	std::uint32_t m_candidates{0};
+	// the matrices the culling can write at most: a candidate once, a tree crossfading its levels twice
+	std::uint32_t m_outputs{0};
 	std::uint32_t m_entries{0};
 	// tracks with sleepers and their sleepers queued in the pass, and in the last pass, for the panel
 	std::uint32_t m_sleepertracks{0};

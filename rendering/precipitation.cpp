@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 
 basic_precipitation::~basic_precipitation() {
-    // TODO: release allocated resources
 }
 
 bool

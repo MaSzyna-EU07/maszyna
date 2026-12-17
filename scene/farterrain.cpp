@@ -264,8 +264,8 @@ bool FarTerrainTiles::make( Request const &Request, DrawnTile &Drawn ) {
     }
     height_layer::Tile tile;
     tile.tile = Request.tile;
-    auto const found { std::ranges::find_if( chunks, []( world_cache::chunk const &Chunk ) { return Chunk.tag == height_layer::heightsTag; } ) };
-    if( ( found == chunks.end() ) || ( false == height_layer::Decode( *found, tile ) ) ) {
+    if( auto const found { std::ranges::find_if( chunks, []( world_cache::chunk const &Chunk ) { return Chunk.tag == height_layer::heightsTag; } ) };
+        ( found == chunks.end() ) || ( false == height_layer::Decode( *found, tile ) ) ) {
         ErrorLog( "Bad height layer: a tile without its heights" );
         return false;
     }

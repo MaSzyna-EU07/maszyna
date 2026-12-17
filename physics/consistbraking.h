@@ -58,6 +58,10 @@ class ConsistBrakeBlending
 	void OpenLog(Step const &State, Vehicle const &Lead);
 	void ComputeElectrodynamicDemand(Step &State, Vehicle &Lead, double dt) const;
 	void DistributeForces(Step &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
+	// the EP force over what a vehicle takes moved on to the vehicles still under it, until none is over
+	void SpreadOverLimits(Step &State, std::vector<Vehicle *> const &Consist);
+	// the independent brake of a vehicle set for its share of the EP force
+	static void SetIndependentPosition(Vehicle &Unit, Step const &State, float Force, double dt);
 	void Record(Step const &State, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double dt);
 
 	double lastEdDemand{0.0}; // the demand of the ED brake of the step before [N]

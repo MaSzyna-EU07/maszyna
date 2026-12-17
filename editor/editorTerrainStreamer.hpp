@@ -72,6 +72,8 @@ class terrain_streamer
 	editor_terrain *terrain_at(double X, double Z) const;
 	// height of the terrain at (X,Z); false where there's no chunk in memory
 	bool height_at(double X, double Z, double &Height) const;
+	// the same, the chunk read from its file first if it isn't in memory
+	bool height_at(double X, double Z, double &Height, bool Load);
 	// the first point of the ground along the ray from the origin, within the reach; false if it meets none
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
@@ -156,6 +158,18 @@ class terrain_streamer
 	bool grass(double X, double Z, double Radius, double Strength, std::uint16_t Kind, bool Erase);
 	// the same within Outline (x, z), fully; the chunks are loaded where needed
 	bool grass(std::vector<glm::dvec2> const &Outline, std::uint16_t Kind, bool Erase);
+	// the grass of the kind Kind grown (or all grass taken away, Erase) within the rectangle as Amount gives it for its place;
+	// the chunks are loaded where needed
+	bool grass_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, std::function<double(double X, double Z)> const &Amount)
+	{
+		return grass_area(Min, Max, Kind, Erase, true, Amount);
+	}
+	// the material of the palette entry Layer painted within the rectangle, Amount (0..1) of the way at each paint sample as
+	// Amount gives it for its place; the chunks are loaded where needed
+	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, std::function<double(double X, double Z)> const &Amount)
+	{
+		return paint_area(Min, Max, Layer, true, Amount);
+	}
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index
@@ -313,6 +327,10 @@ class terrain_streamer
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
+	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
+	void updateFarGrass(editor_terrain &Chunk) const;
+	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
+	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
 	void upload_shape_material(editor_terrain &Chunk);
 	// takes the chunk out of the scene, its geometry slot and material given back
@@ -384,6 +402,7 @@ class terrain_streamer
 	std::set<chunk_key> m_removed; // removed in the editor, still in the files until saved
 	std::vector<geometry_slot> m_slots;
 	bool m_nocut{false}; // the renderer can't change the indices of the chunks: the holes are cut by the materials alone
+	bool m_fargrass{false}; // whether the far grass was drawn (gfx.grass and gfx.grass.far) when the chunks gave theirs
 	// the placement of a scenery put onto a body (world.planet), kept from open(): the terrain is drawn long after the scenery is read
 	std::optional<world_geometry::scenery_placement> m_placement;
 	std::map<std::uint64_t, int> m_slotofgeometry; // geometry key -> slot

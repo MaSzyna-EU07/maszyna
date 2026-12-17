@@ -28,7 +28,7 @@ namespace switch_design
 namespace
 {
 
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 double constexpr kMinRadius{10.0};
 double constexpr kTransitionStep{5.0};
 double constexpr kLink{1.0};

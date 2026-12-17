@@ -211,7 +211,7 @@ void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double cons
 		vehicle->accSVBased = vehicle->accS;
 		vehicle->accN = 0.0;
 		vehicle->Vel = std::abs(Speed) * 3.6;
-		vehicle->nrotValue = vehicle->travelSpeed / M_PI / vehicle->wheelDiameter;
+		vehicle->nrotValue = vehicle->travelSpeed / std::numbers::pi / vehicle->wheelDiameter;
 	}
 }
 
@@ -289,7 +289,7 @@ void physics::Vehicle::SettleConsistBrakes()
 // *************************************************************************************************
 // Oblicza przemieszczenie taboru
 // *************************************************************************************************
-double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const &NewRot)
+double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShape &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction, TLocation const &NewLoc, TRotation const & /*NewRot*/)
 {
 
 	if (!DamageFlag.HasAll(VehicleDamage::derailed))
@@ -322,9 +322,10 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		offsetTrackH = Sign(RunningShape.R) * 0.2;
 	}
 
-	// TODO: investigate, seems supplied NewRot is always 0 although the code here suggests some actual values are expected
+	// NewRot (the heading of the vehicle, modelRot.z, from TDynamicObject) isn't used here or in FastComputeMovement(): the member
+	// Rot it was kept in had no reader left once CollisionDetect() went over to CollisionVelocity(). The parameter can go together
+	// with its callers
 	location = NewLoc;
-	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie}
 	{
@@ -396,7 +397,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		if (!TestFlag(RunningTrack.CategoryFlag, CategoryFlag))
 			Derail(WRONG_TRACK_TYPE);
 
-		// dL:=(V+AccS*dt/2)*dt;
 		// przyrost dlugosci czyli przesuniecie
 		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
 		if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
@@ -434,12 +434,9 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 // Oblicza przemieszczenie taboru - uproszczona wersja
 // *************************************************************************************************
 
-double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const &NewRot)
+double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const & /*NewRot*/)
 {
-	// physics::Vehicle::FastComputeMovement(dt, Shape, Track, NewLoc, NewRot);
-
 	location = NewLoc;
-	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie
 	{
@@ -988,6 +985,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
+			note_meeting(end, dt);
 		}
 		else
 		{
@@ -1191,27 +1189,27 @@ void physics::Vehicle::UpdateVehicleSlip(double const dt)
 		slippingWheels = true;
 	}
 	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
-	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	    && std::abs(nrotValue * std::numbers::pi * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
 	{
 		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
 		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
 		slippingWheels = false;
-		nrotValue = travelSpeed / M_PI / wheelDiameter;
+		nrotValue = travelSpeed / std::numbers::pi / wheelDiameter;
 	}
 	double temp_nrot = nrotValue;
 	if (true == slippingWheels)
 	{
 
-		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
-		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
+		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * std::numbers::pi * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
+		if (Sign(nrotValue * std::numbers::pi * wheelDiameter - travelSpeed) * Sign(temp_nrot * std::numbers::pi * wheelDiameter - travelSpeed) < 0)
 		{
 			slippingWheels = false;
-			temp_nrot = travelSpeed / M_PI / wheelDiameter;
+			temp_nrot = travelSpeed / std::numbers::pi / wheelDiameter;
 		}
 	}
 	if (true == slippingWheels)
 	{
-		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
+		Fwheels = Sign(temp_nrot * std::numbers::pi * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
 		LimitForcesToWheels(Fwheels);
 		if (std::abs(nrotValue) < 0.1)
 		{
@@ -1247,6 +1245,8 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 // held to what the rails take, shared as the slip of the vehicle as a whole does
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
+	auto rail{wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
+	rail.mu0 *= wheelsetAdhesion.SpeedFactor(travelSpeed);
 	WheelsetAdhesion::Inputs const inputs{
 	    .speed = travelSpeed,
 	    .radius = 0.5 * wheelDiameter,
@@ -1256,11 +1256,12 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .powered = nPoweredAxles,
 	    .tractiveForce = FTrain,
 	    .brakeForce = brakingForce,
-	    .rail = wheelsetAdhesion.Rail(RunningTrack.friction, sandDose),
+	    .rail = rail,
 	    .dt = dt,
 	    .pivotBase = bDist,
 	    .bogieBase = aDist,
 	    .forceShares = circuitForceShares(),
+	    .forceDivisor = wheelsetForceDivisor,
 	};
 	auto const Fwheels{wheelsetAdhesion.Update(inputs)};
 	slippingWheels = wheelsetAdhesion.IsSlipping();
@@ -1270,11 +1271,11 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	}
 	LimitForcesToWheels(Fwheels);
 	auto const rimSpeed{wheelsetAdhesion.RimSpeed(travelSpeed)};
-	if (std::abs(rimSpeed) < 0.1 * M_PI * wheelDiameter)
+	if (std::abs(rimSpeed) < 0.1 * std::numbers::pi * wheelDiameter)
 	{
 		wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
 	}
-	nrotValue = rimSpeed / (M_PI * wheelDiameter);
+	nrotValue = rimSpeed / (std::numbers::pi * wheelDiameter);
 }
 
 // *************************************************************************************************
@@ -1323,7 +1324,7 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	//    adhesion *= ( 0.9 + 0.2 * Random() );
 	*/
 	// wersja3 by youBy - uwzględnia naturalne mikropoślizgi i wpływ piasecznicy, usuwa losowość z pojazdu
-	double Vwheels = nrotValue * M_PI * wheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
+	double Vwheels = nrotValue * std::numbers::pi * wheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
 	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
 	deltaV = std::max(0.0, std::abs(deltaV) - 0.25); // mikropoślizgi do ok. 0,25 m/s nie zrywają przyczepności
 	Vwheels = std::abs(Vwheels);

@@ -17,11 +17,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
+#include "input/keyboardinput.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <string_view>
 
 namespace
 {
@@ -32,12 +35,22 @@ int key_named(std::string const &Name)
 	                                              {"del", GLFW_KEY_DELETE}, {"space", GLFW_KEY_SPACE}, {"tab", GLFW_KEY_TAB}};
 	if (auto const found{names.find(Name)}; found != names.end())
 		return found->second;
+	static std::map<std::string, int> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
+	if (auto const found{more.find(Name)}; found != more.end())
+		return found->second;
+	// the punctuation keys glfw numbers as their characters: ' , - . / ; = [ \ ] `
+	if (Name.size() == 1 && std::string_view{"',-./;=[\\]`"}.find(Name[0]) != std::string_view::npos)
+		return static_cast<unsigned char>(Name[0]);
 	if (Name.size() == 1 && std::isalpha(static_cast<unsigned char>(Name[0])))
 		return GLFW_KEY_A + (std::toupper(static_cast<unsigned char>(Name[0])) - 'A');
 	if (Name.size() == 1 && std::isdigit(static_cast<unsigned char>(Name[0])))
 		return GLFW_KEY_0 + (Name[0] - '0');
 	if (Name.size() > 1 && (Name[0] == 'f' || Name[0] == 'F') && std::isdigit(static_cast<unsigned char>(Name[1])))
 		return GLFW_KEY_F1 + std::stoi(Name.substr(1)) - 1;
+	// the rest by the names of eu07_input-keyboard.ini: num_8, page_up, left, =, \ and the like
+	if (auto const found{std::ranges::find_if(keyboard_input::keytonamemap, [&Name](auto const &entry) { return entry.second == Name; })};
+	    found != keyboard_input::keytonamemap.end())
+		return found->first;
 	return GLFW_KEY_UNKNOWN;
 }
 
@@ -67,7 +80,8 @@ char const *selftest_script(char const *Variable)
 
 void scripted_input::queue(std::function<void()> Event)
 {
-	s_driving = true;
+	if (takesOver)
+		s_driving = true;
 	m_events.emplace_back(std::move(Event));
 }
 
@@ -79,9 +93,19 @@ void scripted_input::deliver()
 		event();
 }
 
+// a channel that doesn't take over has the mouse for a while after each of its mouse commands, so that the cursor of the player,
+// over the window by chance, doesn't move its cursor between the move and the click
+void scripted_input::holdMouse() const
+{
+	if (false == takesOver)
+		mouseUntil = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+}
+
 void scripted_input::mouse_to(glm::dvec2 const &Screen)
 {
-	bool const entered{m_mouse.has_value()};
+	// once the hold is over the player's mouse may have left the window: entered again
+	bool const entered{m_mouse.has_value() && HoldsMouse()};
+	holdMouse();
 	m_mouse = Screen;
 	queue([Screen, entered]() {
 		if (false == entered)
@@ -116,6 +140,7 @@ bool scripted_input::dispatch(std::string const &Command, std::istringstream &Wo
 		Words >> which >> action;
 		auto const button{which == "right" ? GLFW_MOUSE_BUTTON_RIGHT : which == "middle" ? GLFW_MOUSE_BUTTON_MIDDLE : GLFW_MOUSE_BUTTON_LEFT};
 		auto const state{action == "release" ? GLFW_RELEASE : GLFW_PRESS};
+		holdMouse();
 		queue([button, state, mods = m_mods]() {
 			Application.on_mouse_button(button, state, mods);
 			modifiers(mods);
@@ -126,6 +151,7 @@ bool scripted_input::dispatch(std::string const &Command, std::istringstream &Wo
 	{
 		double offset{0.0};
 		Words >> offset;
+		holdMouse();
 		queue([offset, mods = m_mods]() {
 			Application.on_scroll(0.0, offset);
 			modifiers(mods);

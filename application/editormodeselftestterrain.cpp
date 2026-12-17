@@ -49,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include "application/editormodeselftest.h"
+#include "application/editormodepower.h"
 
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
@@ -75,6 +76,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		WriteLog(format("SELFTEST orthophoto at %.0f %.0f, radius %d, %s%s", config.north, config.east, config.radius, config.drape ? "fitted" : "flat", config.in_scene ? ", in the scene" : ""));
 		return selftest_result::handled;
 	}
+	// the window adding a luminaire is drawn in the work area of the power lines
+	if (command == "powerwizard")
+		choose_work_area(work_area::power);
+	if (command.starts_with("power") && power_tool().selftest(command, words))
+		return selftest_result::handled;
 	if (command == "orthoarea")
 	{
 		// the download area through the points of the world (x, z), as drawn on the map; clear: none
@@ -807,7 +813,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	{
 		std::string name;
 		words >> name;
-		m_terrain_tool = name == "holes" ? terrain_tool::holes : name == "grass" ? terrain_tool::grass : name == "paint" ? terrain_tool::paint : name == "sculpt" ? terrain_tool::sculpt : terrain_tool::none;
+		// by the name of the tool, in the order of terrain_tool; none for a name it hasn't
+		static std::array<std::string_view, 13> const names{"none", "chunks", "sculpt", "smooth", "level", "paint", "spacing", "water", "restore", "fill", "holes", "grass", "fields"};
+		auto const found{std::ranges::find(names, name)};
+		m_terrain_tool = found != names.end() ? static_cast<terrain_tool>(found - names.begin()) : terrain_tool::none;
 		m_terrain_brush_radius = 3.0f;
 		WriteLog("SELFTEST terraintool " + name);
 		return selftest_result::handled;

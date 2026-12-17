@@ -739,7 +739,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		if (Global.gfx_dlss())
+		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
@@ -1574,6 +1574,16 @@ void vulkan14_renderer::Terrain_Release(material_handle const Material)
 	}
 }
 
+void vulkan14_renderer::Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	if (m_context && m_context->scene.terrain)
+	{
+		m_context->scene.terrain->SetGrass(Material, Paint);
+	}
+}
+
 void vulkan14_renderer::Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)
@@ -1600,12 +1610,12 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 	// throws gfx::shader_exception, which the materials catch
 	auto program{std::make_shared<vk14::scene_program>()};
 	// a material can move its vertices in a vertex shader of its own, mat_<name>.vert (animals and people animated by textures,
-	// mat_vat.vert), the others take the common one
-	auto const ownvertex{std::filesystem::exists(gfx::shader_source_dir(gfx::shader_api::vulkan14) + "mat_" + name + ".vert")};
-	auto const vertexname{ownvertex ? "mat_" + name + ".vert" : std::string("vertex.vert")};
+	// mat_vat.vert), the others take the common one. the null renderer reads the same files (gfx::MaterialShaderDirectives())
+	auto const [vertexname, fragmentname]{gfx::MaterialShaderFiles(gfx::shader_api::vulkan14, name)};
+	auto const ownvertex{vertexname != "vertex.vert"};
 	program->vertex = m_context->shaders.get(vertexname);
-	program->fragment = m_context->shaders.get("mat_" + name + ".frag");
-	program->fragment_name = "mat_" + name + ".frag";
+	program->fragment = m_context->shaders.get(fragmentname);
+	program->fragment_name = fragmentname;
 	program->vertex_name = vertexname;
 	program->vertices = vk14::vertex_kind::scene;
 	program->name = "mat_" + name;
@@ -2026,6 +2036,11 @@ bool vulkan14_renderer::walk_blending_enabled() const
 void vulkan14_renderer::walk_cull_face(bool const Enabled)
 {
 	m_draw->cullface = Enabled;
+}
+
+void vulkan14_renderer::walk_two_sided(bool const Enabled)
+{
+	m_draw->twosided = Enabled;
 }
 
 void vulkan14_renderer::walk_decal(bool const Enabled)
@@ -3122,7 +3137,12 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	if (auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE}; cull != draw.cull)
+	VkCullModeFlags cull{VK_CULL_MODE_NONE};
+	if (draw.cullface && (false == draw.twosided))
+	{
+		cull = draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
+	}
+	if (cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;
@@ -3219,7 +3239,8 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 	static std::unordered_set<std::string> const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
 	                                                         "detail_normalmap",  "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss", "reflmap",
 	                                                         "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss", "sunlessnormalmap", "sunlessnormalmap_specgloss",
-	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat"};
+	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat",
+	                                                         "leaves"};
 	static std::unordered_set<std::string> const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
 	auto prepassclass{0};
 	for (auto const &program : scene.materials)

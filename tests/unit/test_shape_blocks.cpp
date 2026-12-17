@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -51,9 +52,9 @@ gfx::CompactMesh welded(gfx::vertex_array const &Vertices, gfx::userdata_array c
 // a section of three shapes: an opaque quad, a translucent one with user data, and one that couldn't be made compact
 scene::shape_blocks::SectionBlock section() {
 	scene::shape_blocks::SectionBlock block;
-	block.Add({0, 6, false, false, 0x0123'4567'89AB'CDEFull}, welded(quad(0.f), {}));
+	block.Add({0, 6, false, false, 0x0123'4567'89AB'CDEFULL}, welded(quad(0.f), {}));
 	gfx::userdata_array userdata(6, gfx::vertex_userdata{glm::vec4{0.25f, 0.5f, 0.75f, 1.f}});
-	block.Add({1, 6, true, false, 0xFEDC'BA98'7654'3210ull}, welded(quad(2.f), userdata));
+	block.Add({1, 6, true, false, 0xFEDC'BA98'7654'3210ULL}, welded(quad(2.f), userdata));
 	block.Add({0, 4, false}, gfx::CompactMesh{});
 	return block;
 }
@@ -64,8 +65,8 @@ bool same(gfx::CompactMesh const &Left, gfx::CompactMesh const &Right) {
 	return Left.indices == Right.indices && Left.positions == Right.positions && sameattributes && sameuserdata;
 }
 
-std::uint64_t const engine{0x1234'5678'9ABC'DEF0ull};
-std::uint64_t const source{0x0FED'CBA9'8765'4321ull};
+std::uint64_t const engine{0x1234'5678'9ABC'DEF0ULL};
+std::uint64_t const source{0x0FED'CBA9'8765'4321ULL};
 
 // the file of two sections, made from the sources of the hash
 void writeFile(std::string const &Path, std::uint64_t const Source) {
@@ -94,7 +95,7 @@ TEST_CASE("shape blocks: a block reads back as it was written, the shapes in the
 	CHECK(read.shapes[1].translucent);
 	CHECK(read.shapes[1].userdata);
 	CHECK(read.shapes[2].vertexCount == 0);
-	CHECK(read.shapes[1].source == 0xFEDC'BA98'7654'3210ull);
+	CHECK(read.shapes[1].source == 0xFEDC'BA98'7654'3210ULL);
 	CHECK(same(read.Mesh(0), welded(quad(0.f), {})));
 	CHECK(same(read.Mesh(1), block.Mesh(1)));
 	CHECK(read.Mesh(1).userdata.size() == read.shapes[1].vertexCount);
@@ -652,8 +653,8 @@ TEST_CASE("shape blocks: a block goes with the shapes it was made of, in their o
 	REQUIRE(reader.Read(*scene::shape_blocks::SectionTile(6, 250, 250), block, reason));
 	// the three shapes of section(), as the section loads them
 	std::vector<scene::shape_blocks::ShapeSource> const shapes{
-	    {"grass", 6, false, false, 0x0123'4567'89AB'CDEFull},
-	    {"water", 6, true, true, 0xFEDC'BA98'7654'3210ull},
+	    {"grass", 6, false, false, 0x0123'4567'89AB'CDEFULL},
+	    {"water", 6, true, true, 0xFEDC'BA98'7654'3210ULL},
 	    {"grass", 4, false, false, 0}};
 	CHECK(scene::shape_blocks::BlockMatches(block, shapes, reader));
 
@@ -700,7 +701,7 @@ TEST_CASE("shape blocks: the blocks of the sections packed one at a time as the 
 	    {*scene::shape_blocks::SectionTile(6, 1251, 250), 707.f}, {*scene::shape_blocks::SectionTile(6, 1250, 250), 790.25f}, {*scene::shape_blocks::SectionTile(6, 1250, 251), 600.5f}};
 	auto const blockOf = [](std::size_t const Index) {
 		auto block{wholeSection()};
-		block.nodes[1].name = "pole " + std::to_string(Index);
+		block.nodes[1].name = std::format("pole {}", Index);
 		return scene::shape_blocks::Encode(block);
 	};
 	std::vector<scene::shape_blocks::PlacedBlock> placed;
@@ -745,7 +746,7 @@ namespace {
 // a section held whole, made its own by the name of a node and the radius of a cell
 scene::shape_blocks::SectionBlock storedSection(std::size_t const Index) {
 	auto block{wholeSection()};
-	block.nodes[1].name = "pole " + std::to_string(Index);
+	block.nodes[1].name = std::format("pole {}", Index);
 	block.cells[0].radius += static_cast<float>(Index);
 	return block;
 }

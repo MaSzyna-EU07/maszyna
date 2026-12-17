@@ -37,7 +37,7 @@ Assumptions:
 Out of scope: the formats of models, textures and vehicles. `.eu07` refers to models by name. One thing streaming has to know
 about the models: with EU07M (`docs/eu07m-format.md` on `feat/eu07m-gref`, the drafts #535–#545, which go in instead of #521's
 E3D1), a model is no longer always one self-contained file. Its `GREF` section can name geometry blocks kept in the store of its
-family, `geometry.eu07mpack` in the folder of the models, which other models share. Preloading a tile's models therefore includes
+family, `geometry.ng3p` in the folder of the models, which other models share. Preloading a tile's models therefore includes
 the stores they read (section 11).
 
 ## 2. Current state
@@ -837,7 +837,7 @@ files of an older major version of the format, so `.scn` still ships in the pack
   log is in `logs/`. The run reads the player's `eu07.ini` in place of that of the game folder (`--player-settings`), as the game
   does, and the files given to the editor with `-ini` on top, as the settings of the load are in the hash of the caches, and writes its
   own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
-  to write one, with no textures loaded, the next run builds the caches with it and removes it, as for the release packages. A save
+  to write one, the next run builds the caches with it and keeps it, as for the release packages. A save
   made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone, and
   loaded a second time next to the editor: the memory of a load with the null renderer comes on top of the editor's while it runs (on
   td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
@@ -986,7 +986,7 @@ instancing, as models are today.
 
 | Element | Today | In `.eu07` |
 | --- | --- | --- |
-| A model (tree, mast, signal) | one copy of the model, instances in buckets per model (`instance_record`, GPU culling) | unchanged by `.eu07`: an `INST` chunk, 32 B per instance. An EU07M model may read part of its geometry from the store of its family (`GREF`, `geometry.eu07mpack`), so preloading a model includes its store |
+| A model (tree, mast, signal) | one copy of the model, instances in buckets per model (`instance_record`, GPU culling) | unchanged by `.eu07`: an `INST` chunk, 32 B per instance. An EU07M model may read part of its geometry from the store of its family (`GREF`, `geometry.ng3p`), so preloading a model includes its store |
 | Triangles from an `.inc` template (platform, crossing, fence) | go into the section separately for each instance (`basic_region::insert`) | a prefab: geometry once, instances as models |
 | The same geometry without a template | duplicated | detected by the hash of the local geometry and turned into a prefab |
 | The logic of a template (events, memcells) | a full copy per instance | the definition once, with places for parameters; an instance keeps only the parameter values |
@@ -1000,7 +1000,7 @@ keeps it. Two stores of the same design would mean two hashes, two loaders and t
 
 - **A prefab is an EU07M model** made by the compiler: nodes, materials and LODs, its primitives in the compact vertex of section 8.
   `INST` refers to a model id either way, whether the model was made by hand or by the compiler.
-- **The geometry of the prefabs sits in an EU07M store** (`geometry.eu07mpack`) in the folder of the generated models, one per
+- **The geometry of the prefabs sits in an EU07M store** (`geometry.ng3p`) in the folder of the generated models, one per
   scenery, or one shared by many sceneries with its hash in their dependencies. Shared elements then go into the package once.
 - **One loader.** The game opens the store the way it opens a family's, and the renderer's sharing of a block's range between models
   (the next step of EU07M) is what puts a prefab in VRAM once, with a reference count: loaded with the first tile that uses it, gone
@@ -1028,6 +1028,22 @@ The same for traction wires from the geometry of a span. It is a separate step a
 largest part of the unique geometry from the tiles.
 
 How much it gives has to be measured on real sceneries in step 2: the compiler can count the repeats before prefabs go into the format.
+
+**Measured (December 2026, the sceneries of pctga).** The compiler counts the repeats now: a load which writes the cache of the shapes
+(`world.terrain`) logs the template instances, their distinct geometries and the bytes of both layouts (`Prefab census:` in the log).
+What the counts settle:
+
+- The geometry of the prefabs goes into the scenery's own cache of the shapes, encoded as EU07M primitive blocks (their id and byte
+  check, read with `eu07m::read(span)`), not into generated model files nor a store shared by sceneries. On calkowo_v2 the template
+  instances are 97 % of the triangle corners, 187 thousand instances of 542 geometries; those geometries take 0.5 MB, so a shared
+  store would save little, and model files would need names on disk and `modelformat ng3d`.
+- "The logic once, the parameters per instance" doesn't pay in file size. The vegetation templates have no logic node, and their
+  parameter values alone pack to about what their instances take on the packed tape; for templates with real logic (signals, switch
+  drives) it saves tens of kB per template kind. What it could gain is load time.
+- There are no random sets in pctga: no scenery uses `include [ … ]`, and the parser allows random includes only in cab files, so the
+  variant groups are needed for traction alone.
+- The loader turns and moves the triangles of a scenery but doesn't scale them (`scale` reaches the models and the positions of
+  nodes), so an `INST` carries the placement of every template instance's shapes.
 
 ## 12. Backward compatibility
 
@@ -1125,10 +1141,18 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
-   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
-   caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
-   own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
+   failed. With `world.terrain` it writes the cache of the shapes beside them, which its tape goes with: the null renderer of
+   the run reads the materials and what the files of their textures say of them (alpha, clamping) as the renderers drawing them do,
+   with no texture made, so the cache is the one a player's start writes. Its packages then come from a pass of their own, the
+   program started again with `--world-source-only` ahead of the load, which loads the scenario without `world.terrain`, as a
+   `world.source` load that reads them does, and writes only them: the tape with the shapes kept off it gives no package of the
+   maps holding shapes, and those it gives would carry the settings of another load. The pass logs to its own files in `logs/`,
+   and its `run again` ends the run. A scenery the game would give an `.sbt` gets it first:
+   that run ends with 16, "run again", and the next records the
+   caches for a load with it and keeps it: the null renderer's `.sbt` is the one a player's start writes (td: the same bytes), so the
+   package carries it, and the caches are current from a player's first start. An `.sbt` the run finds is removed before the load,
+   so that the package carries one the run wrote, unless `--keep-binary-terrain` trusts it (the run after 16, and the editor's
+   compile, which keeps the player's own), or the load writes none (`file.binary.terrain no`, `world.planet`). A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,
    `file_stamps.txt` in the folder of the per-user caches, so only the first load after an install or an update reads the files;
