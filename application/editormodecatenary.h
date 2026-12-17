@@ -390,6 +390,9 @@ struct catenary_editor
 	void panel_restore(panel_settings const &Settings);
 	// the panel takes the settings of the suspension (its pole, card group, execution, height of the wires ...)
 	void catenary_take_settings(std::size_t const Index);
+	void catenary_take_bend(catenary::suspension const &Data, catenary_spot const &Spot, int Decade);
+	void catenary_take_family(catenary::suspension const &Data, catenary_spot const &Spot, bool Toward);
+	void catenary_take_system_height(catenary::suspension const &Data);
 	// the suspension gets another stagger, its pole and the rest of it stay; Group: the undo group. false: no card for it
 	bool catenary_restagger(std::size_t const Index, double const Stagger, bool const Toward, bool const Curve, int const Group);
 	// the track bends at the spot enough for the cards of a curve (table 0007)

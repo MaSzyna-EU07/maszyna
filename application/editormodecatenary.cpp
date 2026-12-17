@@ -3120,6 +3120,75 @@ void catenary_editor::catenary_select(int const Index)
 	catenary_take_settings(static_cast<std::size_t>(Index));
 }
 
+namespace
+{
+// short (true) or long from the card the family says: its toward 2 means the odd cards, otherwise 1 means short
+bool family_toward(catenary::catalog_family const &Family, int const Card)
+{
+	if (Family.toward == 2)
+		return Card % 2 == 1;
+	return Family.toward == 1;
+}
+} // namespace
+
+// "cards for": by the track, unless the card of the pole is for the other one (a straight card on a curve or the other way
+// round) - then only for this pole (Jan 2026-11-06: 99% by the track, the next pole by the track again)
+void catenary_editor::catenary_take_bend(catenary::suspension const &Data, catenary_spot const &Spot, int const Decade)
+{
+	auto &tool{m_catenary};
+	auto const trackcurve{Spot.radius > 0.0 && Spot.radius < kCurveRadius};
+	auto const *own{catenary_scene_structures().family_of(Data.card)};
+	tool.bend = 0;
+	if (own != nullptr && own->curve >= 0)
+	{
+		if ((own->curve == 1) != trackcurve)
+			tool.bend = own->curve == 1 ? 2 : 1;
+	}
+	else if (Data.card / 100 == 11 || Data.card / 100 == 12)
+	{
+		auto const arc{Decade == 3 || Decade == 4};
+		if (arc != trackcurve)
+			tool.bend = arc ? 2 : 1;
+	}
+}
+
+// the family (and the card) chosen by the user stays (Jan 2026-11-06: it went back to "by the track and the stagger" with every
+// change): the own family of the pole when the place by the track gives another one automatically, its card when the distance A
+// gives another one in that family
+void catenary_editor::catenary_take_family(catenary::suspension const &Data, catenary_spot const &Spot, bool const Toward)
+{
+	auto &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *own{catenary_scene_structures().family_of(Data.card)};
+	if (own == nullptr || catalog == nullptr)
+		return;
+	auto const trackcurve{Spot.radius > 0.0 && Spot.radius < kCurveRadius};
+	auto const &structures{catenary_scene_structures()};
+	auto const curve{tool.bend == 2 || (tool.bend == 0 && trackcurve)};
+	auto const automatic{catenary::pick_card(structures, *catalog, own->group, {}, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts())};
+	if (automatic.family == nullptr || automatic.family->id != own->id)
+		tool.catalog_family = own->id;
+	auto const bycard{catenary::pick_card(structures, *catalog, own->group, own->id, 0, curve, Toward, tool.execution, Spot.reach, compose_contacts())};
+	if (bycard.scheme == nullptr || bycard.scheme->card != Data.card)
+	{
+		tool.catalog_family = own->id;
+		tool.catalog_card = Data.card;
+		tool.catalog_card_reach = Spot.reach;
+	}
+}
+
+// its system height: own when it differs from the card's
+void catenary_editor::catenary_take_system_height(catenary::suspension const &Data)
+{
+	auto &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr || false == Data.has_rope)
+		return;
+	auto const *scheme{catalog->scheme(Data.card, Data.execution)};
+	auto const hk{Data.rope[1] - Data.at[1]};
+	tool.system_height = scheme != nullptr && std::abs(hk - scheme->height) > 0.005 ? static_cast<float>(hk) : 0.0f;
+}
+
 void catenary_editor::catenary_take_settings(std::size_t const Index)
 {
 	auto &tool{m_catenary};
@@ -3157,55 +3226,17 @@ void catenary_editor::catenary_take_settings(std::size_t const Index)
 	// short or long from the card (its family says), not from the side the wires went to (+-0.5 lets them cross the axis)
 	auto toward{offset >= 0.0};
 	if (auto const *family{catenary_scene_structures().family_of(data->card)}; family != nullptr && family->toward >= 0)
-		toward = family->toward == 2 ? (data->card % 2 == 1) : family->toward == 1;
+		toward = family_toward(*family, data->card);
 	tool.toward = toward;
-	// "cards for": by the track, unless the card of the pole is for the other one (a straight card on a curve or the other way
-	// round) - then only for this pole (Jan 2026-11-06: 99% by the track, the next pole by the track again)
-	auto const trackcurve{spot->radius > 0.0 && spot->radius < kCurveRadius};
-	auto const *own{catenary_scene_structures().family_of(data->card)};
-	tool.bend = 0;
-	if (own != nullptr && own->curve >= 0)
-	{
-		if ((own->curve == 1) != trackcurve)
-			tool.bend = own->curve == 1 ? 2 : 1;
-	}
-	else if (data->card / 100 == 11 || data->card / 100 == 12)
-	{
-		auto const arc{decade == 3 || decade == 4};
-		if (arc != trackcurve)
-			tool.bend = arc ? 2 : 1;
-	}
-	// the family (and the card) chosen by the user stays (Jan 2026-11-06: it went back to "by the track and the stagger" with every
-	// change): the own family of the pole when the place by the track gives another one automatically, its card when the distance A
-	// gives another one in that family
-	if (own != nullptr && catalog != nullptr)
-	{
-		auto const &structures{catenary_scene_structures()};
-		auto const curve{tool.bend == 2 || (tool.bend == 0 && trackcurve)};
-		auto const automatic{catenary::pick_card(structures, *catalog, own->group, {}, 0, curve, toward, tool.execution, spot->reach, compose_contacts())};
-		if (automatic.family == nullptr || automatic.family->id != own->id)
-			tool.catalog_family = own->id;
-		auto const bycard{catenary::pick_card(structures, *catalog, own->group, own->id, 0, curve, toward, tool.execution, spot->reach, compose_contacts())};
-		if (bycard.scheme == nullptr || bycard.scheme->card != data->card)
-		{
-			tool.catalog_family = own->id;
-			tool.catalog_card = data->card;
-			tool.catalog_card_reach = spot->reach;
-		}
-	}
+	catenary_take_bend(*data, *spot, decade);
+	catenary_take_family(*data, *spot, toward);
 	tool.stagger = static_cast<float>(toward ? offset : -offset);
 	if (tool.stagger < 0.0f)
 		tool.wide_stagger = true; // the wires on the other side of the axis than the card: shown on the +-0.5 slider
 	// the height over the rails without the rise of the middle of a superelevated track, which catenary_compose() adds itself
 	// (Jan 2026-10-30: with it read back here every swap X lifted the wires again)
 	tool.height = static_cast<float>(data->at[1] - railhead - catenary_cant_shift(*spot, data->at[1] - railhead).y);
-	// its system height: own when it differs from the card's
-	if (auto const *cantileverCatalog{catenary_scene_catalog()}; cantileverCatalog != nullptr && data->has_rope)
-	{
-		auto const *scheme{cantileverCatalog->scheme(data->card, data->execution)};
-		auto const hk{data->rope[1] - data->at[1]};
-		tool.system_height = scheme != nullptr && std::abs(hk - scheme->height) > 0.005 ? static_cast<float>(hk) : 0.0f;
-	}
+	catenary_take_system_height(*data);
 	if (pole != nullptr)
 		tool.clearance = static_cast<float>(glm::dot(plan_of(pole_of(*data)) - plan_of(spot->axis), right) - 0.5 * pole->depth(0.0));
 }
@@ -4040,6 +4071,41 @@ bool on_route(std::vector<glm::dvec2> const &Route, glm::dvec2 const &Point)
 
 } // namespace
 
+namespace
+{
+// which way along the track the point lies: 1 on the way ahead, -1 on the way behind, 0 on neither
+int route_side(std::vector<glm::dvec2> const &Ahead, std::vector<glm::dvec2> const &Behind, glm::dvec2 const &Point)
+{
+	if (on_route(Ahead, Point))
+		return 1;
+	return on_route(Behind, Point) ? -1 : 0;
+}
+
+// how far across the span between the poles the pole at Wire stands, when the span can be the one it goes into; nullopt when it can't
+std::optional<double> span_aside(glm::dvec2 const &Wire, catenary::suspension const *A, catenary::suspension const *B, glm::dvec3 const &Camera, std::vector<glm::dvec2> const &Ahead, std::vector<glm::dvec2> const &Behind)
+{
+	if (A == nullptr || B == nullptr || false == A->has_at || false == B->has_at || glm::distance(wire_of(*A), Camera) > kCatenaryRange)
+		return std::nullopt;
+	auto const pa{plan_of(wire_of(*A))};
+	auto const pb{plan_of(wire_of(*B))};
+	auto const span{pb - pa};
+	auto const length{glm::length(span)};
+	if (length < 2.0 * kInsertEnds)
+		return std::nullopt;
+	// not at the ends: a pole there is the pole of the end, or the next one past it
+	if (auto const along{glm::dot(Wire - pa, span / length)}; along < kInsertEnds || along > length - kInsertEnds)
+		return std::nullopt;
+	auto const aside{std::abs(glm::dot(Wire - pa, glm::dvec2{-span.y, span.x} / length))};
+	// one end behind on this track and the other one ahead: its span; with one end of it on this track (a crossover) the pole has to
+	// be by the line of the span
+	auto const last{route_side(Ahead, Behind, pa)};
+	auto const next{route_side(Ahead, Behind, pb)};
+	if (last * next != -1 && ((last == 0 && next == 0) || aside >= kInsertWidth))
+		return std::nullopt;
+	return aside;
+}
+} // namespace
+
 bool catenary_editor::catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const
 {
 	auto const &tool{m_catenary};
@@ -4063,30 +4129,11 @@ bool catenary_editor::catenary_insert_at(catenary_spot const &Spot, chain_insert
 		auto const members{catenary_chain_members(chain)};
 		for (std::size_t k = 0; k + 1 < members.size(); ++k)
 		{
-			auto const *a{catenary_scene_get(members[k])};
-			auto const *b{catenary_scene_get(members[k + 1])};
-			if (a == nullptr || b == nullptr || false == a->has_at || false == b->has_at || glm::distance(wire_of(*a), camera) > kCatenaryRange)
-				continue;
-			auto const pa{plan_of(wire_of(*a))};
-			auto const pb{plan_of(wire_of(*b))};
-			auto const span{pb - pa};
-			auto const length{glm::length(span)};
-			if (length < 2.0 * kInsertEnds)
-				continue;
-			// not at the ends: a pole there is the pole of the end, or the next one past it
-			if (auto const along{glm::dot(wire - pa, span / length)}; along < kInsertEnds || along > length - kInsertEnds)
-				continue;
-			auto const aside{std::abs(glm::dot(wire - pa, glm::dvec2{-span.y, span.x} / length))};
-			// one end behind on this track and the other one ahead: its span; with one end of it on this track (a crossover) the pole has to
-			// be by the line of the span
-			auto const last{on_route(ahead, pa) ? 1 : on_route(behind, pa) ? -1 : 0};
-			auto const next{on_route(ahead, pb) ? 1 : on_route(behind, pb) ? -1 : 0};
-			if (last * next != -1 && ((last == 0 && next == 0) || aside >= kInsertWidth))
-				continue;
+			auto const aside{span_aside(wire, catenary_scene_get(members[k]), catenary_scene_get(members[k + 1]), camera, ahead, behind)};
 			// the two chains of a tension span: the one nearer
-			if (aside < best)
+			if (aside.has_value() && *aside < best)
 			{
-				best = aside;
+				best = *aside;
 				Insert.chain = static_cast<int>(chain);
 				Insert.after = k;
 				Insert.from = members[k];
