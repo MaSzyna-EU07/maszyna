@@ -709,40 +709,43 @@ void blackbox_recorder::look_at_derailments() {
 void blackbox_recorder::look_at_couplers() {
 	for (auto const &[vehicle, looked] : m_looked) {
 		auto &entry{*looked};
-		auto const *physics{vehicle->physics};
-		for (int side = 0; side < 2; ++side) {
-			auto const flags{physics->Couplers[side].CouplingFlag};
-			// a neighbour not coupled is only seen on the same track
-			auto const *other{false == flags.Empty() ? physics->Neighbours[side].vehicle : nullptr};
-			coupler_entry const now{other, other != nullptr ? physics->Neighbours[side].vehicle_end : 0, other != nullptr ? flags.Bits() : 0};
-			auto &last{entry.couplers[side]};
-			auto const changed{now.other != last.other || now.other_side != last.other_side || now.flags != last.flags};
-			auto const before{last};
-			last = now;
-			// at the first look only what is coupled; then each change
-			if ((entry.couplers_known && false == changed) || (false == entry.couplers_known && now.other == nullptr))
-				continue;
-			// both vehicles see a coupling change: the one with the lower number tells it
-			auto const *counterpart{now.other != nullptr ? now.other : before.other};
-			if (counterpart != nullptr) {
-				auto const found{m_vehicles.find(counterpart)};
-				if (found != m_vehicles.end() && found->second.id < entry.id)
-					continue;
-			}
-			blackbox::coupling_change change;
-			change.time = m_time;
-			change.vehicle = entry.id;
-			change.side = static_cast<std::uint8_t>(side);
-			change.other = known_id(now.other);
-			change.other_side = static_cast<std::uint8_t>(now.other_side);
-			change.flags = static_cast<std::uint8_t>(now.flags);
-			change.previous_flags = static_cast<std::uint8_t>(entry.couplers_known ? before.flags : 0);
-			change.previous_other = entry.couplers_known ? known_id(before.other) : blackbox::no_vehicle;
-			change.position = vehicle->CouplerPosition(static_cast<VehicleEnd>(side));
-			m_writer->coupling(change);
-		}
+		for (int side = 0; side < 2; ++side)
+			look_at_coupler(*vehicle, entry, side);
 		entry.couplers_known = true;
 	}
+}
+
+void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_entry &Entry, int const Side) {
+	auto const *physics{Vehicle.physics};
+	auto const flags{physics->Couplers[Side].CouplingFlag};
+	// a neighbour not coupled is only seen on the same track
+	auto const *other{false == flags.Empty() ? physics->Neighbours[Side].vehicle : nullptr};
+	coupler_entry const now{other, other != nullptr ? physics->Neighbours[Side].vehicle_end : 0, other != nullptr ? flags.Bits() : 0};
+	auto &last{Entry.couplers[Side]};
+	auto const changed{now.other != last.other || now.other_side != last.other_side || now.flags != last.flags};
+	auto const before{last};
+	last = now;
+	// at the first look only what is coupled; then each change
+	if ((Entry.couplers_known && false == changed) || (false == Entry.couplers_known && now.other == nullptr))
+		return;
+	// both vehicles see a coupling change: the one with the lower number tells it
+	auto const *counterpart{now.other != nullptr ? now.other : before.other};
+	if (counterpart != nullptr) {
+		auto const found{m_vehicles.find(counterpart)};
+		if (found != m_vehicles.end() && found->second.id < Entry.id)
+			return;
+	}
+	blackbox::coupling_change change;
+	change.time = m_time;
+	change.vehicle = Entry.id;
+	change.side = static_cast<std::uint8_t>(Side);
+	change.other = known_id(now.other);
+	change.other_side = static_cast<std::uint8_t>(now.other_side);
+	change.flags = static_cast<std::uint8_t>(now.flags);
+	change.previous_flags = static_cast<std::uint8_t>(Entry.couplers_known ? before.flags : 0);
+	change.previous_other = Entry.couplers_known ? known_id(before.other) : blackbox::no_vehicle;
+	change.position = Vehicle.CouplerPosition(static_cast<VehicleEnd>(Side));
+	m_writer->coupling(change);
 }
 
 void blackbox_recorder::camera(blackbox::camera_state Camera, TDynamicObject const *Owner) {
