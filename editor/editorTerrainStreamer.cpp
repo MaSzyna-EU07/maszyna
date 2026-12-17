@@ -2166,7 +2166,7 @@ std::uint16_t terrain_streamer::layer(std::string const &Material, float const S
 		if (m_manifest.layers[i].material == Material && (Size <= 0.f || m_manifest.layers[i].size == Size) && m_manifest.layers[i].rotation == Rotation)
 			return static_cast<std::uint16_t>(i);
 	remember_manifest();
-	m_manifest.layers.push_back({Material, std::max(0.f, Size), Rotation});
+	m_manifest.layers.emplace_back(Material, std::max(0.f, Size), Rotation);
 	m_manifestchanged = true;
 	return static_cast<std::uint16_t>(m_manifest.layers.size() - 1);
 }

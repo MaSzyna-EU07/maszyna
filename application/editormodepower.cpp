@@ -594,7 +594,7 @@ std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3
 		auto const tension{greatest_tension(wire)};
 		std::vector<powerline::Pull> pulls;
 		for (auto const &fixing : Fixings)
-			pulls.push_back(powerline::Pull{1.0, 0.0, tension, fixing.y});
+			pulls.emplace_back(1.0, 0.0, tension, fixing.y);
 		if (auto const bent{bending_of(pulls, Spec, 0.0)}; bent.has_value() && (false == least.has_value() || bent->force < least->force))
 			least = bent;
 	}
@@ -756,7 +756,7 @@ void power_editor::run_to(powerpole_node &Pole)
 			definition.points.back().anchor = false;
 			auto const next{Pole.NearestFixing(definition.points.back().position)};
 			if (next.has_value())
-				definition.points.push_back({*next, Pole.name(), true});
+				definition.points.emplace_back(*next, Pole.name(), true);
 			redefine_line(*line, definition);
 		}
 	}
