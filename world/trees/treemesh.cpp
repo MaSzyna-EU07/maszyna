@@ -112,19 +112,33 @@ outline_point widest_of(foliage const Leaves)
 	return *std::ranges::max_element(shape, {}, &outline_point::half_width);
 }
 
+// the bone which swings a branch: the first of the branches on the way to the trunk, as a branch which grows from a swinging one
+// swings with it, not on its own
+std::size_t swingingBone(skeleton const &grown, std::size_t index)
+{
+	while (true)
+	{
+		auto const parent{grown.bones[index].parent};
+		if (parent < 0 || false == grown.bones[static_cast<std::size_t>(parent)].branch)
+			return index;
+		index = static_cast<std::size_t>(parent);
+	}
+}
+
 // how far the branch a vertex is on swings it in a wind of 10 m/s (vertex::swing): the further out along the branch, the further, and
-// the thinner the branch, the further; the trunk not at all, the crown bending as a whole already (sway_of())
+// the thinner the branch, the further; the trunk not at all, the crown bending as a whole already (sway_of()). a vertex takes the
+// bone of the branch that swings it, whose phase the export writes
 void swingBranches(tree_mesh &mesh, skeleton const &grown)
 {
 	for (auto &part : mesh.parts)
 	{
 		for (auto &point : part.vertices)
 		{
-			if (point.bone >= grown.bones.size())
+			if (point.bone >= grown.bones.size() || false == grown.bones[point.bone].branch)
 				continue;
-			auto const &bone{grown.bones[point.bone]};
-			if (false == bone.branch)
-				continue;
+			auto const swinging{swingingBone(grown, point.bone)};
+			auto const &bone{grown.bones[swinging]};
+			point.bone = static_cast<std::uint8_t>(swinging);
 			auto const out{glm::distance(point.position, bone.pivot)};
 			point.swing = 0.03f * out / std::sqrt(std::max(bone.stiffness, 0.01f));
 		}
@@ -438,8 +452,6 @@ class builder
 		return leaves;
 	}
 
-	// how a leaf is lit as a part of the crown: its normal out of the crown, and darker the deeper in it and the lower it is, where
-	// the other leaves keep the sky from it
 	// a tree in more detail (treegenx.detail) has fuller crowns, the triangles as many: its leaves a quarter larger, the small ones of
 	// the lime, the beech, the hornbeam and the alder up to 1.8 times, whose crowns are as full as those of the oak in life
 	// but were drawn with as many leaves a third of its size, the sky showing through; the needles stay as they are
@@ -450,6 +462,8 @@ class builder
 		return std::clamp(std::sqrt(0.2f / std::max(m_species.leaf_size, 0.01f)), 1.25f, 1.8f);
 	}
 
+	// how a leaf is lit as a part of the crown: its normal out of the crown, and darker the deeper in it and the lower it is, where
+	// the other leaves keep the sky from it
 	static void light(leaf &Leaf, crown const &Box)
 	{
 		auto const inside{(Leaf.base - Box.centre) / Box.half};

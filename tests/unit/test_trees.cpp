@@ -1300,6 +1300,19 @@ TEST_CASE("treegenx: the big branches swing each on its own with treegenx.detail
 	for (auto const &point : detailed.find(trees::part::bark)->vertices)
 		if (false == skeleton.bones[point.bone].branch)
 			REQUIRE(point.swing == 0.f);
+	// a branch which grows from a swinging branch swings with it, by the pivot, the stiffness and the phase of the first branch on the
+	// way to the trunk, so both sides of a fork move alike
+	for (auto const &part : detailed.parts)
+		for (auto const &point : part.vertices)
+		{
+			if (point.swing <= 0.f)
+				continue;
+			auto const &bone{skeleton.bones[point.bone]};
+			REQUIRE(bone.branch);
+			REQUIRE((bone.parent < 0 || false == skeleton.bones[static_cast<std::size_t>(bone.parent)].branch));
+			CHECK(point.swing == doctest::Approx(0.03f * glm::distance(point.position, bone.pivot) / std::sqrt(std::max(bone.stiffness, 0.01f))));
+		}
+	CHECK(std::ranges::any_of(skeleton.bones, [&skeleton](trees::bone const &Bone) { return Bone.branch && Bone.parent >= 0 && skeleton.bones[static_cast<std::size_t>(Bone.parent)].branch; }));
 	// the reach the bounds are widened by takes the swing in
 	CHECK(trees::sway_reach(glm::vec4{0.1f, 0.f, 0.f, 2.f + trees::BranchSway(0.2f, 3)}) > trees::sway_reach(glm::vec4{0.1f, 0.f, 0.f, 2.f}) + 0.3f);
 }
