@@ -41,6 +41,12 @@ float lod_share(float const Distance, float const Thinning, float const Fade, fl
 }
 
 // what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
+// the blades of a kind on a square metre where it's painted thickest: gfx.grass.light gives the grasses more of them, the crops not
+float drawnDensity(gfx::grass_kind const &Kind)
+{
+	return (Global.gfx_grass_light && false == GrassKindIsCrop(Kind)) ? Kind.density * grassLightDensity : Kind.density;
+}
+
 struct chunk_kinds
 {
 	std::array<glm::vec4, 4> base{};
@@ -75,7 +81,7 @@ struct chunk_kinds
 	{
 		for (auto const index : Indices)
 			if (index >= 0 && index < static_cast<int>(Kinds.size()) && GrassKindDrawn(Kinds[index], Global.gfx_grass_crops))
-				densest = std::max(densest, Kinds[index].density);
+				densest = std::max(densest, drawnDensity(Kinds[index]));
 		if (densest <= 0.f)
 			return;
 		for (std::size_t i = 0; i < Indices.size(); ++i)
@@ -95,7 +101,7 @@ struct chunk_kinds
 			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
 			lods[i] = GrassKindLod(kind, Frame, Global.gfx_grass_crops);
 			archetype[i] = kind.archetype;
-			share[static_cast<glm::length_t>(i)] = kind.density / densest;
+			share[static_cast<glm::length_t>(i)] = drawnDensity(kind) / densest;
 			// the awns and a hanging ear reach above the height too
 			tallest = std::max(tallest, (kind.height + kind.awns) * 1.5f);
 		}
@@ -367,9 +373,9 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			continue;
 		if (false == Visible(scene::bounding_area{Chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
 			continue;
-		// gfx.grass.light: more blades of the grasses, and as many more of them in a tile at most
+		// gfx.grass.light: more blades of the grasses (drawnDensity()), and as many more of them in a tile at most
 		auto const lightDensity{(Global.gfx_grass_light && false == plan.crop) ? grassLightDensity : 1.f};
-		auto const full{tilesize * tilesize * kinds.densest * Pass.multiplier * fill * lightDensity};
+		auto const full{tilesize * tilesize * kinds.densest * Pass.multiplier * fill};
 		auto const count{std::min(plan.crop ? max_plants : static_cast<int>(max_blades * lightDensity), static_cast<int>(std::ceil(full * plan.share)))};
 		if (count <= 0)
 			continue;

@@ -99,9 +99,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 {
 	if (textureSize(layertable, 0).y <= FAR_GRASS_ROWS)
 		return albedo;
-	// x: the samples along a side
-	vec4 flags = texelFetch(layertable, ivec2(4, 3), 0);
-	float side = flags.x;
+	float side = texelFetch(layertable, ivec2(4, 3), 0).x;
 	vec2 at = local * (side - 1.0);
 	ivec2 base = ivec2(min(floor(at), vec2(side - 2.0)));
 	vec2 t = at - vec2(base);
