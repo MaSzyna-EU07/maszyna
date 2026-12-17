@@ -962,9 +962,9 @@ void roadpoint_node::prepare()
 		}
 		if (vehicle->mdModel != nullptr)
 		{
-			for (auto const &smokesource : vehicle->mdModel->smoke_sources())
+			for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 			{
-				simulation::Particles.insert(smokesource.first, vehicle, smokesource.second);
+				simulation::Particles.insert(sourcename, vehicle, offset);
 			}
 		}
 		if (false == simulation::Vehicles.insert(vehicle))
