@@ -24,6 +24,9 @@ add_executable(${UNIT_TESTS_NAME}
 	editor_stubs.cpp
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# and the tracks designed from the lines of a railway map
+	"${CMAKE_SOURCE_DIR}/editor/editorRailData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRailDesign.cpp"
 	# and the grade lines of the roads, evened out and rounded off
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid
