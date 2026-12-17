@@ -1164,8 +1164,7 @@ private:
         // dolne jest to przęsło, gdy drugi łańcuch idzie średnio wyżej (remis - rozstrzyga nazwa, żeby oba łańcuchy zgodziły się)
         auto sum { 0.0 };
         for( auto const &point : points ) { sum += point.gap; }
-        auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) };
-        if( false == lower ) { return; }
+        if( auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) }; false == lower ) { return; }
         std::vector<catenary::crossing_point> crossings;
         catenary::group_crossings( points, crossings );
         for( auto const &crossing : crossings ) {
@@ -1304,9 +1303,9 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     span.solidlod = lod;
     // bez drutów (sieć rozebrana albo w budowie - nosiciel z przewodami w przerwie) zostają bryły dołączone: linki wysięgników z kauszami,
     // uszynienia, przewody wzmacniające (Jan 2026-12-06: w sieci w budowie linek z chomątami nie było wcale)
-    auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
-                          || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
-    if( wires.empty() && false == attachments ) { return {}; }
+    if( auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
+                              || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
+        wires.empty() && false == attachments ) { return {}; }
     if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
     fetch_solid_material();

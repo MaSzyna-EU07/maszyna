@@ -331,8 +331,7 @@ void gantry_guy( gantry_reader &Gantry ) {
 
 // false: treść bramki dalej nie jest czytana
 bool gantry_key( gantry_reader &Gantry ) {
-    auto const &key { Gantry.key };
-    if( key == "beam" ) { Gantry.line.beam = Gantry.one(); }
+    if( auto const &key { Gantry.key }; key == "beam" ) { Gantry.line.beam = Gantry.one(); }
     else if( key == "level" ) { Gantry.line.high = ( Gantry.one() == "high" ); }
     else if( key == "side" ) { Gantry.line.side = ( Gantry.one() == "-1" ? -1 : 1 ); }
     else if( key == "skin" ) { Gantry.line.skin = Gantry.one(); }
@@ -1604,8 +1603,8 @@ bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {
 bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int &Skin ) {
     double variant { 0.0 };
     double skin { 0.0 };
-    auto const whole = []( double const Value ) { return Value >= 0.0 && Value <= kFoundationVariants && std::abs( Value - std::round( Value ) ) < 1e-9; };
-    if( Values.size() != 2 || false == to_number( Values[ 0 ], variant ) || false == to_number( Values[ 1 ], skin ) || false == whole( variant ) || false == whole( skin ) ) {
+    if( auto const whole = []( double const Value ) { return Value >= 0.0 && Value <= kFoundationVariants && std::abs( Value - std::round( Value ) ) < 1e-9; };
+        Values.size() != 2 || false == to_number( Values[ 0 ], variant ) || false == to_number( Values[ 1 ], skin ) || false == whole( variant ) || false == whole( skin ) ) {
         Variant = 0;
         Skin = 0;
         return false;

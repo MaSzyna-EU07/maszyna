@@ -619,8 +619,7 @@ void Catalog::addSteel(Line &Entry)
 {
 	SteelPole pole;
 	pole.info = Entry.info();
-	auto const mount{Entry.text("mount")};
-	if (mount == "flange")
+	if (auto const mount{Entry.text("mount")}; mount == "flange")
 	{
 		pole.mount = SteelMount::flange;
 		pole.foundation = Entry.text("foundation");

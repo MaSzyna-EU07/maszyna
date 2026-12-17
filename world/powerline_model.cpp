@@ -561,8 +561,8 @@ bool clearOfGround(Catalog const &Catalogue, PoleSpec const &Spec, BuiltPole &Po
 	{
 		return false;
 	}
-	auto const below = [&lowest](glm::dvec3 const &Point) { return Point.y < *lowest; };
-	if (std::ranges::any_of(Pole.attachments, below) || std::ranges::any_of(Pole.feet, below))
+	if (auto const below = [&lowest](glm::dvec3 const &Point) { return Point.y < *lowest; };
+		std::ranges::any_of(Pole.attachments, below) || std::ranges::any_of(Pole.feet, below))
 	{
 		Pole.error = std::format("the pole {} set {} m deep has its fittings lower than {} m over the ground", Spec.code, Pole.depth, *lowest);
 		return false;

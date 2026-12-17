@@ -206,16 +206,14 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     auto const *other { span.hvParallel };
     for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
         // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
-        auto const otherchain { number_of( owners, other ) };
-        if( input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
+        if( auto const otherchain { number_of( owners, other ) }; input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
         if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
     }
     input.resistivity = span_resistivity( span );
     // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
     double from;
     double to;
-    auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) };
-    if( plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
+    if( auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
         input.gap[ 0 ] = std::clamp( from / plan, 0.0, 1.0 );
         input.gap[ 1 ] = std::clamp( to / plan, 0.0, 1.0 );
     }
@@ -261,8 +259,7 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
 std::vector<catenary_power::source_input> collect_sources( std::unordered_map<std::string, bool> const &Used ) {
     std::vector<catenary_power::source_input> sources;
     for( auto const &[ name, flag ] : Used ) {
-        catenary_power::source_input station;
-        if( substation_input( name, station ) ) {
+        if( catenary_power::source_input station; substation_input( name, station ) ) {
             sources.push_back( station );
             continue;
         }
