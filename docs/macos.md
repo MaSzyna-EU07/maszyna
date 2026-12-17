@@ -87,6 +87,25 @@ The scaler runs on a Metal queue of its own between two submits of the frame, wh
 `MTLSharedEvent` orders on the GPU. With it the async compute (`gfx.vulkan.asynccompute`) is off; MoltenVK has no compute queue
 family of its own by default anyway.
 
+## Frame generation with MetalFX
+
+On macOS 26 or later, on Apple silicon, `gfx.framegeneration x2` with `gfx.antialiasing metalfx` makes one frame between two
+drawn ones with the MetalFX frame interpolator, as DLSS Frame Generation does on Windows and Linux. It's off by default; the
+starter offers it under the anti-aliasing, for MetalFX only. The interpolator takes the frame after the tonemapping (without the
+interface), the one before it, and the depth and the velocities the scaler took. It runs on the Metal queue of the scaler, between
+a second pair of submits of the frame, ordered by the same timeline semaphore. Then the interface is drawn over the generated
+frame and over the drawn one, and both are presented, the generated one first, spaced over the time of the frame by the render
+thread (`gfx.vulkan.renderthread`). The motion blur is shortened by half. `x3` and `x4` are taken as `x2`, since MetalFX makes one
+frame between two.
+
+Where it can't be had (macOS before 26, a GPU the interpolator doesn't support, MoltenVK without `VK_EXT_metal_objects`, or
+without `metalfx`) the frames aren't generated, with a line in the log saying why. Should the interpolator fail later, the frame
+generation stays off for the rest of the session, with an error in the log. The stats line (F8) gives the GPU time of the scaler
+and of the interpolation, and how many generated frames were presented.
+
+MoltenVK gives the swapchain 2 to 3 images. The generated frame takes an image beyond those the game is sure to get, so it waits
+at most 50 ms for it; when the image doesn't come, the frame is shown without a generated one.
+
 ## The keyboard of a MacBook
 
 The keys of the game put much on the numeric keypad and on Insert, Delete, Home, End, Page Up, Page Down and Pause, which the

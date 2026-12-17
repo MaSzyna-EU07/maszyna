@@ -221,7 +221,8 @@ struct viewport_targets
 	std::chrono::steady_clock::time_point failed_at{};
 };
 
-// the images of the frame generation of dlss (gfx.framegeneration) for the main window, made for its size and its format: the frame
+// the images of the frame generation of dlss (gfx.framegeneration) for the main window, made for its size and its format (with metalfx
+// only previous and outputs[0], see there): the frame
 // with the user interface (the backbuffer) and without it (the hudless), the frames generated, the size of the window; the depth
 // and the velocities turned over (postfx_fg_flip.frag), the size of the scene. all of them storage images (ngx takes them so)
 struct generation_targets
@@ -240,6 +241,10 @@ struct generation_targets
 	std::array<std::shared_ptr<image>, 3> outputs;
 	// the format of the window can't take the frames (said in the log once)
 	VkFormat unusable{VK_FORMAT_UNDEFINED};
+	// the frame interpolation of metalfx: the output of the main viewport of the frame before (copied after the interpolation, in
+	// its format), and whether it holds one; it writes to outputs[0], of the same format
+	std::shared_ptr<image> previous;
+	bool previous_valid{false};
 };
 
 // the ring of a frame some data of the draws goes through, the descriptor of which reads a window of it: the window starts again
@@ -658,6 +663,8 @@ struct vulkan14_renderer::context
 	std::chrono::steady_clock::time_point present_last{};
 	double present_interval{0.0}; // seconds, 0: not known yet
 	double submit_time{0.0}; // seconds
+	// the generated frames presented since the start (the render thread writes it)
+	std::atomic<std::uint64_t> generated_presented{0};
 	// the textures of the files; made after the objects above and gone before them
 	std::unique_ptr<texture_bank> textures;
 	// the background threads (the stage M5): the pipelines and the textures made when they're first needed, the pipelines of the last
@@ -734,9 +741,11 @@ struct vulkan14_renderer::context
 		std::uint64_t value{0};
 		bool async{false};
 #ifdef __APPLE__
-		// metalfx runs between the two submits of the frame, with these inputs
+		// metalfx runs between the two submits of the frame, with these inputs; its frame interpolation between the second and a third
 		bool metal{false};
 		vk14::MetalFx::FrameInputs metalfx;
+		bool interpolate{false};
+		vk14::MetalFx::InterpolationInputs interpolation;
 #endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;

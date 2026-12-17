@@ -425,11 +425,19 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
+	auto const room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
 	for (std::uint32_t i = 0; i < room; ++i)
 	{
+		// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
+		// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
+		constexpr std::uint64_t wait{50'000'000}; // ns
+		auto const guaranteed{1 + i < m_acquirable};
 		std::uint32_t image{0};
-		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
+		{
+			break;
+		}
 		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
 		{
 			m_rebuild = true;
