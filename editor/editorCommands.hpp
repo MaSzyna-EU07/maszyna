@@ -222,6 +222,8 @@ enum class command : std::uint16_t
 	// the ride along a track
 	ride_start,
 	ride_way,
+	// added later, at the end: the numbers of the commands before it stay (self-test scripts)
+	catenary_hang,
 	count
 };
 

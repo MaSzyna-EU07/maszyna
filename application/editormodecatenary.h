@@ -253,6 +253,7 @@ struct catenary_editor
 		// the described catalogue (data/traction_catalog.txt): the group the user picks, the family and the card in it
 		// (empty / 0: chosen by the track, the stagger and the distance A)
 		std::string catalog_kind;
+		std::array<char, 64> catalog_find{}; // the words searched for in the catalogue (colleagues 2026-12-17: a card couldn't be found by its group)
 		std::string catalog_group;
 		std::string catalog_family;
 		int catalog_card{0};
@@ -653,6 +654,9 @@ struct catenary_editor
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
+	void catenary_hang_toggle();
+	bool render_catenary_catalog_find();
+	void catenary_earthing_holder_spread(std::size_t Section, catenary::earthing_holder const &Holder, bool AllOfLine);
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)
 	void catenary_anchor_delete(std::size_t Chain, bool Start, bool Contact = false);

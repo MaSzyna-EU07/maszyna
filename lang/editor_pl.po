@@ -24882,3 +24882,30 @@ msgstr "PKP PLK: typowo %d km/h, najwyżej %d km/h (%.0f km torów)"
 
 msgid "the bare pole"
 msgstr "goły słup"
+
+msgid "The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."
+msgstr "Przęsło z zaznaczonego słupa jest rozwieszane do klikniętych po nim słupów; naciśnięte znowu - przestaje."
+
+msgid "Onto the whole section"
+msgstr "Na całą sekcję"
+
+msgid "The kind of the mount of this pole (holder or arm, its length, the insulator, the side, the LPN) goes onto every pole of the section; the height, shifts and the rest stay as each pole has them"
+msgstr "Rodzaj mocowania z tego słupa (uchwyt albo wysięgnik, jego długość, izolator, strona, LPN) idzie na każdy słup sekcji; wysokość, przesunięcia i reszta zostają jak na każdym słupie"
+
+msgid "Onto every section of this line"
+msgstr "Na wszystkie sekcje tej liny"
+
+msgid "As above, onto every section of the same rope or feeder in this catenary file"
+msgstr "Jak wyżej, na wszystkie sekcje tej samej liny albo przewodu w tym pliku sieci"
+
+msgid "The mount set on %zu poles of %zu sections"
+msgstr "Mocowanie ustawione na %zu słupach w %zu sekcjach"
+
+msgid "Find in the catalogue: words or a card number"
+msgstr "Szukaj w katalogu: słowa albo numer karty"
+
+msgid "Searches the titles and the descriptions of the families and their groups, and the numbers of the cards, in every kind: e.g. \"odciąg rozjazd\" or \"1210\""
+msgstr "Szuka w nazwach i opisach rodzin i ich grup oraz w numerach kart, we wszystkich rodzajach: np. „odciąg rozjazd” albo „1210”"
+
+msgid "More found: add a word"
+msgstr "Znaleziono więcej: dopisz słowo"

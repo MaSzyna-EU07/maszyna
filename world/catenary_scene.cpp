@@ -11270,7 +11270,9 @@ catenary_chain_update( std::size_t const Index, catenary::chain const &Data ) {
     // (kotwienie, lista podwieszeń i typ te same - obrót też)
     auto const swinging { chain.data.middle != Data.middle
         || ( false == Data.middle.empty() && ( chain.data.suspensions != Data.suspensions || chain.data.type != Data.type ) ) };
-    if( swinging || dismantling ) {
+    // typ sieci zmieniony (np. 2 przewody jezdne na 1): wysięgniki łańcucha od nowa, ich części idą za typem (koledzy 2026-12-17)
+    auto const retyped { chain.data.type != Data.type };
+    if( swinging || dismantling || retyped ) {
         held.insert( chain.data.suspensions.begin(), chain.data.suspensions.end() );
         held.insert( Data.suspensions.begin(), Data.suspensions.end() );
     }

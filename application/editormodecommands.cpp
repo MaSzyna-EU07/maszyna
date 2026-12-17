@@ -453,6 +453,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case catenary_continue:
 	case catenary_swap:
 	case catenary_span_step:
+	case catenary_hang:
 		return catenary_command(Id);
 	case ride_start:
 		if (m_ride.active())
