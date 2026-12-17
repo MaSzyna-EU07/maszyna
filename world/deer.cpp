@@ -779,27 +779,28 @@ bool boar_place(TTrack *Track, double const Offset, double const Direction, doub
 // the nearest coupler of the train of Vehicle to Point
 glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
 {
+	std::vector<TDynamicObject const *> cars{&Vehicle};
+	for (auto const *car{Vehicle.PrevConnected()}; car != nullptr; car = car->PrevConnected())
+	{
+		cars.emplace_back(car);
+	}
+	for (auto const *car{Vehicle.NextConnected()}; car != nullptr; car = car->NextConnected())
+	{
+		cars.emplace_back(car);
+	}
 	auto best{Vehicle.HeadPosition()};
 	auto bestdistance{glm::length(best - Point)};
-	auto const check{[&best, &bestdistance, Point](TDynamicObject const &Car) {
+	for (auto const *car : cars)
+	{
 		for (auto const end : {VehicleEnd::front, VehicleEnd::rear})
 		{
-			auto const coupler{Car.CouplerPosition(end)};
+			auto const coupler{car->CouplerPosition(end)};
 			if (auto const distance{glm::length(coupler - Point)}; distance < bestdistance)
 			{
 				best = coupler;
 				bestdistance = distance;
 			}
 		}
-	}};
-	check(Vehicle);
-	for (auto const *car{Vehicle.PrevConnected()}; car != nullptr; car = car->PrevConnected())
-	{
-		check(*car);
-	}
-	for (auto const *car{Vehicle.NextConnected()}; car != nullptr; car = car->NextConnected())
-	{
-		check(*car);
 	}
 	return best;
 }
