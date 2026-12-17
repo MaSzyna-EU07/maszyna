@@ -506,6 +506,12 @@ void main()
 			vec2 place = grass_part.zw * grass_tile.z + (point - grass_tile.xy);
 			float patches = patch_noise(place / 7.0) * 0.65 + patch_noise(place / 2.3 + 17.0) * 0.35;
 			albedo *= mix(vec3(0.8, 0.9, 0.95), vec3(1.2, 1.1, 1.0), patches);
+			// clumps of the other grasses of a meadow, tens of metres across, yellower or bluer; and each blade a little apart from
+			// the next, by the randoms it has already drawn, so the sequence of the others stays as it was
+			float clumps = patch_noise(place / 23.0 + 41.0) * 2.0 - 1.0;
+			float blade = fract(shade * 13.7 + early * 7.3) * 2.0 - 1.0;
+			float hue = 0.7 * clumps + 0.3 * blade;
+			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.1 * blade);
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
 			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.15, 1.0 - t, 0.0);
 		}
