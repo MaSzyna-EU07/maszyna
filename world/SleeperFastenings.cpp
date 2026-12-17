@@ -1425,8 +1425,7 @@ std::optional<glm::dvec2> crossing( check_line const &line, glm::dvec2 const &st
     for( std::size_t point = 1; point < line.points.size(); ++point ) {
         auto const chord { line.points[ point ] - line.points[ point - 1 ] };
         double u;
-        double v;
-        if( false == track_rails::meet( start, span, line.points[ point - 1 ], chord, 1e-12, u, v ) || u < 0.0 || u > 1.0 || v < 0.0 || v >= 1.0 ) {
+        if( double v; false == track_rails::meet( start, span, line.points[ point - 1 ], chord, 1e-12, u, v ) || u < 0.0 || u > 1.0 || v < 0.0 || v >= 1.0 ) {
             continue;
         }
         return start + span * u;

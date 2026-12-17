@@ -296,8 +296,8 @@ TEST_CASE("power line: a span crosses a segment in plan, whatever the heights; a
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {0.0, 5.8, 3.0}, {40.0, 5.8, 3.0}));
 	CHECK_FALSE(powerline::CrossInPlan(a, b, {20.0, 5.8, 1.0}, {20.0, 5.8, 10.0}));
 	powerline::LineDefinition line;
-	line.points.push_back({a, "", true});
-	line.points.push_back({b, "", false});
+	line.points.emplace_back(a, "", true);
+	line.points.emplace_back(b, "", false);
 	line.points.push_back({{40.0, 7.0, 40.0}, "", true});
 	CHECK(powerline::CrossesInPlan(line, {30.0, 5.8, 20.0}, {50.0, 5.8, 20.0}));
 	CHECK_FALSE(powerline::CrossesInPlan(line, {10.0, 5.8, 20.0}, {30.0, 5.8, 20.0}));

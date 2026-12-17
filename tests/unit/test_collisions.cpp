@@ -1792,14 +1792,14 @@ std::vector<head_on_vehicle> szczekociny(double const Tlk = 98.0, double const I
 	for (int i = 4; i >= 0; --i) {
 		auto &physics{train[i].physics()};
 		auto const name{i == 4 ? std::string{"ET22"} : std::format("IR {}", 4 - i)};
-		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
-		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none});
+		result.emplace_back(name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
+		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none);
 	}
 	for (std::size_t i = 5; i < train.size(); ++i) {
 		auto &physics{train[i].physics()};
 		auto const name{i == 5 ? std::string{"EP09"} : std::format("TLK {}", i - 5)};
-		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
-		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none});
+		result.emplace_back(name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
+		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none);
 	}
 	return result;
 }

@@ -319,12 +319,12 @@ std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory
 
 double guessed_state(std::string const &Vehicle) {
 	// FNV-1a, stable between the builds unlike std::hash
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const character : Vehicle) {
 		hash ^= static_cast<unsigned char>(character);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
-	return 10000.0 + static_cast<double>(hash % 490000ull);
+	return 10000.0 + static_cast<double>(hash % 490000ULL);
 }
 
 reading starting_state(store const &States, std::string const &Vehicle, std::filesystem::path const &Vehicledirectory,

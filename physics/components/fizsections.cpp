@@ -34,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 
 
-int s2NPW(std::string s)
+int s2NPW(std::string const &s)
 { // wylicza ilosc osi napednych z opisu ukladu osi
 	const char A = 64;
 	int NPW = 0;
@@ -46,7 +46,7 @@ int s2NPW(std::string s)
 	return NPW;
 }
 
-int s2NNW(std::string s)
+int s2NNW(std::string const &s)
 { // wylicza ilosc osi nienapedzanych z opisu ukladu osi
 	const char Zero = 48;
 	int NNW = 0;
