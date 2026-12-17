@@ -9,6 +9,7 @@ layout(location = 2) in vec2 v_coord;
 layout(location = 4) in vec4 v_userdata;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 #include "tree_sway.glsl"
 
 // the depth prepass (depthprepass.vert) works the position out the same way, and has to get the same depth
@@ -32,6 +33,7 @@ layout(location = 22) flat out vec2 f_dust_rail;
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 	mat3 mvn = effective_modelviewnormal();
 
@@ -48,7 +50,8 @@ void main()
 	f_coord = v_coord;
 	f_pos = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	f_clip_pos = projection * f_pos;
-	f_clip_future_pos = (projection * future) * f_pos;
+	// the velocity takes the vertex to where it swayed in the frame the future points to (tree_wind_past)
+	f_clip_future_pos = (projection * future) * (mv * vec4(v_vert, 1.0) + vec4(tree_sway_at(v_userdata, mv, tree_wind_past), 0.0));
 
 	gl_Position = f_clip_pos;
 	gl_PointSize = param[1].x;

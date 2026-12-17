@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -427,7 +428,7 @@ public:
 	std::vector<double> state() const;
 	bool state(std::span<double const> State);
 
-	static constexpr double half_turn{1.5707963267948966};
+	static constexpr double half_turn{0.5 * std::numbers::pi};
 
 private:
 	// the members of the motion in the order of state(), for Visit

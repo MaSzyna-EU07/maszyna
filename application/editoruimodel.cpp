@@ -4502,16 +4502,6 @@ bool eu07m_model_panel::canHoldLight(std::uint32_t const Node) const
 	return link->axesKnown && ((false == link->turned) || animated || link->record.has_value());
 }
 
-bool eu07m_model_panel::childrenTurned(std::int32_t const Node) const
-{
-	if (Node < 0)
-	{
-		return true;
-	}
-	auto const *link{textLink(static_cast<std::uint32_t>(Node))};
-	return (link != nullptr) && link->turnsChildren;
-}
-
 eu07m_model_panel::T3dLink const *eu07m_model_panel::textLink(std::uint32_t const Node) const
 {
 	if (Node >= m_submodels.size())

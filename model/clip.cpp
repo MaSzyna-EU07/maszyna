@@ -148,11 +148,12 @@ glm::mat4 joint_transform(joint_binding const &Joint, float const Value)
 		return Joint.rest;
 	}
 	auto const axis{Joint.axis / length};
+	using enum joint_type;
 	switch (Joint.type)
 	{
-		case joint_type::hinge: return Joint.rest * glm::rotate(glm::mat4{1.f}, value, axis);
-		case joint_type::slider: return Joint.rest * glm::translate(glm::mat4{1.f}, axis * value);
-		case joint_type::screw:
+		case hinge: return Joint.rest * glm::rotate(glm::mat4{1.f}, value, axis);
+		case slider: return Joint.rest * glm::translate(glm::mat4{1.f}, axis * value);
+		case screw:
 			return Joint.rest * glm::translate(glm::mat4{1.f}, axis * (value / (2.f * std::numbers::pi_v<float>) * Joint.pitch)) * glm::rotate(glm::mat4{1.f}, value, axis);
 		default: return Joint.rest;
 	}

@@ -65,6 +65,7 @@ struct gpu_adapter {
 	std::uint64_t shared_system_memory{0}; // bytes
 	int outputs{0}; // the monitors connected to it
 	bool software{false};
+	std::string driver_version; // of the user mode driver, as Windows gives it ("32.0.15.8157"); empty: not told
 };
 
 struct cpu_info {

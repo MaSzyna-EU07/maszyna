@@ -48,12 +48,6 @@ public:
     #endif
     bool
         request( python_taskqueue::task_request const &Task );
-    // ensures the main thread holds the python gil and can safely execute python calls
-    void
-        acquire_python_lock();
-    // frees the python gil and swaps out the main thread
-    void
-        release_python_lock();
     // the screens drawn by scripts (Lua, WebAssembly)
     script_screen_queue &
         screens() {
@@ -104,8 +98,6 @@ public:
 	void
         queue_quit(bool direct);
     bool
-        is_server() const;
-    bool
         is_client() const;
 
 private:
@@ -121,6 +113,8 @@ private:
     int  init_glfw();
     // the backend of the renderer picked by gfxrenderer, opengl if it can't run here
     void select_gfx_backend();
+    // gpupolicy.json against the graphics card, before the renderer is chosen: may turn vulkan to opengl
+    void apply_gpu_policy();
     int  create_main_window();
     // the backend picked can't run after all: the main window is made anew for opengl
     int  fallback_to_opengl( std::string const &Reason );

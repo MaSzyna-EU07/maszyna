@@ -68,7 +68,6 @@ bool TPoKeys55::Connect()
     DWORD dwRegType;
     DWORD dwRegSize;
     DWORD StructureSize = 0;
-    PBYTE PropertyValueBuffer;
     bool MatchFound;
     DWORD ErrorStatus;
     std::string DeviceIDFromRegistry;
@@ -91,7 +90,6 @@ bool TPoKeys55::Connect()
             { // Cound not find the device. Must not have been attached.
                 SetupDiDestroyDeviceInfoList(
                     DeviceInfoTable); // Clean up the old structure we no longer need.
-                // ShowMessage("Erreur: Sortie1");
                 return false;
             }
         }
@@ -100,7 +98,6 @@ bool TPoKeys55::Connect()
             ErrorStatus = GetLastError();
             SetupDiDestroyDeviceInfoList(
                 DeviceInfoTable); // Clean up the old structure we no longer need.
-            // ShowMessage("Erreur: Sortie2");
             return false;
         }
         // Now retrieve the hardware ID from the registry. The hardware ID contains the VID and PID,
@@ -114,16 +111,8 @@ bool TPoKeys55::Connect()
         // for the data.
         SetupDiGetDeviceRegistryProperty(DeviceInfoTable, &DevInfoData, SPDRP_HARDWAREID,
                                          &dwRegType, nullptr, 0, &dwRegSize);
-        // Allocate a buffer for the hardware ID.
-        // PropertyValueBuffer=(BYTE*)malloc(dwRegSize);
-        PropertyValueBuffer = new BYTE[dwRegSize];
-        if (PropertyValueBuffer == nullptr) // if null,error,couldn't allocate enough memory
-        { // Can't really recover from this situation,just exit instead.
-            // ShowMessage("Allocation PropertyValueBuffer impossible");
-            SetupDiDestroyDeviceInfoList(
-                DeviceInfoTable); // Clean up the old structure we no longer need.
-            return false;
-        }
+        // Allocate a buffer for the hardware ID, with a zero after it in case the registry gives none
+        std::vector<BYTE> PropertyValueBuffer( dwRegSize + 1 );
         // Retrieve the hardware IDs for the current device we are looking at. PropertyValueBuffer
         // gets filled with a
         // REG_MULTI_SZ (array of null terminated strings). To find a device,we only care about the
@@ -132,15 +121,11 @@ bool TPoKeys55::Connect()
         // and PID,in the example
         // format "Vid_04d8&Pid_003f".
         SetupDiGetDeviceRegistryProperty(DeviceInfoTable, &DevInfoData, SPDRP_HARDWAREID,
-                                         &dwRegType, PropertyValueBuffer, dwRegSize, nullptr);
+                                         &dwRegType, PropertyValueBuffer.data(), dwRegSize, nullptr);
         // Now check if the first string in the hardware ID matches the device ID of my USB device.
         // ListBox1->Items->Add((char*)PropertyValueBuffer);
-        DeviceIDFromRegistry = reinterpret_cast<char*>(PropertyValueBuffer);
-        // free(PropertyValueBuffer); //No longer need the PropertyValueBuffer,free the memory to
-        // prevent potential memory leaks
-        delete[] PropertyValueBuffer; // No longer need the PropertyValueBuffer,free the memory to
-        // prevent potential memory leaks
-        // Convert both strings to lower case.  This makes the code more robust/portable accross OS
+        DeviceIDFromRegistry = reinterpret_cast<char const *>(PropertyValueBuffer.data());
+        // Convert both strings to lower case.  This makes the code more robust/portable across OS
         // Versions
         DeviceIDFromRegistry = ToLower( DeviceIDFromRegistry );
         DeviceIDToFind = ToLower( DeviceIDToFind );
@@ -197,7 +182,6 @@ bool TPoKeys55::Connect()
         // Keep looping until we either find a device with matching VID and PID,or until we run out
         // of items.
     } // end of while(true)
-    // ShowMessage("Sortie");
     return false;
 }
 //---------------------------------------------------------------------------
@@ -264,24 +248,6 @@ std::string TPoKeys55::Version()
         std::string s = "PoKeys55 #" + std::to_string((InputBuffer[3] << 8) + InputBuffer[4]);
         s += " v" + std::to_string(1 + (InputBuffer[5] >> 4)) + "." + std::to_string(InputBuffer[5] & 15) +
              "." + std::to_string(InputBuffer[6]);
-        /* //Ra: pozyskiwanie daty można sobie darować, jest poniekąd bez sensu
-          Write(0x04,0); //0x04 - Read build date: drugi argument zmieniać od 0 do 2, uzyskując
-          kolejno po 4 znaki
-          if (ReadLoop(5))
-          {//2: 0x04; 3-6: char 1-4, 5-8, 9-11; (83-65-112-32-32-49-32-50-48-49-49-0=="Sep  1 2011")
-           s+=" ("+AnsiString((char*)InputBuffer+3,4);
-           Write(0x04,1); //0x04 - Read build date: drugi argument zmieniać od 0 do 2, uzyskując
-          kolejno po 4 znaki
-           if (ReadLoop(5))
-           {s+=AnsiString((char*)InputBuffer+3,4);
-            Write(0x04,2); //0x04 - Read build date: drugi argument zmieniać od 0 do 2, uzyskując
-          kolejno po 4 znaki
-            if (ReadLoop(5))
-             s+=AnsiString((char*)InputBuffer+3,3);
-           }
-           s+=")";
-          }
-        */
         return s;
     }
     return "";
@@ -315,7 +281,6 @@ bool TPoKeys55::Update(bool pause)
         if (Write(0xCB, 1)) // wysłanie ustawień (1-ustaw, 0-odczyt)
             iRepeats = 0; // informacja, że poszło dobrze
         ++iFaza; // ta faza została zakończona
-        // iRepeats=0;
         break;
     case 1: // odczyt wejść analogowych - komenda i przetwarzanie
         if (iLastCommand != 0x3A) // asynchroniczne ustawienie kontrolki może namieszać
@@ -355,7 +320,6 @@ bool TPoKeys55::Update(bool pause)
         break;
 	default:
         iFaza = 0; // na wypadek, gdyby zbłądziło po jakichś zmianach w kodzie
-        // iRepeats=0;
     }
     if (!iRepeats)
         bNoError = true; // jest OK

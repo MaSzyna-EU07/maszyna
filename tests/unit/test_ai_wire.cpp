@@ -148,7 +148,7 @@ TEST_CASE("ai wire: the span test gives the very numbers of the code the vehicle
 	}};
 	int within{0};
 	for (int sample = 0; sample < 2000; ++sample) {
-		auto const heading{next(0.0, 6.283185307179586)};
+		auto const heading{next(0.0, 2.0 * std::numbers::pi)};
 		auto const cant{next(-0.1, 0.1)};
 		glm::dvec3 const vFront{std::sin(heading), next(-0.03, 0.03), std::cos(heading)};
 		glm::dvec3 const vUp{std::sin(cant) * std::cos(heading), std::cos(cant), -std::sin(cant) * std::sin(heading)};
@@ -186,7 +186,7 @@ TEST_CASE("ai wire: a wire with no sway is met with the very numbers of the span
 	}};
 	int within{0};
 	for (int sample = 0; sample < 2000; ++sample) {
-		auto const heading{next(0.0, 6.283185307179586)};
+		auto const heading{next(0.0, 2.0 * std::numbers::pi)};
 		auto const cant{next(-0.1, 0.1)};
 		glm::dvec3 const vFront{std::sin(heading), next(-0.03, 0.03), std::cos(heading)};
 		glm::dvec3 const vUp{std::sin(cant) * std::cos(heading), std::cos(cant), -std::sin(cant) * std::sin(heading)};

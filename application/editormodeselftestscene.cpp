@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
@@ -53,6 +54,20 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+
+
+namespace
+{
+// the GLFW code of a key the selftest names: CTRL, ESC, DEL, ENTER, F10 or a letter; 0 for any other
+int selftest_key_code(std::string const &Key)
+{
+	if (Key.size() == 1 && Key[0] >= 'A' && Key[0] <= 'Z')
+		return GLFW_KEY_A + (Key[0] - 'A');
+	static std::map<std::string, int, std::less<>> const named{{"CTRL", GLFW_KEY_LEFT_CONTROL}, {"F10", GLFW_KEY_F10}, {"ESC", GLFW_KEY_ESCAPE}, {"DEL", GLFW_KEY_DELETE}, {"ENTER", GLFW_KEY_ENTER}};
+	auto const found{named.find(Key)};
+	return found == named.end() ? 0 : found->second;
+}
+} // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
@@ -394,6 +409,58 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST palette %d", EditorSettings.palette()));
 		return selftest_result::handled;
 	}
+	// the menus and the commands of the table clicked as the user would: the mouse onto the title of a menu or onto an entry, and
+	// the left button; hover only moves the mouse there and leaves the tooltip shown
+	if (command == "menuopen" || command == "menuitem")
+	{
+		std::string what;
+		std::string mode;
+		// the title of a menu may have spaces: the rest of the line
+		if (command == "menuopen")
+			std::getline(words >> std::ws, what);
+		else
+			words >> what >> mode;
+		ui::item_place place;
+		std::string label{what};
+		if (command == "menuopen")
+			place = ui::menu_title_place(what);
+		else if (auto const index{std::atoi(what.c_str())}; index >= 0 && index < static_cast<int>(editor_commands::command::count))
+		{
+			auto const id{static_cast<editor_commands::command>(index)};
+			place = ui::command_item_place(id);
+			label = editor_commands::of(id).label;
+		}
+		if (place.frame < ImGui::GetFrameCount() - 3)
+		{
+			WriteLog(format("SELFTEST %s %s: not shown", command.c_str(), label.c_str()));
+			return selftest_result::handled;
+		}
+		auto const x{(place.min.x + place.max.x) * 0.5f};
+		auto const y{(place.min.y + place.max.y) * 0.5f};
+		WriteLog(format("SELFTEST %s %s: at %.0f %.0f", command.c_str(), label.c_str(), x, y));
+		std::vector<std::string> clicks{format("mouse %.1f %.1f", x, y), "wait 2"};
+		if (mode != "hover")
+		{
+			clicks.emplace_back("button left press");
+			clicks.emplace_back("wait 1");
+			clicks.emplace_back("button left release");
+			clicks.emplace_back("wait 3");
+		}
+		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), clicks.begin(), clicks.end());
+		return selftest_result::handled;
+	}
+	if (command == "commandstate")
+	{
+		int index{-1};
+		words >> index;
+		if (index < 0 || index >= static_cast<int>(editor_commands::command::count))
+			return selftest_result::handled;
+		auto const id{static_cast<editor_commands::command>(index)};
+		auto const toggles{editor_commands::toggles(id)};
+		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
+		                toggles ? (command_on(id) ? "1" : "0") : "-"));
+		return selftest_result::handled;
+	}
 	if (command == "docks")
 	{
 		WriteLog("SELFTEST docks " + editor_ui::docks_report());
@@ -572,6 +639,15 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		simulation::Time.set_time(simulation::Time.year_day(), minute);
 		simulation::Environment.update_moon();
 		WriteLog(format("SELFTEST daytime %d", minute));
+		return selftest_result::handled;
+	}
+	if (command == "simtime")
+	{
+		// the simulation time stands in the editor (Timer::UpdateTimers(true)): moved on by hand, for what goes by it
+		double seconds{0.0};
+		words >> seconds;
+		Timer::set_time(Timer::GetTime() + seconds);
+		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
 	if (command == "fog")
@@ -809,6 +885,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
 		return selftest_result::handled;
 	}
+	if (command == "includeparam")
+	{
+		// a parameter of the selected include set, as its field in the panel sets it; logs the directive and its models shown
+		std::size_t index{0};
+		std::string value;
+		words >> index >> value;
+		if (m_instance == 0 || index >= m_include.values.size())
+		{
+			WriteLog("SELFTEST includeparam: no such parameter");
+			return selftest_result::handled;
+		}
+		m_include.values[index] = value;
+		apply_include();
+		m_include_gesture = false;
+		auto const instance{m_instance};
+		auto const shown{std::ranges::count_if(simulation::Instances.sequence(), [instance](TAnimModel const *Model) { return Model != nullptr && Model->m_instance == instance && Model->visible(); })};
+		WriteLog(format("SELFTEST includeparam: %s, %d models shown", scene::Layers.directive(instance).c_str(), static_cast<int>(shown)));
+		return selftest_result::handled;
+	}
 	if (command == "modelbox")
 	{
 		auto *model{dynamic_cast<TAnimModel *>(m_node)};
@@ -867,8 +962,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT, action == "press" ? GLFW_PRESS : GLFW_RELEASE);
 		else
 		{
-			auto const code{key == "CTRL" ? GLFW_KEY_LEFT_CONTROL : key == "F10" ? GLFW_KEY_F10 : key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z' ? GLFW_KEY_A + (key[0] - 'A') : 0};
-			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, mods == "ctrl" ? GLFW_MOD_CONTROL : 0);
+			auto const code{selftest_key_code(key)};
+			auto held{0};
+			if (mods == "ctrl")
+				held = GLFW_MOD_CONTROL;
+			else if (mods == "shift")
+				held = GLFW_MOD_SHIFT;
+			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, held);
 		}
 		WriteLog(format("SELFTEST key %s %s %s: camera %.2f %.2f %.2f, key S %d, right button %d", key.c_str(), action.c_str(), mods.c_str(), Camera.Pos.x, Camera.Pos.y, Camera.Pos.z, static_cast<int>(input::keys[GLFW_KEY_S]), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT)));
 		return selftest_result::handled;

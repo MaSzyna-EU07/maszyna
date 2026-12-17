@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -48,6 +49,25 @@ struct lighting_data;
 
 namespace gfx
 {
+
+// the crossfade of the levels of detail of a tree of TreeGenX (treegenx.lodfade, lod_fade.glsl) as a walk of its model goes
+// through it: out, the walk of a band, whose submodels ending at Bound fade out; in, the walk of the instances fading in before
+// Bound, drawn by the submodels starting there and only by them. none: the walk draws as it always did
+enum class lod_fade_side
+{
+	none,
+	out,
+	in
+};
+struct lod_fade_walk
+{
+	lod_fade_side side{lod_fade_side::none};
+	float bound{0.f}; // squared, as the levels are picked by
+};
+// the crossfade of the walk of a band of a model split by its sorted lod Bounds into Bounds.size() + 1 bands; the bands from
+// Bounds.size() + 1 on are those of the instances fading in before the bound of the band they're in (Band - Bounds.size() - 1).
+// none where the model doesn't crossfade (Fades)
+lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
 class scene_walk
 {
@@ -170,6 +190,15 @@ class scene_walk
 	bool Render(TDynamicObject *Dynamic);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
+	// the square of the distance the levels of detail of the submodel walked are picked by: TSubModel::fSquareDist, but in the shadows
+	// of a tree of TreeGenX with treegenx.shadowlod no nearer than the end of its nearest level (trees::shadow_square_distance())
+	float Level_Square_Distance() const;
+	// whether the submodel walked is drawn at that distance
+	bool Drawn_At_Distance(TSubModel const *Submodel) const;
+	// the crossfade of the levels of the tree walked (m_lodfade): whether the submodel is drawn in the walk, with the part it takes
+	// in the fade given to the shaders by the swaying of the model block (2: fading out, 3: fading in, lod_fade.glsl)
+	bool Lod_Fade(TSubModel const *Submodel);
+	lod_fade_walk m_lodfade;
 	void Render(TSubModel *Submodel);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
@@ -279,6 +308,9 @@ class scene_walk
 	// the runs written to the instance buffer of the frame, each as the modelview of its origin times its transforms
 	virtual void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) {}
 	virtual void walk_cull_face(bool const Enabled) = 0;
+	// the draws of a submodel seen from both sides (TSubModel::two_sided()) between true and false: their faces aren't culled, in
+	// whatever way the pass culls them. at false the culling is as it was before
+	virtual void walk_two_sided(bool const Enabled) { /* nothing to change for a backend whose passes cull no faces */ }
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
 	virtual void walk_decal(bool const Enabled) {}
@@ -521,6 +553,7 @@ class scene_walk
 		unsigned int type; // primitive
 		bool blending; // drawn with the transparency hack of submodels faded out
 		std::uint32_t group{0}; // the buffers of the geometry, which the draws of a multi draw share (geometrybank_manager::draw_group())
+		bool twosided{false}; // its faces not culled (walk_two_sided())
 	};
 	std::vector<indirect_draw> m_indirectdraws;
 	std::vector<gl::instance_draw_command> m_indirectcommands; // in the order of m_indirectdraws
@@ -528,6 +561,8 @@ class scene_walk
 	std::uint32_t m_indirectentry{0}; // entry (group and lod band) recorded
 	material_handle m_indirectmaterial{null_handle}; // what the last material bind noted while recording
 	TSubModel const *m_indirectsubmodel{nullptr};
+	bool m_twosided{false}; // the submodel drawn is seen from both sides (walk_two_sided()), which the draws recorded keep
+	void Two_Sided(bool Enabled); // walk_two_sided() where it changes
 	// the walks Walk_Indirect_Draws() made for the cascades of the sun shadows in the frame, for the other cascades to copy: the
 	// draws and commands recorded for a group (model and skins) in each of its lod bands, first none where no cascade walked it
 	struct cascade_band
@@ -628,10 +663,11 @@ class scene_walk
 		unsigned int type;
 		std::uint32_t indexed;
 		bool blending;
+		bool twosided;
 		std::uint32_t draw;
 		auto tie() const
 		{
-			return std::tie(material, variant, bank, type, indexed, blending);
+			return std::tie(material, variant, bank, type, indexed, blending, twosided);
 		}
 	};
 	std::vector<indirect_state_key> m_indirectstatekeys;

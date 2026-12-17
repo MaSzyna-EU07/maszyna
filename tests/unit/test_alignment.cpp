@@ -10,7 +10,7 @@
 
 namespace {
 
-double constexpr pi{3.14159265358979323846};
+double constexpr pi{std::numbers::pi};
 
 glm::dvec2 heading(double const Angle) { return {std::cos(Angle), std::sin(Angle)}; }
 

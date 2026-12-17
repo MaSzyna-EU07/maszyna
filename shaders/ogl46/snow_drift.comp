@@ -98,7 +98,7 @@ float hollow(ivec2 texel, float height)
 	float sum = 0.0;
 	for (int i = 0; i < 8; ++i)
 	{
-		float angle = float(i) * 0.785398;
+		float angle = float(i) * 0.7853982;
 		vec2 direction = vec2(cos(angle), sin(angle));
 		sum += rise(texel + offset(direction, 3.0), height) + rise(texel + offset(direction, 6.0), height);
 	}
@@ -111,7 +111,7 @@ float opening(ivec2 texel, float ceiling)
 	float open = 0.0;
 	for (int i = 0; i < 8; ++i)
 	{
-		float angle = float(i) * 0.785398;
+		float angle = float(i) * 0.7853982;
 		vec2 direction = vec2(cos(angle), sin(angle));
 		open += (surface_at(texel + offset(direction, 2.0)).y > NO_CEILING) ? 1.0 : 0.0;
 		open += (surface_at(texel + offset(direction, 4.0)).y > NO_CEILING) ? 0.5 : 0.0;

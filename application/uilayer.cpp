@@ -42,6 +42,8 @@ int ui_layer::m_accent{-1};
 ImFont *ui_layer::font_default{nullptr};
 ImFont *ui_layer::font_mono{nullptr};
 ImFont *ui_layer::font_loading{nullptr};
+ImFont *ui_layer::font_card{nullptr};
+ImFont *ui_layer::font_card_bold{nullptr};
 ImFont *ui_layer::font_bold{nullptr};
 
 ui_panel::ui_panel(std::string Identifier, bool const Isopen) : is_open(Isopen), m_name(std::move(Identifier)) {}
@@ -84,7 +86,7 @@ void ui_panel::render_contents()
 {
 	for (auto const &line : text_lines)
 	{
-		ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), line.data.c_str());
+		ImGui::TextColored(ImVec4(line.color.r, line.color.g, line.color.b, line.color.a), "%s", line.data.c_str());
 	}
 }
 
@@ -465,6 +467,23 @@ void ui_layer::imgui_colors(int const Palette)
 	colors[ImGuiCol_DockingEmptyBg] = rgb(base);
 }
 
+namespace
+{
+
+// the raster scale of the fonts for the framebuffer of the window (see ui_fonts::RasterScale)
+float fontRasterScale(GLFWwindow *window)
+{
+	int width{0};
+	int height{0};
+	int framebufferWidth{0};
+	int framebufferHeight{0};
+	glfwGetWindowSize(window, &width, &height);
+	glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+	return ui_fonts::RasterScale(width, framebufferWidth);
+}
+
+} // namespace
+
 void ui_layer::imgui_style()
 {
 	// flat, square elements with thin borders, in the green colours; the sizes are set by imgui_colors()
@@ -510,38 +529,58 @@ bool ui_layer::init(GLFWwindow *Window)
 	// an atlas of any height, not rounded up to a power of two: with the chinese glyphs up to almost half of it would be empty
 	m_imguiio->Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
 
+	// on a high-DPI display (macOS Retina) imgui lays out in window points but draws into pixels: the glyphs are rasterized at the
+	// pixel size and shown at the point size, or the atlas is stretched and the text blurs. 1 where a point is a pixel. a font
+	// of the game only: the built-in one is a bitmap of 13 px and stays stretched
+	auto const rasterScale{ui_fonts::RasterScaleKeepingGlyphs(Global.asLang, Global.ui_fontsize, fontRasterScale(m_window))};
+	m_imguiio->FontGlobalScale = 1.f / rasterScale;
+	auto const fontSize{Global.ui_fontsize * rasterScale};
+
 	// a test run without the assets (test.noassets) shows its interface to nobody: the font of imgui will do. the fonts of the
 	// game take the best part of a second to rasterize, with the chinese glyphs
 	auto const gamefonts{false == Global.test.skip_assets()};
 	if (gamefonts && FileExists("fonts/dejavusans.ttf"))
 	{
-		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
+		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", fontSize, nullptr, &ranges[0]);
 		if (font_default)
-			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize);
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", fontSize);
 	}
 	if (gamefonts && FileExists("fonts/dejavusansmono.ttf"))
 	{
-		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
+		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", fontSize, nullptr, &ranges[0]);
 		if (font_mono)
-			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize);
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", fontSize);
 	}
 	for (auto const *bold : {"fonts/dejavusans-bold.ttf", "fonts/DejaVuSans-Bold.ttf"})
 	{
 		if (gamefonts && font_bold == nullptr && FileExists(bold))
 		{
 			ImFontConfig bold_config;
-			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, Global.ui_fontsize * 1.25f, &bold_config, &ranges[0]);
+			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, fontSize * 1.25f, &bold_config, &ranges[0]);
 		}
 	}
 	if (gamefonts && FileExists("fonts/bahnschrift.ttf"))
 	{
-		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48, nullptr, &ranges[0]);
+		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48.f * rasterScale, nullptr, &ranges[0]);
 		if (font_loading)
-			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f);
+			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f * rasterScale);
+	}
+
+	if (gamefonts)
+	{
+		// drawn smaller than this, at any size the card is zoomed to
+		auto const cardsize{std::clamp(Global.ui_fontsize * 2.f, 26.f, 48.f) * rasterScale};
+		if (FileExists("fonts/times.ttf"))
+			font_card = m_imguiio->Fonts->AddFontFromFileTTF("fonts/times.ttf", cardsize, nullptr, &ranges[0]);
+		if (FileExists("fonts/timesbd.ttf"))
+			font_card_bold = m_imguiio->Fonts->AddFontFromFileTTF("fonts/timesbd.ttf", cardsize, nullptr, &ranges[0]);
 	}
 
 	if (!font_default && !font_mono)
+	{
 		font_default = font_mono = m_imguiio->Fonts->AddFontDefault();
+		font_default->Scale = rasterScale; // the built-in font has a fixed size of 13 px: shown at that size through the global scale
+	}
 	else if (!font_default)
 		font_default = font_mono;
 	else if (!font_mono)
@@ -930,20 +969,9 @@ void ui_layer::render_menu_contents()
 	{
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
 		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
-		if (DebugModeFlag)
-		{
-			ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
-			editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
-			// the debug windows of the renderer, each on its own
-			if (ImGui::BeginMenu(STR_C("Renderer")))
-			{
-				gfx::debug_windows_menu();
-				ImGui::EndMenu();
-			}
-		}
+		render_debug_windows_entries();
 		if(EditorModeFlag){
-			ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);
-			ui::rest_description(STR_C("The list of the nodes registered in the scene. A click on one takes the camera to it, and its identifier and type show when the cursor is over it."));
+			render_hierarchy_entry();
 			bool change_history_enabled = editor_mode::change_history();
 			if (ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
 			{
@@ -960,6 +988,26 @@ void ui_layer::render_menu_contents()
 		render_windows_menu();
 		ImGui::EndMenu();
 	}
+}
+
+void ui_layer::render_debug_windows_entries()
+{
+	if (false == DebugModeFlag)
+		return;
+	ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
+	editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
+	// the debug windows of the renderer, each on its own
+	if (ImGui::BeginMenu(STR_C("Renderer")))
+	{
+		gfx::debug_windows_menu();
+		ImGui::EndMenu();
+	}
+}
+
+void ui_layer::render_hierarchy_entry()
+{
+	ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);
+	ui::rest_description(STR_C("The list of the nodes registered in the scene. A click on one takes the camera to it, and its identifier and type show when the cursor is over it."));
 }
 
 void ui_layer::render_menu()

@@ -1,6 +1,7 @@
 #version 460 core
 #define STAGE_VERTEX 1
 #include "common.glsl"
+#include "lod_fade.glsl"
 // an animation baked into textures (vertex animation texture, VAT): people walking, standing, waiting. the vertices are moved
 // here by the frames of the animation the textures hold, the material is drawn by mat_vat.frag (as mat_default). made by
 // vat_bake.py from an animated mesh in blender; the model (t3d) carries in the userdata of every vertex (x) its column of the
@@ -179,6 +180,7 @@ void vat_animate(mat4 mv, vec3 rest_normal, out vec3 position, out vec3 normal)
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 #ifdef COMPACT_VERTEX
 	// the compact layout has the normal and the tangent in the tangent frame

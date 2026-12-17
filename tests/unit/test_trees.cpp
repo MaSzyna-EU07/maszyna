@@ -3,6 +3,7 @@
 #include "doctest.h"
 
 #include "scratch.h"
+#include "world/trees/treeclassic.h"
 #include "world/trees/treeexport.h"
 #include "world/trees/treehabitat.h"
 #include "world/trees/treemath.h"
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <string>
@@ -29,7 +31,7 @@ trees::species species_named(std::string_view const Id)
 {
 	auto found{trees::builtin_species(Id)};
 	REQUIRE(found.has_value());
-	return *found;
+	return found.value();
 }
 
 trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed, float const Share = 0.5f)
@@ -38,6 +40,14 @@ trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed,
 	tree.seed = Seed;
 	tree.height = Species.height_min + (Species.height_max - Species.height_min) * Share;
 	return tree;
+}
+
+std::size_t triangle_count(trees::tree_mesh const &Mesh)
+{
+	std::size_t count{0};
+	for (auto const &part : Mesh.parts)
+		count += part.indices.size() / 3;
+	return count;
 }
 
 // the positions of the points to a centimetre, folded into one number: what a different growth would change
@@ -587,6 +597,103 @@ TEST_CASE("trees: the leaves are lit out of the crown on both sides, and deeper 
 	CHECK(text.str().find("Name: lod0_leaves2") != std::string::npos);
 }
 
+namespace
+{
+
+// the triangles of each submodel of a text model, by its name
+std::vector<std::pair<std::string, std::size_t>> submodel_triangles(std::string const &Text)
+{
+	std::vector<std::pair<std::string, std::size_t>> submodels;
+	std::istringstream in{Text};
+	std::string line;
+	std::string name;
+	while (std::getline(in, line))
+	{
+		if (line.starts_with("Name: "))
+			name = line.substr(6);
+		else if (line.starts_with("NumIndices: "))
+			submodels.emplace_back(name, static_cast<std::size_t>(std::stoul(line.substr(12))) / 3);
+	}
+	return submodels;
+}
+
+} // namespace
+
+TEST_CASE("trees: only the leaves of a tree of the generator are drawn from both sides, every other submodel is culled")
+{
+	constexpr std::string_view tree{"models/treegenx/summer_40_g16/dab_szypulkowy_h14_o_v2"};
+	CHECK(trees::two_sided_submodel(tree, "lod0_leaves0"));
+	CHECK(trees::two_sided_submodel(tree, "lod3_leaves2"));
+	CHECK(trees::two_sided_submodel("treegenx/brzoza_h12_o_v1", "lod1_twigs"));
+	// the wood and the petals, written with a back of their own, are culled
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_bark"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_branches"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_flowers"));
+	CHECK_FALSE(trees::two_sided_submodel(tree, "lod0_fruits"));
+	// a model which isn't a tree of the generator keeps its culling whatever its submodels are named
+	CHECK_FALSE(trees::two_sided_submodel("models/drzewa/dab01", "lod0_leaves0"));
+	CHECK_FALSE(trees::two_sided_submodel("models/moje/treegenx/dab", "lod0_twigs"));
+	CHECK_FALSE(trees::two_sided_submodel("", "lod0_leaves0"));
+}
+
+TEST_CASE("trees: only the textures of the leaves of a tree of the generator let the sun through")
+{
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves0"));
+	CHECK(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves2.tga"));
+	CHECK(trees::translucent_leaves("Models\\TreeGenX\\winter_100_g16\\topola_wloska_leaves1"));
+	// the bark and the twigs of the tree, and a fourth shade nobody writes
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_bark"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_twig"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves3"));
+	CHECK_FALSE(trees::translucent_leaves("models/treegenx/summer_40_g16/dab_szypulkowy_leaves"));
+	// the leaves of any other model are drawn as they always were
+	CHECK_FALSE(trees::translucent_leaves("models/drzewa/dab_leaves0"));
+	CHECK_FALSE(trees::translucent_leaves("textures/l61_plants/drzewo1024a"));
+	CHECK_FALSE(trees::translucent_leaves(""));
+}
+
+TEST_CASE("trees: the leaves are written once, the petals with their backs, and the nearest level has far fewer triangles")
+{
+	// the plum in the spring: its leaves and its flowers
+	auto const plum{species_named("mirabelka")};
+	auto const tree{tree_of(plum, 5)};
+	auto const skeleton{trees::grow(plum, tree)};
+	auto const share{trees::pool_settings{}.share};
+	auto const mesh{trees::build_mesh(skeleton, plum, tree, 0, share)};
+	auto const *leaves{mesh.find(trees::part::leaves)};
+	auto const *flowers{mesh.find(trees::part::flowers)};
+	REQUIRE(leaves != nullptr);
+	REQUIRE(flowers != nullptr);
+	REQUIRE(flowers->two_sided);
+	REQUIRE_FALSE(flowers->lit_as_crown);
+	trees::export_settings settings;
+	settings.time = trees::season::summer;
+	std::ostringstream summer;
+	trees::write_t3d(summer, std::vector<trees::tree_mesh>{mesh}, plum, settings);
+	// in the summer every leaf is on, each in one of the shades
+	std::size_t leafTriangles{0};
+	std::size_t written{0};
+	for (auto const &[name, triangles] : submodel_triangles(summer.str()))
+	{
+		written += triangles;
+		if (trees::seen_from_both_sides(name))
+			leafTriangles += triangles;
+	}
+	CHECK(leafTriangles == leaves->indices.size() / 3);
+	// the leaves were written twice before: of the nearest level as it was, about two in five triangles are gone
+	auto const before{written + leafTriangles};
+	MESSAGE("level 0 of the plum: ", written, " triangles, ", before, " with the leaves written twice");
+	CHECK(static_cast<double>(written) < 0.7 * static_cast<double>(before));
+	// the flowers of the spring keep their backs, which face the other way
+	settings.time = trees::season::spring;
+	std::ostringstream spring;
+	trees::write_t3d(spring, std::vector<trees::tree_mesh>{mesh}, plum, settings);
+	auto const submodels{submodel_triangles(spring.str())};
+	auto const flowersWritten{std::ranges::find(submodels, std::string{"lod0_flowers"}, &std::pair<std::string, std::size_t>::first)};
+	REQUIRE(flowersWritten != submodels.end());
+	CHECK(flowersWritten->second == 2 * (flowers->indices.size() / 3));
+}
+
 TEST_CASE("trees: a number of a profile out of its bounds is brought into them, one which isn't a number leaves what was there")
 {
 	std::string error;
@@ -778,6 +885,83 @@ TEST_CASE("treegenx: a scenery loaded anew remembers nothing of the one before")
 	CHECK(models.share() == doctest::Approx(1.f));
 }
 
+TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer by, the far ones and the tall trees as the pool has them")
+{
+	// a tree as tall as the reference and taller keeps the distances of the pool
+	CHECK(trees::variant_distances(static_cast<int>(trees::lod_reference_height)) == trees::pool_distances);
+	CHECK(trees::variant_distances(37) == trees::pool_distances);
+	// a smaller one leaves the nearest two at the same size on the screen, no nearer than a quarter of them
+	auto const shorter{trees::variant_distances(6)};
+	CHECK(shorter[0] == doctest::Approx(trees::pool_distances[0] * 6.f / trees::lod_reference_height));
+	CHECK(shorter[1] == doctest::Approx(trees::pool_distances[1] * 6.f / trees::lod_reference_height));
+	CHECK(trees::variant_distances(1)[0] == doctest::Approx(trees::pool_distances[0] * 0.25f));
+	// the far two stay, so the sky occlusion finds its level at the distance it asks with, whatever the height
+	for (auto const height : {1, 2, 6, 14, 20, 37})
+	{
+		auto const distances{trees::variant_distances(height)};
+		CHECK(distances[2] == trees::pool_distances[2]);
+		CHECK(distances[3] == trees::pool_distances[3]);
+		for (std::size_t level = 1; level < distances.size(); ++level)
+			CHECK(distances[level] > distances[level - 1]);
+		CHECK(trees::level_distance(trees::occlusion_level) > distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
+	}
+}
+
+TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level, further off by the level drawn there")
+{
+	// the levels of a tree of 6 m, squared as the model holds them
+	auto const distances{trees::variant_distances(6)};
+	auto const nearestend{distances[0] * distances[0]};
+	auto const level{[&distances](float const SquareDistance) {
+		auto const reached{std::ranges::count_if(distances, [SquareDistance](float const End) { return End * End <= SquareDistance; })};
+		return static_cast<int>(reached);
+	}};
+	// near by, the second level rather than the nearest
+	CHECK(level(trees::shadow_square_distance(0.f, nearestend)) == 1);
+	CHECK(level(trees::shadow_square_distance(25.f, nearestend)) == 1);
+	CHECK(level(trees::shadow_square_distance(nearestend * 0.99f, nearestend)) == 1);
+	// from the end of the nearest on, the level drawn there
+	for (auto const square : {nearestend, distances[1] * distances[1], distances[2] * distances[2] * 1.01f})
+		CHECK(trees::shadow_square_distance(square, nearestend) == square);
+	// a model with no levels (0) picks as it always did
+	CHECK(trees::shadow_square_distance(25.f, 0.f) == 25.f);
+	// and the second level is the far cheaper shadow: of a few trees of the pool, the triangles of each level
+	auto const share{trees::pool_settings{}.share};
+	for (auto const *name : {"klon_zwyczajny", "buk_zwyczajny", "dab_szypulkowy", "sosna_zwyczajna"})
+	{
+		auto const kind{species_named(name)};
+		auto const tree{tree_of(kind, 18)};
+		auto const skeleton{trees::grow(kind, tree)};
+		auto const nearest{triangle_count(trees::build_mesh(skeleton, kind, tree, 0, share))};
+		auto const second{triangle_count(trees::build_mesh(skeleton, kind, tree, 1, share))};
+		MESSAGE(name, ": level 0 ", nearest, " triangles, level 1 ", second);
+		CHECK(second * 2 < nearest);
+	}
+}
+
+TEST_CASE("treegenx: a tree crossfades its levels over the last tenth of the distance to a bound (treegenx.lodfade)")
+{
+	auto const bound{100.f * 100.f};
+	// short of the fade, and from the bound on: none
+	for (auto const distance : {0.f, 50.f, 89.f, 90.f, 100.f, 150.f})
+		CHECK(trees::lod_fade(distance * distance, bound) == 0.f);
+	// through it, rising with the distance, not squared
+	CHECK(trees::lod_fade(95.f * 95.f, bound) == doctest::Approx(0.5f));
+	CHECK(trees::lod_fade(91.f * 91.f, bound) == doctest::Approx(0.1f));
+	CHECK(trees::lod_fade(99.f * 99.f, bound) == doctest::Approx(0.9f));
+	auto previous{0.f};
+	for (int step = 1; step < 20; ++step)
+	{
+		auto const distance{90.f + 0.5f * static_cast<float>(step)};
+		auto const fade{trees::lod_fade(distance * distance, bound)};
+		CHECK(fade > previous);
+		CHECK(fade < 1.f);
+		previous = fade;
+	}
+	// the farthest level has no bound to fade to
+	CHECK(trees::lod_fade(1.e6f, std::numeric_limits<float>::max()) == 0.f);
+}
+
 TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its nearest, by the distances the models are written with")
 {
 	// the distances rise, and the one the occlusion asks with falls within its level
@@ -792,6 +976,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
 	test::scratch_folder const folder{"treegenx_occlusion"};
 	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
+	auto const written{trees::variant_distances(14)};
 	std::string error;
 	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::season::summer, 1.f, "", path, error), error);
 	std::ifstream file{path};
@@ -810,8 +995,8 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 		else if (line.starts_with("MinDistance: "))
 		{
 			auto const closest{std::stof(line.substr(13))};
-			// the distances written are those of the pool
-			CHECK(std::ranges::find(trees::pool_distances, farthest) != trees::pool_distances.end());
+			// the distances written are those of the variant's height
+			CHECK(std::ranges::find(written, farthest) != written.end());
 			if (closest <= asked && farthest > asked)
 				levels_taken.insert(name.substr(0, 4));
 		}
@@ -942,4 +1127,73 @@ TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on 
 	CHECK(trees::lerp(3.f, 3.f, 0.9f) == 3.f);
 	CHECK(trees::lerp(-2.f, 6.f, 0.f) == -2.f);
 	CHECK(trees::lerp(-2.f, 6.f, 1.f) == 6.f);
+}
+
+TEST_CASE("treegenx: a classic tree is grown as the species its texture shows, a texture of no tree stays as it is")
+{
+	CHECK(trees::classic_species("l61_plants/drzewo1024a") == "brzoza_brodawkowata");
+	// the columnar poplars of the rows along the roads
+	CHECK(trees::classic_species("l61_plants/drzewo512r") == "topola_wloska");
+	// as the sceneries write it: another case, backslashes, the extension
+	CHECK(trees::classic_species("L61_Plants\\Drzewo1024K.dds") == "sosna_zwyczajna");
+	CHECK(trees::classic_species("plants/rozi_krzew_4") == "mirabelka");
+	CHECK(trees::classic_species("zima/plants/buk1") == "buk_zwyczajny");
+	// one not in the table: by the words of its name
+	CHECK(trees::classic_species("zima/plants/jesion2") == "klon_zwyczajny");
+	auto const shrub{trees::classic_species("moje/krzaczek7")};
+	REQUIRE(shrub.has_value());
+	CHECK((*shrub == "tarnina" || *shrub == "mirabelka"));
+	CHECK(trees::classic_species("moje/drzewko7").has_value());
+	// by the name of the file, not of its folder: a conifer, a rose bush and a broadleaved tree in trees/
+	CHECK(trees::classic_species("trees/spruce_m_01") == "swierk_pospolity");
+	CHECK(trees::classic_species("trees/winter/pine_m_01_winter") == "sosna_zwyczajna");
+	CHECK(trees::classic_species("trees/birch_b_01") == "brzoza_brodawkowata");
+	auto const rose{trees::classic_species("moje/rose_b_02")};
+	REQUIRE(rose.has_value());
+	CHECK((*rose == "tarnina" || *rose == "mirabelka"));
+	CHECK_FALSE(trees::classic_species("trees/sign_01").has_value());
+	auto const broadleaved{trees::classic_species("trees/tree_m_01")};
+	REQUIRE(broadleaved.has_value());
+	CHECK(*broadleaved != "sosna_zwyczajna");
+	CHECK(*broadleaved != "swierk_pospolity");
+	// bare dead trunks and a strip of forest stay as they are
+	CHECK_FALSE(trees::classic_species("l61_plants/drzewo512dead1").has_value());
+	CHECK_FALSE(trees::classic_species("drzewa-las2_v2").has_value());
+	// grass, reeds and crops on the quads of tree.inc
+	CHECK_FALSE(trees::classic_species("grass_l61/@18").has_value());
+	CHECK_FALSE(trees::classic_species("rzepak").has_value());
+	CHECK_FALSE(trees::classic_species("plants/nawloc").has_value());
+	CHECK_FALSE(trees::classic_species("plants/trava3").has_value());
+}
+
+TEST_CASE("treegenx: the include of a classic tree reads a model node of the pool at its place, the same in every load")
+{
+	trees::pool_settings const settings;
+	std::vector<std::string> const birch{"l61_plants/drzewo1024a", "120.5", "3.0", "-40.25", "30", "14", "4"};
+	auto const text{trees::classic_tree_text("tree.inc", birch, settings)};
+	REQUIRE(text.has_value());
+	CHECK(text->starts_with("origin 120.5 3.0 -40.25\n"));
+	CHECK(text->find("node -1 0 none model 0 0 0 ") != std::string::npos);
+	CHECK(text->find(" treegenx/brzoza_brodawkowata_h") != std::string::npos);
+	// the state after the template as the template leaves it
+	CHECK(text->ends_with("rotate 0 0 0\nendorigin\n"));
+	CHECK(trees::classic_tree_text("tree.inc", birch, settings) == text);
+	// the variant named is one the pool makes
+	auto const model{text->substr(text->find("treegenx/"), text->find(" none scale") - text->find("treegenx/"))};
+	auto const variant{trees::parse_variant(model)};
+	REQUIRE(variant.has_value());
+	CHECK(variant->height == trees::class_height(14.f, settings));
+	// treesmall.inc is seen up to 300 m, as its quads; the folder of the file and its case don't matter
+	auto const nearby{trees::classic_tree_text("SCENERY/TreeSmall.inc", birch, settings)};
+	REQUIRE(nearby.has_value());
+	CHECK(nearby->find("node 300 0 none model") != std::string::npos);
+	// another template, a texture of no tree, too few parameters and a tree of no height stay as they are
+	CHECK_FALSE(trees::classic_tree_text("grass.inc", birch, settings).has_value());
+	std::vector<std::string> grass{birch};
+	grass[0] = "grass_l61/@18";
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", grass, settings).has_value());
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", std::vector<std::string>{birch.begin(), birch.begin() + 5}, settings).has_value());
+	std::vector<std::string> flat{birch};
+	flat[5] = "0";
+	CHECK_FALSE(trees::classic_tree_text("tree.inc", flat, settings).has_value());
 }
