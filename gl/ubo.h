@@ -1058,7 +1058,9 @@ namespace gl
         uint32_t lodfirst; // first bound in the lod buffer
         uint32_t lodcount; // bounds; the group has lodcount + 1 bands
         uint32_t entryfirst; // first entry of the counters
-        uint32_t pad;
+        // 1: a tree in the crossfade of its levels (treegenx.lodfade): lodcount + 1 more entries follow the bands, those of the
+        // instances drawn again by the level starting at the bound they're fading to (trees::lod_fade(), instance_cull.comp)
+        uint32_t lodfade;
     };
 
     static_assert(sizeof(instance_cull_group) == 16, "bad size of instance_cull_group");

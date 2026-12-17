@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -48,6 +49,25 @@ struct lighting_data;
 
 namespace gfx
 {
+
+// the crossfade of the levels of detail of a tree of TreeGenX (treegenx.lodfade, lod_fade.glsl) as a walk of its model goes
+// through it: out, the walk of a band, whose submodels ending at Bound fade out; in, the walk of the instances fading in before
+// Bound, drawn by the submodels starting there and only by them. none: the walk draws as it always did
+enum class lod_fade_side
+{
+	none,
+	out,
+	in
+};
+struct lod_fade_walk
+{
+	lod_fade_side side{lod_fade_side::none};
+	float bound{0.f}; // squared, as the levels are picked by
+};
+// the crossfade of the walk of a band of a model split by its sorted lod Bounds into Bounds.size() + 1 bands; the bands from
+// Bounds.size() + 1 on are those of the instances fading in before the bound of the band they're in (Band - Bounds.size() - 1).
+// none where the model doesn't crossfade (Fades)
+lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
 class scene_walk
 {
@@ -175,6 +195,10 @@ class scene_walk
 	float Level_Square_Distance() const;
 	// whether the submodel walked is drawn at that distance
 	bool Drawn_At_Distance(TSubModel const *Submodel) const;
+	// the crossfade of the levels of the tree walked (m_lodfade): whether the submodel is drawn in the walk, with the part it takes
+	// in the fade given to the shaders by the swaying of the model block (2: fading out, 3: fading in, lod_fade.glsl)
+	bool Lod_Fade(TSubModel const *Submodel);
+	lod_fade_walk m_lodfade;
 	void Render(TSubModel *Submodel);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);

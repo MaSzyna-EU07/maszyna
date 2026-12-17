@@ -9,6 +9,7 @@ layout(location = 2) in vec2 v_coord;
 layout(location = 4) in vec4 v_userdata;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 #include "tree_sway.glsl"
 
 // the depth prepass (depthprepass.vert) works the position out the same way, and has to get the same depth
@@ -32,6 +33,7 @@ layout(location = 22) flat out vec2 f_dust_rail;
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 	mat3 mvn = effective_modelviewnormal();
 

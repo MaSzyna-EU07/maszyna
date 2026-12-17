@@ -686,6 +686,9 @@ struct global_settings {
     // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
     // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
     bool treegenx_shadowlod = false;
+    // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
+    // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
+    bool treegenx_lodfade = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
