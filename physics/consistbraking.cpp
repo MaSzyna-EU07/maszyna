@@ -255,7 +255,6 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     auto &PrzekrF { distribution.saturated };
     PrzekrF.assign( state.np, false );
     state.nPrzekrF = 0;
-    bool test = true;
     auto &FzED { distribution.ed };
     FzED.assign( state.np, 0.f );
     auto &FzEP { distribution.ep };
@@ -297,10 +296,24 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         vehicle->ShuntMode = Lead.ShuntMode;
         vehicle->ShuntModeAllow = Lead.ShuntModeAllow;
     }
+    SpreadOverLimits( state, Consist );
+    i = 0;
+    for (auto *vehicle : Consist)
+    {
+        SetIndependentPosition( *vehicle, state, FzEP[ i ], dt1 );
+        ++i;
+    }
+}
+
+void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Vehicle *> const &Consist)
+{
+    auto &PrzekrF { distribution.saturated };
+    auto &FzEP { distribution.ep };
+    bool test = true;
     while (test)
     {
         test = false;
-        i = 0;
+        int i = 0;
         float przek = 0;
         for (auto const *vehicle : Consist)
         {
@@ -317,8 +330,8 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
                 state.nPrzekrF++;
                 przek1 = std::min(przek1, FzEP[i]);
                 FzEP[i] -= przek1;
-                if (FzEP[i] < 0)
-                    FzEP[i] = 0;
+                // not below zero (a NaN stays a NaN)
+                FzEP[i] = std::max(FzEP[i], 0.f);
                 przek += przek1;
             }
             ++i;
@@ -334,44 +347,44 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
             ++i;
         }
     }
-    i = 0;
-    for (auto *vehicle : Consist)
-    {
-        float Nmax = ((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
-                       vehicle->brakes.config.cylinders.springForce) *
-                          vehicle->brakes.config.cylinders.leverRatio[0] -
-                      vehicle->brakes.config.cylinders.slackAdjusterForce) *
-                     vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
-        if (state.FrED > 0.1)
-            vehicle->brakes.blending.epCorrectionTimer = 0;
-        else
-            vehicle->brakes.blending.epCorrectionTimer += dt1;
-        bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
-        float VelC = EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed;//korekcja EP po prędkości
-        float FmaxPoj = Nmax *
-            vehicle->brakes.distributor->GetFC(
-                Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
-            1000; // sila hamowania pn
-        vehicle->brakes.SetIndependentPositionEim(FzEP[i] / FmaxPoj);
-        if (vehicle->brakes.IndependentPositionEim()>0.009)
-            if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
-                vehicle->brakes.config.maxCylinderPressure[0] != 0)
-            {
-                float x = (vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
-                    vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
-                        vehicle->brakes.config.maxCylinderPressure[0]);
-                vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
-            }
-            else
-                vehicle->brakes.SetIndependentPositionEim(vehicle->brakes.IndependentPositionEim());
-        else
-            vehicle->brakes.SetIndependentPositionEim(0);
-        if (vehicle->brakes.config.independentTraxx)
+}
+
+void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step const &state, float const Force, double const dt1)
+{
+    auto *vehicle { &Unit };
+    float Nmax = ((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
+                   vehicle->brakes.config.cylinders.springForce) *
+                      vehicle->brakes.config.cylinders.leverRatio[0] -
+                  vehicle->brakes.config.cylinders.slackAdjusterForce) *
+                 vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
+    if (state.FrED > 0.1)
+        vehicle->brakes.blending.epCorrectionTimer = 0;
+    else
+        vehicle->brakes.blending.epCorrectionTimer += dt1;
+    bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
+    float VelC = EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed;//korekcja EP po prędkości
+    float FmaxPoj = Nmax *
+        vehicle->brakes.distributor->GetFC(
+            Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
+        1000; // sila hamowania pn
+    vehicle->brakes.SetIndependentPositionEim(Force / FmaxPoj);
+    if (vehicle->brakes.IndependentPositionEim()>0.009)
+        if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
+            vehicle->brakes.config.maxCylinderPressure[0] != 0)
         {
-            vehicle->eim_localbrake = state.eim_lb;
-            vehicle->brakes.SetIndependentPositionEim(std::max(vehicle->brakes.IndependentPositionEim(), state.eim_lb));
+            float x = (vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
+                vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
+                    vehicle->brakes.config.maxCylinderPressure[0]);
+            vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
         }
-        ++i;
+        else
+            vehicle->brakes.SetIndependentPositionEim(vehicle->brakes.IndependentPositionEim());
+    else
+        vehicle->brakes.SetIndependentPositionEim(0);
+    if (vehicle->brakes.config.independentTraxx)
+    {
+        vehicle->eim_localbrake = state.eim_lb;
+        vehicle->brakes.SetIndependentPositionEim(std::max(vehicle->brakes.IndependentPositionEim(), state.eim_lb));
     }
 }
 

@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -140,7 +140,7 @@ void TAnimPant::DSAx()
 	common_pantograph_settings();
 };
 //---------------------------------------------------------------------------
-int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
+int TAnim::TypeSet(int i, physics::Vehicle const &currentPhysics)
 { // ustawienie typu animacji i zależnej od niego ilości animowanych submodeli
     fMaxDist = -1.0; // normalnie nie pokazywać
     switch (i)
@@ -157,8 +157,7 @@ int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
         break; // 1-drzwi
     case 2:
         iFlags = 0x020;
-        fParam = fl ? new float[fl] : nullptr;
-        iFlags += fl << 8;
+        fParamPants = nullptr;
         break; // 2-wahacz, dźwignia itp.
     case 3:
         iFlags = 0x030;
@@ -206,17 +205,8 @@ int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
 
 TAnim::~TAnim()
 { // usuwanie animacji
-    switch (iFlags & 0xF0)
-    { // usuwanie struktur, zależnie ile zostało stworzonych
-    case 0x20: // 2-wahacz, dźwignia itp.
-        delete fParam;
-        break;
-    case 0x50: // 5-pantograf
+    if ((iFlags & 0xF0) == 0x50) // 5-pantograf
         delete fParamPants;
-        break;
-    default:
-        break;
-    }
 };
 
 int TDynamicObject::GetPneumatic(bool front, bool red)

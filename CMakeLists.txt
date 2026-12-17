@@ -266,11 +266,11 @@ set(SOURCES
 "vehicle/dynamic/visual.cpp"
 "vehicle/dynamic/weather.cpp"
 "EU07.cpp"
-"export_e3d_standalone.cpp"
+"application/export_e3d_standalone.cpp"
 "model/eu07m/eu07m_convert.cpp"
 "model/eu07m/eu07m_load.cpp"
-"export_btf_standalone.cpp"
-"nodebank_previews_standalone.cpp"
+"application/export_btf_standalone.cpp"
+"application/nodebank_previews_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "utilities/Float3d.cpp"
@@ -311,6 +311,7 @@ set(SOURCES
 "input/command.cpp"
 "input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
@@ -390,6 +391,7 @@ set(SOURCES
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
 "editor/editorScatter.cpp"
+"editor/editorTrackBed.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
@@ -445,11 +447,14 @@ set(SOURCES
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
+"application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
 "application/editormodegrasspath.cpp"
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodepower.cpp"
+"application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodeselftest.cpp"
@@ -535,6 +540,7 @@ set(SOURCES
 "rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
+"rendering/common/fargrass.cpp"
 "rendering/common/grassfield.cpp"
 "rendering/common/gpuparticles.cpp"
 "rendering/common/windscreenwater.cpp"
@@ -911,7 +917,7 @@ if (WIN32)
 	set(DEFINITIONS ${DEFINITIONS} "HAVE_ROUND") # to make pymath to not redefine round
 	# set(DEFINITIONS ${DEFINITIONS} "GLFW_DLL")
 
-	set(SOURCES ${SOURCES} "windows.cpp" "Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
+	set(SOURCES ${SOURCES} "application/windows.cpp" "Console/Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
 	#set(GLFW3_INCLUDE_DIR ${GLFW3_INCLUDE_DIR} "${DEPS_DIR}/glfw/include/")
 	set(PNG_INCLUDE_DIRS ${PNG_INCLUDE_DIRS} "${DEPS_DIR}/libpng/include/")
 	#set(ZLIB_INCLUDE_DIR ${ZLIB_INCLUDE_DIR} "${DEPS_DIR}/zlib/")
@@ -1086,6 +1092,7 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
@@ -1135,6 +1142,7 @@ set(CORE_SOURCES
 "model/t3dwriter.cpp"
 # the skin the editor gives a model it puts in by itself, which takes one from the scenery
 "model/defaultskin.cpp"
+"model/e3dtext.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
@@ -1228,6 +1236,11 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd5033: disable because it is all over Python headers
 	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
 	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
+	# Increase number of sections in the .obj file to avoid:
+	# error C1128: number of sections exceeded object file format limit
+	set_source_files_properties("application/editormode.cpp"
+	  PROPERTIES COMPILE_OPTIONS /bigobj
+	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 

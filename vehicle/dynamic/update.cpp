@@ -46,7 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "world/catenary_arcing.h"
 #include "audio/sound.h"
@@ -411,8 +411,8 @@ void TDynamicObject::computeTrackShape( TTrackShape &Shape )
         }
         else {
             // normalizacja
-                 if( Shape.R >  M_PI ) { Shape.R -= two_pi; }
-            else if( Shape.R < -M_PI ) { Shape.R += two_pi; }
+                 if( Shape.R >  std::numbers::pi ) { Shape.R -= two_pi; }
+            else if( Shape.R < -std::numbers::pi ) { Shape.R += two_pi; }
 
             if( Shape.R != 0.0 ) {
                 // sin(0) results in division by zero
@@ -664,8 +664,17 @@ void TDynamicObject::moveByPhysics( double const moveLength, double const dt1 )
         begin_off_track();
     }
     m_offtracktime = dt1;
-    glm::dvec3 old_pos = vPosition;
-    Move(moveLength);
+    glm::dvec3 const old_pos { movedAhead ? aheadFrom : vPosition };
+    if( std::exchange( movedAhead, false ) ) {
+        // the axles moved along their paths and the vehicle placed on them already (moveAhead()): what follows that in Move()
+        watch_fork_entries( moveLength );
+        if( moveLength != 0.0 ) {
+            update_forks();
+        }
+    }
+    else {
+        Move( moveLength );
+    }
     update_off_track( dt1 );
 
     // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it
@@ -763,10 +772,10 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
     { // McZapkie-050402: krecenie kolami:
         glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
-        dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V() * dt1 /
+        dWheelAngle[0] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
         dWheelAngle[1] += physics->nrot() * dt1 * 360.0; // napędne
-        dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V() * dt1 /
+        dWheelAngle[2] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterT; // tylne toczne
 
 
@@ -916,10 +925,10 @@ void TDynamicObject::updatePantograph( int const i, int const activepantographs,
             p->fAngleL -= 0.2 * dt1; // nieco szybciej niż jak dla opuszczania
         if (p->fAngleL < p->fAngleL0)
             p->fAngleL = p->fAngleL0; // kąt graniczny
-        if (p->fAngleU < M_PI)
+        if (p->fAngleU < std::numbers::pi)
             p->fAngleU += 0.5 * dt1; // górne się musi ruszać szybciej.
-        if (p->fAngleU > M_PI)
-            p->fAngleU = M_PI;
+        if (p->fAngleU > std::numbers::pi)
+            p->fAngleU = std::numbers::pi;
         if (i & 1) // zgłoszono, że po połamaniu potrafi zostać zasilanie
             physics->pantographCircuit.SetRearVoltage(0.0);
         else

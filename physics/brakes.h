@@ -202,7 +202,6 @@ static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
 static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-//  static double const pi = 3.141592653589793; //definicja w mctools
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered
@@ -466,6 +465,9 @@ class TBrake
 	double GetVRP() const; // cisnienie komory wstepnej rozdzielacza
 	/// <summary>Returns control reservoir (ZS) pressure [bar]; defaults to the auxiliary reservoir for valves without a dedicated ZS.</summary>
 	virtual double GetCRP(); // cisnienie zbiornika sterujacego
+	/// <summary>Whether the valve has a control reservoir (ZS) of its own, which an application leaves charged; without one
+	/// GetCRP() is the auxiliary reservoir, which feeds the cylinders and drops with every application.</summary>
+	virtual bool HasControlReservoir() const { return false; }
 	/// <summary>
 	/// The reservoirs of the valve: brake cylinder, auxiliary reservoir, pre-chamber, then the ones the kind of valve adds,
 	/// always in the same order for a kind. For a snapshot of the simulation, which keeps the air in them.
@@ -658,6 +660,7 @@ class TESt : public TBrake
 	void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>
 	/// Updates BrakeStatus (b_on/b_hld) according to the relations between
 	/// pre-chamber, cylinder and control reservoir pressures (the main slide valve).
@@ -1003,6 +1006,7 @@ class TCV1 : public TBrake
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus based on pre-chamber/cylinder/control reservoir relations and the releaser.</summary>
 	/// <param name="BCP">Cylinder (or impulse) pressure.</param>
 	/// <param name="dV1">In/out brake pipe flow correction.</param>
@@ -1108,6 +1112,7 @@ class TKE : public TBrake
 	double GetHPFlow(double const HP, double const dt) override; // przeplyw - 8 bar
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus from cylinder/pre-chamber/control reservoir pressures (KE-specific thresholds).</summary>
 	void CheckState(double const BCP, double &dV1);
 	/// <summary>Drives the releaser logic for KE — bleeds the control reservoir while engaged.</summary>

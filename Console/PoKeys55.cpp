@@ -68,7 +68,6 @@ bool TPoKeys55::Connect()
     DWORD dwRegType;
     DWORD dwRegSize;
     DWORD StructureSize = 0;
-    PBYTE PropertyValueBuffer;
     bool MatchFound;
     DWORD ErrorStatus;
     std::string DeviceIDFromRegistry;
@@ -112,16 +111,8 @@ bool TPoKeys55::Connect()
         // for the data.
         SetupDiGetDeviceRegistryProperty(DeviceInfoTable, &DevInfoData, SPDRP_HARDWAREID,
                                          &dwRegType, nullptr, 0, &dwRegSize);
-        // Allocate a buffer for the hardware ID.
-        // PropertyValueBuffer=(BYTE*)malloc(dwRegSize);
-        PropertyValueBuffer = new BYTE[dwRegSize];
-        if (PropertyValueBuffer == nullptr) // if null,error,couldn't allocate enough memory
-        { // Can't really recover from this situation,just exit instead.
-            // ShowMessage("Allocation PropertyValueBuffer impossible");
-            SetupDiDestroyDeviceInfoList(
-                DeviceInfoTable); // Clean up the old structure we no longer need.
-            return false;
-        }
+        // Allocate a buffer for the hardware ID, with a zero after it in case the registry gives none
+        std::vector<BYTE> PropertyValueBuffer( dwRegSize + 1 );
         // Retrieve the hardware IDs for the current device we are looking at. PropertyValueBuffer
         // gets filled with a
         // REG_MULTI_SZ (array of null terminated strings). To find a device,we only care about the
@@ -130,14 +121,10 @@ bool TPoKeys55::Connect()
         // and PID,in the example
         // format "Vid_04d8&Pid_003f".
         SetupDiGetDeviceRegistryProperty(DeviceInfoTable, &DevInfoData, SPDRP_HARDWAREID,
-                                         &dwRegType, PropertyValueBuffer, dwRegSize, nullptr);
+                                         &dwRegType, PropertyValueBuffer.data(), dwRegSize, nullptr);
         // Now check if the first string in the hardware ID matches the device ID of my USB device.
         // ListBox1->Items->Add((char*)PropertyValueBuffer);
-        DeviceIDFromRegistry = reinterpret_cast<char*>(PropertyValueBuffer);
-        // free(PropertyValueBuffer); //No longer need the PropertyValueBuffer,free the memory to
-        // prevent potential memory leaks
-        delete[] PropertyValueBuffer; // No longer need the PropertyValueBuffer,free the memory to
-        // prevent potential memory leaks
+        DeviceIDFromRegistry = reinterpret_cast<char const *>(PropertyValueBuffer.data());
         // Convert both strings to lower case.  This makes the code more robust/portable across OS
         // Versions
         DeviceIDFromRegistry = ToLower( DeviceIDFromRegistry );

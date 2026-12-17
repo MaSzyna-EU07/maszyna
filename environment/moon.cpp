@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/moon.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -144,9 +145,6 @@ void cMoon::setPressure( float const Pressure ) {
 }
 
 void cMoon::move() {
-
-	static double radtodeg = 57.295779513; // converts from radians to degrees
-	static double degtorad = 0.0174532925; // converts from degrees to radians
 
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
@@ -313,8 +311,6 @@ void cMoon::move() {
 
 void cMoon::refract() {
 
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
-
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
 	double tanelev;		// tangent of the solar elevation angle
@@ -348,8 +344,6 @@ void cMoon::refract() {
 }
 
 void cMoon::irradiance() {
-
-	static double degtorad = 0.0174532925;					// converts from degrees to radians
 
 	m_body.dayang = ( simulation::Time.year_day() - 1 ) * 360.0 / 365.0;
 	double sd = sin( degtorad * m_body.dayang );				// sine of the day angle

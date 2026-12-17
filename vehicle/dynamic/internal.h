@@ -45,7 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/parallelchecks.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -63,7 +63,7 @@ http://mozilla.org/MPL/2.0/.
 #define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
 // the full turn [rad]
-constexpr double two_pi { 6.283185307179586476925286766559 };
+constexpr double two_pi { 2.0 * std::numbers::pi };
 
 TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );

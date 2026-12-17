@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 class TDynamicObject;
 

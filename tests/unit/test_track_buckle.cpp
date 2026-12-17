@@ -10,7 +10,7 @@
 
 namespace {
 
-double constexpr pi_squared{9.869604401089358};
+double constexpr pi_squared{std::numbers::pi * std::numbers::pi};
 
 int count_buckled(double const Rise, track_buckle::limits const &Limits, std::uint32_t const Seed, int const Passes)
 {
@@ -49,7 +49,7 @@ TEST_CASE("a rail is as warm as the air at night or under clouds, 17 K warmer in
 	// rain cools as much as clouds
 	CHECK(track_buckle::rail_temperature(30.0, 90.0, 2.0) == doctest::Approx(30.0));
 	CHECK(track_buckle::rail_temperature(30.0, 30.0, 0.0) == doctest::Approx(38.5));
-	CHECK(track_buckle::rail_temperature(30.0, 60.0, 0.5) == doctest::Approx(30.0 + 17.0 * std::sin(60.0 * 3.141592653589793 / 180.0) * 0.5));
+	CHECK(track_buckle::rail_temperature(30.0, 60.0, 0.5) == doctest::Approx(30.0 + 17.0 * std::sin(60.0 * std::numbers::pi / 180.0) * 0.5));
 }
 
 TEST_CASE("the limits of the grades meet the heat the tracks of PLK deform in")

@@ -40,6 +40,9 @@ class editor_terrain
 	std::uint64_t serial() const { return m_serial; }
 	// changes with every change of what the grass of the chunk is made of: the ground, the holes and the grass itself
 	std::uint64_t grass_version() const { return m_shapeversion + m_paintversion + m_grassversion; }
+	// changes with every change of what the far grass of the chunk is made of (gfx.grass.far): the paint and the grass, not the
+	// heights
+	std::uint64_t far_grass_version() const { return m_paintversion + m_grassversion; }
 
 	heightmap::chunk_key key() const { return m_data->key; }
 	// true if (X,Z) lies within the chunk
@@ -78,6 +81,7 @@ class editor_terrain
 	int m_stride{0}; // of the mesh in the slot, 0: none yet
 	std::uint64_t m_builtversion{0}; // shape version the mesh was made from
 	std::uint64_t m_paintedversion{0}; // paint version the material was made from
+	std::uint64_t m_grassedversion{0}; // far grass version the far grass of the material was made from (gfx.grass.far)
 	bool m_neighbours{false}; // a neighbour came or changed, the edges of the mesh are to be made again
 	bool m_building{false}; // a mesh is being made by a worker
 	material_handle m_material{null_handle};

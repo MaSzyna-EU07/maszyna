@@ -343,6 +343,7 @@ private:
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
     bool m_sways{false};
+    float m_nearestlevelend{0.f};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
@@ -462,6 +463,9 @@ public:
 	std::string NameGet() const { return m_filename; };
 	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
 	bool sways() const { return m_sways; }
+	// the square of the distance the nearest level of detail of a tree of TreeGenX ends at (its submodels drawn from 0, the levels
+	// following them), 0 for any other model and for a tree with a single level
+	float NearestLevelEnd() const { return m_nearestlevelend; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;

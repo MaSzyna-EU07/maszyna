@@ -8,6 +8,7 @@
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "input/command.h"
+#include "model/Model3d.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
@@ -137,3 +138,8 @@ std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
 }
 
 } // namespace scene
+
+// the bounds of the lod bands of a model (model/Model3d.cpp), which the culling of the instances asks for: the tests have no models
+std::vector<float> const &TModel3d::lod_bounds() {
+	return m_lodbounds;
+}

@@ -56,7 +56,7 @@ opengl46_precipitation::create( int const Tesselation ) {
 	// create geometry chunk
     auto const latitudes { 3 }; // just a cylinder with end cones
     auto const longitudes { Tesselation };
-    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * M_PI * 1.f / longitudes ) }; // for crude uv correction
+    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * std::numbers::pi * 1.f / longitudes ) }; // for crude uv correction
 
     std::uint16_t index = 0;
 
@@ -65,13 +65,13 @@ opengl46_precipitation::create( int const Tesselation ) {
 
         for( int i = 0; i <= latitudes; ++i ) {
 
-            auto const latitude{ static_cast<float>( M_PI * ( -0.5f + (float)( i ) / latitudes ) ) };
+            auto const latitude{ static_cast<float>( std::numbers::pi * ( -0.5f + (float)( i ) / latitudes ) ) };
             auto const z{ std::sin( latitude ) };
             auto const zr{ std::cos( latitude ) };
 
             for( int j = 0; j <= longitudes; ++j ) {
                 // NOTE: for the first and last row half of the points we create end up unused but, eh
-                auto const longitude{ static_cast<float>( 2.0 * M_PI * (float)( j ) / longitudes ) };
+                auto const longitude{ static_cast<float>( 2.0 * std::numbers::pi * (float)( j ) / longitudes ) };
                 auto const x{ std::cos( longitude ) };
                 auto const y{ std::sin( longitude ) };
                 // NOTE: cartesian to opengl swap would be: -x, -z, -y
@@ -86,7 +86,7 @@ opengl46_precipitation::create( int const Tesselation ) {
                     u = longitude - longitudehalfstep;
                 }
                 m_uvs.emplace_back(
-                    u / ( 2.0 * M_PI ) * radius,
+                    u / ( 2.0 * std::numbers::pi ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );
 
                 addIndices( m_indices, index, i, j, latitudes, longitudes );
