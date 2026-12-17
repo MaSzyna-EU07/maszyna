@@ -1128,8 +1128,8 @@ private:
     }
     // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
     void find_others() {
-        for( auto const &own : mine ) {
-            for( auto *other : CatenaryCrossingCandidates( *own.first ) ) {
+        for( auto const &[ ownspan, ownshape ] : mine ) {
+            for( auto *other : CatenaryCrossingCandidates( *ownspan ) ) {
                 add_other( other );
                 if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
             }
@@ -1138,7 +1138,7 @@ private:
     static bool joined( TTraction const *a, TTraction const *b ) { return a->hvNext[ 0 ] == b || a->hvNext[ 1 ] == b || b->hvNext[ 0 ] == a || b->hvNext[ 1 ] == a; }
     // numery przęseł połączonych z Start, które nie należą jeszcze do żadnego odcinka
     std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
-        std::vector<std::size_t> part { Start };
+        std::vector part { Start };
         Used[ Start ] = true;
         for( std::size_t k = 0; k < part.size(); ++k ) {
             for( std::size_t j = 0; j < others.size(); ++j ) {
@@ -1156,9 +1156,9 @@ private:
         for( auto const index : Part ) {
             catenary::span_geometry othergeometry;
             if( false == build( *others[ index ], othergeometry ) ) { continue; }
-            for( auto const &item : mine ) {
-                catenary::crossing_points( item.second, othergeometry, catenary::kCrossingLimiterGap, points );
-                owners.resize( points.size(), item.first );
+            for( auto const &[ ownspan, ownshape ] : mine ) {
+                catenary::crossing_points( ownshape, othergeometry, catenary::kCrossingLimiterGap, points );
+                owners.resize( points.size(), ownspan );
             }
         }
         if( points.empty() ) { return; }
