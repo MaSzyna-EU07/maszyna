@@ -145,11 +145,9 @@ struct area
 	std::vector<chain> ends; // tracks ending free: sidings, or lines cut off by the edge of the scenery
 };
 
-area collect(TTrack &From, options const &Options)
+// the switch the station is searched from: the track itself, or the nearest one within the link
+TTrack *first_switch(TTrack &From, options const &Options)
 {
-	area result;
-	if (false == rail(From))
-		return result;
 	auto *first{node(From) ? &From : nullptr};
 	if (first == nullptr)
 	{
@@ -161,44 +159,64 @@ area collect(TTrack &From, options const &Options)
 				first = line.reached;
 			}
 	}
-	if (first == nullptr)
-		return result;
-	std::unordered_set<TTrack const *> known{first};
-	result.switches.push_back(first);
-	for (std::size_t i = 0; i < result.switches.size(); ++i)
+	return first;
+}
+
+// the switches reached from the first one, the tracks between them and the lines out of the station
+void gather_switches(area &Result, std::unordered_set<TTrack const *> &Known, options const &Options)
+{
+	for (std::size_t i = 0; i < Result.switches.size(); ++i)
 	{
-		auto const &from{*result.switches[i]};
+		auto const &from{*Result.switches[i]};
 		for (auto const &[path, atend] : ends_of(from))
 		{
 			auto line{follow(from, path, atend, Options.link)};
 			if (line.reached == nullptr)
 			{
-				(line.ended ? result.ends : result.exits).push_back(std::move(line));
+				(line.ended ? Result.ends : Result.exits).push_back(std::move(line));
 				continue;
 			}
 			for (auto *track : line.tracks)
-				if (known.insert(track).second)
-					result.plain.push_back(track);
-			if (line.reached != nullptr && known.insert(line.reached).second)
-				result.switches.push_back(line.reached);
+				if (Known.insert(track).second)
+					Result.plain.push_back(track);
+			if (line.reached != nullptr && Known.insert(line.reached).second)
+				Result.switches.push_back(line.reached);
 		}
 	}
-	// a link longer than the limit between two switches of the station is a track of it, not two lines out
-	auto exits{std::move(result.exits)};
-	result.exits.clear();
+}
+
+// a link longer than the limit between two switches of the station is a track of it, not two lines out
+void join_long_links(area &Result, std::unordered_set<TTrack const *> &Known)
+{
+	auto exits{std::move(Result.exits)};
+	Result.exits.clear();
 	for (auto &line : exits)
 	{
 		if (false == line.ended)
-			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && known.count(whole.reached) > 0)
+			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && Known.count(whole.reached) > 0)
 			{
 				for (auto *track : whole.tracks)
-					if (known.insert(track).second)
-						result.plain.push_back(track);
+					if (Known.insert(track).second)
+						Result.plain.push_back(track);
 				continue;
 			}
-		if (std::none_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return known.count(Track) > 0; }))
-			result.exits.push_back(std::move(line));
+		if (std::none_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return Known.count(Track) > 0; }))
+			Result.exits.push_back(std::move(line));
 	}
+}
+
+area collect(TTrack &From, options const &Options)
+{
+	area result;
+	if (false == rail(From))
+		return result;
+	auto *first{first_switch(From, Options)};
+	if (first == nullptr)
+		return result;
+	std::unordered_set<TTrack const *> known{first};
+	result.switches.push_back(first);
+	gather_switches(result, known, Options);
+	join_long_links(result, known);
 	return result;
 }
 
