@@ -101,7 +101,7 @@ TEST_CASE("track moves ahead: the vehicles next to one which looks at them are l
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, 2 }, { 1, 3 }, { 2, 4 }, { 3, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
     std::vector<std::uint32_t> const members { 0, 1, 2, 3, 4 };
-    std::vector<Kind> moves { Kind::alone, Kind::alone, Kind::neighbours, Kind::alone, Kind::alone };
+    std::vector moves { Kind::alone, Kind::alone, Kind::neighbours, Kind::alone, Kind::alone };
     track_moves::LeaveNextToWatchers( members, moves, neighbours );
     CHECK( moves == std::vector<Kind> { Kind::alone, Kind::own, Kind::neighbours, Kind::own, Kind::alone } );
 }
@@ -111,7 +111,7 @@ TEST_CASE("track moves ahead: a vehicle derailing leaves its whole group to the 
     // then looks at C, which so mustn't be moved ahead either (C two vehicles away from A)
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, 2 }, { 1, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
-    std::vector<Kind> moves { Kind::derailing, Kind::alone, Kind::alone };
+    std::vector moves { Kind::derailing, Kind::alone, Kind::alone };
     track_moves::LeaveNextToWatchers( std::vector<std::uint32_t> { 0, 1, 2 }, moves, neighbours );
     CHECK( moves == std::vector<Kind> { Kind::derailing, Kind::own, Kind::own } );
 }
@@ -120,7 +120,7 @@ TEST_CASE("track moves ahead: a vehicle derailing anywhere in the group, in any 
     // a train of five, the last one settling on the ground: the first one, four vehicles away, isn't moved ahead
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, 2 }, { 1, 3 }, { 2, 4 }, { 3, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
-    std::vector<Kind> const before { Kind::alone, Kind::still, Kind::alone, Kind::neighbours, Kind::derailing };
+    std::vector const before { Kind::alone, Kind::still, Kind::alone, Kind::neighbours, Kind::derailing };
     std::vector<Kind> forwards { before };
     track_moves::LeaveNextToWatchers( std::vector<std::uint32_t> { 0, 1, 2, 3, 4 }, forwards, neighbours );
     std::vector<Kind> backwards { before };
@@ -132,7 +132,7 @@ TEST_CASE("track moves ahead: a vehicle derailing anywhere in the group, in any 
 TEST_CASE("track moves ahead: a vehicle derailing in another group doesn't count") {
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, nowhere }, { nowhere, 3 }, { 2, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
-    std::vector<Kind> moves { Kind::alone, Kind::alone, Kind::derailing, Kind::alone };
+    std::vector moves { Kind::alone, Kind::alone, Kind::derailing, Kind::alone };
     track_moves::LeaveNextToWatchers( std::vector<std::uint32_t> { 0, 1 }, moves, neighbours );
     CHECK( moves == std::vector<Kind> { Kind::alone, Kind::alone, Kind::derailing, Kind::alone } );
 }
@@ -140,7 +140,7 @@ TEST_CASE("track moves ahead: a vehicle derailing in another group doesn't count
 TEST_CASE("track moves ahead: what isn't moved ahead stays so, and the order of the members doesn't count") {
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, 2 }, { 1, 3 }, { 2, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
-    std::vector<Kind> const before { Kind::neighbours, Kind::still, Kind::alone, Kind::neighbours };
+    std::vector const before { Kind::neighbours, Kind::still, Kind::alone, Kind::neighbours };
     std::vector<Kind> forwards { before };
     track_moves::LeaveNextToWatchers( std::vector<std::uint32_t> { 0, 1, 2, 3 }, forwards, neighbours );
     std::vector<Kind> backwards { before };
@@ -152,7 +152,7 @@ TEST_CASE("track moves ahead: what isn't moved ahead stays so, and the order of 
 TEST_CASE("track moves ahead: only the members of the group are looked at") {
     std::vector<std::array<std::uint32_t, 2>> const next { { nowhere, 1 }, { 0, nowhere }, { nowhere, 3 }, { 2, nowhere } };
     auto const neighbours = [ &next ]( std::uint32_t const Index ) { return next[ Index ]; };
-    std::vector<Kind> moves { Kind::alone, Kind::alone, Kind::neighbours, Kind::alone };
+    std::vector moves { Kind::alone, Kind::alone, Kind::neighbours, Kind::alone };
     track_moves::LeaveNextToWatchers( std::vector<std::uint32_t> { 0, 1 }, moves, neighbours );
     CHECK( moves == std::vector<Kind> { Kind::alone, Kind::alone, Kind::neighbours, Kind::alone } );
 }

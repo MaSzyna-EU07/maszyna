@@ -173,7 +173,14 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 	crash_outcome result;
 	for (std::size_t i = 0; i < train.size(); ++i) {
 		auto const &vehicle{train[i].physics()};
-		auto const name{i < standing ? std::format("standing {}", standing - 1 - i) : i == standing ? std::string{"locomotive"} : std::format("running {}", i - standing - 1)};
+		std::string name;
+		if (i < standing) {
+			name = std::format("standing {}", standing - 1 - i);
+		} else if (i == standing) {
+			name = "locomotive";
+		} else {
+			name = std::format("running {}", i - standing - 1);
+		}
 		for (auto const end : VehicleEnds) {
 			if (vehicle.Couplers[end].crush >= cl::crush_mark) {
 				++result.crushed;
