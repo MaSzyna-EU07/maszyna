@@ -674,7 +674,7 @@ void main()
     {
         // down the glass in its UV, to the nearest quarter turn (a finer turn would break the rivulets at the seams where a curved
         // glass bends); none on a glass lying flat
-        float turn = round(atan(gravG.x, -gravG.y) / 1.5707963) * 1.5707963;
+        float turn = round(atan(gravG.x, -gravG.y) / 1.57079633) * 1.57079633;
         wsGravCos = round(cos(turn));
         wsGravSin = round(sin(turn));
     }

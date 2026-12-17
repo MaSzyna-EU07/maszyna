@@ -267,7 +267,7 @@ namespace gl
         glm::vec4 screen_white_balance;
         // tree_wind of the frame the velocities of the colour pass point to (model_ubs::future): the last frame with the temporal
         // anti-aliasing, where the trees swayed as the wind of then took them; tree_wind itself without it, the sway giving no
-        // velocity. filled by the vulkan renderer only, the opengl one draws the velocities without the sway
+        // velocity
         glm::vec4 tree_wind_past{0.f};
     };
 
@@ -1058,7 +1058,9 @@ namespace gl
         uint32_t lodfirst; // first bound in the lod buffer
         uint32_t lodcount; // bounds; the group has lodcount + 1 bands
         uint32_t entryfirst; // first entry of the counters
-        uint32_t pad;
+        // 1: a tree in the crossfade of its levels (treegenx.lodfade): lodcount + 1 more entries follow the bands, those of the
+        // instances drawn again by the level starting at the bound they're fading to (trees::lod_fade(), instance_cull.comp)
+        uint32_t lodfade;
     };
 
     static_assert(sizeof(instance_cull_group) == 16, "bad size of instance_cull_group");

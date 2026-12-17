@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <numbers>
 #include <vector>
 #include <deque>
 #include <array>
@@ -416,7 +417,7 @@ public:
     void
         enclose_area( scene::basic_node *Node );
 // members
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_CELLSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_CELLSIZE ) };
     bool m_active { false }; // whether the cell holds any actual data content
     shapenode_sequence m_shapesopaque; // opaque pieces of geometry
     shapenode_sequence m_shapestranslucent; // translucent pieces of geometry
@@ -708,7 +709,7 @@ public:
 // members
     // placement and visibility
 
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_SECTIONSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_SECTIONSIZE ) };
     // content
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -117,6 +118,28 @@ constexpr std::array<float, levels> variant_distances(int const Height)
 	result[0] *= scale;
 	result[1] *= scale;
 	return result;
+}
+// the square of the distance the shadows of a tree pick its levels of detail by (treegenx.shadowlod): no nearer than the end of
+// its nearest level (NearestEnd, squared), so near by the shadow is cast by its second level, of far fewer and larger leaves, and
+// further off by the level drawn there. SquareDistance: of the tree, squared, as its levels are picked by in the colour pass
+constexpr float shadow_square_distance(float const SquareDistance, float const NearestEnd)
+{
+	return std::max(SquareDistance, NearestEnd);
+}
+// the crossfade of the levels of detail of a tree (treegenx.lodfade): over the last lod_fade_width of the distance to a bound
+// between two levels the level ending there is dithered out while the level starting there is dithered in, each pixel shown by
+// exactly one of them (lod_fade.glsl), so the level changes with no jump. the shadows switch at the bound, as before
+inline constexpr float lod_fade_width{0.1f};
+// how far a tree is through the fade before Bound: 0 short of it, rising to 1 at the bound, 0 past it. SquareDistance and Bound
+// squared, as the levels are picked by
+inline float lod_fade(float const SquareDistance, float const Bound)
+{
+	auto const distance{std::sqrt(SquareDistance)};
+	auto const bound{std::sqrt(Bound)};
+	auto const start{bound * (1.f - lod_fade_width)};
+	if ((distance <= start) || (distance >= bound))
+		return 0.f;
+	return (distance - start) / (bound * lod_fade_width);
 }
 // the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand
 // triangles and not of tens of thousands, which a wood over a tile would make millions of to gather on the main thread
