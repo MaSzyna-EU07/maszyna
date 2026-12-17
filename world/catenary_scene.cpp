@@ -1331,7 +1331,7 @@ dismantle( catenary::cantilever_result &Result, catenary::suspension const &Data
     if( false == bare && false == nosteady ) { hang_part( Result, "steady", "arms", "steady_head" ); }
     if( strut ) { hang_part( Result, "strut_insulator", "strut", nullptr, Data.dismantled_tilt ); }
     if( stay ) { hang_part( Result, "stay_insulator", "stay" ); }
-    std::erase_if( Result.parts, [ & ]( catenary::cantilever_placement const &Placement ) {
+    std::erase_if( Result.parts, [ bare, strut, stay, State, nosteady ]( catenary::cantilever_placement const &Placement ) {
         auto const &role { Placement.role };
         if( bare ) {
             if( strut && role == "strut_insulator" ) { return false; }
@@ -2300,7 +2300,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         return false == Other.removed && Other.file == Suspension.file && Other.data.pull_from == data.name; } ) ? pass_clamp_lift() : 0.0 };
     // odciąg dalszy: lina z otworu zacisku 5640 odciągu, od którego idzie - bez kauszy na początku
     auto const passfrom { pulloff && false == data.pull_from.empty() && false == data.has_pole && pass_clamp_lift() > 0.0 };
-    auto const inscene = [ & ]( glm::dvec3 const &At ) {
+    auto const inscene = [ &Wire, heading ]( glm::dvec3 const &At ) {
         catenary::cantilever_placement point;
         for( int row = 0; row < 3; ++row ) { point.position[ row ] = axis_of( At, row ); }
         auto const scene { catenary::cantilever_to_scene( point, heading ) };
@@ -8209,13 +8209,13 @@ earthing_loose_pieces( scene_earthing &Earthing ) {
         auto const p { path[ k ] };
         auto const q { path[ k + 1 ] };
         auto direct { false };
-        earthing_chain_spans( Earthing.file, [ & ]( std::size_t, std::size_t, std::size_t const A, std::size_t const B ) {
+        earthing_chain_spans( Earthing.file, [ &direct, p, q ]( std::size_t, std::size_t, std::size_t const A, std::size_t const B ) {
             direct = ( A == p && B == q ) || ( A == q && B == p );
             return direct; } );
         if( direct ) { continue; }
         for( auto const pole : { p, q } ) {
             auto found { false };
-            earthing_chain_spans( Earthing.file, [ & ]( std::size_t const C, std::size_t const S, std::size_t const A, std::size_t const B ) {
+            earthing_chain_spans( Earthing.file, [ &Earthing, &found, k, pole ]( std::size_t const C, std::size_t const S, std::size_t const A, std::size_t const B ) {
                 if( A != pole && B != pole ) { return false; }
                 Earthing.loose[ k ] = { C, S };
                 found = true;
@@ -10936,18 +10936,18 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     std::map<std::string, std::string, std::less<>> gantry_names;
     std::map<std::string, std::string, std::less<>> earthing_names;
     for( auto const s : suspensions ) {
-        fresh( Suspensions[ s ].data.name, [ & ]( std::string const &N ) { return suspension_named( File, N ) < Suspensions.size(); }, suspension_names );
+        fresh( Suspensions[ s ].data.name, [ &File ]( std::string const &N ) { return suspension_named( File, N ) < Suspensions.size(); }, suspension_names );
     }
     for( auto const a : anchors ) {
-        fresh( Anchors[ a ].data.name, [ & ]( std::string const &N ) { return anchor_named( File, N ) != nullptr; }, anchor_names );
+        fresh( Anchors[ a ].data.name, [ &File ]( std::string const &N ) { return anchor_named( File, N ) != nullptr; }, anchor_names );
     }
     for( auto const g : gantries ) {
-        fresh( Gantries[ g ].data.name, [ & ]( std::string const &N ) {
-            return std::any_of( Gantries.begin(), Gantries.end(), [ & ]( scene_gantry const &G ) { return false == G.removed && G.file == File && G.data.name == N; } ); }, gantry_names );
+        fresh( Gantries[ g ].data.name, [ &File ]( std::string const &N ) {
+            return std::ranges::any_of( Gantries, [ &File, &N ]( scene_gantry const &G ) { return false == G.removed && G.file == File && G.data.name == N; } ); }, gantry_names );
     }
     for( auto const e : earthings ) {
-        fresh( Earthings[ e ].data.name, [ & ]( std::string const &N ) {
-            return std::any_of( Earthings.begin(), Earthings.end(), [ & ]( scene_earthing const &E ) { return false == E.removed && E.file == File && E.data.name == N; } ); }, earthing_names );
+        fresh( Earthings[ e ].data.name, [ &File ]( std::string const &N ) {
+            return std::ranges::any_of( Earthings, [ &File, &N ]( scene_earthing const &E ) { return false == E.removed && E.file == File && E.data.name == N; } ); }, earthing_names );
     }
     if( false == Apply ) { return result; }
 
