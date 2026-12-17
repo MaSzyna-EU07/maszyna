@@ -7320,6 +7320,27 @@ earthing_graph_overlaps( std::string const &File, std::unordered_map<std::string
     }
 }
 
+// słupy Previous i Standing połączone w grafie w obie strony, raz
+void
+earthing_graph_link( std::map<std::size_t, std::vector<std::size_t>> &Graph, std::size_t const Previous, std::size_t const Standing ) {
+    auto &a { Graph[ Previous ] }, &b { Graph[ Standing ] };
+    if( std::find( a.begin(), a.end(), Standing ) == a.end() ) { a.push_back( Standing ); }
+    if( std::find( b.begin(), b.end(), Previous ) == b.end() ) { b.push_back( Previous ); }
+}
+
+// słupy kolejnych podwieszeń łańcucha połączone w grafie; podwieszenie bez słupa przerywa ciąg
+void
+earthing_graph_chain( catenary::chain const &Data, std::unordered_map<std::string, std::size_t> const &StandingOf, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
+    auto previous { Suspensions.size() };
+    for( auto const &name : Data.suspensions ) {
+        auto const found { StandingOf.find( name ) };
+        auto const standing { found != StandingOf.end() ? found->second : Suspensions.size() };
+        if( standing >= Suspensions.size() ) { previous = Suspensions.size(); continue; }
+        if( previous < Suspensions.size() && previous != standing ) { earthing_graph_link( Graph, previous, standing ); }
+        previous = standing;
+    }
+}
+
 std::map<std::size_t, std::vector<std::size_t>>
 earthing_graph_build( std::string const &File ) {
     std::map<std::size_t, std::vector<std::size_t>> graph;
@@ -7327,20 +7348,7 @@ earthing_graph_build( std::string const &File ) {
     for( auto const &chain : Chains ) { if( false == chain.removed && chain.file == File ) { chains.push_back( &chain.data ); } }
     if( PendingChains != nullptr && PendingFile == File ) { for( auto const &chain : *PendingChains ) { chains.push_back( &chain ); } }
     auto const standing_of { earthing_standing_poles( File ) };
-    for( auto const *data : chains ) {
-        auto previous { Suspensions.size() };
-        for( auto const &name : data->suspensions ) {
-            auto const found { standing_of.find( name ) };
-            auto const standing { found != standing_of.end() ? found->second : Suspensions.size() };
-            if( standing >= Suspensions.size() ) { previous = Suspensions.size(); continue; }
-            if( previous < Suspensions.size() && previous != standing ) {
-                auto &a { graph[ previous ] }, &b { graph[ standing ] };
-                if( std::find( a.begin(), a.end(), standing ) == a.end() ) { a.push_back( standing ); }
-                if( std::find( b.begin(), b.end(), previous ) == b.end() ) { b.push_back( previous ); }
-            }
-            previous = standing;
-        }
-    }
+    for( auto const *data : chains ) { earthing_graph_chain( *data, standing_of, graph ); }
     earthing_graph_overlaps( File, standing_of, graph );
     return graph;
 }
@@ -11661,6 +11669,45 @@ catenary_substation_rename( std::size_t const Index, std::string const &Name ) {
     return true;
 }
 
+namespace {
+
+std::string
+lower_case( std::string Text ) {
+    std::ranges::transform( Text, Text.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+    return Text;
+}
+
+// odłączniki pliku: końce "od" i "do" łańcucha Old pod nową nazwą
+void
+rename_chain_in_disconnectors( std::string const &File, std::string const &Old, std::string const &Name ) {
+    for( std::size_t item = 0; item < Disconnectors.size(); ++item ) {
+        if( Disconnectors[ item ].removed || Disconnectors[ item ].file != File ) { continue; }
+        auto data { Disconnectors[ item ].data };
+        auto const touched { data.from_chain == Old || data.to_chain == Old };
+        if( data.from_chain == Old ) { data.from_chain = Name; }
+        if( data.to_chain == Old ) { data.to_chain = Name; }
+        if( touched ) { catenary_disconnector_update( item, data ); }
+    }
+}
+
+// inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>", przęsła małymi literami)
+void
+rename_chain_in_other_chains( std::size_t const Index, std::string const &File, std::string const &Old, std::string const &Name ) {
+    auto const prefix { lower_case( Old ) + "_" };
+    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
+        if( chain == Index || Chains[ chain ].removed || Chains[ chain ].file != File ) { continue; }
+        auto data { Chains[ chain ].data };
+        auto touched { false };
+        for( auto &connection : data.connections ) {
+            if( connection.other == Old ) { connection.other = Name; touched = true; }
+        }
+        if( lower_case( data.parallel ).starts_with( prefix ) ) { data.parallel = lower_case( Name ) + "_" + data.parallel.substr( prefix.size() ); touched = true; }
+        if( touched ) { catenary_chain_update( chain, data ); }
+    }
+}
+
+} // namespace
+
 bool
 catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
     if( Index >= Chains.size() || Chains[ Index ].removed || Name.empty() || Name == "none" || Name.find_first_of( " \t;" ) != std::string::npos ) { return false; }
@@ -11676,31 +11723,8 @@ catenary_chain_rename( std::size_t const Index, std::string const &Name ) {
         return &Other != &Chains[ Index ] && false == Other.removed && Other.file == file && same( Other.data.name, Name );
     };
     if( std::ranges::any_of( Chains, taken ) ) { return false; }
-    // odłączniki pliku: końce "od" i "do"
-    for( std::size_t item = 0; item < Disconnectors.size(); ++item ) {
-        if( Disconnectors[ item ].removed || Disconnectors[ item ].file != file ) { continue; }
-        auto data { Disconnectors[ item ].data };
-        auto const touched { data.from_chain == old || data.to_chain == old };
-        if( data.from_chain == old ) { data.from_chain = Name; }
-        if( data.to_chain == old ) { data.to_chain = Name; }
-        if( touched ) { catenary_disconnector_update( item, data ); }
-    }
-    // inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>", przęsła małymi literami)
-    auto const lower = []( std::string Text ) {
-        std::ranges::transform( Text, Text.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
-        return Text;
-    };
-    auto const prefix { lower( old ) + "_" };
-    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
-        if( chain == Index || Chains[ chain ].removed || Chains[ chain ].file != file ) { continue; }
-        auto data { Chains[ chain ].data };
-        auto touched { false };
-        for( auto &connection : data.connections ) {
-            if( connection.other == old ) { connection.other = Name; touched = true; }
-        }
-        if( lower( data.parallel ).starts_with( prefix ) ) { data.parallel = lower( Name ) + "_" + data.parallel.substr( prefix.size() ); touched = true; }
-        if( touched ) { catenary_chain_update( chain, data ); }
-    }
+    rename_chain_in_disconnectors( file, old, Name );
+    rename_chain_in_other_chains( Index, file, old, Name );
     auto data { Chains[ Index ].data };
     data.name = Name;
     catenary_chain_update( Index, data );
@@ -11730,56 +11754,66 @@ chain_pole_number( std::string const &Chain, std::string const &Pole ) {
     return std::stoi( digits );
 }
 
-// nazwy podwieszeń pliku File zmienione wg Renames w nich samych i we wszystkim, co je wskazuje; potem składane od nowa
+// nazwy podwieszeń w łańcuchach pliku
+template <typename Rename_>
 void
-rename_suspensions( std::string const &File, std::map<std::string, std::string> const &Renames ) {
-    if( Renames.empty() ) { return; }
-    auto const rename = [ &Renames ]( std::string &Name ) {
-        if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
-    };
-    // every suspension of the file: its own name, and the pull-off of the neighbouring track it goes on from (pull_from)
+rename_in_chains( std::string const &File, Rename_ const &Rename ) {
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.file != File ) { continue; }
+        auto &data { chain.data };
+        for( auto &name : data.suspensions ) { Rename( name ); }
+        for( auto &pair : data.messenger_from ) {
+            Rename( pair.first );
+            Rename( pair.second );
+        }
+        for( auto &name : data.second_net ) { Rename( name ); }
+        for( auto &insulator : data.insulators ) { Rename( insulator.after ); }
+        for( auto &connection : data.connections ) { Rename( connection.after ); }
+        for( auto &pair : data.shared ) { Rename( pair.first ); }
+        Rename( data.middle );
+    }
+}
+
+// nazwy podwieszeń w uszynieniach i odłącznikach pliku
+template <typename Rename_>
+void
+rename_in_earthings_and_disconnectors( std::string const &File, Rename_ const &Rename ) {
+    for( auto &earthing : Earthings ) {
+        if( earthing.removed || earthing.file != File ) { continue; }
+        for( auto &name : earthing.data.poles ) { Rename( name ); }
+        for( auto &holder : earthing.data.holders ) { Rename( holder.pole ); }
+        Rename( earthing.data.from );
+        Rename( earthing.data.to );
+    }
+    for( auto &item : Disconnectors ) {
+        if( item.removed || item.file != File ) { continue; }
+        Rename( item.data.from_point );
+        Rename( item.data.to_point );
+        Rename( item.data.on );
+    }
+}
+
+// every suspension of the file: its own name, and the pull-off of the neighbouring track it goes on from (pull_from); the numbers
+// of those which had a name to change
+template <typename Rename_>
+std::vector<std::size_t>
+rename_own_suspensions( std::string const &File, std::map<std::string, std::string> const &Renames, Rename_ const &Rename ) {
     std::vector<std::size_t> suspensions;
     for( std::size_t k = 0; k < Suspensions.size(); ++k ) {
         if( Suspensions[ k ].removed || Suspensions[ k ].file != File ) { continue; }
         auto &data { Suspensions[ k ].data };
         if( false == Renames.contains( data.name ) && false == Renames.contains( data.pull_from ) ) { continue; }
-        rename( data.name );
-        rename( data.pull_from );
+        Rename( data.name );
+        Rename( data.pull_from );
         suspensions.push_back( k );
     }
-    for( auto &chain : Chains ) {
-        if( chain.removed || chain.file != File ) { continue; }
-        auto &data { chain.data };
-        for( auto &name : data.suspensions ) { rename( name ); }
-        for( auto &pair : data.messenger_from ) {
-            rename( pair.first );
-            rename( pair.second );
-        }
-        for( auto &name : data.second_net ) { rename( name ); }
-        for( auto &insulator : data.insulators ) { rename( insulator.after ); }
-        for( auto &connection : data.connections ) { rename( connection.after ); }
-        for( auto &pair : data.shared ) { rename( pair.first ); }
-        rename( data.middle );
-    }
-    for( auto &anchor : Anchors ) {
-        if( false == anchor.removed && anchor.file == File ) { rename( anchor.data.on ); }
-    }
-    for( auto &earthing : Earthings ) {
-        if( earthing.removed || earthing.file != File ) { continue; }
-        for( auto &name : earthing.data.poles ) { rename( name ); }
-        for( auto &holder : earthing.data.holders ) { rename( holder.pole ); }
-        rename( earthing.data.from );
-        rename( earthing.data.to );
-    }
-    for( auto &item : Disconnectors ) {
-        if( item.removed || item.file != File ) { continue; }
-        rename( item.data.from_point );
-        rename( item.data.to_point );
-        rename( item.data.on );
-    }
-    mark_changed( File );
-    ++DisconnectorGeneration;
-    for( auto const k : suspensions ) { reassemble( k ); }
+    return suspensions;
+}
+
+// the renamed suspensions, and the anchors, chains and earthings of the file, assembled again
+void
+reassemble_renamed( std::string const &File, std::vector<std::size_t> const &Renamed ) {
+    for( auto const k : Renamed ) { reassemble( k ); }
     for( auto &anchor : Anchors ) {
         if( false == anchor.removed && anchor.file == File ) { assemble_anchor( anchor ); }
     }
@@ -11789,6 +11823,24 @@ rename_suspensions( std::string const &File, std::map<std::string, std::string> 
     for( auto &earthing : Earthings ) {
         if( false == earthing.removed && earthing.file == File ) { assemble_earthing( earthing ); }
     }
+}
+
+// nazwy podwieszeń pliku File zmienione wg Renames w nich samych i we wszystkim, co je wskazuje; potem składane od nowa
+void
+rename_suspensions( std::string const &File, std::map<std::string, std::string> const &Renames ) {
+    if( Renames.empty() ) { return; }
+    auto const rename = [ &Renames ]( std::string &Name ) {
+        if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
+    };
+    auto const suspensions { rename_own_suspensions( File, Renames, rename ) };
+    rename_in_chains( File, rename );
+    for( auto &anchor : Anchors ) {
+        if( false == anchor.removed && anchor.file == File ) { rename( anchor.data.on ); }
+    }
+    rename_in_earthings_and_disconnectors( File, rename );
+    mark_changed( File );
+    ++DisconnectorGeneration;
+    reassemble_renamed( File, suspensions );
 }
 
 } // namespace
