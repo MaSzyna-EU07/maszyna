@@ -288,72 +288,90 @@ bool roadpoint_node::is_keyword(std::string_view const Type)
 	return Type == "crossing" || Type == "spawn" || Type == "despawn" || Type == "crosswalk";
 }
 
-// reads vehicles out of a text
-std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::string const &Text)
+namespace
 {
-	std::vector<vehicle_data> result;
-	auto const add = [&result](std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string const &Loadtype) {
-		vehicle_data vehicle;
-		vehicle.folder = Tokens[First];
-		vehicle.skin = Tokens[First + 1];
-		vehicle.type = Tokens[First + 2];
-		replace_slashes(vehicle.folder);
-		replace_slashes(vehicle.skin);
-		replace_slashes(vehicle.type);
-		vehicle.load = std::max(0, std::atoi(Load.c_str()));
-		if (vehicle.load > 0)
-		{
-			vehicle.loadtype = Loadtype;
-		}
-		result.emplace_back(vehicle);
-	};
-	std::vector<std::string> tokens;
+
+using vehicle_list = std::vector<roadpoint_node::vehicle_data>;
+
+std::vector<std::string> splitWords(std::string const &Text)
+{
+	std::vector<std::string> words;
+	std::istringstream stream{Text};
+	std::string word;
+	while (stream >> word)
 	{
-		std::istringstream stream{Text};
-		std::string token;
-		while (stream >> token)
-		{
-			tokens.emplace_back(token);
-		}
+		words.emplace_back(word);
 	}
-	if (std::find(tokens.begin(), tokens.end(), "dynamic") != tokens.end())
+	return words;
+}
+
+void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string const &Loadtype)
+{
+	roadpoint_node::vehicle_data vehicle;
+	vehicle.folder = Tokens[First];
+	vehicle.skin = Tokens[First + 1];
+	vehicle.type = Tokens[First + 2];
+	replace_slashes(vehicle.folder);
+	replace_slashes(vehicle.skin);
+	replace_slashes(vehicle.type);
+	vehicle.load = std::max(0, std::atoi(Load.c_str()));
+	if (vehicle.load > 0)
 	{
-		// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
-		for (std::size_t idx = 0; idx < tokens.size(); ++idx)
-		{
-			if (tokens[idx] != "dynamic" || idx + 3 >= tokens.size())
-			{
-				continue;
-			}
-			auto last{idx + 4};
-			while (last < tokens.size() && tokens[last] != "enddynamic")
-			{
-				++last;
-			}
-			// past the vehicle itself come the path, the offset, the driver and the velocity, then the load
-			auto const load{idx + 8};
-			add(tokens, idx + 1, load < last ? tokens[load] : std::string{}, load + 1 < last ? tokens[load + 1] : std::string{});
-			idx = last;
-		}
-		return result;
+		vehicle.loadtype = Loadtype;
 	}
+	Result.emplace_back(vehicle);
+}
+
+// node <max> <min> <name> dynamic <folder> <skin> <type> <path> <offset> <driver> <velocity> <load> [<load type>] enddynamic
+vehicle_list parseDynamicEntries(std::vector<std::string> const &Tokens)
+{
+	vehicle_list result;
+	for (std::size_t idx = 0; idx < Tokens.size(); ++idx)
+	{
+		if (Tokens[idx] != "dynamic" || idx + 3 >= Tokens.size())
+		{
+			continue;
+		}
+		auto last{idx + 4};
+		while (last < Tokens.size() && Tokens[last] != "enddynamic")
+		{
+			++last;
+		}
+		// past the vehicle itself come the path, the offset, the driver and the velocity, then the load
+		auto const load{idx + 8};
+		addVehicle(result, Tokens, idx + 1, load < last ? Tokens[load] : std::string{}, load + 1 < last ? Tokens[load + 1] : std::string{});
+		idx = last;
+	}
+	return result;
+}
+
+vehicle_list parseVehicleLines(std::string const &Text)
+{
+	vehicle_list result;
 	std::istringstream lines{Text};
 	std::string line;
 	while (std::getline(lines, line))
 	{
-		std::istringstream stream{line};
-		std::vector<std::string> parts;
-		std::string part;
-		while (stream >> part)
-		{
-			parts.emplace_back(part);
-		}
+		auto const parts{splitWords(line)};
 		if (parts.size() >= 3)
 		{
-			add(parts, 0, parts.size() > 3 ? parts[3] : std::string{}, parts.size() > 4 ? parts[4] : std::string{});
+			addVehicle(result, parts, 0, parts.size() > 3 ? parts[3] : std::string{}, parts.size() > 4 ? parts[4] : std::string{});
 		}
 	}
 	return result;
+}
+
+} // namespace
+
+// reads vehicles out of a text
+std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::string const &Text)
+{
+	auto const tokens{splitWords(Text)};
+	if (std::ranges::find(tokens, "dynamic") != tokens.end())
+	{
+		return parseDynamicEntries(tokens);
+	}
+	return parseVehicleLines(Text);
 }
 
 // restores content of the node from provided input stream; reads up to and including the closing statement
