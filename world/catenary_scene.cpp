@@ -10490,6 +10490,15 @@ catenary_scene_file_saved( std::string const &File ) {
     }
 }
 
+// wpisy węzłów pliku z jednej listy, po kolei: te, które nie zostały usunięte i są z tego pliku
+template <typename Items_, typename Write_>
+void
+append_entries( std::vector<std::string> &Lines, Items_ const &Items, std::string const &File, Write_ const &Write ) {
+    for( auto const &item : Items ) {
+        if( false == item.removed && item.file == File ) { Lines.emplace_back( Write( item.data ) ); }
+    }
+}
+
 std::vector<std::string>
 catenary_scene_entries( std::string const &File ) {
     // w kolejności wczytywania wpisów node: podwieszenia, bramki, kotwienia, łańcuchy
@@ -10502,30 +10511,38 @@ catenary_scene_entries( std::string const &File ) {
         if( data.skin.empty() ) { data.skin = skin; }
         lines.emplace_back( catenary::write_suspension( data ) );
     }
-    for( auto const &gantry : Gantries ) {
-        if( false == gantry.removed && gantry.file == File ) { lines.emplace_back( catenary::write_gantry( gantry.data ) ); }
-    }
-    for( auto const &anchor : Anchors ) {
-        if( false == anchor.removed && anchor.file == File ) { lines.emplace_back( catenary::write_anchor( anchor.data ) ); }
-    }
-    for( auto const &earthing : Earthings ) {
-        if( false == earthing.removed && earthing.file == File ) { lines.emplace_back( catenary::write_earthing( earthing.data ) ); }
-    }
-    for( auto const &item : Disconnectors ) {
-        if( false == item.removed && item.file == File ) { lines.emplace_back( catenary::write_disconnector( item.data ) ); }
-    }
-    for( auto const &item : Substations ) {
-        if( false == item.removed && item.file == File ) { lines.emplace_back( catenary::write_substation( item.data ) ); }
-    }
-    for( auto const &chain : Chains ) {
-        if( false == chain.removed && chain.file == File ) { lines.emplace_back( catenary::write_chain( chain.data ) ); }
-    }
+    append_entries( lines, Gantries, File, []( auto const &Data ) { return catenary::write_gantry( Data ); } );
+    append_entries( lines, Anchors, File, []( auto const &Data ) { return catenary::write_anchor( Data ); } );
+    append_entries( lines, Earthings, File, []( auto const &Data ) { return catenary::write_earthing( Data ); } );
+    append_entries( lines, Disconnectors, File, []( auto const &Data ) { return catenary::write_disconnector( Data ); } );
+    append_entries( lines, Substations, File, []( auto const &Data ) { return catenary::write_substation( Data ); } );
+    append_entries( lines, Chains, File, []( auto const &Data ) { return catenary::write_chain( Data ); } );
     return lines;
 }
 
 void
 catenary_scene_file_included( std::string const &File ) {
     if( auto *file { file_named( File ) }; file != nullptr ) { file->created = false; }
+}
+
+// znacznik w środku izolatora na przewodzie jezdnym (użytkownik 2026-11-21: średnia z położeń części - zera modeli są na ich
+// końcach, a część wisi na linie nośnej - nie trafiała w izolator): to samo miejsce, co przerwa w przewodach przęsła; false - nie da się
+bool
+insulator_mark_on_wire( scene_chain const &Chain, catenary::chain::section_insulator const &Insulator, catenary_insulator_mark &Mark ) {
+    double wirea[ 3 ], wireb[ 3 ], ropea[ 3 ], ropeb[ 3 ];
+    bool anchoreda, anchoredb;
+    section_layout layout;
+    if( false == ( chain_point( Chain, Mark.span, wirea, ropea, anchoreda ) && chain_point( Chain, Mark.span + 1, wireb, ropeb, anchoredb )
+                && section_layout_of( Chain, Mark.span, Insulator, wirea, wireb, layout ) ) ) { return false; }
+    auto const plan { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) };
+    glm::dvec3 point;
+    if( Mark.span < Chain.spans.size() && Chain.spans[ Mark.span ] != nullptr && catenary_span_point( *Chain.spans[ Mark.span ], layout.t * plan, false, point ) ) {
+        Mark.point[ 0 ] = point.x; Mark.point[ 1 ] = point.y; Mark.point[ 2 ] = point.z;
+    }
+    else {
+        for( int axis = 0; axis < 3; ++axis ) { Mark.point[ axis ] = wirea[ axis ] + ( wireb[ axis ] - wirea[ axis ] ) * layout.t; }
+    }
+    return true;
 }
 
 std::vector<catenary_insulator_mark>
@@ -10544,27 +10561,7 @@ catenary_chain_insulators( std::size_t const Index ) {
         mark.after = insulator.after;
         mark.kind = insulator.kind;
         if( mark.span >= chain.span_parts.size() || chain.span_parts[ mark.span ].empty() ) { continue; }
-        // znacznik w środku izolatora na przewodzie jezdnym (użytkownik 2026-11-21: średnia z położeń części - zera modeli są na ich
-        // końcach, a część wisi na linie nośnej - nie trafiała w izolator): to samo miejsce, co przerwa w przewodach przęsła
-        auto placed { false };
-        {
-            double wirea[ 3 ], wireb[ 3 ], ropea[ 3 ], ropeb[ 3 ];
-            bool anchoreda, anchoredb;
-            section_layout layout;
-            if( chain_point( chain, mark.span, wirea, ropea, anchoreda ) && chain_point( chain, mark.span + 1, wireb, ropeb, anchoredb )
-             && section_layout_of( chain, mark.span, insulator, wirea, wireb, layout ) ) {
-                auto const plan { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) };
-                glm::dvec3 point;
-                if( mark.span < chain.spans.size() && chain.spans[ mark.span ] != nullptr && catenary_span_point( *chain.spans[ mark.span ], layout.t * plan, false, point ) ) {
-                    mark.point[ 0 ] = point.x; mark.point[ 1 ] = point.y; mark.point[ 2 ] = point.z;
-                }
-                else {
-                    for( int axis = 0; axis < 3; ++axis ) { mark.point[ axis ] = wirea[ axis ] + ( wireb[ axis ] - wirea[ axis ] ) * layout.t; }
-                }
-                placed = true;
-            }
-        }
-        if( false == placed ) {
+        if( false == insulator_mark_on_wire( chain, insulator, mark ) ) {
             auto const count { static_cast<double>( chain.span_parts[ mark.span ].size() ) };
             for( auto const *part : chain.span_parts[ mark.span ] ) {
                 auto const where { part->location() };
