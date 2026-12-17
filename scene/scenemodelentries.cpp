@@ -294,7 +294,7 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 		appearance.texture.assign(Texture);
 		std::ranges::replace(appearance.texture, '\\', '/');
 		block.appearances.emplace_back(std::move(appearance));
-		lookup = m_appearances.emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
+		lookup = m_appearances.try_emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
 	}
 	m_recentkey = key;
 	m_recentappearance = lookup->second;
