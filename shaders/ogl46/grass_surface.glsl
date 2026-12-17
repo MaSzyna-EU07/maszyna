@@ -31,12 +31,13 @@ void main()
 	metalic = 0.0;
 	vec3 albedo = canopy_albedo(f_albedo);
 #ifdef PBR_SURFACE
-	// gfx.grass.light (grass_pbr.frag): the leaf as a material, as the foliage of the pbr engines has it: a dielectric (metallic 0,
-	// specular 0.5: 4% head on), its colour linear (grass_plant.glsl); the light through the leaf and its sheen are canopy_light().
-	// the sward hides much of the sky from a blade, the more the deeper down it (f_canopy.z): the occlusion of its ambient light,
-	// and as a cavity of its reflections too. rough 0.8: a blade is seen mostly at grazing angles, where a smoother one reflects a
-	// good share of the blue sky whatever its colour (the fresnel of the environment), so a dark green blade turned grey-blue
-	if (dot(f_blade.xyz, f_blade.xyz) > 1e-6)
+	// gfx.grass.light (grass_pbr.frag): a dielectric (metallic 0, specular 0.5: 4% head on). a blade is a leaf, as the foliage
+	// of the pbr engines has it: the light through the leaf and its sheen are canopy_light(); the sward hides much of the sky
+	// from a blade, the more the deeper down it (f_canopy.z): the occlusion of its ambient light, and as a cavity of its
+	// reflections too; rough 0.8, as a blade is seen mostly at grazing angles, where a smoother one reflects a good share of the
+	// blue sky whatever its colour (the fresnel of the environment). the crops keep the shade of their own canopy
+	bool leaf = (f_canopy.w < -0.5);
+	if (leaf && dot(f_blade.xyz, f_blade.xyz) > 1e-6)
 	{
 		// the normal: the leaf folded along its midrib, its halves turned up to it, and the fine veins beside it where a pixel is
 		// narrower than them
@@ -45,8 +46,8 @@ void main()
 		float veins = sin(u * 18.85) * (1.0 - smoothstep(0.3, 0.8, fwidth(u) * 6.0));
 		fragnormal = normalize(fragnormal - tangent * (0.35 * sign(u) * smoothstep(0.0, 0.2, abs(u)) - 0.1 * veins));
 	}
-	pbr_roughness = 0.8;
-	pbr_occlusion = mix(0.75, 0.25, f_canopy.z);
+	pbr_roughness = leaf ? 0.8 : 0.6;
+	pbr_occlusion = leaf ? mix(0.75, 0.25, f_canopy.z) : 1.0;
 	float specular = 0.5 * pbr_occlusion;
 #else
 	float specular = 0.2;

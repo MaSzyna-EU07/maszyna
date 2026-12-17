@@ -29,8 +29,6 @@ namespace
 
 int constexpr max_blades{65536}; // drawn in a tile of grass at most, as before the crops
 int constexpr max_plants{262144}; // and in a tile a crop grows in (a tile of 15.6 m of a crop of 1000 stalks/m2)
-// gfx.grass.light: as many more blades of the grasses (not of the crops), so a meadow covers its ground
-float constexpr light_density{3.f};
 float constexpr blade_reach{1.5f}; // metres the bounds of a tile reach above its ground, for the blades
 
 // the share of the blades drawn at specified distance: fewer further away, for speed (from Thinning), and fewer and fewer from
@@ -369,8 +367,10 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			continue;
 		if (false == Visible(scene::bounding_area{Chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
 			continue;
-		auto const full{tilesize * tilesize * kinds.densest * Pass.multiplier * fill * ((Global.gfx_grass_light && false == plan.crop) ? light_density : 1.f)};
-		auto const count{std::min(plan.crop ? max_plants : max_blades, static_cast<int>(std::ceil(full * plan.share)))};
+		// gfx.grass.light: more blades of the grasses, and as many more of them in a tile at most
+		auto const lightDensity{(Global.gfx_grass_light && false == plan.crop) ? grassLightDensity : 1.f};
+		auto const full{tilesize * tilesize * kinds.densest * Pass.multiplier * fill * lightDensity};
+		auto const count{std::min(plan.crop ? max_plants : static_cast<int>(max_blades * lightDensity), static_cast<int>(std::ceil(full * plan.share)))};
 		if (count <= 0)
 			continue;
 		if (false == set)

@@ -362,7 +362,7 @@ void main()
 	// place: R2 spreads the first blades evenly at any count, a little jitter breaks its lattice
 	vec2 spot = fract(shift + float(blade) * vec2(0.7548776662466927, 0.5698402909980532));
 	vec2 point = grass_tile.xy + fract(spot + jitter * (0.7 / sqrt(grass_tile.w))) * grass_tile.z;
-	// gfx.grass.light: the blades grow in tufts, each blade drawn a third of the way to the middle of its tuft, a hand or two
+	// gfx.grass.light: the blades grow in tufts, each blade drawn a quarter of the way to the middle of its tuft, a hand or two
 	// across and placed at random in its cell
 	bool bladelight = (grass_chunk.w > 0.5);
 	if (bladelight)
@@ -438,7 +438,6 @@ void main()
 	// the blades drawn further away stand for more of them, so they're wider (the crops as much as it takes to keep the
 	// field covered)
 	float width = shape.z * (0.8 + 0.4 * widthrandom) / pow(lod_thinning(kind, distance), grass_lods[kind].w);
-	// gfx.grass.light: most blades narrower than the widest ones, and bowed further
 
 	// the face of the blade turns towards the camera further away, so the blades don't vanish edge on
 	vec2 facing = vec2(cos(turnrandom), sin(turnrandom));
@@ -538,9 +537,7 @@ void main()
 			float blade = fract(shade * 13.7 + early * 7.3) * 2.0 - 1.0;
 			float hue = 0.85 * clumps + 0.15 * blade;
 			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.05 * blade);
-			// the colours of the kinds are picked as they look (sRGB), the textures of the ground are read as linear colours:
-			// so is the blade. the shade of its root is the occlusion of the pbr light (grass_pbr.frag)
-			albedo = pow(max(albedo, vec3(0.0)), vec3(2.2));
+			// the shade of the root is the occlusion of the pbr light (grass_pbr.frag)
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
 			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.3, 1.0 - t, -1.0);
 		}

@@ -158,9 +158,11 @@ TEST_CASE("far grass: a sparse kind, or fewer blades drawn, cover less of the gr
 	CHECK(texel(none, width, 0, 3).z == doctest::Approx(0.f));
 }
 
-TEST_CASE("far grass: the table says whether the blades are lit as blades (gfx.grass.light)") {
-	std::vector<std::uint8_t> const density(9, 255);
-	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, -1, -1, -1}, {meadow()})};
+TEST_CASE("far grass: with more blades of the grasses (gfx.grass.light) a grass covers more of the ground, a crop doesn't") {
+	std::vector<std::uint8_t> const density(9 * 2, 255);
+	auto crop{meadow()};
+	crop.archetype = 1;
+	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, 1, -1, -1}, {meadow(), crop})};
 	gfx::far_grass_frame frame;
 	frame.season = gfx::GrassSeason(180);
 	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
@@ -168,9 +170,9 @@ TEST_CASE("far grass: the table says whether the blades are lit as blades (gfx.g
 	int height{0};
 	std::vector<float> const layers(8 * 2 * 4, 0.f);
 	auto const plain{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
-	CHECK(texel(plain, width, 4, 3).y == doctest::Approx(0.f));
 	frame.light = true;
 	auto const lit{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
-	CHECK(texel(lit, width, 4, 3).x == doctest::Approx(3.f));
-	CHECK(texel(lit, width, 4, 3).y == doctest::Approx(1.f));
+	CHECK(texel(lit, width, 0, 3).z == doctest::Approx(texel(plain, width, 0, 3).z * gfx::grassLightDensity));
+	CHECK(texel(lit, width, 1, 3).z == doctest::Approx(texel(plain, width, 1, 3).z));
+	CHECK(texel(lit, width, 4, 3).x == doctest::Approx(texel(plain, width, 4, 3).x));
 }

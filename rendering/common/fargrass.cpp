@@ -165,12 +165,12 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 		auto const lod{GrassKindLod(Paint.kinds[kind], Frame.lod, Frame.crops)};
 		std::ranges::copy(std::array{colour.r, colour.g, colour.b, 1.f}, texel(kind, 2));
 		// the blades of a sparse kind, or fewer of them drawn (gfx.grass.density), hide less of the ground: the cover was fitted to
-		// those of a kind of the default density
-		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density / gfx::grass_kind{}.density)};
+		// those of a kind of the default density; gfx.grass.light draws more blades of the grasses
+		auto const light{(Frame.light && false == GrassKindIsCrop(Paint.kinds[kind])) ? grassLightDensity : 1.f};
+		auto const thickness{std::max(0.f, Paint.kinds[kind].density * Frame.density * light / gfx::grass_kind{}.density)};
 		std::ranges::copy(std::array{lod.y, lod.z, thickness}, texel(kind, 3));
 	}
 	*texel(4, 3) = static_cast<float>(Paint.side);
-	*(texel(4, 3) + 1) = Frame.light ? 1.f : 0.f;
 	auto const side{static_cast<std::size_t>(Paint.side)};
 	for (std::size_t row = 0; row < side; ++row)
 		for (std::size_t column = 0; column < side; ++column)

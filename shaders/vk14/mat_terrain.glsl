@@ -99,7 +99,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 {
 	if (textureSize(layertable, 0).y <= FAR_GRASS_ROWS)
 		return albedo;
-	// x: the samples along a side, y: the blades lit as blades (gfx.grass.light)
+	// x: the samples along a side
 	vec4 flags = texelFetch(layertable, ivec2(4, 3), 0);
 	float side = flags.x;
 	vec2 at = local * (side - 1.0);
@@ -112,9 +112,6 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	for (int kind = 0; kind < 4; ++kind)
 	{
 		vec4 kindcolour = texelFetch(layertable, ivec2(kind, 2), 0);
-		// with gfx.grass.light the colours of the kinds are linear, as the textures (grass_plant.glsl), so is the grass far away
-		if (flags.y > 0.5)
-			kindcolour.rgb = pow(kindcolour.rgb, vec3(2.2));
 		// a kind not drawn (or none) has no distances
 		if (kindcolour.a < 0.5)
 			continue;
