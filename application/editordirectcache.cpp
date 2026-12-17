@@ -10,8 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editordirectcache.h"
 
+#include "scene/cachestamp.h"
+#include "scene/heightlayer.h"
 #include "scene/scenelayers.h"
 #include "scene/scenerytext.h"
+#include "scene/shapeblocks.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Globals.h"
@@ -25,7 +28,9 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace editor_direct_cache {
@@ -40,6 +45,7 @@ constexpr double vehicleReach{2000.0};
 struct AfterLogic {
     world_logic_patch::Request const &request;
     world_logic_patch::Outcome const &logic;
+    std::span<scene::SaveEdit const> edits;
 };
 
 double secondsSince(std::chrono::steady_clock::time_point const Start) {
@@ -69,10 +75,12 @@ std::vector<world_source_patch::EditedFile> packageEdits(world_logic_patch::Requ
     return files;
 }
 
-// the packages of the source of the scenario patched after the edits (world/worldsourcepatch.h), with the settings the logic cache was
-// written with but the text put ahead of the scenario and its trainsets, which the compiler leaves out of the packages. returns the
-// empty string when every package is current, the reason why not otherwise
-std::string patchPackages(world_logic_patch::Request const &Request, world_logic_cache::load_settings Settings, std::string &Done) {
+// the packages of the source of the scenario patched after the edits (world/worldsourcepatch.h), with the settings they're made with:
+// those of a load with world.source, which reads them, and of the compiler, which writes them. so without world.terrain, which such a
+// load never has, whatever the logic cache was written with, and without the text put ahead of the scenario and its trainsets, which
+// the compiler leaves out of the packages; with the binary terrain file or without, whichever gives the source hash of the packages
+// (a refusal writes nothing). returns the empty string when every package is current, the reason why not otherwise
+std::string patchPackages(world_logic_patch::Request const &Request, std::string &Done) {
     auto const start{std::chrono::steady_clock::now()};
     auto const scenario{Request.sceneryFolder + Global.SceneryFile};
     std::string scenarioText;
@@ -86,13 +94,80 @@ std::string patchPackages(world_logic_patch::Request const &Request, world_logic
             return "the scenario file can't be read for the packages of the source";
         }
     }
-    Settings.prepend.clear();
-    Settings.trainset_overrides.clear();
-    world_source_patch::PatchCounts counts;
-    if (auto const failure{world_source_patch::PatchPackages(Request.sceneryFolder, scenario, scenarioText, packageEdits(Request), Settings, &counts)}; false == failure.empty()) {
-        return std::format("the packages of the source aren't patched ({})", failure);
+    auto const edits{packageEdits(Request)};
+    std::vector<std::string> failures;
+    for (auto settings : Request.settings) {
+        if (settings.terrain) {
+            continue;
+        }
+        settings.prepend.clear();
+        settings.trainset_overrides.clear();
+        world_source_patch::PatchCounts counts;
+        auto failure{world_source_patch::PatchPackages(Request.sceneryFolder, scenario, scenarioText, edits, settings, &counts)};
+        if (failure.empty()) {
+            Done = std::format("; {} packages of the source patched in {:.3f} s, {} not concerned", counts.patched, secondsSince(start), counts.unchanged);
+            return {};
+        }
+        if (std::ranges::find(failures, failure) == failures.end()) {
+            failures.push_back(std::move(failure));
+        }
     }
-    Done = std::format("; {} packages of the source patched in {:.3f} s, {} not concerned", counts.patched, secondsSince(start), counts.unchanged);
+    std::string reasons;
+    for (auto const &failure : failures) {
+        reasons += reasons.empty() ? failure : "; " + failure;
+    }
+    return std::format("the packages of the source aren't patched ({})", reasons);
+}
+
+// the text of a template of the scenery, by its name in an include directive; nothing when it can't be read
+std::optional<std::string> templateText(std::string_view const File) {
+    std::ifstream input(FileOnDisk(Global.asCurrentSceneryPath + std::string{File}), std::ios::binary);
+    if (false == input.is_open()) {
+        return std::nullopt;
+    }
+    return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+}
+
+std::string_view outcomeText(scene::cache_stamp::Outcome const Outcome) {
+    using enum scene::cache_stamp::Outcome;
+    switch (Outcome) {
+    case restamped:
+        return "given it";
+    case absent:
+        return "none";
+    case foreign:
+        return "not made with the logic cache patched";
+    default:
+        return "not written";
+    }
+}
+
+// E: the cache of the shapes and the height layer made with the logic cache before the patch are given its new source hash, when the
+// edits of the save leave them as a full build would make them (scene/cachestamp.h). returns the empty string when the cache of the
+// shapes is current then, or when none goes with the logic cache (written without world.terrain), the reason otherwise
+std::string restampShapes(AfterLogic const &Patched) {
+    if (false == Patched.logic.settings.terrain) {
+        return {};
+    }
+    auto const start{std::chrono::steady_clock::now()};
+    if (auto const refusal{scene::cache_stamp::Refusal(Patched.edits, templateText)}; false == refusal.empty()) {
+        auto const reason{std::format("the caches of the shapes and the heights aren't given the new source hash: {}", refusal)};
+        WriteLog("Editor: " + reason);
+        return reason;
+    }
+    // named as the logic cache patched is
+    auto const chosentrainsets{false == Patched.request.settings.front().trainset_overrides.empty()};
+    auto const shapesfile{FileOnDiskToWrite(scene::shape_blocks::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets))};
+    auto const heightsfile{FileOnDiskToWrite(scene::height_layer::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets))};
+    auto const result{scene::cache_stamp::RestampTied(shapesfile, heightsfile, Patched.logic.previousSource, Patched.logic.source)};
+    auto const describe = [](scene::cache_stamp::Result const &Result) {
+        return Result.reason.empty() ? std::string{outcomeText(Result.outcome)} : std::format("{}, {}", outcomeText(Result.outcome), Result.reason);
+    };
+    WriteLog(std::format(R"(Editor: the new source hash of the logic cache, {:016x}: the cache of the shapes "{}" {}; the height layer "{}" {}; {:.3f} s)", Patched.logic.source, shapesfile,
+        describe(result.shapes), heightsfile, describe(result.heights), secondsSince(start)));
+    if (result.shapes.outcome != scene::cache_stamp::Outcome::restamped || result.heights.outcome == scene::cache_stamp::Outcome::failed) {
+        return "the cache of the shapes isn't current";
+    }
     return {};
 }
 
@@ -101,10 +176,10 @@ std::string patchPackages(world_logic_patch::Request const &Request, world_logic
 // is current either way, being what a full build writes. returns the empty string once every cache is current, the reason otherwise.
 // Done: what the steps did
 std::string afterLogic(AfterLogic const &Patched, std::string &Done) {
-    if (auto const failure{patchPackages(Patched.request, Patched.logic.settings, Done)}; false == failure.empty()) {
+    if (auto const failure{patchPackages(Patched.request, Done)}; false == failure.empty()) {
         return failure;
     }
-    return "the caches of the shapes aren't patched by the editor yet";
+    return restampShapes(Patched);
 }
 
 world_logic_patch::EditKind kindOf(scene::SaveEdit const &Edit) {
@@ -211,7 +286,7 @@ Outcome Run(scene::save_result const &Saved, bool const Compiling) {
     }
     outcome.patched = true;
     std::string done;
-    auto const after{afterLogic({request, logic}, done)};
+    auto const after{afterLogic({request, logic, Saved.edits}, done)};
     outcome.complete = after.empty();
     outcome.text = std::format(
         "the logic cache patched in {:.2f} s (read and checked {:.2f} s, patched {:.2f} s, written {:.2f} s; {} of {} segments, {} bytes){}{}", secondsSince(start), logic.readSeconds,
