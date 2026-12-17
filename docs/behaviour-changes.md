@@ -538,6 +538,15 @@ existing data.
   In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
   comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
+- **Every other deer is a herd of five wild boars** (#890). With the deer on (`deer yes`, the default since #573), each
+  time an animal is put ahead of the train it is, at random half the time, a herd of wild boars rooting on the track
+  instead of a deer. Frightened by the horn or the train coming near (the same `deer.*` keys), they gallop away along the
+  track ahead of the train and veer off it to the side with ground to run over, then root again where they stopped. Like
+  the deer, they are not part of the scenery (not saved, not edited). Notices: players, without changing anything;
+  `deer no` turns off the boars with the deer. The log has `Wild boars put at ...` and `Wild boars not put at ...: <reason>`
+  lines next to those of the deer. Needs: the models `models/animals/dzik_ryje`, `dzik_zryw`, `dzik_start`, `dzik_galop`,
+  `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
+
 ## Sound
 
 - **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener

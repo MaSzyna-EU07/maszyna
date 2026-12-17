@@ -132,6 +132,7 @@ class deer_herd
 		double direction{1.0};
 		double side{1.0}; // the side with ground to run over (1 left of the way of the path, -1 right), tried first
 		bool alarmed{false};
+		bool planned{false}; // a boar of it looked for its way off the track this frame
 		std::array<boar, Boars> boars;
 	};
 	// puts a herd of wild boars on the path ahead of the train, as spawn() puts a deer; false where there's none
