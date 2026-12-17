@@ -1682,6 +1682,22 @@ void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)
 	state_changed();
 };
 
+void TModel3d::SetClipPose(std::size_t const Clip, float const Time)
+{
+	if ((Clip >= m_clips.size()) || (Root == nullptr))
+	{
+		return;
+	}
+	// the nodes of a model made from a binary file lie in one table, in the order of the nodes of the file
+	for (auto const &node : m_clips[Clip].nodes)
+	{
+		if ((node.node >= 0) && (node.node < iSubModelsCount))
+		{
+			Root[node.node].SetClipTransform(animation::local_transform(m_clips[Clip], node, Time));
+		}
+	}
+}
+
 TSubModel *TModel3d::GetFromName(std::string const &Name) const
 { // wyszukanie submodelu po nazwie
 	if (Name.empty())

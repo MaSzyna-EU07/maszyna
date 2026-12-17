@@ -506,6 +506,14 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
+	if (auto &pantograph{*pAnim->fParamPants}; pantograph.clip.has_value() && (mdModel != nullptr))
+	{
+		// shown by the clip of the model, at the height of the strip the arms give
+		auto &clip{*pantograph.clip};
+		auto const share{clip.Share(pantograph.PantWys, pantograph.PantTraction, pantograph.RestHeight())};
+		mdModel->SetClipPose(clip.Clip(), share * mdModel->clips()[clip.Clip()].duration);
+		return;
+	}
 	float a;
 	float b;
 	float c;

@@ -768,6 +768,9 @@ struct global_settings {
     bool gfx_skippipeline = false;
     bool gfx_extraeffects = true;
     bool gfx_shadergamma = false;
+    // (macos) yes: the main window drawn at the pixels of a retina screen; no: at its size in points, a quarter of the pixels,
+    // which the system scales up to the screen. read at the start
+    bool gfxRetina{ true };
     bool gfx_gldebug = false;
     // the shaders are loaded from the SPIR-V binaries of shaders/ogl46bin and shaders/vk14bin where there are up to date ones
     bool gfx_shader_binaries = true;

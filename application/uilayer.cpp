@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include "application/framebuffersize.h"
 #include "application/uifonts.h"
 #include "application/application.h"
 #include "application/editormode.h"
@@ -478,7 +479,7 @@ float fontRasterScale(GLFWwindow *window)
 	int framebufferWidth{0};
 	int framebufferHeight{0};
 	glfwGetWindowSize(window, &width, &height);
-	glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+	GetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
 	return ui_fonts::RasterScale(width, framebufferWidth);
 }
 
@@ -781,6 +782,22 @@ void ui_layer::begin_ui_frame_internal()
 	if (false == Global.test.skip_assets() || false == platformframe)
 	{
 		ImGui_ImplGlfw_NewFrame();
+#ifdef __APPLE__
+		if (macos::HasFramebufferScale())
+		{
+			// imgui takes the scale from glfwGetFramebufferSize(), which counts the pixels of the screen (GetFramebufferSize())
+			int width{0};
+			int height{0};
+			int framebufferWidth{0};
+			int framebufferHeight{0};
+			glfwGetWindowSize(m_window, &width, &height);
+			GetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
+			if ((width > 0) && (height > 0))
+			{
+				ImGui::GetIO().DisplayFramebufferScale = ImVec2(static_cast<float>(framebufferWidth) / static_cast<float>(width), static_cast<float>(framebufferHeight) / static_cast<float>(height));
+			}
+		}
+#endif
 		platformframe = true;
 	}
 	ImGui::NewFrame();
