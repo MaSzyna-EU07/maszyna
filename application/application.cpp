@@ -1817,6 +1817,13 @@ std::string running_system()
 // comes to the backing scale of the screen
 void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
 {
+	if (monitor == nullptr)
+	{
+		// no display (a test runner without one): no screen to take the scale from
+		macos::SetFramebufferScale(1.f);
+		WriteLog("main window: 1 pixel for a point, no screen");
+		return;
+	}
 	float backing{1.f};
 	glfwGetMonitorContentScale(monitor, &backing, nullptr);
 	auto scale{Global.gfxRetina ? backing : 1.f};

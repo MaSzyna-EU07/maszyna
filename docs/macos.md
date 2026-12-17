@@ -185,7 +185,10 @@ camera housing of a MacBook (Apple, `NSScreen.safeAreaInsets`). The display mode
 screen, and `width` / `height`, in points as macOS gives the size of the screen, are the size the game draws at: the Metal
 layer of the window gets the scale `width` / the width of the screen in points (times the backing scale with `gfx.retina yes`),
 and the system scales the image up to the screen, as Apple describes for games ("Managing your game window for Metal in
-macOS": the drawable at an arbitrary size). A width of the screen or more leaves the scale at that of the screen. The size of
+macOS": the drawable at an arbitrary size). A width of the screen or more leaves the scale at that of the screen. Only the
+width sets the scale: the height drawn follows the shape of the screen, so 1920x1080 picked on a 21:9 screen of 3008x1269
+points is drawn at 1920x810. With `fullscreenwindowed yes` the window takes the size of the screen in place of `width` /
+`height`, so it is drawn at the full size of the screen (times the backing scale with `gfx.retina yes`), whatever they say. The size of
 the framebuffer comes from `macos::GetFramebufferSize()`, computed as MoltenVK computes the extent of the surface (the bounds of
 the layer times its scale, rounded half to even), and the scale is put on each layer GLFW makes for a surface. The windowed
 paths were run (one swapchain at the size expected); the full-screen one was not run by the agent, only by a player.
