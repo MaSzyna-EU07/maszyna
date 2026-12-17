@@ -93,7 +93,7 @@ class image_cache
 	std::vector<decoded> m_done;
 	unsigned int m_generation{0}; // images read before the last clear() are thrown away
 	bool m_quit{false};
-	std::thread m_thread;
+	std::jthread m_thread;
 };
 
 } // namespace editor_previews

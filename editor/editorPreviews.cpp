@@ -143,7 +143,7 @@ image_cache::image_cache(int const Size, std::size_t const Limit) : m_limit{std:
 {
 	// at a bigger ui the cards are drawn bigger too; 512 of them at 128 pixels take 32 MB
 	m_size = (Size > 0 ? Size : std::clamp(static_cast<int>(128.0f * std::max(1.0f, Global.ui_scale)), 128, 256));
-	m_thread = std::thread(&image_cache::work, this);
+	m_thread = std::jthread(&image_cache::work, this);
 }
 
 image_cache::~image_cache()

@@ -453,7 +453,7 @@ class terrain_streamer
 	std::deque<result> m_results;
 	std::size_t m_busy{0}; // jobs taken by the workers and not finished yet
 	bool m_stop{false};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 	// the pack files are read by the workers and written by save()
 	std::mutex m_filemutex;
 };
