@@ -1529,7 +1529,7 @@ void catenary_editor::catenary_scan()
 	{
 		if (auto const stored{EditorSettings.catenary_file(Global.SceneryFile)}; false == stored.empty())
 		{
-			std::snprintf(tool.file, sizeof(tool.file), "%s", stored.c_str());
+			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", stored.c_str()).out = '\0';
 			tool.file_own = true;
 		}
 	}
@@ -1537,7 +1537,7 @@ void catenary_editor::catenary_scan()
 	{
 		auto const files{catenary_scene_files()};
 		auto name{files.empty() ? std::filesystem::path{Global.SceneryFile}.stem().string() + "_siec.scm" : files.front()};
-		std::snprintf(tool.file, sizeof(tool.file), "%s", name.c_str());
+		*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", name.c_str()).out = '\0';
 	}
 }
 
@@ -1991,7 +1991,7 @@ void catenary_editor::catenary_file_follow()
 	// a catenary file picked in the panel of the layers: chosen as if typed
 	if (auto const picked{catenary_scene_target_take()}; false == picked.empty())
 	{
-		std::snprintf(tool.file, sizeof(tool.file), "%s", picked.c_str());
+		*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", picked.c_str()).out = '\0';
 		tool.file_own = true;
 		tool.last = -1; // the next span starts anew, in the picked file
 		tool.chain = -1;
@@ -2003,9 +2003,9 @@ void catenary_editor::catenary_file_follow()
 	if (tool.last < 0 && tool.selected < 0)
 	{
 		if (false == tool.file_own)
-			std::snprintf(tool.file, sizeof(tool.file), "%s", scene::Layers.layer(active).name.c_str());
+			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", scene::Layers.layer(active).name.c_str()).out = '\0';
 		else if (auto const stored{EditorSettings.catenary_file(Global.SceneryFile)}; false == stored.empty() && stored != tool.file)
-			std::snprintf(tool.file, sizeof(tool.file), "%s", stored.c_str());
+			*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", stored.c_str()).out = '\0';
 	}
 	catenary_scene_target(tool.file);
 	if (tool.file[0] == '\0')
@@ -4003,7 +4003,7 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	else
 		tool.chain = -1; // a new chain from this pole
 	// the next poles go to the file of this one: a chain is in one file
-	std::snprintf(tool.file, sizeof(tool.file), "%s", catenary_scene_file_of(Pole).c_str());
+	*std::format_to_n(tool.file, sizeof(tool.file) - 1, "{}", catenary_scene_file_of(Pole).c_str()).out = '\0';
 	tool.last = static_cast<int>(Pole);
 	tool.chaining = true;
 	tool.connect_from = -1;
@@ -6016,7 +6016,7 @@ void catenary_editor::catenary_chain_take(std::size_t const Chain)
 	auto const *chain{catenary_chain_get(Chain)};
 	if (chain == nullptr)
 		return;
-	std::snprintf(tool.power.data(), tool.power.size(), "%s", chain->power.c_str());
+	*std::format_to_n(tool.power.data(), static_cast<std::ptrdiff_t>(tool.power.size()) - 1, "{}", chain->power.c_str()).out = '\0';
 	tool.voltage = static_cast<float>(chain->voltage);
 	tool.material = chain->material == "al" ? 1 : 0;
 	tool.state = chain_state_index(chain->state);
@@ -7093,7 +7093,7 @@ static bool catenary_power_combo(char const *Label, char *Buffer, std::size_t co
 			auto const label{station->cabin ? format(STR_C("%s (section cabin)"), station->name.c_str()) : station->name};
 			if (ImGui::Selectable(label.c_str(), station->name == Buffer))
 			{
-				std::snprintf(Buffer, Size, "%s", station->name.c_str());
+				*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", station->name.c_str()).out = '\0';
 				changed = true;
 			}
 		}
@@ -7104,7 +7104,7 @@ static bool catenary_power_combo(char const *Label, char *Buffer, std::size_t co
 			any = true;
 			if (ImGui::Selectable(format(STR_C("%s (old power source)"), source->name().c_str()).c_str(), source->name() == Buffer))
 			{
-				std::snprintf(Buffer, Size, "%s", source->name().c_str());
+				*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", source->name().c_str()).out = '\0';
 				changed = true;
 			}
 		}
@@ -7313,7 +7313,7 @@ bool substation_outlet_row(catenary::substation const &Station, std::string cons
 	auto changed{false};
 	ImGui::PushID(static_cast<int>(Outlet));
 	std::array<char, 32> name{};
-	std::snprintf(name.data(), name.size(), "%s", outlet.name.c_str());
+	*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", outlet.name.c_str()).out = '\0';
 	ImGui::SetNextItemWidth(60.0f);
 	if (ImGui::InputText("##outlet", name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && name[0] != '\0')
 	{
@@ -7373,7 +7373,7 @@ bool substation_outlet_row(catenary::substation const &Station, std::string cons
 		ImGui::SetTooltip("%s", STR_C("The setting of the high-speed breaker: 3000 A in a substation, 20% less in a section cabin (Glowacki p. 211)"));
 	ImGui::SameLine();
 	std::array<char, 64> partner{};
-	std::snprintf(partner.data(), partner.size(), "%s", outlet.partner.c_str());
+	*std::format_to_n(partner.data(), static_cast<std::ptrdiff_t>(partner.size()) - 1, "{}", outlet.partner.c_str()).out = '\0';
 	ImGui::SetNextItemWidth(110.0f);
 	if (ImGui::InputTextWithHint("##partner", STR_C("partner"), partner.data(), partner.size(), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
@@ -7420,7 +7420,7 @@ void substation_fields(std::size_t const Index, std::string &Status, substation_
 		return;
 	}
 	std::array<char, 64> name{};
-	std::snprintf(name.data(), name.size(), "%s", station->name.c_str());
+	*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", station->name.c_str()).out = '\0';
 	ImGui::SetNextItemWidth(180.0f);
 	if (ImGui::InputText(STR_C("Name##station"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && station->name != name.data())
 	{
@@ -7571,7 +7571,7 @@ void catenary_editor::render_catenary_power_ui()
 				ImGui::PushID(static_cast<int>(chain * 1000 + mark.insulator));
 				// its name (the user 2026-12-13), only to tell them apart
 				std::array<char, 64> name{};
-				std::snprintf(name.data(), name.size(), "%s", named.c_str());
+				*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", named.c_str()).out = '\0';
 				ImGui::SetNextItemWidth(140.0f);
 				if (ImGui::InputTextWithHint("##insulatorname", STR_C("name"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && named != name.data())
 				{
@@ -7627,8 +7627,8 @@ void catenary_editor::render_catenary_power_ui()
 				ImGui::PushItemWidth(120.0f);
 				char before[64]{};
 				char after[64]{};
-				std::snprintf(before, sizeof(before), "%s", mark.power_before.c_str());
-				std::snprintf(after, sizeof(after), "%s", mark.power_after.c_str());
+				*std::format_to_n(before, sizeof(before) - 1, "{}", mark.power_before.c_str()).out = '\0';
+				*std::format_to_n(after, sizeof(after) - 1, "{}", mark.power_after.c_str()).out = '\0';
 				if (k == 0)
 				{
 					// before the first one: the power source of the chain
@@ -7716,7 +7716,7 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	}
 	// the name (the user 2026-12-13): the outlets of the substations pointing at it follow, the events of the scenery don't
 	std::array<char, 64> name{};
-	std::snprintf(name.data(), name.size(), "%s", Data.name.c_str());
+	*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", Data.name.c_str()).out = '\0';
 	ImGui::SetNextItemWidth(160.0f);
 	if (ImGui::InputText(STR_C("Name##disconnector"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && Data.name != name.data())
 	{
@@ -7729,7 +7729,7 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		ImGui::SetTooltip("%s", STR_C("Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"));
 	ImGui::PushItemWidth(70.0f);
 	char number[32]{};
-	std::snprintf(number, sizeof(number), "%s", Data.number.c_str());
+	*std::format_to_n(number, sizeof(number) - 1, "{}", Data.number.c_str()).out = '\0';
 	if (ImGui::InputText(STR_C("No."), number, sizeof(number), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
 		auto changed{Data};
@@ -7766,7 +7766,7 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		ImGui::SetTooltip("%s", STR_C("The disconnector assembly on the pole: 0661/0662 section, 0663/0664 with an earthing contact, 0667 single feed point (hand drive); 0671/0672/0677 with a motor drive. Odd - across the track, even - along it. Drawn with placeholders until the models come; the cables go to both chains (on a gantry along its beam). \"-\" - only the mark, as before"));
 	ImGui::SameLine();
 	char on[64]{};
-	std::snprintf(on, sizeof(on), "%s", Data.on.c_str());
+	*std::format_to_n(on, sizeof(on) - 1, "{}", Data.on.c_str()).out = '\0';
 	ImGui::PushItemWidth(90.0f);
 	if (ImGui::InputText(STR_C("On pole"), on, sizeof(on), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
@@ -9956,7 +9956,7 @@ void catenary_editor::render_catenary_chain_name()
 		return;
 	if (tool.chain_name_of != index && false == ImGui::IsAnyItemActive())
 	{
-		std::snprintf(tool.chain_name.data(), tool.chain_name.size(), "%s", chain->name.c_str());
+		*std::format_to_n(tool.chain_name.data(), static_cast<std::ptrdiff_t>(tool.chain_name.size()) - 1, "{}", chain->name.c_str()).out = '\0';
 		tool.chain_name_of = index;
 	}
 	ImGui::SetNextItemWidth(220.0f);
@@ -10445,7 +10445,7 @@ void catenary_editor::render_catenary_move_ui()
 	if (prefilled != tool.selected)
 	{
 		prefilled = tool.selected;
-		std::snprintf(tool.move_file, sizeof(tool.move_file), "%s", source == tool.file ? "" : tool.file);
+		*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", source == tool.file ? "" : tool.file).out = '\0';
 	}
 	ImGui::PushItemWidth(180.0f);
 	if (ImGui::BeginCombo("##move_files", tool.move_file[0] == '\0' ? STR_C("(a file)") : tool.move_file))
@@ -10455,7 +10455,7 @@ void catenary_editor::render_catenary_move_ui()
 			if (file == source)
 				continue;
 			if (ImGui::Selectable(file.c_str(), file == tool.move_file))
-				std::snprintf(tool.move_file, sizeof(tool.move_file), "%s", file.c_str());
+				*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", file.c_str()).out = '\0';
 		}
 		ImGui::EndCombo();
 	}
@@ -11859,7 +11859,7 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 			update = true;
 		}
 		char power[64]{};
-		std::snprintf(power, sizeof(power), "%s", own.power.c_str());
+		*std::format_to_n(power, sizeof(power) - 1, "{}", own.power.c_str()).out = '\0';
 		ImGui::PushItemWidth(140.0f);
 		if (catenary_power_combo(STR_C("Power source after it"), power, sizeof(power)))
 		{
@@ -12307,13 +12307,13 @@ void catenary_editor::render_catenary_gantry_placing()
 	}
 	ImGui::SameLine();
 	if (tool.gantry_skin[0] == '\0')
-		std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", kGantrySkins[0]);
+		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", kGantrySkins[0]).out = '\0';
 	ImGui::PushItemWidth(200.0f);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 	{
 		for (auto const *skin : kGantrySkins)
 			if (ImGui::Selectable(skin, std::string{skin} == tool.gantry_skin))
-				std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", skin);
+				*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skin).out = '\0';
 		ImGui::EndCombo();
 	}
 	ImGui::PopItemWidth();
@@ -12452,7 +12452,7 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 			auto const out{glm::normalize(plan_of(from) - plan_of(other))};
 			tool.gantry_track = glm::dvec2{out.y, -out.x};
 			tool.gantry_square = true;
-			std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", gantry->skin.c_str());
+			*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
 			if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
 				tool.mast_first = static_cast<int>(found - tool.masts.begin());
 			tool.status = STR("LMB: the next mast of the gantry, as far as the nearest beam spans (the mast type: the second one above)");
@@ -12474,7 +12474,7 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 			auto const out{glm::normalize(plan_of(from) - plan_of(other))};
 			tool.gantry_track = glm::dvec2{out.y, -out.x};
 			tool.gantry_square = true;
-			std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", gantry->skin.c_str());
+			*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
 			if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
 				tool.mast_first = static_cast<int>(found - tool.masts.begin());
 			tool.status = STR("LMB: as far as the single element should reach, in line with this span");
@@ -12793,13 +12793,13 @@ void catenary_editor::render_catenary_semi_placing()
 		ImGui::PopItemWidth();
 	}
 	if (tool.gantry_skin[0] == '\0')
-		std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", kGantrySkins[0]);
+		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", kGantrySkins[0]).out = '\0';
 	ImGui::PushItemWidth(200.0f);
 	if (ImGui::BeginCombo(STR_C("Texture"), tool.gantry_skin))
 	{
 		for (auto const *skin : kGantrySkins)
 			if (ImGui::Selectable(skin, std::string{skin} == tool.gantry_skin))
-				std::snprintf(tool.gantry_skin, sizeof(tool.gantry_skin), "%s", skin);
+				*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", skin).out = '\0';
 		ImGui::EndCombo();
 	}
 	ImGui::PopItemWidth();
