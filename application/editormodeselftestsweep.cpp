@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <map>
 #include <sstream>
 
@@ -38,14 +39,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 		auto const get = [&](char const *Key, std::string const &Default) { auto const found{values.find(Key)}; return found != values.end() ? found->second : Default; };
 		tool.edited = nullptr;
 		tool.curve_for = nullptr;
-		std::snprintf(tool.model, sizeof(tool.model), "%s", get("model", "").c_str());
+		*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", get("model", "")).out = '\0';
 		tool.parameters.clear();
 		std::stringstream parameters(get("params", ""));
 		std::string parameter;
 		while (std::getline(parameters, parameter, ','))
 		{
 			tool.parameters.emplace_back();
-			std::snprintf(tool.parameters.back().data(), tool.parameters.back().size(), "%s", parameter.c_str());
+			*std::format_to_n(tool.parameters.back().data(), static_cast<std::ptrdiff_t>(tool.parameters.back().size()) - 1, "{}", parameter).out = '\0';
 		}
 		tool.parameters_for = tool.model;
 		auto &settings{tool.settings};
@@ -134,14 +135,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	{
 		auto values{selftest_values(words)};
 		auto const vector = [](std::string Text) {
-			std::replace(Text.begin(), Text.end(), ',', ' ');
+			std::ranges::replace(Text, ',', ' ');
 			std::istringstream numbers(Text);
 			glm::dvec3 result{0.0};
 			numbers >> result.x >> result.y >> result.z;
 			return result;
 		};
 		auto const index = [](std::string const &Text, std::vector<std::string> const &Names) {
-			return static_cast<int>(std::find(Names.begin(), Names.end(), Text) - Names.begin());
+			return static_cast<int>(std::ranges::find(Names, Text) - Names.begin());
 		};
 		auto &tool{m_bend};
 		auto const along{values.count("along") ? index(values["along"], {"start", "origin", "middle", "end", "point"}) : tool.along_anchor};
@@ -224,7 +225,7 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	}
 	if (command == "bendprobe")
 	{
-		auto *sweep{m_bend.edited};
+		auto const *sweep{m_bend.edited};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST bendprobe: nothing bent");

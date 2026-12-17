@@ -68,8 +68,8 @@ TEST_CASE("catenary Y: the solver takes a Y length of its own at each support") 
 	CHECK(shorter.y_half_start.reach == doctest::Approx(3.5));
 	CHECK(shorter.y_half_end.reach == doctest::Approx(8.0));
 	CHECK(shorter.y_length == doctest::Approx(16.0));
-	auto const onfirst{std::count_if(shorter.hangers.begin(), shorter.hangers.end(), [](auto const &H) { return H.on_y && H.x < 30.0; })};
-	auto const onlast{std::count_if(shorter.hangers.begin(), shorter.hangers.end(), [](auto const &H) { return H.on_y && H.x > 30.0; })};
+	auto const onfirst{std::ranges::count_if(shorter.hangers, [](auto const &H) { return H.on_y && H.x < 30.0; })};
+	auto const onlast{std::ranges::count_if(shorter.hangers, [](auto const &H) { return H.on_y && H.x > 30.0; })};
 	CHECK(onfirst == 1);
 	CHECK(onlast == 2);
 

@@ -70,11 +70,11 @@ TEST_CASE("grass clumps: a plane of grass.inc is a clump, the ground and a wall 
 	addGround(ground, {0.0, 0.0, 0.0});
 	CHECK_FALSE(scene::ClassicGrassClumps::PlaneOf(ground.data()).has_value());
 	// a plane of treesmall.inc with the grass (grass_l61), 3 m tall and across, high above the zero
-	std::vector<world_vertex> const smallPlane{vertex({1.5, 123.45, 0.0}), vertex({1.5, 126.45, 0.0}), vertex({-1.5, 126.45, 0.0})};
+	std::vector const smallPlane{vertex({1.5, 123.45, 0.0}), vertex({1.5, 126.45, 0.0}), vertex({-1.5, 126.45, 0.0})};
 	REQUIRE(scene::ClassicGrassClumps::PlaneOf(smallPlane.data()).has_value());
 	CHECK(scene::ClassicGrassClumps::PlaneOf(smallPlane.data())->height == doctest::Approx(3.f));
 	// a wall 10 m tall
-	std::vector<world_vertex> const wall{vertex({0.0, 0.0, 0.0}), vertex({0.0, 10.0, 0.0}), vertex({3.0, 0.0, 0.0})};
+	std::vector const wall{vertex({0.0, 0.0, 0.0}), vertex({0.0, 10.0, 0.0}), vertex({3.0, 0.0, 0.0})};
 	CHECK_FALSE(scene::ClassicGrassClumps::PlaneOf(wall.data()).has_value());
 }
 

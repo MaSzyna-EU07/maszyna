@@ -5,16 +5,16 @@
 #include <windows.h>
 #else
 #include <cinttypes>
-#define WORD uint16_t
-#define UINT uint32_t
-#define WPARAM uint64_t
-#define LPARAM uint64_t
-#define DWORD uint32_t
-#define LONG int32_t
-#define BYTE uint8_t
-#define LPVOID void*
+using WORD = uint16_t;
+using UINT = uint32_t;
+using WPARAM = uint64_t;
+using LPARAM = uint64_t;
+using DWORD = uint32_t;
+using LONG = int32_t;
+using BYTE = uint8_t;
+using LPVOID = void*;
 
-typedef struct _SYSTEMTIME {
+struct _SYSTEMTIME {
   WORD wYear;
   WORD wMonth;
   WORD wDayOfWeek;
@@ -23,9 +23,12 @@ typedef struct _SYSTEMTIME {
   WORD wMinute;
   WORD wSecond;
   WORD wMilliseconds;
-} SYSTEMTIME, *PSYSTEMTIME;
+};
 
- typedef  enum
+using SYSTEMTIME = _SYSTEMTIME;
+using PSYSTEMTIME = _SYSTEMTIME *;
+
+ enum Compression
  {
    BI_RGB = 0x0000,
    BI_RLE8 = 0x0001,
@@ -36,7 +39,7 @@ typedef struct _SYSTEMTIME {
    BI_CMYK = 0x000B,
    BI_CMYKRLE8 = 0x000C,
    BI_CMYKRLE4 = 0x000D
- } Compression;
+ };
 
 #ifndef MAKEFOURCC
     #define MAKEFOURCC(ch0, ch1, ch2, ch3)                              \
@@ -59,7 +62,7 @@ typedef struct _SYSTEMTIME {
 #endif
 #endif
 
-typedef struct _DDSCAPS2
+struct _DDSCAPS2
 {
     DWORD       dwCaps;         // capabilities of surface wanted
     DWORD       dwCaps2;
@@ -69,9 +72,11 @@ typedef struct _DDSCAPS2
         DWORD       dwCaps4;
         DWORD       dwVolumeDepth;
     } DUMMYUNIONNAMEN(1);
-} DDSCAPS2;
+};
 
-typedef struct _DDPIXELFORMAT
+using DDSCAPS2 = _DDSCAPS2;
+
+struct _DDPIXELFORMAT
 {
     DWORD       dwSize;                 // size of structure
     DWORD       dwFlags;                // pixel format flags
@@ -124,17 +129,21 @@ typedef struct _DDPIXELFORMAT
         DWORD   dwRGBZBitMask;          // mask for Z channel
         DWORD   dwYUVZBitMask;          // mask for Z channel
     } DUMMYUNIONNAMEN(5);
-} DDPIXELFORMAT;
+};
 
-typedef struct _DDCOLORKEY
+using DDPIXELFORMAT = _DDPIXELFORMAT;
+
+struct _DDCOLORKEY
 {
     DWORD       dwColorSpaceLowValue;   // low boundary of color space that is to
                                         // be treated as Color Key, inclusive
     DWORD       dwColorSpaceHighValue;  // high boundary of color space that is
                                         // to be treated as Color Key, inclusive
-} DDCOLORKEY;
+};
 
-typedef struct _DDSURFACEDESC2
+using DDCOLORKEY = _DDCOLORKEY;
+
+struct _DDSURFACEDESC2
 {
     DWORD               dwSize;                 // size of the DDSURFACEDESC structure
     DWORD               dwFlags;                // determines what fields are valid
@@ -175,5 +184,7 @@ typedef struct _DDSURFACEDESC2
     } DUMMYUNIONNAMEN(4);
     DDSCAPS2            ddsCaps;                // direct draw surface capabilities
     DWORD               dwTextureStage;         // stage in multitexture cascade
-} DDSURFACEDESC2;
+};
+
+using DDSURFACEDESC2 = _DDSURFACEDESC2;
 #endif

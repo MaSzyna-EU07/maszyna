@@ -135,7 +135,7 @@ inline double BorlandTime()
 	auto timesinceepoch = std::time(nullptr);
 	return static_cast<double>(timesinceepoch) / (24.0 * 60 * 60);
 	/*
-	    // std alternative
+	    std alternative
 	    auto timesinceepoch = std::chrono::system_clock::now().time_since_epoch();
 	    return std::chrono::duration_cast<std::chrono::seconds>( timesinceepoch ).count() / (24.0 * 60 * 60);
 	*/

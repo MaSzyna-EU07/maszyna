@@ -171,8 +171,7 @@ bool turn_on_low_latency(VkDevice const Device, VkSwapchainKHR const Swapchain, 
 	mode.lowLatencyMode = VK_TRUE;
 	mode.lowLatencyBoost = (Level > 1 ? VK_TRUE : VK_FALSE);
 	mode.minimumIntervalUs = 0;
-	auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)};
-	if (latencyresult != VK_SUCCESS)
+	if (auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)}; latencyresult != VK_SUCCESS)
 	{
 		log_warning(std::format("{}: reflex can't be turned on ({})", Name, result_string(latencyresult)));
 		return false;

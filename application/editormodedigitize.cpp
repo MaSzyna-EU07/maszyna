@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -81,8 +82,7 @@ glm::dvec2 heading(segment_data const &Path, bool const End)
 {
 	auto const parts{parts_of(Path)};
 	bezier const curve{End ? *parts.back() : *parts.front()};
-	auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))};
-	if (glm::length(direction) > 1e-9)
+	if (auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))}; glm::length(direction) > 1e-9)
 		return glm::normalize(direction);
 	auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
 	return glm::length(chord) > 1e-9 ? glm::normalize(chord) : glm::dvec2{0.0, 1.0};
@@ -128,7 +128,7 @@ switch_size size_of(segment_data const &Main, segment_data const &Branch)
 }
 
 // the template of the catalogue the size is of: the rail of the track and a movable nose decide between the same shapes
-int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string const &Rail, bool const Movable)
+int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string_view const Rail, bool const Movable)
 {
 	int best{-1};
 	auto score{std::numeric_limits<double>::max()};

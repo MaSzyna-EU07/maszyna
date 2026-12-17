@@ -1576,7 +1576,9 @@ shift_suspensions( suspension_file &File, double const *Offset, double const Sig
 bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {
     if( Values.size() != 6 ) { return false; }
     pole_guy guy;
-    double load { 0.0 }, insulated { 0.0 }, point { 0.0 };
+    double load { 0.0 };
+    double insulated { 0.0 };
+    double point { 0.0 };
     if( false == to_number( Values[ 0 ], guy.heading ) || false == to_number( Values[ 1 ], guy.distance ) || false == to_number( Values[ 2 ], guy.height )
         || false == to_number( Values[ 3 ], load ) || false == to_number( Values[ 4 ], insulated ) || false == to_number( Values[ 5 ], point ) ) {
         return false;

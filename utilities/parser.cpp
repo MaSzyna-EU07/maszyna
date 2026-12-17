@@ -858,17 +858,18 @@ void cParser::recordToken(std::string const &Token)
 
 void cParser::replaySideEffects()
 {
+	using enum parser_tape::entry_kind;
 	while (true)
 	{
 		switch (m_replay->next_kind())
 		{
-		case parser_tape::entry_kind::group_create:
+		case group_create:
 			scene::Groups.create();
 			break;
-		case parser_tape::entry_kind::group_close:
+		case group_close:
 			scene::Groups.close();
 			break;
-		case parser_tape::entry_kind::terrain_skipped:
+		case terrain_skipped:
 			++Global.file_binary_terrain_skipped;
 			break;
 		default:
@@ -1014,7 +1015,7 @@ std::string cParser::readQuotes(char const Quote)
 	return token;
 }
 
-void cParser::skipComment(std::string const &Endmark)
+void cParser::skipComment(std::string_view const Endmark)
 { // pobieranie znaków aż do znalezienia znacznika końca
 	char c{0};
 	if (false == getChar(c))

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorGauge.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -98,7 +99,7 @@ private:
 			return m_values.front() * (Chainage - m_chainage.front());
 		if (Chainage >= m_chainage.back())
 			return m_integral.back() + m_values.back() * (Chainage - m_chainage.back());
-		auto const next{static_cast<std::size_t>(std::upper_bound(m_chainage.begin(), m_chainage.end(), Chainage) - m_chainage.begin())};
+		auto const next{static_cast<std::size_t>(std::ranges::upper_bound(m_chainage, Chainage) - m_chainage.begin())};
 		auto const i{next - 1};
 		auto const span{m_chainage[next] - m_chainage[i]};
 		auto const offset{Chainage - m_chainage[i]};
@@ -164,7 +165,7 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 std::vector<double> curve_sides(std::vector<double> const &Curvature)
 {
 	auto const side{[](double const Curvature) { return std::abs(Curvature) > 1e-6 ? (Curvature > 0.0 ? 1.0 : -1.0) : 0.0; }};
-	std::vector<double> sides(Curvature.size(), 0.0);
+	std::vector sides(Curvature.size(), 0.0);
 	double last{0.0};
 	for (std::size_t i = 0; i < Curvature.size(); ++i)
 		sides[i] = last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;
@@ -236,7 +237,7 @@ std::vector<profile> load_profiles(std::string const &File)
 		std::string kind;
 		if (false == static_cast<bool>(stream >> std::quoted(profile.name) >> kind))
 			continue;
-		auto const known{std::find(std::begin(kind_names), std::end(kind_names), kind)};
+		auto const known{std::ranges::find(kind_names, kind)};
 		if (known == std::end(kind_names))
 			continue;
 		profile.kind = static_cast<gauge::kind>(known - std::begin(kind_names));
@@ -270,7 +271,12 @@ std::vector<section> sections(kind const Kind, std::vector<double> const &Chaina
 	// per side, the parts when it's the inner side of the curve and when it's the outer one
 	for (int side = 0; side < 2; ++side)
 	{
-		std::vector<double> upperinner(count), upperouter(count), lowerinner(count), lowerouter(count), cantinner(count), cantouter(count);
+		std::vector<double> upperinner(count);
+		std::vector<double> upperouter(count);
+		std::vector<double> lowerinner(count);
+		std::vector<double> lowerouter(count);
+		std::vector<double> cantinner(count);
+		std::vector<double> cantouter(count);
 		for (std::size_t i = 0; i < count; ++i)
 		{
 			if (std::abs(Curvature[i]) < 1e-6)

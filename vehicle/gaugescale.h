@@ -75,9 +75,10 @@ enum class token_end { more, closed, block_end, file_end };
 
 // reads one token of a table into Numbers
 inline token_end read_token(cParser &Input, std::vector<float> &Numbers, bool &Malformed) {
+	using enum token_end;
 	auto token{Input.getToken<std::string>(false, "\n\r\t ,;")};
 	if (token.empty()) {
-		return token_end::file_end;
+		return file_end;
 	}
 	if (token == "}") {
 		return token_end::block_end;
@@ -97,14 +98,15 @@ inline token_end read_token(cParser &Input, std::vector<float> &Numbers, bool &M
 // reads a table written as [ value scaled, value scaled, ... ], pairs of a value of the gauge and what it shows for
 // it; the brackets may touch the numbers, the commas are optional
 inline table read(cParser &Input) {
+	using enum token_end;
 	table result;
 	std::vector<float> numbers;
-	auto end{token_end::more};
-	while (end == token_end::more) {
+	auto end{more};
+	while (end == more) {
 		end = read_token(Input, numbers, result.malformed);
 	}
-	result.closed = end == token_end::closed;
-	result.block_end = end == token_end::block_end;
+	result.closed = end == closed;
+	result.block_end = end == block_end;
 	if (numbers.size() % 2 != 0) {
 		result.malformed = true;
 	}

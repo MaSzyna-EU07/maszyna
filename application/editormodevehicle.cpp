@@ -48,7 +48,7 @@ ImTextureID vehicle_mini(ui::skin_set &Skin, std::set<ui::skin_set const *> &Ask
 {
 	if (false == static_cast<bool>(Skin.mini))
 		return 0;
-	if (Asked.count(&Skin) == 0)
+	if (false == Asked.contains(&Skin))
 	{
 		if (Loads >= 4)
 			return 0;
@@ -129,7 +129,8 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 	bezier const curve{Track.m_paths[Path]};
 	auto const parameter{nearest_on(Track, Path, Point)};
 	int const count{64};
-	double length{0.0}, total{0.0};
+	double length{0.0};
+	double total{0.0};
 	auto previous{curve.point(0.0)};
 	for (int k = 1; k <= count; ++k)
 	{
@@ -213,7 +214,7 @@ bool vehicle_tool::place()
 	else if (tool.write)
 	{
 		std::string timetable{tool.timetable};
-		timetable.erase(std::remove_if(timetable.begin(), timetable.end(), [](unsigned char const Character) { return std::isspace(Character) != 0; }), timetable.end());
+		timetable.erase(std::ranges::remove_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; }).begin(), timetable.end());
 		vehicle_state::trainset entry{head, tool.track->name(), {}};
 		entry.lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + tool.track->name() + " " + to_string(offset, 2) + " " + to_string(tool.velocity, 0));
 		if (against)
@@ -333,7 +334,7 @@ void vehicle_tool::render_options()
 		auto &draw{*ImGui::GetWindowDrawList()};
 		for (std::size_t i = 0; i < tool.consist.size(); ++i)
 		{
-			auto &item{tool.consist[i]};
+			auto const &item{tool.consist[i]};
 			auto const width{width_of(*item.skin)};
 			if (i > 0)
 				ImGui::SameLine(0.0f, 2.0f);

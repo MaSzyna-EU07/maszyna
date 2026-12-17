@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <regex>
 #include <cctype>
@@ -41,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -67,15 +69,14 @@ glm::dvec3 flat(glm::dvec3 Vector)
 // old_1k76w..., old2_peron1k30w..., old_peron1k_prosty_h70...; the rest there are the benches, the lamps and such. their side facing the track is the edge
 double platform_height(std::string File)
 {
-	std::transform(File.begin(), File.end(), File.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	std::replace(File.begin(), File.end(), '\\', '/');
+	std::ranges::transform(File, File.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::replace(File, '\\', '/');
 	auto const slash{File.rfind('/')};
 	if (slash == std::string::npos || File.substr(0, slash).find("peron") == std::string::npos)
 		return 0.0;
 	static std::regex const pattern{R"(^(?:old2?_)?(?:(?:peron)?\dk(\d\d)|\dkraw\d+m(\d\d)cm|peron.*_h(\d\d))(?:[^\d]|$))"};
 	std::smatch match;
-	auto const name{File.substr(slash + 1)};
-	if (false == std::regex_search(name, match, pattern))
+	if (auto const name{File.substr(slash + 1)}; false == std::regex_search(name, match, pattern))
 		return 0.0;
 	for (std::size_t i = 1; i < match.size(); ++i)
 		if (match[i].matched)
@@ -177,15 +178,15 @@ void editor_mode::sweep_scan_models()
 	if (EditorIncludes.scanned() && tool.revision != EditorIncludes.revision())
 	{
 		tool.revision = EditorIncludes.revision();
-		std::erase_if(tool.models, [](std::string const &Model) { return Model.ends_with(".inc"); });
+		std::erase_if(tool.models, [](std::string_view const Model) { return Model.ends_with(".inc"); });
 		for (auto const &entry : EditorIncludes.entries())
 			tool.models.push_back(entry.file);
 		changed = true;
 	}
 	if (false == changed)
 		return;
-	std::sort(tool.models.begin(), tool.models.end());
-	tool.models.erase(std::unique(tool.models.begin(), tool.models.end()), tool.models.end());
+	std::ranges::sort(tool.models);
+	tool.models.erase(std::ranges::unique(tool.models).begin(), tool.models.end());
 }
 
 void editor_mode::sweep_curve()
@@ -242,7 +243,7 @@ bool editor_mode::sweep_extend(bool const Atend, glm::dvec3 const &Cursor)
 	{
 		if (other == nullptr || other->m_editorremoved || other->eType == tt_Table || false == editor_track::is_supported(*other) || end.path >= static_cast<int>(other->m_paths.size()))
 			continue;
-		if (std::any_of(tool.curve_pieces.begin(), tool.curve_pieces.end(), [&](sweep_tool::piece const &Piece) { return Piece.track == other && Piece.path == end.path; }))
+		if (std::ranges::any_of(tool.curve_pieces, [&](sweep_tool::piece const &Piece) { return Piece.track == other && Piece.path == end.path; }))
 			continue;
 		auto const startshere{end.kind == editor_track::point_kind::start};
 		auto const forward{Atend ? startshere : false == startshere};
@@ -466,7 +467,7 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 			for (int k = 0; k <= 8 && false == close; ++k)
 			{
 				auto const point{curve.point(k / 8.0)};
-				close = std::any_of(points.begin(), points.end(), [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
+				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
 			}
 			if (close)
 				break;
@@ -580,7 +581,7 @@ void editor_mode::sweep_release()
 	g_redo.clear();
 	tool.edited->define(state);
 	tool.edited->mark_dirty();
-	if (auto *track{selected_track()})
+	if (auto const *track{selected_track()})
 		sweeps_captured(*track);
 	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, tool.edited->end() - tool.edited->start());
 }
@@ -607,7 +608,7 @@ void editor_mode::sweeps_captured(TTrack const &Track)
 
 void editor_mode::sweep_relink(sweep_node const &Sweep)
 {
-	m_sweep_links.erase(std::remove_if(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == &Sweep; }), m_sweep_links.end());
+	m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == &Sweep; }).begin(), m_sweep_links.end());
 	if (Sweep.m_editorremoved)
 		return;
 	auto const &pieces{Sweep.definition().pieces};
@@ -634,7 +635,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		if (link.track == nullptr || link.track->m_editorremoved || link.sweep->m_editorremoved || std::find(Tracks.begin(), Tracks.end(), link.track) == Tracks.end() ||
 		    link.path >= static_cast<int>(link.track->m_paths.size()))
 			continue;
-		auto entry{std::find_if(states.begin(), states.end(), [&](auto const &State) { return State.first == link.sweep; })};
+		auto entry{std::ranges::find_if(states, [&](auto const &State) { return State.first == link.sweep; })};
 		if (entry == states.end())
 		{
 			states.emplace_back(link.sweep, link.sweep->definition());
@@ -658,7 +659,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		if (false == sweep->bridge())
 			continue;
 		sweep->mark_dirty();
-		m_sweep_links.erase(std::remove_if(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep; }), m_sweep_links.end());
+		m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == sweep; }).begin(), m_sweep_links.end());
 		auto const &pieces{sweep->definition().pieces};
 		for (auto *track : simulation::Paths.sequence())
 		{
@@ -733,7 +734,7 @@ void editor_mode::render_sweep_ui()
 				break;
 			if (ImGui::Selectable(model.c_str(), model == tool.model))
 			{
-				std::snprintf(tool.model, sizeof(tool.model), "%s", model.c_str());
+				*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", model).out = '\0';
 				changed = true;
 			}
 			item_tooltip("Click: this model is laid along the track");
@@ -801,7 +802,7 @@ void editor_mode::render_sweep_ui()
 			auto const placement{parameter.role.rfind("pos.", 0) == 0 || parameter.role.rfind("rot.", 0) == 0};
 			auto const &choices{tool.parameter_choices[id - 1]};
 			auto const value{placement ? std::string{"0"} : false == parameter.value.empty() ? parameter.value : choices.empty() ? std::string{"none"} : choices.front()};
-			std::snprintf(tool.parameters[id - 1].data(), tool.parameters[id - 1].size(), "%s", value.c_str());
+			*std::format_to_n(tool.parameters[id - 1].data(), static_cast<std::ptrdiff_t>(tool.parameters[id - 1].size()) - 1, "{}", value).out = '\0';
 			tool.parameter_labels[id - 1] = parameter.label.empty() ? "p" + std::to_string(id) + (parameter.role != "free" ? " (" + parameter.role + ")" : std::string{}) : parameter.label;
 			tool.parameter_placement[id - 1] = placement;
 		}
@@ -827,7 +828,7 @@ void editor_mode::render_sweep_ui()
 				for (auto const &choice : *choices)
 					if (ImGui::Selectable(choice.c_str(), choice == tool.parameters[i].data()))
 					{
-						std::snprintf(tool.parameters[i].data(), tool.parameters[i].size(), "%s", choice.c_str());
+						*std::format_to_n(tool.parameters[i].data(), static_cast<std::ptrdiff_t>(tool.parameters[i].size()) - 1, "{}", choice).out = '\0';
 						tool.measured.clear();
 						changed = true;
 					}
@@ -1118,8 +1119,7 @@ double distance_of(sweep_node const &Line, glm::dvec3 const &Point)
 {
 	double lateral;
 	auto station{Line.project(Point, lateral)};
-	auto const length{Line.length()};
-	if (station <= 1e-6 || station >= length - 1e-6)
+	if (auto const length{Line.length()}; station <= 1e-6 || station >= length - 1e-6)
 	{
 		auto const at{Line.frame_at(station)};
 		auto const along{glm::dot(glm::dvec3{Point.x - at.position.x, 0.0, Point.z - at.position.z}, flat(at.forward))};
@@ -1212,8 +1212,7 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 	{
 		auto const shift{distance_of(*line, origin)};
 		auto const front{grow(false, line->distance_at(0.0) - (First + shift))};
-		auto const back{grow(true, (Last + shift) - line->distance_at(line->length()))};
-		if (false == front && false == back)
+		if (auto const back{grow(true, (Last + shift) - line->distance_at(line->length()))}; false == front && false == back)
 			break;
 		own.define(State);
 		line = &own;
@@ -1329,7 +1328,7 @@ void editor_mode::bend_find_tracks(glm::dvec3 const &Point, void const *Key)
 	auto &tool{m_bend};
 	// a track deleted since is left out of the list, so the list is gathered anew
 	if (Key == tool.tracks_for && glm::distance(Point, tool.tracks_at) < 1.0 &&
-	    std::none_of(tool.tracks.begin(), tool.tracks.end(), [](std::pair<TTrack *, double> const &Entry) { return Entry.first->m_editorremoved; }))
+	    std::ranges::none_of(tool.tracks, [](std::pair<TTrack *, double> const &Entry) { return Entry.first->m_editorremoved; }))
 		return;
 	// the track picked stays picked when the list of the same model is gathered anew; another model starts at the nearest
 	auto const *picked{Key == tool.tracks_for && tool.track >= 0 && tool.track < static_cast<int>(tool.tracks.size()) ? tool.tracks[tool.track].first : nullptr};
@@ -1354,7 +1353,7 @@ void editor_mode::bend_find_tracks(glm::dvec3 const &Point, void const *Key)
 		if (best <= kBendReach)
 			tool.tracks.emplace_back(track, best);
 	}
-	std::sort(tool.tracks.begin(), tool.tracks.end(), [](auto const &A, auto const &B) { return A.second < B.second; });
+	std::ranges::sort(tool.tracks, [](auto const &A, auto const &B) { return A.second < B.second; });
 	if (tool.tracks.size() > 12)
 		tool.tracks.resize(12);
 	for (int i = 0; i < static_cast<int>(tool.tracks.size()); ++i)
@@ -1576,7 +1575,7 @@ void editor_mode::bend_selection()
 	simulation::Sweeps.insert(sweep);
 	scene::Layers.count(sweep->layer(), scene::layer_item::model);
 	sweep->show();
-	for (auto *path : tracks)
+	for (auto const *path : tracks)
 		if (path != nullptr && false == path->m_editorremoved)
 			sweeps_captured(*path);
 	EditorSnapshot snap;
@@ -1831,11 +1830,6 @@ glm::dvec3 editor_mode::bend_marker(sweep_node const &Sweep) const
 	if (false == Sweep.bounds(low, high, shift))
 		return glm::dvec3{0.0};
 	auto const &state{Sweep.definition()};
-	auto const from{Sweep.distance_at(Sweep.start())};
-	auto const stretch{Sweep.distance_at(Sweep.end()) - from};
-	auto const own{high.x - low.x};
-	auto const copies{copies_of(Sweep, own)};
-	auto const scale{state.bend && own > 1e-3 ? stretch / copies / own : 1.0};
 	auto const at{Sweep.frame_at(Sweep.station_at(bend_fixed(Sweep, state.point)))};
 	return at.position + at.left * (state.lateral + Sweep.setback(at)) + glm::dvec3{0.0, state.height + Sweep.rise(at), 0.0};
 }
@@ -1866,7 +1860,7 @@ double editor_mode::bend_end_to(bool const Atend, glm::dvec3 const &Point, sweep
 void editor_mode::bend_drag_begin(int const Kind)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	tool.dragging = Kind;
 	tool.drag_state = sweep->definition();
 	tool.drag_line = std::make_shared<sweep_node>(scene::node_data{});
@@ -1882,7 +1876,7 @@ void editor_mode::bend_drag_begin(int const Kind)
 std::string editor_mode::bend_selftest(std::string const &Command, std::istringstream &Words)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved)
 		return "nothing bent";
 	auto state{sweep->definition()};
@@ -1940,7 +1934,7 @@ void editor_mode::bend_pick(glm::dvec3 const &Point)
 {
 	auto &tool{m_bend};
 	tool.picking = false;
-	if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
+	if (auto const *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
 	{
 		glm::dvec3 low;
 		glm::dvec3 high;
@@ -2168,7 +2162,8 @@ void editor_mode::render_bend()
 				                                       "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
 				                                       "more in the sharper ones, and on the inner side of a canted curve by the cant times the height of the edge / 1.5;\n"
 				                                       "it begins 20 m (inner side) and 26 m (outer side) ahead of the curve, as in the gauge check"}}) >= 0;
-			auto const side{tool.side_anchor}, height{tool.height_anchor};
+			auto const side{tool.side_anchor};
+			auto const height{tool.height_anchor};
 			auto const point{tool.point};
 			bool anchored{false};
 			anchors(anchored);
@@ -2275,7 +2270,7 @@ void editor_mode::render_bend()
 			tool.picking = false;
 			ImGui::TextDisabled("%s", STR_C("Select a model by a track, or click a bent one"));
 		}
-		auto *track{selected_track()};
+		auto const *track{selected_track()};
 		auto const nearby{track != nullptr ? sweeps_near(*track) : std::vector<sweep_node *>{}};
 		std::vector<std::pair<sweep_node *, double>> listed;
 		if (track != nullptr)
@@ -2393,7 +2388,7 @@ void editor_mode::draw_bend_overlay() const
 bool editor_mode::bend_drag_start(int const Mods)
 {
 	auto &tool{m_bend};
-	auto *sweep{tool.edited};
+	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved || ImGui::GetIO().WantCaptureMouse)
 		return false;
 	auto const marker{bend_marker(*sweep)};
@@ -2585,8 +2580,7 @@ sweep_node *editor_mode::sweep_under(glm::dvec3 const &Point) const
 			continue;
 		auto const at{sweep->frame_at(station)};
 		auto const across{lateral - state.lateral - sweep->setback(at) - shift.y};
-		auto const up{Point.y - at.position.y - state.height - sweep->rise(at) - shift.z};
-		if (across < low.y - 0.3 || across > high.y + 0.3 || up < low.z - 0.3 || up > high.z + 0.3)
+		if (auto const up{Point.y - at.position.y - state.height - sweep->rise(at) - shift.z}; across < low.y - 0.3 || across > high.y + 0.3 || up < low.z - 0.3 || up > high.z + 0.3)
 			continue;
 		auto const distance{std::abs(across - 0.5 * (low.y + high.y))};
 		if (distance < bestdistance)
@@ -2616,7 +2610,7 @@ bool editor_mode::bend_click()
 
 bool editor_mode::bend_shortcut()
 {
-	auto &tool{m_bend};
+	auto const &tool{m_bend};
 	bend_source source;
 	if (false == bend_source_of_selection(source))
 		return false;

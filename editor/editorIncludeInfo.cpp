@@ -18,13 +18,16 @@ http://mozilla.org/MPL/2.0/.
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <future>
 #include <random>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 
@@ -366,7 +369,7 @@ int count_parameters(template_text const &Text)
 
 include_parameter &include_info::parameter(int const Id)
 {
-	auto lookup{std::find_if(std::begin(parameters), std::end(parameters), [=](include_parameter const &Parameter) { return Parameter.id >= Id; })};
+	auto lookup{std::ranges::find_if(parameters, [=](include_parameter const &Parameter) { return Parameter.id >= Id; })};
 	if (lookup == std::end(parameters) || lookup->id != Id)
 	{
 		lookup = parameters.emplace(lookup);
@@ -540,7 +543,7 @@ bool event_names(std::string const &File, std::vector<std::string> &Names)
 	auto const tokens{tokenize(text.content)};
 	for (std::size_t idx = 0; idx + 1 < tokens.size(); ++idx)
 	{
-		if (tokens[idx] == "event" && std::find(Names.begin(), Names.end(), tokens[idx + 1]) == Names.end())
+		if (tokens[idx] == "event" && std::ranges::find(Names, tokens[idx + 1]) == Names.end())
 		{
 			Names.push_back(tokens[idx + 1]);
 		}
@@ -584,7 +587,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 			continue;
 		}
 		auto suffix{tokens[idx + 4].substr(first.size())};
-		if (std::find(Suffixes.begin(), Suffixes.end(), suffix) == Suffixes.end())
+		if (std::ranges::find(Suffixes, suffix) == Suffixes.end())
 		{
 			Suffixes.push_back(std::move(suffix));
 		}
@@ -640,12 +643,12 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 			continue;
 		}
 		int own{0};
-		if (speed(tokens[idx + 1], own) && own != 0 && std::find(Speeds.begin(), Speeds.end(), own) == Speeds.end())
+		if (speed(tokens[idx + 1], own) && own != 0 && std::ranges::find(Speeds, own) == Speeds.end())
 		{
 			Speeds.push_back(own);
 		}
 	}
-	std::sort(Speeds.begin(), Speeds.end());
+	std::ranges::sort(Speeds);
 	return true;
 }
 
@@ -730,7 +733,7 @@ void suggest(std::string const &File, include_info &Info)
 
 std::string const directive_mark{"include "};
 
-bool automatic(std::string const &Role)
+bool automatic(std::string_view const Role)
 {
 	return Role == "name" || Role.starts_with("pos.") || Role.starts_with("rot.");
 }
@@ -744,7 +747,7 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 	}
 	for (auto id = 1; id <= Parameters && issue.empty(); ++id)
 	{
-		auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		if (lookup == std::end(Info.parameters) || (false == automatic(lookup->role) && lookup->value.empty()))
 		{
 			issue = format(STR_C("(p%d) needs a default value, or a role filled in by the editor (name, pos.*, rot.*)"), id);
@@ -759,7 +762,7 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 
 std::string normalized(std::string File)
 {
-	std::replace(File.begin(), File.end(), '\\', '/');
+	std::ranges::replace(File, '\\', '/');
 	return ToLower(File);
 }
 
@@ -773,7 +776,7 @@ std::string number(double const Value)
 
 int parameter_with_role(include_info const &Info, std::string const &Role)
 {
-	auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [&](include_parameter const &Parameter) { return Parameter.role == Role; })};
+	auto const lookup{std::ranges::find_if(Info.parameters, [&](include_parameter const &Parameter) { return Parameter.role == Role; })};
 	return lookup != std::end(Info.parameters) ? lookup->id : 0;
 }
 
@@ -878,7 +881,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 	std::vector<std::string> values;
 	for (auto id = 1; id <= Parameters; ++id)
 	{
-		auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		auto const role{lookup != std::end(Info.parameters) ? lookup->role : std::string{"free"}};
 		auto value{lookup != std::end(Info.parameters) ? lookup->value : std::string{}};
 		if (auto const given{Values.find("#" + std::to_string(id))}; given != Values.end())
@@ -926,7 +929,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
 			char suffix[16];
-			std::snprintf(suffix, sizeof(suffix), "_%08x", static_cast<unsigned int>(engine()));
+			*std::format_to_n(suffix, sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
 			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
 		}
 		values.emplace_back(value);
@@ -992,7 +995,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 	std::vector<found_template> found;
 	std::error_code error;
 	// a folder linked into one of its own subfolders would lead the walk in circles
-	std::set<std::filesystem::path> folders{std::filesystem::canonical(Root, error)};
+	std::set folders{std::filesystem::canonical(Root, error)};
 	// NOTE: on an error the iterator turns into the end one. Folders linked into the scenery folder are a part of it
 	auto const options{std::filesystem::directory_options::skip_permission_denied | std::filesystem::directory_options::follow_directory_symlink};
 	for (std::filesystem::recursive_directory_iterator file{Root, options, error}, end; file != end && false == Stop; file.increment(error))
@@ -1098,10 +1101,10 @@ bool editorIncludeBank::poll()
 			m_entries.back().statement = lookup->second;
 		}
 	}
-	std::sort(std::begin(m_entries), std::end(m_entries), [](include_entry const &Left, include_entry const &Right) { return Left.file < Right.file; });
+	std::ranges::sort(m_entries, [](include_entry const &Left, include_entry const &Right) { return Left.file < Right.file; });
 	index();
 	WriteLog(format("Editor: %zu templates found in the scenery directory in %.1f s, %zu of them described for the editor", m_entries.size(), seconds,
-	                static_cast<std::size_t>(std::count_if(std::begin(m_entries), std::end(m_entries), [](include_entry const &Entry) { return Entry.described; }))));
+	                static_cast<std::size_t>(std::ranges::count_if(m_entries, [](include_entry const &Entry) { return Entry.described; }))));
 	return true;
 }
 
@@ -1125,7 +1128,7 @@ void editorIncludeBank::index()
 			m_ready.emplace_back(idx);
 		}
 	}
-	std::sort(std::begin(m_ready), std::end(m_ready), [this](std::size_t const Left, std::size_t const Right) {
+	std::ranges::sort(m_ready, [this](std::size_t const Left, std::size_t const Right) {
 		auto const &left{m_entries[Left]};
 		auto const &right{m_entries[Right]};
 		return std::tie(left.category, left.name, left.file) < std::tie(right.category, right.name, right.file);
@@ -1135,10 +1138,10 @@ void editorIncludeBank::index()
 
 void editorIncludeBank::update(std::string const &File)
 {
-	auto const lookup{std::find_if(std::begin(m_entries), std::end(m_entries), [&](include_entry const &Entry) { return Entry.file == File; })};
+	auto const lookup{std::ranges::find_if(m_entries, [&](include_entry const &Entry) { return Entry.file == File; })};
 	if (lookup == std::end(m_entries))
 	{
-		m_entries.insert(std::upper_bound(std::begin(m_entries), std::end(m_entries), File, [](std::string const &Name, include_entry const &Entry) { return Name < Entry.file; }), examine(File));
+		m_entries.insert(std::ranges::upper_bound(m_entries, File, std::less{}, &include_entry::file), examine(File));
 	}
 	else
 	{

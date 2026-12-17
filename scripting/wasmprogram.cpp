@@ -64,11 +64,12 @@ class input_view
 
 	explicit input_view(dictionary_source const &Source) : m_source{Source}
 	{
-		index(Source.floats, value_type::floating);
-		index(Source.integers, value_type::integer);
-		index(Source.bools, value_type::boolean);
-		index(Source.strings, value_type::string);
-		index(Source.vec2_lists, value_type::vec2_list);
+		using enum value_type;
+		index(Source.floats, floating);
+		index(Source.integers, integer);
+		index(Source.bools, boolean);
+		index(Source.strings, string);
+		index(Source.vec2_lists, vec2_list);
 	}
 
 	entry find(std::string_view const Key) const

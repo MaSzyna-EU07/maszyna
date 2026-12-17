@@ -246,7 +246,7 @@ std::vector<std::string> TrackPointEvents(TrackPointDefinition const &Definition
 	return names;
 }
 
-physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, std::string const &Name, bool const Along)
+physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, std::string_view const Name, bool const Along)
 {
 	physics::AtpTelegram telegram;
 	telegram.system = Definition.system;

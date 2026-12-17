@@ -1116,7 +1116,7 @@ standing_signal const *AtpTool::signalNamed(std::string const &Name) const
 	if (Name.empty())
 		return nullptr;
 	auto const found{std::ranges::find_if(known, [&Name](standing_signal const &Signal) { return sameName(Signal.name, Name); })};
-	return found != known.end() ? &*found : nullptr;
+	return found != known.end() ? std::to_address(found) : nullptr;
 }
 
 void AtpTool::bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset, std::string_view const Kind) const
@@ -1618,7 +1618,7 @@ void AtpTool::renderSelected()
 		ImGui::TextDisabled("%s", STR_C("None: LMB on a point selects it"));
 		return;
 	}
-	auto *track{selected->Track()};
+	auto const *track{selected->Track()};
 	ImGui::Text("%s (%s)", selected->name().c_str(), physics::AtpSystemName(draft.system).data());
 	if (track == nullptr)
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("It lies on no track"));

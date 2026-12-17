@@ -157,8 +157,8 @@ struct geometry_handle {
 // members
 /*
     std::uint32_t
-        bank  : 18, // 250k banks
-        chunk : 14; // 16k chunks per bank
+        bank  : 18, (250k banks)
+        chunk : 14; (16k chunks per bank)
 */
     std::uint32_t bank;
     std::uint32_t chunk;
@@ -370,7 +370,6 @@ private:
     mutable std::mutex m_decodemutex;
     mutable std::mutex m_buildmutex; // see build_mutex()
 
-private:
 // methods:
     // create() subclass details
     virtual void create_( gfx::geometry_handle const &Geometry ) = 0;

@@ -105,8 +105,7 @@ void visible_blocks(int const Across, float const Texel, glm::mat4 const &Viewpr
 		{
 			// a vertex lies within half a texel of its place relative to the camera; a texel of margin
 			glm::vec3 const low{static_cast<float>(bx * SNOW_BLOCK - half - 1) * Texel, -SNOW_HEIGHT_REACH, static_cast<float>(by * SNOW_BLOCK - half - 1) * Texel};
-			glm::vec3 const high{static_cast<float>((bx + 1) * SNOW_BLOCK - half + 1) * Texel, SNOW_HEIGHT_REACH, static_cast<float>((by + 1) * SNOW_BLOCK - half + 1) * Texel};
-			if (false == box_seen(planes, low, high))
+			if (glm::vec3 const high{static_cast<float>((bx + 1) * SNOW_BLOCK - half + 1) * Texel, SNOW_HEIGHT_REACH, static_cast<float>((by + 1) * SNOW_BLOCK - half + 1) * Texel}; false == box_seen(planes, low, high))
 				continue;
 			auto const first{(by * blocks + bx) * vertices};
 			if ((false == Counts.empty()) && (Firsts.back() + Counts.back() == first))
@@ -200,8 +199,7 @@ bool opengl46_snow::changed(std::uint32_t const Revision, glm::ivec2 const &Came
 {
 	if (Revision != m_revision)
 		return true;
-	auto const moved{std::max(std::abs(toroidal_step(m_camera.x, Camera.x, m_side)), std::abs(toroidal_step(m_camera.y, Camera.y, m_side)))};
-	if (moved >= SNOW_MOVE_TEXELS)
+	if (auto const moved{std::max(std::abs(toroidal_step(m_camera.x, Camera.x, m_side)), std::abs(toroidal_step(m_camera.y, Camera.y, m_side)))}; moved >= SNOW_MOVE_TEXELS)
 		return true;
 	return (std::abs(Key.depth - m_key.depth) > SNOW_DEPTH_STEP) || (std::abs(Key.drift - m_key.drift) > SNOW_DRIFT_STEP) || (glm::length(Key.wind - m_key.wind) > SNOW_WIND_STEP);
 }
@@ -259,8 +257,7 @@ void opengl46_snow::update(opengl46_sky_occlusion const &Maps, glm::dvec3 const 
 	snow_key const key{snow.depth(), snow.drift(), snow.drift_wind()};
 	auto const revision{Maps.revision()};
 	// the first drifts, and the ones of a place the camera jumped to, all at once
-	auto const jumped{m_valid && (std::max(std::abs(toroidal_step(m_camera.x, camera.x, side)), std::abs(toroidal_step(m_camera.y, camera.y, side))) > side / 4)};
-	if ((false == m_valid) || jumped)
+	if (auto const jumped{m_valid && (std::max(std::abs(toroidal_step(m_camera.x, camera.x, side)), std::abs(toroidal_step(m_camera.y, camera.y, side))) > side / 4)}; (false == m_valid) || jumped)
 	{
 		work_out(Maps, camera, 0, side);
 		m_valid = true;

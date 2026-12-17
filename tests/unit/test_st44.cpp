@@ -697,7 +697,7 @@ std::string st44_changed(test::scratch_folder const &Folder, std::vector<std::pa
 // whether a line logged has the text
 bool logged(test::log_capture const &Log, std::string const &Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [&Text](std::string_view const Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the changes of the stage of field shunting while the speed goes from one to the other half a km/h a second, on the position

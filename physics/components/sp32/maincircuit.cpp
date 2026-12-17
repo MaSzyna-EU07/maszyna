@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/fizvalues.h"
@@ -98,12 +99,12 @@ constexpr std::string_view alternatorLimitEnd{"END-ALT"};
 ValueSection const *findValueSection(std::string const &line)
 {
 	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
-	return found == valueSections.end() ? nullptr : &*found;
+	return found == valueSections.end() ? nullptr : std::to_address(found);
 }
 
 } // namespace
 
-bool physics::sp32::MainCircuit::Decides(std::string const &line)
+bool physics::sp32::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(alternatorTitle);
 }
@@ -150,7 +151,7 @@ void physics::sp32::MainCircuit::ReadSection(std::string const &line)
 	}
 }
 
-bool physics::sp32::MainCircuit::EndsList(std::string const &line)
+bool physics::sp32::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(alternatorLimitEnd) || EndsLoadSchedule(line);
 }

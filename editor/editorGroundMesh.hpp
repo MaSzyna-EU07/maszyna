@@ -95,7 +95,7 @@ class ground_mesh
 		if (++m_query == 0)
 		{
 			// the counter went all the way round
-			std::fill(m_seen.begin(), m_seen.end(), 0);
+			std::ranges::fill(m_seen, 0);
 			m_query = 1;
 		}
 		for (int row = firstrow; row <= lastrow; ++row)

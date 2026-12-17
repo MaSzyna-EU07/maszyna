@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <regex>
 #include <sstream>
+#include <string_view>
 
 namespace
 {
@@ -89,7 +90,7 @@ std::vector<double> fixed_angles(std::string const &File)
 	for (auto match{std::sregex_iterator(content.begin(), content.end(), pattern)}; match != std::sregex_iterator(); ++match)
 	{
 		double angle;
-		if (numeric((*match)[2].str(), angle) && std::none_of(result.begin(), result.end(), [&](double const Angle) { return std::abs(line_angle(Angle - angle)) < 0.01; }))
+		if (numeric((*match)[2].str(), angle) && std::ranges::none_of(result, [&](double const Angle) { return std::abs(line_angle(Angle - angle)) < 0.01; }))
 			result.push_back(angle);
 	}
 	return result;
@@ -231,7 +232,7 @@ bool editor_mode::scan_turntables(bool const Wait)
 		tool.templates.push_back(std::move(item));
 	}
 	std::stable_sort(tool.templates.begin(), tool.templates.end(), [](turntable_template const &A, turntable_template const &B) { return (A.angles > 0) != (B.angles > 0) ? A.angles > 0 : A.name < B.name; });
-	auto const kept{std::find_if(tool.templates.begin(), tool.templates.end(), [&](turntable_template const &Template) { return Template.file == chosen; })};
+	auto const kept{std::ranges::find_if(tool.templates, [&](turntable_template const &Template) { return Template.file == chosen; })};
 	tool.chosen = tool.templates.empty() ? -1 : kept != tool.templates.end() ? static_cast<int>(kept - tool.templates.begin()) : 0;
 	// the turntable read before points at the templates of before
 	tool.table = nullptr;
@@ -285,7 +286,7 @@ bool editor_mode::turntable_read(TTrack *Table)
 		if (included.removed || included.dead || included.file == nullptr)
 			continue;
 		auto const file{editor_includes::normalized(*included.file)};
-		auto const kind{std::find_if(tool.templates.begin(), tool.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == file; })};
+		auto const kind{std::ranges::find_if(tool.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == file; })};
 		if (kind == tool.templates.end())
 			continue;
 		std::string target;
@@ -348,10 +349,7 @@ bool editor_mode::turntable_exit_at(glm::dvec3 const &Ground, double &Heading, d
 		return false;
 	Heading = turntable_snap(heading_of(plan_of(Ground - centre)));
 	Length = std::max(5.0, std::round((distance - rim) * 2.0) * 0.5);
-	for (auto const &end : rim_ends(tool.table, centre, rim))
-		if (std::abs(circular(end.heading - Heading)) < 0.05)
-			return false;
-	return true;
+	return std::ranges::all_of(rim_ends(tool.table, centre, rim), [&](auto const &End) { return false == (std::abs(circular(End.heading - Heading)) < 0.05); });
 }
 
 bool editor_mode::turntable_fit_end(editor_track::snap_target const &End, turntable_fit &Fit) const
@@ -548,7 +546,7 @@ void editor_mode::turntable_find_fits()
 		fit.chosen = fit.issue.empty();
 		tool.fits.push_back(std::move(fit));
 	}
-	std::sort(tool.fits.begin(), tool.fits.end(), [](turntable_fit const &A, turntable_fit const &B) { return A.end.distance < B.end.distance; });
+	std::ranges::sort(tool.fits, [](turntable_fit const &A, turntable_fit const &B) { return A.end.distance < B.end.distance; });
 	tool.status = tool.fits.empty() ? format(STR_C("No free ends within %.0f m of the rim"), tool.reach) : std::string{};
 }
 
@@ -563,7 +561,7 @@ std::vector<scene::instance_handle> editor_mode::turntable_includes(TTrack const
 		auto const &included{scene::Layers.instance(handle)};
 		if (included.removed || included.dead || included.file == nullptr)
 			continue;
-		auto const kind{std::find_if(m_turntable.templates.begin(), m_turntable.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
+		auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
 		std::string target;
 		std::vector<std::string> values;
 		if (kind != m_turntable.templates.end() && editor_includes::parse_directive(scene::Layers.directive(handle), target, values) && kind->track <= static_cast<int>(values.size()) && ToLower(values[kind->track - 1]) == Table.name())
@@ -617,10 +615,10 @@ void editor_mode::turntable_store_exits()
 	for (auto const &end : rim_ends(tool.table, turntable_centre(), tool.length * 0.5))
 	{
 		auto const angle{line_angle(end.heading - tool.table_yaw)};
-		if (std::none_of(lines.begin(), lines.end(), [&](double const Line) { return std::abs(line_angle(Line - angle)) < 0.01; }))
+		if (std::ranges::none_of(lines, [&](double const Line) { return std::abs(line_angle(Line - angle)) < 0.01; }))
 			lines.push_back(angle);
 	}
-	std::sort(lines.begin(), lines.end());
+	std::ranges::sort(lines);
 	if (static_cast<int>(lines.size()) > kind.positions)
 		tool.error = format(STR_C("The turntable has %d positions, %d track lines lead to it: the rest won't be reached"), kind.positions, static_cast<int>(lines.size()));
 	std::string target;
@@ -630,8 +628,7 @@ void editor_mode::turntable_store_exits()
 	for (int i = 0; i < kind.positions && kind.angles - 1 + i < static_cast<int>(values.size()); ++i)
 		values[kind.angles - 1 + i] = editor_includes::number(i < static_cast<int>(lines.size()) ? lines[i] : lines.empty() ? 0.0 : lines.front());
 	auto const directive{editor_includes::compose_directive(target, values)};
-	auto before{scene::Layers.directive(tool.include)};
-	if (directive != before)
+	if (auto before{scene::Layers.directive(tool.include)}; directive != before)
 	{
 		EditorSnapshot snap;
 		snap.node_name = target;
@@ -763,7 +760,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	auto &tool{m_turntable};
 	track_intent intent;
 	intent.position = Ground;
-	auto const make = [&](kind const What, std::string const &Action) {
+	auto const make = [&](kind const What, std::string_view const Action) {
 		intent.what = What;
 		intent.action = Action;
 		return intent;
@@ -776,8 +773,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	{
 		auto const centre{turntable_centre()};
 		auto const rim{tool.length * 0.5};
-		auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})};
-		if (end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
+		if (auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})}; end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
 		{
 			intent.snap = end;
 			intent.track = end.track;
@@ -850,7 +846,7 @@ void editor_mode::render_turntable_ui()
 		{
 			// the positions round the pit: a track out of the end of a position in green, a free end as a grey tick, the numbers
 			// past them, the bridge at the first position
-			auto const occupied = [&](double const Heading) { return std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
+			auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
 			auto const font{ImGui::GetFontSize()};
 			auto const width{ImGui::GetContentRegionAvail().x};
 			auto const height{std::round(font * 10.0f)};
@@ -896,7 +892,7 @@ void editor_mode::render_turntable_ui()
 			for (std::size_t i = 0; i < tool.exits.size(); ++i)
 			{
 				auto const heading{tool.table_yaw + tool.exits[i]};
-				auto const occupied = [&](double const Heading) { return std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
+				auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
 				auto const front{occupied(heading)};
 				auto const back{occupied(heading + 180.0)};
 				ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), tool.exits[i]);
@@ -1071,7 +1067,7 @@ void editor_mode::draw_turntable_overlay() const
 			for (auto const heading : {line, line + 180.0})
 			{
 				auto const direction{heading_vector(heading)};
-				auto const occupied{std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - heading)) < 0.05; })};
+				auto const occupied{std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - heading)) < 0.05; })};
 				glm::dvec3 const from{centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim};
 				glm::dvec3 const to{centre.x + direction.x * (rim + 6.0), centre.y, centre.z + direction.y * (rim + 6.0)};
 				projection.line(drawlist, from, to, occupied ? IM_COL32(90, 230, 110, 230) : IM_COL32(255, 255, 255, 150), occupied ? 2.5f : 1.5f);
@@ -1184,7 +1180,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 			auto const &included{scene::Layers.instance(handle)};
 			if (included.removed || included.dead || included.file == nullptr)
 				continue;
-			auto const kind{std::find_if(m_turntable.templates.begin(), m_turntable.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
+			auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
 			if (kind == m_turntable.templates.end() || kind->angles == 0)
 				continue;
 			std::string target;
@@ -1273,7 +1269,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		auto const lower{ToLower(name)};
 		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_obrotnice.scm"))
 			continue;
@@ -1284,7 +1280,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
 	}
 	if (included)

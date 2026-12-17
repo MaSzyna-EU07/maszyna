@@ -216,8 +216,7 @@ void editor_mode::treegenx_load()
 		return;
 	m_treegenx_loaded = true;
 	// the mixes of the scenery, else the ones the editor starts with
-	std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary};
-	if (file.good())
+	if (std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary}; file.good())
 	{
 		std::stringstream text;
 		text << file.rdbuf();
@@ -442,7 +441,7 @@ void editor_mode::treegenx_count()
 std::string editor_mode::treegenx_next_name()
 {
 	std::size_t number{0};
-	for (auto *model : simulation::Instances.sequence())
+	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(treegenx_prefix))
 			number = std::max<std::size_t>(number, number_of(model->name()) + 1);
 	return std::string{treegenx_prefix} + std::to_string(number);

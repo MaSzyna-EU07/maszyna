@@ -1317,10 +1317,11 @@ drivermouse_input::adjust_command( user_command Command ) const {
 
 std::optional<int>
 drivermouse_input::universal_index( user_command const Command ) {
+    using enum user_command;
 
-    auto const index { static_cast<int>( Command ) - static_cast<int>( user_command::generictoggle0 ) };
+    auto const index { static_cast<int>( Command ) - static_cast<int>( generictoggle0 ) };
     if( index < 0
-     || index > static_cast<int>( user_command::generictoggle29 ) - static_cast<int>( user_command::generictoggle0 ) ) {
+     || index > static_cast<int>( generictoggle29 ) - static_cast<int>( generictoggle0 ) ) {
         return std::nullopt;
     }
     return index;

@@ -70,12 +70,12 @@ void gl::framebuffer::clear(GLbitfield mask)
     glClear(mask);
 }
 
-void gl::framebuffer::blit_to(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment)
+void gl::framebuffer::blit_to(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment)
 {
     blit(this, other, 0, 0, w, h, mask, attachment);
 }
 
-void gl::framebuffer::blit_from(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment)
+void gl::framebuffer::blit_from(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment)
 {
     blit(other, this, 0, 0, w, h, mask, attachment);
 }

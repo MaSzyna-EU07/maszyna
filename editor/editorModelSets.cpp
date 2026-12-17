@@ -46,7 +46,7 @@ std::string trimmed(std::string Text)
 // the file stores one template per line, so line breaks inside a template (e.g. from export_as_text) become plain separators
 std::string single_line(std::string Text)
 {
-	std::replace_if(Text.begin(), Text.end(), [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
+	std::ranges::replace_if(Text, [](char const Character) { return Character == '\r' || Character == '\n' || Character == '\t'; }, ' ');
 	return trimmed(Text);
 }
 } // namespace
@@ -121,14 +121,14 @@ bool editorModelSets::save() const
 
 editor_model_set const *editorModelSets::find(int const Id) const
 {
-	auto const lookup = std::find_if(m_sets.begin(), m_sets.end(), [Id](auto const &Set) { return Set.id == Id; });
-	return lookup != m_sets.end() ? &(*lookup) : nullptr;
+	auto const lookup = std::ranges::find_if(m_sets, [Id](auto const &Set) { return Set.id == Id; });
+	return lookup != m_sets.end() ? std::to_address(lookup) : nullptr;
 }
 
 editor_model_set *editorModelSets::find_(int const Id)
 {
-	auto const lookup = std::find_if(m_sets.begin(), m_sets.end(), [Id](auto const &Set) { return Set.id == Id; });
-	return lookup != m_sets.end() ? &(*lookup) : nullptr;
+	auto const lookup = std::ranges::find_if(m_sets, [Id](auto const &Set) { return Set.id == Id; });
+	return lookup != m_sets.end() ? std::to_address(lookup) : nullptr;
 }
 
 int editorModelSets::create(std::string const &Name, std::vector<std::string> const &Templates)
@@ -151,7 +151,7 @@ int editorModelSets::create(std::string const &Name, std::vector<std::string> co
 
 void editorModelSets::remove(int const Id)
 {
-	auto const lookup = std::find_if(m_sets.begin(), m_sets.end(), [Id](auto const &Set) { return Set.id == Id; });
+	auto const lookup = std::ranges::find_if(m_sets, [Id](auto const &Set) { return Set.id == Id; });
 	if (lookup == m_sets.end())
 		return;
 	m_sets.erase(lookup);
@@ -214,7 +214,7 @@ std::string editorModelSets::unique_name(std::string const &Base, int const Igno
 	if (base.empty())
 		base = "New set";
 	auto const taken = [&](std::string const &Name) {
-		return std::any_of(m_sets.begin(), m_sets.end(), [&](auto const &Set) { return Set.id != IgnoreId && Set.name == Name; });
+		return std::ranges::any_of(m_sets, [&](auto const &Set) { return Set.id != IgnoreId && Set.name == Name; });
 	};
 	auto name = base;
 	for (int suffix = 2; taken(name); ++suffix)

@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -1151,7 +1152,7 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 
 // the cells of the sections whose counts the left vehicles changed say whether they're taken by the count, not by the
 // snapshot: as TIsolated::Modify() writes them, the lowest bits of the second value
-void apply_isolated_cells(std::vector<TIsolated *> const &Sections)
+void apply_isolated_cells(std::span<TIsolated *const> const Sections)
 {
 	for (auto const *section : Sections)
 	{

@@ -110,7 +110,8 @@ void opengl46_sky_occlusion::gpu_upload_surface(int const X, int const Y, int co
 {
 	if (m_surface == 0)
 		return;
-	GLint unpack{0}, alignment{4};
+	GLint unpack{0};
+	GLint alignment{4};
 	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
 	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
 	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);

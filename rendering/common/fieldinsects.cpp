@@ -164,8 +164,7 @@ template <std::size_t Count> bool inAWord(std::string_view const name, std::arra
 		{
 			++end;
 		}
-		auto const word{name.substr(start, end - start)};
-		if ((false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
+		if (auto const word{name.substr(start, end - start)}; (false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
 		{
 			return true;
 		}
@@ -356,8 +355,7 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 	entry.high = glm::vec3{std::numeric_limits<float>::lowest()};
 	auto const &vertices{GfxRenderer->Vertices(data.geometry)};
 	auto const &indices{GfxRenderer->Indices(data.geometry)};
-	auto const primitive{GfxRenderer->Primitive(data.geometry)};
-	if ((primitive != GL_TRIANGLES) && (primitive != -1))
+	if (auto const primitive{GfxRenderer->Primitive(data.geometry)}; (primitive != GL_TRIANGLES) && (primitive != -1))
 	{
 		return &entry;
 	}
@@ -521,8 +519,7 @@ void InsectPlaces::search(Search const &with)
 		}
 		for (auto const &cell : section->m_cells)
 		{
-			auto const &area{cell.area()};
-			if (glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
+			if (auto const &area{cell.area()}; glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
 			{
 				continue;
 			}
@@ -572,8 +569,7 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 		return places;
 	}
 	auto const moved{glm::length(camera - searchedFrom) > searchStep};
-	auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)};
-	if ((false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
+	if (auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)}; (false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
 	{
 		auto const reach{static_cast<double>(insects.reach)};
 		// a cluster or a swarm flies a few metres about its place: those a little farther still come in sight

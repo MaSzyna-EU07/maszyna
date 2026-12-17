@@ -37,7 +37,7 @@ double const kSwitchResistance { 5.0e-4 };
 } // namespace
 
 void load_settings( std::string const &Path ) {
-    std::lock_guard<std::mutex> lock { SettingsMutex };
+    std::scoped_lock lock { SettingsMutex };
     SettingsLoaded = true;
     Settings = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
@@ -247,7 +247,8 @@ void circuit::factor_island( std::size_t const Island ) {
                 if( seen[ index ] ) { continue; }
                 seen[ index ] = 1;
                 auto const &item { m_branches[ index ] };
-                auto const a { local[ item.a ] }, b { local[ item.b ] };
+                auto const a { local[ item.a ] };
+                auto const b { local[ item.b ] };
                 if( a == b ) { continue; }
                 adjacency[ a ].push_back( { b, 1.0 / item.resistance } );
                 adjacency[ b ].push_back( { a, 1.0 / item.resistance } );
@@ -279,7 +280,7 @@ void circuit::factor_island( std::size_t const Island ) {
                 order.insert( order.end(), next.begin(), next.end() );
             }
         }
-        std::reverse( order.begin(), order.end() );
+        std::ranges::reverse(order );
         cache.node.resize( count );
         cache.position.resize( count );
         for( std::size_t index = 0; index < count; ++index ) {
@@ -292,7 +293,8 @@ void circuit::factor_island( std::size_t const Island ) {
         cache.links.clear();
         for( std::size_t a = 0; a < count; ++a ) {
             for( auto const &link : adjacency[ a ] ) {
-                auto const pa { cache.position[ a ] }, pb { cache.position[ link.first ] };
+                auto const pa { cache.position[ a ] };
+                auto const pb { cache.position[ link.first ] };
                 if( pa > pb ) {
                     cache.first[ pa ] = std::min( cache.first[ pa ], pb );
                     cache.links.push_back( { pa, pb, link.second } );
@@ -371,7 +373,8 @@ void circuit::solve_island( std::size_t const Island ) {
     };
     // pobór i rekuperacja w węzłach (numeracja rozkładu); rekuperację ogranicza napięcie sieci
     if( cache.position.empty() ) { factor_island( Island ); cache.pattern = pattern(); }
-    std::vector<double> load( count, 0.0 ), regen( count, 0.0 );
+    std::vector load( count, 0.0 );
+    std::vector regen( count, 0.0 );
     for( auto const node : nodes ) {
         for( auto const index : m_nodebranches[ node ] ) {
             auto const &item { m_branches[ index ] };
@@ -388,7 +391,7 @@ void circuit::solve_island( std::size_t const Island ) {
             factor_island( Island );
             cache.pattern = pattern();
         }
-        std::fill( x.begin(), x.end(), 0.0 );
+        std::ranges::fill(x, 0.0 );
         for( auto const index : sources ) {
             auto const &item { m_sources[ index ] };
             if( item.tripped || false == item.conducting ) { continue; }
@@ -421,7 +424,7 @@ void circuit::solve_island( std::size_t const Island ) {
         for( auto const value : x ) { result = std::max( result, value ); }
         return result;
     };
-    auto const hasregen { std::any_of( regen.begin(), regen.end(), []( double const Value ) { return Value != 0.0; } ) };
+    auto const hasregen { std::ranges::any_of(regen, []( double const Value ) { return Value != 0.0; } ) };
     double scale { 1.0 };
     for( int attempt = 0; attempt < 8; ++attempt ) {
         linear( scale );
@@ -639,14 +642,16 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
         if( found == nodes.end() ) { found = nodes.emplace( top, network.add_node() ).first; }
         return found->second;
     };
-    std::vector<int> branches( count ), after( count, -1 );
+    std::vector<int> branches( count );
+    std::vector after( count, -1 );
     for( std::size_t item = 0; item < count; ++item ) {
         auto const &span { Spans[ item ] };
         auto const length { distance( span.ends[ 0 ], span.ends[ 1 ] ) };
         auto const perm { span.resistivity + config.rail * 1.0e-3 };
         if( span.gap[ 0 ] >= 0.0 && span.gap[ 1 ] > span.gap[ 0 ] ) {
             // izolator sekcyjny: dwie gałęzie, od końców do brzegów przerwy (brzegi to osobne węzły - przerwa w obwodzie)
-            auto const g0 { std::clamp( span.gap[ 0 ], 0.0, 1.0 ) }, g1 { std::clamp( span.gap[ 1 ], 0.0, 1.0 ) };
+            auto const g0 { std::clamp( span.gap[ 0 ], 0.0, 1.0 ) };
+            auto const g1 { std::clamp( span.gap[ 1 ], 0.0, 1.0 ) };
             branches[ item ] = network.add_branch( node_of( item * 2 ), network.add_node(), length * g0 * perm );
             after[ item ] = network.add_branch( network.add_node(), node_of( item * 2 + 1 ), length * ( 1.0 - g1 ) * perm );
             continue;
@@ -757,7 +762,8 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
     // odłączniki: zamknięty - gałąź, uszyniony - strona B zwarta z szynami (źródło 0 V przyjmujące prąd w obie strony, bez wyłącznika)
     for( auto const &link : Links ) {
         if( false == linked( link ) ) { continue; }
-        auto const a { node_of( static_cast<std::size_t>( link.a ) * 2 + link.a_end ) }, b { node_of( static_cast<std::size_t>( link.b ) * 2 + link.b_end ) };
+        auto const a { node_of( static_cast<std::size_t>( link.a ) * 2 + link.a_end ) };
+        auto const b { node_of( static_cast<std::size_t>( link.b ) * 2 + link.b_end ) };
         if( link.state == 0 ) { network.add_branch( a, b, kSwitchResistance ); }
         else if( link.state == 2 ) {
             source earth;
@@ -790,13 +796,13 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
 bool mapping::locate( std::size_t const Span, double Along, int &Branch, double &Position ) const {
     if( Span >= branch.size() ) { return false; }
     Along = std::clamp( Along, 0.0, 1.0 );
-    auto const gapped { Span < spans.size() && spans[ Span ].gap[ 0 ] >= 0.0 && spans[ Span ].gap[ 1 ] > spans[ Span ].gap[ 0 ] };
-    if( false == gapped ) {
+    if( auto const gapped { Span < spans.size() && spans[ Span ].gap[ 0 ] >= 0.0 && spans[ Span ].gap[ 1 ] > spans[ Span ].gap[ 0 ] }; false == gapped ) {
         Branch = branch[ Span ];
         Position = Along;
         return Branch >= 0;
     }
-    auto const g0 { std::clamp( spans[ Span ].gap[ 0 ], 0.0, 1.0 ) }, g1 { std::clamp( spans[ Span ].gap[ 1 ], 0.0, 1.0 ) };
+    auto const g0 { std::clamp( spans[ Span ].gap[ 0 ], 0.0, 1.0 ) };
+    auto const g1 { std::clamp( spans[ Span ].gap[ 1 ], 0.0, 1.0 ) };
     if( Along < 0.5 * ( g0 + g1 ) ) {
         Branch = branch[ Span ];
         Position = g0 > 1.0e-6 ? std::min( 1.0, Along / g0 ) : 1.0;

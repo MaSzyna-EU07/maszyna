@@ -54,8 +54,8 @@ std::uint16_t read16(std::uint8_t const *P)
 
 // the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares
 // beyond this is refused, not kept in memory
-std::uint64_t constexpr largest_packed{256ull * 1024 * 1024};
-std::uint64_t constexpr largest_unpacked{1024ull * 1024 * 1024};
+std::uint64_t constexpr largest_packed{256ULL * 1024 * 1024};
+std::uint64_t constexpr largest_unpacked{1024ULL * 1024 * 1024};
 
 // an entry of a zip as it has come whole
 struct zip_entry
@@ -78,6 +78,7 @@ class zip_stream
 	// false once the zip can't be read on
 	bool feed(std::uint8_t const *Data, std::size_t Size)
 	{
+		using enum step;
 		if (m_finished)
 			return true;
 		if (m_offset > 0 && m_offset >= m_pending.size() / 2)
@@ -86,10 +87,10 @@ class zip_stream
 			m_offset = 0;
 		}
 		m_pending.insert(m_pending.end(), Data, Data + Size);
-		auto more{step::entry};
-		while (more == step::entry)
+		auto more{entry};
+		while (more == entry)
 			more = next();
-		return more != step::broken;
+		return more != broken;
 	}
 	std::string const &error() const { return m_error; }
 
@@ -156,8 +157,7 @@ std::string sheet_of_file(std::string const &Name)
 {
 	auto start{Name.find_last_of('/')};
 	start = start == std::string::npos ? 0 : start + 1;
-	auto const underscore{Name.find('_', start)};
-	if (underscore != std::string::npos)
+	if (auto const underscore{Name.find('_', start)}; underscore != std::string::npos)
 		start = underscore + 1;
 	auto const end{Name.rfind('.')};
 	return Name.substr(start, end == std::string::npos || end < start ? std::string::npos : end - start);
@@ -416,7 +416,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 			// decimetres of the plan, centimetres of the height
 			std::int32_t const e{static_cast<std::int32_t>(std::lround(t.east * 10.0))};
 			std::int32_t const n{static_cast<std::int32_t>(std::lround(t.north * 10.0))};
-			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0l, 65535l))};
+			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0L, 65535L))};
 			out.write(reinterpret_cast<char const *>(&e), 4);
 			out.write(reinterpret_cast<char const *>(&n), 4);
 			out.write(reinterpret_cast<char const *>(&h), 2);
@@ -457,8 +457,10 @@ bool read_cache(std::string const &Path, county_cache &Cache)
 		Cache.complete = (flags & 1u) != 0;
 		Cache.band = (flags & 2u) != 0;
 		auto const sheets{get32()};
-		for (std::uint32_t i = 0; i < sheets && in.good(); ++i)
+		for (std::uint32_t i = 0; i < sheets; ++i)
 		{
+			if (false == in.good())
+				break;
 			auto const length{static_cast<std::size_t>(static_cast<unsigned char>(in.get()))};
 			std::string sheet(length, '\0');
 			in.read(sheet.data(), static_cast<std::streamsize>(length));
@@ -664,7 +666,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 	}
 	measure_packages(work);
 	// the packages read until all the sheets wanted have come (or to the end), each sheet passed kept
-	for (auto &[teryt, c] : work.found)
+	for (auto const &[teryt, c] : work.found)
 	{
 		if (work.stopped())
 			break;
@@ -686,8 +688,7 @@ bool harvest::ask_county(job &Job, probe const &Probe, county &Out)
 {
 	auto const where{std::to_string(std::llround(Probe.east)) + " " + std::to_string(std::llround(Probe.north))};
 	std::vector<std::uint8_t> answer;
-	std::string error;
-	if (false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
+	if (std::string error; false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
 	{
 		if (++Job.failed == 1)
 			WriteLog("ZIELSKO: the county under " + where + " not asked: " + error);

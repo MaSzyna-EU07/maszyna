@@ -76,8 +76,7 @@ bool is_utf8(std::string_view const Text)
 		{
 			return false;
 		}
-		auto const sequence{Text.substr(idx + 1, length - 1)};
-		if (false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
+		if (auto const sequence{Text.substr(idx + 1, length - 1)}; false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
 		{
 			return false;
 		}
@@ -432,9 +431,7 @@ void script_screen_queue::implementation::upload(script_screen &Screen)
 	{
 		return;
 	}
-	auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr &&
-	                  post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)};
-	if (false == on_gpu)
+	if (auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr && post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)}; false == on_gpu)
 	{
 		if (false == Screen.post.empty())
 		{

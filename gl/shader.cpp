@@ -90,8 +90,7 @@ bool gl::shader_binaries_enabled()
             WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", logtype::shader);
             return false;
         }
-        std::vector<std::string> differences;
-        if (false == glsl_common_matches({}, differences))
+        if (std::vector<std::string> differences; false == glsl_common_matches({}, differences))
         {
             std::string text;
             for (auto const &difference : differences)
@@ -325,7 +324,7 @@ void gl::program::link()
     crashdump::ActivityScope const linking{crashdump::Activity::shader, m_attached.empty() ? std::string{} : m_attached.front()->name};
     // a program is linked either from SPIR-V binaries or from sources only: when one of the shaders has no binary, the others are
     // compiled from the source too
-    auto const allbinary{std::all_of(m_attached.begin(), m_attached.end(), [](shader const *Shader) { return Shader->is_binary(); })};
+    auto const allbinary{std::ranges::all_of(m_attached, [](shader const *Shader) { return Shader->is_binary(); })};
     GLint status{GL_FALSE};
     if (allbinary && (false == m_attached.empty()))
     {
