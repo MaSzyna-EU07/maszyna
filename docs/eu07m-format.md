@@ -399,8 +399,10 @@ parts of a node without a track stay as in its TRS.
   clip, till it's folded again. Without a wire over it, such a pantograph goes up to `MaxH` (a pantograph without a clip, as
   before, to 1.4 m with `livetraction no` and as high as its arms open with `livetraction yes`). A pantograph whose clip the model hasn't
   keeps its arms (`Bad model: ... - missed clip ...` in the log), and a `.fiz` whose power source isn't a current collector with
-  `MaxH` above `MinH` leaves them all to their arms. The
-  wheels and every other part of a vehicle move as before. The key is new; the current release skips it.
+  `MaxH` above `MinH` leaves them all to their arms. The key before `animations:` does nothing but a line in the log. The model
+  still needs the submodels of the arms and their keys (`animpantrd1prefix:`, `animpantrg1prefix:` and the rest): the height of the
+  strip comes from them, and without it the clip stays at its start. The wheels and every other part of a vehicle move as before.
+  The key is new; the current release skips it.
 
 The current release doesn't read the clip sections, and a file without them loads as before.
 

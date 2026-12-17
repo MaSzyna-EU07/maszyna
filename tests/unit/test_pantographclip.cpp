@@ -4,6 +4,8 @@
 
 #include "vehicle/pantographclip.h"
 
+#include <limits>
+
 // a pantograph of MinH 0.38 and MaxH 2.4, folded with its strip at 0.38, under a wire at 1.4
 TEST_CASE("pantograph clip: folded at the start of the clip, MaxH at its end")
 {
@@ -54,4 +56,17 @@ TEST_CASE("pantograph clip: kept within the clip")
 	CHECK(clip.Share(2.6, 2.6, 0.38) == doctest::Approx(1.f));
 	// a broken pantograph (a negative height): the clip held at its start
 	CHECK(clip.Share(-1.0, 1.4, 0.38) == doctest::Approx(0.f));
+}
+
+TEST_CASE("pantograph clip: folded when the arms give no height")
+{
+	// a model without its upper arm: the length of 0 makes the height of the strip not a number
+	constexpr auto none{std::numeric_limits<double>::quiet_NaN()};
+	PantographClip clip{0, 0.38, 2.4};
+	CHECK(clip.Share(none, 1.4, 0.38) == 0.f);
+	CHECK(clip.Share(0.9, none, 0.38) == 0.f);
+	CHECK(clip.Share(0.9, 1.4, none) == 0.f);
+	// after a contact with the wire too
+	clip.Share(1.4, 1.4, 0.38);
+	CHECK(clip.Share(none, 1.4, 0.38) == 0.f);
 }

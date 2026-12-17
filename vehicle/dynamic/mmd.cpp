@@ -600,6 +600,7 @@ bool TDynamicObject::loadModelsPantographClipKeyword( cParser &parser, std::stri
     std::string prefix;
     parser >> prefix;
     if( ( pants == nullptr ) || ( mdModel == nullptr ) ) {
+        ErrorLog( std::format( "Bad model: {} - animpantclipprefix: needs the model and the pantographs of the animations: section before it", fileName ), logtype::model );
         return true;
     }
     auto const &power { physics->EnginePowerSource };

@@ -35,6 +35,12 @@ double PantographClip::share(double const height) const
 
 float PantographClip::Share(double const Height, double const Wire, double const Rest)
 {
+	if (!std::isfinite(Height) || !std::isfinite(Wire) || !std::isfinite(Rest))
+	{
+		// the arms of a model without all of their submodels give no height
+		touched = false;
+		return 0.f;
+	}
 	if (Height <= Rest + restTolerance)
 	{
 		touched = false;

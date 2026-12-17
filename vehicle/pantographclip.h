@@ -26,7 +26,7 @@ class PantographClip
 		return maxHeight; }
 	// the share of the duration of the clip (0 to 1) to show the pantograph at: its strip at Height, going to the wire at Wire, folded
 	// at Rest. on its way up to the wire the pantograph eases in and out, as the clip itself is linear; once it touched the wire it
-	// follows its height over the whole clip, till it's folded again
+	// follows its height over the whole clip, till it's folded again. folded when a height isn't finite
 	float Share(double Height, double Wire, double Rest);
 
   private:
