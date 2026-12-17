@@ -284,6 +284,22 @@ bool save_png(std::string const &Path, std::vector<std::uint8_t> const &Image, i
 	return (png_image_write_to_file(&png, Path.c_str(), 0, Image.data(), Size * 3, nullptr) != 0);
 }
 
+// draws the preview in the seasons in turn, for a model shown only in some of them (winter_variant and the like), which draws
+// nothing out of season. returns: true when one of them drew it
+bool render_in_a_season(TAnimModel &Instance, preview_settings const &Settings, std::vector<std::uint8_t> &Image)
+{
+	std::array<char const *, 4> const seasons{"summer:", "winter:", "spring:", "autumn:"};
+	auto const season{Global.Season};
+	auto const drawn{std::ranges::any_of(seasons, [&](char const *Season) {
+		Global.Season = Season;
+		Instance.on_season_update();
+		return GfxRenderer->Render_Preview(&Instance, Settings.resolution, Settings.margin, Settings.shadows, Image);
+	})};
+	Global.Season = season;
+	Instance.on_season_update();
+	return drawn;
+}
+
 // draws the preview of a single node bank entry. returns: true on success
 bool generate_preview(std::string const &Definition, preview_settings const &Settings, std::set<std::string> &Saved, std::string &Outcome)
 {
@@ -336,7 +352,7 @@ bool generate_preview(std::string const &Definition, preview_settings const &Set
 	path += ".png";
 
 	std::vector<std::uint8_t> image;
-	if (false == GfxRenderer->Render_Preview(instance, Settings.resolution, Settings.margin, Settings.shadows, image))
+	if ((false == GfxRenderer->Render_Preview(instance, Settings.resolution, Settings.margin, Settings.shadows, image)) && (false == render_in_a_season(*instance, Settings, image)))
 	{
 		Outcome = "nothing to draw";
 		return false;
