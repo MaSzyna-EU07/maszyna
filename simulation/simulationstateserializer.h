@@ -103,7 +103,7 @@ struct deserializer_state {
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
 	std::vector<std::string> cachefailures;
-	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package doesn't carry. and
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package carries with them. and
 	// whether the load wrote it, which leaves the caches to a load which reads it
 	std::string binaryTerrain;
 	bool binaryTerrainWritten { false };

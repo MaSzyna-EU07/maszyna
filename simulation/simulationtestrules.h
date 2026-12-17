@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+struct global_settings;
+
 #include <exception>
 #include <optional>
 #include <span>
@@ -51,9 +53,10 @@ struct test_command_line {
 	// --build-caches <scenario>: a run of the test mode which loads the scenario only to write the caches of the world format
 	// (docs/world-format-eu07.md, section 10), for the release packages, and ends with what became of them
 	std::string build_caches;
-	// --keep-binary-terrain, with --build-caches: a binary terrain file the run found, rather than wrote, stays. the editor asks for it
-	// when it compiles a scenery after a save (docs/world-format-eu07.md, section 10, E2): that file is the player's own, written with
-	// the textures loaded
+	// --keep-binary-terrain, with --build-caches: the binary terrain file the run finds is trusted, and the caches are built for a load
+	// with it. without it the run removes that file before the load and writes its own. given to the run after one which wrote the file
+	// (exit code 16), and by the editor when it compiles a scenery after a save (docs/world-format-eu07.md, section 10, E2): that file
+	// is the player's own, written by their game
 	bool keep_binary_terrain{false};
 	// --reuse-segments, with --build-caches: the shared segments of the logic cache written before which are as they were are taken
 	// over rather than made again (docs/world-format-eu07.md, section 10, E2). the editor asks for it when it compiles a scenery after
@@ -62,6 +65,9 @@ struct test_command_line {
 	// --player-settings, with --build-caches: the player's eu07.ini is read in place of that of the game folder, as a start outside the
 	// test mode reads it, so that the editor's compiler loads with the settings the next game load has (they are in the hash of the caches)
 	bool player_settings{false};
+	// --world-source-only, with --build-caches: the pass of a run with world.terrain which writes the packages of the source only, from a
+	// load without world.terrain as a world.source load reads them (source_pass_arguments()); the run starts it itself
+	bool world_source_only{false};
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -137,11 +143,33 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 // how a run of --build-caches ended: a pass with the files and folders it wrote, and the binary terrain file of the scenery they stand
 // for (Binaryterrain, empty if none), which the package carries with them; an error with what failed, or with nothing written; run
 // again when the run wrote the binary terrain file (Terrainwritten), which leaves the caches to another run, as those recorded
-// without it would be out of date with it there. Terrainkept: the binary terrain file stays (--keep-binary-terrain), not removed
-test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false, bool Terrainkept = false);
+// without it would be out of date with it there. the binary terrain file stays either way
+test_verdict cache_build_verdict(std::span<std::string const> Written, std::span<std::string const> Failures, std::string_view Binaryterrain = {}, bool Terrainwritten = false);
+// whether a run of --build-caches removes the binary terrain file it finds before the load, so that the caches stand for a file the run
+// wrote itself: it does unless --keep-binary-terrain trusts the one there, and only where its load writes one (file.binary.terrain, not
+// on the planet, and not with world.terrain, whose pass without it removes and writes the file)
+bool RemovesFoundBinaryTerrain(global_settings const &Settings);
 // the arguments of a run of --build-caches for the scenario (after the program), as the editor starts it after a save: the player's
 // eu07.ini in place of that of the game folder (--player-settings), the settings files read on top of it (-ini, in their order), the
-// unchanged shared segments of the logic cache taken over (--reuse-segments), and --keep-binary-terrain when asked for
-std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles, bool Keepbinaryterrain);
+// unchanged shared segments of the logic cache taken over (--reuse-segments), and --keep-binary-terrain, as the binary terrain file
+// there is the player's own
+std::vector<std::string> cache_build_arguments(std::string_view Scenario, std::span<std::string const> Settingsfiles);
+// what the editor does once a run of --build-caches it started ended with the result
+enum class CacheBuildNext {
+	runAgain,   // the same scenario once more: the run wrote the binary terrain file, the next one builds the caches with it
+	runPending, // the scenario of a save made while the run went on
+	done
+};
+// again: the run that ended was itself run again, so it isn't run a third time. pending: a save was made while it went on
+CacheBuildNext NextCacheBuild(test_result result, bool again, bool pending);
+// the settings of a run of --build-caches (test.build_caches), over those of the test mode (apply_test_mode_settings()): the caches of
+// world.binary, recorded from the files with the assets
+void apply_cache_build_settings(global_settings &Settings);
+// whether a run of --build-caches, its settings applied (apply_cache_build_settings()), writes the packages of the source in a pass of
+// their own: with world.terrain, whose tape keeps the shapes off it, the packages come from a load without it, as a world.source
+// load, which reads them, is made without it
+bool source_pass_wanted(global_settings const &Settings);
+// the arguments of that pass (after the program): those of the run (Arguments, after the program) and --world-source-only
+std::vector<std::string> source_pass_arguments(std::span<std::string const> Arguments);
 
 } // namespace simulation

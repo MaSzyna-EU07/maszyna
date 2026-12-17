@@ -406,6 +406,7 @@ set(SOURCES
 "application/editorshortcuts.cpp"
 "application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
+"application/selfprocess.cpp"
 "application/editormodecommands.cpp"
 "application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
