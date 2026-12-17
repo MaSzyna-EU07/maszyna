@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 
@@ -1049,6 +1050,7 @@ struct editorIncludeBank::search
 {
 	std::atomic<bool> stop{false};
 	std::future<std::vector<found_template>> result;
+	std::jthread worker; // runs the search; declared after the result, so it is joined first
 	std::chrono::steady_clock::time_point started{std::chrono::steady_clock::now()};
 
 	~search()
@@ -1076,7 +1078,9 @@ void editorIncludeBank::rescan()
 		return;
 	}
 	m_search = std::make_shared<search>();
-	m_search->result = std::async(std::launch::async, find_templates, std::filesystem::path(Global.asCurrentSceneryPath), std::cref(m_search->stop));
+	std::packaged_task<std::vector<found_template>()> scan{[path = std::filesystem::path(Global.asCurrentSceneryPath), stop = &m_search->stop]() { return find_templates(path, *stop); }};
+	m_search->result = scan.get_future();
+	m_search->worker = std::jthread{std::move(scan)};
 }
 
 bool editorIncludeBank::poll()
