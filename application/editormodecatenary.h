@@ -528,6 +528,8 @@ struct catenary_editor
 	// the pole of an umbrella or of spread cantilevers moved to Foot (rail heads): both cantilevers go with it
 	// (Panel: from the distance slider - the selected one takes the stagger of the panel, the slider is one undo group)
 	void catenary_pair_move(std::size_t Selected, glm::dvec3 const &Foot, bool Panel);
+	bool catenary_pair_spot(std::size_t Index, std::size_t Selected, glm::dvec3 const &Foot, glm::dvec3 const &OldFoot, bool Panel, catenary_spot &Spot);
+	int catenary_pair_group(bool Panel, bool &Record);
 	// a third cantilever on the pole of spread cantilevers, in the axis of the pole, to the same track (shared_pole)
 	void catenary_third_create(std::size_t Index);
 	// a cantilever nested inside this one on the same pole or drop (rare: one known pair, a drop at Wroclaw Brochow), to the same

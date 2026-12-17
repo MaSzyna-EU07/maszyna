@@ -5472,6 +5472,80 @@ void catenary_editor::render_catenary_overlap_template()
 }
 
 
+// the spot of one of the cantilevers on the pole put at the foot: its place against the pole (its console mount) and its stagger
+// kept, on its own track; false - it can't be put there (the move is given up)
+bool catenary_editor::catenary_pair_spot(std::size_t const Index, std::size_t const Selected, glm::dvec3 const &Foot, glm::dvec3 const &OldFoot, bool const Panel, catenary_spot &Spot)
+{
+	auto &tool{m_catenary};
+	auto const *data{catenary_scene_get(Index)};
+	auto const *found{catenary_spot_of(Index)};
+	if (found == nullptr || found->track == nullptr)
+		return false;
+	auto const found_copy{*found};
+	auto const plane{data->has_spread ? glm::dvec3{data->spread[0], data->pole[1], data->spread[2]} : pole_of(*data)};
+	auto planenew{Foot + (plane - OldFoot)};
+	planenew.y = Foot.y;
+	double offset{0.0};
+	stagger_of(Index, offset);
+	// from the panel: the selected one takes its stagger from there
+	if (Panel && Index == Selected)
+		offset = tool.toward ? static_cast<double>(tool.stagger) : -static_cast<double>(tool.stagger);
+	{
+		without_gantry const plain{tool.gantry_selected};
+		if (false == catenary_spot_at(*found_copy.track, found_copy.path, planenew, Foot, found_copy.side, Spot))
+			return false;
+	}
+	Spot.curve = found_copy.curve;
+	catenary::suspension planned{*data};
+	planned.pole[0] = Foot.x;
+	planned.pole[1] = Foot.y;
+	planned.pole[2] = Foot.z;
+	planned.spread[0] = planenew.x;
+	planned.spread[1] = Foot.y;
+	planned.spread[2] = planenew.z;
+	catenary_keep_pole(Spot, planned, std::abs(offset), offset >= 0.0);
+	if (Spot.card == 0)
+	{
+		tool.status = Spot.problem;
+		return false;
+	}
+	auto &result{Spot.data};
+	result.name = data->name;
+	result.range_max = data->range_max;
+	result.range_min = data->range_min;
+	result.skin = data->skin;
+	result.overrides = data->overrides;
+	result.umbrella = data->umbrella;
+	result.shared_pole = data->shared_pole;
+	// a messenger holder higher: it keeps its messenger, moved with the pole
+	auto lifted{*data};
+	for (int k = 0; k < 3; ++k)
+	{
+		auto const shift{Foot[k] - OldFoot[k]};
+		lifted.at[k] += shift;
+		lifted.rope[k] += shift;
+	}
+	keep_lifted(lifted, result);
+	return true;
+}
+
+// the undo group of a move of the pole: Record says whether it starts a new one (the first step of the drag or of the slider)
+int catenary_editor::catenary_pair_group(bool const Panel, bool &Record)
+{
+	auto &tool{m_catenary};
+	if (Panel)
+	{
+		Record = tool.shift_group == 0 || tool.undo.empty() || tool.undo.back().group != tool.shift_group;
+		if (Record)
+			tool.shift_group = ++tool.group;
+		return tool.shift_group;
+	}
+	Record = tool.drag_undo == 0;
+	if (Record)
+		tool.drag_undo = ++tool.group;
+	return tool.drag_undo;
+}
+
 void catenary_editor::catenary_pair_move(std::size_t const Selected, glm::dvec3 const &Foot, bool const Panel)
 {
 	auto &tool{m_catenary};
@@ -5485,77 +5559,14 @@ void catenary_editor::catenary_pair_move(std::size_t const Selected, glm::dvec3 
 		auto const *data{catenary_scene_get(index)};
 		if (data == nullptr)
 			continue;
-		auto const *found{catenary_spot_of(index)};
-		if (found == nullptr || found->track == nullptr)
-			return;
-		auto const found_copy{*found};
-		// each keeps its place against the pole (its console mount) and its stagger, on its own track
-		auto const plane{data->has_spread ? glm::dvec3{data->spread[0], data->pole[1], data->spread[2]} : pole_of(*data)};
-		auto planenew{Foot + (plane - oldfoot)};
-		planenew.y = Foot.y;
-		double offset{0.0};
-		stagger_of(index, offset);
-		// from the panel: the selected one takes its stagger from there
-		if (Panel && index == Selected)
-			offset = tool.toward ? static_cast<double>(tool.stagger) : -static_cast<double>(tool.stagger);
 		catenary_spot spot;
-		{
-			without_gantry const plain{tool.gantry_selected};
-			if (false == catenary_spot_at(*found_copy.track, found_copy.path, planenew, Foot, found_copy.side, spot))
-				return;
-		}
-		spot.curve = found_copy.curve;
-		catenary::suspension planned{*data};
-		planned.pole[0] = Foot.x;
-		planned.pole[1] = Foot.y;
-		planned.pole[2] = Foot.z;
-		planned.spread[0] = planenew.x;
-		planned.spread[1] = Foot.y;
-		planned.spread[2] = planenew.z;
-		catenary_keep_pole(spot, planned, std::abs(offset), offset >= 0.0);
-		if (spot.card == 0)
-		{
-			tool.status = spot.problem;
+		if (false == catenary_pair_spot(index, Selected, Foot, oldfoot, Panel, spot))
 			return;
-		}
-		auto &result{spot.data};
-		result.name = data->name;
-		result.range_max = data->range_max;
-		result.range_min = data->range_min;
-		result.skin = data->skin;
-		result.overrides = data->overrides;
-		result.umbrella = data->umbrella;
-		result.shared_pole = data->shared_pole;
-		{
-			// a messenger holder higher: it keeps its messenger, moved with the pole
-			auto lifted{*data};
-			for (int k = 0; k < 3; ++k)
-			{
-				auto const shift{(k == 1 ? Foot.y : k == 0 ? Foot.x : Foot.z) - (k == 1 ? oldfoot.y : k == 0 ? oldfoot.x : oldfoot.z)};
-				lifted.at[k] += shift;
-				lifted.rope[k] += shift;
-			}
-			keep_lifted(lifted, result);
-		}
 		moved.emplace_back(index, spot);
 	}
 	// one undo group for the whole drag (of the pole, or of the slider of its distance)
 	auto record{false};
-	int group{0};
-	if (Panel)
-	{
-		record = tool.shift_group == 0 || tool.undo.empty() || tool.undo.back().group != tool.shift_group;
-		if (record)
-			tool.shift_group = ++tool.group;
-		group = tool.shift_group;
-	}
-	else
-	{
-		record = tool.drag_undo == 0;
-		if (record)
-			tool.drag_undo = ++tool.group;
-		group = tool.drag_undo;
-	}
+	auto const group{catenary_pair_group(Panel, record)};
 	for (auto const &[index, spot] : moved)
 	{
 		if (record)
