@@ -11526,9 +11526,9 @@ void catenary_editor::render_catenary_cantilever_ui()
 		changed |= ImGui::SliderFloat(STR_C("Contact wires over the rails (m)"), &tool.height, 4.90f, 6.50f, "%.2f");
 		item_tooltip("Height of the contact wires at the pole over the rail heads, in m (on a superelevated track over the middle of the rail heads). Ctrl+click to type");
 		tool.height = snapped(tool.height, 0.01f);
-		if (tool.expert || tool.system_height > 0.0f)
+		// the system height (hk): from the card, or set by hand - always shown (the user 2026-12-18: hidden in the expert mode it
+		// was a nuisance)
 		{
-			// the system height (hk): from the card, or set by hand
 			auto own{tool.system_height > 0.0f};
 			if (ImGui::Checkbox(STR_C("Own system height"), &own))
 			{
