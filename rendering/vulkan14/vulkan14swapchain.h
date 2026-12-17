@@ -234,8 +234,15 @@ class swapchain
 	// acquire may wait without end, so those are acquired with a timeout, and one image is always left to the presentation
 	std::uint32_t generatedLimit() const
 	{
+		if (m_extratimeouts >= extra_patience)
+		{
+			return m_acquirable;
+		}
 		return std::max(m_acquirable, m_images.size() > 1 ? static_cast<std::uint32_t>(m_images.size()) - 1 : 1u);
 	}
+	// the acquires past m_acquirable which timed out in a row; at extra_patience they aren't tried any more (acquireGenerated())
+	static constexpr std::uint32_t extra_patience{8};
+	std::uint32_t m_extratimeouts{0};
 	std::vector<std::uint32_t> m_generated;
 	// reflex: asked for, and on for the swapchain made
 	int m_lowlatency{0};

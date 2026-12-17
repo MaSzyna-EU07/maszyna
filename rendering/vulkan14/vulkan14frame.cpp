@@ -1097,6 +1097,13 @@ bool vulkan14_renderer::Render()
 		}
 		m_commands->end_rendering();
 		ctx.passes.end_pass();
+#ifdef __APPLE__
+		if (ismain && drawscene && (viewport < m_viewports.size()))
+		{
+			// a frame without a generated one (no image for it) still keeps its output for the frame interpolation of the next one
+			keepMetalfxOutput(viewport);
+		}
+#endif
 		// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
 		// doesn't allow it) the output of the main viewport below stands in
 		if (ismain && scene.screenshot_wanted && scene.screenshotInterface && window->Readable() && (false == scene.screenshot_pending))
@@ -4492,6 +4499,19 @@ void vulkan14_renderer::renderMetalfxGeneration(std::size_t const index)
 		drawGenerationImage(index, i, generation.outputs[0].get());
 	}
 	drawGenerationImage(index, window.generated_count(), targets.output.get());
+	keepMetalfxOutput(index);
+	presentGenerationImages(index);
+}
+
+void vulkan14_renderer::keepMetalfxOutput(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto &generation{ctx.scene.generation};
+	if ((m_generated == 0) || (false == metalfxActive()) || (false == generationActive()) || (false == prepareMetalfxGeneration(index)))
+	{
+		return;
+	}
+	auto const &targets{ctx.scene.targets[index]};
 	ctx.passes.begin_pass("frame interpolation: the output kept", {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
 	                                                               vk14::use_of(*generation.previous, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
 	VkImageCopy2 region{};
@@ -4510,7 +4530,7 @@ void vulkan14_renderer::renderMetalfxGeneration(std::size_t const index)
 	m_commands->copy_image2(&copy);
 	ctx.passes.end_pass();
 	generation.previous_valid = true;
-	presentGenerationImages(index);
+	m_generationframe = ctx.framecount;
 }
 #endif
 

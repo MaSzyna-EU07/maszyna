@@ -95,7 +95,9 @@ starter offers it under the anti-aliasing, for MetalFX only. The interpolator ta
 interface), the one before it, and the depth and the velocities the scaler took. It runs on the Metal queue of the scaler, between
 a second pair of submits of the frame, ordered by the same timeline semaphore. Then the interface is drawn over the generated
 frame and over the drawn one, and both are presented, the generated one first, spaced over the time of the frame by the render
-thread (`gfx.vulkan.renderthread`). The motion blur is shortened by half. `x3` and `x4` are taken as `x2`, since MetalFX makes one
+thread (`gfx.vulkan.renderthread`). The motion blur is shortened by half. The price is latency: the drawn frame is shown
+about half a frame later than without the generation, plus the time of the interpolation (about 4 ms at 3200×1800 on an M3 Max),
+and macOS has no Reflex to take some of it back. `x3` and `x4` are taken as `x2`, since MetalFX makes one
 frame between two.
 
 Where it can't be had (macOS before 26, a GPU the interpolator doesn't support, MoltenVK without `VK_EXT_metal_objects`, or

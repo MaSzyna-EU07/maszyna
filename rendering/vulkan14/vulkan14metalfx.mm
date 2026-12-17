@@ -206,9 +206,10 @@ struct MetalFx::State
 		return true;
 	}
 
-	// the frame between the frame before and this one encoded into buffer, unless the interpolator can't be had
+	// the frame between the frame before and this one encoded into buffer, unless the interpolator can't be had. returns: whether
+	// it was
 	API_AVAILABLE(macos(26.0))
-	void interpolate(InterpolationInputs const &inputs, id<MTLCommandBuffer> const buffer)
+	bool interpolate(InterpolationInputs const &inputs, id<MTLCommandBuffer> const buffer)
 	{
 		auto const colour{texture(inputs.colour)};
 		auto const previous{texture(inputs.previous)};
@@ -218,11 +219,11 @@ struct MetalFx::State
 		if ((colour == nil) || (previous == nil) || (depth == nil) || (motion == nil) || (output == nil))
 		{
 			failInterpolation("metalfx: the metal textures of the images of the frame interpolation can't be had");
-			return;
+			return false;
 		}
 		if (false == makeInterpolator(colour, previous, depth, motion, output))
 		{
-			return;
+			return false;
 		}
 		id<MTLFXFrameInterpolator> const current{interpolator};
 		current.colorTexture = colour;
@@ -244,6 +245,22 @@ struct MetalFx::State
 		current.depthReversed = YES;
 		current.shouldResetHistory = inputs.reset;
 		[current encodeToCommandBuffer:buffer];
+		return true;
+	}
+
+	// where no frame was interpolated, its image gets the frame drawn, which is then shown twice rather than what the memory of the
+	// image held
+	void copyDrawn(InterpolationInputs const &inputs, id<MTLCommandBuffer> const buffer)
+	{
+		auto const colour{texture(inputs.colour)};
+		auto const output{texture(inputs.output)};
+		if ((colour == nil) || (output == nil) || (colour.pixelFormat != output.pixelFormat) || (colour.width != output.width) || (colour.height != output.height))
+		{
+			return;
+		}
+		id<MTLBlitCommandEncoder> const blit{[buffer blitCommandEncoder]};
+		[blit copyFromTexture:colour toTexture:output];
+		[blit endEncoding];
 	}
 };
 
@@ -502,13 +519,18 @@ void MetalFx::EncodeInterpolation(InterpolationInputs const &inputs, std::uint64
 	}
 	buffer.label = @"metalfx frame interpolation";
 	[buffer encodeWaitForEvent:s.event value:waitValue];
+	auto interpolated{false};
 	if (@available(macOS 26.0, *))
 	{
 		if (Interpolating())
 		{
-			s.interpolate(inputs, buffer);
+			interpolated = s.interpolate(inputs, buffer);
 			State::measure(buffer, s.interpolationTime);
 		}
+	}
+	if (false == interpolated)
+	{
+		s.copyDrawn(inputs, buffer);
 	}
 	[buffer encodeSignalEvent:s.event value:signalValue];
 	[buffer commit];

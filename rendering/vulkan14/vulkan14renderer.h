@@ -484,6 +484,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the second split of the frame and drawn to the window before the frame drawn
 	bool prepareMetalfxGeneration(std::size_t const index);
 	void renderMetalfxGeneration(std::size_t const index);
+	// the output of the viewport copied for the frame interpolation of the next frame, in every frame drawn while it's on (nothing
+	// while it's off)
+	void keepMetalfxOutput(std::size_t const index);
 #endif
 	// the light buffer of the pass: the sun, the ambient light, the fog, the headlights, the lamps (the clustered lights)
 	void update_lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
