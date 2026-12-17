@@ -800,7 +800,8 @@ void suspension_flag( suspension_reader &Suspension, bool &Flag, std::string con
 }
 
 // jedna liczba, którą Valid przyjmuje; inaczej komunikat i Fallback
-bool suspension_number( suspension_reader &Suspension, double &Value, bool ( *Valid )( double ), std::string const &Reason, double const Fallback ) {
+template<typename Validator>
+bool suspension_number( suspension_reader &Suspension, double &Value, Validator const &Valid, std::string const &Reason, double const Fallback ) {
     if( Suspension.list.size() == 1 && to_number( Suspension.list[ 0 ], Value ) && Valid( Value ) ) { return true; }
     Suspension.reader.report( Suspension.entry.name, Reason );
     Value = Fallback;
@@ -881,7 +882,8 @@ void suspension_sign( suspension_reader &Suspension ) {
     entry.sign_skin = 1;
     entry.sign_back = false;
     entry.sign_above = false;
-    for( std::size_t k = 1; good_sign && k < list.size(); ++k ) {
+    for( std::size_t k = 1; k < list.size(); ++k ) {
+        if( false == good_sign ) { break; }
         if( list[ k ] == "back" && false == entry.sign_back ) { entry.sign_back = true; }
         else if( list[ k ] == "above" && false == entry.sign_above ) { entry.sign_above = true; }
         else if( k == 1 && list[ k ].size() == 1 && list[ k ][ 0 ] >= '1' && list[ k ][ 0 ] - '0' <= sign_skins( *kind ) ) { entry.sign_skin = list[ k ][ 0 ] - '0'; }
