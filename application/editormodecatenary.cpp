@@ -1594,6 +1594,99 @@ void catenary_editor::catenary_scan()
 	}
 }
 
+namespace
+{
+// the track and the ones joined to it, Hops of them each way (a line is often made of short paths)
+std::vector<TTrack *> tracks_around(TTrack *Track, int const Hops)
+{
+	std::vector<TTrack *> tracks{Track};
+	for (int way = 0; way < 2; ++way)
+	{
+		TTrack const *came{Track};
+		auto *next{way == 0 ? Track->trNext : Track->trPrev};
+		for (int hop = 0; hop < Hops && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
+		{
+			tracks.push_back(next);
+			// onwards from the end it wasn't entered by
+			auto *const onward{next->trNext != came ? next->trNext : next->trPrev};
+			came = next;
+			next = onward;
+		}
+	}
+	return tracks;
+}
+
+// how far the point of the curve is from the circle of the radius around From
+double circle_gap(bezier const &Curve, glm::dvec2 const &From, double const Radius, double const At)
+{
+	return glm::length(plan_of(Curve.point(At)) - From) - Radius;
+}
+
+// the parameters where the curve crosses the circle of the radius around From, in the order of the samples along it
+std::vector<double> circle_crossings(bezier const &Curve, glm::dvec2 const &From, double const Radius)
+{
+	std::vector<double> roots;
+	auto const samples{std::clamp(static_cast<int>(Curve.plan_length() / 2.0), 16, 512)};
+	auto previous{circle_gap(Curve, From, Radius, 0.0)};
+	for (int k = 1; k <= samples; ++k)
+	{
+		auto const t{static_cast<double>(k) / samples};
+		auto const current{circle_gap(Curve, From, Radius, t)};
+		if ((previous <= 0.0) != (current <= 0.0))
+		{
+			auto low{static_cast<double>(k - 1) / samples};
+			auto high{t};
+			for (int i = 0; i < 40; ++i)
+			{
+				auto const middle{0.5 * (low + high)};
+				if ((circle_gap(Curve, From, Radius, middle) <= 0.0) == (previous <= 0.0))
+					low = middle;
+				else
+					high = middle;
+			}
+			roots.push_back(0.5 * (low + high));
+		}
+		previous = current;
+	}
+	return roots;
+}
+
+// where the curve crosses the circle of the radius Distance around From ahead (the way Forward points), the crossing nearest to
+// Target; true when one is nearer than Best (then Best and Parameter are set)
+bool nearest_crossing(bezier const &Curve, glm::dvec2 const &From, glm::dvec2 const &Forward, glm::dvec2 const &Target, double const Distance, double &Best, double &Parameter)
+{
+	auto found{false};
+	for (auto const root : circle_crossings(Curve, From, Distance))
+	{
+		auto const point{plan_of(Curve.point(root))};
+		// ahead only, the nearest to the straight line on
+		if (auto const miss{glm::length(point - Target)}; glm::dot(point - From, Forward) > 0.0 && miss < Best)
+		{
+			Best = miss;
+			Parameter = root;
+			found = true;
+		}
+	}
+	return found;
+}
+
+// the same crossing nearest to the cursor, in any direction
+bool crossing_nearest_to(bezier const &Curve, glm::dvec2 const &From, double const Radius, glm::dvec2 const &Cursor, double &Best, double &Parameter)
+{
+	auto found{false};
+	for (auto const root : circle_crossings(Curve, From, Radius))
+	{
+		if (auto const distance{glm::length(plan_of(Curve.point(root)) - Cursor)}; distance < Best)
+		{
+			Best = distance;
+			Parameter = root;
+			found = true;
+		}
+	}
+	return found;
+}
+} // namespace
+
 bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Parameter) const
 {
 	auto const &tool{m_catenary};
@@ -1608,64 +1701,24 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	if (target <= 1.0 || glm::length(cursor - from) - target > 0.5 * target)
 		return false;
 	// the track under the cursor and the ones joined to it, a few each way (a line is often made of short paths)
-	std::vector tracks{Track};
-	for (int way = 0; way < 2; ++way)
-	{
-		TTrack const *came{Track};
-		auto *next{way == 0 ? Track->trNext : Track->trPrev};
-		for (int hop = 0; hop < 8 && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
-		{
-			tracks.push_back(next);
-			// onwards from the end it wasn't entered by
-			auto *const onward{next->trNext != came ? next->trNext : next->trPrev};
-			came = next;
-			next = onward;
-		}
-	}
 	// where the chord from the last pole is as long as wanted: the place nearest to the cursor
 	auto best{std::numeric_limits<double>::max()};
 	auto found{false};
-	for (auto *track : tracks)
+	for (auto *track : tracks_around(Track, 8))
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
 			bezier const curve{track->m_paths[path]};
-			auto const length{curve.plan_length()};
-			if (geometry::plan_distance(curve.point(0.5), glm::dvec3{from.x, 0.0, from.y}) > 0.5 * length + target + 1.0)
+			if (geometry::plan_distance(curve.point(0.5), glm::dvec3{from.x, 0.0, from.y}) > 0.5 * curve.plan_length() + target + 1.0)
 				continue;
-			auto const gap = [&](double const At) { return glm::length(plan_of(curve.point(At)) - from) - target; };
-			auto const samples{std::clamp(static_cast<int>(length / 2.0), 16, 512)};
-			auto previous{gap(0.0)};
-			for (int k = 1; k <= samples; ++k)
+			if (double root{0.0}; crossing_nearest_to(curve, from, target, cursor, best, root))
 			{
-				auto const t{static_cast<double>(k) / samples};
-				auto const current{gap(t)};
-				if ((previous <= 0.0) != (current <= 0.0))
-				{
-					auto low{static_cast<double>(k - 1) / samples};
-					auto high{t};
-					for (int i = 0; i < 40; ++i)
-					{
-						auto const middle{0.5 * (low + high)};
-						if ((gap(middle) <= 0.0) == (previous <= 0.0))
-							low = middle;
-						else
-							high = middle;
-					}
-					auto const root{0.5 * (low + high)};
-					auto const distance{glm::length(plan_of(curve.point(root)) - cursor)};
-					if (distance < best)
-					{
-						best = distance;
-						Track = track;
-						Path = path;
-						Parameter = root;
-						found = true;
-					}
-				}
-				previous = current;
+				Track = track;
+				Path = path;
+				Parameter = root;
+				found = true;
 			}
 		}
 	}
@@ -4967,65 +5020,23 @@ bool catenary_editor::catenary_track_ahead(TTrack *&Track, int &Path, double &Pa
 		return true;
 	auto const from{plan_of(From)};
 	auto const target{from + Forward * Distance};
-	// the track and the ones joined to it, far enough for the whole overlap (up to about 190 m each way)
-	std::vector<TTrack *> tracks{Track};
-	for (int way = 0; way < 2; ++way)
-	{
-		auto *came{Track};
-		auto *next{way == 0 ? Track->trNext : Track->trPrev};
-		for (int hop = 0; hop < 24 && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
-		{
-			tracks.push_back(next);
-			auto *const onward{next->trNext != came ? next->trNext : next->trPrev};
-			came = next;
-			next = onward;
-		}
-	}
 	auto best{std::numeric_limits<double>::max()};
 	auto found{false};
-	for (auto *track : tracks)
+	for (auto *track : tracks_around(Track, 24))
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
 			bezier const curve{track->m_paths[path]};
-			auto const length{curve.plan_length()};
-			if (geometry::plan_distance(curve.point(0.5), glm::dvec3{from.x, 0.0, from.y}) > 0.5 * length + Distance + 1.0)
+			if (geometry::plan_distance(curve.point(0.5), glm::dvec3{from.x, 0.0, from.y}) > 0.5 * curve.plan_length() + Distance + 1.0)
 				continue;
-			auto const gap = [&](double const At) { return glm::length(plan_of(curve.point(At)) - from) - Distance; };
-			auto const samples{std::clamp(static_cast<int>(length / 2.0), 16, 512)};
-			auto previous{gap(0.0)};
-			for (int k = 1; k <= samples; ++k)
+			if (double root{0.0}; nearest_crossing(curve, from, Forward, target, Distance, best, root))
 			{
-				auto const t{static_cast<double>(k) / samples};
-				auto const current{gap(t)};
-				if ((previous <= 0.0) != (current <= 0.0))
-				{
-					auto low{static_cast<double>(k - 1) / samples};
-					auto high{t};
-					for (int i = 0; i < 40; ++i)
-					{
-						auto const middle{0.5 * (low + high)};
-						if ((gap(middle) <= 0.0) == (previous <= 0.0))
-							low = middle;
-						else
-							high = middle;
-					}
-					auto const root{0.5 * (low + high)};
-					auto const point{plan_of(curve.point(root))};
-					// ahead only, the nearest to the straight line on
-					if (glm::dot(point - from, Forward) > 0.0)
-						if (auto const miss{glm::length(point - target)}; miss < best)
-						{
-							best = miss;
-							Track = track;
-							Path = path;
-							Parameter = root;
-							found = true;
-						}
-				}
-				previous = current;
+				Track = track;
+				Path = path;
+				Parameter = root;
+				found = true;
 			}
 		}
 	}
