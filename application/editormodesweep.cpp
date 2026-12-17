@@ -138,6 +138,67 @@ bool same_pieces(std::vector<segment_data> const &A, std::vector<segment_data> c
 	return true;
 }
 
+// a piece of a model along a curve lying on a path of a track, along it or against it
+struct PieceOnPath
+{
+	std::size_t piece{0};
+	int path{0};
+	bool reversed{false};
+};
+
+struct PieceOnTrack
+{
+	std::size_t piece{0};
+	TTrack *track{nullptr};
+	int path{0};
+	bool reversed{false};
+};
+
+// the paths of the track the pieces lie on
+std::vector<PieceOnPath> piecesOnTrack(std::vector<segment_data> const &Pieces, TTrack const &Track)
+{
+	std::vector<PieceOnPath> found;
+	for (std::size_t i = 0; i < Pieces.size(); ++i)
+		for (int path = 0; path < static_cast<int>(Track.m_paths.size()); ++path)
+		{
+			auto const along{same_piece(Pieces[i], Track.m_paths[path])};
+			if (along || same_piece(Pieces[i], reversed(Track.m_paths[path])))
+				found.push_back({i, path, false == along});
+		}
+	return found;
+}
+
+// the paths of all the tracks of the scenery the pieces lie on
+std::vector<PieceOnTrack> piecesOnPaths(std::vector<segment_data> const &Pieces)
+{
+	std::vector<PieceOnTrack> found;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (auto const &lying : piecesOnTrack(Pieces, *track))
+			found.push_back({lying.piece, track, lying.path, lying.reversed});
+	}
+	return found;
+}
+
+int nearestPath(TTrack const *track, glm::dvec3 const &Point)
+{
+	auto nearest{0};
+	auto best{std::numeric_limits<double>::max()};
+	for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
+	{
+		bezier const curve{track->m_paths[i]};
+		for (int k = 0; k <= 32; ++k)
+			if (auto const distance{plan_distance(curve.point(k / 32.0), Point)}; distance < best)
+			{
+				best = distance;
+				nearest = i;
+			}
+	}
+	return nearest;
+}
+
 } // namespace
 
 void editor_mode::sweep_scan_models()
@@ -495,18 +556,7 @@ bool editor_mode::sweep_press_at(glm::dvec3 const &Point, bool const Anywhere)
 	auto *track{selected_track()};
 	if (track != nullptr && track->eType == tt_Switch && track->m_paths.size() > 1 && tool.curve_pieces.size() == 1)
 	{
-		auto nearest{0};
-		auto best{std::numeric_limits<double>::max()};
-		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
-		{
-			bezier const curve{track->m_paths[i]};
-			for (int k = 0; k <= 32; ++k)
-				if (auto const distance{plan_distance(curve.point(k / 32.0), Point)}; distance < best)
-				{
-					best = distance;
-					nearest = i;
-				}
-		}
+		auto const nearest{nearestPath(track, Point)};
 		tool.curve = {track->m_paths[nearest]};
 		tool.curve_pieces = {{track, nearest, true}};
 		sweep_outline();
@@ -592,17 +642,9 @@ void editor_mode::sweeps_captured(TTrack const &Track)
 	{
 		if (sweep == nullptr || sweep->m_editorremoved)
 			continue;
-		auto const &pieces{sweep->definition().pieces};
-		for (std::size_t i = 0; i < pieces.size(); ++i)
-			for (int path = 0; path < static_cast<int>(Track.m_paths.size()); ++path)
-			{
-				bool const along{same_piece(pieces[i], Track.m_paths[path])};
-				bool const against{false == along && same_piece(pieces[i], reversed(Track.m_paths[path]))};
-				if (false == along && false == against)
-					continue;
-				if (std::none_of(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep && Link.piece == i; }))
-					m_sweep_links.emplace_back(sweep, i, const_cast<TTrack *>(&Track), path, against);
-			}
+		for (auto const &lying : piecesOnTrack(sweep->definition().pieces, Track))
+			if (std::none_of(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep && Link.piece == lying.piece; }))
+				m_sweep_links.emplace_back(sweep, lying.piece, const_cast<TTrack *>(&Track), lying.path, lying.reversed);
 	}
 }
 
@@ -611,19 +653,8 @@ void editor_mode::sweep_relink(sweep_node const &Sweep)
 	m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == &Sweep; }).begin(), m_sweep_links.end());
 	if (Sweep.m_editorremoved)
 		return;
-	auto const &pieces{Sweep.definition().pieces};
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved)
-			continue;
-		for (std::size_t i = 0; i < pieces.size(); ++i)
-			for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-			{
-				auto const along{same_piece(pieces[i], track->m_paths[path])};
-				if (along || same_piece(pieces[i], reversed(track->m_paths[path])))
-					m_sweep_links.emplace_back(const_cast<sweep_node *>(&Sweep), i, track, path, false == along);
-			}
-	}
+	for (auto const &lying : piecesOnPaths(Sweep.definition().pieces))
+		m_sweep_links.emplace_back(const_cast<sweep_node *>(&Sweep), lying.piece, lying.track, lying.path, lying.reversed);
 }
 
 void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
@@ -660,19 +691,8 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 			continue;
 		sweep->mark_dirty();
 		m_sweep_links.erase(std::ranges::remove_if(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == sweep; }).begin(), m_sweep_links.end());
-		auto const &pieces{sweep->definition().pieces};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			for (std::size_t i = 0; i < pieces.size(); ++i)
-				for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-				{
-					auto const along{same_piece(pieces[i], track->m_paths[path])};
-					if (along || same_piece(pieces[i], reversed(track->m_paths[path])))
-						m_sweep_links.emplace_back(sweep, i, track, path, false == along);
-				}
-		}
+		for (auto const &lying : piecesOnPaths(sweep->definition().pieces))
+			m_sweep_links.emplace_back(sweep, lying.piece, lying.track, lying.path, lying.reversed);
 	}
 }
 
@@ -1078,40 +1098,59 @@ double along_anchor(sweep_node const &Sweep, int const Anchor, glm::dvec3 const 
 	}
 }
 
-// of the paths joined on at the end of the piece and going on from it, which aren't on the line yet, the one nearest to the target
-std::optional<segment_data> path_beyond(segment_data const &Edge, std::vector<segment_data> const &Taken, glm::dvec3 const &Target)
+// what is known of the search for the path joined on at the end of a piece, and what's been found so far
+struct PathSearch
 {
-	auto const end{Edge.points[segment_data::point::end]};
-	auto const heading{flat(bezier{Edge}.first(1.0))};
+	glm::dvec3 end;
+	glm::dvec3 heading;
+	std::vector<segment_data> const &taken;
+	glm::dvec3 const &target;
 	std::optional<segment_data> best;
-	auto bestscore{std::numeric_limits<double>::max()};
-	for (auto *track : simulation::Paths.sequence())
+	double bestscore{std::numeric_limits<double>::max()};
+
+	// how near the candidate comes to the target; none if it doesn't go on from the end, is on the line already or turns too sharply
+	std::optional<double> score(segment_data const &Candidate) const
 	{
-		if (track == nullptr || track->m_editorremoved || track->eType == tt_Table || false == editor_track::is_supported(*track))
-			continue;
-		for (auto const &path : track->m_paths)
+		if (glm::distance(Candidate.points[segment_data::point::start], end) > 0.05)
+			return std::nullopt;
+		if (std::any_of(taken.begin(), taken.end(), [&](segment_data const &Piece) { return same_piece(Piece, Candidate) || same_piece(Piece, reversed(Candidate)); }))
+			return std::nullopt;
+		bezier const curve{Candidate};
+		auto const turn{glm::dot(heading, flat(curve.first(0.0)))};
+		if (turn < 0.5)
+			return std::nullopt;
+		auto nearest{std::numeric_limits<double>::max()};
+		for (int k = 0; k <= 32; ++k)
+			nearest = std::min(nearest, plan_distance(curve.point(k / 32.0), target));
+		return nearest;
+	}
+
+	void consider(TTrack const &Track)
+	{
+		for (auto const &path : Track.m_paths)
 			for (auto const forward : {true, false})
 			{
 				auto const candidate{forward ? path : reversed(path)};
-				if (glm::distance(candidate.points[segment_data::point::start], end) > 0.05)
-					continue;
-				if (std::any_of(Taken.begin(), Taken.end(), [&](segment_data const &Piece) { return same_piece(Piece, candidate) || same_piece(Piece, reversed(candidate)); }))
-					continue;
-				bezier const curve{candidate};
-				auto const turn{glm::dot(heading, flat(curve.first(0.0)))};
-				if (turn < 0.5)
-					continue;
-				auto score{std::numeric_limits<double>::max()};
-				for (int k = 0; k <= 32; ++k)
-					score = std::min(score, plan_distance(curve.point(k / 32.0), Target));
-				if (score < bestscore)
+				if (auto const nearest{score(candidate)}; nearest.has_value() && *nearest < bestscore)
 				{
-					bestscore = score;
+					bestscore = *nearest;
 					best = candidate;
 				}
 			}
 	}
-	return best;
+};
+
+// of the paths joined on at the end of the piece and going on from it, which aren't on the line yet, the one nearest to the target
+std::optional<segment_data> path_beyond(segment_data const &Edge, std::vector<segment_data> const &Taken, glm::dvec3 const &Target)
+{
+	PathSearch search{Edge.points[segment_data::point::end], flat(bezier{Edge}.first(1.0)), Taken, Target, {}, std::numeric_limits<double>::max()};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || track->eType == tt_Table || false == editor_track::is_supported(*track))
+			continue;
+		search.consider(*track);
+	}
+	return search.best;
 }
 
 // distance along the line of the copies to the point beside it, carried on straight beyond its ends
@@ -1258,6 +1297,40 @@ int copies_of(sweep_node const &Sweep, double const Own)
 	return state.bend ? std::max(1, static_cast<int>(std::round(stretch / length))) : static_cast<int>(std::floor(stretch / length + 1e-6)) + 1;
 }
 
+template <typename Bend>
+bool bendSourceOfModel(TAnimModel *model, Bend &Source)
+{
+	if (model->from_template() || false == scene::Layers.editable(model))
+		return false;
+	std::string text;
+	model->export_as_text(text);
+	std::istringstream words(text);
+	std::string token;
+	double number;
+	while (words >> token && token != "model")
+		;
+	words >> number >> number >> number >> number >> Source.file;
+	words >> std::ws;
+	if (words.peek() == '"')
+	{
+		words.get();
+		std::getline(words, Source.skin, '"');
+	}
+	else
+		words >> Source.skin;
+	if (Source.file.empty() || Source.file == "none")
+		return false;
+	auto const angles{glm::dvec3(model->Angles())};
+	Source.transform = glm::translate(glm::dmat4(1.0), model->location());
+	Source.transform = glm::rotate(Source.transform, glm::radians(angles.y), glm::dvec3{0.0, 1.0, 0.0});
+	Source.transform = glm::rotate(Source.transform, glm::radians(angles.x), glm::dvec3{1.0, 0.0, 0.0});
+	Source.transform = glm::rotate(Source.transform, glm::radians(angles.z), glm::dvec3{0.0, 0.0, 1.0});
+	Source.scale = glm::dvec3(model->Scale());
+	Source.layer = model->layer();
+	Source.model = model;
+	return true;
+}
+
 } // namespace
 
 bool editor_mode::bend_source_of_selection(bend_source &Source) const
@@ -1265,35 +1338,7 @@ bool editor_mode::bend_source_of_selection(bend_source &Source) const
 	Source = bend_source{};
 	if (auto *model = dynamic_cast<TAnimModel *>(m_node))
 	{
-		if (model->from_template() || false == scene::Layers.editable(model))
-			return false;
-		std::string text;
-		model->export_as_text(text);
-		std::istringstream words(text);
-		std::string token;
-		double number;
-		while (words >> token && token != "model")
-			;
-		words >> number >> number >> number >> number >> Source.file;
-		words >> std::ws;
-		if (words.peek() == '"')
-		{
-			words.get();
-			std::getline(words, Source.skin, '"');
-		}
-		else
-			words >> Source.skin;
-		if (Source.file.empty() || Source.file == "none")
-			return false;
-		auto const angles{glm::dvec3(model->Angles())};
-		Source.transform = glm::translate(glm::dmat4(1.0), model->location());
-		Source.transform = glm::rotate(Source.transform, glm::radians(angles.y), glm::dvec3{0.0, 1.0, 0.0});
-		Source.transform = glm::rotate(Source.transform, glm::radians(angles.x), glm::dvec3{1.0, 0.0, 0.0});
-		Source.transform = glm::rotate(Source.transform, glm::radians(angles.z), glm::dvec3{0.0, 0.0, 1.0});
-		Source.scale = glm::dvec3(model->Scale());
-		Source.layer = model->layer();
-		Source.model = model;
-		return true;
+		return bendSourceOfModel(model, Source);
 	}
 	if (m_instance == 0 || false == m_include.placement || false == m_include.issue.empty() || false == scene::Layers.removable(m_instance))
 		return false;
@@ -2326,23 +2371,48 @@ void editor_mode::render_bend()
 	ImGui::PopID();
 }
 
+namespace
+{
+
+template <typename Tool>
+void drawBendEnds(Tool const &tool, std::array<glm::dvec3, 2> const &ends, screen_projection const &projection, ImDrawList *drawlist)
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		ImVec2 end;
+		if (false == projection.project(ends[i], end))
+			continue;
+		auto const lit{tool.over_end == i + 1 || tool.dragging == i + 4};
+		drawlist->AddRectFilled(ImVec2(end.x - 7.0f, end.y - 7.0f), ImVec2(end.x + 7.0f, end.y + 7.0f), lit ? IM_COL32(255, 190, 60, 230) : IM_COL32(255, 160, 40, 150));
+		drawlist->AddRect(ImVec2(end.x - 7.0f, end.y - 7.0f), ImVec2(end.x + 7.0f, end.y + 7.0f), IM_COL32(255, 160, 40, 255), 0.0f, 0, 2.0f);
+	}
+}
+
+template <typename Tool>
+void drawBendLabel(Tool const &tool)
+{
+	auto const &io{ImGui::GetIO()};
+	auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
+	auto const labelsize{ImGui::CalcTextSize(tool.label.c_str())};
+	auto const detailsize{tool.details.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(tool.details.c_str())};
+	ImVec2 const size{std::max(labelsize.x, detailsize.x), labelsize.y + (tool.details.empty() ? 0.0f : detailsize.y + 4.0f)};
+	ImVec2 position{io.MousePos.x + 18.0f, io.MousePos.y + 18.0f};
+	position.x = std::min(position.x, io.DisplaySize.x - size.x - 10.0f);
+	position.y = std::min(position.y, io.DisplaySize.y - size.y - 10.0f);
+	foreground->AddRectFilled(ImVec2(position.x - 6.0f, position.y - 4.0f), ImVec2(position.x + size.x + 6.0f, position.y + size.y + 4.0f), IM_COL32(0, 0, 0, 170), 4.0f);
+	foreground->AddText(position, IM_COL32(40, 220, 255, 255), tool.label.c_str());
+	if (false == tool.details.empty())
+		foreground->AddText(ImVec2(position.x, position.y + labelsize.y + 4.0f), IM_COL32(255, 255, 255, 235), tool.details.c_str());
+}
+
+} // namespace
+
 void editor_mode::draw_bend_overlay() const
 {
 	auto const &tool{m_bend};
 	if (false == tool.label.empty())
 	{
-		auto const &io{ImGui::GetIO()};
-		auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
-		auto const labelsize{ImGui::CalcTextSize(tool.label.c_str())};
-		auto const detailsize{tool.details.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(tool.details.c_str())};
-		ImVec2 const size{std::max(labelsize.x, detailsize.x), labelsize.y + (tool.details.empty() ? 0.0f : detailsize.y + 4.0f)};
-		ImVec2 position{io.MousePos.x + 18.0f, io.MousePos.y + 18.0f};
-		position.x = std::min(position.x, io.DisplaySize.x - size.x - 10.0f);
-		position.y = std::min(position.y, io.DisplaySize.y - size.y - 10.0f);
-		foreground->AddRectFilled(ImVec2(position.x - 6.0f, position.y - 4.0f), ImVec2(position.x + size.x + 6.0f, position.y + size.y + 4.0f), IM_COL32(0, 0, 0, 170), 4.0f);
-		foreground->AddText(position, IM_COL32(40, 220, 255, 255), tool.label.c_str());
-		if (false == tool.details.empty())
-			foreground->AddText(ImVec2(position.x, position.y + labelsize.y + 4.0f), IM_COL32(255, 255, 255, 235), tool.details.c_str());
+		drawBendLabel(tool);
 	}
 	if (auto const *model{dynamic_cast<TAnimModel const *>(m_node)}; model != nullptr && tool.edited == nullptr && false == tool.tracks.empty() && tool.tracks_for == static_cast<void const *>(model))
 	{
@@ -2363,15 +2433,7 @@ void editor_mode::draw_bend_overlay() const
 	if (tool.edited != nullptr && false == tool.edited->m_editorremoved)
 	{
 		auto const ends{bend_ends(*tool.edited)};
-		for (int i = 0; i < 2; ++i)
-		{
-			ImVec2 end;
-			if (false == projection.project(ends[i], end))
-				continue;
-			auto const lit{tool.over_end == i + 1 || tool.dragging == i + 4};
-			drawlist->AddRectFilled(ImVec2(end.x - 7.0f, end.y - 7.0f), ImVec2(end.x + 7.0f, end.y + 7.0f), lit ? IM_COL32(255, 190, 60, 230) : IM_COL32(255, 160, 40, 150));
-			drawlist->AddRect(ImVec2(end.x - 7.0f, end.y - 7.0f), ImVec2(end.x + 7.0f, end.y + 7.0f), IM_COL32(255, 160, 40, 255), 0.0f, 0, 2.0f);
-		}
+		drawBendEnds(tool, ends, projection, drawlist);
 	}
 	glm::dvec3 marker;
 	if (tool.edited != nullptr && false == tool.edited->m_editorremoved)
