@@ -231,7 +231,7 @@ void store::record(std::string const &Vehicle, reading const &Odometer, day cons
 	if (lookup == m_states.end()) {
 		if (false == Odometer.moved())
 			return;
-		m_states.emplace(Vehicle, recorded);
+		m_states.try_emplace(Vehicle, recorded);
 		m_modified = true;
 		return;
 	}
@@ -377,7 +377,7 @@ store &states() {
 		std::ifstream input{file(), std::ios::binary};
 		if (input.is_open()) {
 			auto const count{result.read(input)};
-			WriteLog("Odometer states of " + std::to_string(count) + " vehicles read from \"" + file().string() + "\"");
+			WriteLog(std::format("Odometer states of {} vehicles read from \"{}\"", count, file().string()));
 		}
 		return result;
 	}();
@@ -454,7 +454,7 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// written aside first, a crash in the middle of a write doesn't lose the states. the file aside is this process'
 	// own, the other simulations write theirs
 	auto temporary{File};
-	temporary += "." + std::to_string(process_id()) + ".tmp";
+	temporary += std::format(".{}.tmp", process_id());
 	if (false == write_aside(States, temporary, File))
 		return false;
 	if (auto const placed{put_in_place(temporary, File)}; placed) {
