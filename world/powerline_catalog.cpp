@@ -992,7 +992,7 @@ Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
 Source const *Catalog::FindSource(std::string_view Id) const
 {
 	auto const found{std::ranges::find(sourceList, Id, &Source::id)};
-	return found != sourceList.end() ? &*found : nullptr;
+	return found != sourceList.end() ? std::to_address(found) : nullptr;
 }
 
 std::optional<double> Catalog::EmbedmentDepth(PoleFamily const Family) const
