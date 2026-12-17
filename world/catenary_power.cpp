@@ -276,7 +276,7 @@ void circuit::factor_island( std::size_t const Island ) {
                         next.push_back( link.first );
                     }
                 }
-                std::sort( next.begin(), next.end(), [ & ]( std::size_t const A, std::size_t const B ) { return degree( A ) < degree( B ); } );
+                std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return degree( A ) < degree( B ); } );
                 order.insert( order.end(), next.begin(), next.end() );
             }
         }

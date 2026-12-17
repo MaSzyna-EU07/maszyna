@@ -593,7 +593,7 @@ void earthing_holder_entry( earthing_reader &Earthing ) {
         if( false == holder_item( Earthing, holder ) ) { break; }
     }
     // sekcja: słupy znane dopiero po wczytaniu łańcuchów, nie sprawdzane tutaj
-    if( line.poles.empty() || std::find( line.poles.begin(), line.poles.end(), holder.pole ) != line.poles.end() ) { line.set_holder( holder ); }
+    if( line.poles.empty() || std::ranges::find( line.poles, holder.pole ) != line.poles.end() ) { line.set_holder( holder ); }
     else { reader.report( line.name, "holder of pole \"" + holder.pole + "\", which isn't on the earthing" ); }
 }
 
