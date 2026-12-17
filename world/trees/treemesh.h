@@ -11,9 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 // the geometry of a tree made from its skeleton, at one level of detail: the bark of the branches as tubes, the leaves and the
 // sprays of needles as folded diamonds of two triangles near and as clumps further off (there's no alpha anywhere, the textures
-// give them their look), the flowers and the fruits. the foliage is lit out of the crown and shaded by its depth in it. every
-// vertex knows its bone for the wind; the triangles of the leaves are in the order of their rank, so the renderer drops the leaves
-// of the autumn one by one by drawing fewer of them. engine-free
+// give them their look), the flowers and the fruits; the leaves and the petals are written once and seen from both sides
+// (mesh_part::two_sided). the foliage is lit out of the crown and shaded by its depth in it. every vertex knows its bone, and how
+// it goes in the wind (flex, phase), which the export writes into the userdata of the model (sway_of()); the leaves are in the order
+// of their rank, and the time of the year keeps those below its share of them (writeLeaves()). engine-free
 
 #include <array>
 #include <cstdint>

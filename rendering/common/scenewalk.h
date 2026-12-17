@@ -170,6 +170,11 @@ class scene_walk
 	bool Render(TDynamicObject *Dynamic);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
+	// the square of the distance the levels of detail of the submodel walked are picked by: TSubModel::fSquareDist, but in the shadows
+	// of a tree of TreeGenX with treegenx.shadowlod no nearer than the end of its nearest level (trees::shadow_square_distance())
+	float Level_Square_Distance() const;
+	// whether the submodel walked is drawn at that distance
+	bool Drawn_At_Distance(TSubModel const *Submodel) const;
 	void Render(TSubModel *Submodel);
 	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
 	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);

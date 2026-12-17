@@ -427,7 +427,7 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     // the script screens drawn as displays, see gl::scene_ubs and screen_display.glsl
     vec4 screen_display;
     vec4 screen_white_balance;
-    // the wind of the trees in the frame the velocities point to (the vulkan renderer only), see gl::scene_ubs
+    // the wind of the trees in the frame the velocities of the colour pass point to, see gl::scene_ubs and tree_sway.glsl
     vec4 tree_wind_past;
 };
 
