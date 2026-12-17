@@ -222,6 +222,7 @@ set(SOURCES
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
 "world/deer.cpp"
+"world/animals.cpp"
 "world/sparrows.cpp"
 "world/ravens.cpp"
 "vehicle/AirCoupler.cpp"

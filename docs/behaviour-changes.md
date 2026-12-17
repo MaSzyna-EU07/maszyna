@@ -549,6 +549,13 @@ existing data.
   the ground. Notices: players, without changing anything; the log has `Sparrows ...` lines. Needs: the model
   `models/animals/wrobel_lot` with its `.mat` and VAT textures (in the SVN); without it there are no sparrows, with one
   line in the log.
+- **Ravens in the sky** (#892, new, on by default). In the daytime and not in a heavy rain, loose flocks of ravens fly
+  across the track ahead of the train, mostly slantwise and away from it, now and then along it towards the train:
+  up to `ravens.maxflocks` flocks at once (default 4), up to `ravens.flocksize` ravens in one (default 12), the next one
+  within `ravens.interval` seconds (default 20). `ravens no` turns them off. Like the deer, they are not part of the
+  scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
+  Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
+  ravens, with one line in the log.
 
 ## Editor
 

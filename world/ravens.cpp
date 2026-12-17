@@ -20,11 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "model/AnimModel.h"
-#include "model/MdlMngr.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
-#include "simulation/simulationenvironment.h"
-#include "rendering/renderer.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
@@ -97,31 +94,9 @@ constexpr double Flocks0{1.0};
 constexpr double Next0{8.0};
 constexpr double First0{3.0};
 constexpr double First1{10.0};
-// the sun this far below the horizon is the night, degrees; a rain heavier than this (the overcast past 1) keeps them in
-constexpr double Night{-4.0};
-constexpr double Heavyrain{1.5};
-
-glm::dvec3 turnedBy(glm::dvec3 const &Vector, double const Angle)
-{
-	auto const angle{Angle * std::numbers::pi / 180.0};
-	return {Vector.x * std::cos(angle) - Vector.z * std::sin(angle), 0.0, Vector.x * std::sin(angle) + Vector.z * std::cos(angle)};
-}
-
-// the left of a level heading
-glm::dvec3 leftSide(glm::dvec3 const &Heading)
-{
-	return {Heading.z, 0.0, -Heading.x};
-}
-
-// the ravens fly: in the daytime, not in a heavy rain
-bool ravenWeather()
-{
-	if (simulation::Environment.sun().getAngle() < Night)
-	{
-		return false;
-	}
-	return (Global.Weather != "rain:") || (Global.Overcast <= Heavyrain);
-}
+// a place ahead no farther than Ahead0 metres is looked for this many times, nearer by Nearer each time
+constexpr int Tries{7};
+constexpr double Nearer{0.7};
 
 // the frame of the clip played now
 double frameAt(double const Frame, double const Time, double const Now)
@@ -134,21 +109,16 @@ double frameAt(double const Frame, double const Time, double const Now)
 // nearer where the track ends before
 bool aheadOfTrain(TDynamicObject const &Vehicle, double const Distance, animals::Place &Place)
 {
-	auto const *mover{Vehicle.physics};
-	auto forward{mover->V() > 0.1};
-	if (std::abs(mover->V()) <= 0.1)
-	{
-		forward = (mover->CabOccupied() >= 0);
-	}
-	auto const &axle{forward ? Vehicle.Axle0 : Vehicle.Axle1};
-	auto const direction{forward ? axle.GetDirection() : -axle.GetDirection()};
+	auto const front{animals::FrontOf(Vehicle)};
 	// nearer where the paths end before (a crossing of roads), down to Ahead0
-	for (auto distance{Distance}; distance >= Ahead0; distance *= 0.7)
+	auto distance{Distance};
+	for (int attempt = 0; (attempt < Tries) && (distance >= Ahead0); ++attempt)
 	{
-		if (animals::PathAhead(axle.GetTrack(), axle.GetTranslation(), direction, distance, Place))
+		if (animals::PathAhead(front.track, front.offset, front.direction, distance, Place))
 		{
 			return true;
 		}
+		distance *= Nearer;
 	}
 	return false;
 }
@@ -181,31 +151,10 @@ void simulation::RavenFlocks::Clear()
 	{
 		for (auto const &member : group.ravens)
 		{
-			Give(member.model);
+			m_pool.Give(member.model);
 		}
 	}
 	m_flocks.clear();
-}
-
-TAnimModel *simulation::RavenFlocks::Take()
-{
-	if (m_pool.empty())
-	{
-		return nullptr;
-	}
-	auto *model{m_pool.back()};
-	m_pool.pop_back();
-	return model;
-}
-
-void simulation::RavenFlocks::Give(TAnimModel *Model)
-{
-	if ((Model != nullptr) && (simulation::Region != nullptr))
-	{
-		// out of the scenery, kept for the next flock
-		simulation::Region->erase(Model);
-		m_pool.emplace_back(Model);
-	}
 }
 
 void simulation::RavenFlocks::Update(double const Deltatime)
@@ -214,9 +163,11 @@ void simulation::RavenFlocks::Update(double const Deltatime)
 	{
 		// another scenery: the flocks and the models went with the one they were put in, the models are made anew
 		m_flocks.clear();
-		m_pool.clear();
+		m_pool.Forget();
 		m_region = simulation::Region;
 		m_preloaded = false;
+		m_toldPut = false;
+		m_toldNotPut = false;
 	}
 	auto const *vehicle{simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr};
 	if ((false == Global.ravens) || (vehicle == nullptr) || (simulation::Region == nullptr))
@@ -235,7 +186,7 @@ void simulation::RavenFlocks::Update(double const Deltatime)
 	auto const now{Timer::GetTime()};
 	auto const camera{world_geometry::plan_point(glm::dvec3{Global.pCamera.Pos})};
 	auto const train{world_geometry::plan_point(vehicle->GetPosition())};
-	if ((now >= m_nextSpawn) && (m_flocks.size() < m_wanted) && ravenWeather() && (glm::length(camera - train) < Cameranear))
+	if ((now >= m_nextSpawn) && (m_flocks.size() < m_wanted) && animals::FlyingWeather() && (glm::length(camera - train) < Cameranear))
 	{
 		// over the track when the front of the train is still Ahead0-Ahead1 metres from there; or now and then along it
 		auto const speed{LocalRandom(Speed0, Speed1)};
@@ -260,7 +211,12 @@ void simulation::RavenFlocks::Update(double const Deltatime)
 		}
 		else
 		{
-			WriteLog("Ravens not put: the end of the track or a crossing of roads ahead");
+			if (false == m_toldNotPut)
+			{
+				// once in a scenery: it's tried again every Retry seconds
+				WriteLog("Ravens not put: the end of the track or a crossing of roads ahead");
+				m_toldNotPut = true;
+			}
 			m_nextSpawn = now + Retry;
 		}
 	}
@@ -271,7 +227,7 @@ void simulation::RavenFlocks::Update(double const Deltatime)
 		}
 		for (auto const &member : Group.ravens)
 		{
-			Give(member.model);
+			m_pool.Give(member.model);
 		}
 		return true;
 	});
@@ -282,44 +238,15 @@ void simulation::RavenFlocks::Preload()
 	m_preloaded = true;
 	m_wanted = wantedFlocks();
 	m_nextSpawn = Timer::GetTime() + LocalRandom(First0, First1);
-	auto const name{std::string{Flight.model}};
-	// without the model there are no ravens, quietly
-	m_found = (TModelsManager::GetModel(name + ".t3d", false, false) != nullptr);
+	// without the model there are no ravens, quietly; as many models as the flocks have at most
+	auto const poolsize{static_cast<std::size_t>(std::max(1.f, Global.ravens_maxflocks) * std::max(Ravens0, static_cast<double>(Global.ravens_flocksize)))};
+	m_found = m_pool.Fill(Flight, Gliding, poolsize);
 	if (false == m_found)
 	{
-		WriteLog(std::format("Ravens: no model of a raven ({}), no ravens", name));
+		WriteLog(std::format("Ravens: no model of a raven ({}), no ravens", Flight.model));
 		return;
 	}
-	if (GfxRenderer != nullptr)
-	{
-		// the material of the model and its textures made now, kept when far away
-		if (auto const material{GfxRenderer->Fetch_Material(name, true)}; material != null_handle)
-		{
-			for (auto const texture : GfxRenderer->Material(material)->GetAllTextures())
-			{
-				if (texture != null_handle)
-				{
-					GfxRenderer->Texture(texture).create(true);
-				}
-			}
-		}
-	}
-	// the models of the ravens made now, out of the scenery till a flock takes them
-	auto const now{Timer::GetTime()};
-	glm::dvec3 const place{Global.pCamera.Pos};
-	// as many as the flocks have at most
-	auto const poolsize{static_cast<std::size_t>(std::max(1.f, Global.ravens_maxflocks) * std::max(Ravens0, static_cast<double>(Global.ravens_flocksize)))};
-	while (m_pool.size() < poolsize)
-	{
-		auto *model{animals::MakeModel(Flight, place, animals::VatTurn(glm::dvec3{1.0, 0.0, 0.0}, Flight, Gliding, 0.0, now), 0.f, true)};
-		if (model == nullptr)
-		{
-			break;
-		}
-		simulation::Region->erase(model);
-		m_pool.emplace_back(model);
-	}
-	WriteLog(std::format("Ravens: the model and the textures of a raven read, {} ravens made", m_pool.size()));
+	WriteLog(std::format("Ravens: the model and the textures of a raven read, {} ravens made", m_pool.Size()));
 }
 
 void simulation::RavenFlocks::Spawn(animals::Place const &Crossing, double const Speed, double const Aside, double const Slant, double const Now)
@@ -331,7 +258,7 @@ void simulation::RavenFlocks::Spawn(animals::Place const &Crossing, double const
 		// across the track, from one side or the other, slantwise away from the train (Slant degrees off square towards the way
 		// it goes), straight till over it
 		auto const slant{Slant * std::numbers::pi / 180.0};
-		group.heading = glm::normalize(leftSide(Crossing.forward) * (side * std::cos(slant)) + Crossing.forward * std::sin(slant));
+		group.heading = glm::normalize(animals::LeftOf(Crossing.forward) * (side * std::cos(slant)) + Crossing.forward * std::sin(slant));
 		group.leader = Crossing.position - group.heading * Aside;
 		group.nextTurn = Now + Aside / Speed;
 	}
@@ -339,7 +266,7 @@ void simulation::RavenFlocks::Spawn(animals::Place const &Crossing, double const
 	{
 		// along the track towards the train, a little to one side, straight till out of sight
 		group.heading = -Crossing.forward;
-		group.leader = Crossing.position + leftSide(group.heading) * (side * LocalRandom(Alongside0, Alongside1));
+		group.leader = Crossing.position + animals::LeftOf(group.heading) * (side * LocalRandom(Alongside0, Alongside1));
 		group.nextTurn = Now + Oldest;
 	}
 	group.leader.y = Crossing.position.y + LocalRandom(Height0, Height1);
@@ -349,7 +276,7 @@ void simulation::RavenFlocks::Spawn(animals::Place const &Crossing, double const
 	for (int index = 0; index < count; ++index)
 	{
 		Raven member;
-		member.model = Take();
+		member.model = m_pool.Take();
 		if (member.model == nullptr)
 		{
 			// all the ravens made are flying
@@ -364,7 +291,12 @@ void simulation::RavenFlocks::Spawn(animals::Place const &Crossing, double const
 		member.until = Now + LocalRandom(0.0, (member.clip == Beating) ? Beat1 : Glide1);
 		group.ravens.emplace_back(member);
 	}
-	WriteLog(std::format("Ravens put at {:.0f} {:.0f} {:.0f}, {} of them{}", group.leader.x, group.leader.y, group.leader.z, group.ravens.size(), Aside > 0.0 ? "" : ", along the track"));
+	if (false == m_toldPut)
+	{
+		// the first flock of a scenery only
+		WriteLog(std::format("Ravens put at {:.0f} {:.0f} {:.0f}, {} of them{}", group.leader.x, group.leader.y, group.leader.z, group.ravens.size(), Aside > 0.0 ? "" : ", along the track"));
+		m_toldPut = true;
+	}
 	m_flocks.emplace_back(std::move(group));
 }
 
@@ -404,10 +336,10 @@ bool simulation::RavenFlocks::Tend(Flock &Group, glm::dvec3 const &Camera, doubl
 		Group.turnRate = LocalRandom(-Turnrate, Turnrate);
 		Group.nextTurn = Now + LocalRandom(Turnevery0, Turnevery1);
 	}
-	Group.heading = glm::normalize(turnedBy(Group.heading, Group.turnRate * Deltatime));
+	Group.heading = glm::normalize(animals::Turned(Group.heading, Group.turnRate * Deltatime));
 	Group.leader += Group.heading * (Group.speed * Deltatime);
 	Group.roll = std::lerp(Group.roll, -Group.turnRate * Rollrate, std::min(1.0, Deltatime));
-	auto const left{leftSide(Group.heading)};
+	auto const left{animals::LeftOf(Group.heading)};
 	auto const age{Now - Group.born};
 	for (auto &member : Group.ravens)
 	{

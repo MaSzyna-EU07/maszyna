@@ -65,8 +65,6 @@ class RavenFlocks
 	// the model and the textures read and the models of the ravens made, before any is needed
 	void Preload();
 	void Clear();
-	TAnimModel *Take();
-	void Give(TAnimModel *Model);
 	// a flock across the track at Crossing (the plan), flying Speed metres a second from Aside metres aside; with Aside 0 along the
 	// track from there towards the train
 	void Spawn(animals::Place const &Crossing, double Speed, double Aside, double Slant, double Now);
@@ -76,11 +74,13 @@ class RavenFlocks
 	bool Tend(Flock &Group, glm::dvec3 const &Camera, double Deltatime, double Now) const;
 
 	std::vector<Flock> m_flocks;
-	std::vector<TAnimModel *> m_pool; // the models of the ravens made and not flying, out of the scenery
+	animals::Pool m_pool; // the models of the ravens made and not flying, out of the scenery
 	std::size_t m_wanted{0}; // flocks in the sky, picked anew at each new flock
 	double m_nextSpawn{0.0}; // the next flock not before this time
 	bool m_preloaded{false};
 	bool m_found{false}; // the model of the raven is there
+	bool m_toldPut{false}; // the log has the first flock of the scenery
+	bool m_toldNotPut{false}; // the log has a flock not put for the end of the track
 	scene::basic_region const *m_region{nullptr}; // of the scenery the flocks were put in
 };
 
