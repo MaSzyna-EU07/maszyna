@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreens.h"
 #include "scripting/scriptscreenprogram.h"
 
@@ -293,7 +294,7 @@ struct script_screen_queue::implementation
 	std::atomic<bool> post_on_gpu{false};
 
 	std::mutex screens_mutex;
-	std::unordered_map<std::string, std::weak_ptr<script_screen>> screens;
+	std::unordered_map<std::string, std::weak_ptr<script_screen>, string_hash, std::equal_to<>> screens;
 
 	std::mutex tasks_mutex;
 	std::condition_variable_any tasks_condition;

@@ -251,7 +251,7 @@ void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
 	if (m_infra_suspended)
 		return;
 	// a copy: each directive set below empties the drives kept
-	std::optional<std::map<std::string, switch_drive>> drives;
+	std::optional<std::map<std::string, switch_drive, std::less<>>> drives;
 	for (auto const *track : Tracks)
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch)
@@ -342,7 +342,7 @@ std::optional<editor_mode::switch_drive> editor_mode::find_switch_drive(TTrack c
 
 // each include is read from its scenery file, so the drives of all the switches are read at once: done for each switch, the start of a
 // scenery of a few hundred took a quarter of a minute. Kept for the frame, while no include comes or goes; the first drive of a switch counts
-std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_drives_standing(bool const Wait)
+std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode::switch_drives_standing(bool const Wait)
 {
 	auto const &tool{m_switch};
 	scan_switch_drives(Wait);

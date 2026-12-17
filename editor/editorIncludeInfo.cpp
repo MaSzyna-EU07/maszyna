@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
 #include "utilities/Globals.h"
@@ -1093,7 +1094,7 @@ bool editorIncludeBank::poll()
 	auto const seconds{std::chrono::duration<double>(std::chrono::steady_clock::now() - m_search->started).count()};
 	m_search.reset();
 	// the node bank may hold one of the templates selected, the statements stay in place across the scans
-	std::unordered_map<std::string, std::shared_ptr<std::string>> statements;
+	std::unordered_map<std::string, std::shared_ptr<std::string>, string_hash, std::equal_to<>> statements;
 	for (auto &entry : m_entries)
 	{
 		statements.emplace(entry.file, entry.statement);

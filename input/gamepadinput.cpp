@@ -125,7 +125,7 @@ gamepad_input::poll() {
 }
 
 void
-gamepad_input::bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command> const &Translator, std::string const &Point ) const {
+gamepad_input::bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
 
     for( auto const &bindingtarget : Targets ) {
         // grab command(s) associated with the input pin
@@ -165,7 +165,7 @@ gamepad_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -174,7 +174,7 @@ gamepad_input::recall_bindings() {
         ++commandid;
     }
 
-    std::unordered_map<std::string, input_type> nametotypemap {
+    std::unordered_map<std::string, input_type, string_hash, std::equal_to<>> nametotypemap {
         { "3state", input_type::threestate },
         { "value", input_type::value },
         { "value_invert", input_type::value_invert } };

@@ -235,7 +235,7 @@ std::string locale::label_cab_control(std::string const &Label)
 {
     if( Label.empty() ) { return ""; }
 
-	static std::unordered_map<std::string, std::string> cabcontrols_labels = {
+	static std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> cabcontrols_labels = {
 	    { "mainctrl:", STRN("master controller") },
 	    { "jointctrl:", STRN("master controller") },
 	    { "scndctrl:", STRN("second controller") },

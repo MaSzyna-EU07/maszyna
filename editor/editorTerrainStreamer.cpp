@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorTerrainStreamer.hpp"
 
 #include "model/vertex.h"
@@ -2442,7 +2443,7 @@ bool terrain_streamer::remove_modifier(std::string const &Name)
 
 std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &Names)
 {
-	std::unordered_set<std::string> const names(Names.begin(), Names.end());
+	std::unordered_set<std::string, string_hash, std::equal_to<>> const names(Names.begin(), Names.end());
 	auto &list{m_manifest.modifiers};
 	auto const matches = [&](heightmap::modifier const &Item) { return names.contains(Item.name); };
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> areas;

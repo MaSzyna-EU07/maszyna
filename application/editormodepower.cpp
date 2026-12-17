@@ -1289,7 +1289,7 @@ bool power_editor::undo()
 	if (m_undo.empty())
 		return false;
 	auto const group{m_undo.back().group};
-	std::set<std::string> poles;
+	std::set<std::string, std::less<>> poles;
 	while (false == m_undo.empty() && m_undo.back().group == group)
 	{
 		auto const step{m_undo.back()};

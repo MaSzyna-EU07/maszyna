@@ -116,7 +116,7 @@ bool entry_model(std::string_view const Entry, std::string &Model, std::string &
 	return false == Model.empty();
 }
 
-std::string variant(std::string const &Path, std::set<std::string> const &Taken)
+std::string variant(std::string const &Path, std::set<std::string, std::less<>> const &Taken)
 {
 	if (false == Taken.contains(Path))
 	{

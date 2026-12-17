@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <cstddef>
 #include <cstdint>
 #include <ios>
@@ -127,7 +128,7 @@ private:
 	// the bytes sent out already
 	std::size_t m_spilled{0};
 	std::vector<std::string> m_files;
-	std::unordered_map<std::string, std::uint32_t> m_fileindices;
+	std::unordered_map<std::string, std::uint32_t, string_hash, std::equal_to<>> m_fileindices;
 	state m_previous;
 	std::size_t m_entries{0};
 	std::vector<std::size_t> m_includes;

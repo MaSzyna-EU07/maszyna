@@ -530,7 +530,7 @@ class eu07m_model_panel
 		int on{0};
 		int off{0};
 	};
-	std::map<std::string, lamp_test> lampTests;
+	std::map<std::string, lamp_test, std::less<>> lampTests;
 	TModel3d *lampTestModel{nullptr}; // the model the lamps lit are of
 	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
