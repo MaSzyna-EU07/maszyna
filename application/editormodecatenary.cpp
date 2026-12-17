@@ -1223,6 +1223,33 @@ int spans_at(double const *Point, std::size_t const Except)
 	return count;
 }
 
+// the places in Names of the poles of the group which are shown (Show empty: all)
+std::vector<int> group_members(catenary::catalog_polegroup const &Group, std::vector<std::string> const &Names, std::function<bool(std::string const &)> const &Show)
+{
+	std::vector<int> members;
+	for (auto const &name : Group.poles)
+		if (auto const found{std::find(Names.begin(), Names.end(), name)}; found != Names.end() && (false == static_cast<bool>(Show) || Show(name)))
+			members.push_back(static_cast<int>(found - Names.begin()));
+	return members;
+}
+
+// the words added to the title of the group: its foundation and where it stands
+std::string group_tags(catenary::catalog_polegroup const &Group)
+{
+	std::string tags;
+	if (Group.foundation == "piles")
+		tags += STR(", on piles");
+	else if (Group.foundation == "cast")
+		tags += STR(", on a cast foundation");
+	if (Group.site == "line")
+		tags += STR(", on the line");
+	else if (Group.site == "station")
+		tags += STR(", in a station");
+	else if (Group.site == "platform")
+		tags += STR(", on a platform");
+	return tags;
+}
+
 // the items of a combo of poles or masts, by the groups of the described catalogue (foundation, where they stand), the
 // rest at the end; Tag gives a word added to a name (e.g. through / end mast). Returns true when another one was chosen
 bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::function<std::string(std::string const &)> const &Tag = {}, std::function<bool(std::string const &)> const &Show = {},
@@ -1254,24 +1281,10 @@ bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::func
 			shown[i] = false == Show(Names[i]);
 	for (auto const &group : structures.polegroups())
 	{
-		std::vector<int> members;
-		for (auto const &name : group.poles)
-			if (auto const found{std::find(Names.begin(), Names.end(), name)}; found != Names.end() && (false == static_cast<bool>(Show) || Show(name)))
-				members.push_back(static_cast<int>(found - Names.begin()));
+		auto const members{group_members(group, Names, Show)};
 		if (members.empty())
 			continue;
-		std::string tags;
-		if (group.foundation == "piles")
-			tags += STR(", on piles");
-		else if (group.foundation == "cast")
-			tags += STR(", on a cast foundation");
-		if (group.site == "line")
-			tags += STR(", on the line");
-		else if (group.site == "station")
-			tags += STR(", in a station");
-		else if (group.site == "platform")
-			tags += STR(", on a platform");
-		ImGui::TextDisabled("%s%s", group.title.c_str(), tags.c_str());
+		ImGui::TextDisabled("%s%s", group.title.c_str(), group_tags(group).c_str());
 		if (ImGui::IsItemHovered() && false == group.text.empty())
 			ImGui::SetTooltip("%s", group.text.c_str());
 		for (auto const index : members)
@@ -2703,14 +2716,34 @@ glm::dvec3 catenary_editor::catenary_cant_shift(catenary_spot const &Spot, doubl
 	return glm::dvec3{right.x * shift, 0.75 * std::sin(cant), right.y * shift};
 }
 
+namespace
+{
+// the cards which get the brace 6506 by the panel (a new tubular cantilever; 102x has its own)
+bool card_takes_brace(int const Card)
+{
+	return (Card / 100 == 7 || Card / 100 == 10 || Card / 100 == 11 || Card / 100 == 12) && Card / 10 != 102;
+}
+
+// why no card was found: the reason the pick gave, or the one for the family without a described catalogue
+std::string compose_problem(catenary_editor::composed_scheme const &Picked, double const Reach, int const Execution, int const Contacts)
+{
+	if (false == Picked.described)
+		return format(STR_C("No card %d0-%d9 in execution %d for A = %.2f m (cards cover A 1.45-4.45 m, not all of them are in every family)"), Picked.decade / 10, Picked.decade / 10, Execution, Reach);
+	if (Picked.problem.find("no group") == 0)
+		return Picked.problem;
+	if (Picked.problem.find("no execution of the card holds") == 0)
+		return std::string(Contacts == 1 ? STR_C("No execution of the card with arms for one contact wire (the network of the chain has one): take another group or network") : STR_C("No execution of the card with arms for two contact wires (the network of the chain has two): take another group or network"));
+	return format(STR_C("No card of the group for A = %.2f m"), Reach);
+}
+} // namespace
+
 void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole) const
 {
 	auto const &tool{m_catenary};
 	Spot.card = 0;
 	Spot.problem.clear();
 	Spot.toward = Toward;
-	auto const *catalog{catenary_scene_catalog()};
-	auto const *pole{catalog == nullptr ? nullptr : false == Pole.empty() ? catalog->pole(Pole) : tool.pole >= 0 && tool.pole < static_cast<int>(tool.poles.size()) ? catalog->pole(tool.poles[tool.pole]) : nullptr};
+	auto const *pole{catenary_compose_pole(Pole)};
 	if (pole == nullptr)
 	{
 		Spot.problem = STR("No pole: the catalogue (data/traction_cantilevers.txt, data/traction_supports.txt) isn't loaded or has no poles");
@@ -2727,33 +2760,8 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	auto const wire{glm::dvec3{Spot.axis.x, railhead + height, Spot.axis.z} + catenary_cant_shift(Spot, height) + out * offset};
 	Spot.reach = glm::dot(plan_of(polepoint) - plan_of(wire), plan_of(out)) - 0.5 * pole->depth(height);
 	// the card: from the group of the described catalogue, or (without it) from the tubular families 11xx/12xx
-	catenary::cantilever_scheme const *scheme{nullptr};
-	auto const &structures{catenary_scene_structures()};
-	auto const described{false == structures.empty() && structures.group(tool.catalog_group) != nullptr};
-	int decade{0};
-	std::string pickproblem;
-	Spot.family.clear();
-	Spot.execution_changed = false;
-	if (described)
-	{
-		// a card by hand is for the expert mode (Jan 2026-12-06); without it a pole which has one keeps it as long as its A stays
-		auto const card{tool.expert || std::abs(Spot.reach - tool.catalog_card_reach) < 0.005 ? tool.catalog_card : 0};
-		auto const pick{catenary::pick_card(structures, *catalog, tool.catalog_group, tool.catalog_family, card, Spot.curve, Toward, tool.execution, Spot.reach, compose_contacts())};
-		scheme = pick.scheme;
-		if (pick.family != nullptr)
-			Spot.family = pick.family->id;
-		Spot.execution_changed = pick.execution_changed;
-		pickproblem = pick.problem;
-	}
-	else
-	{
-		catenary::suspension_family family;
-		family.swinging = tool.swinging;
-		family.curve = Spot.curve;
-		family.toward_pole = Toward;
-		decade = catenary::family_decade(family);
-		scheme = catalog->scheme_for_reach(decade, tool.execution, Spot.reach);
-	}
+	auto const picked{catenary_compose_scheme(Spot, Toward)};
+	auto const *scheme{picked.scheme};
 	auto &data{Spot.data};
 	data = catenary::suspension();
 	data.range_max = 1000.0;
@@ -2772,12 +2780,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	data.insulators = tool.insulators;
 	if (scheme == nullptr)
 	{
-		if (described)
-			Spot.problem = pickproblem.find("no group") == 0 ? pickproblem
-			             : pickproblem.find("no execution of the card holds") == 0 ? std::string(compose_contacts() == 1 ? STR_C("No execution of the card with arms for one contact wire (the network of the chain has one): take another group or network") : STR_C("No execution of the card with arms for two contact wires (the network of the chain has two): take another group or network"))
-			             : format(STR_C("No card of the group for A = %.2f m"), Spot.reach);
-		else
-			Spot.problem = format(STR_C("No card %d0-%d9 in execution %d for A = %.2f m (cards cover A 1.45-4.45 m, not all of them are in every family)"), decade / 10, decade / 10, tool.execution, Spot.reach);
+		Spot.problem = compose_problem(picked, Spot.reach, tool.execution, compose_contacts());
 		return;
 	}
 	Spot.card = scheme->card;
@@ -2797,8 +2800,53 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 		data.rope[2] += outward.y * shift;
 	}
 	// the brace 6506 on a new tubular cantilever by the panel (Jan 2026-12-06: on by default, fewer go without it); 102x has its own
-	if ((data.card / 100 == 7 || data.card / 100 == 10 || data.card / 100 == 11 || data.card / 100 == 12) && data.card / 10 != 102)
+	if (card_takes_brace(data.card))
 		set_brace(data, tool.brace);
+}
+
+// the pole to compose with: the one named, or the one chosen in the panel; nullptr when the catalogue has none
+catenary::cantilever_pole const *catenary_editor::catenary_compose_pole(std::string const &Pole) const
+{
+	auto const &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr)
+		return nullptr;
+	if (false == Pole.empty())
+		return catalog->pole(Pole);
+	if (tool.pole >= 0 && tool.pole < static_cast<int>(tool.poles.size()))
+		return catalog->pole(tool.poles[tool.pole]);
+	return nullptr;
+}
+
+// the scheme of the card for the reach of the spot: from the group of the described catalogue, or from the tubular families
+catenary_editor::composed_scheme catenary_editor::catenary_compose_scheme(catenary_spot &Spot, bool const Toward) const
+{
+	auto const &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	composed_scheme composed;
+	auto const &structures{catenary_scene_structures()};
+	composed.described = false == structures.empty() && structures.group(tool.catalog_group) != nullptr;
+	Spot.family.clear();
+	Spot.execution_changed = false;
+	if (composed.described)
+	{
+		// a card by hand is for the expert mode (Jan 2026-12-06); without it a pole which has one keeps it as long as its A stays
+		auto const card{tool.expert || std::abs(Spot.reach - tool.catalog_card_reach) < 0.005 ? tool.catalog_card : 0};
+		auto const pick{catenary::pick_card(structures, *catalog, tool.catalog_group, tool.catalog_family, card, Spot.curve, Toward, tool.execution, Spot.reach, compose_contacts())};
+		composed.scheme = pick.scheme;
+		if (pick.family != nullptr)
+			Spot.family = pick.family->id;
+		Spot.execution_changed = pick.execution_changed;
+		composed.problem = pick.problem;
+		return composed;
+	}
+	catenary::suspension_family family;
+	family.swinging = tool.swinging;
+	family.curve = Spot.curve;
+	family.toward_pole = Toward;
+	composed.decade = catenary::family_decade(family);
+	composed.scheme = catalog->scheme_for_reach(composed.decade, tool.execution, Spot.reach);
+	return composed;
 }
 
 // where the suspension stands by the track: the place it was put at in this session, or the nearest path to its wires

@@ -483,6 +483,16 @@ struct catenary_editor
 	static double catenary_cant(catenary_spot const &Spot);
 	static glm::dvec3 catenary_cant_shift(catenary_spot const &Spot, double Height);
 	void catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole = {}) const;
+	// the scheme of the card picked for a spot, with what was found on the way (the reason for none, the decade of the family)
+	struct composed_scheme
+	{
+		catenary::cantilever_scheme const *scheme{nullptr};
+		std::string problem;
+		int decade{0};
+		bool described{false};
+	};
+	catenary::cantilever_pole const *catenary_compose_pole(std::string const &Pole) const;
+	composed_scheme catenary_compose_scheme(catenary_spot &Spot, bool Toward) const;
 	bool catenary_on_mast(catenary::gantry const &Gantry, double const Stagger, catenary_spot &Spot) const;
 	catenary_spot const *catenary_spot_of(std::size_t const Index);
 	// the same from the const paths (the overlay): the places are a cache filled on demand
