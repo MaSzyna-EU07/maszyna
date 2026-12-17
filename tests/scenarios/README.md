@@ -23,8 +23,11 @@ With `--test` the simulator:
   order), not the player's own `eu07.ini` in `%APPDATA%\MaSzyna` (`~/.config/MaSzyna` on Linux),
   so a test runs the same for whoever runs it,
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
-  data) but no textures, and the window stays hidden; with `--test-no-assets` it loads even
-  less, see [Without the assets](#without-the-assets),
+  data) and reads the materials and what the files of their textures say of them, with no
+  texture made, and the window stays hidden; it takes the materials' programs from the
+  shaders of the Vulkan renderer, so the game folder needs `shaders/vk14` (the build puts it
+  there); with `--test-no-assets` it loads even less and needs no shaders, see
+  [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
   no crash dialog,
 - takes no input from outside: keys and mouse sent to its window, gamepad, UART (a cab
@@ -97,8 +100,8 @@ only: without it the option is an error and the key changes nothing, so a game s
 loads everything as always. A scenery's `config` block can't change it, as the scenery is loading
 with it already (it's kept as the settings files say, and the log says so). With it:
 
-- no texture nor material file is read (no texture is read in the test mode anyway, the null
-  renderer hands out an empty one), and the files of the replaceable skins aren't looked for,
+- no texture nor material file is read (the null renderer keeps the names of the materials and
+  hands out an empty texture), and the files of the replaceable skins aren't looked for,
 - no sound file is decoded: a sound whose file is there is made silent, without its data, so what
   the AI goes by stays the same (it waits for the guard's whistle only of a vehicle that has one),
 - no model of the scenery is read. An instance with a name stays in the scenery, without its
@@ -300,7 +303,7 @@ with a derailer of 20 m it goes on): not a case yet.
 ## Building the caches of the world format
 
 ```
-eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+eu07 --build-caches <scenario.scn> [--keep-binary-terrain] [-ini <settings file>] [--test-wall-timeout <seconds>]
 ```
 
 builds the caches of the world format of a scenario for the release packages, which carry them while the
@@ -310,7 +313,12 @@ with all that the test mode turns off, which loads the scenario from its files w
 
 - the logic cache, `<scenario>.logic.eu07`, and the files of the segments it shares with other scenarios,
   `logic/<hash>.tape.eu07`, even when they are current,
-- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`.
+- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`,
+- with `world.terrain` in the settings, the cache of the shapes `<scenario>.shapes.eu07` (and with its heights
+  `<scenario>.heights.eu07`), as a game load with it writes them. The packages then come from a pass of their own:
+  the run starts itself again with `--world-source-only` ahead of its load, and that pass loads the scenario
+  without `world.terrain`, as a `world.source` load that reads the packages does, writes only the packages and logs
+  to its own files in `logs/`. When it ends with `run again` (it wrote the `.sbt`), so does the run.
 
 It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
 code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The
@@ -320,15 +328,18 @@ assets are loaded (the terrain is a part of the caches), so it can't go with `--
 The caches stand for the settings they were recorded with (`loadtraction`, `file.binary.terrain` and whether
 the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), so it is run with the `eu07.ini`
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
-too, as the caches stand for a load with it, the one a player has from the second start on. When there is no
-usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
-scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
-naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
+too, as the caches stand for a load with it. The run writes that `.sbt` itself: one it finds is removed before
+the load (it may be older than the scenery, or written by an older exe), unless `--keep-binary-terrain` says
+it is to be trusted, or the load writes none (`file.binary.terrain no`, `world.planet`), which leaves it there. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
+next run, with `--keep-binary-terrain`, loads the scenery with that `.sbt`, writes the caches, keeps the `.sbt`
+and ends with `pass`, its `test: ...` line naming the `.sbt` kept. So the release tool runs it once, and when
+that ends with 16, once more with `--keep-binary-terrain` added. The editor's compile after a save always
+passes `--keep-binary-terrain`: the `.sbt` there is the player's own, written by their game.
 
-The `.sbt` isn't a part of the package. The run draws nothing (the null renderer loads no textures), so the
-`.sbt` it makes would show the translucent textures (`@` in the name) opaque and repeat the clamped ones
-(`:s`, `:t`). A player's game writes its own on the first start, which reads the scenery from its files
-and leaves the caches of the package as they are; from the second start on they're current. A load that
+The `.sbt` is a part of the package, so the caches are current from a player's first start. The run draws
+nothing, but its null renderer reads the materials and what the files of their textures say of them, as the
+drawing renderers do, so its `.sbt` is the one a player's game writes: the translucent textures (`@` in the
+name) and the clamped ones (`:s`, `:t`) come out the same. A load that
 writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
 One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
 
