@@ -27,7 +27,9 @@ void main()
 	glossiness = phong_glossiness(6.0);
 	metalic = 0.0;
 	vec3 albedo = canopy_albedo(f_albedo);
-	vec3 fragcolor = apply_lights(ambient, fragnormal, albedo, 0.0, 0.2, shadow_tone);
+	// a blade lit as a blade (gfx.grass.light: the sun through it, f_canopy.w 0) glows against the sun rather than shines white
+	float specular = ((f_canopy.x > 0.0) && (f_canopy.w <= 0.0)) ? 0.08 : 0.2;
+	vec3 fragcolor = apply_lights(ambient, fragnormal, albedo, 0.0, specular, shadow_tone);
 	fragcolor += canopy_light(fragnormal, albedo);
 
 	vec4 color = vec4(apply_fog(fragcolor), 1.0);

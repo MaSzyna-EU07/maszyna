@@ -380,7 +380,8 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			draw.offset = Chunk.placed ? Chunk.origin - Pass.camera : glm::dvec3{Chunk.corner.x - camera.x, -camera.y, Chunk.corner.y - camera.z};
 			draw.placed = Chunk.placed;
 			draw.turn = glm::mat4{glm::mat3{Chunk.frame}};
-			draw.chunk = glm::vec4{Chunk.size, static_cast<float>(Chunk.cells), static_cast<float>(Chunk.samples), 0.f};
+			// w: the blades lit as blades (gfx.grass.light, grass_plant.glsl)
+			draw.chunk = glm::vec4{Chunk.size, static_cast<float>(Chunk.cells), static_cast<float>(Chunk.samples), Global.gfx_grass_light ? 1.f : 0.f};
 			draw.camera = glm::vec4{static_cast<float>(camera.x - Chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - Chunk.corner.y), 0.f};
 			kinds.into(draw);
 			draw.first = m_tiledraws.size();

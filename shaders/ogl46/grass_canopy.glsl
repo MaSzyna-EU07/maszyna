@@ -1,6 +1,6 @@
 // the light of the canopy of a crop (grass.frag of opengl46 and vulkan14, the same file in shaders/ogl46 and shaders/vk14), after
 // light_common.glsl: f_canopy of grass_plant.glsl tells how the light of the sun gets into the canopy, through it and off it.
-// the blades of grass have it all 0, and are lit as they always were
+// the blades of grass have it all 0 and are lit as they always were, unless gfx.grass.light lets the sun through them too
 
 layout(location = 6) in vec4 f_canopy;
 

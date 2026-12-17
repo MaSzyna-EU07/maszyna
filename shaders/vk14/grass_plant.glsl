@@ -23,6 +23,7 @@ layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
 // the canopy of a crop, for grass.frag: x: how much of the sun comes through the leaves seen against it; y: the sheen at grazing
 // angles; z: how deep in the canopy the point is, 0 at its top .. 1 on the ground; w: how dense the canopy is (leaf area index)
+// (a blade with gfx.grass.light: x, y its own, z 0 at its tip .. 1 at its root, w 0)
 layout(location = 6) out vec4 f_canopy;
 layout(location = 7) out vec4 UserData;
 
@@ -48,6 +49,23 @@ float random(inout uint state)
 {
 	state = hash(state);
 	return float(state >> 8) * (1.0 / 16777216.0);
+}
+
+// value noise of the ground, 0..1, smooth between the corners of the squares of side 1 (gfx.grass.light: the patches of colour)
+float corner_noise(vec2 corner)
+{
+	uint state = hash(uint(int(corner.x)) * 0x8DA6B343U ^ hash(uint(int(corner.y)) + 0x68E31DA4U));
+	return random(state);
+}
+
+float patch_noise(vec2 p)
+{
+	vec2 cell = floor(p);
+	vec2 f = p - cell;
+	f = f * f * (3.0 - 2.0 * f);
+	float bottom = mix(corner_noise(cell), corner_noise(cell + vec2(1.0, 0.0)), f.x);
+	float top = mix(corner_noise(cell + vec2(0.0, 1.0)), corner_noise(cell + vec2(1.0, 1.0)), f.x);
+	return mix(bottom, top, f.y);
 }
 
 // the share of the blades of the kind drawn at specified distance for speed: fewer further away, each standing for more of them
@@ -420,6 +438,8 @@ void main()
 	float bent = min(length(bend), 0.9);
 
 	int segments = int(grass_part.y);
+	// gfx.grass.light: the blades lit as blades (rounded across, the sun through them, a darker root, the colour in patches)
+	bool bladelight = (grass_chunk.w > 0.5);
 	vec3 position;
 	vec3 normal;
 	float t;
@@ -434,7 +454,13 @@ void main()
 		float y = root.y - 0.02 + height * t * (1.0 - 0.35 * bent * t);
 		position = vec3(xz.x, y, xz.y);
 		// lit mostly as the ground under it, which keeps a field of blades from shimmering
-		normal = normalize(groundnormal * 0.8 + vec3(facing.x, 0.0, facing.y) * (side == 0.0 ? 0.0 : 0.25) + vec3(0.0, 0.3, 0.0));
+		normal = groundnormal * 0.8 + vec3(facing.x, 0.0, facing.y) * (side == 0.0 ? 0.0 : 0.25) + vec3(0.0, 0.3, 0.0);
+		if (bladelight)
+		{
+			// rounded across, its edges turned aside; near the camera only, where a blade is wider than a pixel
+			normal += vec3(across.x, 0.0, across.y) * (side * 1.2 * (1.0 - smoothstep(4.0, 15.0, distance)));
+		}
+		normal = normalize(normal);
 	}
 	else
 	{
@@ -472,9 +498,23 @@ void main()
 	vec3 albedo = mix(bottom, top, t) * (0.85 + 0.3 * shade);
 	if (archetype == ARCHETYPE_BLADE)
 	{
-		// the lower part of the blades is shaded by the others
-		albedo *= mix(0.7, 1.0, t);
-		f_canopy = vec4(0.0);
+		if (bladelight)
+		{
+			// the root deeper in the shade of the others; patches of lusher and of bleached grass, a few metres across, by the
+			// place in the world (the number of the tile goes on from chunk to chunk)
+			albedo *= mix(0.5, 1.0, sqrt(t));
+			vec2 place = grass_part.zw * grass_tile.z + (point - grass_tile.xy);
+			float patches = patch_noise(place / 7.0) * 0.65 + patch_noise(place / 2.3 + 17.0) * 0.35;
+			albedo *= mix(vec3(0.8, 0.9, 0.95), vec3(1.2, 1.1, 1.0), patches);
+			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
+			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.15, 1.0 - t, 0.0);
+		}
+		else
+		{
+			// the lower part of the blades is shaded by the others
+			albedo *= mix(0.7, 1.0, t);
+			f_canopy = vec4(0.0);
+		}
 	}
 	else
 	{
