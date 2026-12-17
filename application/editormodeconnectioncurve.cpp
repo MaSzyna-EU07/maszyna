@@ -515,16 +515,16 @@ void editor_mode::insert_curved_connection()
 			return fail(STR("The outer track can't be followed"));
 		// the chainage of the point projected onto the line between the samples
 		auto const chainage_of = [&](glm::dvec3 const &Point) {
-			double best{std::numeric_limits<double>::max()};
+			double innerBest{std::numeric_limits<double>::max()};
 			double chainage{0.0};
 			for (std::size_t i = 0; i + 1 < samples.size(); ++i)
 			{
 				auto const a{plan_of(samples[i].position)};
 				auto const run{plan_of(samples[i + 1].position) - a};
 				auto const t{std::clamp(glm::dot(plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
-				if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < best)
+				if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < innerBest)
 				{
-					best = distance;
+					innerBest = distance;
 					chainage = samples[i].chainage + (samples[i + 1].chainage - samples[i].chainage) * t;
 				}
 			}

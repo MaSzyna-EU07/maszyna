@@ -276,8 +276,8 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 	}
 
 	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
-		glm::ivec2 size = image->size();
-		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
+		glm::ivec2 innerSize = image->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);
 		ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 

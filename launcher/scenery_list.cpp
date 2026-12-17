@@ -320,8 +320,8 @@ void ui::scenerylist_panel::draw_trainset(trainset_desc &trainset)
 
 		ImGui::PushID(static_cast<const void*>(&dyn_desc));
 
-		glm::ivec2 size = mini->size();
-		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
+		glm::ivec2 innerSize = mini->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		float beforeX = ImGui::GetCursorPosX();
 		ImGui::Image((ImTextureID)(intptr_t)mini->get(), ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 		float afterX = ImGui::GetCursorPosX();

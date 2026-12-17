@@ -803,10 +803,10 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 							auto const &low{theirs.line->low};
 							auto const &high{theirs.line->high};
 							auto distance{-1e9};
-							auto const first{std::ceil(from / 0.02) * 0.02};
-							for (int k = 0; first + k * 0.02 <= to; ++k)
+							auto const innerFirst{std::ceil(from / 0.02) * 0.02};
+							for (int k = 0; innerFirst + k * 0.02 <= to; ++k)
 							{
-								auto const s{first + k * 0.02};
+								auto const s{innerFirst + k * 0.02};
 								double offset;
 								double lo;
 								double hi;
