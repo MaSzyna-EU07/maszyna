@@ -30,7 +30,7 @@ trees::species species_named(std::string_view const Id)
 {
 	auto found{trees::builtin_species(Id)};
 	REQUIRE(found.has_value());
-	return *found;
+	return found.value();
 }
 
 trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed, float const Share = 0.5f)
@@ -39,6 +39,14 @@ trees::instance tree_of(trees::species const &Species, std::uint32_t const Seed,
 	tree.seed = Seed;
 	tree.height = Species.height_min + (Species.height_max - Species.height_min) * Share;
 	return tree;
+}
+
+std::size_t triangle_count(trees::tree_mesh const &Mesh)
+{
+	std::size_t count{0};
+	for (auto const &part : Mesh.parts)
+		count += part.indices.size() / 3;
+	return count;
 }
 
 // the positions of the points to a centimetre, folded into one number: what a different growth would change
@@ -895,6 +903,38 @@ TEST_CASE("treegenx: a smaller tree leaves its nearest levels of detail nearer b
 		for (std::size_t level = 1; level < distances.size(); ++level)
 			CHECK(distances[level] > distances[level - 1]);
 		CHECK(trees::level_distance(trees::occlusion_level) > distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
+	}
+}
+
+TEST_CASE("treegenx: the shadows of a tree near by are cast by its second level, further off by the level drawn there")
+{
+	// the levels of a tree of 6 m, squared as the model holds them
+	auto const distances{trees::variant_distances(6)};
+	auto const nearestend{distances[0] * distances[0]};
+	auto const level{[&distances](float const SquareDistance) {
+		auto const reached{std::ranges::count_if(distances, [SquareDistance](float const End) { return End * End <= SquareDistance; })};
+		return static_cast<int>(reached);
+	}};
+	// near by, the second level rather than the nearest
+	CHECK(level(trees::shadow_square_distance(0.f, nearestend)) == 1);
+	CHECK(level(trees::shadow_square_distance(25.f, nearestend)) == 1);
+	CHECK(level(trees::shadow_square_distance(nearestend * 0.99f, nearestend)) == 1);
+	// from the end of the nearest on, the level drawn there
+	for (auto const square : {nearestend, distances[1] * distances[1], distances[2] * distances[2] * 1.01f})
+		CHECK(trees::shadow_square_distance(square, nearestend) == square);
+	// a model with no levels (0) picks as it always did
+	CHECK(trees::shadow_square_distance(25.f, 0.f) == 25.f);
+	// and the second level is the far cheaper shadow: of a few trees of the pool, the triangles of each level
+	auto const share{trees::pool_settings{}.share};
+	for (auto const *name : {"klon_zwyczajny", "buk_zwyczajny", "dab_szypulkowy", "sosna_zwyczajna"})
+	{
+		auto const kind{species_named(name)};
+		auto const tree{tree_of(kind, 18)};
+		auto const skeleton{trees::grow(kind, tree)};
+		auto const nearest{triangle_count(trees::build_mesh(skeleton, kind, tree, 0, share))};
+		auto const second{triangle_count(trees::build_mesh(skeleton, kind, tree, 1, share))};
+		MESSAGE(name, ": level 0 ", nearest, " triangles, level 1 ", second);
+		CHECK(second * 2 < nearest);
 	}
 }
 

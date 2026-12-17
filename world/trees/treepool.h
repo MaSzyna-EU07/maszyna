@@ -118,6 +118,13 @@ constexpr std::array<float, levels> variant_distances(int const Height)
 	result[1] *= scale;
 	return result;
 }
+// the square of the distance the shadows of a tree pick its levels of detail by (treegenx.shadowlod): no nearer than the end of
+// its nearest level (NearestEnd, squared), so near by the shadow is cast by its second level, of far fewer and larger leaves, and
+// further off by the level drawn there. SquareDistance: of the tree, squared, as its levels are picked by in the colour pass
+constexpr float shadow_square_distance(float const SquareDistance, float const NearestEnd)
+{
+	return std::max(SquareDistance, NearestEnd);
+}
 // the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand
 // triangles and not of tens of thousands, which a wood over a tile would make millions of to gather on the main thread
 inline constexpr int occlusion_level{2};
