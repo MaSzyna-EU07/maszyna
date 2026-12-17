@@ -2543,7 +2543,7 @@ void
 entry_points( catenary::suspension const &Data, glm::dvec3 &Wire, glm::dvec3 &Rope, glm::dvec3 &Attach ) {
     Wire = { Data.at[ 0 ], Data.at[ 1 ], Data.at[ 2 ] };
     Rope = { Data.rope[ 0 ], Data.rope[ 1 ], Data.rope[ 2 ] };
-    if( Data.rope_shift != 0.0 ) { double rope[ 3 ]; rope_of( Data, rope ); Rope = { rope[ 0 ], rope[ 1 ], rope[ 2 ] }; }
+    if( Data.rope_shift != 0.0 ) { std::array<double, 3> rope; rope_of( Data, rope.data() ); Rope = { rope[ 0 ], rope[ 1 ], rope[ 2 ] }; }
     Attach = ( Data.has_pole ? glm::dvec3 { Data.pole[ 0 ], Data.pole[ 1 ], Data.pole[ 2 ] } : glm::dvec3 { Data.attach[ 0 ], Data.attach[ 1 ], Data.attach[ 2 ] } );
 }
 
@@ -2684,7 +2684,7 @@ assemble_group( std::vector<std::size_t> const &List, catenary::cantilever_catal
         if( false == spread.empty() ) { own[ spread.front() ].console_parts = true; }
     }
     // w osi słupa po obu stronach: pary od najdłuższego wysięgu z każdej strony
-    std::vector<std::size_t> axial[ 2 ];
+    std::array<std::vector<std::size_t>, 2> axial;
     for( std::size_t k = 0; k < count; ++k ) { if( false == own[ k ].spread ) { axial[ sides[ k ] ].push_back( k ); } }
     for( auto &list : axial ) {
         std::ranges::stable_sort( list, [ & ]( std::size_t const L, std::size_t const R ) {
@@ -4108,7 +4108,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         std::array<double, 3> const u { cantilever[ 1 ] / reach, 0.0, -cantilever[ 0 ] / reach };   // u x góra = kierunek wysięgnika
         auto const c { std::cos( lean ) };
         auto const s { std::sin( lean ) };
-        double const cross[ 3 ][ 3 ] { { 0.0, -u[ 2 ], u[ 1 ] }, { u[ 2 ], 0.0, -u[ 0 ] }, { -u[ 1 ], u[ 0 ], 0.0 } };
+        std::array<std::array<double, 3>, 3> const cross { { { 0.0, -u[ 2 ], u[ 1 ] }, { u[ 2 ], 0.0, -u[ 0 ] }, { -u[ 1 ], u[ 0 ], 0.0 } } };
         for( int i = 0; i < 3; ++i ) {
             for( int j = 0; j < 3; ++j ) { tilt[ i ][ j ] = ( i == j ? c : 0.0 ) + s * cross[ i ][ j ] + ( 1.0 - c ) * u[ i ] * u[ j ]; }
         }
@@ -5388,11 +5388,11 @@ assemble_middle( scene_chain &Chain ) {
     auto const position { static_cast<std::size_t>( found - data.suspensions.begin() ) };
     if( position == 0 || position + 1 >= data.suspensions.size() ) { ErrorLog( label + "has its middle anchor at an end of the chain; it needs a pole on each side" ); return; }
     auto const offset { data.anchor_start.empty() ? std::size_t { 0 } : std::size_t { 1 } };
-    double wires[ 3 ][ 3 ];
-    double ropes[ 3 ][ 3 ];
+    std::array<std::array<double, 3>, 3> wires;
+    std::array<std::array<double, 3>, 3> ropes;
     bool anchored;
     for( int k = 0; k < 3; ++k ) {
-        if( false == chain_point( Chain, position + offset + k - 1, wires[ k ], ropes[ k ], anchored ) ) { return; }
+        if( false == chain_point( Chain, position + offset + k - 1, wires[ k ].data(), ropes[ k ].data(), anchored ) ) { return; }
     }
     auto const *catalog { cantilevers() };
     auto const *devices { tensioners() };
@@ -5400,7 +5400,7 @@ assemble_middle( scene_chain &Chain ) {
     if( catalog == nullptr || devices == nullptr ) { return; }
     Chain.middle_span = position + offset - 1;
     auto const vec = []( double const *P ) { return glm::dvec3 { P[ 0 ], P[ 1 ], P[ 2 ] }; };
-    auto const middlerope { vec( ropes[ 1 ] ) };
+    auto const middlerope { vec( ropes[ 1 ].data() ) };
     double const ropeheight { 0.0045 };  // promień liny 9831-5 - ZAŁOŻENIE (przekroju brak)
     // 63-0416 do dźwigara bramki: podwieszenie środkowe na zwisie, liny od dźwigara (4590 na jego spodzie, nad liną nośną) do
     // zacisków na linie nośnej ok. 3,00 m z obu stron; bez urządzeń na słupach sąsiednich
@@ -5456,7 +5456,7 @@ assemble_middle( scene_chain &Chain ) {
         auto const neighbour { side == 0 ? 0 : 2 };
         auto &solid { Chain.middle_solid[ side ] };
         // zacisk na linie nośnej 1,00 m od środkowego podwieszenia w stronę sąsiedniego (do dźwigara: ok. 3,00 m; teownik: w obejmie)
-        auto const towards { vec( ropes[ neighbour ] ) - middlerope };
+        auto const towards { vec( ropes[ neighbour ].data() ) - middlerope };
         auto const clampdistance { tobeam ? 3.0 : tee ? 0.0 : 1.0 };
         auto const clampchord { middlerope + towards * ( clampdistance / std::max( std::max( clampdistance, 1e-3 ), glm::length( glm::dvec2 { towards.x, towards.z } ) ) ) };
         auto const alongspan { glm::normalize( glm::dvec3 { wires[ neighbour ][ 0 ] - wires[ 1 ][ 0 ], 0.0, wires[ neighbour ][ 2 ] - wires[ 1 ][ 2 ] } ) };
@@ -5493,7 +5493,7 @@ assemble_middle( scene_chain &Chain ) {
         // punkt liny nośnej jak w przęśle: w planie na cięciwie liny (nie nad osią przewodu jezdnego, który idzie zygzakiem),
         // w pionie nad prostą przewodu jezdnego o wysokość z solvera
         auto const messengerat = [ & ]( double const T ) {
-            auto const chord { vec( ropes[ 1 ] ) + ( vec( ropes[ neighbour ] ) - vec( ropes[ 1 ] ) ) * T };
+            auto const chord { vec( ropes[ 1 ].data() ) + ( vec( ropes[ neighbour ].data() ) - vec( ropes[ 1 ].data() ) ) * T };
             if( false == solved ) { return chord; }
             auto const wirey { wires[ 1 ][ 1 ] + ( wires[ neighbour ][ 1 ] - wires[ 1 ][ 1 ] ) * T };
             auto const &line { solution.result.messenger };
@@ -5520,7 +5520,7 @@ assemble_middle( scene_chain &Chain ) {
         else if( spanlength > clampdistance && ( solved || drawn != nullptr ) ) { clamp = ropeat( clampdistance / spanlength ); }
         // koniec liny na słupie sąsiedniego podwieszenia: urządzenie kotwienia stałego tylko z liną
         auto const index { suspension_named( Chain.file, data.suspensions[ position + ( side == 0 ? -1 : 1 ) ] ) };
-        glm::dvec3 ropeend { tobeam ? beam_anchor_side( Chain, beam, clamp, side == 0 ) : vec( ropes[ neighbour ] ) };
+        glm::dvec3 ropeend { tobeam ? beam_anchor_side( Chain, beam, clamp, side == 0 ) : vec( ropes[ neighbour ].data() ) };
         if( false == tobeam && index < Suspensions.size() && Suspensions[ index ].data.has_pole ) {
             auto const &suspension { Suspensions[ index ].data };
             auto const *pole { catalog->pole( suspension.pole_type ) };
@@ -5591,7 +5591,7 @@ assemble_middle( scene_chain &Chain ) {
                 input.structure_angle = std::atan2( glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 1 ] ), glm::dot( glm::dvec3 { structure.x, 0.0, structure.y }, axes[ 0 ] ) );
                 input.aimed = true;
                 todevice( clamp, input.messenger_target.data() );
-                todevice( vec( wires[ neighbour ] ), input.contact_target.data() );
+                todevice( vec( wires[ neighbour ].data() ), input.contact_target.data() );
                 input.rope_height = data.middle_heights[ side ] > 0.0 ? data.middle_heights[ side ] : ropes[ neighbour ][ 1 ] - axis.y;
                 input.height = wires[ neighbour ][ 1 ] - axis.y;
                 // lina kotwienia środkowego została / ucięta: urządzenie bez naciągu, wyprostowane (2026-11-28)
@@ -5700,10 +5700,10 @@ assemble_middle( scene_chain &Chain ) {
         auto const a { ropeat( center - reach ) };
         auto const b { ropeat( center + reach ) };
         auto const unit = []( glm::dvec3 const &V ) { return glm::length( V ) > 1e-9 ? glm::normalize( V ) : glm::dvec3 { 1.0, 0.0, 0.0 }; };
-        auto wiredirection { unit( vec( wires[ neighbour ] ) - vec( wires[ 1 ] ) ) };
+        auto wiredirection { unit( vec( wires[ neighbour ].data() ) - vec( wires[ 1 ].data() ) ) };
         // dół V na przewodzie: w jednym przęśle przewód 1, w drugim przewód 2 (Jan 2026-12-04: siadał w osi między przewodami); jeden
         // przewód - ten jeden
-        auto wireat { vec( wires[ 1 ] ) + ( vec( wires[ neighbour ] ) - vec( wires[ 1 ] ) ) * center };
+        auto wireat { vec( wires[ 1 ].data() ) + ( vec( wires[ neighbour ].data() ) - vec( wires[ 1 ].data() ) ) * center };
         {
             auto const wireindex { type != nullptr && type->type.contact_count > 1 ? side : -1 };
             glm::dvec3 here;
@@ -7592,7 +7592,7 @@ earthing_chain( std::vector<catenary::earthing_link> const &Links, glm::dvec3 co
         auto zaxis { glm::dvec3 { 0.0, 0.0, 1.0 } - xaxis * xaxis.z };
         zaxis = glm::length( zaxis ) < 1e-6 ? glm::dvec3 { 0.0, 1.0, 0.0 } : glm::normalize( zaxis );
         auto const yaxis { glm::cross( zaxis, xaxis ) };
-        double const axes[ 3 ][ 3 ] { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } };
+        std::array<std::array<double, 3>, 3> const axes { { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } } };
         for( int row = 0; row < 3; ++row ) {
             for( int column = 0; column < 3; ++column ) { placement.rotation[ row * 3 + column ] = axes[ column ][ row ]; }
         }
@@ -7717,7 +7717,7 @@ feeder_lug_place( std::vector<glm::dvec3> const &Tail, catenary::earthing_line c
     auto zaxis { glm::dvec3 { 0.0, 0.0, 1.0 } - xaxis * xaxis.z };
     zaxis = glm::length( zaxis ) < 1e-6 ? glm::dvec3 { 0.0, 1.0, 0.0 } : glm::normalize( zaxis );
     auto const yaxis { glm::cross( zaxis, xaxis ) };
-    double const axes[ 3 ][ 3 ] { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } };
+    std::array<std::array<double, 3>, 3> const axes { { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } } };
     for( int row = 0; row < 3; ++row ) {
         for( int column = 0; column < 3; ++column ) { placement.rotation[ row * 3 + column ] = axes[ column ][ row ]; }
     }
