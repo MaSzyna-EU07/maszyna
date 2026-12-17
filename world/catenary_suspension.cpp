@@ -323,7 +323,9 @@ void gantry_guy( gantry_reader &Gantry ) {
     // odciąg nogi: numer słupa i sześć liczb jak w podwieszeniu
     auto const which { Gantry.one() };
     auto const list { Gantry.reader.take( 6, "endgantry" ) };
-    auto const mast { which == "1" ? 0 : ( which == "2" ? 1 : -1 ) };
+    auto mast { -1 };
+    if( which == "1" ) { mast = 0; }
+    else if( which == "2" ) { mast = 1; }
     auto &guys { Gantry.line.guys[ mast == 1 ? 1 : 0 ] };
     if( pole_guy guy; mast >= 0 && guys.size() < kGuysMax && parse_guy( list, guy ) ) { guys.push_back( guy ); }
     else { Gantry.fail( "\"guy\" of a gantry needs the mast (1 or 2) and then six values: direction in degrees, distance in metres (2 to 15), foundation height in metres (-3 to 3), load 22 or 35, insulated 0 or 1, point on the pole 0 to 4; a mast takes up to 4 guys" ); }
@@ -698,7 +700,11 @@ void anchor_dismantled( anchor_reader &Anchor ) {
 
 void anchor_dismantled_weights( anchor_reader &Anchor ) {
     auto const value { Anchor.one() };
-    if( value == "guide" || value == "scattered" || value == "scrapped" ) { Anchor.line.dismantled_weights = ( value == "scrapped" ? 2 : value == "scattered" ? 1 : 0 ); }
+    if( value == "guide" || value == "scattered" || value == "scrapped" ) {
+        if( value == "scrapped" ) { Anchor.line.dismantled_weights = 2; }
+        else if( value == "scattered" ) { Anchor.line.dismantled_weights = 1; }
+        else { Anchor.line.dismantled_weights = 0; }
+    }
     else { Anchor.fail( "\"dismantled_weights\" takes guide, scattered or scrapped" ); }
 }
 
@@ -850,8 +856,12 @@ void suspension_dismantled_steady( suspension_reader &Suspension ) {
 
 void suspension_dismantled_insulators( suspension_reader &Suspension ) {
     auto const &list { Suspension.list };
-    if( list.size() == 1 && ( list[ 0 ] == "strut" || list[ 0 ] == "stay" || list[ 0 ] == "both" ) ) { Suspension.entry.dismantled_insulators = list[ 0 ] == "strut" ? 1 : list[ 0 ] == "stay" ? 2 : 3; }
-    else { Suspension.fail( "\"dismantled_insulators\" needs \"strut\", \"stay\" or \"both\"" ); }
+    if( list.size() == 1 && ( list[ 0 ] == "strut" || list[ 0 ] == "stay" || list[ 0 ] == "both" ) ) {
+        if( list[ 0 ] == "strut" ) { Suspension.entry.dismantled_insulators = 1; }
+        else if( list[ 0 ] == "stay" ) { Suspension.entry.dismantled_insulators = 2; }
+        else { Suspension.entry.dismantled_insulators = 3; }
+    }
+    else { Suspension.fail( R"("dismantled_insulators" needs "strut", "stay" or "both")" ); }
 }
 
 void suspension_dismantled_turn( suspension_reader &Suspension ) {
