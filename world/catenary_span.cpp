@@ -57,6 +57,7 @@ struct catenary_span {
     std::vector<catenary::solid_vertex> attached;               // bryła dołączona (lina kotwienia), układ scenerii
     std::vector<catenary::solid_vertex> attached_copper;        // bryła dołączona w kolorze przewodów (linki wysięgników), układ scenerii
     std::array<std::vector<catenary::solid_vertex>, kAluStates> attached_alu;   // bryły dołączone aluminiowe (liny AFL, kable LPN) wg stanu
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> attached_paint; // tablice numerowe słupów wg kubełka farby
     std::vector<catenary::vec3> attached_lines;                 // linki dołączone jako odcinki (pary punktów) w liniach przęsła - z daleka
     std::shared_ptr<catenary::network_definition> own;          // kopia typu z naciągiem z dopisku "tension"
     bool rope2set[ 2 ] { false, false };                        // końce drugiej liny nośnej z dopisku "rope2"
@@ -386,6 +387,7 @@ release_solid( catenary_solid const &Solid ) {
     release( Solid.bronze );
     release( Solid.textured );
     for( auto const &alu : Solid.alu ) { release( alu ); }
+    for( auto const &paint : Solid.paint ) { release( paint ); }
 }
 
 // bryły przęsła opróżnione; bank zostaje przy opisie (Keep) albo wraca do puli
@@ -584,6 +586,16 @@ catenary_alu_metal( std::size_t const Bucket ) {
     if( false == MetalsLoaded ) { load_metals(); }
     // stan lin sekcji 0..3 (nowe, przejściowe, czarne, zaśniedziałe) -> stan drutów w tabeli (nowa, przejściowa, czarna, zaśniedziała)
     return Metals[ 1 ][ 0 ][ Bucket - 1 ];
+}
+
+// farba tablic numerowych (BN-69/9317-75: tło jaskrawożółte, cyfry czarne); połysk wg stanu słupa (użytkownik 2026-12-17: nowa
+// błyszczy, na przejściowym matowa, na starych pośrodku - odmalowywana). Farba, nie metal: metaliczność zero
+catenary_metal const &
+catenary_paint_look( std::size_t const Bucket ) {
+    static std::array<catenary_metal, kPaintLooks> const looks { {
+        { { 0.95f, 0.78f, 0.02f }, 0.0f, 0.65f, 0.10f }, { { 0.90f, 0.74f, 0.04f }, 0.0f, 0.35f, 0.05f }, { { 0.86f, 0.71f, 0.06f }, 0.0f, 0.12f, 0.02f },
+        { { 0.03f, 0.03f, 0.03f }, 0.0f, 0.65f, 0.10f }, { { 0.04f, 0.04f, 0.04f }, 0.0f, 0.35f, 0.05f }, { { 0.05f, 0.05f, 0.05f }, 0.0f, 0.12f, 0.02f } } };
+    return looks[ std::min( Bucket, kPaintLooks - 1 ) ];
 }
 
 int
@@ -1240,7 +1252,8 @@ bool
 any_solid( catenary_solid const &Solid ) {
     return ( Solid.wires != null_handle || Solid.fittings != null_handle || Solid.textured != null_handle
           || Solid.rope != null_handle || Solid.copper != null_handle || Solid.bronze != null_handle
-          || std::ranges::any_of( Solid.alu, []( gfx::geometry_handle const &Alu ) { return Alu != null_handle; } ) );
+          || std::ranges::any_of( Solid.alu, []( gfx::geometry_handle const &Alu ) { return Alu != null_handle; } )
+          || std::ranges::any_of( Solid.paint, []( gfx::geometry_handle const &Paint ) { return Paint != null_handle; } ) );
 }
 
 } // namespace
@@ -1299,7 +1312,8 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     // bez drutów (sieć rozebrana albo w budowie - nosiciel z przewodami w przerwie) zostają bryły dołączone: linki wysięgników z kauszami,
     // uszynienia, przewody wzmacniające (Jan 2026-12-06: w sieci w budowie linek z chomątami nie było wcale)
     auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
-                          || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
+                          || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } )
+                          || std::ranges::any_of( span.attached_paint, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
     if( wires.empty() && false == attachments ) { return {}; }
     if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
@@ -1314,6 +1328,9 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, span.attached_copper ) );
     for( std::size_t bucket = 0; bucket < kAluStates; ++bucket ) {
         span.solid.alu[ bucket ] = fill_chunk( bank, chunks.alu[ bucket ], vertices( Traction, span.attached_alu[ bucket ] ) );
+    }
+    for( std::size_t bucket = 0; bucket < kPaintLooks; ++bucket ) {
+        span.solid.paint[ bucket ] = fill_chunk( bank, chunks.paint[ bucket ], vertices( Traction, span.attached_paint[ bucket ] ) );
     }
     // przęsło bez drutów (nosiciel sieci w budowie / rozebranej - całe w przerwie): same bryły dołączone (linki wysięgników, liny
     // uszynienia); bez tego linki były tylko liniami (Jan 2026-12-05)
@@ -1359,12 +1376,14 @@ catenary_span_release( TTraction &Traction ) {
 // bryła spoza przęsła rysowana razem z nim (lina kotwienia); zrobi się przy następnym podejściu kamery
 bool
 catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
-    std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines ) {
+    std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return false; }
     drop_solid( Traction );
     Traction.m_catenaryspan->attached = Triangles;
     Traction.m_catenaryspan->attached_copper = Copper;
     Traction.m_catenaryspan->attached_alu = Alu;
+    Traction.m_catenaryspan->attached_paint = Paint;
     // linki z daleka: linie przęsła od nowa, gdy się zmieniły (powstają raz, przy tworzeniu geometrii)
     auto &lines { Traction.m_catenaryspan->attached_lines };
     if( auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {

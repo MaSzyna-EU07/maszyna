@@ -2500,6 +2500,12 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> CatenarySettings.profiled_wire;
     }
+    else if (Token == "gfx.catenary.pole_numbers")
+    {
+        // tablice numerowe słupów sieci z wpisów "number" plików sieci; domyślnie włączone
+        Parser.getTokens(1);
+        Parser >> CatenarySettings.pole_numbers;
+    }
     else if (Token == "gfx.precipitation.gpu")
     {
         Parser.getTokens(1);
@@ -3524,6 +3530,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
+    export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );

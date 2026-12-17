@@ -3272,7 +3272,8 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// a span without wires of its own (the carrier of a network under construction or dismantled, all in a gap) has only the attached
 	// solids - the cords of the cantilevers, the ropes of the earthing (Jan 2026-12-05: drawn as lines only)
 	auto const solids{solid.wires != null_handle || solid.fittings != null_handle || solid.textured != null_handle || solid.rope != null_handle ||
-	                  solid.copper != null_handle || solid.bronze != null_handle || std::ranges::any_of(solid.alu, [](gfx::geometry_handle const &Alu) { return Alu != null_handle; })};
+	                  solid.copper != null_handle || solid.bronze != null_handle || std::ranges::any_of(solid.alu, [](gfx::geometry_handle const &Alu) { return Alu != null_handle; }) ||
+	                  std::ranges::any_of(solid.paint, [](gfx::geometry_handle const &Paint) { return Paint != null_handle; })};
 
 	if (false == solids)
 		walk_draw(Traction->m_geometry);
@@ -3348,6 +3349,9 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 		// (by the state of the wires of their section, the user 2026-11-29)
 		for (std::size_t bucket = 0; bucket < solid.alu.size(); ++bucket)
 			draw(solid.alu[bucket], catenary_alu_metal(bucket), flat(catenary_alu_metal(bucket)));
+		// the number plates of the supports (BN-69/9317-75): yellow and black paint, glossy by the state of the pole
+		for (std::size_t bucket = 0; bucket < solid.paint.size(); ++bucket)
+			draw(solid.paint[bucket], catenary_paint_look(bucket), flat(catenary_paint_look(bucket)));
 		if (m_renderpass.draw_mode != rendermode::shadows)
 			walk_blending(blending);
 	}

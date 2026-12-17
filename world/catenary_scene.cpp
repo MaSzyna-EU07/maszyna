@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
 #include "world/catenary_span.h"
+#include "world/catenary_numbers.h"
 #include "world/catenary_layout.h"
 #include "world/catenary_network.h"
 #include "world/catenary_tensioner.h"
@@ -9300,6 +9301,76 @@ rebuild_span( scene_chain &Chain, std::size_t const Span ) {
     }
 }
 
+// ---- tablice numerowe konstrukcji wsporczych (BN-69/9317-75, użytkownik 2026-12-17) ----------------------------------------------
+double constexpr kNumberPlateAbove { 1.50 };        // środek tablicy nad główką szyny: słupy indywidualne (norma: ok. 1500 mm)
+double constexpr kNumberPlateGantryAbove { 1.52 };  // słupy bramek (karta 23-0092: 1520 mm)
+double constexpr kNumberPlateOff { 0.003 };         // tablica przed licem (malowana wprost na nim)
+
+// kubełek połysku farby wg tekstury słupa (catenary_solid::paint): nowe błyszczy, stare i najstarsze pośrodku (odmalowywane), reszta -
+// przejściowe i betony (użytkownik 2026-12-17: betony wszystkie tak samo matowe) - matowa
+std::size_t
+paint_gloss( std::string_view const Skin ) {
+    if( Skin.find( "_new" ) != std::string_view::npos ) { return 0; }
+    if( Skin.find( "_old" ) != std::string_view::npos || Skin.find( "extreme" ) != std::string_view::npos ) { return 1; }
+    return 2;
+}
+
+// tablica Number na licu konstrukcji: Foot - oś na wysokości główki szyny, Toward - poziomo do lica, Face - lico od osi, Above - środek
+// nad główką szyny
+void
+number_plate_on( catenary::pole_number const &Number, glm::dvec3 const &Foot, glm::dvec3 Toward, double const Face, double const Above,
+                 std::size_t const Gloss, std::array<std::vector<catenary::solid_vertex>, kPaintLooks> &Paint ) {
+    Toward.y = 0.0;
+    if( false == Number.set() || glm::length( Toward ) < 1e-6 ) { return; }
+    Toward = glm::normalize( Toward );
+    glm::dvec3 const up { 0.0, 1.0, 0.0 };
+    auto const right { glm::cross( -Toward, up ) };
+    auto const center { Foot + up * Above + Toward * ( Face + kNumberPlateOff ) };
+    auto const vec = []( glm::dvec3 const &V ) { return catenary::vec3 { V.x, V.y, V.z }; };
+    catenary::build_number_plate( Number, { vec( center ), vec( right ), vec( up ), vec( Toward ) }, Paint[ Gloss ], Paint[ 3 + Gloss ] );
+}
+
+// głębokość słupa (od toru w głąb) na wysokości Above nad główką szyny, ze zbieżności; bez danych ZAŁOŻENIE 0,20 m
+double
+pole_depth_at( catenary::cantilever_pole const &Pole, double const Above ) {
+    auto depth { Pole.depth_top };
+    if( Pole.length > 0.0 ) {
+        auto const share { std::clamp( ( Above - ( Pole.top - Pole.length ) ) / Pole.length, 0.0, 1.0 ) };
+        depth = std::lerp( Pole.depth_base, Pole.depth_top, share );
+    }
+    return depth > 0.0 ? depth : 0.20;
+}
+
+// tablica słupa, który stawia podwieszenie Index (wpis z numerem), na licu od toru
+void
+pole_number_plate( std::size_t const Index, std::array<std::vector<catenary::solid_vertex>, kPaintLooks> &Paint ) {
+    auto const &data { Suspensions[ Index ].data };
+    auto const *catalog { cantilevers() };
+    if( catalog == nullptr || false == data.number.set() || false == data.has_pole || false == data.has_at || pole_group( Index ).front() != Index ) { return; }
+    auto const *pole { catalog->pole( data.pole_type ) };
+    if( pole == nullptr || false == pole->drop.empty() || pole->gantry ) { return; }
+    glm::dvec3 const foot { data.pole[ 0 ], data.pole[ 1 ] - data.pole_lift, data.pole[ 2 ] };
+    glm::dvec3 const toward { data.at[ 0 ] - data.pole[ 0 ], 0.0, data.at[ 2 ] - data.pole[ 2 ] };
+    auto const skin { data.pole_skin.empty() ? pole->skin : data.pole_skin };
+    // nad główką szyny, także na podniesionym słupie (zbieżność słupa liczona od jego własnego zera)
+    number_plate_on( data.number, foot, toward, 0.5 * pole_depth_at( *pole, kNumberPlateAbove - data.pole_lift ), kNumberPlateAbove, paint_gloss( skin ), Paint );
+}
+
+// tablice bramki na obu nogach, od wewnątrz (licem do drugiej nogi; użytkownik 2026-12-17)
+void
+gantry_number_plates( scene_gantry const &Gantry, std::array<std::vector<catenary::solid_vertex>, kPaintLooks> &Paint ) {
+    auto const &data { Gantry.data };
+    auto const *catalog { cantilevers() };
+    if( catalog == nullptr || false == data.number.set() || data.masts[ 1 ].empty() ) { return; }
+    for( int k = 0; k < 2; ++k ) {
+        auto const *mast { catalog->mast( data.masts[ k ] ) };
+        glm::dvec3 const foot { data.points[ k ][ 0 ], data.points[ k ][ 1 ], data.points[ k ][ 2 ] };
+        glm::dvec3 const other { data.points[ 1 - k ][ 0 ], data.points[ 1 - k ][ 1 ], data.points[ 1 - k ][ 2 ] };
+        auto const face { mast != nullptr && mast->length > 0.0 ? 0.5 * mast->length : 0.25 };
+        number_plate_on( data.number, foot, other - foot, face, kNumberPlateGantryAbove, paint_gloss( data.skin ), Paint );
+    }
+}
+
 // bryły dołączone do przęsła: zapamiętane (liny kotwień, łączniki, uszynienie...) i linki proceduralne wysięgników (Cu 9811) w kolorze
 // przewodów - podwieszenia na początku przęsła, a ostatniego w łańcuchu w przęśle przed nim. Linki zmieniają się ze złożeniem podwieszeń
 // (przy wczytaniu podwieszenia składają się po przęsłach), więc dołączane osobno, bez przebudowy przęsła
@@ -9308,6 +9379,7 @@ attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
     if( Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
     std::vector<catenary::solid_vertex> copper, steel;
     std::vector<catenary::vec3> lines;
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
     auto const ends { chain_points( Chain ) };
     auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
     for( auto const point : { Span, Span + 1 } ) {
@@ -9319,6 +9391,11 @@ attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
             copper.insert( copper.end(), own.copper.begin(), own.copper.end() );
             steel.insert( steel.end(), own.steel.begin(), own.steel.end() );
             lines.insert( lines.end(), own.cord_lines.begin(), own.cord_lines.end() );
+            // tablica numerowa słupa, a na pierwszym zwisie bramki w łańcuchu - tablice bramki
+            if( CatenarySettings.pole_numbers ) {
+                pole_number_plate( index, paint );
+                if( auto const *gantry { suspension_gantry( own.data ) }; gantry != nullptr && gantry->data.number.set() && gantry_guy_carrier( *gantry ) == index ) { gantry_number_plates( *gantry, paint ); }
+            }
         }
     }
     // sama lina nośna (Jan 2026-12-06): przęsło-nosiciel leży kCarrierDrop niżej, lina (i wieszaki) jako bryła dołączona na swoim miejscu
@@ -9329,7 +9406,23 @@ attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
     static std::array<std::vector<catenary::solid_vertex>, kAluStates> const none;
     auto const &alu { Span < Chain.span_alu.size() ? Chain.span_alu[ Span ] : none };
     // także pusto: linki mogły zniknąć (podwieszenie złożone od nowa bez nich)
-    catenary_span_attach( *Chain.spans[ Span ], steel, copper, alu, lines );
+    catenary_span_attach( *Chain.spans[ Span ], steel, copper, alu, lines, paint );
+}
+
+// przęsła łańcuchów przy podwieszeniu Index z bryłami dołączonymi od nowa (sam numer słupa zmieniony: tablica numerowa)
+void
+reattach_around( std::size_t const Index ) {
+    if( Index >= Suspensions.size() ) { return; }
+    auto const &suspension { Suspensions[ Index ] };
+    if( suspension.data.name.empty() ) { return; }
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.file != suspension.file ) { continue; }
+        auto const found { std::ranges::find( chain.data.suspensions, suspension.data.name ) };
+        if( found == chain.data.suspensions.end() ) { continue; }
+        auto const point { static_cast<std::size_t>( found - chain.data.suspensions.begin() ) + ( chain.data.anchor_start.empty() ? 0u : 1u ) };
+        if( point > 0 ) { attach_span_solids( chain, point - 1 ); }
+        attach_span_solids( chain, point );
+    }
 }
 
 void span_extras( scene_chain &Chain, std::size_t const Span );
@@ -10501,6 +10594,7 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
     if( only_number_changed( suspension.data, Data, catenary::write_suspension ) ) {
         suspension.data = Data;
         mark_changed( suspension.file );
+        reattach_around( Index );
         return true;
     }
     // sam wskaźnik We: od nowa tylko ten wysięgnik (only_sign_changed)
@@ -12380,6 +12474,7 @@ catenary_gantry_update( std::size_t const Index, catenary::gantry const &Data ) 
     if( false == gantry.removed && only_number_changed( gantry.data, Data, catenary::write_gantry ) ) {
         gantry.data = Data;
         mark_changed( gantry.file );
+        reattach_around( gantry_guy_carrier( gantry ) );
         return true;
     }
     auto const before { gantry.data };
