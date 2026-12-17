@@ -374,12 +374,13 @@ void instance_cull::collect()
 			result.largestdifference = std::max(result.largestdifference, difference);
 		}
 	}
-	m_cpupasses.pop_front();
 
 	m_last = result;
 	++m_comparedframes;
 	if ((result.mismatched > 0) || (result.gputotal != result.cputotal) || (result.entries != cpu.counts.size()))
 		++m_mismatchedframes;
+	// only now: cpu refers to the pass
+	m_cpupasses.pop_front();
 }
 
 std::string instance_cull::info(std::string const &Label, bool const Occlusion) const
