@@ -5853,8 +5853,7 @@ clamp_shape_of( std::string const &Part ) {
     auto const *catalog { cantilevers() };
     if( Part.empty() || catalog == nullptr || CatenaryFittings.point == nullptr ) { return shape; }
     auto const file { catalog->models() + Part + ".t3d" };
-    glm::dvec3 probe;
-    if( false == CatenaryFittings.point( file, "wire_1_end", probe ) ) { return shape; }   // nie ma modelu
+    if( glm::dvec3 probe; false == CatenaryFittings.point( file, "wire_1_end", probe ) ) { return shape; }   // nie ma modelu
     // punkty w układzie modelu silnika (x = -X Blendera, y = Z, z = Y)
     auto const read = [ &file ]( char const *Name ) {
         glm::dvec3 point { 0.0 };
@@ -6809,8 +6808,7 @@ disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Fr
     if( chain != nullptr && chain->data.dismantled > 0 ) { return; }   // rozebrana sieć: linki nie ma do czego
     if( chain == nullptr ) {
         // przewód rozdzielczy (0651 pośrednie, 0653 końcowe, 0656 z kablem): linka z zacisku łukiem do przewodu najbliżej słupa
-        glm::dvec3 line;
-        if( line_point_near( Item.file, End.chain, Terminal, line ) ) {
+        if( glm::dvec3 line; line_point_near( Item.file, End.chain, Terminal, line ) ) {
             connector_cable( { connector_node { Terminal }, barrel_node( line + glm::dvec3 { 0.0, kRopeBarrel, 0.0 }, Frame.axis, true, 0.25 ) }, Solid, Clamps );
         }
         return;
@@ -12930,17 +12928,18 @@ catenary_scene_frame( glm::dvec3 const &Camera ) {
     auto const start { std::chrono::steady_clock::now() };
     if( start < TemperatureScan ) { return 0; }
     std::size_t done { 0 };
-    while( true ) {
+    for( auto scanning { true }; scanning; ) {
         auto const next { temperature_nearest( Camera ) };
         if( next.distance > kTemperatureRange ) {
             // nic w zasięgu: następne szukanie za chwilę (kamera może podjechać)
             TemperatureScan = start + std::chrono::milliseconds { kTemperatureRescan };
-            break;
+            scanning = false;
+            continue;
         }
         if( next.chain != nullptr ) { temperature_chain_step( *next.chain ); }
         else if( next.anchor != nullptr ) { temperature_anchor( *next.anchor ); }
         ++done;
-        if( std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count() > kTemperatureBudget ) { break; }
+        scanning = false == ( std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count() > kTemperatureBudget );
     }
     return done;
 }
