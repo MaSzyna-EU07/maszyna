@@ -1215,9 +1215,9 @@ std::string terrain_streamer::stats() const
 		triangles += chunk.m_triangles;
 		++strides[chunk.m_stride];
 	}
-	auto text{"terrain: " + std::to_string(m_chunks.size()) + " chunks, " + std::to_string(drawn) + " in the scene, " + std::to_string(triangles) + " triangles; strides"};
+	auto text{std::format("terrain: {} chunks, {} in the scene, {} triangles; strides", m_chunks.size(), drawn, triangles)};
 	for (auto const &[stride, count] : strides)
-		text += " " + std::to_string(stride) + ":" + std::to_string(count);
+		text += std::format(" {}:{}", stride, count);
 	return text;
 }
 
@@ -1930,7 +1930,7 @@ bool terrain_streamer::paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 			auto const count{data->layer_count()};
 			if (count >= heightmap::max_chunk_layers)
 			{
-				WriteLog("Editor: chunk " + std::to_string(current.key.first) + "," + std::to_string(current.key.second) + " has " + std::to_string(count) + " materials already, no room for another",
+				WriteLog(std::format("Editor: chunk {},{} has {} materials already, no room for another", current.key.first, current.key.second, count),
 				         logtype::generic);
 				continue;
 			}
@@ -2712,7 +2712,7 @@ bool terrain_streamer::save(std::string *Error)
 			if (heightmap::pack_of(entry.first) == packkey)
 				entry.second->clear_modified();
 	}
-	WriteLog("Heightmap terrain saved: " + m_directory + " (" + std::to_string(packs.size()) + " pack files written)", logtype::generic);
+	WriteLog(std::format("Heightmap terrain saved: {} ({} pack files written)", m_directory, packs.size()), logtype::generic);
 	return true;
 }
 

@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <initializer_list>
 #include <numbers>
 #include <set>
@@ -298,7 +299,7 @@ powerpole_node *power_editor::create_pole(powerline::PoleEntry const &Entry)
 	// the instance of the model of a pole takes its name: a model of that name would be found by the events instead
 	do
 	{
-		data.name = "powerpole_" + std::to_string(++counter);
+		data.name = std::format("powerpole_{}", ++counter);
 	} while (simulation::PowerPoles.find(data.name) != nullptr || simulation::Instances.find(data.name) != nullptr);
 	auto *pole{new powerpole_node(data)};
 	pole->Define(Entry);
@@ -318,7 +319,7 @@ powerline_node *power_editor::create_line(powerline::LineDefinition const &Line)
 	data.layer = scene::Layers.active();
 	do
 	{
-		data.name = "powerline_" + std::to_string(++counter);
+		data.name = std::format("powerline_{}", ++counter);
 	} while (simulation::PowerLines.find(data.name) != nullptr);
 	auto *line{new powerline_node(data)};
 	line->Define(Line);
