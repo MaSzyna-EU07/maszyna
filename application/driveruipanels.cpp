@@ -328,6 +328,7 @@ timetable_panel::update() {
 
 	text_lines.clear();
 	m_tablelines.clear();
+	m_card.reset();
 
 	auto const *train { simulation::Train };
 	auto const *controlled { ( train ? train->Dynamic() : nullptr ) };
@@ -410,6 +411,14 @@ timetable_panel::update() {
             // only bother if there's stations to list
             text_lines.emplace_back( STR("(no timetable)"), Global.UITextColor );
         }
+        else if( table.card ) {
+            m_card = table.card;
+            m_cardstation = table.StationStart;
+            m_cardcolor.reset();
+            if( auto const color { stationColor( *owner, *vehicle ) }; color != Global.UITextColor ) {
+                m_cardcolor = glm::vec3 { color };
+            }
+        }
         else {
 			// header
 			m_tablelines.emplace_back(U8("┌─────┬────────────────────────────────────┬─────────┬─────┐"), Global.UITextColor);
@@ -448,24 +457,11 @@ timetable_panel::update() {
                     tableline->Dh >= 0 ?
                         std::to_string( int( 100 + tableline->Dh ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Dm, true, 3 ) :
                         U8("  │   ") ) };
-                auto const candepart { (
-                       table.StationStart < table.StationIndex
-                    && i < table.StationIndex
-                    && ( tableline->Ah < 0 // pass-through, always valid
-                      || tableline->is_maintenance // maintenance stop, always valid
-                      || time.wHour * 60 + time.wMinute + time.wSecond * 0.0167 >= static_cast<float>(tableline->Dh * 60) + tableline->Dm ) ) };
-                auto const loadchangeinprogress { ( static_cast<int>(std::ceil(-1.0 * owner->fStopTime)) > 0 ) };
-                auto const isatpassengerstop { true == owner->IsAtPassengerStop && vehicle->physics->Vel < 1.0 };
                 auto const traveltime { (
                     i < 2 ? "   " :
                     tableline->Ah >= 0 ? to_minutes_str( static_cast<float>(CompareTime( table.TimeTable[ i - 1 ].Dh, table.TimeTable[ i - 1 ].Dm, tableline->Ah, tableline->Am )), false, 3 ) :
                     to_minutes_str( static_cast<float>(std::max( 0.0, CompareTime( table.TimeTable[ i - 1 ].Dh, table.TimeTable[ i - 1 ].Dm, tableline->Dh, tableline->Dm ) - 0.5 )), false, 3 ) ) };
-                auto const linecolor { (
-                    i != table.StationStart ? Global.UITextColor :
-                    loadchangeinprogress ? colors::uitextred :
-                    candepart ? colors::uitextgreen : // czas minął i odjazd był, to nazwa stacji będzie na zielono
-                    isatpassengerstop ? colors::uitextorange :
-                    Global.UITextColor ) };
+                auto const linecolor { i != table.StationStart ? Global.UITextColor : stationColor( *owner, *vehicle ) };
                 std::string const trackcount{ ( tableline->TrackNo == 1 ? U8(" ┃  ") : U8(" ║  " )) };
                 m_tablelines.emplace_back(U8("│ ") + vmax + U8(" │ ") + station + trackcount + arrival + U8(" │ ") + traveltime + U8(" │"),
                     linecolor );
@@ -490,11 +486,52 @@ timetable_panel::update() {
     } // is_expanded
 }
 
+glm::vec4 timetable_panel::stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const {
+
+    auto const &table = Owner.TrainTimetable();
+    if( table.StationStart < 0 || table.StationStart > table.StationCount ) { return Global.UITextColor; }
+    auto const &station { table.TimeTable[ table.StationStart ] };
+    auto const &time { simulation::Time.data() };
+    // passengers get on and off
+    if( static_cast<int>( std::ceil( -1.0 * Owner.fStopTime ) ) > 0 ) { return colors::uitextred; }
+    // czas minął i odjazd był, to nazwa stacji będzie na zielono
+    if( table.StationStart < table.StationIndex
+     && ( station.Ah < 0 // pass-through, always valid
+       || station.is_maintenance // maintenance stop, always valid
+       || time.wHour * 60 + time.wMinute + time.wSecond * 0.0167 >= static_cast<float>( station.Dh * 60 ) + station.Dm ) ) {
+        return colors::uitextgreen;
+    }
+    if( Owner.IsAtPassengerStop && Vehicle.physics->Vel < 1.0 ) { return colors::uitextorange; }
+    return Global.UITextColor;
+}
+
+// the panel with the card in place of the table: a window of its own, which keeps its own size, as the card is wider
+void timetable_panel::renderCard() {
+
+    auto const scale { Global.ui_fontsize / 13.f };
+    // the parts of the screen stay as they are whatever the scale of the interface
+    ImGui::SetNextWindowSize( ImVec2( 660.f * scale * Global.ui_scale, Global.window_size.y * 0.8f ), ImGuiCond_FirstUseEver );
+    ImGui::SetNextWindowSizeConstraints( ImVec2S( 435.f * scale, 250.f * scale ), ImVec2( Global.window_size.x * 0.95f, Global.window_size.y * 0.95f ) );
+    if( auto const panelname { title + "###" + m_name + "Card" }; ImGui::Begin( panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse ) ) {
+        for( auto const &line : text_lines ) {
+            ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), "%s", line.data.c_str() );
+        }
+        m_cardview.Render( *m_card, m_cardstation, m_cardcolor );
+    }
+    ImGui::End();
+}
+
 void
 timetable_panel::render() {
 
     if( false == is_open ) { return; }
     if( true  == text_lines.empty() ) { return; }
+    if( m_card ) {
+        ImGui::PushFont( ui_layer::font_mono );
+        renderCard();
+        ImGui::PopFont();
+        return;
+    }
 
 	ImGui::PushFont(ui_layer::font_mono);
 
