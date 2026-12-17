@@ -275,8 +275,7 @@ bool editor_mode::curve_of(TTrack &Track, editor_track::straight_tolerance const
 		return false;
 	editor_track::curve curve;
 	editor_track::chain chain;
-	std::string error;
-	if (false == editor_track::find_curve(*base, Tolerance, Gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
+	if (std::string error; false == editor_track::find_curve(*base, Tolerance, Gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		return false;
 	for (auto const &part : editor_track::chain_parts(chain))
 		if (std::ranges::find(part.tracks, base) != part.tracks.end())

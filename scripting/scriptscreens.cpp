@@ -317,8 +317,7 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
-			std::unique_lock lock{tasks_mutex};
-			if (false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			if (std::unique_lock lock{tasks_mutex}; false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
 			{
 				break;
 			}

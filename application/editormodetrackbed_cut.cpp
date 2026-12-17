@@ -68,8 +68,7 @@ void lineKm(track_bed::Axis &line)
 	if (lineName.empty())
 		return;
 	line.km = [name = std::move(lineName), points = line.points, formation = line.formation](std::size_t const k) {
-		double km{0.0};
-		if (kilometrage::km_at(name, {points[k].x, formation[k], points[k].y}, km, kmReach))
+		if (double km{0.0}; kilometrage::km_at(name, {points[k].x, formation[k], points[k].y}, km, kmReach))
 			return km;
 		return std::numeric_limits<double>::quiet_NaN();
 	};
@@ -141,8 +140,7 @@ class SlopeFinder
 		{
 			auto const offset{0.5 * step};
 			double ground{0.0};
-			auto const expected{fill ? form - offset / m_slope : form + offset / m_slope};
-			if (false == height(m_line.Aside(k, side, halfWidth + offset), ground) || std::abs(ground - expected) >= m_options.tolerance)
+			if (auto const expected{fill ? form - offset / m_slope : form + offset / m_slope}; false == height(m_line.Aside(k, side, halfWidth + offset), ground) || std::abs(ground - expected) >= m_options.tolerance)
 				break;
 			end = offset;
 		}

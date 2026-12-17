@@ -266,8 +266,7 @@ void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
 		auto const &drive{found->second.standing};
 		auto const &included{scene::Layers.instance(drive.instance)};
 		include_info info;
-		std::string error;
-		if (included.file == nullptr || false == editor_includes::load(*included.file, info, error))
+		if (std::string error; included.file == nullptr || false == editor_includes::load(*included.file, info, error))
 			continue;
 		auto const local{spot->location + glm::dvec3{0.0, m_switch.drives[found->second.family].heights[found->second.index], 0.0} - included.context.offset};
 		auto values{drive.values};
@@ -323,8 +322,7 @@ bool editor_mode::place_switch_drive(TTrack &Switch)
 		}
 		return replace_switch_drive(Switch, tool.drive, (present->index & 1) != (driveright ? 1 : 0));
 	}
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 	{
 		tool.status = refused(STR_C("The drive couldn't be placed: ") + error);
 		return false;
@@ -567,8 +565,7 @@ bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool co
 		tool.status = refused(STR_C("The drive of this switch can't be changed in its file"));
 		return false;
 	}
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 	{
 		scene::Layers.removed(found.instance, false);
 		m_history.pop_back();

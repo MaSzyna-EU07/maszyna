@@ -171,8 +171,7 @@ glm::dvec3 pole_top(powerpole_node const &Pole)
 {
 	auto const &entry{Pole.Definition()};
 	auto height{kBarePole};
-	auto const fixings{Pole.Fixings()};
-	if (false == fixings.empty())
+	if (auto const fixings{Pole.Fixings()}; false == fixings.empty())
 		height = std::ranges::max(fixings, {}, [](glm::dvec3 const &Fixing) { return Fixing.y; }).y - entry.position.y + 0.5;
 	// up the pole as it leans
 	return entry.position + glm::dvec3{powerline::PoleTurn(entry.yaw, entry.lean) * glm::dvec4{0.0, height, 0.0, 0.0}};
@@ -213,8 +212,7 @@ std::optional<powerline::PoleSpec> power_editor::chosen_spec() const
 	powerline::PoleSpec spec;
 	spec.family = static_cast<powerline::PoleFamily>(m_choice.family);
 	spec.code = codes[std::clamp(m_choice.code, 0, static_cast<int>(codes.size()) - 1)];
-	auto const fitting{static_cast<powerline::Fitting>(m_choice.fitting)};
-	if (fitting == powerline::Fitting::clamp && false == catalogue.Clamps().empty())
+	if (auto const fitting{static_cast<powerline::Fitting>(m_choice.fitting)}; fitting == powerline::Fitting::clamp && false == catalogue.Clamps().empty())
 	{
 		spec.fitting = fitting;
 		spec.fittingCode = catalogue.Clamps()[std::clamp(m_choice.clamp, 0, static_cast<int>(catalogue.Clamps().size()) - 1)].info.code;
@@ -754,8 +752,7 @@ void power_editor::run_to(powerpole_node &Pole)
 			auto definition{line->Definition()};
 			// the pole before is no longer the end of the line, its tension section goes on
 			definition.points.back().anchor = false;
-			auto const next{Pole.NearestFixing(definition.points.back().position)};
-			if (next.has_value())
+			if (auto const next{Pole.NearestFixing(definition.points.back().position)}; next.has_value())
 				definition.points.emplace_back(*next, Pole.name(), true);
 			redefine_line(*line, definition);
 		}
@@ -1213,8 +1210,7 @@ bool power_editor::delete_at_hand(bool const WholeLines)
 		pole = m_run_placed.back();
 	if (pole == nullptr)
 		return false;
-	std::string reason;
-	if (false == editable(*pole, reason))
+	if (std::string reason; false == editable(*pole, reason))
 	{
 		status(format(STR_C("\"%s\" can't be edited: %s"), pole->name().c_str(), reason.c_str()), true);
 		return true;
@@ -1264,8 +1260,7 @@ bool power_editor::delete_selected(bool const WholeLines)
 	auto const *node{m_selected_pole != nullptr ? static_cast<scene::basic_node const *>(m_selected_pole) : static_cast<scene::basic_node const *>(m_selected_line)};
 	if (node == nullptr)
 		return delete_at_hand(WholeLines);
-	std::string reason;
-	if (false == editable(*node, reason))
+	if (std::string reason; false == editable(*node, reason))
 	{
 		status(format(STR_C("\"%s\" can't be edited: %s"), node->name().c_str(), reason.c_str()), true);
 		return true;
@@ -1483,8 +1478,7 @@ void power_editor::render_tool_options()
 
 void power_editor::render_low_page()
 {
-	auto const &catalogue{PowerlineCatalogue()};
-	if (catalogue.Conductors().empty() && catalogue.SpunPoles().empty() && catalogue.SteelPoles().empty())
+	if (auto const &catalogue{PowerlineCatalogue()}; catalogue.Conductors().empty() && catalogue.SpunPoles().empty() && catalogue.SteelPoles().empty())
 	{
 		ImGui::TextWrapped("%s", STR_C("The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"));
 		return;

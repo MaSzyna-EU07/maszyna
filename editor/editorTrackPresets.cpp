@@ -69,8 +69,7 @@ bool editorTrackPresets::load()
 	m_presets.clear();
 
 	const fs::path path = presets_path();
-	std::error_code ec;
-	if (!fs::exists(path, ec))
+	if (std::error_code ec; !fs::exists(path, ec))
 		return false;
 
 	std::ifstream stream(path, std::ios_base::in | std::ios_base::binary);

@@ -376,8 +376,7 @@ bool terrain_streamer::open(std::string const &Name)
 	m_manifest = heightmap::manifest();
 	m_manifestchanged = false;
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
-	std::error_code ec;
-	if (std::filesystem::exists(manifestpath, ec))
+	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
 		std::string error;
 		if (false == heightmap::load_manifest(manifestpath, m_manifest, &error))
@@ -586,8 +585,7 @@ void terrain_streamer::process(result &Result)
 	case job::kind::chunk:
 	{
 		m_loading.erase(Result.chunk);
-		auto const pack{m_packs.find(heightmap::pack_of(Result.chunk))};
-		if (pack == m_packs.end() || pack->second.generation != Result.generation)
+		if (auto const pack{m_packs.find(heightmap::pack_of(Result.chunk))}; pack == m_packs.end() || pack->second.generation != Result.generation)
 			break; // read from a file which was written anew since
 		if (Result.data == nullptr)
 		{
@@ -626,8 +624,7 @@ void terrain_streamer::process(result &Result)
 material_handle terrain_streamer::palette_material(std::uint16_t const Layer)
 {
 	auto const index{Layer < m_manifest.layers.size() ? Layer : std::uint16_t{0}};
-	auto const lookup{m_palette.find(index)};
-	if (lookup != m_palette.end())
+	if (auto const lookup{m_palette.find(index)}; lookup != m_palette.end())
 		return lookup->second;
 	auto const material{m_manifest.layers.empty() ? null_handle : GfxRenderer->Fetch_Material(m_manifest.layers[index].material)};
 	m_palette.emplace(index, material);
@@ -1255,8 +1252,7 @@ bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) c
 
 editor_terrain *terrain_streamer::terrain_at(double X, double Z) const
 {
-	auto const lookup{m_chunks.find(heightmap::chunk_at(X, Z))};
-	if (lookup != m_chunks.end() && lookup->second->contains(X, Z))
+	if (auto const lookup{m_chunks.find(heightmap::chunk_at(X, Z))}; lookup != m_chunks.end() && lookup->second->contains(X, Z))
 		return lookup->second.get();
 	return nullptr;
 }
@@ -1284,8 +1280,7 @@ bool terrain_streamer::raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direc
 	{
 		// finer near the camera, where the brush is aimed most
 		t = std::min(Reach, t + std::max(0.25, t * 0.004));
-		auto const now{side(t)};
-		if (now >= 0)
+		if (auto const now{side(t)}; now >= 0)
 		{
 			previous = t;
 			last = now;
@@ -1513,8 +1508,7 @@ editor_terrain *terrain_streamer::chunk(chunk_key const &Key, bool const Load)
 
 editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 {
-	auto const lookup{m_chunks.find(Key)};
-	if (lookup != m_chunks.end())
+	if (auto const lookup{m_chunks.find(Key)}; lookup != m_chunks.end())
 		return lookup->second.get();
 	if (m_removed.count(Key) > 0)
 		return nullptr;
@@ -1646,8 +1640,7 @@ void terrain_streamer::remove_chunk(int Cx, int Cz)
 		if (auto const *chunk{load_now(key)})
 			remember(*chunk);
 	}
-	auto const lookup{m_chunks.find(key)};
-	if (lookup != m_chunks.end())
+	if (auto const lookup{m_chunks.find(key)}; lookup != m_chunks.end())
 	{
 		undraw(*lookup->second);
 		m_chunks.erase(lookup);
@@ -2362,8 +2355,7 @@ void terrain_streamer::modifiers(std::vector<heightmap::modifier> Modifiers)
 	for (auto &modifier : Modifiers)
 	{
 		auto bounds{modifier.bounds()};
-		auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })};
-		if (existing != m_manifest.modifiers.end())
+		if (auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })}; existing != m_manifest.modifiers.end())
 		{
 			auto const old{existing->bounds()};
 			bounds.first = glm::min(bounds.first, old.first);
@@ -2394,8 +2386,7 @@ void terrain_streamer::modifier(heightmap::modifier Modifier)
 {
 	remember_manifest();
 	auto bounds{Modifier.bounds()};
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })};
-	if (existing != m_manifest.modifiers.end())
+	if (auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })}; existing != m_manifest.modifiers.end())
 	{
 		// the ground it changed before is led anew as well
 		auto const old{existing->bounds()};

@@ -173,8 +173,7 @@ halt walk(place &Place, double const Distance, int const Choice, int &Flips, boo
 	for (int joint = 0; joint < 10000; ++joint)
 	{
 		auto const length{segment(Place)->GetLength()};
-		auto const target{Place.s + direction * left};
-		if (target >= 0.0 && target <= length)
+		if (auto const target{Place.s + direction * left}; target >= 0.0 && target <= length)
 		{
 			Place.s = target;
 			return halt::none;
@@ -503,8 +502,7 @@ bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)
 			// far off tracks out at once: no point of the path nearer than the reach
 			auto const length{segment->GetLength()};
 			auto const first{segment->FastGetPoint_0()};
-			auto const last{segment->FastGetPoint_1()};
-			if (std::min(std::hypot(first.x - here.x, first.z - here.z), std::hypot(last.x - here.x, last.z - here.z)) > 0.6 * length + side_reach + 1.0)
+			if (auto const last{segment->FastGetPoint_1()}; std::min(std::hypot(first.x - here.x, first.z - here.z), std::hypot(last.x - here.x, last.z - here.z)) > 0.6 * length + side_reach + 1.0)
 				continue;
 			candidate.s = track_ride_walk::nearest_distance(*segment, here);
 			glm::dvec3 point, along;
