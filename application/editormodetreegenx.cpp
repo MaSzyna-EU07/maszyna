@@ -516,7 +516,8 @@ std::size_t editor_mode::treegenx_remove(bool const Joined)
 void editor_mode::treegenx_convert_classic()
 {
 	// each include of tree.inc, treesmall.inc or treebig.inc within the area goes, and the model node the include reads with
-	// treegenx.classic is planted at its place on the active layer: the scenery saved has the trees of TreeGenX whatever the switch
+	// treegenx.classic is planted at its place in the layer of the include, so a file shared by several scenarios keeps its trees: the
+	// scenery saved has the trees of TreeGenX whatever the switch
 	EditorSnapshot step;
 	step.action = EditorSnapshot::Action::Array;
 	step.joined = true; // with the removal of the includes, which goes into the history first
@@ -543,17 +544,20 @@ void editor_mode::treegenx_convert_classic()
 		auto const at{included.context.offset + glm::dvec3{std::strtod(values[1].c_str(), nullptr), std::strtod(values[2].c_str(), nullptr), std::strtod(values[3].c_str(), nullptr)}};
 		if (false == treegenx_in_scope(glm::dvec2{at.x, at.z}))
 			continue;
+		auto const layer{included.layer};
 		auto *model{simulation::State.create_model(*node, std::string{}, at)};
 		if (model == nullptr)
 		{
 			++skipped;
 			continue;
 		}
+		scene::Layers.move(model, layer);
 		add_to_hierarchy(model);
 		converted.push_back(instance);
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
 		copy.uuid = model->uuid;
+		copy.layer = model->layer();
 		step.layer = model->layer();
 		step.copies.push_back(std::move(copy));
 	}
@@ -1047,7 +1051,7 @@ void editor_mode::render_treegenx_actions()
 	if (ImGui::Button(STR_C("Classic trees into trees of TreeGenX##treegenx"), ImVec2(-FLT_MIN, 0.0f)))
 		treegenx_convert_classic();
 	item_tooltip(STR_C("The trees of tree.inc, treesmall.inc and treebig.inc within the area become the trees of TreeGenX that treegenx.classic shows in "
-	                   "their place, saved as model nodes on the active layer, one step of the history. A release without TreeGenX doesn't read them"));
+	                   "their place, saved as model nodes in the layer of each include, one step of the history. A release without TreeGenX doesn't read them"));
 	ImGui::EndDisabled();
 	if (false == m_treegenx_status.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());

@@ -368,11 +368,14 @@ namespace gl
         glm::vec2 const carried{scroll};
         return glm::vec4{carried, carried};
     }
-    // now with the gusts of the frame the velocities point to: those of past, a WindGust() of then, when the gusts were on then too
+    // now with the gusts of the frame the velocities point to: those of past, a WindGust() of then, when the gusts were on then too;
+    // otherwise those of now, so a pass without a past (a viewport without the temporal anti-aliasing) gets no velocity of the gusts
     inline glm::vec4 WindGustPast(glm::vec4 const &now, glm::vec4 const &past)
     {
-        if ((now.x < 0.f) || (past.x < 0.f))
+        if (now.x < 0.f)
             return now;
+        if (past.x < 0.f)
+            return glm::vec4{now.x, now.y, now.x, now.y};
         return glm::vec4{now.x, now.y, past.x, past.y};
     }
 
