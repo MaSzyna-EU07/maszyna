@@ -8545,11 +8545,23 @@ namespace
 {
 
 // the description of a network type under the cursor
+// the speeds the network type hangs with on the lines of PKP PLK (2026-12-17: the typical one, for made up sceneries); empty - none
+std::string network_speeds(std::string const &Symbol)
+{
+	auto const speeds{catenary_scene_lines().speeds(Symbol)};
+	if (speeds.typical <= 0)
+		return {};
+	return format(STR_C("PKP PLK: typically %d km/h, at most %d km/h (%.0f km of track)"), speeds.typical, speeds.highest, speeds.km);
+}
+
 void network_tooltip(std::string const &Symbol)
 {
 	if (false == ImGui::IsItemHovered())
 		return;
-	if (auto const text{catenary_scene_lines().description(Symbol)}; false == text.empty())
+	auto text{catenary_scene_lines().description(Symbol)};
+	if (auto const speeds{network_speeds(Symbol)}; false == speeds.empty())
+		text += (text.empty() ? "" : "\n") + speeds;
+	if (false == text.empty())
 		ImGui::SetTooltip("%s", text.c_str());
 }
 
@@ -8682,6 +8694,9 @@ void catenary_editor::render_catenary_chain_ui()
 		ImGui::EndCombo();
 	}
 	item_tooltip("The network type of the chain (data/traction_layout.txt), written with its spans: it gives the nominal and the longest span the chain is checked against, and the variants of the anchors");
+	if (false == tool.networks.empty())
+		if (auto const speeds{network_speeds(tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)])}; false == speeds.empty())
+			ImGui::TextDisabled("%s", speeds.c_str());
 	if (render_catenary_lines_ui())
 		changed |= kChainNetwork;
 	// the wind zone needs the papers of the line (where which zone is): the expert mode only

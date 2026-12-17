@@ -24876,3 +24876,6 @@ msgstr "Wskaźnik z drugiej strony"
 
 msgid "A second We indicator facing the other way than the first one, on its own: under the strut or above it. Where both are at one place they share the bar, back to back"
 msgstr "Drugi wskaźnik We, licem w drugą stronę niż pierwszy, niezależny od niego: pod ukośnikiem albo nad nim. Gdy oba są w jednym miejscu, wiszą na jednym płaskowniku, tyłem do siebie"
+
+msgid "PKP PLK: typically %d km/h, at most %d km/h (%.0f km of track)"
+msgstr "PKP PLK: typowo %d km/h, najwyżej %d km/h (%.0f km torów)"
