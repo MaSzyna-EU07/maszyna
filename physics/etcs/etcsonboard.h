@@ -249,6 +249,10 @@ class EtcsOnboard final : public AtpUnit
 	// the protections against a movement the mode doesn't allow: backwards, or beyond the distance of the post trip (3.14)
 	void protectMovement(AtpInputs const &Inputs);
 	void transitions(AtpInputs const &Inputs, double const dt);
+	// the radio block centre connected once the time of connecting is over
+	void connectRadio(double const dt);
+	// the brakes for what is not acknowledged in time: a level transition, the mode of an area, a text of the track
+	void superviseAcknowledgements();
 	void supervise(AtpInputs const &Inputs);
 	// the monitoring and the status as they follow the last ones, with the information sound of a new target
 	void followStatus(EtcsSupervision const &Previous);
@@ -297,6 +301,15 @@ class EtcsOnboard final : public AtpUnit
 	// a level the driver selects at a standstill in a started mission
 	void selectLevel(EtcsLevel const Level);
 	void setTrainData(EtcsRequest const Request, int const Value);
+	// the train data entered confirmed. returns: true where it's complete and consistent, taken by the supervision then
+	bool confirmTrainData();
+	// the requests of the driver at the desk
+	void requestLevel(int const Value);
+	void requestRadioBlockCentre(int const Value);
+	void requestStart();
+	void requestBrakeTest();
+	// the speeds, the gradients and the end of the authority ahead shown on the planning area
+	void showProfile(EtcsDisplay &Display) const;
 	void setStaffResponsible(EtcsRequest const Request, int const Value);
 	void dropAuthority();
 	// the acknowledgements asked for: a new one at the end, with the information sound (ERA_ERTMS_015560 5.4.1.5)

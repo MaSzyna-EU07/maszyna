@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "world/catenary_span.h"
 #include "world/tractionsway.h"
-#include "world/TractionTail.h"
 
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -155,7 +154,8 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
 
     // dopiski: "parallel" (jawne wskazanie innego przęsła, na które może przestawić się pantograf), "type" (symbol typu sieci,
     // np. YwsC120-2C; starsze wersje symulatora pomijają ten dopisek), "rope2" (koniec drugiej liny nośnej przy kotwieniu),
-    // "tension" (naciąg liny nośnej i przewodów jezdnych w daN inny niż w typie sieci, brakujące ciężary w kotwieniu)
+    // "tension" (naciąg liny nośnej i przewodów jezdnych w daN inny niż w typie sieci, brakujące ciężary w kotwieniu),
+    // "noy start|end" (słup bez Y na końcu przęsła)
     traction_tail tail;
     tail.parallel = asParallel;
     read_traction_tail( *parser, pOrigin, tail );
@@ -166,6 +166,7 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     Init(); // przeliczenie parametrów
     catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data(), tail.spread.data(), tail.pulled ? tail.pull.data() : nullptr );
     catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
+    catenary_span_no_y( *this, tail.no_y[ 0 ], tail.no_y[ 1 ] );
 
     // calculate traction location
     location( glm::mix( pPoint2, pPoint1, 0.5 ) );
@@ -217,6 +218,136 @@ private:
     bool m_active { false };
 };
 
+// the carrier wire of the span in pieces, sagging between its ends; v1: from its first end to the other one, step: the share of the
+// span a piece takes. with four wires its pieces at the ends are left out, the second carrier wire hangs there
+void carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, float const step ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    startvertex.position =
+        glm::vec3(
+            Span.pPoint3.x - Span.m_origin.x,
+            Span.pPoint3.y - Span.m_origin.y,
+            Span.pPoint3.z - Span.m_origin.z );
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        if( Span.Wires < 4
+         || ( i != 0
+           && i != Span.iNumSections - 2 ) ) {
+            endvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            vertices.emplace_back( startvertex );
+            vertices.emplace_back( endvertex );
+            startvertex = endvertex;
+        }
+        f += step;
+    }
+    endvertex.position =
+        glm::vec3(
+            Span.pPoint4.x - Span.m_origin.x,
+            Span.pPoint4.y - Span.m_origin.y,
+            Span.pPoint4.z - Span.m_origin.z );
+    vertices.emplace_back( startvertex );
+    vertices.emplace_back( endvertex );
+}
+
+// the second carrier wire of a span of four wires, under the first one
+void second_carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, float const step ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    startvertex.position =
+        glm::vec3(
+            Span.pPoint3.x - Span.m_origin.x,
+            Span.pPoint3.y - 0.65f * Span.fHeightDifference - Span.m_origin.y,
+            Span.pPoint3.z - Span.m_origin.z );
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        endvertex.position =
+            glm::vec3(
+                pt3.x - Span.m_origin.x,
+                pt3.y - std::sqrt( t ) * Span.fHeightDifference - (
+                    i == 0 || i == Span.iNumSections - 2 ?
+                        0.25f * Span.fHeightDifference :
+                        0.05 )
+                    - Span.m_origin.y,
+                pt3.z - Span.m_origin.z );
+        vertices.emplace_back( startvertex );
+        vertices.emplace_back( endvertex );
+        startvertex = endvertex;
+        f += step;
+    }
+    endvertex.position =
+        glm::vec3(
+            Span.pPoint4.x - Span.m_origin.x,
+            Span.pPoint4.y - 0.65f * Span.fHeightDifference - Span.m_origin.y,
+            Span.pPoint4.z - Span.m_origin.z );
+    vertices.emplace_back( startvertex );
+    vertices.emplace_back( endvertex );
+}
+
+// the droppers from the carrier wire to the contact wires, in turn to the one and the other of two, with four wires the short ones
+// between the carrier wires too
+void droppers( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 const &v1, glm::dvec3 const &v2, float const step, double const ddp ) {
+
+    gfx::basic_vertex startvertex;
+    gfx::basic_vertex endvertex;
+    double f = step;
+    float mid = 0.5;
+    auto const flo { static_cast<float>( Span.Wires == 4 ? 0.25f * Span.fHeightDifference : 0 ) };
+    auto const flo1 { static_cast<float>( Span.Wires == 4 ? +0.05 : 0 ) };
+    for( int i = 0; i < Span.iNumSections - 1; ++i ) {
+        glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
+        glm::dvec3 const pt4 = Span.pPoint1 + v2 * f;
+        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        startvertex.position =
+            glm::vec3(
+                pt3.x - Span.m_origin.x,
+                pt3.y - std::sqrt( t ) * Span.fHeightDifference - ( i == 0 || i == Span.iNumSections - 2 ? flo : flo1 ) - Span.m_origin.y,
+                pt3.z - Span.m_origin.z );
+        if( i % 2 == 0 ) {
+            endvertex.position =
+                glm::vec3(
+                    pt4.x - ( Span.pPoint2.z / ddp - Span.pPoint1.z / ddp ) * Span.WireOffset - Span.m_origin.x,
+                    pt4.y - Span.m_origin.y,
+                    pt4.z - ( -Span.pPoint2.x / ddp + Span.pPoint1.x / ddp ) * Span.WireOffset - Span.m_origin.z );
+        }
+        else {
+            endvertex.position =
+                glm::vec3(
+                    pt4.x + ( Span.pPoint2.z / ddp - Span.pPoint1.z / ddp ) * Span.WireOffset - Span.m_origin.x,
+                    pt4.y - Span.m_origin.y,
+                    pt4.z + ( -Span.pPoint2.x / ddp + Span.pPoint1.x / ddp ) * Span.WireOffset - Span.m_origin.z );
+        }
+        vertices.emplace_back( startvertex );
+        vertices.emplace_back( endvertex );
+        if( Span.Wires == 4 && (i == 1 || i == Span.iNumSections - 3) ) {
+            startvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - 0.05 - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            endvertex.position =
+                glm::vec3(
+                    pt3.x - Span.m_origin.x,
+                    pt3.y - std::sqrt( t ) * Span.fHeightDifference - Span.m_origin.y,
+                    pt3.z - Span.m_origin.z );
+            vertices.emplace_back( startvertex );
+            vertices.emplace_back( endvertex );
+        }
+        f += step;
+    }
+}
+
 } // namespace
 
 std::size_t
@@ -266,10 +397,6 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
     vertices.emplace_back( startvertex );
     vertices.emplace_back( endvertex );
     // Nie wiem co 'Marcin
-    glm::dvec3 pt1;
-    glm::dvec3 pt2;
-    glm::dvec3 pt3;
-    glm::dvec3 pt4;
     glm::dvec3 v1;
     glm::dvec3 v2;
     v1 = pPoint4 - pPoint3;
@@ -277,40 +404,9 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
     float step = 0;
     if( iNumSections > 0 )
         step = 1.0f / (float)iNumSections;
-    double f = step;
-    float mid = 0.5;
-    float t;
     // Przewod nosny 'Marcin
     if( Wires > 1 ) { // lina nośna w kawałkach
-        startvertex.position =
-            glm::vec3(
-                pPoint3.x - m_origin.x,
-                pPoint3.y - m_origin.y,
-                pPoint3.z - m_origin.z );
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            if( Wires < 4
-             || ( i != 0
-               && i != iNumSections - 2 ) ) {
-                endvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - m_origin.y,
-                        pt3.z - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-                startvertex = endvertex;
-            }
-            f += step;
-        }
-        endvertex.position =
-            glm::vec3(
-                pPoint4.x - m_origin.x,
-                pPoint4.y - m_origin.y,
-                pPoint4.z - m_origin.z );
-        vertices.emplace_back( startvertex );
-        vertices.emplace_back( endvertex );
+        carrier_wire( *this, vertices, v1, step );
     }
     // Drugi przewod jezdny 'Winger
     if( Wires > 2 ) {
@@ -328,93 +424,13 @@ TTraction::line_vertices( gfx::vertex_array &vertices ) {
         vertices.emplace_back( endvertex );
     }
 
-    f = step;
-
     if( Wires == 4 ) {
-        startvertex.position =
-            glm::vec3(
-                pPoint3.x - m_origin.x,
-                pPoint3.y - 0.65f * fHeightDifference - m_origin.y,
-                pPoint3.z - m_origin.z );
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            endvertex.position =
-                glm::vec3(
-                    pt3.x - m_origin.x,
-                    pt3.y - std::sqrt( t ) * fHeightDifference - (
-                        i == 0 || i == iNumSections - 2 ?
-                            0.25f * fHeightDifference :
-                            0.05 )
-                        - m_origin.y,
-                    pt3.z - m_origin.z );
-            vertices.emplace_back( startvertex );
-            vertices.emplace_back( endvertex );
-            startvertex = endvertex;
-            f += step;
-        }
-        endvertex.position =
-            glm::vec3(
-                pPoint4.x - m_origin.x,
-                pPoint4.y - 0.65f * fHeightDifference - m_origin.y,
-                pPoint4.z - m_origin.z );
-        vertices.emplace_back( startvertex );
-        vertices.emplace_back( endvertex );
+        second_carrier_wire( *this, vertices, v1, step );
     }
-    f = step;
 
     // Przewody pionowe (wieszaki) 'Marcin, poprawki na 2 przewody jezdne 'Winger
     if( Wires > 1 ) {
-        auto const flo { static_cast<float>( Wires == 4 ? 0.25f * fHeightDifference : 0 ) };
-        auto const flo1 { static_cast<float>( Wires == 4 ? +0.05 : 0 ) };
-        for( int i = 0; i < iNumSections - 1; ++i ) {
-            pt3 = pPoint3 + v1 * f;
-            pt4 = pPoint1 + v2 * f;
-            t = static_cast<float>(1 - std::fabs(f - mid) * 2);
-            if( i % 2 == 0 ) {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - ( i == 0 || i == iNumSections - 2 ? flo : flo1 ) - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt4.x - ( pPoint2.z / ddp - pPoint1.z / ddp ) * WireOffset - m_origin.x,
-                        pt4.y - m_origin.y,
-                        pt4.z - ( -pPoint2.x / ddp + pPoint1.x / ddp ) * WireOffset - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            else {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - ( i == 0 || i == iNumSections - 2 ? flo : flo1 ) - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt4.x + ( pPoint2.z / ddp - pPoint1.z / ddp ) * WireOffset - m_origin.x,
-                        pt4.y - m_origin.y,
-                        pt4.z + ( -pPoint2.x / ddp + pPoint1.x / ddp ) * WireOffset - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            if( Wires == 4 && (i == 1 || i == iNumSections - 3) ) {
-                startvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - 0.05 - m_origin.y,
-                        pt3.z - m_origin.z );
-                endvertex.position =
-                    glm::vec3(
-                        pt3.x - m_origin.x,
-                        pt3.y - std::sqrt( t ) * fHeightDifference - m_origin.y,
-                        pt3.z - m_origin.z );
-                vertices.emplace_back( startvertex );
-                vertices.emplace_back( endvertex );
-            }
-            f += step;
-        }
+        droppers( *this, vertices, v1, v2, step, ddp );
     }
 
     sway_vertices( vertices, true );
@@ -829,6 +845,144 @@ TTraction::export_as_text_( std::ostream &Output ) const {
 
 
 
+namespace {
+
+// podłączenie do zasilacza, żeby można było sumować prąd kilku pojazdów
+// a jednocześnie z jednego miejsca zmieniać napięcie eventem
+// wykonywane najpierw, żeby można było logować podłączenie 2 zasilaczy do jednego drutu
+// izolator zawieszony na przęśle jest ma być osobnym odcinkiem drutu o długości ok. 1m,
+// podłączonym do zasilacza o nazwie "*" (gwiazka); "none" nie będzie odpowiednie
+void connect_power_source( TTraction *traction ) {
+
+    auto *powersource = simulation::Powergrid.find( traction->asPowerSupplyName );
+    if( powersource ) {
+        // jak zasilacz znaleziony to podłączyć do przęsła
+        traction->PowerSet( powersource );
+        return;
+    }
+    // przęsło nowej sieci bez zasilacza: podstacja z pliku sieci albo tryb uproszczony (napięcie nominalne łańcucha) - prąd
+    // liczy catenary_power_scene, bez błędu i bez dorobionego zasilacza
+    if( traction->asPowerSupplyName != "*" // gwiazdka dla przęsła z izolatorem
+     && traction->asPowerSupplyName != "none" // dopuszczamy na razie brak podłączenia?
+     && false == traction->m_catenary ) {
+        // logowanie błędu i utworzenie zasilacza o domyślnej zawartości
+        ErrorLog( "Bad scenario: traction piece connected to nonexistent power source \"" + traction->asPowerSupplyName + "\"" );
+        scene::node_data nodedata;
+        nodedata.name = traction->asPowerSupplyName;
+        powersource = new TTractionPowerSource( nodedata );
+        powersource->IsAutogenerated = true;
+        powersource->Init( traction->NominalVoltage, traction->MaxCurrent );
+        simulation::Powergrid.insert( powersource );
+    }
+}
+
+// the end of the piece (0: pPoint1, 1: pPoint2) connected to the piece ending there, if it isn't connected yet; of two pieces
+// connected with different power sources the substation replaced with the section, an error where both are sections or substations
+void connect_end( TTraction *traction, int const End ) {
+
+    if( traction->hvNext[ End ] != nullptr ) {
+        return;
+    }
+    // tylko jeśli jeszcze nie podłączony
+    auto const &point { End == 0 ? traction->pPoint1 : traction->pPoint2 };
+    auto const [ matchingtraction, connection ] = simulation::Region->find_traction( point, traction );
+    switch (connection) {
+        case 0:
+        case 1: {
+            traction->Connect( End, matchingtraction, connection );
+            break;
+        }
+        default: {
+            break;
+        }
+    }
+    // jeśli został podłączony
+    // tylko przęsło z izolatorem może nie mieć zasilania, bo ma 2, trzeba sprawdzać sąsiednie
+    if( traction->hvNext[ End ] == nullptr || traction->psSection == nullptr
+     || matchingtraction->psSection == nullptr || traction->psSection == matchingtraction->psSection ) {
+        return;
+    }
+    // połączone odcinki mają różne zasilacze
+    // to może być albo podłączenie podstacji lub kabiny sekcyjnej do sekcji, albo błąd
+    if( true == traction->psSection->bSection
+     && false == matchingtraction->psSection->bSection ) {
+        //(tmp->psSection) jest podstacją, a (Traction->psSection) nazwą sekcji
+        matchingtraction->PowerSet( traction->psSection ); // zastąpienie wskazaniem sekcji
+    }
+    else if( false == traction->psSection->bSection
+          && true == matchingtraction->psSection->bSection ) {
+        //(Traction->psSection) jest podstacją, a (tmp->psSection) nazwą sekcji
+        traction->PowerSet( matchingtraction->psSection ); // zastąpienie wskazaniem sekcji
+    }
+    else {
+        // jeśli obie to sekcje albo obie podstacje, to będzie błąd
+        ErrorLog( "Bad scenario: faulty traction power connection at location " + to_string( point ) );
+    }
+}
+
+// the piece put in the ring of the pieces of its common running line, named by asParallel
+void link_parallel( traction_table const &Table, TTraction *traction ) {
+
+    if( traction->asParallel == "none"
+     || traction->asParallel == "*" ) {
+        // jeśli nieokreślone
+        traction->iLast |= 2; // jakby przedostatni - niech po prostu szuka (iLast już przeliczone)
+        return;
+    }
+    if( traction->hvParallel != nullptr ) {
+        return;
+    }
+    // jeśli jeszcze nie został włączony w kółko
+    if( auto *nTemp = Table.find( traction->asParallel ); nTemp != nullptr ) {
+        // o ile zostanie znalezione przęsło o takiej nazwie
+        if( nTemp->hvParallel == nullptr ) {
+            // jeśli tamten jeszcze nie ma wskaźnika bieżni wspólnej
+            traction->hvParallel = nTemp; // wpisać siebie i dalej dać mu wskaźnik zwrotny
+        }
+        else {
+            // a jak ma, to albo dołączyć się do kółeczka
+            traction->hvParallel = nTemp->hvParallel; // przjąć dotychczasowy wskaźnik od niego
+        }
+        nTemp->hvParallel = traction; // i na koniec ustawienie wskaźnika zwrotnego
+    }
+    if( traction->hvParallel == nullptr ) {
+        ErrorLog( "Missed overhead: " + traction->asParallel ); // logowanie braku
+    }
+}
+
+// a try to connect the end of a tensioning section to another powered piece. returns: true if it was connected; the end is cleared
+// then, and for a lonely end
+bool connect_section_end( TTraction *&end ) {
+
+    if( end->hvNext[ 0 ] != nullptr ) {
+        // jeśli końcowy ma ciąg dalszy od strony 0 (Point1), szukamy odcinka najbliższego do Point2
+        auto const [ matchingtraction, connection ] = simulation::Region->find_traction( end->pPoint2, end, 0 );
+        if( matchingtraction == nullptr ) {
+            return false;
+        }
+        // jak znalezione przęsło z zasilaniem, to podłączenie "równoległe"
+        end->ResistanceCalc( 0, matchingtraction->fResistance[ connection ], matchingtraction->psPower[ connection ] );
+        end = nullptr;
+        return true;
+    }
+    if( end->hvNext[ 1 ] != nullptr ) {
+        // jeśli końcowy ma ciąg dalszy od strony 1 (Point2), szukamy odcinka najbliższego do Point1
+        auto const [ matchingtraction, connection ] = simulation::Region->find_traction( end->pPoint1, end, 1 );
+        if( matchingtraction == nullptr ) {
+            return false;
+        }
+        // jak znalezione przęsło z zasilaniem, to podłączenie "równoległe"
+        end->ResistanceCalc( 1, matchingtraction->fResistance[ connection ], matchingtraction->psPower[ connection ] );
+        end = nullptr;
+        return true;
+    }
+    // gdy koniec jest samotny, to na razie nie zostanie podłączony (nie powinno takich być)
+    end = nullptr;
+    return false;
+}
+
+} // namespace
+
 // legacy method, initializes traction after deserialization from scenario file
 void
 traction_table::InitTraction() {
@@ -840,41 +994,11 @@ void
 traction_table::InitTraction( std::size_t const First ) {
 
  //łączenie drutów ze sobą oraz z torami i eventami
-//    TGroundNode *nCurrent, *nTemp;
-//    TTraction *tmp; // znalezione przęsło
-
-    int connection { -1 };
-    TTraction *matchingtraction { nullptr };
     // the pieces added from the index on; all of them for the whole scenery
     auto const added { m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ) };
 
     for( auto *traction : added ) {
-        // podłączenie do zasilacza, żeby można było sumować prąd kilku pojazdów
-        // a jednocześnie z jednego miejsca zmieniać napięcie eventem
-        // wykonywane najpierw, żeby można było logować podłączenie 2 zasilaczy do jednego drutu
-        // izolator zawieszony na przęśle jest ma być osobnym odcinkiem drutu o długości ok. 1m,
-        // podłączonym do zasilacza o nazwie "*" (gwiazka); "none" nie będzie odpowiednie
-        auto *powersource = simulation::Powergrid.find( traction->asPowerSupplyName );
-        if( powersource ) {
-            // jak zasilacz znaleziony to podłączyć do przęsła
-            traction->PowerSet( powersource );
-        }
-        else {
-            // przęsło nowej sieci bez zasilacza: podstacja z pliku sieci albo tryb uproszczony (napięcie nominalne łańcucha) - prąd
-            // liczy catenary_power_scene, bez błędu i bez dorobionego zasilacza
-            if( traction->asPowerSupplyName != "*" // gwiazdka dla przęsła z izolatorem
-             && traction->asPowerSupplyName != "none" // dopuszczamy na razie brak podłączenia?
-             && false == traction->m_catenary ) {
-                // logowanie błędu i utworzenie zasilacza o domyślnej zawartości
-                ErrorLog( "Bad scenario: traction piece connected to nonexistent power source \"" + traction->asPowerSupplyName + "\"" );
-                scene::node_data nodedata;
-                nodedata.name = traction->asPowerSupplyName;
-                powersource = new TTractionPowerSource( nodedata );
-                powersource->IsAutogenerated = true;
-                powersource->Init( traction->NominalVoltage, traction->MaxCurrent );
-                simulation::Powergrid.insert( powersource );
-            }
-        }
+        connect_power_source( traction );
     }
 
 #ifdef EU07_IGNORE_LEGACYPROCESSINGORDER
@@ -885,75 +1009,8 @@ traction_table::InitTraction( std::size_t const First ) {
     for( auto first = std::rbegin(m_items); first != std::rend(m_items); ++first ) {
         auto *traction = *first;
 #endif
-        if( traction->hvNext[ 0 ] == nullptr ) {
-            // tylko jeśli jeszcze nie podłączony
-            std::tie( matchingtraction, connection ) = simulation::Region->find_traction( traction->pPoint1, traction );
-            switch (connection) {
-                case 0:
-                case 1: {
-                    traction->Connect( 0, matchingtraction, connection );
-                    break;
-                }
-                default: {
-                    break;
-                }
-            }
-            // jeśli został podłączony
-            // tylko przęsło z izolatorem może nie mieć zasilania, bo ma 2, trzeba sprawdzać sąsiednie
-            if (traction->hvNext[ 0 ] && traction->psSection != nullptr
-                 && matchingtraction->psSection != nullptr && traction->psSection != matchingtraction->psSection) {
-                // połączone odcinki mają różne zasilacze
-                // to może być albo podłączenie podstacji lub kabiny sekcyjnej do sekcji, albo błąd
-                if( true == traction->psSection->bSection
-                 && false == matchingtraction->psSection->bSection ) {
-                    //(tmp->psSection) jest podstacją, a (Traction->psSection) nazwą sekcji
-                    matchingtraction->PowerSet( traction->psSection ); // zastąpienie wskazaniem sekcji
-                }
-                else if( false == traction->psSection->bSection
-                      && true == matchingtraction->psSection->bSection ) {
-                    //(Traction->psSection) jest podstacją, a (tmp->psSection) nazwą sekcji
-                    traction->PowerSet( matchingtraction->psSection ); // zastąpienie wskazaniem sekcji
-                }
-                else {
-                    // jeśli obie to sekcje albo obie podstacje, to będzie błąd
-                    ErrorLog( "Bad scenario: faulty traction power connection at location " + to_string( traction->pPoint1 ) );
-                }
-            }
-        }
-        if( traction->hvNext[ 1 ] == nullptr ) {
-            // tylko jeśli jeszcze nie podłączony
-            std::tie( matchingtraction, connection ) = simulation::Region->find_traction( traction->pPoint2, traction );
-            switch (connection) {
-                case 0:
-                case 1: {
-                    traction->Connect( 1, matchingtraction, connection );
-                    break;
-                }
-                default: {
-                    break;
-                }
-            }
-            // jeśli został podłączony
-            // tylko przęsło z izolatorem może nie mieć zasilania, bo ma 2, trzeba sprawdzać sąsiednie
-            if (traction->hvNext[ 1 ] && traction->psSection != nullptr
-                 && matchingtraction->psSection != nullptr && traction->psSection != matchingtraction->psSection) {
-                // to może być albo podłączenie podstacji lub kabiny sekcyjnej do sekcji, albo błąd
-                if( true == traction->psSection->bSection
-                 && false == matchingtraction->psSection->bSection ) {
-                    //(tmp->psSection) jest podstacją, a (Traction->psSection) nazwą sekcji
-                    matchingtraction->PowerSet( traction->psSection ); // zastąpienie wskazaniem sekcji
-                }
-                else if( false == traction->psSection->bSection
-                      && true == matchingtraction->psSection->bSection ) {
-                    //(Traction->psSection) jest podstacją, a (tmp->psSection) nazwą sekcji
-                    traction->PowerSet( matchingtraction->psSection ); // zastąpienie wskazaniem sekcji
-                }
-                else {
-                    // jeśli obie to sekcje albo obie podstacje, to będzie błąd
-                    ErrorLog( "Bad scenario: faulty traction power connection at location " + to_string( traction->pPoint2 ) );
-                }
-            }
-        }
+        connect_end( traction, 0 );
+        connect_end( traction, 1 );
     }
 
     auto endcount { 0 };
@@ -976,29 +1033,7 @@ traction_table::InitTraction( std::size_t const First ) {
         //łączenie bieżni wspólnych, w tym oznaczanie niepodanych jawnie
         if( false == traction->asParallel.empty() ) {
             // będzie wskaźnik na inne przęsło
-            if( traction->asParallel == "none"
-             || traction->asParallel == "*" ) {
-                // jeśli nieokreślone
-                traction->iLast |= 2; // jakby przedostatni - niech po prostu szuka (iLast już przeliczone)
-            }
-            else if( traction->hvParallel == nullptr ) {
-                // jeśli jeszcze nie został włączony w kółko
-                if( auto *nTemp = find( traction->asParallel ); nTemp != nullptr ) {
-                    // o ile zostanie znalezione przęsło o takiej nazwie
-                    if( nTemp->hvParallel == nullptr ) {
-                        // jeśli tamten jeszcze nie ma wskaźnika bieżni wspólnej
-                        traction->hvParallel = nTemp; // wpisać siebie i dalej dać mu wskaźnik zwrotny
-                    }
-                    else {
-                        // a jak ma, to albo dołączyć się do kółeczka
-                        traction->hvParallel = nTemp->hvParallel; // przjąć dotychczasowy wskaźnik od niego
-                    }
-                    nTemp->hvParallel = traction; // i na koniec ustawienie wskaźnika zwrotnego
-                }
-                if( traction->hvParallel == nullptr ) {
-                    ErrorLog( "Missed overhead: " + traction->asParallel ); // logowanie braku
-                }
-            }
+            link_parallel( *this, traction );
         }
         if( traction->iTries == 5 ) {
             // jeśli zaznaczony do podłączenia
@@ -1015,32 +1050,10 @@ traction_table::InitTraction( std::size_t const First ) {
         for( auto &end : ends ) {
             // załatwione będziemy zerować
             if( end == nullptr ) { continue; }
-            // każdy przebieg to próba podłączenia końca segmentu naprężania do innego zasilanego przęsła
-            if( end->hvNext[ 0 ] != nullptr ) {
-                // jeśli końcowy ma ciąg dalszy od strony 0 (Point1), szukamy odcinka najbliższego do Point2
-                std::tie( matchingtraction, connection ) = simulation::Region->find_traction( end->pPoint2, end, 0 );
-                if( matchingtraction != nullptr ) {
-                    // jak znalezione przęsło z zasilaniem, to podłączenie "równoległe"
-                    end->ResistanceCalc( 0, matchingtraction->fResistance[ connection ], matchingtraction->psPower[ connection ] );
-                    // jak coś zostało podłączone, to może zasilanie gdzieś dodatkowo dotrze
-                    connected = true;
-                    end = nullptr;
-                }
-            }
-            else if( end->hvNext[ 1 ] != nullptr ) {
-                // jeśli końcowy ma ciąg dalszy od strony 1 (Point2), szukamy odcinka najbliższego do Point1
-                std::tie( matchingtraction, connection ) = simulation::Region->find_traction( end->pPoint1, end, 1 );
-                if( matchingtraction != nullptr ) {
-                    // jak znalezione przęsło z zasilaniem, to podłączenie "równoległe"
-                    end->ResistanceCalc( 1, matchingtraction->fResistance[ connection ], matchingtraction->psPower[ connection ] );
-                    // jak coś zostało podłączone, to może zasilanie gdzieś dodatkowo dotrze
-                    connected = true;
-                    end = nullptr;
-                }
-            }
-            else {
-                // gdy koniec jest samotny, to na razie nie zostanie podłączony (nie powinno takich być)
-                end = nullptr;
+            // każdy przebieg to próba podłączenia końca segmentu naprężania do innego zasilanego przęsła;
+            // jak coś zostało podłączone, to może zasilanie gdzieś dodatkowo dotrze
+            if( connect_section_end( end ) ) {
+                connected = true;
             }
         }
     } while( true == connected );

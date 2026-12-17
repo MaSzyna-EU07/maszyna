@@ -372,6 +372,8 @@ struct load_settings {
 	// as without it and no cache of the shapes goes with the tape. known only once the load meets the file, so it's set for the cache
 	// written at the end, and the next load tries it where the cache doesn't read with the settings of world.terrain alone
 	bool includedSbt{false};
+	// treegenx.classic: the classic trees of tree.inc and the like are read as trees of TreeGenX (world/trees/treeclassic.h)
+	bool classicTrees{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };

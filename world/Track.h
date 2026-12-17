@@ -331,7 +331,6 @@ public:
 
     void Init();
     static bool sort_by_material( TTrack const *Left, TTrack const *Right );
-    static TTrack * Create400m(int what, double dx);
     TTrack * NullCreate(int dir);
     inline bool IsEmpty() {
         return Dynamics.empty(); };
@@ -399,6 +398,9 @@ public:
     bool AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus);
     void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner );
     void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit );
+    // an axle over the track can set off an event of it: the track is marked with events (m_events), or one of its sequences
+    // has an event bound
+    bool has_events() const;
     bool CheckDynamicObject(TDynamicObject *Dynamic);
     bool AddDynamicObject(TDynamicObject *Dynamic);
     bool RemoveDynamicObject(TDynamicObject *Dynamic);
@@ -441,7 +443,6 @@ public:
         Isolated.push_back(iso);
     }
     double WidthTotal();
-    bool IsGroupable();
 	int TestPoint(const glm::dvec3 *Point);
     void MovedUp1(float const dh);
     void VelocitySet(float v);
@@ -510,9 +511,28 @@ public:
     double rail_phase( double const Distance );
     // whether the rail joints are elsewhere than the geometry of the track has them
     bool rail_joints_moved();
+    // a reading of the tracks on a thread of its own (the shape of the track under the vehicles taken ahead, see
+    // TDynamicObject::TakeTrackShapeAhead()): while one is on in the thread, a lazy value of the tracks found unsettled (the paths
+    // of a switch group, the run of the rail joints) is left as it is, read as it is and told by unsettled(), so that the reading
+    // writes nothing and the value is settled where the serial update settles it. one at a time in a thread
+    class read_only_scope {
+    public:
+        read_only_scope();
+        ~read_only_scope();
+        read_only_scope( read_only_scope const & ) = delete;
+        read_only_scope &operator=( read_only_scope const & ) = delete;
+        // a lazy value was found unsettled since the scope began
+        bool unsettled() const;
+    };
+    // what changed the tracks since the start, for what is read of them ahead: the joins and the geometry (s_layoutstamp), and
+    // the switches run through by the axles (SwitchForced()). the events, which throw the switches and the turntables otherwise,
+    // are counted by basic_event::runs()
+    static int layout_stamp() {
+        return s_layoutstamp; }
+    static std::uint64_t change_stamp() {
+        return s_changestamp; }
     // the uneven tracks whose values go by the switches among the given: all the switches joined to those, and the tracks they meet
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
-    void ConnectionsLog();
     bool DoubleSlip() const;
     static void fetch_default_profiles();
 	std::string tooltip() const override;
@@ -544,11 +564,11 @@ private:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
     // locates specified profile in the profile database, potentially loading it from a file
@@ -608,6 +628,9 @@ private:
     // the value of a switch where a track joined to it meets it
     track_uneven::amounts switch_uneven_at( glm::dvec3 const &Point );
     static int s_layoutstamp; // bumped when tracks are joined or changed, invalidates the two above. Once per change: a run is walked again after each
+    static std::uint64_t s_changestamp; // bumped when an axle runs through a switch (SwitchForced()), see change_stamp()
+    // in a read_only_scope: the lazy value isn't settled, the scope is told. false out of one
+    static bool left_unsettled();
     void create_road_profile( gfx::vertex_array &Output, bool const Forcetransition = false );
     void create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition = false );
     /// <summary>

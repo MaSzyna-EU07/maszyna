@@ -248,6 +248,11 @@ double sliding_friction(outcome const Outcome) {
 	}
 }
 
+bool rails_missing(int const Damage, int const Category) {
+	// a rail track, not the piece made past the free end of one
+	return (Damage & track_damage::norail) != 0 && (Category & 1) != 0 && (Category & 0x80) == 0;
+}
+
 namespace {
 
 // the lowest speed [m/s] from the one the cant of the track balances at which the criterion holds; none when it doesn't
@@ -404,8 +409,7 @@ bool limit_answers_for(verdict const &Verdict, vehicle_state const &Vehicle, tra
 }
 
 verdict limited_verdict(verdict const &Verdict, bool const Held, double const Velocity, double const Limit) {
-	auto const trusted{trusted_speed(Limit)};
-	if (Verdict.result == outcome::none || false == Held || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
+	if (auto const trusted{trusted_speed(Limit)}; Verdict.result == outcome::none || false == Held || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
 		return Verdict;
 	}
 	auto result{Verdict};

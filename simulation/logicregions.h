@@ -27,7 +27,11 @@ std::string logic_regions_report();
 std::vector<std::uint64_t> regions_around_vehicles();
 // whether the vehicle keeps the regions around it loaded: it has a driver (AI or the player's), or it moves. a vehicle of a consist
 // standing with no driver doesn't: it comes with the region of its track (the first step of the levels of detail of the physics,
-// docs/physics-country-scale.md, the level "asleep")
+// docs/physics-country-scale.md, the level "asleep"). a vehicle gone for good (left_for_good()) doesn't either
 bool keeps_regions( TDynamicObject const &Vehicle );
+// whether the vehicle left the simulation for good: taken off the tracks (it drove onto a portal, or the snapshot put over the scenery
+// has it removed) and not one of the cars a road spawn point puts on the road again. it stays on the list of the vehicles till the
+// end (vehicle_table::erase_disabled()), with its axles on the tracks it was last on, and doesn't drive again
+bool left_for_good( TDynamicObject const &Vehicle );
 
 } // simulation

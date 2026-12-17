@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "rendering/renderer.h"
+#include "rendering/common/fargrass.h"
 #include "model/material.h"
 #include "model/Texture.h"
 
@@ -35,6 +36,8 @@ class terrain_materials
 	material_handle make(material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
 	                     int const HoleSamples = 0, std::uint8_t const *Holes = nullptr);
 	void release(material_handle const Material);
+	// see gfx_renderer::Terrain_Material_Grass
+	void SetGrass(material_handle const Material, far_grass_paint const &Paint);
 	// copies the textures of new layers into the arrays; to be called before the frame is drawn
 	void update();
 	// the layer materials which change with the season or the weather were reloaded, their textures are copied again
@@ -72,6 +75,7 @@ class terrain_materials
 		std::size_t count{0};
 		std::array<int, max_layers> layers{};
 		std::array<float, max_layers> rotations{};
+		far_grass_paint grass; // for the ground beyond the reach of the blades (gfx.grass.far)
 	};
 	// what a texture made here holds
 	enum class texture_kind
@@ -79,7 +83,7 @@ class terrain_materials
 		white, // a single white texel, rgba8
 		layers, // an array of the layer maps, rgba8 (srgb for the diffuse)
 		weights, // weights of four layers, rgba8 with mipmaps, clamped
-		table, // the table of the layers of a chunk, max_layers x 2 rgba32f, nearest
+		table, // the table of the layers of a chunk, max_layers x 2 rgba32f (more with the far grass), nearest
 		holes // the mask of the holes, r8, led between the samples, clamped
 	};
 
@@ -101,8 +105,8 @@ class terrain_materials
 	virtual void gpu_blank(slot const &Slot) = 0;
 	// Side x Side texels of rgba8, the mipmaps made of them
 	virtual void gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels) = 0;
-	// max_layers x 2 texels of rgba32f
-	virtual void gpu_table(texture_handle const Texture, float const *Table) = 0;
+	// Width x Height texels of rgba32f: max_layers x 2, more with the far grass of the chunk (FarGrassTable())
+	virtual void gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height) = 0;
 	// Side x Side samples of r8
 	virtual void gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples) = 0;
 	// the copies of the layer maps into the arrays: begun, then a copy per array of each layer copied, ended; Copied: whether any
@@ -123,6 +127,9 @@ class terrain_materials
 	void read_material(layer &Layer);
 	int layer_index(gfx::terrain_layer const &Layer);
 	void write_table(slot const &Slot);
+	// the tables of the chunks with grass made anew when the far grass changes (turned on or off, another day, other distances),
+	// grass_tables_per_frame of them a frame
+	void updateGrass();
 	bool copy_layer(layer &Layer);
 	std::size_t acquire_slot(material_handle const Reuse);
 
@@ -133,6 +140,9 @@ class terrain_materials
 	std::vector<layer> m_layers;
 	bool m_pending{false};
 	std::vector<slot> m_slots;
+	far_grass_frame m_grassframe; // what the tables were written with; as made by default: without the far grass
+	std::vector<std::size_t> m_grassstale; // the slots whose tables are still to be written with it
+	static int constexpr grass_tables_per_frame{16};
 	std::vector<std::size_t> m_free;
 	std::unordered_map<material_handle, std::size_t> m_slotof;
 	std::shared_ptr<gfx::shader_program> m_program; // of the chunks, mat_terrain

@@ -50,8 +50,7 @@ bool climate_controls(world_weather &Weather)
 bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 {
 	auto edited{false};
-	auto described{Conditions.wind_described};
-	if (ImGui::Checkbox("wind at the ground described##weatherwind", &described))
+	if (auto described{Conditions.wind_described}; ImGui::Checkbox("wind at the ground described##weatherwind", &described))
 	{
 		Conditions.wind_described = described;
 		if (described && (Conditions.wind_speed <= 0.f))
@@ -68,16 +67,14 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 		edited |= ImGui::SliderFloat("gusts, m/s##weathergroundwindgust", &Conditions.wind_gust, 0.f, 45.f, "%.1f");
 	}
 	auto lowest{Conditions.temperature_min.value_or(Global.AirTemperature)};
-	auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)};
-	if (ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
+	if (auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)}; ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
 	{
 		Conditions.temperature_min = lowest;
 		Conditions.temperature_max = std::max(highest, lowest);
 		Conditions.temperature = 0.5f * (lowest + highest);
 		edited = true;
 	}
-	auto dewpoint{Weather.dew_point()};
-	if (ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
+	if (auto dewpoint{Weather.dew_point()}; ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
 	{
 		Conditions.dew_point = dewpoint;
 		edited = true;

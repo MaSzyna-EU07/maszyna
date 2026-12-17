@@ -25,7 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Event.h"
 #include "world/MemCell.h"
 #ifdef _WIN32
-#include "Console.h"
+#include "Console/Console.h"
 #endif
 
 #include <algorithm>

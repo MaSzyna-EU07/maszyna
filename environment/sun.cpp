@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/sun.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -61,13 +62,6 @@ cSun::render() {
 
     //m7t
 }
-/*
-glm::vec3
-cSun::getPosition() {
-    
-    return m_position * 1000.f * Global.fDistanceFactor;
-}
-*/
 glm::vec3
 cSun::getDirection() const {
 
@@ -78,13 +72,6 @@ float
 cSun::getAngle() const {
     
     return (float)m_body.elevref;
-}
-
-// return current hour angle
-double
-cSun::getHourAngle() const {
-
-    return m_body.hrang;
 }
 
 float cSun::getIntensity() {
@@ -125,9 +112,6 @@ void cSun::setPressure( float const Pressure ) {
 }
 
 void cSun::move() {
-
-    static double radtodeg = 57.295779513; // converts from radians to degrees
-    static double degtorad = 0.0174532925; // converts from degrees to radians
 
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
@@ -229,8 +213,6 @@ void cSun::move() {
 
 void cSun::refract() {
 
-	static double raddeg = 0.0174532925;					// converts from degrees to radians
-
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
 	double tanelev;		// tangent of the solar elevation angle
@@ -240,7 +222,7 @@ void cSun::refract() {
 		refcor = 0.0;
 	else {
 
-		tanelev = tan( raddeg * m_body.elevetr );
+		tanelev = tan( degtorad * m_body.elevetr );
 		if( m_body.elevetr >= 5.0 )
 			refcor	= 58.1 / tanelev
 					- 0.07 / pow( tanelev, 3 )

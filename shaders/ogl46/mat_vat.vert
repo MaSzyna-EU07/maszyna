@@ -33,6 +33,7 @@ layout(location = 3) in vec4 v_tangent;
 layout(location = 4) in vec4 v_userdata;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 
 #pragma texture(vatpos_hi, 1, RGBA)
 #pragma texture(vatpos_lo, 2, RGBA)
@@ -179,6 +180,7 @@ void vat_animate(mat4 mv, vec3 rest_normal, out vec3 position, out vec3 normal)
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 #ifdef COMPACT_VERTEX
 	// the compact layout has the normal and the tangent in the tangent frame

@@ -47,7 +47,6 @@ class powerline_node : public powerline_entry
 	void Hide();
 	// to be called now and then: makes the spans over the chunks of the heightmap terrain loaded since the last call
 	void Update(double Temperature);
-	std::size_t SpansShown() const;
 
   private:
 	struct SpanState

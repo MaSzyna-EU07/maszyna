@@ -147,6 +147,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void
         Terrain_Release( material_handle const Material ) override;
     void
+        Terrain_Material_Grass( material_handle const Material, gfx::far_grass_paint const &Paint ) override;
+    void
         Terrain_Grass( std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks ) override;
     // shader methods
     auto Fetch_Shader( std::string const &name ) -> std::shared_ptr<gfx::shader_program> override;
@@ -252,6 +254,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::uint32_t walk_instances_reserve(std::size_t const Count) override;
 	void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) override;
 	void walk_cull_face(bool const Enabled) override;
+	void walk_two_sided(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
 	void walk_additive(bool const Enabled) override;
@@ -756,6 +759,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		int prepassclass { 0 }; // Prepass_Class(), 0 as well for what the depth pass leaves out (blending, opacity < 0)
 		bool blending { false };
 		bool batch { false }; // drawn with draw_batch() (neighbouring tracks)
+		bool twosided { false }; // its faces not culled (walk_two_sided())
 		bool instances { false }; // no draw: the colour of the instances culled in the walk goes here
 	};
 	struct scene_chunk {
@@ -786,10 +790,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		unsigned int type;
 		std::uint32_t indexed;
 		GLuint instancebuffer; // 0 for a draw which isn't instanced, which reads the identity every buffer starts with
+		bool twosided;
 		std::uint32_t chunk;
 		gl::instance_draw_command command;
 		auto tie() const {
-			return std::tie( prepassclass, texture, bank, type, indexed, instancebuffer, chunk ); }
+			return std::tie( prepassclass, texture, bank, type, indexed, instancebuffer, twosided, chunk ); }
 	};
 	std::vector<scene_prepass_item> m_sceneprepassitems;
 	std::vector<gl::model_ubs> m_sceneprepassblocks;
@@ -989,6 +994,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unique_ptr<gl::postfx> m_pfx_motionblur;
 	std::unique_ptr<gl::postfx> m_pfx_taa;
 	gfx::temporal_aa m_taa;
+	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
+	glm::vec4 m_treewindlast{0.f};
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
 	std::unique_ptr<gl::postfx> m_pfx_tonemapping;
@@ -1030,6 +1037,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	material_handle m_invalid_material;
 
     bool m_blendingenabled;
+	bool m_twosidedculled { false }; // the culling walk_two_sided() turned off, turned on again with it
 
 	struct headlight_config_s
 	{
