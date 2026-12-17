@@ -1185,10 +1185,15 @@ std::string written_suspension_fitting( suspension const &Entry ) {
     if( Entry.arms_spread != 0.0 ) { text += " arms_spread " + fixed_number( Entry.arms_spread, 3 ); }
     if( Entry.rope_shift != 0.0 ) { text += " rope_shift " + fixed_number( Entry.rope_shift, 3 ); }
     if( Entry.cord_shift != 0.0 ) { text += " cord_shift " + fixed_number( Entry.cord_shift, 3 ); }
-    if( Entry.stay_hole != 0 ) { text += " stay_hole " + std::to_string( Entry.stay_hole ); }
+    if( Entry.stay_hole != 0 ) { text += std::format( " stay_hole {}", Entry.stay_hole ); }
     if( false == Entry.cord_band.empty() ) { text += " cord_band " + Entry.cord_band + " " + fixed_number( Entry.cord_band_at, 3 ); }
     if( false == Entry.pull_from.empty() ) { text += " pull_from " + Entry.pull_from; }
-    if( false == Entry.sign.empty() ) { text += " sign " + Entry.sign + ( Entry.sign_skin > 1 ? " " + std::to_string( Entry.sign_skin ) : std::string() ) + ( Entry.sign_back ? " back" : "" ) + ( Entry.sign_above ? " above" : "" ); }
+    if( false == Entry.sign.empty() ) {
+        text += std::format( " sign {}", Entry.sign );
+        if( Entry.sign_skin > 1 ) { text += std::format( " {}", Entry.sign_skin ); }
+        if( Entry.sign_back ) { text += " back"; }
+        if( Entry.sign_above ) { text += " above"; }
+    }
     return text;
 }
 
@@ -1227,7 +1232,7 @@ std::string written_chain_middle( chain const &Entry ) {
     if( Entry.middle_ground[ 0 ].empty() && Entry.middle_ground[ 1 ].empty() ) { return text; }
     text += " middle_ground";
     for( auto const &side : Entry.middle_ground ) {
-        text += " " + std::to_string( side.size() );
+        text += std::format( " {}", side.size() );
         for( auto const height : side ) { text += " " + plain_number( height ); }
     }
     return text;
@@ -1285,7 +1290,7 @@ std::string write_chain( chain const &Entry ) {
     for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     for( auto const &listed : Entry.second_net ) { text += " second_net " + listed; }
     text += written_chain_isolated( Entry );
-    for( auto const &shared : Entry.shared ) { text += " shared " + shared.first + ( shared.second ? " on" : " off" ); }
+    for( auto const &[ name, on ] : Entry.shared ) { text += std::format( " shared {}{}", name, on ? " on" : " off" ); }
     text += written_chain_insulators( Entry );
     text += written_chain_connections( Entry );
     text += " suspensions";
@@ -1640,8 +1645,7 @@ std::string write_guys( std::vector<pole_guy> const &Guys ) {
     };
     std::string text;
     for( auto const &guy : Guys ) {
-        text += " guy " + number( guy.heading, 2 ) + " " + number( guy.distance, 3 ) + " " + number( guy.height, 3 ) + " " + std::to_string( guy.load )
-            + ( guy.insulated ? " 1 " : " 0 " ) + std::to_string( guy.point );
+        text += std::format( " guy {} {} {} {}{}{}", number( guy.heading, 2 ), number( guy.distance, 3 ), number( guy.height, 3 ), guy.load, guy.insulated ? " 1 " : " 0 ", guy.point );
     }
     return text;
 }
