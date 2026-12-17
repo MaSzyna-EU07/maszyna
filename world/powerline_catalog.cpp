@@ -129,21 +129,22 @@ std::optional<std::pair<double, double>> toPair(std::string_view Text, char cons
 
 std::optional<PoleFamily> familyOf(std::string_view Name)
 {
+	using enum PoleFamily;
 	if (Name == "spun")
 	{
-		return PoleFamily::spun;
+		return spun;
 	}
 	if (Name == "zn")
 	{
-		return PoleFamily::zn;
+		return zn;
 	}
 	if (Name == "lighting")
 	{
-		return PoleFamily::lighting;
+		return lighting;
 	}
 	if (Name == "steel")
 	{
-		return PoleFamily::steel;
+		return steel;
 	}
 	return std::nullopt;
 }
@@ -220,7 +221,8 @@ template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
 // the axis a model of its own is hung by, as fit_axis= writes it
 std::optional<FitAxis> fitAxisOf(std::string_view const Text)
 {
-	for (auto const axis : {FitAxis::plus_x, FitAxis::minus_x, FitAxis::plus_y, FitAxis::minus_y})
+	using enum FitAxis;
+	for (auto const axis : {plus_x, minus_x, plus_y, minus_y})
 	{
 		if (Text == FitAxisText(axis))
 			return axis;
@@ -1035,13 +1037,14 @@ long millimetres(double const Metres)
 
 std::string_view FitAxisText(FitAxis const Axis)
 {
+	using enum FitAxis;
 	switch (Axis)
 	{
-	case FitAxis::minus_x:
+	case minus_x:
 		return "-x";
-	case FitAxis::plus_y:
+	case plus_y:
 		return "+y";
-	case FitAxis::minus_y:
+	case minus_y:
 		return "-y";
 	default:
 		return "+x";

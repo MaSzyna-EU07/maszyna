@@ -455,19 +455,20 @@ std::vector<std::size_t> PartsUnder(ModelText const &Model, std::string_view con
 
 glm::dmat4 FitTransform(LampFit const &Fit)
 {
+	using enum FitAxis;
 	// the turn round the upright which lays the axis of the model along the x of the arm
 	glm::dmat4 turn{1.0};
 	switch (Fit.axis)
 	{
-	case FitAxis::minus_x:
+	case minus_x:
 		turn[0] = {-1.0, 0.0, 0.0, 0.0};
 		turn[1] = {0.0, -1.0, 0.0, 0.0};
 		break;
-	case FitAxis::plus_y:
+	case plus_y:
 		turn[0] = {0.0, -1.0, 0.0, 0.0};
 		turn[1] = {1.0, 0.0, 0.0, 0.0};
 		break;
-	case FitAxis::minus_y:
+	case minus_y:
 		turn[0] = {0.0, 1.0, 0.0, 0.0};
 		turn[1] = {-1.0, 0.0, 0.0, 0.0};
 		break;
