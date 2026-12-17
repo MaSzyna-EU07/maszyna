@@ -37,8 +37,9 @@ vec3 canopy_light(vec3 fragnormal, vec3 albedo)
 	if (f_canopy.w < -0.5)
 	{
 		// a blade lit as a blade (gfx.grass.light): a thin leaf lets some 40% of the light through, so the side turned away from
-		// the sun glows green
-		light += sunlight * albedo * vec3(0.9, 1.0, 0.5) * (0.4 * max(dot(-fragnormal, L), 0.0));
+		// the sun glows green, and so does the side away from the sky (held back as the sky is, deeper in the sward)
+		vec3 transmitted = albedo * vec3(0.9, 1.0, 0.5) * 0.4;
+		light += sunlight * transmitted * max(dot(-fragnormal, L), 0.0) + ambient * transmitted * mix(0.75, 0.25, f_canopy.z);
 	}
 	return light;
 }
