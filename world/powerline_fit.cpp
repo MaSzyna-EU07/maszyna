@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <initializer_list>
 #include <limits>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -104,7 +105,7 @@ class Reader
 	bool number(std::string_view What, double &Into, std::string &Error);
 	bool count(std::string_view What, std::size_t &Into, std::string &Error);
 	bool startPart(std::size_t At, std::string &Error);
-	bool key(std::string const &Key, std::string &Error);
+	bool key(std::string_view Key, std::string &Error);
 	bool transform(std::string &Error);
 	bool indices(std::string &Error);
 	bool vertices(std::string &Error);
@@ -287,7 +288,7 @@ bool Reader::vertices(std::string &Error)
 	return true;
 }
 
-bool Reader::key(std::string const &Key, std::string &Error)
+bool Reader::key(std::string_view Key, std::string &Error)
 {
 	Token value;
 	if (Key == "type:")

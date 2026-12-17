@@ -78,10 +78,10 @@ namespace {
 
 // tekst bez odstępów na końcach
 std::string
-trimmed( std::string const &Text ) {
+trimmed( std::string_view const Text ) {
     auto const first { Text.find_first_not_of( " \t\r" ) };
     auto const last { Text.find_last_not_of( " \t\r" ) };
-    return first == std::string::npos ? std::string() : Text.substr( first, last - first + 1 );
+    return first == std::string_view::npos ? std::string() : std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // czyta karty przęseł naprężenia, wiersz po wierszu
@@ -119,7 +119,7 @@ private:
         errors.push_back( std::format( "Bad overlap file \"{}\" (line {}): {}", source, number, Reason ) );
         good = false;
     }
-    void begin_card( std::string const &title ) {
+    void begin_card( std::string_view const title ) {
         if( open ) { fail( "\"overlap\" without \"endoverlap\" before it" ); }
         card = overlap_card();
         open = true;
