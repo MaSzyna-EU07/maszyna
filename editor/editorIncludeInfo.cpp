@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <array>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -933,9 +934,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
-			char suffix[16];
-			*std::format_to_n(suffix, sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
-			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
+			std::array<char, 16> suffix;
+			*std::format_to_n(suffix.data(), sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
+			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix.data();
 		}
 		values.emplace_back(value);
 	}

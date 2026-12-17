@@ -2803,7 +2803,7 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 		// the polygon is turned counterclockwise in the plan, the triangles go the other way round to face up
 		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 		{
-			glm::dvec3 corners[3];
+			std::array<glm::dvec3, 3> corners;
 			bool grounded{true};
 			int k{0};
 			for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})

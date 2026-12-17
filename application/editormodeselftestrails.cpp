@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/TrackRails.h"
 #include "rendering/renderer.h"
+#include <array>
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -707,7 +708,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			return false;
 		};
 		auto const throwable = [](piece const &Part) { return Part.before != nullptr && Part.before->throwable; };
-		int counts[5]{};
+		std::array<int, 5> counts{};
 		int parts{0};
 		char const kinds[]{"FOCJV"};
 		for (auto *track : simulation::Paths.sequence())
@@ -729,8 +730,8 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 					if (to - from < 0.04)
 						continue;
 					++parts;
-					bool found[5]{};
-					std::string where[5];
+					std::array<bool, 5> found{};
+					std::array<std::string, 5> where;
 					auto const fault = [&](int const Kind, std::string_view const What) {
 						if (false == found[Kind])
 						{
@@ -882,7 +883,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			auto const layout{track->plan_rails(true)};
 			auto const size{track->rail_dimensions()};
 			auto const guardoffset{-(track_rails::flangeway + size.head)};
-			double const laterals[2]{size.low + guardoffset, track_rails::flangeway + size.head + size.low - 0.002 + guardoffset};
+			std::array<double, 2> const laterals{size.low + guardoffset, track_rails::flangeway + size.head + size.low - 0.002 + guardoffset};
 			for (int path = 0; path < 2; ++path)
 			{
 				for (int right = 0; right < 2; ++right)
@@ -904,7 +905,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 								return std::string{Flared ? "planed" : "square"};
 							if (false == drawn(Miter, 0.0))
 								return std::string{"past the end of the track"};
-							glm::dvec3 points[2];
+							std::array<glm::dvec3, 2> points;
 							for (int i = 0; i < 2; ++i)
 								points[i] = track_rails::rail_point(*track, path, side, Miter.x + Miter.y * laterals[i], laterals[i]);
 							auto best{1e9};
@@ -941,7 +942,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 							{
 								auto const theirsize{against->rail_dimensions()};
 								auto const theiroffset{-(track_rails::flangeway + theirsize.head)};
-								double const theirlaterals[2]{theirsize.low + theiroffset, track_rails::flangeway + theirsize.head + theirsize.low - 0.002 + theiroffset};
+								std::array<double, 2> const theirlaterals{theirsize.low + theiroffset, track_rails::flangeway + theirsize.head + theirsize.low - 0.002 + theiroffset};
 								auto const reach = [&](glm::dvec2 const &Miter, double const Square, bool const Latest) {
 									if (Miter.y == 0.0)
 										return Square;

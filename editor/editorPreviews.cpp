@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "stb/stb_image.h"
 
+#include <array>
 #include <algorithm>
 #include <cctype>
 #include <string_view>
@@ -320,7 +321,7 @@ void image_cache::work()
 				{
 					auto const x0{static_cast<int>(x * scale)};
 					auto const x1{std::max(x0 + 1, std::min(width, static_cast<int>((x + 1) * scale)))};
-					std::uint32_t sum[4]{0, 0, 0, 0};
+					std::array<std::uint32_t, 4> sum{0, 0, 0, 0};
 					for (int sy = y0; sy < y1; ++sy)
 					{
 						auto const *row{pixels + (static_cast<std::size_t>(sy) * width + x0) * 4};

@@ -91,19 +91,19 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 
 bool ui::weather_controls(world_weather &Weather)
 {
-	static char input[512]{};
+	static std::array<char, 512> input{};
 	static float transition{0.f};
 
 	auto changed{climate_controls(Weather)};
 	ImGui::Separator();
 	auto conditions{Weather.target()};
 	ImGui::TextWrapped("%s: %s", Weather.described() ? "described" : "made from the overcast", to_metar(conditions).c_str());
-	ImGui::InputText("##weatherinput", input, sizeof(input));
+	ImGui::InputText("##weatherinput", input.data(), sizeof(input));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("a weather report (METAR), e.g. 24012KT 4000 -RA BR SCT008 BKN015 OVC040 08/06,\nor entries of the weather section, e.g. visibility 800 groundfog 60 300 clouds stratus ovc 150 400");
 	ImGui::SameLine();
 	if (ImGui::Button("apply##weatherapply"))
-		changed = Weather.apply_text(input, transition) || changed;
+		changed = Weather.apply_text(input.data(), transition) || changed;
 	ImGui::SliderFloat("change over, s##weathertransition", &transition, 0.f, 600.f, "%.0f");
 
 	auto edited{false};

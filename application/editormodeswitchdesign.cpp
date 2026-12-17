@@ -742,12 +742,12 @@ void editor_mode::render_switch_designer()
 	};
 	if (begin_fields("##designfields", 0.5f))
 	{
-		char name[96];
-		*std::format_to_n(name, sizeof(name) - 1, "{}", entry.name).out = '\0';
+		std::array<char, 96> name;
+		*std::format_to_n(name.data(), sizeof(name) - 1, "{}", entry.name).out = '\0';
 		field_row("Name##designname");
-		if (ImGui::InputText("##designname", name, sizeof(name)))
+		if (ImGui::InputText("##designname", name.data(), sizeof(name)))
 		{
-			entry.name = name;
+			entry.name = name.data();
 			changed = true;
 		}
 		item_tooltip("The name of the template, as the switch tool lists it");
@@ -894,12 +894,12 @@ void editor_mode::render_switch_designer()
 		item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
 		if (begin_fields("##designmorefields", 0.5f))
 		{
-			char rail[32];
-			std::snprintf(rail, sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
+			std::array<char, 32> rail;
+			std::snprintf(rail.data(), sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
 			field_row("Rail##designrail");
-			if (ImGui::InputText("##designrail", rail, sizeof(rail)))
+			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
 			{
-				entry.rail = rail[0] != '\0' ? std::string{rail} : std::string{"-"};
+				entry.rail = rail[0] != '\0' ? std::string{rail.data()} : std::string{"-"};
 				changed = true;
 			}
 			item_tooltip("Rail of the switch kept in its record: 60E1, 49E1...");

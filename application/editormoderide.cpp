@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/Track.h"
 #include "imgui/imgui.h"
+#include <array>
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
@@ -142,7 +143,7 @@ int switch_path(TTrack const &Switch, int const Choice)
 	if (Switch.eType != tt_Switch || Switch.SwitchExtension == nullptr)
 		return -1;
 	// how much each path turns away from the way in at the blades
-	double turn[2]{0.0, 0.0};
+	std::array<double, 2> turn{0.0, 0.0};
 	for (int path = 0; path < 2; ++path)
 	{
 		auto const *segment{Switch.path_segment(path)};

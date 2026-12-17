@@ -2977,8 +2977,8 @@ int catenary_editor::catenary_disconnector_hit() const
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
 	{
-		double spot[3];
-		if (nullptr == catenary_disconnector_get(index) || false == catenary_disconnector_point(index, spot))
+		std::array<double, 3> spot;
+		if (nullptr == catenary_disconnector_get(index) || false == catenary_disconnector_point(index, spot.data()))
 			continue;
 		glm::dvec3 const point{spot[0], spot[1] + 0.6, spot[2]};
 		if (glm::distance(point, camera) > kCatenaryRange)
@@ -4856,7 +4856,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	auto const file{catenary_continue_file()};
 	// the network A towards the pole on the crossing poles, B away from it (swapped: the other way round); only where both work
 	// (the middle pole of 13-0062-35)
-	bool const towardnet[2]{false == tool.overlap_swap, tool.overlap_swap};
+	std::array<bool, 2> const towardnet{false == tool.overlap_swap, tool.overlap_swap};
 	// elsewhere by the role: the wire going on to its anchor (lifted) on the side of the pole, as the anchors stand there, the working one
 	// on the side of the track (Jan 2026-12-06, 13-0062-30: on K1 they were swapped - A worked by the pole, B came from its anchor
 	// across it); swapped: the other way round
@@ -4957,7 +4957,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	auto const group_id{tool.group};
 	std::vector<std::string> members[2];
 	std::vector<std::string> second[2];
-	int anchorpole[2]{-1, -1};
+	std::array<int, 2> anchorpole{-1, -1};
 	int lastindex{-1};
 	for (std::size_t k = 0; k < card.poles.size(); ++k)
 	{
@@ -5026,7 +5026,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 			members[net].push_back(data.name);
 	}
 	// the chains: A - the chain being built goes on (or a new one), B - a new one
-	std::size_t chainindex[2]{catenary_chain_size(), catenary_chain_size()};
+	std::array<std::size_t, 2> chainindex{catenary_chain_size(), catenary_chain_size()};
 	{
 		auto const *current{tool.chaining && tool.chain >= 0 && tool.append ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
 		if (current != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file && false == members[0].empty())
@@ -7728,12 +7728,12 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"));
 	ImGui::PushItemWidth(70.0f);
-	char number[32]{};
-	*std::format_to_n(number, sizeof(number) - 1, "{}", Data.number.c_str()).out = '\0';
-	if (ImGui::InputText(STR_C("No."), number, sizeof(number), ImGuiInputTextFlags_EnterReturnsTrue))
+	std::array<char, 32> number{};
+	*std::format_to_n(number.data(), sizeof(number) - 1, "{}", Data.number.c_str()).out = '\0';
+	if (ImGui::InputText(STR_C("No."), number.data(), sizeof(number), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
 		auto changed{Data};
-		changed.number = number;
+		changed.number = number.data();
 		catenary_disconnector_update(Index, changed);
 	}
 	ImGui::PopItemWidth();
@@ -7765,13 +7765,13 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The disconnector assembly on the pole: 0661/0662 section, 0663/0664 with an earthing contact, 0667 single feed point (hand drive); 0671/0672/0677 with a motor drive. Odd - across the track, even - along it. Drawn with placeholders until the models come; the cables go to both chains (on a gantry along its beam). \"-\" - only the mark, as before"));
 	ImGui::SameLine();
-	char on[64]{};
-	*std::format_to_n(on, sizeof(on) - 1, "{}", Data.on.c_str()).out = '\0';
+	std::array<char, 64> on{};
+	*std::format_to_n(on.data(), sizeof(on) - 1, "{}", Data.on.c_str()).out = '\0';
 	ImGui::PushItemWidth(90.0f);
-	if (ImGui::InputText(STR_C("On pole"), on, sizeof(on), ImGuiInputTextFlags_EnterReturnsTrue))
+	if (ImGui::InputText(STR_C("On pole"), on.data(), sizeof(on), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
 		auto changed{Data};
-		changed.on = on;
+		changed.on = on.data();
 		catenary_disconnector_update(Index, changed);
 	}
 	ImGui::PopItemWidth();
@@ -10383,9 +10383,9 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 	if (before == nullptr || false == pulloff_card(*before) || false == before->has_at)
 		return true;
 	auto const previous{*before};
-	double rope[3]{previous.at[0], previous.at[1] + 0.5, previous.at[2]};
+	std::array<double, 3> rope{previous.at[0], previous.at[1] + 0.5, previous.at[2]};
 	if (previous.has_rope)
-		std::ranges::copy(previous.rope, rope);
+		std::ranges::copy(previous.rope, rope.data());
 	glm::dvec3 const start{rope[0], rope[1], rope[2]};
 	catenary_spot spot;
 	{
@@ -11858,12 +11858,12 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 			own.kind = ceramic == 1 ? "ceramic" : "resin";
 			update = true;
 		}
-		char power[64]{};
-		*std::format_to_n(power, sizeof(power) - 1, "{}", own.power.c_str()).out = '\0';
+		std::array<char, 64> power{};
+		*std::format_to_n(power.data(), sizeof(power) - 1, "{}", own.power.c_str()).out = '\0';
 		ImGui::PushItemWidth(140.0f);
-		if (catenary_power_combo(STR_C("Power source after it"), power, sizeof(power)))
+		if (catenary_power_combo(STR_C("Power source after it"), power.data(), sizeof(power)))
 		{
-			own.power = power;
+			own.power = power.data();
 			update = true;
 		}
 		// its texture: by the state of the wires of the chain, or by hand - e.g. replaced with a new one (Jan 2026-12-02)
@@ -13133,8 +13133,8 @@ void catenary_editor::draw_catenary_overlay() const
 		for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
 		{
 			auto const *data{catenary_disconnector_get(index)};
-			double spot[3];
-			if (data == nullptr || false == catenary_disconnector_point(index, spot))
+			std::array<double, 3> spot;
+			if (data == nullptr || false == catenary_disconnector_point(index, spot.data()))
 				continue;
 			glm::dvec3 const point{spot[0], spot[1] + 0.6, spot[2]};
 			auto const distance{glm::distance(point, camera)};
@@ -13310,7 +13310,7 @@ void catenary_editor::draw_catenary_overlay() const
 					continue;
 				auto const steps{std::max(1, static_cast<int>(length / kPantographStep))};
 				bool has{false};
-				glm::dvec3 before[4];
+				std::array<glm::dvec3, 4> before;
 				for (int k = 0; k <= steps; ++k)
 				{
 					auto const t{static_cast<double>(k) / steps};
@@ -13362,7 +13362,7 @@ void catenary_editor::draw_catenary_overlay() const
 						continue;
 					}
 					auto const centre{axis + up * lowest};
-					glm::dvec3 const now[4]{centre - left * (0.5 * kPantographHead), centre - left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographHead)};
+					std::array<glm::dvec3, 4> const now{centre - left * (0.5 * kPantographHead), centre - left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographHead)};
 					auto const out{std::abs(across) > 0.5 * kPantographWorking};
 					projection.line(drawlist, now[0], now[1], head, 1.0f);
 					projection.line(drawlist, now[2], now[3], head, 1.0f);
@@ -13380,7 +13380,7 @@ void catenary_editor::draw_catenary_overlay() const
 						projection.line(drawlist, before[1], now[1], working, 1.5f);
 						projection.line(drawlist, before[2], now[2], working, 1.5f);
 					}
-					std::ranges::copy(now, before);
+					std::ranges::copy(now, before.begin());
 					has = true;
 				}
 			}
