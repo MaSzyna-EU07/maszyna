@@ -974,24 +974,17 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the flank contacts going on when the snapshot was taken, after the vehicles are in place: the pairs in them aren't told of
 // as meeting anew, and the climbing of their wheels goes on. a contact of a vehicle Left as the scenery made it, or of one
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
-void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
+
+// puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
+int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>> saved;
-	for (auto const *entry : Document.of("vehicle"))
-	{
-		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
-			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
-	}
-	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
-	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
-		return;
 	auto &contacts{Vehicles.flank_state().contacts};
-	contacts.clear();
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
 	auto dropped{0};
-	for (auto const &[vehicle, list] : saved)
+	for (auto const &[vehicle, list] : Saved)
 	{
 		for (auto const &kept : list)
 		{
@@ -1016,6 +1009,23 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
+	return dropped;
+}
+
+void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	saved_contacts saved;
+	for (auto const *entry : Document.of("vehicle"))
+	{
+		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
+			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
+	}
+	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
+	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+		return;
+	auto &contacts{Vehicles.flank_state().contacts};
+	contacts.clear();
+	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
 		Summary.remarks.emplace_back(std::format("flank contacts: {} going on", contacts.size()));
 	if (dropped != 0)
@@ -1187,17 +1197,11 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 }
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
-void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+// the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
 {
-	auto const entries{Document.of("driver")};
-	if (entries.empty())
-		return;
-	// the vehicles the snapshot has drivers in
-	std::unordered_set<TDynamicObject const *> taken;
-	for (auto const *entry : entries)
-		taken.emplace(find_vehicle(entry->name));
 	auto missing{0};
-	for (auto const *entry : entries)
+	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
 		if (Left.contains(vehicle))
@@ -1213,7 +1217,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
-			if (auto *spare{spare_driver(vehicle, taken)}; spare != nullptr)
+			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
 		}
 		if (vehicle->Mechanik == nullptr)
@@ -1225,16 +1229,19 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
-	if (missing != 0)
-		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
-	// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+	return missing;
+}
+
+// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+std::unordered_set<TController const *> delete_forgotten_drivers(document const &Document, vehicle_set const &Left, std::unordered_set<TDynamicObject const *> const &Taken)
+{
 	std::unordered_set<TDynamicObject const *> known;
 	for (auto const *entry : Document.of("vehicle"))
 		known.emplace(find_vehicle(entry->name));
 	std::unordered_set<TController const *> deleted;
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->Mechanik == nullptr || taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
+		if (vehicle == nullptr || vehicle->Mechanik == nullptr || Taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
 			continue;
 		if (vehicle->Mechanik->AIControllFlag())
 		{
@@ -1242,6 +1249,22 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 			SafeDelete(vehicle->Mechanik);
 		}
 	}
+	return deleted;
+}
+
+void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	auto const entries{Document.of("driver")};
+	if (entries.empty())
+		return;
+	// the vehicles the snapshot has drivers in
+	std::unordered_set<TDynamicObject const *> taken;
+	for (auto const *entry : entries)
+		taken.emplace(find_vehicle(entry->name));
+	auto const missing{load_driver_entries(entries, Left, Summary, taken)};
+	if (missing != 0)
+		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
+	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
 	// (apply_owners()), but no vehicle is left pointing at a driver who's no more
 	for (auto *vehicle : Vehicles.sequence())
