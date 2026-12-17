@@ -357,7 +357,6 @@ physics::SeriesMotorGroups::Result physics::SeriesMotorGroups::Update(Inputs con
 		return updateFieldsAhead(in, source, tractionMotor);
 	}
 	auto const groupCount{static_cast<std::size_t>(config.groups)};
-	auto const places{static_cast<std::size_t>(config.inSeries)};
 	auto const fieldShare{FieldShare(in.stage)};
 	CircuitBalance balance;
 	balance.count = groupCount;
@@ -370,12 +369,7 @@ physics::SeriesMotorGroups::Result physics::SeriesMotorGroups::Update(Inputs con
 		group.inductanceRate = config.inSeries * tractionMotor.config.inductance / in.dt;
 		group.previous = in.closed[g] ? currents[g] : 0.0;
 		group.motors = config.inSeries;
-		for (std::size_t place = 0; place < places; ++place)
-		{
-			auto const motor{MotorOf(g, place)};
-			group.resistance += tractionMotor.Resistance(fieldShare, temperatures[motor]);
-			group.omega += in.omega[motor];
-		}
+		sumGroupMotors(g, in, tractionMotor, fieldShare, group.resistance, group.omega);
 		balance.closed[g] = in.closed[g];
 		balance.currents[g] = group.previous;
 	}
@@ -393,26 +387,42 @@ physics::SeriesMotorGroups::Result physics::SeriesMotorGroups::Update(Inputs con
 	slipping = false;
 	for (std::size_t g = 0; g < groupCount; ++g)
 	{
-		auto const current{balance.currents[g]};
-		currents[g] = current;
-		result.current += current;
-		auto least{0.0};
-		auto most{0.0};
-		for (std::size_t place = 0; place < places; ++place)
-		{
-			auto const motor{MotorOf(g, place)};
-			auto const voltage{tractionMotor.Flux(current, fieldShare) * in.omega[motor] + tractionMotor.Resistance(fieldShare, temperatures[motor]) * current + tractionMotor.BrushDrop(current)};
-			least = place == 0 ? voltage : std::min(least, voltage);
-			most = place == 0 ? voltage : std::max(most, voltage);
-			result.moments[motor] = tractionMotor.Moment(current, in.omega[motor], fieldShare);
-			temperatures[motor] = tractionMotor.Heat(temperatures[motor], current, fieldShare, in.ambient, in.blowers, in.dt);
-		}
-		slipVoltages[g] = in.closed[g] ? 0.5 * (most - least) : 0.0;
-		slipping = slipping || (config.slipVoltage > 0.0 && slipVoltages[g] > config.slipVoltage);
-		if (in.closed[g] && config.overcurrent > 0.0 && std::abs(current) > config.overcurrent)
-		{
-			tripped[g] = true;
-		}
+		settleGroup(g, balance.currents[g], fieldShare, in, tractionMotor, result);
 	}
 	return result;
+}
+
+void physics::SeriesMotorGroups::sumGroupMotors(std::size_t const group, Inputs const &in, SeriesMotor const &tractionMotor, double const fieldShare, double &resistance, double &omega) const
+{
+	auto const places{static_cast<std::size_t>(config.inSeries)};
+	for (std::size_t place = 0; place < places; ++place)
+	{
+		auto const motor{MotorOf(group, place)};
+		resistance += tractionMotor.Resistance(fieldShare, temperatures[motor]);
+		omega += in.omega[motor];
+	}
+}
+
+void physics::SeriesMotorGroups::settleGroup(std::size_t const group, double const current, double const fieldShare, Inputs const &in, SeriesMotor const &tractionMotor, Result &result)
+{
+	auto const places{static_cast<std::size_t>(config.inSeries)};
+	currents[group] = current;
+	result.current += current;
+	auto least{0.0};
+	auto most{0.0};
+	for (std::size_t place = 0; place < places; ++place)
+	{
+		auto const motor{MotorOf(group, place)};
+		auto const voltage{tractionMotor.Flux(current, fieldShare) * in.omega[motor] + tractionMotor.Resistance(fieldShare, temperatures[motor]) * current + tractionMotor.BrushDrop(current)};
+		least = place == 0 ? voltage : std::min(least, voltage);
+		most = place == 0 ? voltage : std::max(most, voltage);
+		result.moments[motor] = tractionMotor.Moment(current, in.omega[motor], fieldShare);
+		temperatures[motor] = tractionMotor.Heat(temperatures[motor], current, fieldShare, in.ambient, in.blowers, in.dt);
+	}
+	slipVoltages[group] = in.closed[group] ? 0.5 * (most - least) : 0.0;
+	slipping = slipping || (config.slipVoltage > 0.0 && slipVoltages[group] > config.slipVoltage);
+	if (in.closed[group] && config.overcurrent > 0.0 && std::abs(current) > config.overcurrent)
+	{
+		tripped[group] = true;
+	}
 }

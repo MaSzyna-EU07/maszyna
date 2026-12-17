@@ -202,6 +202,18 @@ void detach_gone(object_sets const &Sets)
 	}
 }
 
+// what a launcher outside the region does to the objects in it: tests its memory cell or launches its event
+std::string refusal_of_outside_launcher(object_sets const &Sets, TEventLauncher const &Launcher)
+{
+	if (Launcher.MemCell != nullptr && Sets.cells.contains(Launcher.MemCell))
+		return std::format("the event launcher \"{}\" outside it tests its memory cell", Launcher.name());
+	// a launcher of the whole package keeps the launches of the first event while it's deferred
+	auto const global{Launcher.IsGlobal() || Launcher.IsRadioActivated()};
+	if ((false == global && Sets.events.contains(Launcher.Event1)) || Sets.events.contains(Launcher.Event2))
+		return std::format("the event launcher \"{}\" outside it launches its event", Launcher.name());
+	return {};
+}
+
 std::string refusal_of_events(object_sets const &Sets)
 {
 	for (auto const *queued{Events.begin()}; queued != nullptr; queued = queued->m_next)
@@ -222,12 +234,43 @@ std::string refusal_of_events(object_sets const &Sets)
 	{
 		if (launcher == nullptr || Sets.launchers.contains(launcher))
 			continue;
-		if (launcher->MemCell != nullptr && Sets.cells.contains(launcher->MemCell))
-			return std::format("the event launcher \"{}\" outside it tests its memory cell", launcher->name());
-		// a launcher of the whole package keeps the launches of the first event while it's deferred
-		auto const global{launcher->IsGlobal() || launcher->IsRadioActivated()};
-		if ((false == global && Sets.events.contains(launcher->Event1)) || Sets.events.contains(launcher->Event2))
-			return std::format("the event launcher \"{}\" outside it launches its event", launcher->name());
+		if (auto refusal{refusal_of_outside_launcher(Sets, *launcher)}; false == refusal.empty())
+			return refusal;
+	}
+	return {};
+}
+
+// what a track outside the region does to the objects in it: sets off its events, crosses its tracks, or moves with its track or model
+std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Track)
+{
+	for (auto const *events : {&Track->m_events0, &Track->m_events1, &Track->m_events2, &Track->m_events0all, &Track->m_events1all, &Track->m_events2all})
+	{
+		if (std::ranges::any_of(*events, [&Sets](auto const &Item) { return Sets.events.contains(Item.second); }))
+			return std::format("the track \"{}\" outside it sets off its events", Track->name());
+	}
+	if (std::ranges::any_of(Track->m_crossings, [&Sets](TTrack const *Other) { return Sets.tracks.contains(Other); }))
+		return std::format("the track \"{}\" outside it crosses its tracks", Track->name());
+	if (auto const *extension{Track->SwitchExtension.get()}; extension != nullptr)
+	{
+		if (Sets.events.contains(extension->evPlus) || Sets.events.contains(extension->evMinus))
+			return std::format("the switch \"{}\" outside it sets off its events", Track->name());
+		if (Sets.tracks.contains(extension->pNextAnim) || (Track->eType == tt_Table && Sets.models.contains(extension->pModel)))
+			return std::format("the track \"{}\" outside it moves with its track or model", Track->name());
+	}
+	return {};
+}
+
+// what a track in the region has on it: a vehicle, a movement, an isolated section it shares with the tracks outside
+std::string refusal_of_inside_track(TTrack *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
+{
+	if (false == Track->Dynamics.empty())
+		return std::format("a vehicle stands on its track \"{}\"", Track->name());
+	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
+		return std::format("its track \"{}\" is moving", Track->name());
+	for (auto const *isolated : Track->Isolated)
+	{
+		if (Sharedsections.contains(isolated))
+			return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
 	}
 	return {};
 }
@@ -239,33 +282,14 @@ std::string refusal_of_tracks(object_sets const &Sets, region_objects const &Obj
 	{
 		if (track == nullptr || Sets.tracks.contains(track))
 			continue;
-		for (auto const *events : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
-		{
-			if (std::ranges::any_of(*events, [&Sets](auto const &Item) { return Sets.events.contains(Item.second); }))
-				return std::format("the track \"{}\" outside it sets off its events", track->name());
-		}
-		if (std::ranges::any_of(track->m_crossings, [&Sets](TTrack const *Other) { return Sets.tracks.contains(Other); }))
-			return std::format("the track \"{}\" outside it crosses its tracks", track->name());
-		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
-		{
-			if (Sets.events.contains(extension->evPlus) || Sets.events.contains(extension->evMinus))
-				return std::format("the switch \"{}\" outside it sets off its events", track->name());
-			if (Sets.tracks.contains(extension->pNextAnim) || (track->eType == tt_Table && Sets.models.contains(extension->pModel)))
-				return std::format("the track \"{}\" outside it moves with its track or model", track->name());
-		}
+		if (auto refusal{refusal_of_outside_track(Sets, track)}; false == refusal.empty())
+			return refusal;
 		sharedsections.insert(track->Isolated.begin(), track->Isolated.end());
 	}
 	for (auto *track : Objects.tracks)
 	{
-		if (false == track->Dynamics.empty())
-			return std::format("a vehicle stands on its track \"{}\"", track->name());
-		if (track->InMovement() || (track->SwitchExtension != nullptr && track->SwitchExtension->pNextAnim != nullptr))
-			return std::format("its track \"{}\" is moving", track->name());
-		for (auto const *isolated : track->Isolated)
-		{
-			if (sharedsections.contains(isolated))
-				return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
-		}
+		if (auto refusal{refusal_of_inside_track(track, sharedsections)}; false == refusal.empty())
+			return refusal;
 	}
 	for (auto const *traction : Traction.sequence())
 	{

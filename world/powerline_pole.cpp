@@ -258,16 +258,16 @@ std::optional<powerline::LampModel> fitModel(powerline::Luminaire const &Lamp, s
 	auto const model{powerline::ReadModelText(*text, Why)};
 	if (false == model.has_value())
 		return std::nullopt;
-	auto const module{powerline::FittedText(*text, *model, *Lamp.fit, Why)};
-	if (false == module.has_value())
+	auto const fittedText{powerline::FittedText(*text, *model, *Lamp.fit, Why)};
+	if (false == fittedText.has_value())
 		return std::nullopt;
 	auto const file{std::string{paths::models} + std::string{fitFolder} + fileWordOf(Lamp.info.code) + ".t3d"};
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{file}.parent_path(), error);
-	if (wholeFile(file) != *module)
+	if (wholeFile(file) != *fittedText)
 	{
 		std::ofstream out{file, std::ios::binary | std::ios::trunc};
-		out << *module;
+		out << *fittedText;
 		if (false == out.good())
 		{
 			Why = "the module can't be written";
@@ -292,7 +292,7 @@ std::optional<powerline::LampModel> fittedThere(powerline::Luminaire const &Lamp
 	auto const fitted{fitModel(Lamp, why)};
 	if (false == fitted.has_value() && false == why.empty())
 		ErrorLog(std::format(R"(Bad model: the luminaire "{}" is drawn as a box: its model "{}" can't be hung: {})", Lamp.info.code, Lamp.model, why));
-	made.emplace(line, fitted);
+	made.try_emplace(line, fitted);
 	return fitted;
 }
 

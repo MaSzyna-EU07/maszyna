@@ -352,6 +352,12 @@ std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings
 }
 
 void blackbox_recorder::write_map() {
+	write_tracks();
+	write_signals();
+	write_stop_points();
+}
+
+void blackbox_recorder::write_tracks() {
 	std::uint32_t index{0};
 	for (auto *track : simulation::Paths.sequence()) {
 		if ((track->iCategoryFlag & 1) == 0 || track->m_editorremoved)
@@ -370,7 +376,10 @@ void blackbox_recorder::write_map() {
 		}
 		++index;
 	}
-	index = 0;
+}
+
+void blackbox_recorder::write_signals() {
+	std::uint32_t index{0};
 	for (auto const &object : map::Objects.entries) {
 		auto const *semaphore{dynamic_cast<map::semaphore const *>(object.get())};
 		if (semaphore == nullptr || semaphore->memcell == nullptr)
@@ -380,6 +389,9 @@ void blackbox_recorder::write_map() {
 		m_signals.emplace_back(semaphore->memcell, location);
 		++index;
 	}
+}
+
+void blackbox_recorder::write_stop_points() {
 	// the stop points (W4) and the horn points (W6): events the trains passing by read from the track, telling where
 	// the station they are for is and to sound the horn. a stop point may be a memory cell too
 	auto const headings{stop_point_headings()};
@@ -420,6 +432,35 @@ void blackbox_recorder::write_map() {
 	}
 }
 
+namespace {
+
+// cab_flags of the sample
+std::uint8_t cab_flags_of(TController const *Owner, physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
+	return static_cast<std::uint8_t>((FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (Owner != nullptr && Owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
+	                                 (Controlling.SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
+	                                 (Controlling.SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (Controlling.SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
+	                                 (Occupied.RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (Occupied.brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0));
+}
+
+// security_flags of the sample
+std::uint8_t security_flags_of(TSecuritySystem const &Security) {
+	namespace flag = blackbox::security_flags;
+	return static_cast<std::uint8_t>((Security.is_vigilance_blinking() ? flag::vigilance : 0) | (Security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
+	                                 (Security.is_beeping() ? flag::vigilance_beeping : 0) | (Security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
+	                                 (Security.is_braking() ? flag::braking : 0));
+}
+
+// the brakes of the whole train: the highest of its cylinders, from the head to the tail
+float consist_brake_cylinder_of(TController const *Owner, physics::Vehicle const &Occupied) {
+	auto brakes{Occupied.brakes.cylinderPressure};
+	for (auto const *each{Owner != nullptr ? Owner->Vehicle(VehicleEnd::front) : nullptr}; each != nullptr; each = each->Next())
+		if (each->physics != nullptr)
+			brakes = std::max(brakes, each->physics->brakes.cylinderPressure);
+	return static_cast<float>(brakes);
+}
+
+} // namespace
+
 void blackbox_recorder::write_cab() {
 	auto *train{simulation::Train};
 	if (train == nullptr || train->Dynamic() == nullptr)
@@ -451,10 +492,7 @@ void blackbox_recorder::write_cab() {
 	}
 	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
-	sample.flags = (FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (owner != nullptr && owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
-	               (controlling->SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	               (controlling->SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (controlling->SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
-	               (occupied->RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (occupied->brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0);
+	sample.flags = cab_flags_of(owner, *occupied, *controlling);
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
@@ -474,11 +512,7 @@ void blackbox_recorder::write_cab() {
 	sample.lights_tail = outward_lights(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
 	sample.equipped_head = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::front) : vehicle, true);
 	sample.equipped_tail = outward_lamps(owner != nullptr ? owner->Vehicle(VehicleEnd::rear) : vehicle, false);
-	auto const &security{controlling->SecuritySystem};
-	namespace flag = blackbox::security_flags;
-	sample.security = static_cast<std::uint8_t>((security.is_vigilance_blinking() ? flag::vigilance : 0) | (security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
-	                                            (security.is_beeping() ? flag::vigilance_beeping : 0) | (security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
-	                                            (security.is_braking() ? flag::braking : 0));
+	sample.security = security_flags_of(controlling->SecuritySystem);
 	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied());
 	// what drives the train, the setting of the brakes, the radio, the engine's oil and temperatures
 	sample.engine = engine_of(*controlling);
@@ -499,12 +533,7 @@ void blackbox_recorder::write_cab() {
 	sample.integrated_controller = static_cast<float>(controlling->eimic);
 	sample.clutch = static_cast<float>(controlling->diesel.clutchState);
 	sample.converter_fill = static_cast<float>(controlling->torqueConverter.fill);
-	// the brakes of the whole train: the highest of its cylinders, from the head to the tail
-	auto brakes{occupied->brakes.cylinderPressure};
-	for (auto const *each{owner != nullptr ? owner->Vehicle(VehicleEnd::front) : nullptr}; each != nullptr; each = each->Next())
-		if (each->physics != nullptr)
-			brakes = std::max(brakes, each->physics->brakes.cylinderPressure);
-	sample.consist_brake_cylinder = static_cast<float>(brakes);
+	sample.consist_brake_cylinder = consist_brake_cylinder_of(owner, *occupied);
 	m_writer->cab(sample);
 }
 
@@ -679,40 +708,43 @@ void blackbox_recorder::look_at_derailments() {
 void blackbox_recorder::look_at_couplers() {
 	for (auto const &[vehicle, looked] : m_looked) {
 		auto &entry{*looked};
-		auto const *physics{vehicle->physics};
-		for (int side = 0; side < 2; ++side) {
-			auto const flags{physics->Couplers[side].CouplingFlag};
-			// a neighbour not coupled is only seen on the same track
-			auto const *other{false == flags.Empty() ? physics->Neighbours[side].vehicle : nullptr};
-			coupler_entry const now{other, other != nullptr ? physics->Neighbours[side].vehicle_end : 0, other != nullptr ? flags.Bits() : 0};
-			auto &last{entry.couplers[side]};
-			auto const changed{now.other != last.other || now.other_side != last.other_side || now.flags != last.flags};
-			auto const before{last};
-			last = now;
-			// at the first look only what is coupled; then each change
-			if ((entry.couplers_known && false == changed) || (false == entry.couplers_known && now.other == nullptr))
-				continue;
-			// both vehicles see a coupling change: the one with the lower number tells it
-			auto const *counterpart{now.other != nullptr ? now.other : before.other};
-			if (counterpart != nullptr) {
-				auto const found{m_vehicles.find(counterpart)};
-				if (found != m_vehicles.end() && found->second.id < entry.id)
-					continue;
-			}
-			blackbox::coupling_change change;
-			change.time = m_time;
-			change.vehicle = entry.id;
-			change.side = static_cast<std::uint8_t>(side);
-			change.other = known_id(now.other);
-			change.other_side = static_cast<std::uint8_t>(now.other_side);
-			change.flags = static_cast<std::uint8_t>(now.flags);
-			change.previous_flags = static_cast<std::uint8_t>(entry.couplers_known ? before.flags : 0);
-			change.previous_other = entry.couplers_known ? known_id(before.other) : blackbox::no_vehicle;
-			change.position = vehicle->CouplerPosition(static_cast<VehicleEnd>(side));
-			m_writer->coupling(change);
-		}
+		for (int side = 0; side < 2; ++side)
+			look_at_coupler(*vehicle, entry, side);
 		entry.couplers_known = true;
 	}
+}
+
+void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_entry &Entry, int const Side) {
+	auto const *physics{Vehicle.physics};
+	auto const flags{physics->Couplers[Side].CouplingFlag};
+	// a neighbour not coupled is only seen on the same track
+	auto const *other{false == flags.Empty() ? physics->Neighbours[Side].vehicle : nullptr};
+	coupler_entry const now{other, other != nullptr ? physics->Neighbours[Side].vehicle_end : 0, other != nullptr ? flags.Bits() : 0};
+	auto &last{Entry.couplers[Side]};
+	auto const changed{now.other != last.other || now.other_side != last.other_side || now.flags != last.flags};
+	auto const before{last};
+	last = now;
+	// at the first look only what is coupled; then each change
+	if ((Entry.couplers_known && false == changed) || (false == Entry.couplers_known && now.other == nullptr))
+		return;
+	// both vehicles see a coupling change: the one with the lower number tells it
+	auto const *counterpart{now.other != nullptr ? now.other : before.other};
+	if (counterpart != nullptr) {
+		auto const found{m_vehicles.find(counterpart)};
+		if (found != m_vehicles.end() && found->second.id < Entry.id)
+			return;
+	}
+	blackbox::coupling_change change;
+	change.time = m_time;
+	change.vehicle = Entry.id;
+	change.side = static_cast<std::uint8_t>(Side);
+	change.other = known_id(now.other);
+	change.other_side = static_cast<std::uint8_t>(now.other_side);
+	change.flags = static_cast<std::uint8_t>(now.flags);
+	change.previous_flags = static_cast<std::uint8_t>(Entry.couplers_known ? before.flags : 0);
+	change.previous_other = Entry.couplers_known ? known_id(before.other) : blackbox::no_vehicle;
+	change.position = Vehicle.CouplerPosition(static_cast<VehicleEnd>(Side));
+	m_writer->coupling(change);
 }
 
 void blackbox_recorder::camera(blackbox::camera_state Camera, TDynamicObject const *Owner) {

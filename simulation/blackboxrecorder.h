@@ -95,6 +95,9 @@ private:
 
 	void open();
 	void write_map();
+	void write_tracks();
+	void write_signals();
+	void write_stop_points();
 	static std::vector<std::pair<glm::dvec3, float>> stop_point_headings();
 	void write_cab();
 	// with the physics logs off, the line of the log of the driver the user is with, to its log, physicslog/<vehicle>.dat,
@@ -108,6 +111,7 @@ private:
 	void look_at_signals();
 	// the couplers of every vehicle against the last look: those coupled at the first look, then the changes
 	void look_at_couplers();
+	void look_at_coupler(TDynamicObject const &Vehicle, vehicle_entry &Entry, int Side);
 	// the vehicles leaving the track and coming to rest off it (physics.derailment new)
 	void look_at_derailments();
 	// the derailment record of the vehicle as it derailed (phase 2), once
