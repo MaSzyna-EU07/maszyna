@@ -68,7 +68,7 @@ std::vector<Token> tokensOf(std::string_view const Text)
 		auto const start{at};
 		while (at < Text.size() && false == blank(Text[at]) && Text.substr(at, 2) != "//")
 			++at;
-		tokens.push_back({Text.substr(start, at - start), start});
+		tokens.emplace_back(Text.substr(start, at - start), start);
 	}
 	return tokens;
 }
@@ -554,7 +554,7 @@ std::optional<std::string> FittedText(std::string_view const Text, ModelText con
 		if (lightAlone(Model, i))
 		{
 			auto const end{i + 1 < Model.parts.size() ? Model.parts[i + 1].at : Text.size()};
-			replacements.push_back({part.at, end - part.at, std::format("// the light {} of the model is left out: the luminaire gives its own\n", part.name)});
+			replacements.emplace_back(part.at, end - part.at, std::format("// the light {} of the model is left out: the luminaire gives its own\n", part.name));
 			continue;
 		}
 		auto const away{std::ranges::find(moved, i, &std::pair<std::size_t, std::string>::first)};
@@ -563,9 +563,9 @@ std::optional<std::string> FittedText(std::string_view const Text, ModelText con
 			parent = away->second;
 		else
 			parent = part.root ? std::string{"fit_(p3)"} : part.parent + std::string{numbered};
-		replacements.push_back({part.parentAt, part.parentSize, std::move(parent)});
+		replacements.emplace_back(part.parentAt, part.parentSize, std::move(parent));
 		if (part.nameSize > 0)
-			replacements.push_back({part.nameAt, part.nameSize, part.name + std::string{numbered}});
+			replacements.emplace_back(part.nameAt, part.nameSize, part.name + std::string{numbered});
 	}
 	std::ranges::sort(replacements, {}, &Replacement::at);
 	std::size_t from{0};

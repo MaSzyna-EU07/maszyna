@@ -446,7 +446,7 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	std::vector<std::string> words;
 	if (false == splitWords(withoutComment(Text), words))
 	{
-		errorList.push_back({Number, "a quote is left open"});
+		errorList.emplace_back(Number, "a quote is left open");
 		return;
 	}
 	if (words.empty())
@@ -480,14 +480,14 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
 	if (beside && entry.kind != "source" && entry.kind != "luminaire")
 	{
-		warningList.push_back({Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind)});
+		warningList.emplace_back(Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind));
 		return;
 	}
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{
 		// a kind of a newer catalogue: left for the code which knows it
-		warningList.push_back({Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind)});
+		warningList.emplace_back(Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind));
 		return;
 	}
 	(this->*(found->second))(entry);
@@ -500,7 +500,7 @@ void Catalog::finish(Line &Entry)
 	{
 		if (false == Entry.taken.contains(key))
 		{
-			warningList.push_back({Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key)});
+			warningList.emplace_back(Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key));
 		}
 	}
 }
@@ -937,7 +937,7 @@ void Catalog::checkSources()
 	{
 		if (FindSource(source) == nullptr)
 		{
-			errorList.push_back({line, std::format("the source {} isn't in the catalogue", source)});
+			errorList.emplace_back(line, std::format("the source {} isn't in the catalogue", source));
 		}
 	}
 	namedSources.clear();
