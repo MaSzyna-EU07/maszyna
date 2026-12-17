@@ -75,9 +75,9 @@ struct event_reach {
 event_reach reach_of_events() {
 
     event_reach result;
-    for( auto const *event : Events.sequence() ) {
+    for( auto const *queuedEvent : Events.sequence() ) {
         std::set<std::uint64_t> regions;
-        for( auto const *target : event->target_nodes() ) {
+        for( auto const *target : queuedEvent->target_nodes() ) {
             if( target != nullptr ) { regions.insert( region_of( target->location() ) ); }
         }
         if( regions.empty() ) { ++result.none; }

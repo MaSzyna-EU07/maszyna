@@ -30,7 +30,7 @@ enum class kind
 };
 int constexpr kind_count{4};
 char const *word(kind const Kind);
-bool parse(std::string const &Word, kind &Kind);
+bool parse(std::string_view Word, kind &Kind);
 
 struct line
 {

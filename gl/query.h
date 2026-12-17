@@ -23,7 +23,7 @@ public:
 
 private:
 	targets target;
-	thread_local static query* active_queries[6];
+	thread_local static std::array<query *, 6> active_queries;
 
 protected:
 	GLenum glenum_target(targets target) const;

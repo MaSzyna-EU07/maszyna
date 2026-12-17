@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include "application/framebuffersize.h"
 #include "application/uifonts.h"
 #include "application/application.h"
 #include "application/editormode.h"
@@ -42,6 +43,8 @@ int ui_layer::m_accent{-1};
 ImFont *ui_layer::font_default{nullptr};
 ImFont *ui_layer::font_mono{nullptr};
 ImFont *ui_layer::font_loading{nullptr};
+ImFont *ui_layer::font_card{nullptr};
+ImFont *ui_layer::font_card_bold{nullptr};
 ImFont *ui_layer::font_bold{nullptr};
 
 ui_panel::ui_panel(std::string Identifier, bool const Isopen) : is_open(Isopen), m_name(std::move(Identifier)) {}
@@ -476,7 +479,7 @@ float fontRasterScale(GLFWwindow *window)
 	int framebufferWidth{0};
 	int framebufferHeight{0};
 	glfwGetWindowSize(window, &width, &height);
-	glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+	GetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
 	return ui_fonts::RasterScale(width, framebufferWidth);
 }
 
@@ -562,6 +565,16 @@ bool ui_layer::init(GLFWwindow *Window)
 		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48.f * rasterScale, nullptr, &ranges[0]);
 		if (font_loading)
 			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansMonoCJKsc-Regular.ttf", 48.f * rasterScale);
+	}
+
+	if (gamefonts)
+	{
+		// drawn smaller than this, at any size the card is zoomed to
+		auto const cardsize{std::clamp(Global.ui_fontsize * 2.f, 26.f, 48.f) * rasterScale};
+		if (FileExists("fonts/times.ttf"))
+			font_card = m_imguiio->Fonts->AddFontFromFileTTF("fonts/times.ttf", cardsize, nullptr, &ranges[0]);
+		if (FileExists("fonts/timesbd.ttf"))
+			font_card_bold = m_imguiio->Fonts->AddFontFromFileTTF("fonts/timesbd.ttf", cardsize, nullptr, &ranges[0]);
 	}
 
 	if (!font_default && !font_mono)
@@ -769,6 +782,22 @@ void ui_layer::begin_ui_frame_internal()
 	if (false == Global.test.skip_assets() || false == platformframe)
 	{
 		ImGui_ImplGlfw_NewFrame();
+#ifdef __APPLE__
+		if (macos::HasFramebufferScale())
+		{
+			// imgui takes the scale from glfwGetFramebufferSize(), which counts the pixels of the screen (GetFramebufferSize())
+			int width{0};
+			int height{0};
+			int framebufferWidth{0};
+			int framebufferHeight{0};
+			glfwGetWindowSize(m_window, &width, &height);
+			GetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
+			if ((width > 0) && (height > 0))
+			{
+				ImGui::GetIO().DisplayFramebufferScale = ImVec2(static_cast<float>(framebufferWidth) / static_cast<float>(width), static_cast<float>(framebufferHeight) / static_cast<float>(height));
+			}
+		}
+#endif
 		platformframe = true;
 	}
 	ImGui::NewFrame();

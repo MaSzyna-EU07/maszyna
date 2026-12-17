@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
 #include "editor/editorScatter.hpp"
+#include "editor/editorTrackBed.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
@@ -66,6 +67,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIcons.hpp"
 #include "editor/editorParcel.hpp"
 #include "editor/editorCrossing.hpp"
+#include "editor/editorRailData.hpp"
+#include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -93,6 +96,7 @@ class TTrack;
 class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
+struct power_editor; // application/editormodepower.h
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -945,6 +949,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared = {});
 	void render_patches_list();
 	void naturalise_slopes(bool Natural);
+	// the track bed, the embankments and the cuttings cut out along the formation modifiers as painted surfaces of their own
+	// (editormodetrackbed_cut.cpp)
+	struct TrackBedSettings
+	{
+		float length{100.0f}; // the longest piece along the axis
+		float step{5.0f}; // between the points of the outlines along the axis
+		float reach{60.0f}; // the farthest a slope goes from the edge of the track bed
+		float tolerance{0.15f}; // how far off the slope of the modifier the ground may be, still the slope
+		float leastSlope{0.5f}; // a narrower slope isn't made a piece of its own
+		float radius{1000.0f}; // around the camera
+		bool everywhere{false}; // all the modifiers of the terrain
+		float bedFeather{0.5f}; // the transition of the track bed into the slopes
+		float slopeFeather{1.5f}; // the transition of the slopes into the ground
+		int bedGrass{-1}; // the grass on the track bed taken away
+		int slopeGrass{-2}; // and on the slopes left
+		float noise{0.3f}; // metres the edges wander by
+		float noiseScale{4.0f}; // about how long their waves are
+	};
+	TrackBedSettings m_track_bed;
+	void render_track_bed_options();
+	std::vector<std::size_t> track_bed_modifiers() const;
+	void cut_track_bed();
+	// the pieces cut put in as painted surfaces after the ones that stay; how many of the track bed and of the slopes
+	std::pair<std::size_t, std::size_t> track_bed_patches(std::vector<track_bed::Piece> &pieces, std::vector<heightmap::surface_patch> &patches, std::vector<std::size_t> &made) const;
 	// the brush, the hovered chunk and the outlines of water drawn over the viewport
 	void draw_terrain_overlay();
 	// forgets what's known about the ground, after the terrain changed
@@ -1218,6 +1246,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
+	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1450,7 +1480,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		roads,
 		terrain,
 		catenary, // the catenary tool of the tracks, as a field of work of its own
-		models    // the EU07M models of the scenery and of the vehicles
+		models,   // the EU07M models of the scenery and of the vehicles
+		power     // the power lines (energetyka), by their voltage: nN, SN, WN
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -2673,6 +2704,71 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_name(TTrack &Track);
 	void render_straight_ui();
 	track_tab m_track_tab{track_tab::path};
+	// F3 Tracks, From data: the lines of a railway map designed by the norms and laid as tracks (editormoderails.cpp, editor/editorRailData.cpp, editor/editorRailDesign.cpp)
+	struct rails_settings
+	{
+		int radius{1}; // chunks round the one under the camera
+		float spacing{4.0f}; // m between the axes of the two tracks of a double line
+		float piece{100.0f}; // m, the pieces of track no longer
+		rail_data::stretch_settings data;
+	};
+	// a stretch of a line of the map in the plan of the scenery
+	struct rails_line
+	{
+		rail_data::stretch stretch;
+		std::vector<glm::dvec2> bends;
+		std::vector<glm::dvec2> points; // of the map, the ones the stretch was made of
+	};
+	// a stretch designed as the axis of its line, in pieces
+	struct rails_plan
+	{
+		std::size_t line{0};
+		float spacing{4.0f}; // the settings it was designed with
+		float piece{100.0f};
+		alignment::limits norms;
+		alignment::transition_shape shape{alignment::transition_shape::cubic_parabola};
+		bool pair{false}; // two tracks, either side of the axis
+		rail_design::plan design;
+		rail_design::deviation deviation;
+		std::vector<segment_data> axis;
+		std::vector<double> speeds; // km/h, of the pieces
+		std::vector<std::vector<segment_data>> tracks; // in the plan, not at their heights yet: the axis, or the two beside it
+		std::size_t waiting{0}; // pieces within the area not laid yet
+	};
+	std::array<int, 3> m_rails_counted{0, 0, -1}; // the chunk of the camera and the radius the waiting pieces were counted for
+	void rails_count();
+	rails_settings m_rails;
+	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	rail_data::dataset m_rails_data;
+	std::vector<rails_line> m_rails_lines;
+	std::vector<rails_plan> m_rails_plans;
+	bool m_rails_read{false};
+	std::string m_rails_status;
+	std::string rails_folder() const;
+	glm::dvec2 rails_world(glm::dvec2 const &Map) const; // east and north of PUWG 1992 as x and z of the scenery
+	void rails_read();
+	void rails_make_lines();
+	void rails_area(glm::dvec2 &Low, glm::dvec2 &High) const;
+	std::vector<std::size_t> rails_lines_in_area() const;
+	bool rails_current(rails_plan const &Plan) const; // designed with the settings there are now
+	void rails_design();
+	bool rails_laid(segment_data const &Piece) const;
+	std::vector<std::pair<std::size_t, std::size_t>> rails_runs(rails_plan const &Plan) const;
+	std::optional<editor_track::snap_target> rails_joint(glm::dvec2 const &At) const;
+	bool rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const;
+	std::size_t rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
+	void rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
+	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
+	void rails_lay();
+	using rails_pen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
+	void draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const;
+	void draw_rails_preview(ImDrawList *Drawlist);
+	void render_rails_lines();
+	void render_rails_plans();
+	void render_rails_settings();
+	void render_rails_ui();
+	void render_rails_window();
+	bool m_rails_open{false}; // the window of the railway map, opened from the toolbar of the Tracks
 	void delete_selected_track();
 	// the switch thrown over to its other path in the editor, its blades going over as in the simulation; the scenery keeps no state of it
 	void throw_switch(TTrack &Switch);
@@ -3453,6 +3549,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
 	void catenary_choose_page(int const Page);
+
+	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	friend struct power_editor;
+	std::shared_ptr<power_editor> m_power_editor;
+	bool m_power_open{false}; // the power lines are the field of work
+	power_editor &power_tool();
+	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
+	void power_click(); // LMB in the view
+	void render_power_tool_options();
+	void render_power_selection();
+	bool power_delete_selected(); // false: nothing of its own selected
+	bool power_pick_instance(scene::basic_node const *Node); // true: the node is the model of a pole, selected in the tool
+	bool power_undo(); // false: nothing of its own to take back
+	bool power_has_undo() const;
+	bool power_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool power_command(editor_commands::command const Id);
+	// the page of the field of work: 0 nN, 1 SN, 2 WN; the tool of nN: 0 select, 1 pole, 2 conductor
+	int power_page() const;
+	void power_choose_page(int const Page);
+	int power_tool_index() const;
+	void power_choose_tool(int const Tool);
+	void power_leave(); // the field of work is left: the line being hung ends
 
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool

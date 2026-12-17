@@ -343,6 +343,10 @@ class terrain_streamer
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
+	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
+	void updateFarGrass(editor_terrain &Chunk) const;
+	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
+	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
 	void upload_shape_material(editor_terrain &Chunk);
 	// takes the chunk out of the scene, its geometry slot and material given back
@@ -414,6 +418,7 @@ class terrain_streamer
 	std::set<chunk_key> m_removed; // removed in the editor, still in the files until saved
 	std::vector<geometry_slot> m_slots;
 	bool m_nocut{false}; // the renderer can't change the indices of the chunks: the holes are cut by the materials alone
+	bool m_fargrass{false}; // whether the far grass was drawn (gfx.grass and gfx.grass.far) when the chunks gave theirs
 	// the placement of a scenery put onto a body (world.planet), kept from open(): the terrain is drawn long after the scenery is read
 	std::optional<world_geometry::scenery_placement> m_placement;
 	std::map<std::uint64_t, int> m_slotofgeometry; // geometry key -> slot

@@ -107,6 +107,24 @@ TEST_CASE("power pole entry: how a luminaire sits on its arm is read and written
 	CHECK(error.find("tilt") != std::string::npos);
 }
 
+TEST_CASE("power pole entry: the lean of a pole is read and written only when it leans")
+{
+	std::string const leaning{"powerpole 1.0000 2.0000 3.0000 45.0000 family spun code E10,5/4,3 lean 0.7500 -0.2500 lights 3 endpowerpole"};
+	powerline::PoleEntry pole;
+	std::string error;
+	REQUIRE(read(leaning, pole, error));
+	CHECK(pole.lean.x == doctest::Approx(0.75));
+	CHECK(pole.lean.y == doctest::Approx(-0.25));
+	CHECK(powerline::PoleText(pole, glm::dvec3{0.0}) == leaning);
+	CHECK(test::DirectivesIn(leaning).empty());
+	// upright, it isn't written
+	pole.lean = glm::dvec2{0.0};
+	CHECK(powerline::PoleText(pole, glm::dvec3{0.0}).find(" lean ") == std::string::npos);
+	// a lean of one number only
+	CHECK_FALSE(read("powerpole 1 2 3 0 family spun code c lean 1 endpowerpole", pole, error));
+	CHECK(error.find("lean") != std::string::npos);
+}
+
 TEST_CASE("power pole entry: a broken one is told and skipped")
 {
 	auto const broken = [](std::string const &Text, std::string_view Reason)

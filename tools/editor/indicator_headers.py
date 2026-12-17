@@ -103,7 +103,7 @@ def header(sign, name, description, place, events=None):
 
 
 def made_text(entry, eol):
-    file, sign, name, source, model, suffix, description = entry
+    _, sign, name, source, model, suffix, description = entry
     body = [
         '//-- %s skopiowany z %s przez tools/editor/indicator_headers.py: model ma swoje położenie względem stopy semafora' % (name, source),
         '//-- p1=nazwa semafora, p2,p3,p4=położenie jak semafora, p5=obrót jak semafora, p6,p7=pochylenie (0)',

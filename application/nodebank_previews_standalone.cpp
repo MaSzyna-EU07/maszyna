@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <format>
 
 // standalone generation of preview images of the models of the node bank of the scenery editor:
 // -generate-nodebank-previews [-entries "node ... endmodel" ...] [-catenary] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]
@@ -132,7 +133,7 @@ std::vector<std::string> catenary_entries()
 {
 	std::vector<std::string> entries;
 	std::ifstream file("data/traction_supports.txt", std::ios_base::in | std::ios_base::binary);
-	std::set<std::string> models;
+	std::set<std::string, std::less<>> models;
 	// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
 	// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
 	struct beam
@@ -140,18 +141,22 @@ std::vector<std::string> catenary_entries()
 		std::string model;
 		double span{0.0};
 	};
-	std::map<std::string, std::vector<beam>> beams;
+	std::map<std::string, std::vector<beam>, std::less<>> beams;
 	std::string line;
 	while (std::getline(file, line))
 	{
 		if (auto const comment{line.find("//")}; comment != std::string::npos)
 			line.erase(comment);
 		std::istringstream words{line};
-		std::string kind, name, token, model;
+		std::string kind;
+		std::string name;
+		std::string token;
+		std::string model;
 		words >> kind >> name;
 		if (kind != "pole" && kind != "mast" && kind != "beam")
 			continue;
-		auto drop{false}, single{false};
+		auto drop{false};
+		auto single{false};
 		double span{0.0};
 		while (words >> token)
 		{
@@ -284,6 +289,28 @@ bool save_png(std::string const &Path, std::vector<std::uint8_t> const &Image, i
 	return (png_image_write_to_file(&png, Path.c_str(), 0, Image.data(), Size * 3, nullptr) != 0);
 }
 
+// draws the preview in the seasons in turn, for a model shown only in some of them (winter_variant and the like), which draws
+// nothing out of season. only the variants change: the textures of a .mat with seasonal blocks were picked when the model
+// loaded, in summer, so a winter variant with such a material is drawn with its summer textures. returns: true when one of them
+// drew it
+bool render_in_a_season(TAnimModel &Instance, preview_settings const &Settings, std::vector<std::uint8_t> &Image)
+{
+	std::array<char const *, 4> const seasons{"summer:", "winter:", "spring:", "autumn:"};
+	auto const season{Global.Season};
+	auto const drawn{std::ranges::any_of(seasons, [&](char const *Season) {
+		if (season == Season)
+		{
+			return false; // drawn in it already
+		}
+		Global.Season = Season;
+		Instance.on_season_update();
+		return GfxRenderer->Render_Preview(&Instance, Settings.resolution, Settings.margin, Settings.shadows, Image);
+	})};
+	Global.Season = season;
+	Instance.on_season_update();
+	return drawn;
+}
+
 // draws the preview of a single node bank entry. returns: true on success
 bool generate_preview(std::string const &Definition, preview_settings const &Settings, std::set<std::string> &Saved, std::string &Outcome)
 {
@@ -336,7 +363,7 @@ bool generate_preview(std::string const &Definition, preview_settings const &Set
 	path += ".png";
 
 	std::vector<std::uint8_t> image;
-	if (false == GfxRenderer->Render_Preview(instance, Settings.resolution, Settings.margin, Settings.shadows, image))
+	if ((false == GfxRenderer->Render_Preview(instance, Settings.resolution, Settings.margin, Settings.shadows, image)) && (false == render_in_a_season(*instance, Settings, image)))
 	{
 		Outcome = "nothing to draw";
 		return false;
@@ -375,8 +402,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	}
 #endif
 	// settings of the simulator, for the paths and the graphics options which aren't set for the previews below
-	auto const inipath{user_config_path("eu07.ini")};
-	if (false == inipath.empty() && std::filesystem::exists(inipath))
+	if (auto const inipath{user_config_path("eu07.ini")}; false == inipath.empty() && std::filesystem::exists(inipath))
 	{
 		Global.LoadIniFile(inipath.string());
 	}
@@ -479,7 +505,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		{
 			++failures;
 		}
-		report("[" + std::to_string(idx + 1) + "/" + std::to_string(entries.size()) + "] " + entries[idx] + (success ? " -> " : ": ") + outcome, (false == success));
+		report(std::format("[{}/{}] {}{}{}", idx + 1, entries.size(), entries[idx], success ? " -> " : ": ", outcome), (false == success));
 	}
 	report(std::to_string(saved.size()) + " previews saved in " + editor_previews::folder + (failures > 0 ? ", " + std::to_string(failures) + " entries failed" : ""));
 

@@ -48,6 +48,39 @@ inline bool startsWithBOM(const std::string &s)
 		&& static_cast<unsigned char>(s[1]) == 0xBB
 		&& static_cast<unsigned char>(s[2]) == 0xBF;
 }
+
+// reads the file in one go into the buffer. returns: false if it can't be read
+bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
+{
+	std::ifstream file(Name, std::ios_base::binary);
+	if (file.fail())
+	{
+		// named in another case than it's on the disk
+		if (auto const cased{FileCased(Name.string())}; false == cased.empty())
+		{
+			file.clear();
+			file.open(cased, std::ios_base::binary);
+		}
+	}
+	if (file.fail())
+	{
+		return false;
+	}
+	auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
+	file.rdbuf()->pubseekoff(0, std::ios_base::beg);
+	if (size > 0 && static_cast<std::uintmax_t>(size) < Buffer.max_size())
+	{
+		Buffer.resize(static_cast<std::size_t>(size));
+		file.read(Buffer.data(), static_cast<std::streamsize>(Buffer.size()));
+		Buffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
+	}
+	else if (size != 0)
+	{
+		// not a file which can be read, e.g. a directory, which some systems allow to open
+		return false;
+	}
+	return true;
+}
 } // namespace
 
 // the recording an outermost parser makes. the side effects of the includes happen in the parsers of the included files, which don't
@@ -134,36 +167,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		else
 		{
-		std::ifstream file(name, std::ios_base::binary);
-		if (file.fail())
-		{
-			// named in another case than it's on the disk
-			if (auto const cased{FileCased(name.string())}; false == cased.empty())
-			{
-				file.clear();
-				file.open(cased, std::ios_base::binary);
-			}
-		}
-		if (file.fail())
-		{
-			mFailBit = true;
-		}
-		else
-		{
-			auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
-			file.rdbuf()->pubseekoff(0, std::ios_base::beg);
-			if (size > 0 && static_cast<std::uintmax_t>(size) < mBuffer.max_size())
-			{
-				mBuffer.resize(static_cast<std::size_t>(size));
-				file.read(mBuffer.data(), static_cast<std::streamsize>(mBuffer.size()));
-				mBuffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
-			}
-			else if (size != 0)
-			{
-				// not a file which can be read, e.g. a directory, which some systems allow to open
-				mFailBit = true;
-			}
-		}
+		mFailBit = false == readWholeFile(name, mBuffer);
 		if (false == mFailBit && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
@@ -337,7 +341,7 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		tokens.clear();
 	}
 	std::string token; 
-	for (unsigned int i = tokens.size(); i < Count; ++i)
+	for (unsigned int i = static_cast<unsigned int>(tokens.size()); i < Count; ++i)
 	{
 		readToken(token, ToLower, Break);
 		if (token.empty())
@@ -473,7 +477,7 @@ void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *
 				++mLine;
 			}
 
-			const unsigned char uc = static_cast<unsigned char>(c);
+			auto const uc = static_cast<unsigned char>(c);
 			if (mCharClasses[uc] & char_break) {
 				// separator ends token (or continues skipping if token empty)
 				if (!token.empty()) {
@@ -539,7 +543,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		const std::string idxStr = token.substr(pos + 2, close - (pos + 2));
 		token.erase(pos, close - pos + 1);
 
-		const size_t nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
+		auto const nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
 		const std::string repl = nr >= 1 && nr - 1 < parameters.size()
 			? parameters[nr - 1]
 			: std::string("none");
@@ -858,17 +862,18 @@ void cParser::recordToken(std::string const &Token)
 
 void cParser::replaySideEffects()
 {
+	using enum parser_tape::entry_kind;
 	while (true)
 	{
 		switch (m_replay->next_kind())
 		{
-		case parser_tape::entry_kind::group_create:
+		case group_create:
 			scene::Groups.create();
 			break;
-		case parser_tape::entry_kind::group_close:
+		case group_close:
 			scene::Groups.close();
 			break;
-		case parser_tape::entry_kind::terrain_skipped:
+		case terrain_skipped:
 			++Global.file_binary_terrain_skipped;
 			break;
 		default:
@@ -1014,7 +1019,7 @@ std::string cParser::readQuotes(char const Quote)
 	return token;
 }
 
-void cParser::skipComment(std::string const &Endmark)
+void cParser::skipComment(std::string_view const Endmark)
 { // pobieranie znaków aż do znalezienia znacznika końca
 	char c{0};
 	if (false == getChar(c))
@@ -1174,7 +1179,7 @@ int cParser::LineMain() const
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : mLine;
+	return mIncludeParser ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const

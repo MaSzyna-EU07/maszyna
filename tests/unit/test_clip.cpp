@@ -75,6 +75,18 @@ TEST_CASE("clip: a rotation packed in 8 bytes comes back") {
 	CHECK(none[3] == doctest::Approx(1.f));
 }
 
+TEST_CASE("clip: found by its name regardless of case") {
+	std::vector<animation::clip> clips(3);
+	clips[0].name = "Pant1";
+	clips[1].name = "pant2";
+	clips[2].name = "PANT1";
+	CHECK(animation::find_clip(clips, "pant1") == 0); // the first of two alike
+	CHECK(animation::find_clip(clips, "PANT2") == 1);
+	CHECK_FALSE(animation::find_clip(clips, "pant").has_value());
+	CHECK_FALSE(animation::find_clip(clips, "pant21").has_value());
+	CHECK_FALSE(animation::find_clip({}, "pant1").has_value());
+}
+
 TEST_CASE("clip: vectors by step, linear and cubic keys") {
 	auto const linear{vector_track(animation::curve::linear, {1.f, 3.f}, {glm::vec3{0.f}, glm::vec3{2.f, 4.f, 0.f}})};
 	CHECK(animation::sample_vector(linear, 2.f).x == doctest::Approx(1.f));

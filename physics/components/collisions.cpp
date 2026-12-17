@@ -58,7 +58,7 @@ namespace
 // a derailed vehicle tears its brake hoses: the brake pipe vents and the rest of the train brakes in emergency
 void tear_brake_hoses(physics::Vehicle &Vehicle)
 {
-	if (std::any_of(std::begin(Vehicle.Couplers), std::end(Vehicle.Couplers), [](auto const &Coupler) { return Coupler.CouplingFlag.HasAll(Coupling::brakeHose); }))
+	if (std::ranges::any_of(Vehicle.Couplers, [](auto const &Coupler) { return Coupler.CouplingFlag.HasAll(Coupling::brakeHose); }))
 	{
 		Vehicle.brakes.alarmChain = true;
 	}
@@ -77,15 +77,16 @@ derailment::reason reason_of(DerailReason const Reason)
 {
 	switch (Reason)
 	{
-	case END_OF_TRACK: return derailment::reason::end_of_track;
-	case TOO_HIGH_SPEED: return derailment::reason::overspeed;
-	case GAUGE_MISMATCH: return derailment::reason::track_gauge;
-	case WRONG_TRACK_TYPE: return derailment::reason::track_type;
-	case COLLISION: return derailment::reason::collision;
-	case TRAILED_SWITCH: return derailment::reason::trailed_switch;
-	case COLLISION_OVERRIDE: return derailment::reason::overriding;
-	case COLLISION_PUSHED_OFF: return derailment::reason::pushed_off;
-	default: return derailment::reason::other;
+	using enum derailment::reason;
+	case END_OF_TRACK: return end_of_track;
+	case TOO_HIGH_SPEED: return overspeed;
+	case GAUGE_MISMATCH: return track_gauge;
+	case WRONG_TRACK_TYPE: return track_type;
+	case COLLISION: return collision;
+	case TRAILED_SWITCH: return trailed_switch;
+	case COLLISION_OVERRIDE: return overriding;
+	case COLLISION_PUSHED_OFF: return pushed_off;
+	default: return other;
 	}
 }
 
@@ -299,7 +300,7 @@ collision::vehicle_kind physics::Vehicle::collision_kind() const
 {
 	auto const powered{EngineType != TEngineType::None && EngineType != TEngineType::Dumb};
 	auto const unit{is_multiple_unit()};
-	auto const passengers{std::any_of(LoadAttributes.begin(), LoadAttributes.end(), [](auto const &Load) { return ToLower(Load.name).starts_with("passenger"); })};
+	auto const passengers{std::ranges::any_of(LoadAttributes, [](auto const &Load) { return ToLower(Load.name).starts_with("passenger"); })};
 	// a coach heats its compartments; the crash zone is a matter of each end (crush_of())
 	return collision::kind_of(powered, unit || passengers || (false == powered && trainHeating.config.power > 0.0), false);
 }
@@ -762,15 +763,16 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 	}
 	if (pushed_off_monitor.update(climbs, distance, lifted, duration))
 	{
+		using enum VehicleEnd;
 		derail_in_collision(COLLISION_PUSHED_OFF, std::format("{:.0f} kN pressing its {} end in, {}, at {:.0f} km/h, curve radius {:.0f} m: Y/Q {:.2f} ({:.1f} t {}, {} axles, "
 		                                                      "springs {:.0f} / {:.0f} kN, hits {:.0f} / {:.0f} kN, crushed {:.2f} / {:.2f} m)",
 		                                                      worstforce / 1000.0, end_name(worstend),
 		                                                      lifted ? std::format("its wheels lifted off the rail for {:.3f} s", pushed_off_monitor.time())
 		                                                             : std::format("the flange climbing over {:.2f} m", pushed_off_monitor.distance()),
 		                                                      Vel, std::abs(RunningShape.R), std::min(worst, 99.0),
-		                                                      vehicle.mass / 1000.0, kind_name(collision_kind()), vehicle.axles, compression_at(Couplers[VehicleEnd::front], VehicleEnd::front) / 1000.0,
-		                                                      compression_at(Couplers[VehicleEnd::rear], VehicleEnd::rear) / 1000.0, Couplers[VehicleEnd::front].hit_force / 1000.0, Couplers[VehicleEnd::rear].hit_force / 1000.0,
-		                                                      Couplers[VehicleEnd::front].crush, Couplers[VehicleEnd::rear].crush));
+		                                                      vehicle.mass / 1000.0, kind_name(collision_kind()), vehicle.axles, compression_at(Couplers[front], front) / 1000.0,
+		                                                      compression_at(Couplers[rear], rear) / 1000.0, Couplers[front].hit_force / 1000.0, Couplers[rear].hit_force / 1000.0,
+		                                                      Couplers[front].crush, Couplers[rear].crush));
 	}
 }
 namespace

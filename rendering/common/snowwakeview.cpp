@@ -49,19 +49,18 @@ SnowWakeView SnowWakeViewOf(int const Level, double const Fogrange, bool const A
 	}
 	// the haze shows as far as the fog volume goes, as far as the fog lets one see and as far as the map has it. the fog: twice
 	// its range, where 2% of the light is left and the renderers stop drawing the scenery as well
-	auto const range{std::min({static_cast<double>(Global.gfx_fog_range), 2.0 * Fogrange, SnowWakeField::ReachOf(Level)})};
-	result.sight.range = range;
+	auto const sightRange{std::min({static_cast<double>(Global.gfx_fog_range), 2.0 * Fogrange, SnowWakeField::ReachOf(Level)})};
+	result.sight.range = sightRange;
 	// the view of the window as the renderers set it up (the colour pass of the main viewport). one whose frustum isn't the
 	// camera's own, or which isn't the only one, takes the haze from all around
-	auto const plain{(false == Allaround) && (false == DebugCameraFlag) && (false == Global.headtrack_conf.magic_window) && Global.extra_viewports.empty() && (Global.window_size.y > 0)};
-	if (plain)
+	if (auto const plain{(false == Allaround) && (false == DebugCameraFlag) && (false == Global.headtrack_conf.magic_window) && Global.extra_viewports.empty() && (Global.window_size.y > 0)}; plain)
 	{
 		glm::dmat4 view{1.0};
 		Global.pCamera.SetMatrix(view);
 		view = glm::dmat4{glm::inverse(Global.viewport_rotate)} * view;
 		auto const tanheight{std::tan(0.5 * glm::radians(static_cast<double>(Global.FieldOfView) / std::max(static_cast<double>(Global.ZoomFactor), 0.01)))};
 		auto const aspect{static_cast<double>(Global.window_size.x) / Global.window_size.y};
-		result.sight = SnowWakeField::SightOf(glm::dmat3{view}, tanheight * aspect, tanheight, range);
+		result.sight = SnowWakeField::SightOf(glm::dmat3{view}, tanheight * aspect, tanheight, sightRange);
 	}
 	if (auto const *vehicle{occupiedVehicle()}; vehicle != nullptr)
 	{

@@ -36,10 +36,10 @@ dictionary_source::dictionary_source( std::string const &Input ) {
             if( key == "$timetable" ) {
                 // timetable pulled from (preferably) the owner/direct controller of specified vehicle
                 auto const *vehicle { simulation::Vehicles.find( value ) };
-                auto const *controller { (
-                    vehicle == nullptr ? nullptr :
-                    vehicle->ctOwner == nullptr ? vehicle->Mechanik :
-                    vehicle->ctOwner ) };
+                TController const *controller { nullptr };
+                if( vehicle != nullptr ) {
+                    controller = ( vehicle->ctOwner == nullptr ? vehicle->Mechanik : vehicle->ctOwner );
+                }
                 if( controller != nullptr ) {
                     controller->TrainTimetable().serialize( this );
                 }

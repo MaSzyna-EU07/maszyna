@@ -9,9 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -66,6 +69,9 @@ struct clip
 	std::vector<track> tracks;
 	std::vector<node_tracks> nodes; // the nodes the clip moves, each once
 };
+
+// the index of the clip with the name, regardless of case
+std::optional<std::size_t> find_clip(std::span<clip const> Clips, std::string_view Name);
 
 // the time of the clip after Elapsed seconds of playing: around the duration for a looped clip, else held at its end
 float clip_time(clip const &Clip, double Elapsed);

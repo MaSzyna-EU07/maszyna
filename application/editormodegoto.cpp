@@ -199,8 +199,7 @@ void editor_mode::render_go_to_towns(std::optional<glm::dvec2> const &Origin)
 		ImGui::TextWrapped("%s", STR_C("The search isn't available now: the geocoding service of GUGiK didn't answer"));
 	else if (found.empty() && false == m_goto_towns.query().empty())
 		ImGui::TextWrapped("%s", STR_C("No town or village of that name. The name must be written in full, with its Polish letters"));
-	auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)};
-	if (false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
+	if (auto const rows{std::min(6.0f, static_cast<float>(found.size()) + 0.4f)}; false == found.empty() && ImGui::BeginListBox("##gotofound", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing())))
 	{
 		render_go_to_found(Origin);
 		ImGui::EndListBox();

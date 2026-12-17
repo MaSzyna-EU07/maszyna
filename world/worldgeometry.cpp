@@ -135,7 +135,7 @@ body const &current_body() {
 
 void set_current_body(body const &Body) {
 	current_body_storage() = Body;
-	view_gate::s_open.store(Body.curved(), std::memory_order_relaxed);
+	view_gate::s_open.store(Body.curved());
 }
 
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position) {

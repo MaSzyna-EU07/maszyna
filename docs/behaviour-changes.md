@@ -49,6 +49,31 @@ existing data.
   checks that count lines with "derailed"; readers of the black box that took every 0x38 record for one off the track.
   The settings dump at the start of log.txt has `test.fail_on_derailment` (default `no`); with `yes` a derailment of
   a tested train ends a test run with the new exit code 15. Needs: nothing.
+- **The null renderer of `--test` and `--build-caches` reads the materials** (#770): the `.mat` files and what the files
+  of their textures say of them (alpha, the traits after the name), with no texture made, so that the cache of the shapes
+  (`world.terrain`) and the `.sbt` come out as a drawing renderer makes them. Of a DDS or KTX2 file only the header is
+  read (and of BC7 the level of up to 256x256 texels its alpha is checked on); other image files are read whole. Notices:
+  whoever runs the test mode with the assets. A material named again is the one read before, where the null renderer made
+  a new one at every use, so the shapes of a material merge as with a drawing renderer: a `--test` run of
+  `linia_107_poludnie` (1298 DDS files) loads in 42 to 47 s with 4.0 GB at the peak, against 303 to 305 s and 7.1 GB
+  before. Its log gets the lines of missing or broken textures and materials that a drawing renderer logs (not the checks
+  of the bindings against the shader, which only the drawing renderers make). It reads the programs of the materials from
+  `shaders/vk14` (or their compiled binaries in `shaders/vk14bin`), and without them the run fails to start (exit code 14),
+  as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move
+  the random numbers of the run, so the physics logs stay as they were. `--test-no-assets` reads no material nor texture
+  file, as before. `--build-caches` keeps `world.terrain` as the settings give it and writes the cache of the shapes; its
+  packages of the source then come from a pass without `world.terrain` (`--world-source-only`), which it starts ahead of
+  its load and which logs to its own files in `logs/`, as a `world.source` load reads them. Needs: nothing.
+- **`--build-caches` writes the `.sbt` of the package itself and keeps it** (#775): a run without
+  `--keep-binary-terrain` removes the `<scenario>.unbounded.sbt` it finds before the load, writes its own and ends
+  with 16 ("run again"); the run after it, with `--keep-binary-terrain`, records the caches for a load with that
+  `.sbt` and keeps it, so the package carries it and the caches are current from a player's first start (before, the
+  run removed the `.sbt` at its end and every player's first start wrote one). `--keep-binary-terrain` now means
+  that the `.sbt` found is trusted rather than that it isn't removed at the end, and the editor's compile after a
+  save always passes it, so the player's own `.sbt` stays. A run whose load writes no `.sbt` (`file.binary.terrain
+  no`, `world.planet`; with `world.terrain` its pass without it does the removing and the writing) leaves the one there. Notices: a release tool that runs `--build-caches` again
+  after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
+  with 16 once more). Needs: nothing.
 
 ## AI
 
@@ -503,6 +528,12 @@ existing data.
   writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
   hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
   Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+- **The exact pi where the code had a rounded one** (#872). The nozzle areas of the `TEStED` valve (3.14159) and of the
+  Oerlikon distributors and relay valves (0.7854 for pi/4), the angular speed of the engines and the power of the
+  inverter drives (2 pi rounded to a `float`), the phase of the rocking of the folding doors (6.283), the angles of the
+  sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
+  In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
+  comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
 ## Sound
 
@@ -518,6 +549,16 @@ existing data.
   `sound.railsinging.*` keys set its volume, range and losses.
 
 ## Rendering
+
+- **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
+  (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
+  needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the
+  game draws at, in points as macOS gives the size of the screen, and the system scales the image up to the screen;
+  only the width counts, the height follows the shape of the screen. `fullscreenwindowed yes` draws at the full size of
+  the screen. `gfx.retina no` (new, `yes` by default, as before) draws one pixel for a point of the screen rather than
+  the 2 of a Retina screen, about half the time of a frame of the GPU there. Notices: players on macOS, as a full
+  screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
+  Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
 
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
@@ -548,6 +589,11 @@ existing data.
   Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
   everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
   Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
+  (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
+  simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
+  pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
+  language. Needs: nothing. Windows only.
 
 ## Data keys that need new data
 

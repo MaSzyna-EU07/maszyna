@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <string_view>
+
 enum class comparison_operator {
     equal, // equal to
     not_equal, // not equal to
@@ -67,7 +69,7 @@ to_string( comparison_pass const Pass ) {
 
 inline
 comparison_pass
-comparison_pass_from_string( std::string const &Input ) {
+comparison_pass_from_string( std::string_view const Input ) {
          using enum comparison_pass;
          if( Input == "all" ) { return all; }
     else if( Input == "any" ) { return any; }
@@ -78,7 +80,7 @@ comparison_pass_from_string( std::string const &Input ) {
 
 inline
 comparison_operator
-comparison_operator_from_string( std::string const &Input ) {
+comparison_operator_from_string( std::string_view const Input ) {
          using enum comparison_operator;
          if( Input == "==" ) { return equal; }
     else if( Input == "!=" ) { return not_equal; }

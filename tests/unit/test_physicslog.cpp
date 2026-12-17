@@ -42,7 +42,7 @@ public:
 		return text.str();
 	}
 	// waits up to five seconds for the log to read Text
-	bool reads(std::string const &Name, std::string const &Text) const {
+	bool reads(std::string const &Name, std::string_view const Text) const {
 		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
 		while (read(Name) != Text && std::chrono::steady_clock::now() < until)
 			std::this_thread::sleep_for(std::chrono::milliseconds{10});

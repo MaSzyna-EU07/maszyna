@@ -509,7 +509,7 @@ double approximation(geometry::bezier const &Curve)
 	if (turn < 1e-6)
 		return 0.0;
 	auto const radius{geometry::plan_distance(Curve.point(0.0), Curve.point(1.0)) / (2.0 * std::sin(turn * 0.5))};
-	return 3.0e-4 * radius * std::pow(turn / (0.5 * 3.14159265358979323846), 6.0);
+	return 3.0e-4 * radius * std::pow(turn / (0.5 * std::numbers::pi), 6.0);
 }
 
 // the point on the line of the stored alignment, if it lies by it within the reach and not beyond its ends

@@ -57,7 +57,18 @@ glm::vec3 star_color(float const Temperature)
 	glm::vec3 color;
 	color.r = (t <= 66.f) ? 255.f : 329.698727446f * std::pow(t - 60.f, -0.1332047592f);
 	color.g = (t <= 66.f) ? 99.4708025861f * std::log(t) - 161.1195681661f : 288.1221695283f * std::pow(t - 60.f, -0.0755148492f);
-	color.b = (t >= 66.f) ? 255.f : (t <= 19.f) ? 0.f : 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	if (t >= 66.f)
+	{
+		color.b = 255.f;
+	}
+	else if (t <= 19.f)
+	{
+		color.b = 0.f;
+	}
+	else
+	{
+		color.b = 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	}
 	color = glm::pow(glm::clamp(color / 255.f, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	color /= std::max(luminance(color), 1e-3f);
 	return glm::mix(color, glm::vec3{1.f}, 0.5f);
@@ -336,10 +347,10 @@ bool weather_state::stars(float const Sunangle, double const Siderealtime, doubl
 
 void weather_state::draw_debug_ui()
 {
-	char const *fogmodes[]{"analytic (along the ray, as the old fog)", "volumetric"};
-	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes, IM_ARRAYSIZE(fogmodes));
-	char const *levels[]{"low", "medium", "high", "ultra"};
-	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
+	std::array<char const *, 2> const fogmodes{"analytic (along the ray, as the old fog)", "volumetric"};
+	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes.data(), static_cast<int>(fogmodes.size()));
+	std::array<char const *, 4> const levels{"low", "medium", "high", "ultra"};
+	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels.data(), static_cast<int>(levels.size())))
 		Global.gfx_fog_quality = fogquality + 1;
 	ImGui::SliderFloat("fog volume depth, m (gfx.fog.range)", &Global.gfx_fog_range, 100.f, 10000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("lamps in the fog (gfx.fog.lights)", &Global.gfx_fog_lights, 0.f, 4.f);
@@ -348,8 +359,8 @@ void weather_state::draw_debug_ui()
 	ImGui::SliderFloat("share of a new frame in the fog (gfx.fog.temporal.share)", &Global.gfx_fog_temporal_share, 0.02f, 1.f);
 	ImGui::Checkbox("clouds and fog hidden by the scenery left as they were, vulkan (gfx.weather.occlusion)", &Global.gfx_weather_occlusion);
 	ImGui::Checkbox("a quarter of the clouds marched a frame, vulkan (gfx.clouds.interleave)", &Global.gfx_clouds_interleave);
-	char const *cloudlevels[]{"none", "low", "medium", "high", "ultra"};
-	ImGui::Combo("clouds (gfx.clouds)", &Global.gfx_clouds, cloudlevels, IM_ARRAYSIZE(cloudlevels));
+	std::array<char const *, 5> const cloudlevels{"none", "low", "medium", "high", "ultra"};
+	ImGui::Combo("clouds (gfx.clouds)", &Global.gfx_clouds, cloudlevels.data(), static_cast<int>(cloudlevels.size()));
 	ImGui::SliderFloat("cloud distance, m (gfx.clouds.distance)", &Global.gfx_clouds_distance, 5000.f, 200000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::Checkbox("cloud shadows (gfx.clouds.shadows)", &Global.gfx_clouds_shadows);
 	ImGui::SliderFloat("cloud shadow map, m (gfx.clouds.shadows.range)", &Global.gfx_clouds_shadows_range, 1000.f, 100000.f, "%.0f", ImGuiSliderFlags_Logarithmic);

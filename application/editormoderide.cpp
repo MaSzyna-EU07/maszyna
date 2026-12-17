@@ -486,7 +486,7 @@ bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)
 	auto const ahead{forward * static_cast<double>(look_direction(Look))};
 	auto const right{plan_right(ahead)};
 	auto const category{m_place.track->iCategoryFlag & 15};
-	auto const parallel{std::cos(30.0 * M_PI / 180.0)};
+	auto const parallel{std::cos(30.0 * std::numbers::pi / 180.0)};
 	track_ride_walk::place best;
 	auto nearest{side_reach};
 	auto bestforward{forward};

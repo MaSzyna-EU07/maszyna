@@ -40,8 +40,8 @@ class GroupedMainCircuit : public DieselElectricMainCircuit
 	// the section of values of the circuit the line begins, of those the models read alike; empty, none of them
 	static std::string_view SharedSectionName(std::string const &line);
 	// the line begins LoadSchedule:, or ends it
-	static bool IsLoadSchedule(std::string const &line);
-	static bool EndsLoadSchedule(std::string const &line);
+	static bool IsLoadSchedule(std::string_view line);
+	static bool EndsLoadSchedule(std::string_view line);
 
 	double Current() const override { return grouped().Current(); }
 	double Voltage() const override { return grouped().Voltage(); }

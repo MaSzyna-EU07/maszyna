@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include <format>
 
 //---------------------------------------------------------------------------
 
@@ -84,10 +85,10 @@ bool TTractionPowerSource::Update(double dt)
         if (FuseCounter > FastFuseRepetition) {
 
             SlowFuse = true;
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( SlowFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, SlowFuseTimeOut ) );
         }
         else {
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( FastFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, FastFuseTimeOut ) );
         }
 
         FuseTimer = 0;

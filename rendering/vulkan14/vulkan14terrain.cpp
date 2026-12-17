@@ -204,9 +204,11 @@ void terrain_materials::gpu_weights(texture_handle const Texture, int const Side
 	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, std::as_bytes(std::span{Texels, static_cast<std::size_t>(side) * side * 4}), true, m_resources->sampling->clamp_linear);
 }
 
-void terrain_materials::gpu_table(texture_handle const Texture, float const *Table)
+void terrain_materials::gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height)
 {
-	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{Table, max_layers * 2 * 4}), false, m_resources->sampling->clamp_nearest);
+	auto const width{static_cast<std::uint32_t>(Width)};
+	auto const height{static_cast<std::uint32_t>(Height)};
+	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, width, height, std::as_bytes(std::span{Table, static_cast<std::size_t>(width) * height * 4}), false, m_resources->sampling->clamp_nearest);
 }
 
 void terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)

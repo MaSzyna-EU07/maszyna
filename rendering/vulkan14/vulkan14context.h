@@ -488,21 +488,25 @@ struct scene_state
 	cull_resources cull;
 	// the shadow maps of the lamps and the headlights (the stage P4), and the programs drawing the cube maps
 	local_shadow_maps lamps;
-	std::shared_ptr<scene_program> cube_shadow, cube_alpha_shadow;
+	std::shared_ptr<scene_program> cube_shadow;
+	std::shared_ptr<scene_program> cube_alpha_shadow;
 	// the shadows of the wires of the traction, blown aside by the wind as they are drawn (wire_sway.glsl)
-	std::shared_ptr<scene_program> wire_shadow, cube_wire_shadow;
+	std::shared_ptr<scene_program> wire_shadow;
+	std::shared_ptr<scene_program> cube_wire_shadow;
 	target_formats cube_formats;
 	// the probe of the occupied cab (the stage A4): its maps, the programs and the targets drawing it, the kernel of the spherical
 	// harmonics of the light it reflects and their storage (CAB_PROBE_SSBO), and the stand-in of its maps
 	cab_probe_maps cabprobe;
-	std::shared_ptr<scene_program> cabprobe_program, cabprobe_alpha_program;
+	std::shared_ptr<scene_program> cabprobe_program;
+	std::shared_ptr<scene_program> cabprobe_alpha_program;
 	target_formats cabprobe_formats;
 	compute_kernel cabprobe_sh;
 	buffer cabprobe_bounce;
 	std::shared_ptr<image> cabprobe_empty;
 	// the occlusion of the sky by the scenery around the camera (the track T): its maps, and their stand-ins while there are none
 	sky_occlusion_maps skyocclusion;
-	std::shared_ptr<image> skyocclusion_heights_empty, skyocclusion_empty;
+	std::shared_ptr<image> skyocclusion_heights_empty;
+	std::shared_ptr<image> skyocclusion_empty;
 	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
 	SnowWakeMap snowwake;
 	std::shared_ptr<image> snowwake_empty;
@@ -543,9 +547,20 @@ struct scene_state
 	std::uint32_t formats_count{0};
 	// the programs: of the materials (by the name Fetch_Shader() is given), and the ones of the renderer
 	std::unordered_map<std::string, std::shared_ptr<scene_program>> materials;
-	std::shared_ptr<scene_program> shadow, alpha_shadow, pick, pick_surface, line, billboard, freespot, celestial, skydome, smoke, precipitation;
+	std::shared_ptr<scene_program> shadow;
+	std::shared_ptr<scene_program> alpha_shadow;
+	std::shared_ptr<scene_program> pick;
+	std::shared_ptr<scene_program> pick_surface;
+	std::shared_ptr<scene_program> line;
+	std::shared_ptr<scene_program> billboard;
+	std::shared_ptr<scene_program> freespot;
+	std::shared_ptr<scene_program> celestial;
+	std::shared_ptr<scene_program> skydome;
+	std::shared_ptr<scene_program> smoke;
+	std::shared_ptr<scene_program> precipitation;
 	// the depth prepass of the scene (the stage P3): without and with the alpha test, and which of them a program of a material takes
-	std::shared_ptr<scene_program> prepass, prepass_alpha;
+	std::shared_ptr<scene_program> prepass;
+	std::shared_ptr<scene_program> prepass_alpha;
 	std::unordered_map<gfx::shader_program const *, int> prepass_classes;
 	// the sun shadows of the materials which move their vertices in a vertex shader of their own (mat_<name>.vert, the animals
 	// and people animated by textures): by the program of the material, without and with the alpha test; made with the program
@@ -931,5 +946,6 @@ struct vulkan14_renderer::draw_state
 		VkRenderingInfo info{};
 		std::vector<vk14::image_use> uses;
 		bool valid{false};
-	} resume;
+	};
+	rendering_resume resume;
 };

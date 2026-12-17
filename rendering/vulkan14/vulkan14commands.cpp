@@ -405,7 +405,7 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	for (auto const push : pushes)
 	{
 		auto const &info{stream->payload<constants_call>(push).info};
-		std::erase_if(State.pushes, [&](state_ref const &Other) {
+		std::erase_if(State.pushes, [&info](state_ref const &Other) {
 			auto const &other{Other.stream->payload<constants_call>(Other.call).info};
 			return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
 		});
@@ -490,7 +490,7 @@ void command_stream::inheritState(piece &part, merged_state const &state)
 	}
 	refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
 	// in the order they were made: by the part, then by the place in its stream
-	std::sort(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
+	std::ranges::sort(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
 	refs.erase(std::ranges::unique(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }).begin(), refs.end());
 	for (auto const &ref : refs)
 	{
@@ -703,7 +703,7 @@ void command_stream::push_constants2(VkPushConstantsInfo const *Info)
 	close(call);
 	// a push of a part of the constants leaves the rest as the pushes before it made them: the last push of each range and stages
 	// is kept, the pushes are made again in their order
-	std::erase_if(m_pushes, [&](std::size_t const Push) {
+	std::erase_if(m_pushes, [this, Info](std::size_t const Push) {
 		auto const &info{payload<constants_call>(Push).info};
 		return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
 	});

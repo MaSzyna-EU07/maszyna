@@ -23,13 +23,13 @@ double place_number(glm::dvec3 const &Position)
 	auto const x{static_cast<std::int64_t>(std::floor(Position.x * 2.0))};
 	auto const y{static_cast<std::int64_t>(std::floor(Position.y * 2.0))};
 	auto const z{static_cast<std::int64_t>(std::floor(Position.z * 2.0))};
-	auto hash{static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(y) * 0xC2B2AE3D27D4EB4Full ^ static_cast<std::uint64_t>(z) * 0x165667B19E3779F9ull};
+	auto hash{static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(y) * 0xC2B2AE3D27D4EB4FULL ^ static_cast<std::uint64_t>(z) * 0x165667B19E3779F9ULL};
 	hash ^= hash >> 33;
-	hash *= 0xff51afd7ed558ccdull;
+	hash *= 0xff51afd7ed558ccdULL;
 	hash ^= hash >> 33;
-	hash *= 0xc4ceb9fe1a85ec53ull;
+	hash *= 0xc4ceb9fe1a85ec53ULL;
 	hash ^= hash >> 33;
-	return static_cast<double>(hash >> 11) / static_cast<double>(1ull << 53);
+	return static_cast<double>(hash >> 11) / static_cast<double>(1ULL << 53);
 }
 
 // the seed of a swarm at a place (its moths, their flight, moths.vert): of the whole metres of its place (the edges 0.37 away from
@@ -99,7 +99,7 @@ void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Ca
 			m_places.emplace_back(Light.position);
 			++m_count;
 		}
-		lookup = m_lamps.emplace(key, entry).first;
+		lookup = m_lamps.try_emplace(key, entry).first;
 	}
 	lookup->second.seen = Framestamp;
 }
@@ -121,9 +121,8 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
 	drawnSwarms.clear();
-	for (auto &lamp : m_lamps)
+	for (auto &[key, entry] : m_lamps)
 	{
-		auto &entry{lamp.second};
 		if (false == entry.chosen)
 		{
 			continue;
@@ -133,7 +132,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		m_shown += (entry.shown ? 1 : 0);
 		if (entry.shown && (distance <= drawrange))
 		{
-			drawnSwarms.emplace_back(DrawnSwarm{entry.position, swarmSeed(entry.position)});
+			drawnSwarms.emplace_back(entry.position, swarmSeed(entry.position));
 		}
 	}
 }

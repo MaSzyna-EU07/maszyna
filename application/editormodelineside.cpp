@@ -47,8 +47,8 @@ float const kFoulingPick{12.0f}; // px from a point of the fouling overlay a cli
 double const kFoulingTrace{250.0}; // m from the start of a switch the tracks are followed for
 double const kRailHeight{0.18}; // m from the points of a track to the heads of its rails
 int const kRailCategory{1};
-char const *const kHektoStyles[] = {"nowy", "stary", "zgnity"};
-char const *const kFoulingModels[] = {"ip/pkp/w17.inc", "ip/pkp/w17_new.inc", "ip/pkp/w17_old.inc", "ip/pkp/w17_dwuteo.inc"};
+std::array const kHektoStyles{"nowy", "stary", "zgnity"};
+std::array const kFoulingModels{"ip/pkp/w17.inc", "ip/pkp/w17_new.inc", "ip/pkp/w17_old.inc", "ip/pkp/w17_dwuteo.inc"};
 
 std::string number(double const Value, int const Decimals)
 {
@@ -61,7 +61,7 @@ std::string number(double const Value, int const Decimals)
 // index of the sample at or before the chainage
 std::size_t sample_index(std::vector<editor_track::route_sample> const &Samples, double const Chainage)
 {
-	auto const found{std::upper_bound(Samples.begin(), Samples.end(), Chainage, [](double const Value, editor_track::route_sample const &Sample) { return Value < Sample.chainage; })};
+	auto const found{std::ranges::upper_bound(Samples, Chainage, std::less{}, &editor_track::route_sample::chainage)};
 	return found == Samples.begin() ? 0 : std::min<std::size_t>(std::distance(Samples.begin(), found) - 1, Samples.size() - 2);
 }
 
@@ -121,9 +121,18 @@ std::string hekto_file(int const Hectometres, int const Style)
 	if (style > 2)
 	{
 		auto const pick{LocalRandom(0.0, 1.0)};
-		style = pick < 0.6 ? 0 : pick < 0.9 ? 1 : 2;
+		if (pick < 0.6)
+			style = 0;
+		else if (pick < 0.9)
+			style = 1;
+		else
+			style = 2;
 	}
-	auto const size{Hectometres < 100 ? "1" : Hectometres < 1000 ? "10" : "100"};
+	auto const size{[Hectometres] {
+		if (Hectometres < 100)
+			return "1";
+		return Hectometres < 1000 ? "10" : "100";
+	}()};
 	return std::string{"przytorowe/slupek_hekto_"} + kHektoStyles[style] + "_" + size + ".inc";
 }
 
@@ -142,6 +151,103 @@ void draw_label(ImDrawList *Draw, ImVec2 const At, ImU32 const Colour, std::stri
 	auto const size{ImGui::CalcTextSize(Text.c_str())};
 	Draw->AddRectFilled(ImVec2(At.x + 8.0f, At.y - 8.0f), ImVec2(At.x + 14.0f + size.x, At.y - 6.0f + size.y), IM_COL32(0, 0, 0, 150), 3.0f);
 	Draw->AddText(ImVec2(At.x + 11.0f, At.y - 7.0f), Colour, Text.c_str());
+}
+
+template <typename Tool>
+void drawFoundPosts(Tool const &tool, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	for (auto const &post : tool.found)
+	{
+		if ((false == post.wrong && false == post.duplicate) || glm::distance(post.post.location, camera) > kOverlayRange)
+			continue;
+		ImVec2 screen;
+		if (false == projection.project(post.post.location, screen))
+			continue;
+		auto const colour{post.duplicate ? IM_COL32(255, 160, 40, 235) : IM_COL32(255, 70, 60, 235)};
+		drawlist->AddCircle(screen, 9.0f, colour, 16, 2.5f);
+		draw_label(drawlist, screen, colour, post.duplicate ? format(STR_C("km %s duplicate"), km_text(post.hectometres).c_str()) : format(STR_C("km %s, %.1f m from its place"), km_text(post.hectometres).c_str(), post.distance));
+		if (post.duplicate)
+			continue;
+		for (auto const &target : tool.posts)
+			if (target.hectometres == post.hectometres)
+				projection.line(drawlist, post.post.location, target.position, IM_COL32(255, 70, 60, 160), 1.5f);
+	}
+}
+
+template <typename Tool>
+void drawPosts(Tool const &tool, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	for (auto const &post : tool.posts)
+	{
+		if (glm::distance(post.position, camera) > kOverlayRange)
+			continue;
+		ImVec2 screen;
+		if (false == projection.project(post.position, screen))
+			continue;
+		bool const standing{post.standing >= 0 && false == tool.found[post.standing].wrong};
+		auto const colour{standing ? IM_COL32(180, 180, 180, 200) : IM_COL32(90, 255, 120, 235)};
+		drawlist->AddCircleFilled(screen, 4.0f, colour);
+		draw_label(drawlist, screen, colour, km_text(post.hectometres));
+	}
+}
+
+template <typename Tool>
+void logHektoList(Tool const &tool)
+{
+	std::string list;
+	for (auto const &post : tool.posts)
+		list += format(" %d@%.0f", post.hectometres, post.chainage);
+	WriteLog("SELFTEST hekto posts:" + list);
+}
+
+template <typename Tool>
+void logHektoPosts(Tool const &tool)
+{
+	for (std::size_t i = 0; i < tool.posts.size() && i < 4; ++i)
+	{
+		auto const &post{tool.posts[i]};
+		double lateral;
+		glm::dvec3 const axis{editor_track::sampled_position(tool.samples, post.chainage)};
+		auto const direction{editor_track::sampled_position(tool.samples, post.chainage + 1.0) - axis};
+		glm::dvec2 const offset{post.position.x - axis.x, post.position.z - axis.z};
+		lateral = glm::length(offset);
+		auto const right{(direction.x * offset.y - direction.z * offset.x) * post.growth >= 0.0};
+		WriteLog(format("SELFTEST hekto post %d.%d at %.1f m, %.2f m from the axis, %s of the growing kilometrage, at %.1f %.1f %.1f", post.hectometres / 10, post.hectometres % 10, post.chainage, lateral, right ? "right" : "left", post.position.x, post.position.y,
+		                post.position.z));
+	}
+}
+
+// the first fouling point without a marker, -1 where all have one
+template <typename Tool>
+int firstUnmarked(Tool const &tool)
+{
+	for (int index = 0; index < static_cast<int>(tool.points.size()); ++index)
+		if (tool.points[index].standing < 0)
+			return index;
+	return -1;
+}
+
+template <typename Tool>
+void logFoulingWrong(Tool const &tool)
+{
+	int shown{0};
+	for (auto const &found : tool.found)
+	{
+		if (false == found.wrong)
+			continue;
+		if (shown == 5)
+			break;
+		++shown;
+		WriteLog(format("SELFTEST fouling: %s %.2f m off, %+.3f m high", found.marker.file.c_str(), found.error, found.height_error));
+	}
+}
+
+// the side of the line the posts stand on: alternately, left or right
+int sideOfPosts(std::string const &Side)
+{
+	if (Side == "alt")
+		return 0;
+	return Side == "left" ? -1 : 1;
 }
 
 } // namespace
@@ -387,7 +493,10 @@ void hekto_tool::hekto_read_kilometrage()
 		return;
 	}
 	// a straight line through the numbers of the posts against where they stand
-	double sc{0.0}, sk{0.0}, scc{0.0}, sck{0.0};
+	double sc{0.0};
+	double sk{0.0};
+	double scc{0.0};
+	double sck{0.0};
 	for (auto const &post : found)
 	{
 		auto const km{post.hectometres / 10.0};
@@ -490,7 +599,7 @@ void hekto_tool::hekto_update()
 			post.growth = glm::dot(hectometre.rising, sampled_direction(tool.samples, post.chainage)) < 0.0 ? -1 : 1;
 			place(post);
 		}
-		std::sort(tool.posts.begin(), tool.posts.end(), [](hekto_post const &A, hekto_post const &B) { return A.chainage < B.chainage; });
+		std::ranges::sort(tool.posts, [](hekto_post const &A, hekto_post const &B) { return A.chainage < B.chainage; });
 	}
 	else
 	{
@@ -579,7 +688,7 @@ void hekto_tool::hekto_place()
 		items.push_back(std::move(item));
 	}
 	std::string error;
-	auto const layer{items.empty() ? null_handle : m_templates.output_layer("hektometry")};
+	auto const layer{static_cast<scene::layer_handle>(items.empty() ? null_handle : m_templates.output_layer("hektometry"))};
 	auto const placed{m_templates.place_templates(items, error, layer)};
 	tool.status = placed > 0 ? format(STR_P("%zu hectometre post placed, Ctrl+Z takes it back", "%zu hectometre posts placed, Ctrl+Z takes them back", static_cast<long long>(placed)), placed) : error;
 	if (placed > 0 && layer != null_handle)
@@ -712,9 +821,9 @@ void hekto_tool::render_options()
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
 		return;
 	}
-	auto const missing{std::count_if(tool.posts.begin(), tool.posts.end(), [](hekto_post const &Post) { return Post.standing < 0; })};
-	auto const wrong{std::count_if(tool.found.begin(), tool.found.end(), [](hekto_found const &Post) { return Post.wrong; })};
-	auto const duplicates{std::count_if(tool.found.begin(), tool.found.end(), [](hekto_found const &Post) { return Post.duplicate; })};
+	auto const missing{std::ranges::count_if(tool.posts, [](hekto_post const &Post) { return Post.standing < 0; })};
+	auto const wrong{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.wrong; })};
+	auto const duplicates{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.duplicate; })};
 	ImGui::Text(STR_C("To place: %d"), static_cast<int>(missing));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip(STR_C("Line %.0f m, km %s - %s. Standing: %zu, %d of them wrong"), tool.samples.empty() ? 0.0 : tool.samples.back().chainage, tool.posts.empty() ? "-" : km_text(std::min(tool.posts.front().hectometres, tool.posts.back().hectometres)).c_str(),
@@ -742,7 +851,7 @@ void hekto_tool::render_options()
 				hekto_fix();
 			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
 		}
-		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, std::min(6, static_cast<int>(wrong + duplicates)) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
+		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(wrong + duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
 		for (auto const &post : tool.found)
 		{
 			if (false == post.wrong && false == post.duplicate)
@@ -768,34 +877,8 @@ void hekto_tool::draw_overlay() const
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
-	for (auto const &post : tool.posts)
-	{
-		if (glm::distance(post.position, camera) > kOverlayRange)
-			continue;
-		ImVec2 screen;
-		if (false == projection.project(post.position, screen))
-			continue;
-		bool const standing{post.standing >= 0 && false == tool.found[post.standing].wrong};
-		auto const colour{standing ? IM_COL32(180, 180, 180, 200) : IM_COL32(90, 255, 120, 235)};
-		drawlist->AddCircleFilled(screen, 4.0f, colour);
-		draw_label(drawlist, screen, colour, km_text(post.hectometres));
-	}
-	for (auto const &post : tool.found)
-	{
-		if ((false == post.wrong && false == post.duplicate) || glm::distance(post.post.location, camera) > kOverlayRange)
-			continue;
-		ImVec2 screen;
-		if (false == projection.project(post.post.location, screen))
-			continue;
-		auto const colour{post.duplicate ? IM_COL32(255, 160, 40, 235) : IM_COL32(255, 70, 60, 235)};
-		drawlist->AddCircle(screen, 9.0f, colour, 16, 2.5f);
-		draw_label(drawlist, screen, colour, post.duplicate ? format(STR_C("km %s duplicate"), km_text(post.hectometres).c_str()) : format(STR_C("km %s, %.1f m from its place"), km_text(post.hectometres).c_str(), post.distance));
-		if (post.duplicate)
-			continue;
-		for (auto const &target : tool.posts)
-			if (target.hectometres == post.hectometres)
-				projection.line(drawlist, post.post.location, target.position, IM_COL32(255, 70, 60, 160), 1.5f);
-	}
+	drawPosts(tool, projection, drawlist, camera);
+	drawFoundPosts(tool, projection, drawlist, camera);
 	ImVec2 screen;
 	if (projection.project(tool.point, screen))
 	{
@@ -885,8 +968,8 @@ void fouling_tool::fouling_update()
 			tool.found.push_back(found);
 		}
 	}
-	auto const missing{std::count_if(tool.points.begin(), tool.points.end(), [](fouling_point const &Point) { return Point.standing < 0; })};
-	auto const wrong{std::count_if(tool.found.begin(), tool.found.end(), [](fouling_found const &Found) { return Found.wrong; })};
+	auto const missing{std::ranges::count_if(tool.points, [](fouling_point const &Point) { return Point.standing < 0; })};
+	auto const wrong{std::ranges::count_if(tool.found, [](fouling_found const &Found) { return Found.wrong; })};
 	tool.status = format(STR_C("%zu switches, %zu fouling points: %d without a marker, %d markers standing wrong"), switches.size(), tool.points.size(), static_cast<int>(missing), static_cast<int>(wrong));
 }
 
@@ -988,8 +1071,8 @@ void fouling_tool::render_options()
 	else
 	{
 		ImGui::TextWrapped("%s", tool.status.c_str());
-		auto const missing{std::count_if(tool.points.begin(), tool.points.end(), [](fouling_point const &Point) { return Point.standing < 0; })};
-		auto const wrong{std::count_if(tool.found.begin(), tool.found.end(), [](fouling_found const &Found) { return Found.wrong; })};
+		auto const missing{std::ranges::count_if(tool.points, [](fouling_point const &Point) { return Point.standing < 0; })};
+		auto const wrong{std::ranges::count_if(tool.found, [](fouling_found const &Found) { return Found.wrong; })};
 		auto const tall{tall_button_height()};
 		if (missing > 0)
 		{
@@ -1010,7 +1093,7 @@ void fouling_tool::render_options()
 		{
 			// each one: a click flies there, the button fixes it alone; in the view a click on its point does the same
 			ImGui::TextDisabled("%s", STR_C("Click the green or red point in the view: that one only"));
-			ImGui::BeginChild("##foulinglist", ImVec2(0.0f, std::min(8, static_cast<int>(missing + wrong)) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
+			ImGui::BeginChild("##foulinglist", ImVec2(0.0f, static_cast<float>(std::min(8, static_cast<int>(missing + wrong))) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
 			auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
 			for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
 			{
@@ -1147,32 +1230,18 @@ editor_selftest_result hekto_tool::selftest(std::string const &Command, std::ist
 			tool.km = std::stod(values["km"]);
 			tool.growth = values["growth"] == "-1" ? -1 : 1;
 		}
-		tool.side = values["side"] == "alt" ? 0 : values["side"] == "left" ? -1 : 1;
+		tool.side = sideOfPosts(values["side"]);
 		tool.dirty = true;
 		hekto_update();
-		auto const missing{std::count_if(tool.posts.begin(), tool.posts.end(), [](hekto_post const &Post) { return Post.standing < 0; })};
-		auto const wrong{std::count_if(tool.found.begin(), tool.found.end(), [](hekto_found const &Post) { return Post.wrong; })};
-		auto const duplicates{std::count_if(tool.found.begin(), tool.found.end(), [](hekto_found const &Post) { return Post.duplicate; })};
+		auto const missing{std::ranges::count_if(tool.posts, [](hekto_post const &Post) { return Post.standing < 0; })};
+		auto const wrong{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.wrong; })};
+		auto const duplicates{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.duplicate; })};
 		WriteLog(format("SELFTEST hekto: line %s km %.3f growth %d, %zu posts along %.0f m, %d to place, %zu standing, %d wrong, %d duplicate. %s", tool.line.empty() ? "-" : tool.line.c_str(), tool.km, tool.growth, tool.posts.size(), tool.samples.empty() ? 0.0 : tool.samples.back().chainage, static_cast<int>(missing), tool.found.size(),
 		                static_cast<int>(wrong), static_cast<int>(duplicates), tool.status.c_str()));
-		for (std::size_t i = 0; i < tool.posts.size() && i < 4; ++i)
-		{
-			auto const &post{tool.posts[i]};
-			double lateral;
-			glm::dvec3 const axis{editor_track::sampled_position(tool.samples, post.chainage)};
-			auto const direction{editor_track::sampled_position(tool.samples, post.chainage + 1.0) - axis};
-			glm::dvec2 const offset{post.position.x - axis.x, post.position.z - axis.z};
-			lateral = glm::length(offset);
-			auto const right{(direction.x * offset.y - direction.z * offset.x) * post.growth >= 0.0};
-			WriteLog(format("SELFTEST hekto post %d.%d at %.1f m, %.2f m from the axis, %s of the growing kilometrage, at %.1f %.1f %.1f", post.hectometres / 10, post.hectometres % 10, post.chainage, lateral, right ? "right" : "left", post.position.x, post.position.y,
-			                post.position.z));
-		}
+		logHektoPosts(tool);
 		if (values["list"] == "1")
 		{
-			std::string list;
-			for (auto const &post : tool.posts)
-				list += format(" %d@%.0f", post.hectometres, post.chainage);
-			WriteLog("SELFTEST hekto posts:" + list);
+			logHektoList(tool);
 		}
 		if (values["place"] == "1")
 		{
@@ -1213,25 +1282,12 @@ editor_selftest_result fouling_tool::selftest(std::string const &Command, std::i
 		tool.dirty = true;
 		fouling_update();
 		WriteLog("SELFTEST fouling: " + tool.status);
-		int shown{0};
-		for (auto const &found : tool.found)
-		{
-			if (false == found.wrong)
-				continue;
-			if (shown == 5)
-				break;
-			++shown;
-			WriteLog(format("SELFTEST fouling: %s %.2f m off, %+.3f m high", found.marker.file.c_str(), found.error, found.height_error));
-		}
+		logFoulingWrong(tool);
 		if (values["place"] == "one")
 		{
 			// the first fouling point without a marker alone, as a click on it in the view
-			for (int index = 0; index < static_cast<int>(tool.points.size()); ++index)
-				if (tool.points[index].standing < 0)
-				{
-					place(index);
-					break;
-				}
+			if (auto const index{firstUnmarked(tool)}; index >= 0)
+				place(index);
 			tool.dirty = true;
 			fouling_update();
 			WriteLog("SELFTEST fouling one: " + tool.status);

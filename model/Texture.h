@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
 #include <functional>
@@ -148,6 +148,9 @@ public:
     bool is_static = false; // is excluded from garbage collection
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
+    // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
+    // done for the dds and ktx2 files, whose headers say it; the other files are read whole
+    bool describedOnly = false;
     std::vector<unsigned char> data; // texture data (stored GL-style, bottom-left origin)
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/liveweather.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
+#include <format>
 
 namespace simulation {
 
@@ -71,10 +72,9 @@ scenario_time::init(std::time_t timestamp) {
         // the season of today as well
         Global.fMoveLight = static_cast<float>( m_yearday );
         simulation::Environment.compute_season( m_yearday );
-        WriteLog( "Time: the date and the clock of the system, for the live weather (weather.mode live): "
-            + std::to_string( m_time.wDay ) + "." + std::to_string( m_time.wMonth ) + "." + std::to_string( m_time.wYear ) + " "
-            + std::to_string( m_time.wHour ) + ":" + ( m_time.wMinute < 10 ? "0" : "" ) + std::to_string( m_time.wMinute )
-            + ( Global.ClockLocked ? ", the time can't go faster (weather.live.locktime)" : "" ) );
+        WriteLog( std::format( "Time: the date and the clock of the system, for the live weather (weather.mode live): {}.{}.{} {}:{}{}{}",
+            m_time.wDay, m_time.wMonth, m_time.wYear, m_time.wHour, ( m_time.wMinute < 10 ? "0" : "" ), m_time.wMinute,
+            ( Global.ClockLocked ? ", the time can't go faster (weather.live.locktime)" : "" ) ) );
     }
 
     // calculate time zone bias
@@ -208,7 +208,7 @@ scenario_time::day_of_week( int const Day, int const Month, int const Year ) con
 
 	int const h = ( q + 26 * (m + 1) / 10 + y + y / 4 + 6 * ( y / 100 ) + y / 400 ) % 7;
 	
-/*	return ( (h + 5) % 7 ) + 1; // iso week standard, with monday = 1
+/*	return ( (h + 5) % 7 ) + 1; iso week standard, with monday = 1
 */	return (h + 6) % 7 + 1; // sunday = 1 numbering method, used in north america, japan 
 }
 

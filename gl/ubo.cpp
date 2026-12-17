@@ -7,7 +7,7 @@ gl::ubo::ubo(size_t size, int idx, GLenum hint) : index(idx)
     bind_uniform();
 }
 
-void gl::ubo::bind_uniform()
+void gl::ubo::bind_uniform() const
 {
     bind_base(buffer::UNIFORM_BUFFER, index);
 }

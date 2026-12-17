@@ -987,7 +987,7 @@ hang_part( catenary::cantilever_result &Result, std::string const &Role, char co
     }
     auto const sign { bestdot < 0.0 ? -1.0 : 1.0 };
     // pionowo w dół, odchylone o Tilt [stopnie] od słupa (Y układu wysięgnika idzie do słupa: od słupa to -Y)
-    auto const angle { -0.5 * 3.14159265358979323846 - Tilt * 3.14159265358979323846 / 180.0 - std::atan2( sign * rotation[ 6 + best ], sign * rotation[ 3 + best ] ) };
+    auto const angle { -0.5 * std::numbers::pi - Tilt * std::numbers::pi / 180.0 - std::atan2( sign * rotation[ 6 + best ], sign * rotation[ 3 + best ] ) };
     auto const c { std::cos( angle ) }, s { std::sin( angle ) };
     // obrót wokół osi wzdłuż toru przez Pivot: zaczep części, a z głowicą (teowniki: odciąg pomocniczy na głowicy 4350-01 przypiętej do
     // opaski 4350-02 na ukośniku; użytkownik 2026-11-24) - zero głowicy, która obraca się razem z nim
@@ -1960,7 +1960,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         auto const radius { hinge->position[ 1 ] - ( clamp != nullptr ? clamp->position[ 1 ] : input.messenger.y ) };
         if( radius > 0.3 ) {
             // od temperatury (przesuw liny wzdłuż toru) plus ręczny obrót z wpisu (turn_by_hand)
-            auto const angle { std::asin( std::clamp( along / radius, -0.5, 0.5 ) ) + ( data.turn_by_hand + loose ) * 3.14159265358979323846 / 180.0 };
+            auto const angle { std::asin( std::clamp( along / radius, -0.5, 0.5 ) ) + ( data.turn_by_hand + loose ) * std::numbers::pi / 180.0 };
             swing[ 0 ] = std::sin( angle );
             swing[ 1 ] = std::cos( angle );
             swing[ 2 ] = hinge->position[ 0 ];
@@ -1984,7 +1984,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 }
                 std::copy( std::begin( rotated ), std::end( rotated ), placement.rotation.begin() );
             }
-            auto const degrees { std::asin( swing[ 0 ] ) * 180.0 / 3.14159265358979323846 };
+            auto const degrees { std::asin( swing[ 0 ] ) * 180.0 / std::numbers::pi };
             // kontrola obrotu wysięgnika (Głowacki: najwyżej 12° na skrajnych słupach odcinka)
             if( dismantled == 0 && std::abs( degrees - data.turn_by_hand ) > 12.0 ) {
                 result.warnings.push_back( "cantilever of suspension "" + data.name + "" swings " + text_number( std::abs( degrees ), 1 ) + " deg at " + text_number( Global.AirTemperature, 1 )
@@ -2020,8 +2020,8 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             auto const y { direction.x * ay.offset[ 0 ] + direction.y * ay.offset[ 2 ] };
             auto angle { std::atan2( y, x ) };
             // głowica symetryczna: najwyżej ćwierć obrotu w którąkolwiek stronę
-            if( angle > 0.5 * 3.14159265358979323846 ) { angle -= 3.14159265358979323846; }
-            if( angle < -0.5 * 3.14159265358979323846 ) { angle += 3.14159265358979323846; }
+            if( angle > 0.5 * std::numbers::pi ) { angle -= std::numbers::pi; }
+            if( angle < -0.5 * std::numbers::pi ) { angle += std::numbers::pi; }
             auto const c { std::cos( angle ) }, sn { std::sin( angle ) };
             double rotated[ 9 ];
             auto const &r { placement.rotation };
@@ -2151,7 +2151,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 // obrót modelu wokół pionu z wpisu ("turn"): model ułożony inaczej niż mocowania (użytkownik 2026-11-21: obrócony o 90°)
                 auto const turned = [ & ]( catenary::cantilever_placement &Placement, double const Extra = 0.0 ) {
                     if( arm->turn + Extra == 0.0 ) { return; }
-                    auto const angle { ( arm->turn + Extra ) * 3.14159265358979323846 / 180.0 };
+                    auto const angle { ( arm->turn + Extra ) * std::numbers::pi / 180.0 };
                     auto const c { std::cos( angle ) }, sn { std::sin( angle ) };
                     double const spin[ 9 ] { c, -sn, 0.0, sn, c, 0.0, 0.0, 0.0, 1.0 };
                     double rotated[ 9 ];
@@ -2183,7 +2183,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 // ze zwisu i ucieka w bok na łuku). Tu tylko przyłącze odgromnika: wire_2 i kierunek wire_2_end modelu, w scenerii
                 if( inchain ) {
                     auto const modelpoint = [ & ]( double const *Point ) {
-                        auto const angle { arm->turn * 3.14159265358979323846 / 180.0 };
+                        auto const angle { arm->turn * std::numbers::pi / 180.0 };
                         auto const c { std::cos( angle ) }, sn { std::sin( angle ) };
                         return local( c * Point[ 0 ] - sn * Point[ 1 ], face + sn * Point[ 0 ] + c * Point[ 1 ], height + Point[ 2 ] );
                     };
@@ -2201,7 +2201,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 // przyłącze do uszynienia: punkty w scenerii, linkę do liny uszynienia dorysuje przęsło z tą liną. Tylko jako opcja na
                 // słupach, które ją dopuszczają (betonowe; Jan 2026-12-06: na stalowych tej linki nie ma)
                 if( arm->has_earth && pole->arrester_earth && data.arrester_earth ) {
-                    auto const angle { arm->turn * 3.14159265358979323846 / 180.0 };
+                    auto const angle { arm->turn * std::numbers::pi / 180.0 };
                     auto const c { std::cos( angle ) }, sn { std::sin( angle ) };
                     double const *ends[ 2 ] { arm->earth, arm->earth_end };
                     for( int k = 0; k < 2; ++k ) {
@@ -2870,7 +2870,7 @@ drop_beam_turn( catenary::suspension const &Data, catenary::cantilever_pole cons
     auto alongx { -bx * std::cos( Heading ) + bz * std::sin( Heading ) };
     auto alongy { bx * std::sin( Heading ) + bz * std::cos( Heading ) };
     if( alongy < 0.0 ) { alongx = -alongx; alongy = -alongy; }
-    return std::atan2( -alongx, alongy ) * 180.0 / 3.14159265358979323846;
+    return std::atan2( -alongx, alongy ) * 180.0 / std::numbers::pi;
 }
 
 // bramka, na której stoi wysięgnik wpisu: zwis na jej dźwigarze albo wprost jej słup; nullptr - żadna
@@ -3004,7 +3004,7 @@ assemble_gantry( scene_gantry &Gantry ) {
         // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar; półbramka obrócona dodatkowo o swój "turn"
         // (Jan 2026-12-01: także słup bez dźwigara w modelu, np. ESN-541 z mocowaniem dźwigara po -X)
         auto const *own { Model == first->model ? first : ( second != nullptr && Model == second->model ? second : nullptr ) };
-        auto const extra { ( own != nullptr ? own->turn : 0.0 ) * 3.14159265358979323846 / 180.0 };
+        auto const extra { ( own != nullptr ? own->turn : 0.0 ) * std::numbers::pi / 180.0 };
         auto const c { std::cos( extra ) }, s { std::sin( extra ) };
         // Rz(extra) * {0,-1,0; 1,0,0; 0,0,1}
         double const turned[ 9 ] { -s, -c, 0.0, c, -s, 0.0, 0.0, 0.0, 1.0 };
@@ -3850,7 +3850,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         auto const &owner { Suspensions[ index ].data };
         auto const *ownerpole { catalog->pole( owner.pole_type ) };
         if( owner.lean != 0.0 && pole_group( index ).size() <= 1 && ownerpole != nullptr && false == ownerpole->gantry ) {
-            lean = owner.lean * 3.14159265358979323846 / 180.0;
+            lean = owner.lean * std::numbers::pi / 180.0;
         }
         polelift = pole_owner( Suspensions[ index ] ).pole_lift;
     }
@@ -7056,7 +7056,7 @@ earthing_place_of( std::size_t const Suspension, catenary::earthing_holder const
     }
     // przechylony słup: uchwyt na jego szczycie idzie z nim
     if( data.lean != 0.0 && pole_group( standing ).size() <= 1 ) {
-        auto const angle { data.lean * 3.14159265358979323846 / 180.0 };
+        auto const angle { data.lean * std::numbers::pi / 180.0 };
         auto const c { std::cos( angle ) }, s { std::sin( angle ) };
         std::vector<catenary::cantilever_placement *> all { &wire, &lug };
         for( auto &placement : Place.parts ) { all.push_back( &placement ); }
@@ -7077,7 +7077,7 @@ earthing_place_of( std::size_t const Suspension, catenary::earthing_holder const
     // zwis bramki: wszystko na dźwigarze ułożone i przesuwane wzdłuż dźwigara, także przy jego skosie do toru poniżej 2° (zwis wisi wtedy
     // w płaszczyźnie wysięgnika, ale dźwigar biegnie skośnie - użytkownik 2026-11-16: po przesunięciu o 5 m wysięgnik wystawał za dźwigar)
     if( ongantry && false == onmast ) {
-        auto const turn { drop_beam_turn( data, *pole, Place.heading ) * 3.14159265358979323846 / 180.0 };
+        auto const turn { drop_beam_turn( data, *pole, Place.heading ) * std::numbers::pi / 180.0 };
         if( std::abs( turn ) > 1e-9 ) {
             auto const c { std::cos( turn ) }, s { std::sin( turn ) };
             std::vector<catenary::cantilever_placement *> all { &wire };
@@ -7637,7 +7637,7 @@ earthing_previous( scene_earthing const &Earthing, std::size_t const Standing, g
 
 // największe odchylenie izolatora obrotowego przewodu wzmacniającego od pionu (75 stopni - przy 80 izolator wchodził w wysięgnik,
 // użytkownik 2026-11-17; przy wypadkowej skierowanej w górę izolator kładzie się na tym kącie)
-double const kFeederSwingMax { 75.0 * 3.14159265358979323846 / 180.0 };
+double const kFeederSwingMax { 75.0 * std::numbers::pi / 180.0 };
 
 // przewód wzmacniający (zdjęcie użytkownika 2026-11-16, "tam jest największy efekt"): kierunek, w którym przewód odciąga izolator
 // obrotowy 0301 na słupie Standing sekcji Earthing - wypadkowa sił, którymi przęsła do obu sąsiednich słupów ciągną zacisk: naciąg
@@ -8946,7 +8946,7 @@ span_part( scene_chain &Chain, std::size_t const Span, std::string const &Part, 
     for( int pass = 0; pass < 2; ++pass ) {
         auto const moved { catenary::cantilever_to_scene( probe, heading ) };
         if( moved.offset[ 0 ] * Direction.x + moved.offset[ 2 ] * Direction.z < 0.0 ) { break; }
-        heading += M_PI;
+        heading += std::numbers::pi;
     }
     catenary::cantilever_placement placement;
     std::copy( std::begin( pitch ), std::end( pitch ), placement.rotation.begin() );
@@ -12529,7 +12529,7 @@ double constexpr kSwayAmplitude { 10.0 };
 // części wysięgnika w położeniu obróconym o Angle [stopnie] wokół zawiasu
 void
 place_loose( scene_suspension const &Suspension, double const Angle ) {
-    auto const radians { Angle * 3.14159265358979323846 / 180.0 };
+    auto const radians { Angle * std::numbers::pi / 180.0 };
     auto const c { std::cos( radians ) }, s { std::sin( radians ) };
     auto const hx { Suspension.loose_hinge[ 0 ] }, hy { Suspension.loose_hinge[ 1 ] };
     for( auto const &loose : Suspension.loose_parts ) {
@@ -12599,7 +12599,7 @@ catenary_scene_sway( double const Dt, glm::dvec3 const &Camera, glm::dvec3 const
         if( suspension.sway_strength < 1e-3 && false == suspension.swaying ) { continue; }
         auto const &name { suspension.data.name };
         auto const omega { 0.6 + 0.4 * dismantle_random( name, 4 ) };
-        auto const phase { dismantle_random( name, 5 ) * 6.283185307179586 };
+        auto const phase { dismantle_random( name, 5 ) * 2.0 * std::numbers::pi };
         auto const sway { suspension.sway_strength * kSwayAmplitude * ( 0.75 * std::sin( omega * SwayTime + phase ) + 0.25 * std::sin( 2.7 * omega * SwayTime + 2.0 * phase ) ) };
         // zmiana kierunku ruchu przy wyraźnym wychyleniu: skrzypnięcie zawiasu
         auto const before { suspension.sway };

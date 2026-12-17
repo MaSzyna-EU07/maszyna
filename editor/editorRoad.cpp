@@ -2190,7 +2190,7 @@ std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, 
 	layout.banks[0] = road_node::bank_data{};
 	// arcs short enough for a curve of this kind to pass for a circle
 	int const count{Radius > 40.0 ? 8 : 4};
-	auto const angle{6.283185307179586 / count};
+	auto const angle{2.0 * std::numbers::pi / count};
 	auto const reach{4.0 / 3.0 * std::tan(0.25 * angle) * Radius};
 	auto const point = [&](double const Angle) { return Centre + glm::dvec3{std::cos(Angle), 0.0, std::sin(Angle)} * Radius; };
 	// the way the road goes at a point, with the angles going down

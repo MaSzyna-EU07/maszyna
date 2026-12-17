@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -111,7 +112,7 @@ constexpr std::array valueSections{
 ValueSection const *findValueSection(std::string const &line)
 {
 	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
-	return found == valueSections.end() ? nullptr : &*found;
+	return found == valueSections.end() ? nullptr : std::to_address(found);
 }
 
 // the numbers of a row of a list, as many as it has
@@ -169,7 +170,7 @@ std::optional<std::size_t> listOf(std::string const &line)
 
 } // namespace
 
-bool physics::sm41::MainCircuit::Decides(std::string const &line)
+bool physics::sm41::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(exciterTitle);
 }
@@ -191,7 +192,7 @@ physics::DieselElectricMainCircuit::Section physics::sm41::MainCircuit::SectionO
 	return {};
 }
 
-bool physics::sm41::MainCircuit::EndsList(std::string const &line)
+bool physics::sm41::MainCircuit::EndsList(std::string_view const line)
 {
 	return std::ranges::any_of(listSections, [&line](ListTitles const &entry) { return line.starts_with(entry.end); });
 }
@@ -217,19 +218,20 @@ void physics::sm41::MainCircuit::ReadSection(std::string const &line)
 	list = found ? static_cast<List>(*found + 1) : List::none;
 	switch (list)
 	{
-	case List::generatorMagnetisation:
+	using enum List;
+	case generatorMagnetisation:
 		circuit.generator.config.magnetisation.clear();
 		break;
-	case List::generatorIronLoss:
+	case generatorIronLoss:
 		circuit.generator.config.ironLoss.clear();
 		break;
-	case List::exciterMagnetisation:
+	case exciterMagnetisation:
 		circuit.excitation.config.magnetisation.clear();
 		break;
-	case List::tachoGenerator:
+	case tachoGenerator:
 		circuit.excitation.config.tachoFlux.clear();
 		break;
-	case List::excitationSteps:
+	case excitationSteps:
 		circuit.excitation.config.steps.clear();
 		break;
 	default:
@@ -248,19 +250,20 @@ void physics::sm41::MainCircuit::ReadListRow(std::string const &line)
 	auto read{false};
 	switch (list)
 	{
-	case List::generatorMagnetisation:
+	using enum List;
+	case generatorMagnetisation:
 		read = readCurvePoint(circuit.generator.config.magnetisation, numbers);
 		break;
-	case List::generatorIronLoss:
+	case generatorIronLoss:
 		read = readCurvePoint(circuit.generator.config.ironLoss, numbers);
 		break;
-	case List::exciterMagnetisation:
+	case exciterMagnetisation:
 		read = readCurvePoint(circuit.excitation.config.magnetisation, numbers);
 		break;
-	case List::tachoGenerator:
+	case tachoGenerator:
 		read = readCurvePoint(circuit.excitation.config.tachoFlux, numbers);
 		break;
-	case List::excitationSteps:
+	case excitationSteps:
 		// the line contactors closed, the excitation on, the resistance of the potentiometer under its tap [ohm], the bias
 		// current of the regulator [A]
 		if (numbers.size() >= 4 && numbers[2] >= 0.0)

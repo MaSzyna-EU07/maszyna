@@ -74,7 +74,7 @@ TEST_CASE("log queue: the lines logged by many threads at once all come out, tho
 	});
 
 	std::atomic<bool> go{false};
-	std::vector<std::thread> loggers;
+	std::vector<std::jthread> loggers;
 	for (int thread = 0; thread < threads; ++thread)
 		loggers.emplace_back([&go, &queue, thread] {
 			while (false == go)

@@ -71,11 +71,11 @@ geometry_streamer::queue_( void const *Key, queued Entry, float const Priority )
         if( Priority < found->second->first.first ) {
             auto entry { std::move( found->second->second ) };
             m_queue.erase( found->second );
-            found->second = m_queue.emplace( queue_key { Priority, m_order++ }, std::move( entry ) ).first;
+            found->second = m_queue.try_emplace( queue_key { Priority, m_order++ }, std::move( entry ) ).first;
         }
         return true;
     }
-    m_queued.emplace( Key, m_queue.emplace( queue_key { Priority, m_order++ }, std::move( Entry ) ).first );
+    m_queued.try_emplace( Key, m_queue.try_emplace( queue_key { Priority, m_order++ }, std::move( Entry ) ).first );
     return false;
 }
 
@@ -228,8 +228,7 @@ geometry_streamer::finish( std::chrono::milliseconds const Timeout ) {
         hand_over( 0, {} );
         report_failures();
         std::unique_lock lock { m_mutex };
-        auto const left { m_queue.size() + m_working + m_done.size() };
-        if( ( left == 0 ) || ( std::chrono::steady_clock::now() >= deadline ) ) {
+        if( auto const left { m_queue.size() + m_working + m_done.size() }; ( left == 0 ) || ( std::chrono::steady_clock::now() >= deadline ) ) {
             return left;
         }
         m_idle.wait_for( lock, std::chrono::milliseconds { 50 } );

@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/worldgeometry.h"
 
+#include <format>
+
 namespace gfx
 {
 
@@ -147,7 +149,7 @@ void gpu_particles::layout(particle_manager &Particles)
 		if (first + size > MAX_SMOKE_PLACES)
 		{
 			if (false == m_poolfull)
-				WriteLog("particles: the smoke of some sources left out, over " + std::to_string(MAX_SMOKE_PLACES) + " places of particles");
+				WriteLog(std::format("particles: the smoke of some sources left out, over {} places of particles", MAX_SMOKE_PLACES));
 			m_poolfull = true;
 			continue;
 		}
@@ -354,11 +356,10 @@ std::string gpu_particles::info() const
 		return {};
 	std::string text;
 	if (m_places > 0)
-		text += " smoke of the gpu: " + std::to_string(m_smokedrawn) + " drawn, " + std::to_string(m_places) + " places of " + std::to_string(m_pool.size()) + " sources ("
-		        + std::to_string(m_smokealive) + " of the ones which bore lately)" + (m_poolfull ? ", some sources left out" : "") + "\n";
+		text += std::format(" smoke of the gpu: {} drawn, {} places of {} sources ({} of the ones which bore lately){}\n", m_smokedrawn, m_places, m_pool.size(), m_smokealive,
+		                    m_poolfull ? ", some sources left out" : "");
 	if (m_precipitationcount > 0)
-		text += std::string(" ") + (m_precipitationsnow ? "snow" : "rain") + " of the gpu: " + std::to_string(m_precipitationdrawn) + " of " + std::to_string(m_precipitationcount)
-		        + " drawn\n";
+		text += std::format(" {} of the gpu: {} of {} drawn\n", m_precipitationsnow ? "snow" : "rain", m_precipitationdrawn, m_precipitationcount);
 	return text;
 }
 

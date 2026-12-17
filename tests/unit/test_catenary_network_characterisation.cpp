@@ -320,7 +320,7 @@ catenary::span_geometry wiresOf(std::vector<std::array<catenary::vec3, 2>> const
 	catenary::span_geometry geometry;
 	geometry.elements.push_back({{0.0, 5.6, -5.0}, {0.0, 5.6, 5.0}, catenary::element_kind::messenger});
 	for (auto const &[from, to] : lines) {
-		geometry.elements.push_back({from, to, catenary::element_kind::contact});
+		geometry.elements.emplace_back( from, to, catenary::element_kind::contact );
 	}
 	return geometry;
 }

@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 void TAnimPant::SetLowerArm(double const Angle)
 {
-	if (Angle + fAngleU < M_PI)
+	if (Angle + fAngleU < std::numbers::pi)
 	{ // o ile nie został osiągnięty kąt maksymalny
 		fAngleL = Angle; // zmieniony kąt
 		// wyliczyć kąt górnego ramienia z wzoru (a)cosinusowego
@@ -27,6 +27,11 @@ void TAnimPant::SetLowerArm(double const Angle)
 		// h=a*sin()+b*sin()
 		PantWys = fLenL1 * sin(Angle) + fLenU1 * sin(fAngleU) + fHeight;
 	}
+}
+
+double TAnimPant::RestHeight() const
+{
+	return fLenL1 * sin(fAngleL0) + fLenU1 * sin(fAngleU0) + fHeight;
 }
 
 void TAnimPant::ReachWire()

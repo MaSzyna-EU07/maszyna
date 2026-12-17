@@ -1,6 +1,7 @@
 #include "world/catenary_layout.h"
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -150,7 +151,7 @@ line_span const *line_tables::find( std::string const &Number, char const Track,
     if( entry == nullptr ) { return nullptr; }
     auto const lookup { std::ranges::find_if( entry->spans, [Track, Km]( line_span const &Span ) {
         return Span.track == Track && Km >= Span.from && Km <= Span.to; } ) };
-    return lookup != entry->spans.end() ? &*lookup : nullptr;
+    return lookup != entry->spans.end() ? std::to_address( lookup ) : nullptr;
 }
 
 std::string line_tables::description( std::string const &Symbol ) const {

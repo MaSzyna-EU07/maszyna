@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <format>
 
 namespace
 {
@@ -216,8 +217,7 @@ void editor_mode::treegenx_load()
 		return;
 	m_treegenx_loaded = true;
 	// the mixes of the scenery, else the ones the editor starts with
-	std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary};
-	if (file.good())
+	if (std::ifstream file{treegenx_folder() + "mixes.txt", std::ios::binary}; file.good())
 	{
 		std::stringstream text;
 		text << file.rdbuf();
@@ -317,6 +317,54 @@ std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::functio
 				data.push_back(tree);
 	}
 	return data;
+}
+
+template <typename Entry>
+void renderMixEntry(Entry &entry, std::size_t const index, std::vector<std::string> const &ids, std::optional<std::size_t> &erased)
+{
+	ImGui::PushID(static_cast<int>(index));
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (ImGui::BeginCombo("##species", display_name(entry.species).c_str()))
+	{
+		for (auto const &id : ids)
+			if (ImGui::Selectable(display_name(id).c_str(), id == entry.species))
+				entry.species = id;
+		ImGui::EndCombo();
+	}
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##weight", &entry.weight, 0.5f, 0.0f, 1000.0f, "%.0f");
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##lowest", &entry.lowest, 0.1f, 0.0f, entry.tallest, "%.1f");
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##tallest", &entry.tallest, 0.1f, entry.lowest, 100.0f, "%.1f");
+	ImGui::TableNextColumn();
+	if (ImGui::SmallButton("x"))
+		erased = index;
+	ImGui::PopID();
+}
+
+template <typename Entries>
+void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::optional<std::size_t> &erased)
+{
+	if (ImGui::BeginTable("##treegenxentries", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+	{
+		ImGui::TableSetupColumn(STR_C("Species"));
+		ImGui::TableSetupColumn(STR_C("Weight"));
+		ImGui::TableSetupColumn(STR_C("From (m)"));
+		ImGui::TableSetupColumn(STR_C("To (m)"));
+		ImGui::TableSetupColumn("");
+		ImGui::TableHeadersRow();
+		for (std::size_t index = 0; index < entries.size(); ++index)
+		{
+			renderMixEntry(entries[index], index, ids, erased);
+		}
+		ImGui::EndTable();
+	}
 }
 
 } // namespace
@@ -429,7 +477,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 void editor_mode::treegenx_count()
 {
 	m_treegenx_preview = treegenx_candidates();
-	std::map<std::string, std::size_t> counts;
+	std::map<std::string, std::size_t, std::less<>> counts;
 	for (auto const &candidate : m_treegenx_preview)
 		++counts[candidate.species];
 	m_treegenx_status = format(STR_C("%zu trees would be planted"), m_treegenx_preview.size());
@@ -442,10 +490,10 @@ void editor_mode::treegenx_count()
 std::string editor_mode::treegenx_next_name()
 {
 	std::size_t number{0};
-	for (auto *model : simulation::Instances.sequence())
+	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(treegenx_prefix))
 			number = std::max<std::size_t>(number, number_of(model->name()) + 1);
-	return std::string{treegenx_prefix} + std::to_string(number);
+	return std::format("{}{}", treegenx_prefix, number);
 }
 
 TAnimModel *editor_mode::treegenx_put(glm::dvec2 const &At, float const Height, std::string const &Species, trees::form const Grown, std::string const &Name)
@@ -530,7 +578,7 @@ void editor_mode::treegenx_plant()
 	for (std::size_t index = 0; index < candidates.size(); ++index)
 	{
 		auto const &candidate{candidates[index]};
-		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::string{treegenx_prefix} + std::to_string(number))};
+		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 		{
 			++missed;
@@ -613,7 +661,7 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
 		if (species.empty())
 			continue;
-		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::string{treegenx_prefix} + std::to_string(number))};
+		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 			continue;
 		++number;
@@ -819,44 +867,7 @@ void editor_mode::render_treegenx_species()
 	auto &entries{mixes.entries[static_cast<std::size_t>(shown)]};
 	auto const &ids{species_ids()};
 	std::optional<std::size_t> erased;
-	if (ImGui::BeginTable("##treegenxentries", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
-	{
-		ImGui::TableSetupColumn(STR_C("Species"));
-		ImGui::TableSetupColumn(STR_C("Weight"));
-		ImGui::TableSetupColumn(STR_C("From (m)"));
-		ImGui::TableSetupColumn(STR_C("To (m)"));
-		ImGui::TableSetupColumn("");
-		ImGui::TableHeadersRow();
-		for (std::size_t index = 0; index < entries.size(); ++index)
-		{
-			auto &entry{entries[index]};
-			ImGui::PushID(static_cast<int>(index));
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::BeginCombo("##species", display_name(entry.species).c_str()))
-			{
-				for (auto const &id : ids)
-					if (ImGui::Selectable(display_name(id).c_str(), id == entry.species))
-						entry.species = id;
-				ImGui::EndCombo();
-			}
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##weight", &entry.weight, 0.5f, 0.0f, 1000.0f, "%.0f");
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##lowest", &entry.lowest, 0.1f, 0.0f, entry.tallest, "%.1f");
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##tallest", &entry.tallest, 0.1f, entry.lowest, 100.0f, "%.1f");
-			ImGui::TableNextColumn();
-			if (ImGui::SmallButton("x"))
-				erased = index;
-			ImGui::PopID();
-		}
-		ImGui::EndTable();
-	}
+	renderMixTable(entries, ids, erased);
 	if (erased.has_value())
 		entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*erased));
 	if (ImGui::SmallButton(STR_C("Add a species##treegenx")))

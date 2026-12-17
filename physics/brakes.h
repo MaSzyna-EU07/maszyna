@@ -202,7 +202,6 @@ static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
 static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-//  static double const pi = 3.141592653589793; //definicja w mctools
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered

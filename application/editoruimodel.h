@@ -377,6 +377,8 @@ class eu07m_model_panel
 	void renderChanges(std::optional<std::uint32_t> Picked);
 	void renderHolds(TSubModel const &Target);
 	void render_lights_page();
+	void renderLightPlacing();
+	void renderLightEntry(std::uint32_t const Index, std::vector<std::uint32_t> &Listed, std::optional<std::uint32_t> &Range);
 	void render_parts_page() const;
 	void render_elements_page();
 	void render_tree_node(std::uint32_t Index);
@@ -386,6 +388,7 @@ class eu07m_model_panel
 	void renderPivot(std::uint32_t Index);
 	// the lamps of the scenery model (its numbered lights): the state of each shown, and made the default of its node
 	void renderLamps();
+	void renderLamp(TAnimModel const *Instance, int const Index);
 	// the record of the part in the text of its file; none when no file read has it alone
 	t3d_edit::Submodel const *t3dRecord(std::uint32_t Node) const;
 	// the look of the part as it is now, changed here or as its file has it; none when it isn't written alone in a file

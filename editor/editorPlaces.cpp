@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -154,7 +155,7 @@ std::optional<place> place_of(nlohmann::json const &Result)
 }
 
 // the number of a key of the results, which the service numbers "1", "2", ...; none for another key
-std::optional<unsigned> number_of_key(std::string const &Key)
+std::optional<unsigned> number_of_key(std::string_view const Key)
 {
 	unsigned result{0};
 	auto const [end, error]{std::from_chars(Key.data(), Key.data() + Key.size(), result)};

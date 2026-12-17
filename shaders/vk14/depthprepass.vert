@@ -1,6 +1,7 @@
 #version 460 core
 #define STAGE_VERTEX 1
 #include "common.glsl"
+#include "lod_fade.glsl"
 // depth prepass of the instances drawn from the gpu culling (opengl46_renderer::Render_Instances_Indirect()).
 // the position is worked out the way vertex.vert of the materials does it, and declared invariant in both, so the colour
 // pass which follows gets the same depth for the same surface
@@ -17,6 +18,7 @@ layout(location = 2) out vec2 f_coord;
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 	vec4 position = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	gl_Position = projection * position;

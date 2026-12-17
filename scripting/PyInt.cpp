@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <mutex>
 #include <vector>
+#include <format>
 
 namespace
 {
@@ -842,8 +843,7 @@ void python_taskqueue::update()
 		{
 			if (simulation::Train == nullptr)
 				continue;
-			WriteLog("Python: Executing command [" + command.name + "] with params: P1=" + std::to_string(static_cast<int>(command.data.param1)) +
-			         " P2=" + std::to_string(static_cast<int>(command.data.param2)) + " Target ID=" + std::to_string(simulation::Train->id()));
+			WriteLog(std::format("Python: Executing command [{}] with params: P1={} P2={} Target ID={}", command.name, static_cast<int>(command.data.param1), static_cast<int>(command.data.param2), simulation::Train->id()));
 			simulation::Commands.push(command.data, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
 		}
 	}

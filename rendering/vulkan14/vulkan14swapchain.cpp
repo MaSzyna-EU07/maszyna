@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
+#include "application/framebuffersize.h"
 #include "application/scriptedinput.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
@@ -170,8 +171,7 @@ bool turn_on_low_latency(VkDevice const Device, VkSwapchainKHR const Swapchain, 
 	mode.lowLatencyMode = VK_TRUE;
 	mode.lowLatencyBoost = (Level > 1 ? VK_TRUE : VK_FALSE);
 	mode.minimumIntervalUs = 0;
-	auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)};
-	if (latencyresult != VK_SUCCESS)
+	if (auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)}; latencyresult != VK_SUCCESS)
 	{
 		log_warning(std::format("{}: reflex can't be turned on ({})", Name, result_string(latencyresult)));
 		return false;
@@ -200,6 +200,10 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 		return false;
 	}
 	Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), Name + " surface");
+#ifdef __APPLE__
+	// glfw made the layer anew, at the scale 1
+	macos::ApplyFramebufferScale(Window);
+#endif
 
 	if (VkBool32 present{VK_FALSE}; !VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
 	{
@@ -231,7 +235,7 @@ bool swapchain::outdated() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
 
@@ -242,7 +246,7 @@ bool swapchain::build(std::string &Reason)
 
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
 		// minimized: no swapchain of 0x0, the window is skipped until it comes back
@@ -513,7 +517,7 @@ bool swapchain::minimized() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width <= 0) || (height <= 0);
 }
 
@@ -553,6 +557,9 @@ bool swapchain::restore_surface(std::string &Reason)
 		return false;
 	}
 	m_instance->set_object_name(device, VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), m_name + " surface");
+#ifdef __APPLE__
+	macos::ApplyFramebufferScale(m_window);
+#endif
 	VkBool32 present{VK_FALSE};
 	if (auto const result{vkGetPhysicalDeviceSurfaceSupportKHR(m_device->physical(), m_device->families().graphics, m_surface, &present)}; (result != VK_SUCCESS) || (present == VK_FALSE))
 	{

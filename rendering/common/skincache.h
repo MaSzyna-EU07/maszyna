@@ -69,7 +69,7 @@ class skin_cache
 	// the geometry of the instance, in the bind pose
 	void make(entry &Cached);
 	// the vertices of the instance moved by its palette, on the gpu or the cpu
-	void move(entry &Cached);
+	void move(entry &Cached) const;
 
 	mutable std::mutex m_mutex;
 	std::unordered_map<key, entry, key_hash> m_entries;

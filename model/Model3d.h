@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/clip.h"
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -343,6 +344,7 @@ private:
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
     bool m_sways{false};
+    float m_nearestlevelend{0.f};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
@@ -410,6 +412,11 @@ public:
         return m_skins; }
     std::vector<animation::clip> const & clips() const {
         return m_clips; }
+    // the index of the clip with the name, regardless of case, as the submodels are found by theirs
+    std::optional<std::size_t> FindClip( std::string_view Name ) const {
+        return animation::find_clip( m_clips, Name ); }
+    // the nodes the clip moves set where it has them at Time seconds, for what is drawn of the model next
+    void SetClipPose( std::size_t Clip, float Time );
     std::vector<animation::channel> const & channels() const {
         return m_channels; }
     int submodel_count() const {
@@ -462,6 +469,9 @@ public:
 	std::string NameGet() const { return m_filename; };
 	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
 	bool sways() const { return m_sways; }
+	// the square of the distance the nearest level of detail of a tree of TreeGenX ends at (its submodels drawn from 0, the levels
+	// following them), 0 for any other model and for a tree with a single level
+	float NearestLevelEnd() const { return m_nearestlevelend; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;

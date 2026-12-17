@@ -254,6 +254,7 @@ class editor_ui : public ui_layer
 		roads,
 		terrain,
 		models,
+		power,
 		count_
 	};
 	void set_workspace(workspace const Workspace)

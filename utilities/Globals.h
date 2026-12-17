@@ -131,11 +131,16 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
-        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run finds is trusted, not removed before the load (the
+        // run after one which wrote it, the editor's compile after a save)
         bool keep_binary_terrain{ false };
         // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
         // editor's compile after a save); without it the caches are made whole
         bool reuse_segments{ false };
+        // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
+        bool world_source_only{ false };
+        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        std::vector<std::string> arguments;
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -683,6 +688,12 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
+    // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
+    bool treegenx_shadowlod = false;
+    // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
+    // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
+    bool treegenx_lodfade = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -713,6 +724,9 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
     // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
     bool gfx_grass_classic = false;
+    // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
+    // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
+    bool gfx_grass_far = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -759,6 +773,9 @@ struct global_settings {
     bool gfx_skippipeline = false;
     bool gfx_extraeffects = true;
     bool gfx_shadergamma = false;
+    // (macos) yes: the main window drawn at the pixels of a retina screen; no: at its size in points, a quarter of the pixels,
+    // which the system scales up to the screen. read at the start
+    bool gfxRetina{ true };
     bool gfx_gldebug = false;
     // the shaders are loaded from the SPIR-V binaries of shaders/ogl46bin and shaders/vk14bin where there are up to date ones
     bool gfx_shader_binaries = true;
@@ -1026,6 +1043,7 @@ struct global_settings {
 
     float ui_fontsize = 13.0f;
     float ui_scale = 1.0f;
+    bool ui_timetable_dark = true; // the card of a timetable (a json one) is light print on dark paper, not black on white
     bool ui_viewports = true; // panels of the ui can be dragged out of the simulator window, into windows of their own
 
 	float map_highlight_distance = 3000.0f;

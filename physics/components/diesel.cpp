@@ -428,7 +428,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 			auto const resisting{engineGuard.crankingMoment * (1.0 + engineGuard.crankingOilFactor * std::max(0.0, 75.0 - oil))};
 			auto const driving{selectiveStarterMoment(enrot)};
 			auto const balance{enrot > 0.0 || driving > resisting ? driving - resisting : 0.0};
-			enrot = std::max(enrot + balance / (dieselGovernor.config.inertia * 2.0 * M_PI) * dt, 0.0);
+			enrot = std::max(enrot + balance / (dieselGovernor.config.inertia * 2.0 * std::numbers::pi) * dt, 0.0);
 		}
 		else
 		{
@@ -723,7 +723,7 @@ void physics::Vehicle::dieselCircuitMotorSpeeds(std::array<double, DieselElectri
 	}
 	for (std::size_t k = 0; k < motors; ++k)
 	{
-		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * M_PI * wheelDiameter};
+		auto const rim{k < slips.size() ? travelSpeed + slips[k] : nrotValue * std::numbers::pi * wheelDiameter};
 		omega[k] = rim * 2.0 / wheelDiameter * Transmision.Ratio * direction;
 	}
 }
@@ -1701,7 +1701,7 @@ double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 	{
 		Moment = -diesel.standingMoment;
 	}
-	if (enrot < diesel.minRevolutions / 10.0 && eAngleValue < M_PI_2)
+	if (enrot < diesel.minRevolutions / 10.0 && eAngleValue < 0.5 * std::numbers::pi)
 	{
 		// wstrzymywanie przy malych obrotach
 		Moment -= diesel.standingMoment;
@@ -1856,7 +1856,7 @@ double physics::Vehicle::dizel_MomentumRetarder(double n, double dt)
 	}
 
 	double Moment = retarder.maxTorque;
-	if (double pwr = Moment * std::abs(n) * M_PI * 2 * 0.001; pwr > retarder.maxPower)
+	if (double pwr = Moment * std::abs(n) * std::numbers::pi * 2 * 0.001; pwr > retarder.maxPower)
 		Moment = Moment * retarder.maxPower / pwr;
 	double moment_in = n * n * retarder.torqueInIn;
 	Moment = std::min(moment_in, Moment * retarder.fill);

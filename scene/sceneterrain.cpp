@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <stack>
 #include <unordered_map>
+#include <format>
 
 /*
 binary terrain file layout, all values little endian:
@@ -106,7 +107,7 @@ template <typename Type_> void put(std::string &Output, Type_ Value)
 	std::memcpy(bytes, &Value, sizeof(Type_));
 	if (std::endian::native != std::endian::little)
 	{
-		std::reverse(std::begin(bytes), std::end(bytes));
+		std::ranges::reverse(bytes);
 	}
 	Output.append(bytes, sizeof(Type_));
 }
@@ -129,7 +130,7 @@ class data_reader
 		std::memcpy(bytes, m_data + m_position, sizeof(Type_));
 		if (std::endian::native != std::endian::little)
 		{
-			std::reverse(std::begin(bytes), std::end(bytes));
+			std::ranges::reverse(bytes);
 		}
 		std::memcpy(&value, bytes, sizeof(Type_));
 		m_position += sizeof(Type_);
@@ -273,8 +274,7 @@ class conversion_renderer : public null_renderer
 			replace_slashes(name);
 			erase_leading_slashes(name);
 		}
-		auto const lookup{m_lookup.find(name)};
-		if (lookup != m_lookup.end())
+		if (auto const lookup{m_lookup.find(name)}; lookup != m_lookup.end())
 		{
 			return lookup->second;
 		}
@@ -348,7 +348,7 @@ terrain_source::material fetch_material(std::string const &Name)
 		// geometry with blacklisted texture, part of old switch trackbed
 		auto const materialname{GfxRenderer->Material(material.handle)->GetName()};
 		material.skip =
-		    std::any_of(std::begin(switchtrackbedtextures), std::end(switchtrackbedtextures), [&](std::string const &Texture) { return contains(materialname, Texture); });
+		    std::ranges::any_of(switchtrackbedtextures, [&](std::string const &Texture) { return contains(materialname, Texture); });
 	}
 	return material;
 }
@@ -443,7 +443,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 					auto const offset{scratchpad.location.offset.empty() ? glm::dvec3{0.0} : scratchpad.location.offset.top()};
 					auto const placed{offset != glm::dvec3{0.0}};
 					if (placed)
-						extra += "origin " + std::to_string(offset.x) + ' ' + std::to_string(offset.y) + ' ' + std::to_string(offset.z) + "\n";
+						extra += std::format("origin {:f} {:f} {:f}\n", offset.x, offset.y, offset.z);
 					extra += Text.substr(begin, end - begin) + "\n";
 					if (placed)
 						extra += "endorigin\n";
@@ -452,7 +452,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 				}
 				if (nodedata.type != "triangles" && nodedata.type != "triangle_strip" && nodedata.type != "triangle_fan")
 				{
-					Message = "node of type \"" + nodedata.type + "\" (line " + std::to_string(input.Line()) + ") can't be a part of binary terrain";
+					Message = std::format("node of type \"{}\" (line {}) can't be a part of binary terrain", nodedata.type, input.Line());
 					return false;
 				}
 				auto shape{shape_node().import_from(input, nodedata)};
@@ -482,7 +482,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 			}
 			else
 			{
-				Message = "\"" + token + "\" (line " + std::to_string(input.Line()) + ") can't be a part of binary terrain";
+				Message = std::format("\"{}\" (line {}) can't be a part of binary terrain", token, input.Line());
 				return false;
 			}
 			token = input.getToken<std::string>();
@@ -611,7 +611,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		}
 		output.write(extra.data(), static_cast<std::streamsize>(extra.size()));
 		data.clear();
-		put(data, static_cast<std::uint64_t>(offset));
+		put(data, offset);
 		put(data, static_cast<std::uint32_t>(extra.size()));
 		output.seekp(static_cast<std::streamoff>(extraposition));
 		output.write(data.data(), static_cast<std::streamsize>(data.size()));
@@ -642,7 +642,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		return false;
 	}
 
-	Message = std::to_string(sections.size()) + " section(s), " + std::to_string(shapecount) + " shape(s), " + std::to_string(vertexcount / 3) + " triangle(s)";
+	Message = std::format("{} section(s), {} shape(s), {} triangle(s)", sections.size(), shapecount, vertexcount / 3);
 	return true;
 }
 
@@ -783,6 +783,35 @@ glm::dvec3 place_vertex(glm::dvec3 Position, glm::vec3 const &Rotation, glm::dve
 	return Position + Offset;
 }
 
+// a node of the text: the triangles of it go to the visitor, anything else is skipped to its end
+void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
+{
+	node_data nodedata;
+	Input.getTokens(4);
+	Input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type == "triangles" || nodedata.type == "triangle_strip" || nodedata.type == "triangle_fan")
+	{
+		auto const shape{shape_node().import_from(Input, nodedata)};
+		auto const &data{shape.data()};
+		auto const *material{GfxRenderer->Material(data.material)};
+		auto const name{material != nullptr ? material->GetName() : std::string{}};
+		for (std::size_t index{0}; index + 2 < data.vertices.size(); index += 3)
+		{
+			Visit(name, {place_vertex(data.vertices[index].position, Rotation, Offset), place_vertex(data.vertices[index + 1].position, Rotation, Offset),
+			             place_vertex(data.vertices[index + 2].position, Rotation, Offset)});
+			++Count;
+		}
+	}
+	else
+	{
+		// anything else the file holds (the editor keeps sweeps there) is of no interest here
+		auto const end{"end" + nodedata.type};
+		auto rest{Input.getToken<std::string>()};
+		while (false == rest.empty() && rest != end)
+			rest = Input.getToken<std::string>();
+	}
+}
+
 bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const &Visit, std::string &Message)
 {
 	conversion_scope scope;
@@ -797,30 +826,7 @@ bool read_text_triangles(std::string const &Text, terrain_reference const &Refer
 	{
 		if (token == "node")
 		{
-			node_data nodedata;
-			input.getTokens(4);
-			input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-			if (nodedata.type == "triangles" || nodedata.type == "triangle_strip" || nodedata.type == "triangle_fan")
-			{
-				auto const shape{shape_node().import_from(input, nodedata)};
-				auto const &data{shape.data()};
-				auto const *material{GfxRenderer->Material(data.material)};
-				auto const name{material != nullptr ? material->GetName() : std::string{}};
-				for (std::size_t index{0}; index + 2 < data.vertices.size(); index += 3)
-				{
-					Visit(name, {place_vertex(data.vertices[index].position, rotation, offsets.top()), place_vertex(data.vertices[index + 1].position, rotation, offsets.top()),
-					             place_vertex(data.vertices[index + 2].position, rotation, offsets.top())});
-					++count;
-				}
-			}
-			else
-			{
-				// anything else the file holds (the editor keeps sweeps there) is of no interest here
-				auto const end{"end" + nodedata.type};
-				auto rest{input.getToken<std::string>()};
-				while (false == rest.empty() && rest != end)
-					rest = input.getToken<std::string>();
-			}
+			visit_node_triangles(input, Visit, rotation, offsets.top(), count);
 		}
 		else if (token == "origin")
 		{
@@ -1031,8 +1037,7 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	{
 		ErrorLog("Bad file: \"" + Binaryfile + "\" is damaged, part of its content may be missing");
 	}
-	WriteLog("Terrain file \"" + Binaryfile + "\": " + std::to_string(sectioncount) + " section(s), " + std::to_string(header.vertexcount / 3) + " triangle(s)" +
-	         (Deferred ? ", loaded when needed" : ""));
+	WriteLog(std::format("Terrain file \"{}\": {} section(s), {} triangle(s){}", Binaryfile, sectioncount, header.vertexcount / 3, Deferred ? ", loaded when needed" : ""));
 	return true;
 }
 
