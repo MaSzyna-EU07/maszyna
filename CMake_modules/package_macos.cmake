@@ -33,6 +33,10 @@ file(WRITE "${app}/Contents/Info.plist" [=[<?xml version="1.0" encoding="UTF-8"?
 	<string>eu07</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.simulation-games</string>
+	<key>LSSupportsGameMode</key>
+	<true/>
 </dict>
 </plist>
 ]=])
@@ -97,6 +101,7 @@ list(REMOVE_DUPLICATES names)
 
 # each library is loaded from Contents/Frameworks by its name, and nothing is looked for in the folders of the build machine
 set(binaries "${game}" ${modules})
+set(minimum_macos "0")
 foreach(name IN LISTS names)
 	file(CHMOD "${frameworks}/${name}" PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 	execute_process(COMMAND install_name_tool -id "@executable_path/../Frameworks/${name}" "${frameworks}/${name}"
@@ -116,6 +121,10 @@ foreach(binary IN LISTS binaries)
 		endif()
 	endforeach()
 	execute_process(COMMAND otool -l "${binary}" OUTPUT_VARIABLE commands COMMAND_ERROR_IS_FATAL ANY)
+	string(REGEX MATCH "cmd LC_BUILD_VERSION\n[^\n]*\n[^\n]*\n +minos ([0-9.]+)" found "${commands}")
+	if(found AND (CMAKE_MATCH_1 VERSION_GREATER minimum_macos))
+		set(minimum_macos "${CMAKE_MATCH_1}")
+	endif()
 	string(REGEX MATCHALL "cmd LC_RPATH\n[^\n]*\n +path /[^ ]+" rpaths "${commands}")
 	foreach(rpath IN LISTS rpaths)
 		string(REGEX REPLACE ".* path " "" rpath "${rpath}")
@@ -129,6 +138,11 @@ foreach(binary IN LISTS binaries)
 		message(FATAL_ERROR "macOS package: ${binary} still loads a library from outside the package:\n${linked}")
 	endif()
 endforeach()
+
+# the package runs on the newest macOS any of its binaries is built for; said in the bundle, the system tells an older one so
+# rather than the loader failing on a missing symbol
+execute_process(COMMAND plutil -insert LSMinimumSystemVersion -string "${minimum_macos}" "${app}/Contents/Info.plist"
+	COMMAND_ERROR_IS_FATAL ANY)
 
 # arm64 runs no code whose signature the changes above broke: each binary is signed again, the .app last, as a whole
 foreach(binary IN LISTS binaries)

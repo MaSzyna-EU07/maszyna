@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
 #include "editor/editorScatter.hpp"
+#include "editor/editorTrackBed.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
@@ -94,6 +95,7 @@ class TTrack;
 class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
+struct power_editor; // application/editormodepower.h
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -946,6 +948,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared = {});
 	void render_patches_list();
 	void naturalise_slopes(bool Natural);
+	// the track bed, the embankments and the cuttings cut out along the formation modifiers as painted surfaces of their own
+	// (editormodetrackbed_cut.cpp)
+	struct TrackBedSettings
+	{
+		float length{100.0f}; // the longest piece along the axis
+		float step{5.0f}; // between the points of the outlines along the axis
+		float reach{60.0f}; // the farthest a slope goes from the edge of the track bed
+		float tolerance{0.15f}; // how far off the slope of the modifier the ground may be, still the slope
+		float leastSlope{0.5f}; // a narrower slope isn't made a piece of its own
+		float radius{1000.0f}; // around the camera
+		bool everywhere{false}; // all the modifiers of the terrain
+		float bedFeather{0.5f}; // the transition of the track bed into the slopes
+		float slopeFeather{1.5f}; // the transition of the slopes into the ground
+		int bedGrass{-1}; // the grass on the track bed taken away
+		int slopeGrass{-2}; // and on the slopes left
+		float noise{0.3f}; // metres the edges wander by
+		float noiseScale{4.0f}; // about how long their waves are
+	};
+	TrackBedSettings m_track_bed;
+	void render_track_bed_options();
+	std::vector<std::size_t> track_bed_modifiers() const;
+	void cut_track_bed();
+	// the pieces cut put in as painted surfaces after the ones that stay; how many of the track bed and of the slopes
+	std::pair<std::size_t, std::size_t> track_bed_patches(std::vector<track_bed::Piece> &pieces, std::vector<heightmap::surface_patch> &patches, std::vector<std::size_t> &made) const;
 	// the brush, the hovered chunk and the outlines of water drawn over the viewport
 	void draw_terrain_overlay();
 	// forgets what's known about the ground, after the terrain changed
@@ -1219,6 +1245,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
+	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1451,7 +1479,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		roads,
 		terrain,
 		catenary, // the catenary tool of the tracks, as a field of work of its own
-		models    // the EU07M models of the scenery and of the vehicles
+		models,   // the EU07M models of the scenery and of the vehicles
+		power     // the power lines (energetyka), by their voltage: nN, SN, WN
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -3519,6 +3548,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
 	void catenary_choose_page(int const Page);
+
+	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	friend struct power_editor;
+	std::shared_ptr<power_editor> m_power_editor;
+	bool m_power_open{false}; // the power lines are the field of work
+	power_editor &power_tool();
+	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
+	void power_click(); // LMB in the view
+	void render_power_tool_options();
+	void render_power_selection();
+	bool power_delete_selected(); // false: nothing of its own selected
+	bool power_pick_instance(scene::basic_node const *Node); // true: the node is the model of a pole, selected in the tool
+	bool power_undo(); // false: nothing of its own to take back
+	bool power_has_undo() const;
+	bool power_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool power_command(editor_commands::command const Id);
+	// the page of the field of work: 0 nN, 1 SN, 2 WN; the tool of nN: 0 select, 1 pole, 2 conductor
+	int power_page() const;
+	void power_choose_page(int const Page);
+	int power_tool_index() const;
+	void power_choose_tool(int const Tool);
+	void power_leave(); // the field of work is left: the line being hung ends
 
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool

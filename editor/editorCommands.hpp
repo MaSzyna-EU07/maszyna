@@ -89,8 +89,9 @@ enum scope : std::uint8_t
 	catenary = 1 << 4,
 	ride = 1 << 5,
 	model_editor = 1 << 6, // the field of work of the models (EU07M) of the scenery and of the vehicles
+	power = 1 << 7, // the power lines
 	// all the fields of work
-	everywhere = surroundings | tracks | roads | terrain | catenary | model_editor,
+	everywhere = surroundings | tracks | roads | terrain | catenary | model_editor | power,
 	// where models are edited: not in the tracks, where the same keys work on the tracks
 	models = surroundings | roads | terrain,
 	// the track tools, which the catenary shares
@@ -114,6 +115,7 @@ enum class group : std::uint8_t
 	roads_tools,
 	catenary_tools,
 	ride,
+	power_tools,
 };
 
 enum class command : std::uint16_t
@@ -126,6 +128,7 @@ enum class command : std::uint16_t
 	area_terrain,
 	area_catenary,
 	area_models,
+	area_power,
 	top_view,
 	orthophoto,
 	log,
@@ -222,6 +225,9 @@ enum class command : std::uint16_t
 	// the ride along a track
 	ride_start,
 	ride_way,
+	// the power lines
+	power_pole,
+	power_wire,
 	count
 };
 

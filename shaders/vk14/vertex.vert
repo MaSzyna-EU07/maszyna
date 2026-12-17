@@ -1,6 +1,7 @@
 #version 460 core
 #define STAGE_VERTEX 1
 #include "common.glsl"
+#include "lod_fade.glsl"
 layout(location = 0) in vec3 v_vert;
 #ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
@@ -32,6 +33,7 @@ layout(location = 22) flat out vec2 f_dust_rail;
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 	mat3 mvn = effective_modelviewnormal();
 

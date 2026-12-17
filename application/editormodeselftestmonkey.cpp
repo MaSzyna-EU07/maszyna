@@ -245,7 +245,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 			auto const &track{*tracks[std::uniform_int_distribution<std::size_t>(0, tracks.size() - 1)(random)]};
 			auto const target{along(track, 0.5)};
 			auto const distance{std::uniform_real_distribution<double>(30.0, 120.0)(random)};
-			auto const angle{std::uniform_real_distribution<double>(0.0, 6.2831853)(random)};
+			auto const angle{std::uniform_real_distribution<double>(0.0, 2.0 * std::numbers::pi)(random)};
 			glm::dvec3 const from{target.x + std::cos(angle) * distance * 0.7, target.y + distance * 0.6, target.z + std::sin(angle) * distance * 0.7};
 			auto const look{glm::normalize(target - from)};
 			Camera.Pos = from;

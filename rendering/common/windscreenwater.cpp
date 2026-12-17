@@ -478,7 +478,7 @@ void windscreen_water::update(double const Seconds)
 			auto const x{lambda * LEAST_DROP};
 			auto const share{std::exp(-x) * (1.f + x + x * x / 2.f + x * x * x / 6.f)};
 			auto const d0{LEAST_DROP};
-			auto const mean{0.5236f * (d0 * d0 * d0 + 3.f * d0 * d0 / lambda + 6.f * d0 / (lambda * lambda) + 6.f / (lambda * lambda * lambda))};
+			auto const mean{std::numbers::pi_v<float> / 6.f * (d0 * d0 * d0 + 3.f * d0 * d0 / lambda + 6.f * d0 / (lambda * lambda) + 6.f / (lambda * lambda * lambda))};
 			perground = water * share / mean;
 		}
 	}

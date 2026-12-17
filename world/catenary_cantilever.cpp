@@ -1559,7 +1559,7 @@ private:
     // (korekta z terenu, użytkownik 2026-11-18: łapki na linie w 127x i podobnych pochylone w stronę mocowania)
     void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip, double const tilt = 0.0 ) {
         auto const side { flip ? -1.0 : 1.0 };
-        auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
+        auto const pitch_angle { side * tilt * std::numbers::pi / 180.0 };
         auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
         auto const turn = [ & ]( cantilever_placement &Placement ) {
             if( flip ) { turn_back( Placement ); }
@@ -2288,7 +2288,7 @@ private:
         if( false == ( across > 1e-3 ) ) { return; }
         auto const target { std::atan2( From.z - wire.z, across ) };
         auto const natural { std::atan2( found->second.second, found->second.first ) };
-        auto const tilt { ( target - natural ) * 180.0 / 3.14159265358979323846 };
+        auto const tilt { ( target - natural ) * 180.0 / std::numbers::pi };
         m_result.values[ "arms.tilt" ] = tilt;
         if( std::abs( tilt ) > 0.01 ) { put_arm_set( m_hung_role, set, m_hung_flip, tilt ); }
     }
@@ -3005,7 +3005,7 @@ public:
           m_label( std::to_string( Scheme.card ) + "-" + std::to_string( Scheme.execution ) + " on pole \"" + Pole.name + "\"" ),
           m_steadyonly( !Scheme.roles.contains( "strut" ) && !Scheme.roles.contains( "stay" ) ),
           m_polex( Umbrella.spread ? Umbrella.console_x : 0.0 ),
-          m_leanangle( ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * 3.14159265358979323846 / 180.0 ),
+          m_leanangle( ( Umbrella.spread || false == Umbrella.shared.empty() ? 0.0 : Umbrella.lean ) * std::numbers::pi / 180.0 ),
           m_leancos( std::cos( m_leanangle ) ), m_leansin( std::sin( m_leanangle ) ) {}
 
     bool run( cantilever_point const &Messenger, std::map<std::string, std::string, std::less<>> const &Overrides, std::map<std::string, cantilever_point, std::less<>> const &Points ) {
@@ -3259,7 +3259,7 @@ private:
     }
     // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
     void turn_pole() {
-        auto const angle { m_umbrella.turn * 3.14159265358979323846 / 180.0 };
+        auto const angle { m_umbrella.turn * std::numbers::pi / 180.0 };
         auto const c { std::cos( angle ) }, s { std::sin( angle ) };
         for( auto &placement : m_poleparts ) {
             auto const dx { placement.position[ 0 ] - m_polex }, dy { placement.position[ 1 ] - m_distance };

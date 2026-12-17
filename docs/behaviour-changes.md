@@ -503,6 +503,12 @@ existing data.
   writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
   hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
   Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+- **The exact pi where the code had a rounded one** (#872). The nozzle areas of the `TEStED` valve (3.14159) and of the
+  Oerlikon distributors and relay valves (0.7854 for pi/4), the angular speed of the engines and the power of the
+  inverter drives (2 pi rounded to a `float`), the phase of the rocking of the folding doors (6.283), the angles of the
+  sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
+  In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
+  comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
 ## Sound
 
@@ -518,6 +524,16 @@ existing data.
   `sound.railsinging.*` keys set its volume, range and losses.
 
 ## Rendering
+
+- **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
+  (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
+  needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the
+  game draws at, in points as macOS gives the size of the screen, and the system scales the image up to the screen;
+  only the width counts, the height follows the shape of the screen. `fullscreenwindowed yes` draws at the full size of
+  the screen. `gfx.retina no` (new, `yes` by default, as before) draws one pixel for a point of the screen rather than
+  the 2 of a Retina screen, about half the time of a frame of the GPU there. Notices: players on macOS, as a full
+  screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
+  Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
 
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
@@ -548,6 +564,11 @@ existing data.
   Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
   everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
   Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
+  (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
+  simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
+  pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
+  language. Needs: nothing. Windows only.
 
 ## Data keys that need new data
 

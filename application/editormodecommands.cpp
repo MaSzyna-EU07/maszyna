@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodepower.h"
 #include "application/editoruilayer.h"
 #include "application/editorcommandmenu.h"
 #include "application/application.h"
@@ -79,6 +80,9 @@ std::uint8_t editor_mode::command_scopes() const
 		break;
 	case work_area::models:
 		scopes = editor_commands::model_editor;
+		break;
+	case work_area::power:
+		scopes = editor_commands::power;
 		break;
 	}
 	if (m_ride.active())
@@ -168,6 +172,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case area_terrain:
 	case area_catenary:
 	case area_models:
+	case area_power:
 		return current_work_area() == static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings));
 	case top_view:
 		return Global.EditorOrtho;
@@ -223,6 +228,10 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 		return m_tape.active;
 	case ride_start:
 		return m_ride.active();
+	case power_pole:
+		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::pole);
+	case power_wire:
+		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::wire);
 	default:
 		break;
 	}
@@ -258,6 +267,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case area_terrain:
 	case area_catenary:
 	case area_models:
+	case area_power:
 		choose_work_area(static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings)));
 		return true;
 	case top_view:
@@ -287,7 +297,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		export_scenery();
 		return true;
 	case undo:
-		// in the catenary tool its own changes are taken back first
+		// in the power lines and the catenary tool their own changes are taken back first
+		if (m_power_open && power_undo())
+			return true;
 		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_undo())
 			return true;
 		undo_last();
@@ -454,6 +466,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case catenary_swap:
 	case catenary_span_step:
 		return catenary_command(Id);
+	case power_pole:
+	case power_wire:
+		return power_command(Id);
 	case ride_start:
 		if (m_ride.active())
 			m_ride.leave();
