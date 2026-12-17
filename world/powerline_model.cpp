@@ -884,7 +884,7 @@ std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole)
 	{
 		name += "_bez-opraw";
 	}
-	return name + std::format("_d{}_{:08x}.t3d", std::lround(Pole.depth * 100.0), hashOf(Pole.model.Text(glm::dvec3{0.0})));
+	return std::format("{}_d{}_{:08x}.t3d", name, std::lround(Pole.depth * 100.0), hashOf(Pole.model.Text(glm::dvec3{0.0})));
 }
 
 glm::dmat4 PoleTurn(double const Yaw, glm::dvec2 const &Lean)
