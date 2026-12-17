@@ -145,6 +145,15 @@ glm::dvec3 plan(glm::dvec3 const &Vector)
 	return {Vector.x, 0.0, Vector.z};
 }
 
+// the unit vector along Vector in plan, or none when Vector is under a centimetre long in plan
+glm::dvec3 plan_direction(glm::dvec3 const &Vector)
+{
+	auto const flat{plan(Vector)};
+	if (glm::length(flat) <= 0.01)
+		return glm::dvec3{0.0};
+	return glm::normalize(flat);
+}
+
 // the distance on the screen from Point to the segment from A to B
 float segment_distance(ImVec2 const &Point, ImVec2 const &A, ImVec2 const &B)
 {
@@ -387,9 +396,9 @@ void power_editor::turn_along(std::size_t const Index)
 	auto const here{pole->Definition().position};
 	glm::dvec3 direction{0.0};
 	if (Index > 0)
-		direction += glm::normalize(plan(here - m_run_poles[Index - 1]->Definition().position));
+		direction += plan_direction(here - m_run_poles[Index - 1]->Definition().position);
 	if (Index + 1 < m_run_poles.size())
-		direction += glm::normalize(plan(m_run_poles[Index + 1]->Definition().position - here));
+		direction += plan_direction(m_run_poles[Index + 1]->Definition().position - here);
 	// a line turning back on itself: along the way out
 	if (glm::length(direction) < 0.01 && Index + 1 < m_run_poles.size())
 		direction = plan(m_run_poles[Index + 1]->Definition().position - here);
@@ -1564,7 +1573,11 @@ void power_editor::render_pole_options()
 		ImGui::SameLine();
 		ImGui::BeginDisabled(false == m_choice.lean);
 		ImGui::SetNextItemWidth(-1.0f);
-		lean_changed = ImGui::DragFloat("##powermostlean", &m_choice.most_lean, 0.05f, 0.0f, 3.0f, "%.2f") || lean_changed;
+		auto const most_lean_before{m_choice.most_lean};
+		lean_changed = ImGui::DragFloat("##powermostlean", &m_choice.most_lean, 0.05f, 0.0f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp) || lean_changed;
+		// a value typed in can be nan, which the clamp lets through
+		if (false == std::isfinite(m_choice.most_lean))
+			m_choice.most_lean = most_lean_before;
 		item_tooltip("The most a pole put down leans off the upright, in degrees");
 		ImGui::EndDisabled();
 		if (lean_changed)
@@ -1667,11 +1680,11 @@ void power_editor::render_lean(powerpole_node &Pole)
 {
 	auto const &entry{Pole.Definition()};
 	glm::vec2 lean{entry.lean};
-	auto const leant{ImGui::DragFloat2(STR_C("Lean (deg)##selectedlean"), &lean.x, 0.02f, -5.0f, 5.0f, "%.2f")};
+	auto const leant{ImGui::DragFloat2(STR_C("Lean (deg)##selectedlean"), &lean.x, 0.02f, -5.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp)};
 	if (ImGui::IsItemActivated())
 		++m_group;
 	item_tooltip("How far the pole stands off the upright, round its own axes: across the line, then along it");
-	if (leant)
+	if (leant && std::isfinite(lean.x) && std::isfinite(lean.y))
 	{
 		auto changed{entry};
 		changed.lean = glm::round(glm::dvec2{lean} * 100.0) / 100.0;

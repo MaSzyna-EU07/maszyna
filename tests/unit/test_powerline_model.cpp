@@ -454,6 +454,25 @@ TEST_CASE("power line model: what the lamps and the fittings need of the catalog
 	CHECK(powerline::BuildPole(changedCatalogue({}, "clearance fittings_ground "), bare).error.empty());
 }
 
+TEST_CASE("power line model: a luminaire whose model or skin isn't a single word is an error of the pole, not an exception")
+{
+	auto const catalogue{changedCatalogue("luminaire SPACED-SKIN maker=m name=n power=50 flux=5000 cct=3000 tilt=0 spigot=42-60 length=600 width=250 "
+	                                      "height=100 src=philips_sgs102 model=lamps/spaced skin=\"two words\"\n"
+	                                      "luminaire SPACED-MODEL maker=m name=n power=50 flux=5000 cct=3000 tilt=0 spigot=42-60 length=600 width=250 "
+	                                      "height=100 src=philips_sgs102 model=\"lamps/two words\"\n")};
+	for (auto const *code : {"SPACED-SKIN", "SPACED-MODEL"})
+	{
+		CAPTURE(code);
+		auto const spec{lineLamps("E12/10", {{"W1-150/5", code, 0.0}})};
+		powerline::BuiltPole pole;
+		// the luminaire is there as a model of the game, so its model and skin are taken in
+		auto const there{[](powerline::Luminaire const &) { return std::optional{powerline::LampModel{}}; }};
+		CHECK_NOTHROW(pole = powerline::BuildPole(catalogue, spec, there));
+		CHECK_FALSE(pole.error.empty());
+		CHECK(pole.model.Meshes().empty());
+	}
+}
+
 TEST_CASE("power line model: an arm on a ZN pole stands on the face it reaches out of")
 {
 	auto const catalogue{realCatalogue()};

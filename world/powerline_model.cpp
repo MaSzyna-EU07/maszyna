@@ -570,6 +570,21 @@ bool clearOfGround(Catalog const &Catalogue, PoleSpec const &Spec, BuiltPole &Po
 	return true;
 }
 
+// buildLamps(), with a luminaire the model can't take in (a model or a skin that isn't a single word, which the
+// catalogue lets through quoted) the error of the pole rather than an exception out of the load of the scenery
+bool lampsBuilt(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile const &Profile, BuiltPole &Pole, ModelThere const &LampModels)
+{
+	try
+	{
+		return buildLamps(Catalogue, Spec, Profile, Pole, LampModels);
+	}
+	catch (std::invalid_argument const &Error)
+	{
+		Pole.error = Error.what();
+		return false;
+	}
+}
+
 // the model has a text: no value of it is other than finite (ModelName() and the file are made of the text)
 bool finiteText(BuiltPole &Pole)
 {
@@ -802,7 +817,7 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked, ModelThere 
 	{
 		built = buildCrossarm(pole.model, Catalogue, spec.fittingCode, pole);
 	}
-	built = built && buildLamps(Catalogue, spec, *profile, pole, LampModels) && clearOfGround(Catalogue, spec, pole) && finiteText(pole);
+	built = built && lampsBuilt(Catalogue, spec, *profile, pole, LampModels) && clearOfGround(Catalogue, spec, pole) && finiteText(pole);
 	if (false == built)
 	{
 		pole.model = t3d::Model{};
