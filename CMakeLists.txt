@@ -672,6 +672,12 @@ if (WITH_OPENGL_MODERN)
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
 endif()
 
+# the main window on macOS (application/macoswindow.h): the system's full screen and the scale of its layers, whichever renderer draws
+if (APPLE)
+	set(SOURCES ${SOURCES} "application/macoswindow.mm")
+	set_source_files_properties("application/macoswindow.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+endif()
+
 if (WITH_VULKAN)
 	# the vulkan loader is loaded by volk when the program runs, so the program starts without it (and runs with opengl)
 	set(VULKAN_HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ref/Vulkan-Headers/include")

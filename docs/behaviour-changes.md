@@ -525,6 +525,16 @@ existing data.
 
 ## Rendering
 
+- **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
+  (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
+  needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the
+  game draws at, in points as macOS gives the size of the screen, and the system scales the image up to the screen;
+  only the width counts, the height follows the shape of the screen. `fullscreenwindowed yes` draws at the full size of
+  the screen. `gfx.retina no` (new, `yes` by default, as before) draws one pixel for a point of the screen rather than
+  the 2 of a Retina screen, about half the time of a frame of the GPU there. Notices: players on macOS, as a full
+  screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
+  Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
+
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
   in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
