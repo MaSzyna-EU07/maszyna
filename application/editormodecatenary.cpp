@@ -6540,6 +6540,34 @@ void catenary_editor::catenary_earthing_finish()
 	tool.status.clear();
 }
 
+namespace
+{
+// sections of about the same length, cut at the poles nearest to the even marks; each section two poles at least
+// (the last pole of each section; Distances is the way along the route to each of its Poles)
+std::vector<std::size_t> earthing_section_ends(std::vector<double> const &Distances, std::size_t const Poles, float const Section)
+{
+	auto const total{Distances.back()};
+	auto count{std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(total / std::max(100.0f, Section))))};
+	count = std::min(count, Poles / 2);
+	std::vector<std::size_t> ends;
+	std::size_t first{0};
+	for (std::size_t k = 1; k < count; ++k)
+	{
+		auto const mark{total * k / count};
+		std::size_t best{first + 1};
+		for (std::size_t p = first + 1; p + 2 < Poles; ++p)
+			if (std::abs(Distances[p] - mark) < std::abs(Distances[best] - mark))
+				best = p;
+		if (best <= first || best + 2 > Poles)
+			break;
+		ends.push_back(best);
+		first = best + 1;
+	}
+	ends.push_back(Poles - 1);
+	return ends;
+}
+} // namespace
+
 void catenary_editor::catenary_earthing_make()
 {
 	auto &tool{m_catenary};
@@ -6547,25 +6575,8 @@ void catenary_editor::catenary_earthing_make()
 	auto const &distances{tool.earthing_distances};
 	if (route.size() < 2 || distances.size() != route.size())
 		return;
-	// sections of about the same length, cut at the poles nearest to the even marks; each section two poles at least
 	auto const total{distances.back()};
-	auto count{std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(total / std::max(100.0f, tool.earthing_section))))};
-	count = std::min(count, route.size() / 2);
-	std::vector<std::size_t> ends; // the last pole of each section
-	std::size_t first{0};
-	for (std::size_t k = 1; k < count; ++k)
-	{
-		auto const mark{total * k / count};
-		std::size_t best{first + 1};
-		for (std::size_t p = first + 1; p + 2 < route.size(); ++p)
-			if (std::abs(distances[p] - mark) < std::abs(distances[best] - mark))
-				best = p;
-		if (best <= first || best + 2 > route.size())
-			break;
-		ends.push_back(best);
-		first = best + 1;
-	}
-	ends.push_back(route.size() - 1);
+	auto const ends{earthing_section_ends(distances, route.size(), tool.earthing_section)};
 	// a reinforcing feeder (Jan 2026-11-16): anchoring 23-0419 or the end on the arm, no 13-0492 / 13-0493
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *rope{catalog != nullptr ? catalog->earthing_line(tool.earthing_line) : nullptr};
@@ -7452,6 +7463,74 @@ struct substation_place
 	bool toggled{false};
 };
 
+// odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File; true - zmiana (w Changed)
+bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string const &File, catenary::substation_outlet &Changed)
+{
+	auto changed{false};
+	ImGui::SetNextItemWidth(150.0f);
+	if (ImGui::BeginCombo("##feed", Outlet.disconnector.empty() ? STR_C("(nearest span)") : Outlet.disconnector.c_str()))
+	{
+		if (ImGui::Selectable(STR_C("(nearest span)"), Outlet.disconnector.empty()))
+		{
+			Changed.disconnector.clear();
+			changed = true;
+		}
+		for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
+		{
+			auto const *item{catenary_disconnector_get(k)};
+			if (item == nullptr || item->to_chain != "cable" || catenary_disconnector_file(k) != File)
+				continue;
+			if (ImGui::Selectable(item->name.c_str(), item->name == Outlet.disconnector))
+			{
+				Changed.disconnector = item->name;
+				changed = true;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The disconnector with the feeder cable through which this feeder goes into the catenary; none - one cable to the nearest span of the substation"));
+	return changed;
+}
+
+// przycisk odłącznika z kablem zasilacza na zaznaczonym słupie, dla tego odpływu; true - zmiana (w Changed)
+bool outlet_on_selected_pole(int const Selected, catenary::substation_outlet &Changed)
+{
+	auto changed{false};
+	if (ImGui::SmallButton(STR_C("On the selected pole")))
+	{
+		std::string status;
+		if (auto const made{feeder_disconnector_at(static_cast<std::size_t>(Selected), status)}; false == made.empty())
+		{
+			Changed.disconnector = made;
+			changed = true;
+		}
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("A disconnector with the feeder cable on the pole selected on the Poles page (from its chain to the cable), for this feeder"));
+	return changed;
+}
+
+// stan wyłącznika odpływu z obwodu (Key: "podstacja.odpływ"): wyłączony, blokada, zwarcie albo prąd
+void outlet_state_ui(std::string const &Key)
+{
+	if (catenary_power_outlet state; catenary_power_outlet_state(Key, state))
+	{
+		if (state.tripped)
+		{
+			auto text{STR("tripped")};
+			if (state.locked)
+				text = STR("locked");
+			else if (state.shorted)
+				text = STR("short, retrying");
+			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", text.c_str());
+		}
+		else
+			ImGui::TextDisabled("%s", format("%.0f A", state.current).c_str());
+		ImGui::SameLine();
+	}
+}
+
 // podstacje i kabiny sekcyjne nowej sieci (użytkownik 2026-11-30, etap C/D): odpływ - nazwa, odłącznik z kablem zasilacza, przez który
 // wchodzi w sieć, nastawa wyłącznika, współpracujący; stan wyłącznika z obwodu
 bool substation_outlet_row(catenary::substation const &Station, std::string const &File, std::size_t const Outlet, int const Selected, catenary::substation &Changed, bool &Removed)
@@ -7470,43 +7549,11 @@ bool substation_outlet_row(catenary::substation const &Station, std::string cons
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The number of the feeder (Glowacki: 10/30 odd track, 20/40 even, 60-90 station groups); Enter takes it"));
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(150.0f);
-	if (ImGui::BeginCombo("##feed", outlet.disconnector.empty() ? STR_C("(nearest span)") : outlet.disconnector.c_str()))
-	{
-		if (ImGui::Selectable(STR_C("(nearest span)"), outlet.disconnector.empty()))
-		{
-			Changed.outlets[Outlet].disconnector.clear();
-			changed = true;
-		}
-		for (std::size_t k = 0; k < catenary_disconnector_size(); ++k)
-		{
-			auto const *item{catenary_disconnector_get(k)};
-			if (item == nullptr || item->to_chain != "cable" || catenary_disconnector_file(k) != File)
-				continue;
-			if (ImGui::Selectable(item->name.c_str(), item->name == outlet.disconnector))
-			{
-				Changed.outlets[Outlet].disconnector = item->name;
-				changed = true;
-			}
-		}
-		ImGui::EndCombo();
-	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("The disconnector with the feeder cable through which this feeder goes into the catenary; none - one cable to the nearest span of the substation"));
+	changed = outlet_feed_combo(outlet, File, Changed.outlets[Outlet]) || changed;
 	ImGui::SameLine();
 	if (Selected >= 0 && catenary_scene_file_of(static_cast<std::size_t>(Selected)) == File)
 	{
-		if (ImGui::SmallButton(STR_C("On the selected pole")))
-		{
-			std::string status;
-			if (auto const made{feeder_disconnector_at(static_cast<std::size_t>(Selected), status)}; false == made.empty())
-			{
-				Changed.outlets[Outlet].disconnector = made;
-				changed = true;
-			}
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("A disconnector with the feeder cable on the pole selected on the Poles page (from its chain to the cable), for this feeder"));
+		changed = outlet_on_selected_pole(Selected, Changed.outlets[Outlet]) || changed;
 		ImGui::SameLine();
 	}
 	auto trip{static_cast<float>(catenary::outlet_trip(Station, outlet))};
@@ -7530,21 +7577,7 @@ bool substation_outlet_row(catenary::substation const &Station, std::string cons
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The breaker working together with this one, \"substation.feeder\": when one trips, so does the other (Glowacki p. 211); Enter takes it"));
 	ImGui::SameLine();
-	if (catenary_power_outlet state; catenary_power_outlet_state(Station.name + "." + outlet.name, state))
-	{
-		if (state.tripped)
-		{
-			auto text{STR("tripped")};
-			if (state.locked)
-				text = STR("locked");
-			else if (state.shorted)
-				text = STR("short, retrying");
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), "%s", text.c_str());
-		}
-		else
-			ImGui::TextDisabled("%s", format("%.0f A", state.current).c_str());
-		ImGui::SameLine();
-	}
+	outlet_state_ui(Station.name + "." + outlet.name);
 	if (ImGui::SmallButton(STR_C("Remove")))
 		Removed = true;
 	ImGui::PopID();
