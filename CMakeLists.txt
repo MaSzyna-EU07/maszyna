@@ -311,6 +311,7 @@ set(SOURCES
 "input/command.cpp"
 "input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
@@ -452,6 +453,8 @@ set(SOURCES
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodepower.cpp"
+"application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodeselftest.cpp"
@@ -1089,6 +1092,7 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
@@ -1138,6 +1142,7 @@ set(CORE_SOURCES
 "model/t3dwriter.cpp"
 # the skin the editor gives a model it puts in by itself, which takes one from the scenery
 "model/defaultskin.cpp"
+"model/e3dtext.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"

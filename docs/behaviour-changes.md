@@ -554,6 +554,11 @@ existing data.
   Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
   everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
   Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
+  (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
+  simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
+  pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
+  language. Needs: nothing. Windows only.
 
 ## Data keys that need new data
 

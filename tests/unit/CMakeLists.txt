@@ -111,6 +111,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
+	# and what tells a shortcut from the switch of the input language
+	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
 	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
