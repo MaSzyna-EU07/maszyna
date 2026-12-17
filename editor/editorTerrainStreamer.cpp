@@ -2369,7 +2369,7 @@ void terrain_streamer::modifiers(std::vector<heightmap::modifier> Modifiers)
 	for (auto &modifier : Modifiers)
 	{
 		auto bounds{modifier.bounds()};
-		if (auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })}; existing != m_manifest.modifiers.end())
+		if (auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })}; existing != m_manifest.modifiers.end())
 		{
 			auto const old{existing->bounds()};
 			bounds.first = glm::min(bounds.first, old.first);
@@ -2400,7 +2400,7 @@ void terrain_streamer::modifier(heightmap::modifier Modifier)
 {
 	remember_manifest();
 	auto bounds{Modifier.bounds()};
-	if (auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })}; existing != m_manifest.modifiers.end())
+	if (auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })}; existing != m_manifest.modifiers.end())
 	{
 		// the ground it changed before is led anew as well
 		auto const old{existing->bounds()};
@@ -2599,7 +2599,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 		opposite.water_material = m_manifest.water_material;
 		opposite.modifiers = m_manifest.modifiers;
 		opposite.grass = m_manifest.grass;
-		auto const samelayers{std::equal(Change.layers.begin(), Change.layers.end(), m_manifest.layers.begin(), m_manifest.layers.end(),
+		auto const samelayers{std::ranges::equal(Change.layers, m_manifest.layers,
 		                                 [](heightmap::layer_def const &A, heightmap::layer_def const &B) { return A.material == B.material && A.size == B.size && A.rotation == B.rotation; })};
 		m_manifest.layers = Change.layers;
 		m_manifest.modifiers = Change.modifiers;
