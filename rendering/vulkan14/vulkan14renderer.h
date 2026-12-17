@@ -136,6 +136,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	material_handle Terrain_Material(material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
 	                                 int const HoleSamples = 0, std::uint8_t const *Holes = nullptr) override;
 	void Terrain_Release(material_handle const Material) override;
+	void Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint) override;
 	void Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks) override;
 	// shaders
 	std::shared_ptr<gfx::shader_program> Fetch_Shader(std::string const &name) override;
@@ -172,6 +173,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// ui
 	imgui_renderer *GetImguiRenderer() override;
 	void MakeScreenshot() override;
+	void MakeInterfaceScreenshot() override;
 	bool Render_Preview(TAnimModel *Instance, int const Size, int const Margin, bool const Shadows, std::vector<std::uint8_t> &Image) override;
 
 	static std::unique_ptr<gfx_renderer> create_func();
@@ -236,6 +238,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void walk_draw(std::vector<gfx::geometrybank_handle>::iterator First, std::vector<gfx::geometrybank_handle>::iterator Last) override;
 	std::uint32_t walk_instances(glm::mat4 const *Modelviews, std::size_t const Count) override;
 	void walk_cull_face(bool const Enabled) override;
+	void walk_two_sided(bool const Enabled) override;
 	void walk_decal(bool const Enabled) override;
 	void walk_glare(bool const Enabled) override;
 	void walk_additive(bool const Enabled) override;
@@ -438,6 +441,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
+	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
+	glm::vec4 m_treewindlast{0.f};
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};
@@ -452,11 +457,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the post-processing of a viewport: the motion blur, the tonemapping, the chromatic aberration
 	void render_post(std::size_t const Viewport, bool const Motionblur);
 	void render_dlss(std::size_t const Viewport);
-	// the velocities and the exposure dlss and metalfx take; the exposure image, or null where it isn't made
+	// the velocities and the exposure dlss, metalfx and fsr take; the exposure image, or null where it isn't made
 	vk14::image *renderUpscalerInputs(std::size_t const index, bool const exposure);
+	// the pass of an upscaler begun: its inputs read and its output written, whichever stages the upscaler uses
+	void beginUpscalerPass(char const *name, std::size_t const index, vk14::image *const exposure);
 #ifdef __APPLE__
 	void renderMetalfx(std::size_t const index);
 #endif
+	void renderFsr(std::size_t const index);
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
@@ -471,7 +479,6 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	// the light buffer and its header written for the draws which follow
 	void upload_light_header();
-	void upload_lights();
 	void upload_scene_block();
 	void setup_sunlight_intensity(float const Factor = 1.f);
 	void setup_shadow_color(glm::vec4 const &Shadowcolor);
@@ -674,7 +681,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::temporal_aa m_taa;
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
-	// dlss or metalfx of the main viewport (gfx.antialiasing dlss or metalfx): the size the scene is drawn at and the window it's
+	// dlss, metalfx or fsr of the main viewport (gfx.antialiasing dlss, metalfx or fsr): the size the scene is drawn at and the window it's
 	// upscaled to, planned at the start (0: off); the next frame starts its history anew
 	glm::ivec2 m_dlssrender{0};
 	glm::ivec2 m_dlssoutput{0};
@@ -696,10 +703,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool dlss_active() const;
 	// metalfx is used for the main viewport this frame (always false off macOS)
 	bool metalfxActive() const;
+	// fsr is used for the main viewport this frame
+	bool fsrActive() const;
 	// either of the two upscales the main viewport this frame
 	bool upscalerActive() const
 	{
-		return dlss_active() || metalfxActive();
+		return dlss_active() || metalfxActive() || fsrActive();
 	}
 	// the offsets of the jitter the one of them which is active goes through
 	std::uint32_t upscalerJitterPhases() const;
@@ -709,6 +718,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool metalfxFrame{false};
 	vk14::MetalFx::FrameInputs metalfxInputs;
 #endif
+	void startFsr();
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};

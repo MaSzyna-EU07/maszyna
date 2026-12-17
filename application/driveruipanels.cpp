@@ -414,7 +414,7 @@ timetable_panel::update() {
 			// header
 			m_tablelines.emplace_back(U8("┌─────┬────────────────────────────────────┬─────────┬─────┐"), Global.UITextColor);
 
-            TMTableLine const *tableline;
+            Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
                 // wyświetlenie pozycji z rozkładu
                 tableline = table.TimeTable + i; // linijka rozkładu
@@ -1381,7 +1381,7 @@ debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
         + to_string( simulation::Environment.wind_azimuth(), 0 ) // ma być azymut, czyli 0 na północy i rośnie na wschód
         + " "
         + std::string( "N NEE SES SWW NW" )
-        .substr( static_cast<std::size_t>( 2 * std::floor( std::fmod( 8 + ( glm::radians( simulation::Environment.wind_azimuth() ) + 0.5 * M_PI_4 ) / M_PI_4, 8 ) ) ), 2 )
+        .substr( static_cast<std::size_t>( 2 * std::floor( std::fmod( 8 + ( glm::radians( simulation::Environment.wind_azimuth() ) + std::numbers::pi / 8.0 ) / ( std::numbers::pi / 4.0 ), 8 ) ) ), 2 )
         + ", " + to_string( glm::length( simulation::Environment.wind() ), 1 ) + " m/s";
     textline += "\nAir temperature: " + to_string( Global.AirTemperature, 1 ) + " deg C";
 
@@ -1511,7 +1511,7 @@ debug_panel::update_section_camera( std::vector<text_line> &Output ) const {
 	    + to_string( 180.0 - glm::degrees( camera.Angle.y ), 0 ) // ma być azymut, czyli 0 na północy i rośnie na wschód
 	    + " "
 	    + std::string( "S SEE NEN NWW SW" )
-	    .substr( static_cast<std::size_t>( 2 * floor( fmod( 8 + ( camera.Angle.y + 0.5 * M_PI_4 ) / M_PI_4, 8 ) ) ), 2 );
+	    .substr( static_cast<std::size_t>( 2 * floor( fmod( 8 + ( camera.Angle.y + std::numbers::pi / 8.0 ) / ( std::numbers::pi / 4.0 ), 8 ) ) ), 2 );
 
 	Output.emplace_back( textline, Global.UITextColor );
 }
@@ -1776,7 +1776,6 @@ debug_panel::render_section( std::vector<text_line> const &Lines ) const {
         ImGui::PushStyleColor( ImGuiCol_Text, { line.color.r, line.color.g, line.color.b, line.color.a } );
         ImGui::TextUnformatted( line.data.c_str() );
         ImGui::PopStyleColor();
-//        ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), line.data.c_str() );
 	}
 	return true;
 }

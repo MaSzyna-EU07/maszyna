@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 
 #ifdef __GNUC__
+#pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wwrite-strings"
 #endif
 #include <simulation/simulation.h>
@@ -869,7 +870,7 @@ void python_taskqueue::error()
 	}
 	else
 	{
-		// nie dziala buffor pythona
+		// nie dziala bufor pythona
 		PyObject *type;
 		PyObject *value;
 		PyObject *traceback;

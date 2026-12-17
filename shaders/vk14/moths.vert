@@ -19,6 +19,8 @@ layout(location = 2) out vec2 f_coord;
 layout(location = 3) out vec4 f_pos;
 layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
+// read by light_common.glsl: Metal (MoltenVK) makes no pipeline whose fragment stage reads an output the vertex stage lacks
+layout(location = 7) out vec4 UserData;
 // x: 2 a moth (insects.frag); y: the tile of the atlas (the kind + 16 x its row)
 layout(location = 18) flat out vec4 f_insect;
 
@@ -90,6 +92,7 @@ void collapse()
 
 void main()
 {
+	UserData = vec4(0.0);
 	int moth = VERTEX_INDEX / VERTICES;
 	int local = VERTEX_INDEX % VERTICES;
 	if (moth >= MOTHS)

@@ -641,6 +641,11 @@ void state_manager::process_commands() {
 
 			TTrack *track = simulation::Paths.find(track_name);
 			TDynamicObject *vehicle = simulation::Vehicles.find(vehicle_name);
+			if (track == nullptr) {
+				// not loaded, or its region of the logic was let go of (world.regions)
+				WriteLog("Consist of \"" + vehicle_name + "\" not moved: no track \"" + track_name + "\"");
+				vehicle = nullptr;
+			}
 
 			while (vehicle) {
 				if (vehicle->Next())

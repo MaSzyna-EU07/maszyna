@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 
-#include <optional>
 
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
@@ -92,10 +91,8 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void SetTranslateAnim( glm::dvec3 vNewTranslate, double fNewSpeed);
     // the rotation and the shift set brought to their ends at once, for the editor which shows them with the time stopped
     void Finish();
-    void AnimSetVMD(double fNewSpeed);
     void PrepareModel();
     void UpdateModel();
-    void UpdateModelIK();
     bool InMovement(); // czy w trakcie animacji?
     inline
     double AngleGet() {
@@ -199,13 +196,19 @@ public:
     // optional `scale <factor>` / `scale <x> <y> <z>` token inside a `node model` block.
     // Per-axis values let you stretch a model along a single dimension; uniform input
     // (single float) broadcasts to all three axes.
+    // NOTE: the bounding radius goes with the scale, so a radius worked out before is dropped, to be worked out anew when it's
+    // asked for. the cell holding the instance isn't stretched by this: the instance is taken out of the region and put back
+    // for that (scene::basic_editor::scale())
     inline
     void
         Scale( glm::vec3 const &Factor ) {
-            m_scale = glm::vec3(
+            glm::vec3 const scale {
                 Factor.x > 0.0f ? Factor.x : 1.0f,
                 Factor.y > 0.0f ? Factor.y : 1.0f,
-                Factor.z > 0.0f ? Factor.z : 1.0f ); }
+                Factor.z > 0.0f ? Factor.z : 1.0f };
+            if( scale != m_scale ) {
+                m_scale = scale;
+                m_area.radius = -1.f; } }
     inline
     void
         Scale( float const Factor ) {
@@ -268,11 +271,11 @@ public:
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
 

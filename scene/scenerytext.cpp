@@ -155,7 +155,7 @@ std::string numbers(glm::dvec3 const &Values)
 void apply(std::string &Text, std::vector<text_change> Changes)
 {
 	// from the end, so the locations of pending changes stay valid
-	std::sort(std::begin(Changes), std::end(Changes), [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
+	std::ranges::sort(Changes, [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
 	for (auto const &change : Changes)
 	{
 		Text.replace(change.begin, change.end - change.begin, change.text);

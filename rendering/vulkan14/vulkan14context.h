@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14raytracing.h"
 #include "rendering/vulkan14/vulkan14dlss.h"
+#include "rendering/vulkan14/vulkan14fsr.h"
 #ifdef __APPLE__
 #include "rendering/vulkan14/vulkan14metalfx.h"
 #endif
@@ -564,6 +565,11 @@ struct scene_state
 	VkExtent2D screenshot_extent{0, 0};
 	bool screenshot_pending{false};
 	bool screenshot_wanted{false};
+	// the window as shown asked for, the user interface included, rather than the output of the main viewport
+	bool screenshotInterface{false};
+	// what was copied is an image of the window: rows from the top, and blue first where its format is bgra
+	bool screenshotOfWindow{false};
+	bool screenshotBgra{false};
 	// the occlusion queries of the points of light of the lamps, a pool for each frame in flight with the submodels they were made
 	// for; the glare of a lamp is drawn where its point was seen in the frame the gpu was done with last
 	std::vector<VkQueryPool> occlusion_pools;
@@ -641,6 +647,8 @@ struct vulkan14_renderer::context
 	// metalfx of the main viewport (gfx.antialiasing metalfx), which takes the place of dlss
 	vk14::MetalFx metalfx;
 #endif
+	// fsr of the main viewport (gfx.antialiasing fsr), which takes the place of dlss too
+	vk14::Fsr fsr;
 	float lod_bias{0.f};
 	// reflex (gfx.reflex, VK_NV_low_latency2): the timeline the sleep of the driver signals, its last value
 	VkSemaphore reflex{VK_NULL_HANDLE};
@@ -854,6 +862,7 @@ struct vulkan14_renderer::draw_state
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
 	bool cullface{true};
+	bool twosided{false}; // the faces aren't culled whatever cullface says (scene_walk::walk_two_sided())
 	bool glare{false};
 	bool additive{false}; // added to what is there like the glare, but with the depth test (scene_walk::walk_additive())
 	bool depthmask_off{false}; // the editor overlay: no depth written whatever the blending

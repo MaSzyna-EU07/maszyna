@@ -114,7 +114,7 @@ eu07m::model sample_model() {
 
 	// a vertex group of the hose with metadata, and an unknown section of a later version
 	model.vertex_group_items = {4, 2};
-	model.vertex_groups.push_back({model.intern("rigid head"), 1, 0, 1, eu07m::vertex_group_flags::ranges, 4, 1, 0});
+	model.vertex_groups.emplace_back(model.intern("rigid head"), 1, 0, 1, eu07m::vertex_group_flags::ranges, 4, 1, 0);
 	eu07m::payload::property property;
 	property.key = model.intern("rigid");
 	property.type = eu07m::payload::value_type::boolean;
@@ -220,7 +220,8 @@ TEST_CASE("eu07m: a table with longer records of a later version is read by its 
 	while (file.size() % eu07m::section_alignment != 0)
 		file.push_back(std::byte{0});
 	entry.offset = file.size();
-	entry.size = entry.stored_size = table.size();
+	entry.stored_size = table.size();
+	entry.size = entry.stored_size;
 	file.insert(file.end(), table.begin(), table.end());
 	put_at(file, entryoffset, entry);
 	auto fileheader{get_at<eu07m::file_header>(file, 0)};
@@ -347,7 +348,7 @@ eu07m::model merged_model() {
 	for (std::uint32_t idx = first + 4; idx < first + 8; ++idx)
 		model.bindings[idx] = {1, 3, eu07m::slot_role::lit, 0};
 	for (std::uint16_t part = 0; part < 2; ++part) {
-		for (std::uint16_t const corner : {0, 1, 2, 0, 2, 3})
+		for (int const corner : {0, 1, 2, 0, 2, 3})
 			model.indices16.push_back(static_cast<std::uint16_t>(part * 4 + corner));
 	}
 	eu07m::primitive_record merged;

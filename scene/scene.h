@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <numbers>
 #include <vector>
 #include <deque>
 #include <array>
@@ -28,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapespill.h"
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
+#include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -300,6 +302,9 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
+	void
+	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -412,7 +417,7 @@ public:
     void
         enclose_area( scene::basic_node *Node );
 // members
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_CELLSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_CELLSIZE ) };
     bool m_active { false }; // whether the cell holds any actual data content
     shapenode_sequence m_shapesopaque; // opaque pieces of geometry
     shapenode_sequence m_shapestranslucent; // translucent pieces of geometry
@@ -528,7 +533,8 @@ public:
     void
         erase( Type_ *Node ) {
             auto &targetcell { cell( Node->location() ) };
-            // TODO: re-calculate bounding area after removal
+            // NOTE: the bounding area of the section isn't shrunk, it only ever grows, as the area of the cell does
+            // (basic_cell::erase()): too large an area costs some culling and nothing else
             targetcell.erase( Node ); }
     // registers provided node in the lookup directory of the section enclosing specified point
     template <class Type_>
@@ -619,6 +625,10 @@ public:
     // lower Priority
     void
         PrefetchShapes( float Priority );
+    // whether the section has its shapes to make its geometry with: always when its shapes don't stream (no block of the cache holds
+    // them, or the section was drawn before the cache was attached), else once the geometry streamer made them
+    bool
+        ShapesMade() const;
     // the streaming shapes made at once by the thread which asks, unless they're made: for what reads them besides the walks (the sky
     // occlusion). their bank loads its data when it's read (geometry_bank::load_now())
     void
@@ -699,7 +709,7 @@ public:
 // members
     // placement and visibility
 
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_SECTIONSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_SECTIONSIZE ) };
     // content
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
@@ -788,9 +798,7 @@ public:
     void
         insert_and_register( Type_ *Node ) {
             insert( Node );
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).register_node( Node, point ); } } }
+            node_ends::Register( *this, Node ); }
     // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
     // put it there (the logic cache, world/worldlogiccache.h)
     void
@@ -810,9 +818,7 @@ public:
     template <class Type_>
     void
         erase_and_unregister( Type_ *Node ) {
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).unregister_node( Node, point ); } }
+            node_ends::Unregister( *this, Node );
             erase( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
@@ -837,8 +843,8 @@ public:
     // of the grid around the section of Point, or the sections within the range on the tiles) asked for ahead of their drawing, the
     // nearest first, so they're made and their banks have their data before the walks draw them, whichever way the
     // camera looks (basic_section::StreamsShapes()); then those the Route meets beyond that ring, in the order it meets them
-    // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, the nearest first, while
-    // the Budget lasts (basic_section::MakeGeometry())
+    // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, those without streaming
+    // shapes among them, the nearest first, while the Budget lasts (basic_section::ShapesMade(), basic_section::MakeGeometry())
     void
         PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget );
     // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at

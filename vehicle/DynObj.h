@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/consistbraking.h"
 #include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
+#include "vehicle/dynamic/trackmoves.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
@@ -70,7 +71,7 @@ int const ANIM_TYPES = 10; // Ra: ilość typów animacji
 
 class TAnim;
 //typedef void(__closure *TUpdate)(TAnim *pAnim); // typ funkcji aktualizującej położenie submodeli
-typedef std::function<void(TAnim *)> TUpdate; // __closure is Borland-specific extension
+using TUpdate = std::function<void(TAnim *)>; // __closure is Borland-specific extension
 
 // McZapkie-250202
 int const MaxAxles = 16; // ABu 280105: zmienione z 8 na 16
@@ -178,7 +179,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, physics::Vehicle currentPhysics, int fl = 0); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle const &currentPhysics); // ustawienie typu
 	    // members
     union
     {
@@ -191,7 +192,6 @@ public:
     { // parametry animacji
         TAnimValveGear *pValveGear; // współczynniki do animacji parowozu
         int dWheelAngle; // wskaźnik na kąt obrotu osi
-        float *fParam; // różne parametry dla animacji
         TAnimPant *fParamPants; // różne parametry dla animacji
     };
     union
@@ -210,9 +210,6 @@ public:
     TSubModel *smInterior { nullptr };
 
     TUpdate yUpdate; // metoda TDynamicObject aktualizująca animację
-/*
-    void Parovoz(); // wykonanie obliczeń animacji
-*/
 };
 
 //---------------------------------------------------------------------------
@@ -281,9 +278,6 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-    // Dev tools
-	void Reload();
-
 	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu
@@ -346,9 +340,6 @@ private:
     std::vector<TAnim> pAnimations;
     TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
-/*
-    void UpdateNone(TAnim *pAnim){}; // animacja pusta (funkcje ustawiania submodeli, gdy blisko kamery)
-*/
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
@@ -365,12 +356,6 @@ private:
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim); // mirror animation
 	void UpdateWiper(TAnim *pAnim); // wiper animation
-	/*
-    void UpdateLeverDouble(TAnim *pAnim); // animacja gałki zależna od double
-    void UpdateLeverFloat(TAnim *pAnim); // animacja gałki zależna od float
-    void UpdateLeverInt(TAnim *pAnim); // animacja gałki zależna od int (wartość)
-    void UpdateLeverEnum(TAnim *pAnim); // animacja gałki zależna od int (lista kątów)
-*/
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
@@ -577,7 +562,6 @@ private:
 // methods
     void ABuLittleUpdate(double ObjSqrDist);
     void ABuBogies();
-    void ABuModelRoll();
     void on_season_update();
     void TurnOff();
     // update state of load exchange operation
@@ -791,7 +775,6 @@ private:
 	TDynamicObject * PrevAny() const;
 	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
-    void SetdMoveLen(double dMoveLen);
     void ResetdMoveLen();
     double GetdMoveLen();
 
@@ -840,7 +823,10 @@ private:
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
 
+	// the track the vehicle was put on. the load reads the track itself; later only its name is used, as the track may be gone
+	// with its region of the logic (world.regions) and is found again by the name when the region is back
 	TTrack *initial_track = nullptr;
+	std::string initial_track_name;
 
     TDynamicObject();
     ~TDynamicObject();
@@ -876,6 +862,24 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+    // Update() in its three stages, which vehicle_table::update() with physics.parallelupdate makes for all the vehicles one
+    // stage after another: what comes before the movement of the physics (the driver among it), the movement
+    // (physics::Vehicle::ComputeMovement(), which acts on the vehicle and those coupled with it or next to it only), and what
+    // follows it (the move along the tracks with its events, the pantographs, the load)
+    enum class UpdateStage : std::uint8_t {
+        finished, // Update() returns true
+        failed, // Update() returns false
+        settling, // the physics off, a vehicle off the track still settling on the ground
+        moving // the movement and what follows it to do
+    };
+    UpdateStage UpdateBeforeMovement( double dt1 );
+    void UpdateMovement( double dt, double dt1 );
+    bool UpdateAfterMovement( double dt, double dt1, UpdateStage Stage );
+    // physics.parallelupdate: the shape of the track under the vehicle (ts) of its stage before the movement, taken ahead of that
+    // stage on a thread of vehicle_table::update_staged(). it reads the vehicle's own axles and place and the tracks only, and
+    // writes nothing but what it keeps aside; the stage of the same update takes it in place of its own when the tracks didn't
+    // change since, see updateTrackParameters()
+    void TakeTrackShapeAhead();
     // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
     // the distance and the stops, without the forces, the clatter, the wheels and the current collectors. its axles are moved along
     // the tracks, and the vehicle is placed by them after the steps of all the vehicles, by PlaceKinematic()
@@ -891,6 +895,42 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
+    // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
+    // of the group of the vehicle
+    using TrackMove = track_moves::Kind;
+    TrackMove trackMoveAhead( UpdateStage Stage ) const;
+    // the move along the tracks of the stage after the movement made now, for a vehicle whose trackMoveAhead() is alone: the axles
+    // moved along their paths by the distance of the movement, the vehicle placed on them. the stage after the movement finds it
+    // done (moveByPhysics()). the same as making it in that stage, as long as no other vehicle looks at this one before then
+    void moveAhead();
+    // what changed the tracks, the switches and anything the events do: TTrack::layout_stamp(), TTrack::change_stamp(),
+    // basic_event::runs()
+    using tracks_stamp = std::array<std::uint64_t, 3>;
+    static tracks_stamp tracksStamp();
+    // the shape of the track under the vehicle, from its axles and its track
+    void computeTrackShape( TTrackShape &Shape );
+    // the shape taken by TakeTrackShapeAhead(), with the stamp of the tracks then, until the next UpdateBeforeMovement() takes it
+    struct track_shape_ahead {
+        TTrackShape shape;
+        tracks_stamp stamp {};
+        bool taken { false };
+    };
+    track_shape_ahead m_trackahead;
+    // a stage of the update of a vehicle off the track, timed: its time added to offTrackTook (vehicle/dynamic/update.cpp)
+    class off_track_watch;
+    // the stages of the update of the vehicle are timed, off the track at UpdateBeforeMovement(), and the time of them all
+    bool offTrackTimed { false };
+    double offTrackTook { 0.0 };
+    // a warning in the log when the stages of the update of the vehicle off the track took long, once a second at most
+    void reportOffTrackTime( double frame );
+    // what follows the movement in Update(), without telling the time of the stages
+    bool finishUpdate( double dt, double dt1, UpdateStage Stage );
+    // the distance of the movement of the physics, from UpdateMovement() to what follows it
+    double stagedMove { 0.0 };
+    // the move along the tracks made ahead (moveAhead()), and where the vehicle was before it, for moveByPhysics()
+    bool movedAhead { false };
+    glm::dvec3 aheadFrom { 0.0 };
     // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
     // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
     struct KinematicState {
@@ -915,13 +955,18 @@ private:
     // whether the air raises the arms of the pantographs and the low voltage lets it
     bool pantographArmsDriven() const;
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    void updateTrackParameters();
+    // Ahead: the shape of the track taken ahead in this update, see TakeTrackShapeAhead()
+    void updateTrackParameters( bool Ahead );
+    // the track without rails the vehicle runs off: that of the axle it is tied to (MyTrack, the trailing one in the direction
+    // of travel), or the one under either outer axle where the rails are missing (derailment::rails_missing(), a derailer
+    // closed); nullptr on the rails
+    TTrack const *track_without_rails() const;
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
-    double moveByPhysics( double dt, double dt1 );
+    void moveByPhysics( double moveLength, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
@@ -950,11 +995,10 @@ public:
     // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
     // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
     derailment::notice const *new_derailment();
+    // whether new_derailment() has anything to do: the vehicle derailed since the last look, or it's back on the rails
+    bool DerailmentUntold() const;
     // its derailment while it's off the rails, nothing on them
     derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
-    // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
-    // buffers pressed in
-    double off_track_gap( VehicleEnd End ) const;
 private:
     // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
     // the passengers getting on and off, the rail joints under it, the lights of its compartments
@@ -962,6 +1006,8 @@ private:
     void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
+    // the axle which sets off the events, the second one in the way of the vehicle, picked again while both are on one track
+    void pickEventAxle();
     // the antennas of the train protection moved with the axles. they're kept while the scenery has points of the train
     // protection and the vehicle carries a system of it, placed by the front axle; the one of the cab driven from reads them
     void moveAtpAntennas( double const Distance );
@@ -1122,8 +1168,6 @@ public:
     // the colour of the headlights, 0..1
     glm::vec3 HeadlightsColor() const;
     double radius() const;
-    // calculates distance between event-starting axle and front of the vehicle
-    double tracing_offset() const;
     inline TTrack * GetTrack() {
         return iAxleFirst ? Axle1.GetTrack() : Axle0.GetTrack(); };
 
@@ -1262,6 +1306,10 @@ public:
     // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
     // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
     void update_track_ends();
+    // whether it has a hit of the frame before to tell the scenery of
+    bool HasTrackEndNotice() const;
+    // the stops ahead of its ends alone, without telling of anything: it reads the tracks and changes the vehicle only
+    void FindTrackEnds();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
@@ -1281,7 +1329,6 @@ public:
     TDynamicObject * FindPantographCarrier();
     template <typename UnaryFunction_>
     void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
-    void ParamSet(int what, int into);
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
     int RouteWish(TTrack *tr);
     void DestinationSet(std::string const &to, std::string const &numer);
@@ -1376,6 +1423,9 @@ public:
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
+    // the update of the vehicles in its stages, the movement of the physics on the threads (physics.parallelupdate), see the definition
+    void
+        update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed );
     // legacy method, sends list of vehicles over network
     void
         DynamicList( bool const Onlycontrolled = false ) const;
@@ -1418,6 +1468,7 @@ private:
         std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
         bool loading { false }; // exchanging its load
+        bool stopnotice { false }; // physics.parallelchecks: a hit on a buffer stop to tell the scenery of
     };
 
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1429,11 +1480,35 @@ private:
     // the facts of the vehicle at Index in the table, once the places of all of them are set
     void
         take_facts( std::size_t const Index );
-    // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
-    // group of each root, the groups done on the threads and in the main thread
+    // the facts of all the vehicles but those left alone in Coarse (physics.lod), on the threads of worker_pool
+    void
+        take_all_facts( std::vector<std::uint8_t> const &Coarse );
+    // the groups of the vehicles which act on nothing outside them, from vehicle_facts. false: they can't be made, see the definition
+    bool
+        make_groups( std::vector<std::uint8_t> const &Coarse );
+    // the shapes of the track under the vehicles of update_staged(), taken ahead of its stage before the movement on the threads
+    void
+        take_track_shapes_ahead();
+    // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
+    void
+        update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // the moves along the tracks which touch the vehicle alone, made ahead for the members of a group in update_movement()
+    void
+        move_ahead( std::vector<std::uint32_t> const &Members );
+    // the time of the vehicle at Index in update_staged(), null when it isn't timed
+    float *
+        update_time( std::size_t const Index );
+    // working space of update_steps_parallel() and update_staged(), kept between the updates: the groups of the vehicles (joined
+    // by union find), the group of each root, the groups done on the threads and in the main thread, the groups with a vehicle
+    // to move, the stage of the update of each vehicle and its time in all the stages in milliseconds (when timed)
     std::vector<std::uint32_t> m_groupparent;
     std::vector<std::uint32_t> m_groupof;
     std::vector<std::vector<std::uint32_t>> m_groups;
+    std::size_t m_groupcount { 0 };
+    std::vector<std::uint32_t> m_movinggroups;
+    std::vector<TDynamicObject::UpdateStage> m_stages;
+    std::vector<TDynamicObject::TrackMove> m_trackmoves; // what the move along the tracks of each vehicle touches, see move_ahead()
+    std::vector<float> m_updatetimes;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
     std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
@@ -1516,6 +1591,10 @@ private:
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
         report_derailments( std::vector<std::uint8_t> const &Coarse );
+    // the buffer stops ahead of the ends of the vehicles (TDynamicObject::update_track_ends())
+    void
+        updateTrackEnds( std::vector<std::uint8_t> const &Coarse );
+    std::vector<std::uint32_t> m_flagged; // the places of the vehicles a check of physics.parallelchecks found, kept for the memory
     std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
@@ -1536,9 +1615,9 @@ private:
     // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
     void
         log_foul_vehicles() const;
-    // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
+    // the vehicle and those on the other way of the switch of a zone it is in, added to Pairs: the pairs of update_flank_contacts()
     void
-        gather_flank_pairs( TDynamicObject *Vehicle );
+        gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &Pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
@@ -1547,9 +1626,9 @@ private:
     // (vehicle/dynamic/roadzones.h). the zones are made at the first update, and again when the tracks changed
     void
         updateRoadContacts( double const deltaTime );
-    // the vehicle and those on the tracks of the zones it is in: the pairs of updateRoadContacts()
+    // the vehicle and those on the tracks of the zones it is in, added to pairs: the pairs of updateRoadContacts()
     void
-        gatherRoadPairs( TDynamicObject *vehicle );
+        gatherRoadPairs( TDynamicObject *vehicle, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) const;
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );

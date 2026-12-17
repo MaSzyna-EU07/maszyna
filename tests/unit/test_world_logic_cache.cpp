@@ -14,6 +14,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <sstream>
@@ -35,15 +36,15 @@ TEST_CASE("the logic cache is named after the scenario file, with the Rainsted m
 }
 
 TEST_CASE("the FNV-1a hash is the standard one") {
-	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ull);
-	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8Cull);
+	CHECK(world_logic_cache::fnv1a("") == 0xCBF2'9CE4'8422'2325ULL);
+	CHECK(world_logic_cache::fnv1a("a") == 0xAF63'DC4C'8601'EC8CULL);
 }
 
 TEST_CASE("a cache file holds package blocks next to the tiles") {
 	world_cache::file_contents contents;
 	contents.header.layer = world_cache::layer_kind::logic;
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7})});
-	contents.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(100'000, std::byte{7}));
+	contents.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	std::ostringstream output;
 	REQUIRE(world_cache::write(output, contents).empty());
 	std::istringstream input{output.str()};
@@ -64,8 +65,8 @@ TEST_CASE("a package block referring to its bytes is written as one holding them
 	world_cache::file_contents held;
 	held.header.layer = world_cache::layer_kind::logic;
 	auto referring{held};
-	held.package.push_back({world_logic_cache::tape_tag, bytes});
-	held.package.push_back({world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9})});
+	held.package.emplace_back(world_logic_cache::tape_tag, bytes);
+	held.package.emplace_back(world_logic_cache::tape_tag, std::vector<std::byte>(10, std::byte{9}));
 	world_cache::package_block block;
 	block.tag = world_logic_cache::tape_tag;
 	block.view = bytes;
@@ -357,7 +358,7 @@ struct named_item {
 };
 
 struct named_table {
-	std::map<std::string, named_item *> items;
+	std::map<std::string, named_item *, std::less<>> items;
 	named_item *find(std::string const &Name) const {
 		auto const lookup{items.find(Name)};
 		return lookup != items.end() ? lookup->second : nullptr;
@@ -1006,11 +1007,13 @@ void put_number(std::string &Output, std::uint64_t Value) {
 
 std::uint64_t get_number(std::string_view const Bytes, std::size_t &Position) {
 	std::uint64_t value{0};
-	for (int shift = 0; Position < Bytes.size(); shift += 7) {
+	int shift{0};
+	while (Position < Bytes.size()) {
 		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
 		value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
 		if ((byte & 0x80) == 0)
 			break;
+		shift += 7;
 	}
 	return value;
 }
@@ -1045,14 +1048,14 @@ void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::
 			std::vector<std::byte> data;
 			REQUIRE(cache.read_package_block(input, entry, data).empty());
 			if (entry.tag != Tag) {
-				contents.package.push_back({entry.tag, std::move(data)});
+				contents.package.emplace_back(entry.tag, std::move(data));
 				continue;
 			}
 			if (replaced)
 				continue;
 			replaced = true;
 			auto const bytes{std::as_bytes(std::span{Bytes.data(), Bytes.size()})};
-			contents.package.push_back({Tag, std::vector<std::byte>{bytes.begin(), bytes.end()}});
+			contents.package.emplace_back(Tag, std::vector<std::byte>{bytes.begin(), bytes.end()});
 		}
 	}
 	std::ofstream output{std::filesystem::path{Name}, std::ios::binary | std::ios::trunc};
@@ -1226,8 +1229,8 @@ std::vector<std::string> replayed_entries(std::vector<world_logic_cache::segment
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{index + 1 < Table.statements.size() && Table.statements[index + 1].segment == item.segment};
 		auto const entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[index + 1].offset) : tape.size() - 1, item.start)};
-		auto const shape{std::ranges::any_of(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); })};
-		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string const &Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
+		auto const shape{std::ranges::any_of(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); })};
+		std::ranges::copy_if(entries, std::back_inserter(result), [shape](std::string_view const Entry) { return !shape || !(Entry.starts_with("0 ") || Entry.starts_with("4 ")); });
 	}
 	return result;
 }
@@ -1290,8 +1293,8 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	for (auto const &part : segments) {
 		parser_tape::reader reader{part.bytes()};
 		auto const entries{entries_of(reader)};
-		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("0 triangles "); }));
-		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+		headers += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("0 triangles "); }));
+		groups += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 	}
 	CHECK(headers == 1);
 	// the groups of the two templates, opened and closed
@@ -1332,7 +1335,7 @@ TEST_CASE("with world.terrain the statements the repeated events name are renumb
 		auto const tape{Segments[item.segment].bytes()};
 		auto const next{Index + 1 < Table.statements.size() && Table.statements[Index + 1].segment == item.segment};
 		auto entries{tape_entries(tape, Segments[item.segment].files, static_cast<std::size_t>(item.offset), next ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : tape.size() - 1, item.start)};
-		std::erase_if(entries, [](std::string const &Entry) { return !Entry.starts_with("0 "); });
+		std::erase_if(entries, [](std::string_view const Entry) { return !Entry.starts_with("0 "); });
 		return entries;
 	}};
 	// the first model of the scenario, two of the map (after one and after two hundred shapes of it), and the model of the scenario
@@ -1392,7 +1395,7 @@ TEST_CASE("with world.terrain the shapes of a nested template which end a shared
 		for (auto const &part : Segments) {
 			parser_tape::reader reader{part.bytes()};
 			auto const entries{entries_of(reader)};
-			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string const &Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
+			result += static_cast<std::size_t>(std::ranges::count_if(entries, [](std::string_view const Entry) { return Entry.starts_with("1 ") || Entry.starts_with("2 "); }));
 		}
 		return result;
 	}};
@@ -1484,7 +1487,7 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 	std::size_t index{0};
 	while (writer.position() <= world_logic_cache::mapped_segment_minimum) {
 		state.line = index / 8;
-		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ull, index), folder.path("part.inc"), state);
+		writer.token(std::format("{:016x}{:048x}", index * 0x9E37'79B9'7F4A'7C15ULL, index), folder.path("part.inc"), state);
 		++index;
 	}
 	world_logic_cache::segment part;
@@ -1546,7 +1549,7 @@ TEST_CASE("the files which give no token count for the cache too: an include of 
 	}
 	auto const files{recorder.files()};
 	auto const listed = [&files](std::string_view const Name) {
-		return std::ranges::any_of(files, [Name](std::string const &File) { return File.ends_with(Name); });
+		return std::ranges::any_of(files, [Name](std::string_view const File) { return File.ends_with(Name); });
 	};
 	CHECK(listed("outer.scm"));
 	CHECK(listed("inner.scm"));
@@ -1602,7 +1605,7 @@ TEST_CASE("an event goes with the regions of the statements that made what it re
 	world_logic_cache::statement_table table;
 	// 0, 1: cells of the two regions; 2-7: the events, of the whole package as recorded; 8: an event put into a region already
 	table.statements = {statement_in(west), statement_in(east), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(east)};
-	std::vector<world_logic_cache::event_references> const events{
+	std::vector const events{
 		event_of("sem_west", 2, {west}, {1}),
 		event_of("both", 3, {west, east}, {2}),
 		// the cell of a test, built into the simulation, made by no statement
@@ -1649,6 +1652,120 @@ TEST_CASE("a load by regions starts with the statements of its start regions, th
 	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 6, 1, 3, 4, 5});
 }
 
+TEST_CASE("the statements of a trainset with a driver stay together when its vehicle made a track at the free end of its own") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	world_logic_cache::statement_table table;
+	// 0: a cell; 1-3: trainset, the vehicle, whose track made at the free end of its own (TTrack::NullCreate()) gave its statement the
+	// region, and endtrainset
+	table.statements = {statement_in(west), statement_in(0), statement_in(west), statement_in(0)};
+	table.start_regions = {west};
+	CHECK_FALSE(world_logic_cache::StatementsTogether(table, 1, 3));
+	// split, the vehicle is replayed ahead of its trainset, with none open
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 2, 1, 3});
+
+	CHECK(world_logic_cache::KeepTogether(table, 1, 3));
+	CHECK(world_logic_cache::StatementsTogether(table, 1, 3));
+	CHECK(world_logic_cache::region_of_statement(table, 2) == 0);
+	CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 1, 2, 3});
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 1, 3));
+}
+
+TEST_CASE("a trainset whose statements have one region and one vehicles flag is together and stays as it is") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	world_logic_cache::statement_table table;
+	// 0-2: a consist standing with no driver, placed in its region; 3-5: one of the whole package; 6-8: one split by the vehicles flag
+	table.statements = {statement_in(west, true), statement_in(west, true), statement_in(west, true), statement_in(0), statement_in(0), statement_in(0), statement_in(west, true), statement_in(west), statement_in(west, true)};
+	auto const before{table.statements};
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 0, 2));
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 3, 5));
+	// past the table, or the wrong way round: nothing to keep together
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 7, 9));
+	CHECK_FALSE(world_logic_cache::KeepTogether(table, 2, 1));
+	CHECK(table.statements == before);
+
+	CHECK(world_logic_cache::KeepTogether(table, 6, 8));
+	for (std::size_t index = 6; index <= 8; ++index) {
+		CHECK(table.statements[index].region == 0);
+		CHECK_FALSE(table.statements[index].vehicles);
+	}
+}
+
+TEST_CASE("a load by regions keeps the segments of the statements it can still replay, the others go") {
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(1), statement_in(0), statement_in(2), statement_in(3)};
+	table.statements[0].segment = 0;
+	table.statements[1].segment = 1;
+	table.statements[2].segment = 1;
+	table.statements[3].segment = 2;
+	CHECK(world_logic_cache::SegmentsInUse(table, 4, {0, 3}) == std::vector<bool>{true, false, true, false});
+	CHECK(world_logic_cache::SegmentsInUse(table, 4, {2}) == std::vector<bool>{false, true, false, false});
+	// an index past the table, or a statement of a segment past those given, uses none
+	CHECK(world_logic_cache::SegmentsInUse(table, 2, {3, 7}) == std::vector<bool>{false, false});
+	CHECK(world_logic_cache::SegmentsInUse(table, 3, {}) == std::vector<bool>{false, false, false});
+}
+
+TEST_CASE("the statements kept for the regions loaded later end where they did in the whole table, with their contexts renumbered") {
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(1), statement_in(1), statement_in(2), statement_in(2), statement_in(3)};
+	std::vector<std::uint64_t> const offsets{0, 10, 0, 25, 40};
+	std::vector<std::uint32_t> const segments{0, 0, 1, 1, 1};
+	std::vector<std::uint32_t> const contexts{0, 1, 1, 2, 0};
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		table.statements[index].offset = offsets[index];
+		table.statements[index].segment = segments[index];
+		table.statements[index].context = contexts[index];
+	}
+	for (auto const x : {1.0, 2.0, 3.0}) {
+		world_logic_cache::context item;
+		item.has_offset = true;
+		item.offset_x = x;
+		table.contexts.push_back(item);
+	}
+	// each once, in any order; an index past the table is left out
+	auto const kept{world_logic_cache::KeepStatements(table, {4, 2, 0, 4, 9}, {30, 60})};
+	CHECK(kept.indices == std::vector<std::size_t>{0, 2, 4});
+	REQUIRE(kept.statements.size() == 3);
+	// the next statement of the whole table on the segment, left out or not, ends it; the last of a segment ends ahead of the end mark
+	CHECK(kept.ends == std::vector<std::uint64_t>{10, 25, 59});
+	CHECK(kept.statements[1].region == table.statements[2].region);
+	CHECK(kept.statements[1].offset == 0);
+	REQUIRE(kept.contexts.size() == 2);
+	CHECK(kept.contexts[kept.statements[0].context].offset_x == 1.0);
+	CHECK(kept.contexts[kept.statements[1].context].offset_x == 2.0);
+	CHECK(kept.contexts[kept.statements[2].context].offset_x == 1.0);
+	CHECK(kept.Find(2) == 1);
+	CHECK(kept.Find(4) == 2);
+	CHECK(kept.Find(3) == std::string::npos);
+	CHECK(kept.Find(10) == std::string::npos);
+}
+
+TEST_CASE("the tapes kept for the regions loaded later are mapped from temporary files with the same bytes, the others let go of") {
+	test::scratch_folder const folder{"kept_segments"};
+	std::vector<world_logic_cache::segment> segments(4);
+	segments[0].tape = "the tape of a region still waiting";
+	segments[1].tape = "the tape of the whole package, replayed already";
+	segments[2].tape = "";
+	segments[3].tape = "another tape still needed";
+	auto const name{folder.path("scenario.logic.eu07")};
+	auto const kept{world_logic_cache::KeepSegments(segments, {true, false, true, true}, name)};
+	CHECK(kept.held == 0);
+	CHECK(kept.dropped >= std::string_view{"the tape of the whole package, replayed already"}.size());
+	CHECK(kept.mapped >= std::string_view{"the tape of a region still waiting"}.size() + std::string_view{"another tape still needed"}.size());
+	REQUIRE(segments[0].mapped != nullptr);
+	CHECK(segments[0].tape.empty());
+	CHECK(segments[0].bytes() == "the tape of a region still waiting");
+	CHECK(segments[3].bytes() == "another tape still needed");
+	// let go of: no bytes left
+	CHECK(segments[1].mapped == nullptr);
+	CHECK(segments[1].bytes().empty());
+	// an empty tape stays as it is
+	CHECK(segments[2].mapped == nullptr);
+	CHECK(segments[2].bytes().empty());
+	// the files go with the mappings
+	segments.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
+
 TEST_CASE("an include is named by its file, its parameters, the transformations and the settings in force at it") {
 	world_logic_cache::context const plain;
 	auto const key{world_logic_cache::include_key("part.inc", {"5"}, plain, 1, false)};
@@ -1671,9 +1788,29 @@ TEST_CASE("an include is named by its file, its parameters, the transformations 
 	CHECK(world_logic_cache::settings_hash(settings) == maps);
 	settings.load_traction = false;
 	CHECK(world_logic_cache::settings_hash(settings) != maps);
+	// treegenx.classic gives other tokens to the includes of the trees; off, the caches made before it stay current
+	world_logic_cache::load_settings trees;
+	CHECK(world_logic_cache::settings_hash(trees) == world_logic_cache::settings_hash(world_logic_cache::load_settings{}));
+	trees.classicTrees = true;
+	CHECK(world_logic_cache::settings_hash(trees) != world_logic_cache::settings_hash(world_logic_cache::load_settings{}));
 }
 
 namespace {
+
+// a trainset of the statements from first to last, one of each vehicle between trainset and endtrainset, its vehicles standing in the
+// regions given
+world_logic_cache::RecordedTrainset trainset_of(std::size_t const First, std::size_t const Last, std::vector<std::uint64_t> Regions, bool const Keeps) {
+	world_logic_cache::RecordedTrainset trainset;
+	trainset.first = First;
+	trainset.last = Last;
+	trainset.regions = std::move(Regions);
+	for (auto index{First + 1}; index < Last; ++index) {
+		trainset.vehicleStatements.push_back(index);
+		trainset.vehicles.push_back(std::format("vehicle{}", index));
+	}
+	trainset.keeps = Keeps;
+	return trainset;
+}
 
 // a recording which takes over the includes a cache of another version of the scenario holds, as the loader makes it: the includes
 // noted where they open, and the runs of statements taken over
@@ -1761,6 +1898,266 @@ reusable_scenario cache_for_reuse(test::scratch_folder const &Folder, std::uint6
 }
 
 } // namespace
+
+TEST_CASE("a trainset is placed with all its statements: in the region of a consist standing with no driver, with the whole package otherwise") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	auto const north{world_logic_cache::statement_region(0.0, 20000.0)};
+	world_logic_cache::statement_table table;
+	// 0: a cell of the start region; 1-3: trainset, a vehicle, endtrainset. the vehicle stands on a track of the east at its free end,
+	// and the track it made there (TTrack::NullCreate()) gave its statement the region of the north
+	table.statements = {statement_in(west), statement_in(0), statement_in(north), statement_in(0)};
+	table.start_regions = {west};
+
+	SUBCASE("a driver: all of it with the whole package, replayed at the start in its order") {
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset_of(1, 3, {east}, true)).empty());
+		CHECK(world_logic_cache::StatementsTogether(table, 1, 3));
+		CHECK(world_logic_cache::region_of_statement(table, 2) == 0);
+		CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0, 1, 2, 3});
+	}
+	SUBCASE("no driver: all of it in the first of its regions, its vehicles parked there, its regions returned to be bound to it, and not replayed at the start") {
+		auto const regions{world_logic_cache::PlaceTrainset(table, trainset_of(1, 3, {east, east}, false))};
+		auto expected{std::vector<std::uint64_t>{east, north}};
+		std::ranges::sort(expected);
+		CHECK(regions == expected);
+		for (std::size_t index = 1; index <= 3; ++index) {
+			CHECK(table.statements[index].region == expected.front());
+			CHECK(table.statements[index].vehicles);
+		}
+		CHECK(table.parked_vehicles == std::vector<std::pair<std::string, std::uint64_t>>{{"vehicle2", expected.front()}});
+		CHECK(world_logic_cache::start_statements(table) == std::vector<std::size_t>{0});
+	}
+	SUBCASE("no driver, a statement of another region among its own: all of it with the whole package") {
+		// 1-4: trainset, a vehicle, a node of the north, endtrainset
+		table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
+		auto trainset{trainset_of(1, 4, {east}, false)};
+		trainset.vehicles.pop_back();
+		trainset.vehicleStatements.pop_back();
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset).empty());
+		CHECK(world_logic_cache::StatementsTogether(table, 1, 4));
+		CHECK(world_logic_cache::region_of_statement(table, 3) == 0);
+	}
+	SUBCASE("no driver, statements of its own besides its vehicles: all of it in the first of its regions") {
+		auto expected{std::vector<std::uint64_t>{east, north}};
+		std::ranges::sort(expected);
+		auto trainset{trainset_of(1, 3, {east}, false)};
+		std::vector<std::size_t> started{0};
+		SUBCASE("reversed ahead of its vehicles") {
+			// 1-4: trainset, reversed, the vehicle, endtrainset
+			table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
+			trainset.last = 4;
+			trainset.vehicleStatements = {3};
+		}
+		SUBCASE("left open: no endtrainset ahead of the next trainset") {
+			// 1-2: trainset, the vehicle; 3: the trainset statement of the next one
+			trainset.last = 2;
+			started = {0, 3};
+		}
+		SUBCASE("a vehicle read but not made, as of a missing .fiz") {
+			// 1-4: trainset, the vehicle not made, the vehicle, endtrainset
+			table.statements = {statement_in(west), statement_in(0), statement_in(0), statement_in(north), statement_in(0)};
+			trainset.last = 4;
+			trainset.vehicleStatements = {2, 3};
+			trainset.vehicles = {"vehicle3"};
+		}
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset) == expected);
+		for (auto index{trainset.first}; index <= trainset.last; ++index) {
+			CHECK(table.statements[index].region == expected.front());
+			CHECK(table.statements[index].vehicles);
+		}
+		CHECK(world_logic_cache::start_statements(table) == started);
+	}
+	SUBCASE("no regions recorded: with the whole package") {
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset_of(1, 3, {}, false)).empty());
+		CHECK(world_logic_cache::StatementsTogether(table, 1, 3));
+		CHECK(world_logic_cache::region_of_statement(table, 2) == 0);
+	}
+	SUBCASE("a range past the table: nothing changes") {
+		auto const before{table.statements};
+		CHECK(world_logic_cache::PlaceTrainset(table, trainset_of(2, 4, {east}, false)).empty());
+		CHECK(table.statements == before);
+	}
+}
+
+TEST_CASE("the recording of the trainsets: one left open ends with the statement ahead of the next, each with the statements of its vehicles") {
+	world_logic_cache::TrainsetRecording recording;
+	// 0: trainset, 1-2: its vehicles, no endtrainset; 3: trainset, which closes the one before as it opens (open_trainset()); 4: its
+	// vehicle; 5: endtrainset
+	recording.Open(0, false);
+	recording.AddVehicle(1);
+	recording.AddVehicle(2);
+	recording.Close(3, {});
+	recording.Open(3, true);
+	recording.AddVehicle(4);
+	recording.Close(5, {});
+	auto const &trainsets{recording.Trainsets()};
+	REQUIRE(trainsets.size() == 2);
+	CHECK(trainsets[0].first == 0);
+	CHECK(trainsets[0].last == 2);
+	CHECK(trainsets[0].vehicleStatements == std::vector<std::size_t>{1, 2});
+	CHECK(trainsets[1].first == 3);
+	CHECK(trainsets[1].last == 5);
+	CHECK(trainsets[1].vehicleStatements == std::vector<std::size_t>{4});
+}
+
+TEST_CASE("the recording of the trainsets: one left open with no vehicles isn't recorded, and the record ahead of it stays as it was") {
+	world_logic_cache::TrainsetRecording recording;
+	// 0-2: trainset, a vehicle, endtrainset; 3: trainset with no vehicles, left open (its endtrainset finds it empty and records
+	// nothing); 4: trainset; 5: a vehicle; 6: endtrainset
+	recording.Open(0, false);
+	recording.AddVehicle(1);
+	recording.Close(2, {});
+	recording.Open(3, false);
+	recording.Open(4, true);
+	recording.AddVehicle(5);
+	recording.Close(6, {});
+	auto const &trainsets{recording.Trainsets()};
+	REQUIRE(trainsets.size() == 2);
+	CHECK(trainsets[0].first == 0);
+	CHECK(trainsets[0].last == 2);
+	CHECK(trainsets[1].first == 4);
+	CHECK(trainsets[1].last == 6);
+	CHECK(trainsets[1].vehicleStatements == std::vector<std::size_t>{5});
+}
+
+TEST_CASE("the check of the trainsets puts one split by the placement with the whole package, and leaves those together alone") {
+	auto const west{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const east{world_logic_cache::statement_region(20000.0, 0.0)};
+	world_logic_cache::statement_table table;
+	// 0-3: a consist standing with no driver; 3-5 a consist with a driver, whose range takes the last statement of the one before, as
+	// that of a trainset left open without endtrainset was recorded before: its trainset statement alone
+	table.statements = {statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0), statement_in(0)};
+	std::vector const trainsets{trainset_of(0, 3, {east}, false), trainset_of(3, 5, {west}, true)};
+	for (auto const &trainset : trainsets)
+		world_logic_cache::PlaceTrainset(table, trainset);
+	CHECK_FALSE(world_logic_cache::StatementsTogether(table, 0, 3));
+	CHECK(world_logic_cache::CheckTrainsets(table, trainsets) == std::vector<std::string>{"vehicle1"});
+	CHECK(world_logic_cache::StatementsTogether(table, 0, 3));
+	CHECK(world_logic_cache::StatementsTogether(table, 3, 5));
+	CHECK(world_logic_cache::CheckTrainsets(table, trainsets).empty());
+}
+
+
+namespace {
+
+// what a statement replays: where it begins and ends, its start state, its transformations and its bytes on the tape of its segment
+struct replayed_statement {
+	std::uint64_t offset{0};
+	std::size_t end{0};
+	std::size_t line{0};
+	double offsetx{0.0};
+	std::string bytes;
+
+	friend bool operator==(replayed_statement const &, replayed_statement const &) = default;
+};
+
+std::optional<replayed_statement> replayed_of(world_logic_cache::statement_table const &Table, world_logic_cache::KeptStatements const &Kept, std::vector<world_logic_cache::segment> const &Segments, std::size_t const Index) {
+	auto const replayed{world_logic_cache::ToReplay(Table, Kept, Segments, Index)};
+	if (!replayed.has_value())
+		return std::nullopt;
+	auto const &item{*replayed->item};
+	auto const bytes{Segments[item.segment].bytes()};
+	return replayed_statement{item.offset, replayed->end, item.start.line, replayed->transformations->offset_x, std::string{bytes.substr(static_cast<std::size_t>(item.offset), replayed->end - static_cast<std::size_t>(item.offset))}};
+}
+
+} // namespace
+
+TEST_CASE("a region replayed from the statements and the tapes kept replays what it replayed from the whole table") {
+	test::scratch_folder const folder{"kept_round_trip"};
+	auto const a{world_logic_cache::statement_region(0.0, 0.0)};
+	auto const b{world_logic_cache::statement_region(20000.0, 0.0)};
+	auto const c{world_logic_cache::statement_region(0.0, 20000.0)};
+	// three regions on two segments; the last statement of the first segment is one of b, followed by one of c on the second
+	world_logic_cache::statement_table table;
+	table.statements = {statement_in(a), statement_in(b), statement_in(c), statement_in(a), statement_in(b)};
+	std::vector<std::uint64_t> const offsets{0, 10, 0, 7, 20};
+	std::vector<std::uint32_t> const segments{0, 0, 1, 1, 1};
+	std::vector<std::uint32_t> const contexts{0, 1, 1, 2, 0};
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		table.statements[index].offset = offsets[index];
+		table.statements[index].segment = segments[index];
+		table.statements[index].context = contexts[index];
+		table.statements[index].start.line = 100 + index;
+	}
+	for (auto const x : {1.0, 2.0, 3.0}) {
+		world_logic_cache::context item;
+		item.has_offset = true;
+		item.offset_x = x;
+		table.contexts.push_back(item);
+	}
+	std::vector<world_logic_cache::segment> tapes(2);
+	tapes[0].tape = "statement of a.statement of b.";
+	tapes[1].tape = "of c.. of a ...... of b, to the end of the tape.";
+	// the statements of b, which waits, and of c, which can be let go of and loaded anew; a was replayed at the start
+	std::vector<std::size_t> const kept{4, 2, 1};
+	std::vector<std::optional<replayed_statement>> before;
+	world_logic_cache::KeptStatements const none{};
+	for (std::size_t index = 0; index < table.statements.size(); ++index)
+		before.push_back(replayed_of(table, none, tapes, index));
+	REQUIRE(before[1].has_value());
+	// the last statement of the first segment ends ahead of its end mark, as the next one is on the second
+	CHECK(before[1]->end == tapes[0].tape.size() - 1);
+	CHECK_FALSE(replayed_of(table, none, tapes, 5).has_value());
+
+	auto const used{world_logic_cache::SegmentsInUse(table, tapes.size(), kept)};
+	std::vector<std::size_t> const sizes{tapes[0].tape.size(), tapes[1].tape.size()};
+	auto const keptstatements{world_logic_cache::KeepStatements(table, kept, sizes)};
+	// the table goes, as state_serializer::trimRegions() lets it go
+	world_logic_cache::statement_table emptied;
+	auto const tapesheld{world_logic_cache::KeepSegments(tapes, used, folder.path("a.logic.eu07"))};
+	CHECK(tapesheld.held == 0);
+	REQUIRE(tapes[0].mapped != nullptr);
+	REQUIRE(tapes[1].mapped != nullptr);
+	// named as the next recording of the cache, which removes those a crash left, knows them
+	for (auto const &entry : std::filesystem::directory_iterator{folder.root()}) {
+		auto const name{entry.path().filename().string()};
+		CHECK(name.starts_with("a.logic.eu07."));
+		CHECK(name.ends_with(".tape.tmp"));
+	}
+	for (auto const index : kept)
+		CHECK(replayed_of(emptied, keptstatements, tapes, index) == before[index]);
+	// a statement not kept, or past the table, is refused
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 0).has_value());
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 3).has_value());
+	CHECK_FALSE(world_logic_cache::ToReplay(emptied, keptstatements, tapes, 9).has_value());
+	tapes.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
+
+TEST_CASE("a tape whose temporary file can't be written stays in memory as it was, and no file is left") {
+	test::scratch_folder const folder{"kept_segments_unwritable"};
+	std::vector<world_logic_cache::segment> segments(1);
+	segments[0].tape = "the tape of a region still waiting";
+	auto const kept{world_logic_cache::KeepSegments(segments, {true}, folder.path("missing/scenario.logic.eu07"))};
+	CHECK(kept.mapped == 0);
+	CHECK(kept.held >= segments[0].tape.size());
+	CHECK(segments[0].mapped == nullptr);
+	CHECK(segments[0].bytes() == "the tape of a region still waiting");
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
+
+TEST_CASE("the tapes kept for the regions with trainsets chosen in the launcher are named after the cache of those trainsets") {
+	test::scratch_folder const folder{"kept_segments_trainsets"};
+	world_logic_cache::load_settings settings;
+	CHECK(world_logic_cache::file_name(folder.path(), "a.scn", settings) == world_logic_cache::file_name(folder.path(), "a.scn"));
+	settings.trainset_overrides = "12=trainset none t1 0 0 endtrainset;";
+	auto const cache{world_logic_cache::file_name(folder.path(), "a.scn", settings)};
+	CHECK(cache == world_logic_cache::file_name(folder.path(), "a.scn", true));
+	std::vector<world_logic_cache::segment> segments(1);
+	segments[0].tape = "the tape of a region still waiting";
+	REQUIRE(world_logic_cache::KeepSegments(segments, {true}, cache).mapped > 0);
+	// on Windows the file stays while it is mapped; on Linux it is unlinked once mapped, so its name is also checked as given
+	for (auto const &entry : std::filesystem::directory_iterator{folder.root()})
+		CHECK(entry.path().filename().string().starts_with("a.trainsets.logic.eu07."));
+	auto const tape{std::filesystem::path{world_logic_cache::TapeFileName(cache)}.filename().string()};
+	CHECK(tape.starts_with("a.trainsets.logic.eu07."));
+	segments.clear();
+	CHECK(std::filesystem::is_empty(folder.root()));
+	// the file a crash would have left goes as the cache of the trainsets records
+	folder.write(tape, "tape");
+	world_logic_cache::RemoveStaleTapeFiles(cache);
+	CHECK(std::filesystem::is_empty(folder.root()));
+}
 
 TEST_CASE("a scenario file changed with its includes as they were takes over their shared segments, and replays as recorded whole") {
 	test::scratch_folder const folder{"logic_reuse"};

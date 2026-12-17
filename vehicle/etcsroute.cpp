@@ -186,7 +186,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	message.authority = authority;
 	yieldToTracks(walk.signalSpeeds, Facts, walk.end);
 	// the speed in force: the least of the track, the speed events and the signals passed
-	std::vector<double> places{0.0};
+	std::vector places{0.0};
 	std::array<std::vector<RouteSpeed> const *, 3> const layers{&Facts.trackSpeeds, &walk.eventSpeeds, &walk.signalSpeeds};
 	for (auto const *layer : layers)
 		for (auto const &step : *layer)
@@ -216,17 +216,20 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 
 std::optional<RouteEvent> RouteEventOf(TCommandType const Command, double const Value1, double const Value2, double const At)
 {
+	using enum TCommandType;
+	using enum RouteEvent::Kind;
+
 	switch (Command)
 	{
-	case TCommandType::cm_SetVelocity: return RouteEvent{At, RouteEvent::Kind::signal, Value1, Value2};
-	case TCommandType::cm_SectionVelocity:
-	case TCommandType::cm_RoadVelocity: return RouteEvent{At, RouteEvent::Kind::speed, Value1, Value2};
-	case TCommandType::cm_ShuntVelocity:
+	case cm_SetVelocity: return RouteEvent{At, signal, Value1, Value2};
+	case cm_SectionVelocity:
+	case cm_RoadVelocity: return RouteEvent{At, speed, Value1, Value2};
+	case cm_ShuntVelocity:
 		if (Value1 == 0.0)
-			return RouteEvent{At, RouteEvent::Kind::shuntingStop, 0.0, 0.0};
-		return RouteEvent{At, RouteEvent::Kind::signal, 0.0, 0.0, true};
-	case TCommandType::cm_PointVelocity: return RouteEvent{At, RouteEvent::Kind::crossingDisc, Value1, Value2};
-	case TCommandType::cm_SetProximityVelocity: return RouteEvent{At, RouteEvent::Kind::crossingDisc, Value2, Value1};
+			return RouteEvent{At, shuntingStop, 0.0, 0.0};
+		return RouteEvent{At, signal, 0.0, 0.0, true};
+	case cm_PointVelocity: return RouteEvent{At, crossingDisc, Value1, Value2};
+	case cm_SetProximityVelocity: return RouteEvent{At, crossingDisc, Value2, Value1};
 	default: return std::nullopt;
 	}
 }

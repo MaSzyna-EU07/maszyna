@@ -322,7 +322,7 @@ void scenarioloader_ui::generate_gradient_tex()
 {
 	constexpr int image_width = 1;
 	constexpr int image_height = 1024;
-	const auto image_data = new char[image_width * image_height * 4];
+	std::vector<char> image_data(image_width * image_height * 4);
 	for (int x = 0; x < image_width; x++)
 		for (int y = 0; y < image_height; y++)
 		{
@@ -338,9 +338,7 @@ void scenarioloader_ui::generate_gradient_tex()
 	options.nearest = true;
 	std::uint64_t image_texture{0};
 	if (auto *renderer{GfxRenderer->GetImguiRenderer()})
-		image_texture = renderer->Create_Image(reinterpret_cast<std::uint8_t const *>(image_data), image_width, image_height, options);
-
-	delete[] image_data;
+		image_texture = renderer->Create_Image(reinterpret_cast<std::uint8_t const *>(image_data.data()), image_width, image_height, options);
 
 	m_gradient_overlay_width = image_width;
 	m_gradient_overlay_height = image_height;

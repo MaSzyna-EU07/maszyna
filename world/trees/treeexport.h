@@ -9,11 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// a tree written as a text model (.t3d) of the game, to be looked at as it is: a static model, a time of the year chosen at writing,
-// the levels of detail as submodels drawn at their distances. this is the way to see the generator before the renderer draws its
-// trees itself; the model is plain, without the wind and the changes of the season. engine-free
+// a tree written as a text model (.t3d) of the game, which the game loads as any other model: made for one time of the year (the
+// leaves it keeps, the colours of its textures), the levels of detail as submodels drawn at their distances, and how each vertex
+// goes in the wind in its userdata (sway_of(), tree_sway.glsl). engine-free
 
 #include <ostream>
+#include <string_view>
 #include <vector>
 
 #include "world/trees/treemesh.h"
@@ -71,6 +72,10 @@ inline constexpr float sway_period{628.318530718f};
 float sway_reach(glm::vec4 const &Userdata);
 // where the wind takes a vertex, m, in the world (y up). Wind: m/s; Time: s; Place: of the tree in the world, x and z
 glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float Time, glm::vec2 const &Place);
+
+// a submodel of a tree of the generator written once and drawn from both sides, its faces not culled: the leaves and the twigs of a
+// bare crown, lit as one body (mesh_part::lit_as_crown). Submodel: its name as write_t3d() gives it
+bool seen_from_both_sides(std::string_view Submodel);
 
 // the levels of detail of one tree in the text model format
 void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species const &Species, export_settings const &Settings);

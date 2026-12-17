@@ -19,6 +19,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
@@ -34,6 +35,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -154,9 +156,6 @@ void TSubModel::SetVisibilityLevel(float const Level, bool const Includechildren
 // sets light level (alpha component of illumination color) to specified value
 void TSubModel::SetLightLevel(glm::vec4 const &Level, bool const Includechildren, bool const Includesiblings)
 {
-	/*
-	f4Emision = Level;
-	*/
 	f4Diffuse = {Level.r, Level.g, Level.b, f4Diffuse.a};
 	f4Emision.a = Level.a;
 	if (true == Includesiblings)
@@ -345,7 +344,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else if (light == "false")
 			fLight = -1.0; // zawsze ciemy
 		else
-			fLight = std::stod(light);
+			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
 	};
 	if (eType == TP_FREESPOTLIGHT)
 	{
@@ -482,12 +481,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else
 		{
 			Name_Material(material);
-			/*
-			            if( material.find_first_of( "/" ) == material.npos ) {
-			                // jeśli tylko nazwa pliku, to dawać bieżącą ścieżkę do tekstur
-			                material.insert( 0, Global.asCurrentTexturePath );
-			            }
-			*/
 			m_material = GfxRenderer->Fetch_Material(material);
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
@@ -507,17 +500,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	if (m_material > 0)
 	{
 		const IMaterial *mat = GfxRenderer->Material(m_material);
-		/*
-		        // if material does have opacity set, replace submodel opacity with it
-		        if (mat.opacity)
-		        {
-		            iFlags &= ~0x30;
-		            if (*mat.opacity == 0.0f)
-		                iFlags |= 0x20; // translucent
-		            else
-		                iFlags |= 0x10; // opaque
-		        }
-		*/
 		// and same thing with selfillum
 		if (mat->GetSelfillum())
 			fLight = *mat->GetSelfillum();
@@ -565,7 +547,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 
 			token = parser.getToken<std::string>();
 		}
-		if (token == "numindices:") // optional block, potentially preceeding vertex list
+		if (token == "numindices:") // optional block, potentially preceding vertex list
 		{
 			m_geometry.index_count = parser.getToken<int>(false);
 			Indices.resize(m_geometry.index_count);
@@ -716,11 +698,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 									wsp[adjacenvertextidx] = vertexidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
-								/*
-								else {
-								    ErrorLog( "Bad model: opposite normals in the same smoothing group, check sub-model \"" + pName + "\" for two-sided faces and/or scaling", logtype::model );
-								}
-								*/
 								// i szukanie od kolejnego trójkąta
 								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
 							}
@@ -842,7 +819,7 @@ basic_vertex *TSubModel::TrianglePtr(int tex, int pos, glm::vec3 const &Ambient,
             s = s->Next;
     }
     if (!s)
-        return NULL; // coś nie tak poszło
+        return nullptr; // coś nie tak poszło
     if (!s->Vertices)
     { // utworznie tabeli trójkątów
         s->Vertices = new basic_vertex[s->iNumVerts];
@@ -1204,14 +1181,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 struct ToLower
 {
 	char operator()(char input)
@@ -1223,9 +1192,6 @@ struct ToLower
 TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 {
 	TSubModel *result;
-	// std::transform(search.begin(),search.end(),search.begin(),ToLower());
-	// search=search.LowerCase();
-	// AnsiString name=AnsiString();
 	std::string search_lc = search;
 	if (i)
 		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
@@ -1300,11 +1266,9 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wMinute * 6.0f + (float)simulation::Time.second() * 0.1f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours: // godziny płynnie 12h/360°
-	                          // glRotatef(GlobalTime->hh*30.0+GlobalTime->mm*0.5+GlobalTime->mr/120.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians(2.0f * (float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours24: // godziny płynnie 24h/360°
-	                            // glRotatef(GlobalTime->hh*15.0+GlobalTime->mm*0.25+GlobalTime->mr/240.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians((float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
@@ -1317,7 +1281,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	}
 	break;
 	case TAnimType::at_Wind: // ruch pod wpływem wiatru (wiatr będziemy liczyć potem...)
-		m = glm::rotate(m, glm::radians(1.5f * (float)sin(M_PI * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
+		m = glm::rotate(m, glm::radians(1.5f * (float)sin(std::numbers::pi * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Sky: // animacja nieba
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
@@ -1346,6 +1310,8 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		} while (sm);
 	}
 	break;
+	default:
+		break;
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{
@@ -1573,18 +1539,6 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 	f4Ambient = glm::vec4(Ambient, 1.0f);
 	f4Diffuse = glm::vec4(Diffuse, 1.0f);
 	f4Specular = glm::vec4(Specular, 1.0f);
-	/*
-	    int i;
-	    if (a)
-	        for (i = 0; i < 4; ++i)
-	            f4Ambient[i] = a[i] / 255.0;
-	    if (d)
-	        for (i = 0; i < 4; ++i)
-	            f4Diffuse[i] = d[i] / 255.0;
-	    if (s)
-	        for (i = 0; i < 4; ++i)
-	            f4Specular[i] = s[i] / 255.0;
-	*/
 };
 
 bool TSubModel::is_emitter() const
@@ -1974,20 +1928,34 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
+
+// the square of the distance the submodels of a model drawn from 0 end at, the nearest of them: where the nearest level of detail of
+// a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model). 0 without one
+float nearest_level_end(TSubModel const *Root)
+{
+	auto result{std::numeric_limits<float>::max()};
+	for (auto const *submodel{Root}; submodel != nullptr; submodel = submodel->Next)
+	{
+		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist > 0.f))
+			result = std::min(result, submodel->fSquareMaxDist);
+	}
+	return (result < std::numeric_limits<float>::max() ? result : 0.f);
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 {
 	// wczytanie modelu z pliku
-	/*
-	    // NOTE: disabled, this work is now done by the model manager
-	    std::string name = ToLower(FileName);
-	    // trim extension if needed
-	    if( name.rfind( '.' ) != std::string::npos )
-	    {
-	        name.erase(name.rfind('.'));
-	    }
-	*/
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
@@ -2035,7 +2003,9 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
+	m_nearestlevelend = (m_sways ? nearest_level_end(Root) : 0.f);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)
@@ -2903,11 +2873,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 		if (materialindex < t->size())
 		{
 			m_materialname = t->at(materialindex);
-			/*
-			            if( m_materialname.find_last_of( "/" ) == std::string::npos ) {
-			                m_materialname = Global.asCurrentTexturePath + m_materialname;
-			            }
-			*/
 			m_material = GfxRenderer->Fetch_Material(m_materialname);
 			// if we don't have phase flags set for some reason, try to fix it
 			if (!(iFlags & 0x30) && m_material != null_handle)
@@ -2926,17 +2891,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 			if (m_material != null_handle)
 			{
 				IMaterial const *mat = GfxRenderer->Material(m_material);
-				/*
-				                // if material does have opacity set, replace submodel opacity with it
-				                if (mat.opacity)
-				                {
-				                    iFlags &= ~0x30;
-				                    if (*mat.opacity == 0.0f)
-				                        iFlags |= 0x20; // translucent
-				                    else
-				                        iFlags |= 0x10; // opaque
-				                }
-				*/
 				// replace submodel selfillum with material one
 				if (mat->GetSelfillum())
 				{
@@ -3135,7 +3089,6 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 	while (token != "" || parser.eof())
 	{
 		std::string parent;
-		// parser.getToken(parent);
 		parser.getTokens(1, false); // nazwa submodelu nadrzędnego bez zmieny na małe
 		parser >> parent;
 		if (parent == "")

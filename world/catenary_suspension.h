@@ -79,6 +79,7 @@ struct suspension {
     // słup stawia inny wpis w tym samym miejscu (trzeci wysięgnik przy rozstawionych, w osi słupa): ten tylko z niego korzysta
     bool   shared_pole { false };
     bool   above_pole { false };         // mocowania mogą wyjść ponad najwyższe położenie na słupie (uchwyt liny wyżej; słupy za niskie - tymczasowo)
+    bool   no_y { false };               // bez podwieszenia Y przy tym słupie, choć typ sieci je przewiduje ("no_y"; użytkownik 2026-12-13)
     // górne mocowanie (odciągu) przesunięte w pionie względem karty, ±2,5 m (Jan 2026-10-26, ±0,5 → ±2,5 m 2026-11-18, wysięgniki rurowe): solver dobiera do niego
     // krótszą albo dłuższą rurę / pręt odciągu z tej samej rodziny części; wpis "stay_shift <m>"
     double stay_shift { 0.0 };
@@ -202,7 +203,7 @@ inline int sign_skins( sign_kind const &Kind ) {
 
 // rozbiórka: nazwy stanów w pliku (0..3) i odczyt; -1 - nie ma takiej nazwy
 char const *dismantled_name( int State );
-int dismantled_of( std::string const &Name );
+int dismantled_of( std::string_view Name );
 // rozbiórka kotwienia (wpis "dismantled" kotwienia, 0..4): intact, cut, looted, gone, construction; -1 - nie ma takiej nazwy
 std::string anchor_wreck_name( int State );
 int anchor_wreck_of( std::string const &Name );
@@ -254,7 +255,7 @@ struct chain {
     // izolatory sekcyjne: w przęśle za podwieszeniem "after", rodzaj "resin" (żywiczny; na jeden albo dwa przewody wg typu sieci) albo
     // "ceramic"; przęsła za nim zasila "power" (puste - zasilacz łańcucha). Domyślnie w połowie przęsła, "at" - odległość od podwieszenia
     // "after" wzdłuż przęsła w metrach (Jan 2026-10-30: do przestawiania). Wpis "insulator <podwieszenie> <rodzaj> <zasilacz|-> [at <m>]"
-    // przed "suspensions"
+    // [skin <tekstura>] [name <nazwa>] przed "suspensions"
     struct section_insulator {
         std::string after;
         std::string kind { "resin" };
@@ -263,6 +264,8 @@ struct chain {
         // tekstura (Jan 2026-12-02, "skin <tekstura>" po "at", siec_trakcyjna/siec_*): pusta - wg stanu drutów łańcucha ("state":
         // nowe - siec_new, przejściowe - siec_used, zaśniedziałe - siec_old); z wpisem - np. izolator wymieniony na nowy
         std::string skin;
+        // nazwa do odróżniania na liście (użytkownik 2026-12-13, "name <nazwa>" na końcu wpisu); pusta - bez nazwy, jak dotąd
+        std::string name;
     };
     std::vector<section_insulator> insulators;
     // druga sieć wysięgnika (Jan 2026-10-30, przęsła naprężenia: 102x - druga lina i drugi przewód, 117x/118x, 0115/0116, 0135/0136,
@@ -277,6 +280,9 @@ struct chain {
     // sekcyjny), bez niego domyślna
     bool isolated[ 2 ] { false, false };
     double isolated_at[ 2 ] { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
+    // izolatory izolowanego przęsła naprężenia bez rysowania (użytkownik 2026-12-13: na szlaku na odejściu do kotwy nie ma się już gdzie
+    // zewrzeć): przęsło dalej izolowane, bez izolatorów i przerwy w drutach. Wpis "isolated start|end [at <m>] hidden"
+    bool isolated_hidden[ 2 ] { false, false };
     // bieżnia wspólna ustawiona ręcznie dla jednego przęsła (Jan 2026-11-04, rozjazdy: pantograf szuka wtedy co chwilę najniższego
     // przewodu nad sobą zamiast trzymać się przewodu uciekającego do kotwienia): przęsło za podwieszeniem <nazwa> albo "start"
     // (przęsło od kotwienia początkowego), on = zawsze, off = nigdy; bez wpisu - wykrywane samo. Wpis "shared <nazwa|start> on|off",
@@ -441,8 +447,10 @@ struct earthing {
     std::string name;
     double      range_max { 1000.0 };
     double      range_min { 0.0 };
-    std::string from, to;                   // sekcja: pierwszy i ostatni słup (puste - lista "poles")
-    std::string start, end;                 // rodzaje końców: anchor, plain, split albo puste
+    std::string from;                       // sekcja: pierwszy i ostatni słup (puste - lista "poles")
+    std::string to;
+    std::string start;                      // rodzaje końców: anchor, plain, split albo puste
+    std::string end;
     std::string line;                       // przewód (wpis earthing_line, "line <nazwa>"); pusty - pierwszy (AFL120 uszynienia)
     bool section() const { return false == from.empty() && false == to.empty(); }
     std::vector<std::string> poles;
@@ -458,7 +466,7 @@ struct earthing {
     }
     // zapisuje ustawienia słupa (domyślne usuwają wpis)
     void set_holder( earthing_holder const &Holder ) {
-        holders.erase( std::remove_if( holders.begin(), holders.end(), [ & ]( earthing_holder const &H ) { return H.pole == Holder.pole; } ), holders.end() );
+        std::erase_if( holders, [ &Holder ]( earthing_holder const &H ) { return H.pole == Holder.pole; } );
         if( false == Holder.plain() ) { holders.push_back( Holder ); }
     }
 };
@@ -475,14 +483,24 @@ struct disconnector {
     double range_min { 0.0 };
     std::string number;                     // numer z planu sekcjonowania (np. 19, 101, 10 - zasilaczowy); pusty - bez numeru
     int state { 0 };                        // 0 - zamknięty, 1 - otwarty, 2 - uszyniony
-    std::string from_chain, from_point;
-    std::string to_chain, to_point;         // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
+    std::string from_chain;
+    std::string from_point;
+    std::string to_chain;
+    std::string to_point;                   // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
     // zespół odłącznika na słupie (karty 83-0661...0677, użytkownik 2026-11-22: na razie zaślepki zamiast modeli): karta, słup (podwieszenie,
     // na którego słupie stoi; puste - from_point), wysokość zacisków nad główką szyny (ujemna - nad szczytem słupa). Bez karty - jak dotąd
     // sam znak w edytorze. Połączenia linek wg kart 0641 (między sekcjami), 0643/0644 (po bramce), 0655 (kabel)
     std::string card;
     std::string on;
     double height { -1.0 };
+    // przyłącze linki do przewodów łańcucha "od" / "do": m od słupa punktu w planie, w przęśle za nim (przy ostatnim - przed nim);
+    // ujemne - w przęśle po drugiej stronie słupa (użytkownik 2026-12-13: przesuwane jak połączenia między sekcjami, do ±2 m).
+    // Wpisy "from_at <m>" / "to_at <m>", bez nich 1,5 m jak dotąd
+    double from_at { 1.5 };
+    double to_at { 1.5 };
+    // zespół równoległy do toru (karty parzyste) na drugim boku słupa ("other_side"; użytkownik 2026-12-13: poprzeczne stoją z tyłu
+    // słupa, równoległe z boku, z przodu praktycznie nie ma)
+    bool other_side { false };
 };
 char const *disconnector_state_name( int State );
 
@@ -518,7 +536,8 @@ struct substation {
 double constexpr kSubstationTrip { 3000.0 };
 double constexpr kCabinTrip { 2400.0 };
 inline double outlet_trip( substation const &Station, substation_outlet const &Outlet ) {
-    return Outlet.trip > 0.0 ? Outlet.trip : ( Station.cabin ? kCabinTrip : kSubstationTrip );
+    if( Outlet.trip > 0.0 ) { return Outlet.trip; }
+    return Station.cabin ? kCabinTrip : kSubstationTrip;
 }
 
 struct suspension_file {
