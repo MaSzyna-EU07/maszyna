@@ -37,7 +37,7 @@ bool blank(char const Letter)
 	return Letter == ' ' || Letter == '\t' || Letter == '\r' || Letter == '\n' || Letter == ';';
 }
 
-// where the comment starting at At ends: past its end of line (//) or its */ (/*)
+// where the comment starting at At ends: past its end of line (a line comment) or past its closing mark (a block comment)
 std::size_t pastComment(std::string_view const Text, std::size_t const At)
 {
 	if (Text.substr(At, 2) == "//")
