@@ -715,7 +715,7 @@ std::pair<char const *, char const *> const kBrace[]{{"link", "6506-01"}, {"link
 
 bool has_brace(catenary::suspension const &Data)
 {
-	return std::any_of(Data.overrides.begin(), Data.overrides.end(), [](std::pair<std::string, std::string> const &O) { return O.first == "link"; });
+	return std::ranges::any_of(Data.overrides, [](std::pair<std::string, std::string> const &O) { return O.first == "link"; });
 }
 
 void set_brace(catenary::suspension &Data, bool const On)
@@ -779,7 +779,7 @@ void keep_lifted(catenary::suspension const &Current, catenary::suspension &Data
 		return;
 	Data.above_pole = true;
 	Data.has_rope = Current.has_rope;
-	std::copy(std::begin(Current.rope), std::end(Current.rope), Data.rope);
+	std::ranges::copy(Current.rope, Data.rope);
 	Data.at[0] = Current.at[0];
 	Data.at[2] = Current.at[2];
 }
@@ -817,7 +817,7 @@ int pole_in_the_way(glm::dvec3 const &Point, std::vector<std::size_t> const &Own
 	auto const *catalog{catenary_scene_catalog()};
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
 	{
-		if (std::find(Own.begin(), Own.end(), index) != Own.end())
+		if (std::ranges::find(Own, index) != Own.end())
 			continue;
 		auto const *data{catenary_scene_get(index)};
 		if (data == nullptr || false == data->has_pole)
@@ -1273,10 +1273,10 @@ std::vector<std::string> catenary_skins(std::string const &Prefix)
 			if (file->path().stem().string() == "siec")
 				continue;
 			auto const name{"siec_trakcyjna/" + file->path().stem().string()};
-			if (std::find(names.begin(), names.end(), name) == names.end())
+			if (std::ranges::find(names, name) == names.end())
 				names.push_back(name);
 		}
-		std::sort(names.begin(), names.end());
+		std::ranges::sort(names);
 	}
 	std::vector<std::string> result;
 	for (auto const &name : names)
@@ -1761,7 +1761,7 @@ bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3
 	for (auto const &pole : catalog->poles())
 		if (beam != nullptr && catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
 			drops.emplace_back(rank(pole.second.drop) * 1000.0 + pole.second.length, pole.first);
-	std::sort(drops.begin(), drops.end());
+	std::ranges::sort(drops);
 	if (drops.empty())
 	{
 		Spot.card = 0;
@@ -1883,7 +1883,7 @@ int catenary_editor::pole_holds(catenary::suspension const &Data) const
 	if (scheme == nullptr)
 		return 0;
 	// the arm set swapped by hand on this pole counts, not the one of the card
-	if (auto const own{std::find_if(Data.overrides.begin(), Data.overrides.end(), [](auto const &O) { return O.first == "arms"; })}; own != Data.overrides.end())
+	if (auto const own{std::ranges::find_if(Data.overrides, [](auto const &O) { return O.first == "arms"; })}; own != Data.overrides.end())
 		return catenary_scene_structures().arms_contacts(own->second);
 	return catenary_scene_structures().contacts_of(*scheme);
 }
@@ -3482,7 +3482,7 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 	for (auto const &entry : catalog->poles())
 		if (catalog->drops_interchangeable(entry.second.drop, own->drop))
 			drops.emplace_back(entry.second.length, entry.first);
-	std::sort(drops.begin(), drops.end());
+	std::ranges::sort(drops);
 	auto const take = [&](std::string const &Name) {
 		catenary_compose(Spot, distance - 0.5 * catalog->pole(Name)->depth(0.0), magnitude, toward, Name);
 		Spot.data.pole[1] = beambottom;
@@ -3495,7 +3495,7 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 			break;
 		catenary::cantilever_result probe;
 		catenary_scene_probe(Spot.data, probe);
-		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+		if (std::ranges::none_of(probe.warnings, [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
 		{
 			chosen = true;
 			break;
@@ -3599,7 +3599,7 @@ void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t
 			++failed;
 			continue;
 		}
-		if (false == Flip && (spot->by_switch || std::find(overlapping.begin(), overlapping.end(), index) != overlapping.end()))
+		if (false == Flip && (spot->by_switch || std::ranges::find(overlapping, index) != overlapping.end()))
 		{
 			++skipped;
 			continue;
@@ -4312,7 +4312,7 @@ void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspensi
 	auto const plane{Current.has_spread ? glm::dvec3{Current.spread[0], Current.pole[1], Current.spread[2]} : pole_of(Current)};
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
 	catenary_compose(Spot, glm::dot(plan_of(plane) - plan_of(Spot.axis), right) - 0.5 * own->depth(0.0), Stagger, Toward, Current.pole_type);
-	std::copy(std::begin(Current.pole), std::end(Current.pole), Spot.data.pole);
+	std::ranges::copy(Current.pole, Spot.data.pole);
 	Spot.data.has_spread = Current.has_spread;
 	Spot.data.spread = Current.spread;
 }
@@ -4482,7 +4482,7 @@ bool nested_pair(std::size_t const Index, std::size_t &Outer, std::size_t &Inner
 	}
 	if (same.size() < 2)
 		return false;
-	std::sort(same.begin(), same.end(), [](auto const &L, auto const &R) { return L.first > R.first; });
+	std::ranges::sort(same, [](auto const &L, auto const &R) { return L.first > R.first; });
 	Outer = same[0].second;
 	Inner = (Index == Outer ? same[1].second : Index);
 	return true;
@@ -4726,7 +4726,7 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::si
 		if (pair.second == sourcedata.name && pair.first != sourcedata.name)
 			moved.push_back(pair.first);
 	auto &pairs{changed.messenger_from};
-	pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return std::find(moved.begin(), moved.end(), Pair.first) != moved.end(); }), pairs.end());
+	std::erase_if(pairs, [&](auto const &Pair) { return std::ranges::find(moved, Pair.first) != moved.end(); });
 	for (auto const &name : moved)
 		if (std::find(changed.suspensions.begin(), changed.suspensions.end(), name) != changed.suspensions.end())
 			pairs.emplace_back(name, data.name);
@@ -5089,7 +5089,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 		data.name = catenary_scene_new_anchor_name(file);
 		data.network = chain->type;
 		data.pole_type = spot.data.pole_type;
-		std::copy(std::begin(spot.data.pole), std::end(spot.data.pole), data.pole);
+		std::ranges::copy(spot.data.pole, data.pole);
 		// a pole already standing near the place of the card (by the same track, on the side of the poles): the anchor goes on it
 		{
 			constexpr double kAnchorSnap{6.0};
@@ -5109,11 +5109,11 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 					best = gap;
 					data.on = other->name;
 					data.pole_type = other->pole_type;
-					std::copy(std::begin(other->pole), std::end(other->pole), data.pole);
+					std::ranges::copy(other->pole, data.pole);
 				}
 			}
 		}
-		std::copy(std::begin(toward->at), std::end(toward->at), data.toward.begin());
+		std::ranges::copy(toward->at, data.toward.begin());
 		data.distance = 700.0;
 		data.color = "szary";
 		data.top_color = "zolty";
@@ -5586,7 +5586,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		// as a click on the insulator model: the pole before it, on the poles page (its insulator and the power source after it)
 		auto const chain{static_cast<std::size_t>(Intent.index)};
 		auto const marks{catenary_chain_insulators(chain)};
-		auto const found{std::find_if(marks.begin(), marks.end(), [&](catenary_insulator_mark const &Mark) { return static_cast<int>(Mark.span) == Intent.path; })};
+		auto const found{std::ranges::find_if(marks, [&](catenary_insulator_mark const &Mark) { return static_cast<int>(Mark.span) == Intent.path; })};
 		catenary_chain_show(Intent.index);
 		catenary_choose_page(0);
 		if (found != marks.end())
@@ -5660,7 +5660,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 			auto data{*anchor};
 			data.on = carrier->name;
 			data.pole_type = carrier->pole_type;
-			std::copy(std::begin(carrier->pole), std::end(carrier->pole), data.pole);
+			std::ranges::copy(carrier->pole, data.pole);
 			catenary_change before;
 			before.group = ++tool.group;
 			before.anchor = true;
@@ -5760,7 +5760,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 			data.gantry = gantry->name;
 			data.mast = mast;
 			data.pole_type = gantry->masts[mast];
-			std::copy(std::begin(gantry->points[mast]), std::end(gantry->points[mast]), data.pole);
+			std::ranges::copy(gantry->points[mast], data.pole);
 			catenary_change before;
 			before.group = ++tool.group;
 			before.anchor = true;
@@ -6039,7 +6039,7 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 	auto part = [&](std::size_t const From, std::size_t const To, bool const Start) {
 		catenary::chain result{before};
 		result.suspensions.assign(list.begin() + static_cast<std::ptrdiff_t>(From), list.begin() + static_cast<std::ptrdiff_t>(To));
-		auto const has = [&](std::string const &Name) { return std::find(result.suspensions.begin(), result.suspensions.end(), Name) != result.suspensions.end(); };
+		auto const has = [&](std::string const &Name) { return std::ranges::find(result.suspensions, Name) != result.suspensions.end(); };
 		if (Start)
 		{
 			result.anchor_end.clear();
@@ -6053,12 +6053,12 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 		if (false == has(result.middle))
 			result.middle.clear();
 		auto &pairs{result.messenger_from};
-		pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return false == has(Pair.first); }), pairs.end());
+		std::erase_if(pairs, [&](auto const &Pair) { return false == has(Pair.first); });
 		auto &nets{result.second_net};
-		nets.erase(std::remove_if(nets.begin(), nets.end(), [&](std::string const &Name) { return false == has(Name); }), nets.end());
+		std::erase_if(nets, [&](std::string const &Name) { return false == has(Name); });
 		// a section insulator stays in a span of this part (not after its last pole)
 		auto &insulators{result.insulators};
-		insulators.erase(std::remove_if(insulators.begin(), insulators.end(), [&](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); }), insulators.end());
+		std::erase_if(insulators, [&](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
 		if (false == result.parallel.empty() && result.suspensions.size() < 2)
 			result.parallel.clear();
 		return result;
@@ -6984,7 +6984,7 @@ void catenary_editor::render_catenary_earthing_ui()
 				std::vector<double> distances;
 				if (following != nullptr && catenary_earthing_route(catenary_earthing_file(index), data.from, following->to, names, distances))
 				{
-					auto const at{static_cast<std::size_t>(std::find(names.begin(), names.end(), data.to) - names.begin())};
+					auto const at{static_cast<std::size_t>(std::ranges::find(names, data.to) - names.begin())};
 					auto const move = [&](int const By) {
 						auto const target{static_cast<long>(at) + By};
 						if (target < 1 || target + 2 >= static_cast<long>(names.size()))
@@ -7600,7 +7600,7 @@ void catenary_editor::render_catenary_power_ui()
 				}
 				// a disconnector across this insulator: from the pole before it to the next one of the chain
 				{
-					auto const listed{std::find(data->suspensions.begin(), data->suspensions.end(), mark.after)};
+					auto const listed{std::ranges::find(data->suspensions, mark.after)};
 					auto const file{catenary_chain_file(chain)};
 					auto exists{false};
 					for (std::size_t other = 0; other < catenary_disconnector_size(); ++other)
@@ -8922,7 +8922,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 				data.pole[1] = rail;
 		}
 	}
-	std::copy(std::begin(last->at), std::end(last->at), data.toward.begin());
+	std::ranges::copy(last->at, data.toward.begin());
 	// from the middle anchor: half of the chain, by default
 	double length{0.0};
 	for (std::size_t k = 1; k < members.size(); ++k)
@@ -10385,7 +10385,7 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 	auto const previous{*before};
 	double rope[3]{previous.at[0], previous.at[1] + 0.5, previous.at[2]};
 	if (previous.has_rope)
-		std::copy(std::begin(previous.rope), std::end(previous.rope), rope);
+		std::ranges::copy(previous.rope, rope);
 	glm::dvec3 const start{rope[0], rope[1], rope[2]};
 	catenary_spot spot;
 	{
@@ -10882,7 +10882,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				{
 					auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(tool.file))};
 					auto const files{catenary_scene_files()};
-					auto const known{std::find(files.begin(), files.end(), std::string{tool.file}) != files.end()};
+					auto const known{std::ranges::find(files, std::string{tool.file}) != files.end()};
 					auto const fresh{catenary_scene_new_files()};
 					auto const created{known && std::find(fresh.begin(), fresh.end(), std::string{tool.file}) != fresh.end()};
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{}};
@@ -11261,7 +11261,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 								list.push_back(name);
 						if (list.size() < 2)
 							continue;
-						auto const own{std::find_if(data->overrides.begin(), data->overrides.end(), [&](auto const &O) { return O.first == role; })};
+						auto const own{std::ranges::find_if(data->overrides, [&](auto const &O) { return O.first == role; })};
 						auto const current{own != data->overrides.end() ? own->second : std::string()};
 						// automatic: the card's one, or the one the mounts moved by hand take; any one of the list is forced, the card's too
 						// (the user 2026-11-18: with the mounts moved the card's tube was replaced and couldn't be picked back)
@@ -11676,7 +11676,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 					for (auto const &[role, card] : roles)
 					{
 						insulators = fitting(card);
-						auto const own{std::find_if(data->overrides.begin(), data->overrides.end(), [&](auto const &O) { return O.first == role; })};
+						auto const own{std::ranges::find_if(data->overrides, [&](auto const &O) { return O.first == role; })};
 						auto const current{own != data->overrides.end() ? own->second : std::string()};
 						// nothing fits in its place: no list (unless an older override has to be taken back)
 						if (insulators.empty() && current.empty())
@@ -11826,10 +11826,10 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 	if (chain == nullptr || data == nullptr || data->name.empty())
 		return;
 	auto const &list{chain->suspensions};
-	auto const found{std::find(list.begin(), list.end(), data->name)};
+	auto const found{std::ranges::find(list, data->name)};
 	if (found == list.end() || found + 1 == list.end())
 		return; // the last pole: no span after it in the chain
-	auto const existing{std::find_if(chain->insulators.begin(), chain->insulators.end(), [&](auto const &Insulator) { return Insulator.after == data->name; })};
+	auto const existing{std::ranges::find_if(chain->insulators, [&](auto const &Insulator) { return Insulator.after == data->name; })};
 	auto has{existing != chain->insulators.end()};
 	auto changed{*chain};
 	auto update{false};
@@ -11840,14 +11840,14 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 		if (has)
 			changed.insulators.push_back({data->name, "resin", {}});
 		else
-			changed.insulators.erase(std::remove_if(changed.insulators.begin(), changed.insulators.end(), [&](auto const &Insulator) { return Insulator.after == data->name; }), changed.insulators.end());
+			std::erase_if(changed.insulators, [&](auto const &Insulator) { return Insulator.after == data->name; });
 		update = true;
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("A section insulator in the span after this pole, in its middle or where set below: the spans after it can take another power source (another section). Placeholder shapes until the models are made"));
 	if (has && existing != chain->insulators.end())
 	{
-		auto &own{*std::find_if(changed.insulators.begin(), changed.insulators.end(), [&](auto const &Insulator) { return Insulator.after == data->name; })};
+		auto &own{*std::ranges::find_if(changed.insulators, [&](auto const &Insulator) { return Insulator.after == data->name; })};
 		auto ceramic{own.kind == "ceramic" ? 1 : 0};
 		ImGui::SameLine();
 		auto picked{ImGui::RadioButton(STR_C("resin"), &ceramic, 0)};
@@ -11940,7 +11940,7 @@ void catenary_editor::render_catenary_shared(std::size_t const Chain)
 	if (chain == nullptr || data == nullptr || data->name.empty())
 		return;
 	auto const &list{chain->suspensions};
-	auto const found{std::find(list.begin(), list.end(), data->name)};
+	auto const found{std::ranges::find(list, data->name)};
 	if (found == list.end())
 		return;
 	std::vector<std::pair<std::string, std::string>> spans; // key of the span, its label
@@ -11953,7 +11953,7 @@ void catenary_editor::render_catenary_shared(std::size_t const Chain)
 	ImGui::PushID("shared");
 	for (auto const &[key, label] : spans)
 	{
-		auto const set{std::find_if(chain->shared.begin(), chain->shared.end(), [&](auto const &Shared) { return Shared.first == key; })};
+		auto const set{std::ranges::find_if(chain->shared, [&](auto const &Shared) { return Shared.first == key; })};
 		int chosen{set == chain->shared.end() ? 0 : set->second ? 1 : 2};
 		char const *items[]{STR_C("automatic"), STR_C("always"), STR_C("never")};
 		ImGui::PushID(key.c_str());
@@ -11961,7 +11961,7 @@ void catenary_editor::render_catenary_shared(std::size_t const Chain)
 		if (ImGui::Combo(format(STR_C("Shared running line: %s"), label.c_str()).c_str(), &chosen, items, 3))
 		{
 			auto changed{*chain};
-			changed.shared.erase(std::remove_if(changed.shared.begin(), changed.shared.end(), [&](auto const &Shared) { return Shared.first == key; }), changed.shared.end());
+			std::erase_if(changed.shared, [&](auto const &Shared) { return Shared.first == key; });
 			if (chosen != 0)
 				changed.shared.emplace_back(key, chosen == 1);
 			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
@@ -11985,12 +11985,12 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 	auto &tool{m_catenary};
 	auto const *chain{catenary_chain_get(Chain)};
 	auto const *data{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
-	if (chain == nullptr || data == nullptr || data->name.empty() || std::find(chain->suspensions.begin(), chain->suspensions.end(), data->name) == chain->suspensions.end())
+	if (chain == nullptr || data == nullptr || data->name.empty() || std::ranges::find(chain->suspensions, data->name) == chain->suspensions.end())
 		return;
 	double wire[3];
 	double rope[3];
 	bool hasrope{false};
-	auto const listed{std::find(chain->second_net.begin(), chain->second_net.end(), data->name) != chain->second_net.end()};
+	auto const listed{std::ranges::find(chain->second_net, data->name) != chain->second_net.end()};
 	if (auto const offered{catenary_scene_second_net(static_cast<std::size_t>(tool.selected), wire, rope, hasrope)}; false == offered && false == listed)
 		return;
 	auto const user{catenary_scene_second_net_chain(static_cast<std::size_t>(tool.selected))};
@@ -12002,7 +12002,7 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 		if (on)
 			changed.second_net.push_back(data->name);
 		else
-			changed.second_net.erase(std::remove(changed.second_net.begin(), changed.second_net.end(), data->name), changed.second_net.end());
+			std::erase(changed.second_net, data->name);
 		tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
 		catenary_chain_update(Chain, changed);
 	}
@@ -13380,7 +13380,7 @@ void catenary_editor::draw_catenary_overlay() const
 						projection.line(drawlist, before[1], now[1], working, 1.5f);
 						projection.line(drawlist, before[2], now[2], working, 1.5f);
 					}
-					std::copy(std::begin(now), std::end(now), before);
+					std::ranges::copy(now, before);
 					has = true;
 				}
 			}
@@ -14566,7 +14566,7 @@ bool catenary_editor::catenary_pick_part(void const *Node)
 	{
 		// a section insulator: the pole before it, on the poles page (its insulator, power source after it)
 		auto const marks{catenary_chain_insulators(index)};
-		auto const found{std::find_if(marks.begin(), marks.end(), [&](catenary_insulator_mark const &Mark) { return Mark.span == span; })};
+		auto const found{std::ranges::find_if(marks, [&](catenary_insulator_mark const &Mark) { return Mark.span == span; })};
 		catenary_chain_show(static_cast<int>(index));
 		catenary_choose_page(0);
 		if (found != marks.end())

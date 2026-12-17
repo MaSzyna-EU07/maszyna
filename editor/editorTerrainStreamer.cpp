@@ -498,7 +498,7 @@ void terrain_streamer::worker()
 			if (m_stop)
 				return;
 			// the nearest work first
-			auto const next{std::min_element(m_jobs.begin(), m_jobs.end(), [](job const &A, job const &B) { return A.priority < B.priority; })};
+			auto const next{std::ranges::min_element(m_jobs, [](job const &A, job const &B) { return A.priority < B.priority; })};
 			task = std::move(*next);
 			m_jobs.erase(next);
 			++m_busy;
@@ -595,7 +595,7 @@ void terrain_streamer::process(result &Result)
 		if (m_chunks.count(Result.chunk) > 0 || m_removed.count(Result.chunk) > 0)
 			break;
 		auto chunk{std::make_unique<editor_terrain>(std::move(Result.data))};
-		auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+		auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 		auto const corner{chunk->data().corner()};
 		chunk->m_low = {corner.x, *low, corner.y};
 		chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};
@@ -964,7 +964,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			for (int dx = -radius; dx <= radius; ++dx)
 				if (dx * dx + dz * dz <= (radius + 1) * (radius + 1))
 					m_ring.emplace_back(dx, dz);
-		std::sort(m_ring.begin(), m_ring.end(), [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
+		std::ranges::sort(m_ring, [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
 		m_ringradius = radius;
 	}
 	auto const here{heightmap::chunk_at(Camera.x, Camera.z)};
@@ -1102,7 +1102,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			wanted.emplace_back(glm::length(glm::dvec2{centre.x - Camera.x, centre.z - Camera.z}), &chunk);
 		}
 	}
-	std::sort(wanted.begin(), wanted.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+	std::ranges::sort(wanted, [](auto const &A, auto const &B) { return A.first < B.first; });
 	for (auto const &entry : wanted)
 	{
 		if (meshing >= max_meshing)
@@ -1555,7 +1555,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 		return nullptr;
 	}
 	auto chunk{std::make_unique<editor_terrain>(std::move(data))};
-	auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+	auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 	auto const corner{chunk->data().corner()};
 	chunk->m_low = {corner.x, *low, corner.y};
 	chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};
@@ -1625,7 +1625,7 @@ bool terrain_streamer::add_chunk(std::shared_ptr<heightmap::chunk_data> Data)
 	remember(key, nullptr);
 	auto chunk{std::make_unique<editor_terrain>(std::move(data))};
 	chunk->m_modified = true;
-	auto const [lowest, highest]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+	auto const [lowest, highest]{std::ranges::minmax_element(chunk->heights())};
 	chunk->m_low = {low.x, *lowest, low.y};
 	chunk->m_high = {low.x + heightmap::chunk_size, *highest, low.y + heightmap::chunk_size};
 	auto &added{*chunk};
@@ -1780,7 +1780,7 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 			continue;
 		remember(*chunk);
 		auto &data{chunk->edit(true, false)};
-		if (std::all_of(adjust.begin(), adjust.end(), [](float const Value) { return Value == 0.f; }))
+		if (std::ranges::all_of(adjust, [](float const Value) { return Value == 0.f; }))
 			data.adjust.clear();
 		else
 			data.adjust = std::move(adjust);
@@ -1796,7 +1796,7 @@ std::size_t terrain_streamer::touched_up() const
 	for (auto const &entry : m_chunks)
 	{
 		auto const &adjust{entry.second->data().adjust};
-		count += static_cast<std::size_t>(std::count_if(adjust.begin(), adjust.end(), [](float const Value) { return Value != 0.f; }));
+		count += static_cast<std::size_t>(std::ranges::count_if(adjust, [](float const Value) { return Value != 0.f; }));
 	}
 	return count;
 }
@@ -2386,8 +2386,8 @@ void terrain_streamer::modifiers(std::vector<heightmap::modifier> Modifiers)
 	for (auto const &[from, to] : areas)
 		for (auto *chunk : chunks_in(from, to, true))
 			chunks.push_back(chunk);
-	std::sort(chunks.begin(), chunks.end());
-	chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+	std::ranges::sort(chunks);
+	chunks.erase(std::ranges::unique(chunks).begin(), chunks.end());
 	auto const bounds{modifier_bounds()};
 	for (auto *chunk : chunks)
 	{
@@ -2418,18 +2418,18 @@ std::size_t terrain_streamer::drop_modifiers(std::string const &Prefix)
 {
 	auto &list{m_manifest.modifiers};
 	auto const matches = [&](heightmap::modifier const &Item) { return Item.name.rfind(Prefix, 0) == 0; };
-	auto const count{static_cast<std::size_t>(std::count_if(list.begin(), list.end(), matches))};
+	auto const count{static_cast<std::size_t>(std::ranges::count_if(list, matches))};
 	if (count == 0)
 		return 0;
 	remember_manifest();
-	list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
+	std::erase_if(list, matches);
 	m_manifestchanged = true;
 	return count;
 }
 
 bool terrain_streamer::remove_modifier(std::string const &Name)
 {
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; })};
+	auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; })};
 	if (existing == m_manifest.modifiers.end())
 		return false;
 	remember_manifest();
@@ -2452,7 +2452,7 @@ std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &N
 	if (areas.empty())
 		return 0;
 	remember_manifest();
-	list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
+	std::erase_if(list, matches);
 	m_manifestchanged = true;
 	// one by one, the thousands of a terrain made for another version of the scenery took minutes of the terrain led anew each time
 	std::unordered_map<editor_terrain *, std::pair<glm::dvec2, glm::dvec2>> reached;
@@ -2474,7 +2474,7 @@ std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &N
 
 bool terrain_streamer::bake_modifier(std::string const &Name)
 {
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; })};
+	auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; })};
 	if (existing == m_manifest.modifiers.end())
 		return false;
 	remember_manifest();
@@ -2501,7 +2501,7 @@ bool terrain_streamer::bake_modifier(std::string const &Name)
 		remember(*chunk);
 		chunk->edit(true, false).base = std::move(base);
 	}
-	m_manifest.modifiers.erase(std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; }));
+	m_manifest.modifiers.erase(std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; }));
 	m_manifestchanged = true;
 	apply_modifiers(bounds.first, bounds.second);
 	return true;
@@ -2511,7 +2511,7 @@ bool terrain_streamer::modified() const
 {
 	if (m_manifestchanged || false == m_removed.empty())
 		return true;
-	return std::any_of(m_chunks.begin(), m_chunks.end(), [](auto const &Entry) { return Entry.second->modified(); });
+	return std::ranges::any_of(m_chunks, [](auto const &Entry) { return Entry.second->modified(); });
 }
 
 // undo
@@ -2580,7 +2580,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 		{
 			auto chunk{std::make_unique<editor_terrain>(data)};
 			chunk->m_modified = true;
-			auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+			auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 			auto const corner{data->corner()};
 			chunk->m_low = {corner.x, *low, corner.y};
 			chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};

@@ -298,7 +298,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 					entry += format(" %.3f %.3f %.3f", point.x, point.y, point.z);
 			entries.push_back(std::move(entry));
 		}
-		std::sort(entries.begin(), entries.end());
+		std::ranges::sort(entries);
 		std::uint64_t hash{1469598103934665603ull};
 		for (auto const &entry : entries)
 			for (auto const character : entry)
