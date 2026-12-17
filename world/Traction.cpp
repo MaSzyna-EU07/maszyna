@@ -804,15 +804,15 @@ TTraction::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "traction ";
     // basic attributes
+    char const *material { "cu" };
+    if( Material == 2 ) { material = "al"; }
+    else if( Material == 0 ) { material = "none"; }
     Output
         << asPowerSupplyName << ' '
         << NominalVoltage << ' '
         << MaxCurrent << ' '
         << ( fResistivity * 1000 ) << ' '
-        << (
-            Material == 2 ? "al" :
-            Material == 0 ? "none" :
-            "cu" ) << ' '
+        << material << ' '
         << WireThickness << ' '
         << DamageFlag << ' ';
     // path data
