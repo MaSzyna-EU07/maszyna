@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "model/MdlMngr.h"
 #include "scene/scene.h"
 #include "scene/scenenode.h"
 #include "scene/scenelayers.h"
@@ -49,6 +50,7 @@ struct vat_clip
 	double fps; // frames a second
 	double frames; // of one clip
 	int clips;
+	bool wildboar{false}; // of the boars: left out where the model isn't there
 };
 // grazing, 12 s: the head at the grass, raised about 4.5-9.3 s
 constexpr vat_clip Grazing{"animals/jelen_je", 20.0, 240.0, 1};
@@ -629,6 +631,171 @@ double way_height(std::array<double, Groundsamples> const &Ground, double const 
 	return std::lerp(Ground[sample], Ground[sample + 1], step - static_cast<double>(sample));
 }
 
+// ---------------------------------------------------------------- the wild boars
+// the animations (shader vat with vat_random -1, as the deer), made by dzik_anim.py; the numbers below are the ones it bakes with
+// rooting, 8 s: the snout pushed into the ground and tossed, the head raised about 4.7-6.4 s
+constexpr vat_clip Rooting{"animals/dzik_ryje", 20.0, 160.0, 1, true};
+// startled: from the moments k * Boarwindow of the rooting (clip k) to the alarm, in Boarstartle; two more frames hold the end
+constexpr vat_clip Boarstartle{"animals/dzik_zryw", 30.0, 15.0, 16, true};
+// the start: looks at the train (clip k: the head turned by Boarlooks[k] degrees, to the left when more than 0), treads on the spot
+// while the game turns the model along the track (Turn0-Turn1) and sets off at a gallop (Gallop0-Gallop1), in Starttime; ends in the
+// phase 0 of the gallop. two more frames hold the end
+constexpr vat_clip Boarstart{"animals/dzik_start", 30.0, 51.0, 6, true};
+constexpr std::array<double, 6> Boarlooks{50.0, 80.0, 110.0, -50.0, -80.0, -110.0};
+// the gallop, two strides of Stride seconds over and over, Boarspeed m/s
+constexpr vat_clip Boargallop{"animals/dzik_galop", 30.0, 15.0, 1, true};
+// slowing down from the phase 0 of the gallop (Brake0-Brake1), stops and roots from the moment Rootafter, in Stoptime
+constexpr vat_clip Boarstop{"animals/dzik_stop", 30.0, 63.0, 1, true};
+constexpr double Boarwindow{0.5};
+constexpr double Boarstartletime{0.4};
+constexpr double Starttime{1.6};
+constexpr double Turn0{0.40};
+constexpr double Turn1{0.85};
+constexpr double Gallop0{0.85};
+constexpr double Gallop1{1.30};
+constexpr double Boarspeed{8.0};
+constexpr double Stride{0.25};
+constexpr double Brake0{0.05};
+constexpr double Brake1{0.85};
+constexpr double Stoptime{2.0};
+constexpr double Rootafter{0.3};
+// the reaction of each boar of the herd after the one of the herd, seconds at random
+constexpr double Boardelay0{0.05};
+constexpr double Boardelay1{0.35};
+// they root in the middle of the track: along it from the place of the herd up to Herdlength metres, across up to Herdwidth from its
+// axis, no nearer each other than Boargap
+constexpr double Herdlength{7.0};
+constexpr double Herdwidth{1.3};
+constexpr double Boargap{1.1};
+// each veers off the track when the front of the train is this many seconds of its speed over theirs behind it (Veermin metres at
+// least), or after Runalong metres along the track
+constexpr double Veertime{1.8};
+constexpr double Veermin{14.0};
+constexpr double Runalong{80.0};
+// the veer: turns by Veerangle degrees in Veerturn seconds, gallops Afterveer seconds more and slows down from the next stride
+constexpr double Veerangle{65.0};
+constexpr double Veerturn{0.9};
+constexpr double Afterveer{1.2};
+// places of the way off the track, seconds apart, and the ground under them looked for every Veersample of them
+constexpr double Veerstep{0.05};
+constexpr int Veersample{6};
+// with no way off the track the boar looks for one again this much later, seconds, and goes when the train is this near, metres
+constexpr double Veerretry{0.3};
+constexpr double Boarhit{6.0};
+// the body leans with the ground under its hooves, this far before and behind its middle, metres
+constexpr double Boarhalf{0.35};
+
+double start_way(double const Time)
+{
+	return Boarspeed * ramp_integral(Time, Gallop0, Gallop1);
+}
+
+double stop_way(double const Time)
+{
+	return Boarspeed * (Time - ramp_integral(Time, Brake0, Brake1));
+}
+
+double stop_speed(double const Time)
+{
+	auto const x{std::clamp((Time - Brake0) / (Brake1 - Brake0), 0.0, 1.0)};
+	return Boarspeed * (1.0 - x * x * (3.0 - 2.0 * x));
+}
+
+double smoothstep5(double const X)
+{
+	auto const x{std::clamp(X, 0.0, 1.0)};
+	return x * x * x * (x * (6.0 * x - 15.0) + 10.0);
+}
+
+// the clip of Looks which looks the nearest to Towards for an animal looking along Heading
+template <std::size_t N> int look_index(glm::dvec3 const &Heading, glm::dvec3 const &Towards, std::array<double, N> const &Clips)
+{
+	auto const left{Towards.x * Heading.z - Towards.z * Heading.x};
+	auto const ahead{Towards.x * Heading.x + Towards.z * Heading.z};
+	auto const angle{std::atan2(left, ahead) * 180.0 / std::numbers::pi};
+	auto const nearest{std::ranges::min_element(Clips, {}, [angle](double const Look) { return std::abs(Look - angle); })};
+	return static_cast<int>(std::distance(Clips.begin(), nearest));
+}
+
+// the left of a heading
+glm::dvec3 left_of(glm::dvec3 const &Heading)
+{
+	return {Heading.z, 0.0, -Heading.x};
+}
+
+// Heading turned by Angle degrees about the vertical, to the left when more than 0
+glm::dvec3 turned(glm::dvec3 const &Heading, double const Angle)
+{
+	auto const a{Angle * std::numbers::pi / 180.0};
+	return glm::normalize(Heading * std::cos(a) + left_of(Heading) * std::sin(a));
+}
+
+// the angle from Heading to Other, degrees (-180, 180], more than 0 to the left
+double angle_to(glm::dvec3 const &Heading, glm::dvec3 const &Other)
+{
+	return std::atan2(glm::dot(Other, left_of(Heading)), glm::dot(Other, Heading)) * 180.0 / std::numbers::pi;
+}
+
+// the boar moved and turned: at Position, looking along Heading, playing clip Clip of Animation from frame Frame at the time Time
+void move_boar(TAnimModel &Model, glm::dvec3 const &Position, glm::dvec3 const &Heading, vat_clip const &Animation, int const Clip, double const Frame, double const Time, float const Pitch)
+{
+	auto const turn{vat_turn(Heading, Animation, Clip, Frame, Time)};
+	auto angles{Model.Angles()};
+	if ((glm::length(Model.location() - Position) < 1e-4) && (std::abs(angles.x - Pitch) < 1e-3f) && (std::abs(angles.y - turn) < 1e-5f))
+	{
+		return;
+	}
+	simulation::Region->erase(&Model);
+	Model.location(Position);
+	angles.x = Pitch;
+	angles.y = turn;
+	Model.Angles(angles);
+	simulation::Region->insert(&Model);
+}
+
+// the place of a boar Along metres ahead of the place of the herd along its path, Aside metres to the left of it; false where the
+// path doesn't reach that far (a switch, a crossing of roads, its end)
+bool boar_place(TTrack *Track, double const Offset, double const Direction, double const Along, double const Aside, path_place &Place)
+{
+	if (false == path_ahead(Track, Offset, Direction, std::max(0.0, Along), Place))
+	{
+		return false;
+	}
+	Place.position += left_of(Place.forward) * Aside;
+	return true;
+}
+
+// the nearest coupler of the train of Vehicle to Point
+glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
+{
+	auto best{Vehicle.HeadPosition()};
+	auto bestdistance{glm::length(best - Point)};
+	auto const check{[&](TDynamicObject const *Car) {
+		for (auto const end : {VehicleEnd::front, VehicleEnd::rear})
+		{
+			auto const coupler{Car->CouplerPosition(end)};
+			if (auto const distance{glm::length(coupler - Point)}; distance < bestdistance)
+			{
+				best = coupler;
+				bestdistance = distance;
+			}
+		}
+	}};
+	check(&Vehicle);
+	for (auto const *car{Vehicle.PrevConnected()}; car != nullptr; car = car->PrevConnected())
+	{
+		check(car);
+	}
+	for (auto const *car{Vehicle.NextConnected()}; car != nullptr; car = car->NextConnected())
+	{
+		check(car);
+	}
+	return best;
+}
+
+// the models of the animals, read before any is needed
+constexpr std::array<vat_clip const *, 8> Animals{&Grazing, &Startle, &Flight, &Rooting, &Boarstartle, &Boarstart, &Boargallop, &Boarstop};
+
 } // namespace
 
 simulation::deer_herd simulation::Deer;
@@ -659,8 +826,9 @@ void simulation::deer_herd::update(double const Deltatime)
 {
 	if (m_region != simulation::Region)
 	{
-		// another scenery: the deer went with the one they were put in
+		// another scenery: the animals went with the one they were put in
 		m_deer.clear();
+		m_herds.clear();
 		m_travelled = 0.0;
 		m_region = simulation::Region;
 	}
@@ -671,19 +839,36 @@ void simulation::deer_herd::update(double const Deltatime)
 		{
 			remove_deer(animal.model);
 		}
+		for (auto const &herd : m_herds)
+		{
+			for (auto const &animal : herd.boars)
+			{
+				remove_deer(animal.model);
+			}
+		}
 		m_deer.clear();
+		m_herds.clear();
 		m_travelled = 0.0;
 		return;
+	}
+	if (false == m_preloaded)
+	{
+		preload();
 	}
 	auto const *mover{vehicle->physics};
 	m_travelled += std::abs(mover->V()) * Deltatime;
 	if ((Global.deer_interval > 0.0) && (m_travelled >= Global.deer_interval))
 	{
 		m_travelled = 0.0;
-		if ((LocalRandom(0.0, 1.0) < Global.deer_chance) && (false == spawn(*vehicle)))
+		if (LocalRandom(0.0, 1.0) < Global.deer_chance)
 		{
-			// no ground to run over, a switch or a platform there: soon again
-			m_travelled = std::max(0.0, Global.deer_interval - Retrydistance);
+			// a deer or a herd of wild boars, half and half
+			auto const boars{m_boarsfound && (LocalRandom(0.0, 1.0) < 0.5)};
+			if (false == (boars ? spawn_boars(*vehicle) : spawn(*vehicle)))
+			{
+				// no ground to run over, a switch or a platform there: soon again
+				m_travelled = std::max(0.0, Global.deer_interval - Retrydistance);
+			}
 		}
 	}
 	auto const train{vehicle->GetPosition()};
@@ -691,6 +876,24 @@ void simulation::deer_herd::update(double const Deltatime)
 	auto const horn{(mover->WarningSignal() & 7) != 0};
 	auto const now{Timer::GetTime()};
 	std::erase_if(m_deer, [this, &train, speed, horn, now](deer &Animal) { return tend(Animal, train, speed, horn, now); });
+	std::erase_if(m_herds, [this, vehicle, speed, horn, now](boar_herd &Herd) {
+		// the front of the train: its coupler nearest to the herd
+		glm::dvec3 middle{0.0};
+		std::size_t count{0};
+		for (auto const &animal : Herd.boars)
+		{
+			if (animal.model != nullptr)
+			{
+				middle += animal.model->location();
+				++count;
+			}
+		}
+		if (count == 0)
+		{
+			return true;
+		}
+		return tend(Herd, train_front(*vehicle, middle / static_cast<double>(count)), speed, horn, now);
+	});
 }
 
 bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &trainPosition, double const Speed, bool const Horn, double const Now) const
@@ -841,4 +1044,431 @@ bool simulation::deer_herd::run(deer &Animal, double const Now) const
 	Animal.moved = Now;
 	move_deer(*Animal.model, world_geometry::plan_world_point(position), static_cast<float>(Animal.pitch));
 	return (Now - Animal.time >= Flighttime);
+}
+
+void simulation::deer_herd::preload()
+{
+	m_preloaded = true;
+	m_boarsfound = true;
+	for (auto const *animal : Animals)
+	{
+		auto const name{std::string{animal->model}};
+		// a missing model of the deer is reported as when a deer of it was put; the boars are left out without theirs, quietly
+		if (TModelsManager::GetModel(name + ".t3d", false, false == animal->wildboar) == nullptr)
+		{
+			if (animal->wildboar)
+			{
+				m_boarsfound = false;
+			}
+			continue;
+		}
+		if (GfxRenderer == nullptr)
+		{
+			continue;
+		}
+		// the material of the model (the same the model got) and all its textures made now, kept when far away
+		auto const material{GfxRenderer->Fetch_Material(name, true)};
+		if (material == null_handle)
+		{
+			continue;
+		}
+		for (auto const texture : GfxRenderer->Material(material)->GetAllTextures())
+		{
+			if (texture != null_handle)
+			{
+				GfxRenderer->Texture(texture).create(true);
+			}
+		}
+	}
+	WriteLog(m_boarsfound ? "Deer: models and textures of the animals read" : "Deer: models and textures of the animals read, no wild boars (their models aren't there)");
+}
+
+bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
+{
+	auto const *mover{Vehicle.physics};
+	auto front{mover->V > 0.1};
+	if (std::abs(mover->V) <= 0.1)
+	{
+		front = (mover->CabOccupied >= 0);
+	}
+	auto const &axle{front ? Vehicle.Axle0 : Vehicle.Axle1};
+	auto const direction{front ? axle.GetDirection() : -axle.GetDirection()};
+	path_place place;
+	// plain track to where they root, the way they run along it (Runalong) and Clearpast past that
+	if (false == plain_way(axle.GetTrack(), axle.GetTranslation(), direction, Global.deer_distance + Runalong, place) ||
+		(false == plain_way(axle.GetTrack(), axle.GetTranslation(), direction, Global.deer_distance, place)))
+	{
+		WriteLog("Wild boars not put: a switch, a crossing of roads or the end of the track ahead");
+		return false;
+	}
+	if (auto const platform{near_platform(place)}; false == platform.empty())
+	{
+		WriteLog(std::format("Wild boars not put at {:.1f} {:.1f} {:.1f}: {}", place.position.x, place.position.y, place.position.z, platform));
+		return false;
+	}
+	// the place of the herd as a path, an offset along it and a direction: walked from the train like path_ahead() does
+	boar_herd herd;
+	{
+		auto *track{axle.GetTrack()};
+		auto offset{axle.GetTranslation()};
+		auto dir{direction};
+		auto left{static_cast<double>(Global.deer_distance)};
+		for (int step = 0; (step < 10000) && (track != nullptr); ++step)
+		{
+			auto const room{dir > 0.0 ? track->Length() - offset : offset};
+			if (left <= room)
+			{
+				offset += dir * left;
+				break;
+			}
+			left -= room;
+			track = track->Connected(dir > 0.0 ? 1 : -1, dir);
+			if (track == nullptr)
+			{
+				return false;
+			}
+			offset = (dir > 0.0 ? 0.0 : track->Length());
+		}
+		herd.track = track;
+		herd.offset = offset;
+		herd.direction = dir;
+	}
+	// the side with ground to run over, across the track (one picked at random first), as for the deer
+	auto const first{LocalRandom(0.0, 1.0) < 0.5 ? -1.0 : 1.0};
+	auto found{false};
+	std::string reasons;
+	for (auto const side : {first, -first})
+	{
+		auto const heading{left_of(place.forward) * side};
+		std::array<double, Groundsamples> ground;
+		std::string reason;
+		if (run_way(place.position, heading, ground, reason))
+		{
+			herd.side = side;
+			found = true;
+			break;
+		}
+		reasons += (reasons.empty() ? "" : "; ") + reason;
+	}
+	if (false == found)
+	{
+		WriteLog(std::format("Wild boars not put at {:.1f} {:.1f} {:.1f}: {}", place.position.x, place.position.y, place.position.z, reasons));
+		return false;
+	}
+	// each its own place (not too near another), turn and moment of the rooting
+	auto const now{Timer::GetTime()};
+	std::vector<glm::dvec2> taken;
+	for (auto &animal : herd.boars)
+	{
+		for (int attempt = 0; attempt < 60; ++attempt)
+		{
+			animal.along = LocalRandom(0.0, Herdlength);
+			animal.aside = LocalRandom(-Herdwidth, Herdwidth);
+			if (std::ranges::none_of(taken, [&animal](glm::dvec2 const &Other) { return glm::length(Other - glm::dvec2{animal.along, animal.aside}) < Boargap; }))
+			{
+				break;
+			}
+		}
+		taken.emplace_back(animal.along, animal.aside);
+		path_place at;
+		if (false == boar_place(herd.track, herd.offset, herd.direction, animal.along, animal.aside, at))
+		{
+			at = place;
+		}
+		animal.heading = turned(at.forward, LocalRandom(-180.0, 180.0));
+		animal.rooted = animal.heading;
+		animal.frame = LocalRandom(0.0, Rooting.frames);
+		animal.time = now;
+		animal.model = make_deer(Rooting, at.position, vat_turn(animal.heading, Rooting, 0, animal.frame, animal.time), 0.f, false);
+		if (animal.model == nullptr)
+		{
+			for (auto const &other : herd.boars)
+			{
+				remove_deer(other.model);
+			}
+			return false;
+		}
+	}
+	WriteLog(std::format("Wild boars put at {:.1f} {:.1f} {:.1f}", place.position.x, place.position.y, place.position.z));
+	m_herds.emplace_back(std::move(herd));
+	return true;
+}
+
+bool simulation::deer_herd::tend(boar_herd &Herd, glm::dvec3 const &Front, double const Speed, bool const Horn, double const Now) const
+{
+	if (false == Herd.alarmed)
+	{
+		// the nearest of them hears the horn or sees the train close: all of them take fright, each a little later than another
+		auto nearest{1e9};
+		for (auto const &animal : Herd.boars)
+		{
+			if (animal.model != nullptr)
+			{
+				nearest = std::min(nearest, glm::length(animal.model->location() - Front));
+			}
+		}
+		if ((Horn && (nearest < Global.deer_hornrange)) || (nearest < std::max(static_cast<double>(Global.deer_reactiondistance), Speed * Global.deer_reactiontime)))
+		{
+			Herd.alarmed = true;
+			for (auto &animal : Herd.boars)
+			{
+				if (animal.model == nullptr)
+				{
+					continue;
+				}
+				// it starts from the moment of the rooting nearest ahead whose start it has (every Boarwindow seconds)
+				auto const react{Now + LocalRandom(Boardelay0, Boardelay1)};
+				auto const rooted{fraction((animal.frame + (react - animal.time) * Rooting.fps) / Rooting.frames) * Rooting.frames / Rooting.fps};
+				auto const windows{static_cast<int>(std::lround(Rooting.frames / Rooting.fps / Boarwindow))};
+				auto window{static_cast<int>(std::ceil(rooted / Boarwindow - 1e-6))};
+				auto const wait{static_cast<double>(window) * Boarwindow - rooted};
+				animal.clip = window % windows;
+				animal.time = react + std::max(0.0, wait);
+				animal.look = look_index(animal.heading, Front - animal.model->location(), Boarlooks);
+				animal.state = boar_state::alarmed;
+			}
+		}
+	}
+	auto gone{true};
+	for (auto &animal : Herd.boars)
+	{
+		if (animal.model == nullptr)
+		{
+			continue;
+		}
+		if (tend(Herd, animal, Front, Speed, Now))
+		{
+			remove_deer(animal.model);
+			animal.model = nullptr;
+			continue;
+		}
+		gone = false;
+	}
+	return gone;
+}
+
+bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const &Front, double const Speed, double const Now) const
+{
+	auto const distance{glm::length(Animal.model->location() - Front)};
+	Animal.closest = std::min(Animal.closest, distance);
+	if (((Animal.closest < Passedclose) && (distance > Animal.closest + Passedmargin)) || (distance > Global.deer_distance + 1500.0))
+	{
+		// the train is past it, or went another way
+		return true;
+	}
+	// the place along the track Way metres on from where it rooted, and the lean with the track there
+	auto const along{[&](double const Way, glm::dvec3 &Position, glm::dvec3 &Forward, double &Slope) {
+		path_place at;
+		if (false == boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way, Animal.aside, at))
+		{
+			return false;
+		}
+		Position = at.position;
+		Forward = at.forward;
+		path_place ahead, behind;
+		Slope = 0.0;
+		if (boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way + Boarhalf, Animal.aside, ahead) &&
+			boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way - Boarhalf, Animal.aside, behind))
+		{
+			Slope = std::clamp(std::atan2(ahead.position.y - behind.position.y, 2.0 * Boarhalf) * 180.0 / std::numbers::pi, -Maxpitch, Maxpitch);
+		}
+		return true;
+	}};
+	auto const lean{[&](double const Slope) {
+		Animal.pitch = std::lerp(Animal.pitch, Slope, std::clamp((Now - Animal.moved) * Pitchrate, 0.0, 1.0));
+		Animal.moved = Now;
+		return static_cast<float>(Animal.pitch);
+	}};
+	switch (Animal.state)
+	{
+	case boar_state::alarmed:
+		if (Now >= Animal.time)
+		{
+			change_deer(Animal.model, Animal.heading, Boarstartle, Animal.clip, Startframe, Animal.time, false);
+			Animal.state = boar_state::startled;
+		}
+		break;
+	case boar_state::startled:
+		if (Now >= Animal.time + Boarstartletime)
+		{
+			Animal.time += Boarstartletime;
+			Animal.look = look_index(Animal.heading, Front - Animal.model->location(), Boarlooks);
+			change_deer(Animal.model, Animal.heading, Boarstart, Animal.look, Startframe, Animal.time, true);
+			Animal.moved = Now;
+			Animal.state = boar_state::starting;
+		}
+		break;
+	case boar_state::starting:
+	{
+		auto const elapsed{std::min(Now - Animal.time, Starttime)};
+		glm::dvec3 position, forward;
+		double slope;
+		if (false == along(start_way(elapsed), position, forward, slope))
+		{
+			position = Animal.model->location();
+			forward = Animal.heading;
+			slope = 0.0;
+		}
+		// the game turns it along the track, the shorter way, while it treads on the spot
+		auto const turn{angle_to(Animal.rooted, forward)};
+		Animal.heading = turned(Animal.rooted, turn * smoothstep5((elapsed - Turn0) / (Turn1 - Turn0)));
+		move_boar(*Animal.model, position, Animal.heading, Boarstart, Animal.look, Startframe, Animal.time, lean(slope));
+		if (Now - Animal.time >= Starttime)
+		{
+			Animal.time += Starttime;
+			Animal.start = start_way(Starttime);
+			change_deer(Animal.model, Animal.heading, Boargallop, 0, Startframe, Animal.time, true);
+			Animal.state = boar_state::running;
+		}
+		break;
+	}
+	case boar_state::running:
+	{
+		auto const gallop{Now - Animal.time};
+		auto const way{Animal.start + Boarspeed * gallop};
+		glm::dvec3 position, forward;
+		double slope;
+		auto const onpath{along(way, position, forward, slope)};
+		if (onpath)
+		{
+			Animal.heading = forward;
+			move_boar(*Animal.model, position, Animal.heading, Boargallop, 0, Startframe, Animal.time, lean(slope));
+		}
+		// off the track: the train near (by its speed over theirs), far enough along, or the track not plain any farther
+		auto const gap{std::max(Veermin, (Speed - Boarspeed) * Veertime)};
+		if (((distance < gap) || (way > Runalong) || (false == onpath)) && (Now >= Animal.retry))
+		{
+			if (plan_veer(Animal, Herd.side, gallop) || plan_veer(Animal, -Herd.side, gallop))
+			{
+				Animal.time = Now;
+				Animal.state = boar_state::veering;
+			}
+			else if (distance < Boarhit)
+			{
+				// nowhere to go: gone before the train runs it over
+				return true;
+			}
+			else
+			{
+				Animal.retry = Now + Veerretry;
+			}
+		}
+		break;
+	}
+	case boar_state::veering:
+	{
+		auto const elapsed{Now - Animal.time};
+		auto const last{static_cast<double>(Animal.veer.size() - 1)};
+		auto const step{std::clamp(elapsed / Veerstep, 0.0, last)};
+		auto const index{std::min(static_cast<std::size_t>(step), Animal.veer.size() - 2)};
+		auto const part{step - static_cast<double>(index)};
+		auto const position{glm::mix(Animal.veer[index], Animal.veer[index + 1], part)};
+		Animal.heading = glm::normalize(glm::mix(Animal.veerheading[index], Animal.veerheading[index + 1], part));
+		// the lean by the ground under its hooves, Boarhalf before and behind it along the way
+		auto const way{glm::mix(Animal.veerway[index], Animal.veerway[index + 1], part)};
+		auto const height{[&](double const Way) {
+			auto const found{std::ranges::upper_bound(Animal.veerway, Way)};
+			if (found == Animal.veerway.begin())
+			{
+				return Animal.veer.front().y;
+			}
+			if (found == Animal.veerway.end())
+			{
+				return Animal.veer.back().y;
+			}
+			auto const i{static_cast<std::size_t>(std::distance(Animal.veerway.begin(), found))};
+			auto const span{Animal.veerway[i] - Animal.veerway[i - 1]};
+			return std::lerp(Animal.veer[i - 1].y, Animal.veer[i].y, span > 1e-6 ? (Way - Animal.veerway[i - 1]) / span : 0.0);
+		}};
+		auto const slope{std::clamp(std::atan2(height(way + Boarhalf) - height(way - Boarhalf), 2.0 * Boarhalf) * 180.0 / std::numbers::pi, -Maxpitch, Maxpitch)};
+		auto const pitch{lean(slope)};
+		if ((false == Animal.stopping) && (elapsed >= Animal.brake))
+		{
+			// slows down from the phase 0 of a stride
+			Animal.stopping = true;
+			change_deer(Animal.model, Animal.heading, Boarstop, 0, Startframe, Animal.time + Animal.brake, true);
+		}
+		if (Animal.stopping)
+		{
+			move_boar(*Animal.model, position, Animal.heading, Boarstop, 0, Startframe, Animal.time + Animal.brake, pitch);
+		}
+		else
+		{
+			move_boar(*Animal.model, position, Animal.heading, Boargallop, 0, Animal.frame, Animal.time, pitch);
+		}
+		if (elapsed >= Animal.brake + Stoptime)
+		{
+			// rooting again, where it stopped, from the moment of the rooting the stop ends in
+			Animal.frame = Rootafter * Rooting.fps + Startframe;
+			Animal.time += Animal.brake + Stoptime;
+			change_deer(Animal.model, Animal.heading, Rooting, 0, Animal.frame, Animal.time, false);
+			Animal.state = boar_state::resting;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return false;
+}
+
+bool simulation::deer_herd::plan_veer(boar &Animal, double const Side, double const Gallop) const
+{
+	// the gallop goes on (its frame now, at the time 0 of the veer, kept in frame), it slows down from the phase 0 of the stride
+	// after Veerturn + Afterveer
+	Animal.frame = Gallop * Boargallop.fps + Startframe;
+	auto const strides{std::ceil((Gallop + Veerturn + Afterveer) / Stride - 1e-6)};
+	Animal.brake = strides * Stride - Gallop;
+	auto const length{Animal.brake + Stoptime};
+	auto const count{static_cast<std::size_t>(std::ceil(length / Veerstep)) + 1};
+	Animal.veer.resize(count);
+	Animal.veerheading.resize(count);
+	Animal.veerway.resize(count);
+	auto position{Animal.model->location()};
+	auto const start{position};
+	auto const forward{Animal.heading};
+	auto way{0.0};
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		auto const time{static_cast<double>(i) * Veerstep};
+		auto const heading{turned(forward, Side * Veerangle * smoothstep5(time / Veerturn))};
+		if (i > 0)
+		{
+			auto const before{time - Veerstep};
+			auto const ds{(time <= Animal.brake ? Boarspeed * Veerstep : stop_way(time - Animal.brake) - stop_way(std::max(0.0, before - Animal.brake)))};
+			position += heading * ds;
+			way += ds;
+		}
+		Animal.veer[i] = position;
+		Animal.veerheading[i] = heading;
+		Animal.veerway[i] = way;
+	}
+	// the ground under it, every Veersample places (the heights between them along the way), as run_way() looks at it
+	auto previous{start.y};
+	auto previousway{0.0};
+	std::size_t sampled{0};
+	for (std::size_t i = Veersample; i < count + Veersample; i += Veersample)
+	{
+		auto const at{std::min(i, count - 1)};
+		auto const here{ground_at(Animal.veer[at], start.y + Wayceiling)};
+		if ((false == here.found) || here.water || (here.height < start.y - Waybelow) || (here.height > start.y + Wayabove) ||
+			(std::abs(here.height - previous) > Wayslope * std::max(0.5, Animal.veerway[at] - previousway)))
+		{
+			return false;
+		}
+		for (auto j = sampled + 1; j <= at; ++j)
+		{
+			auto const span{Animal.veerway[at] - previousway};
+			Animal.veer[j].y = std::lerp(previous, here.height, span > 1e-6 ? (Animal.veerway[j] - previousway) / span : 1.0);
+		}
+		previous = here.height;
+		previousway = Animal.veerway[at];
+		sampled = at;
+		if (at == count - 1)
+		{
+			break;
+		}
+	}
+	Animal.stopping = false;
+	return true;
 }

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 class TAnimModel;
 class TDynamicObject;
+class TTrack;
 namespace scene
 {
 class basic_region;
@@ -27,6 +28,12 @@ class basic_region;
 // it raises its head (animals/jelen_zryw), looks at the train and runs away from the tracks in bounds (animals/jelen_skok, moved by
 // the game along with the hooves, over the ground, leaning up and down its slopes), and grazes again where it stopped. the game picks the clip and the moment of each of the models (shader vat, vat_random -1), so one hands over to the next
 // in the very same pose. the deer go once the train is past them. they aren't parts of the scenery (not saved, not edited)
+// every other time (at random) a herd of wild boars is put there instead of the deer: Boars of them, rooting on and about the track,
+// each turned its own way (animals/dzik_ryje). frightened as the deer, they raise their heads (animals/dzik_zryw), look at the train,
+// turn (the game turns the models) and gallop away along the track ahead of the train (animals/dzik_start, animals/dzik_galop);
+// when the front of the train comes near (Veertime of its speed over theirs), each of them veers off the track to the side with ground
+// to run over, slows down (animals/dzik_stop) and roots again where it stopped. the models and their textures are read before
+// any is needed (when the deer are on), so nothing is read in the middle of the run
 namespace simulation
 {
 
@@ -38,7 +45,7 @@ class deer_herd
 	// deer about at the moment
 	std::size_t count() const
 	{
-		return m_deer.size();
+		return m_deer.size() + m_herds.size() * Boars;
 	}
 
   private:
@@ -81,7 +88,67 @@ class deer_herd
 	// moves a running deer, true when it stopped
 	bool run(deer &Animal, double const Now) const;
 
+	// the wild boars
+	static constexpr std::size_t Boars{5};
+	enum class boar_state
+	{
+		rooting, // till the herd hears the horn or the train comes close
+		alarmed, // rooting still, till the moment of the rooting its startle starts from (time)
+		startled, // raises its head (since time)
+		starting, // looks at the train, turns along the track and sets off (since time)
+		running, // gallops along the track ahead of the train (the gallop since time)
+		veering, // off the track to the side, then slows down (since time, along the way veer)
+		resting // roots where it stopped, for good
+	};
+	struct boar
+	{
+		TAnimModel *model{nullptr};
+		double along{0.0}; // where it roots: metres along the path from the place of the herd
+		double aside{0.0}; // and metres from its axis, to the left of the way of the path
+		glm::dvec3 heading{0.0, 0.0, 1.0}; // where its head points, level, of length 1
+		glm::dvec3 rooted{0.0, 0.0, 1.0}; // the heading it rooted with
+		boar_state state{boar_state::rooting};
+		double frame{0.0}; // of the rooting at the time time
+		double time{0.0}; // of the simulation, seconds; see boar_state
+		int clip{0}; // of the startle: the moment of the rooting it starts from
+		int look{0}; // the clip of the start which looks at the train
+		double start{0.0}; // metres run along the path at the start of the gallop
+		double closest{1e9}; // the train came this close, metres
+		double pitch{0.0}; // up the slope it runs on, degrees
+		double moved{0.0}; // the time of the simulation it was last moved at, seconds
+		double retry{0.0}; // no way to veer: looked for again from this time on
+		// the way off the track: places (with the height of the ground) and headings every Veerstep seconds since time, the slowing
+		// down from brake seconds on
+		std::vector<glm::dvec3> veer;
+		std::vector<glm::dvec3> veerheading;
+		std::vector<double> veerway; // metres along it
+		double brake{0.0};
+		bool stopping{false};
+	};
+	struct boar_herd
+	{
+		TTrack *track{nullptr}; // the place of the herd: on this path, Offset along it, going Direction (the way the train goes)
+		double offset{0.0};
+		double direction{1.0};
+		double side{1.0}; // the side with ground to run over (1 left of the way of the path, -1 right), tried first
+		bool alarmed{false};
+		std::array<boar, Boars> boars;
+	};
+	// puts a herd of wild boars on the path ahead of the train, as spawn() puts a deer; false where there's none
+	bool spawn_boars(TDynamicObject const &Vehicle);
+	// the herd with the front of the train at Front, going Speed, its horn sounding: true once the train is past all of them
+	bool tend(boar_herd &Herd, glm::dvec3 const &Front, double const Speed, bool const Horn, double const Now) const;
+	// a boar of the herd: true once the train is past it (it went)
+	bool tend(boar_herd &Herd, boar &Animal, glm::dvec3 const &Front, double const Speed, double const Now) const;
+	// the way off the track for the boar, to Side; false where it can't run there
+	bool plan_veer(boar &Animal, double const Side, double const Gallop) const;
+	// the models and the textures of the animals read, before any is needed
+	void preload();
+
 	std::vector<deer> m_deer;
+	std::vector<boar_herd> m_herds;
+	bool m_preloaded{false};
+	bool m_boarsfound{false}; // the models of the boars are there
 	double m_travelled{0.0}; // by the train since the last deer, metres
 	scene::basic_region const *m_region{nullptr}; // of the scenery the deer were put in
 };
