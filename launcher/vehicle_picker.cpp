@@ -218,6 +218,28 @@ std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse
 	return info_list;
 }
 
+bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info &term)
+{
+	bool found = false;
+
+	if (term.mode == search_info::TEXT) {
+		if (skin->skin.find(term.text) != -1)
+			found = true;
+		else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
+			found = true;
+	} else if (skin->meta && skin->meta->rev_year != -1) {
+		if (term.mode == search_info::YEAR_MIN) {
+			if (skin->meta->rev_year >= term.number)
+				found = true;
+		} else if (term.mode == search_info::YEAR_MAX) {
+			if (skin->meta->rev_year <= term.number)
+				found = true;
+		}
+	}
+
+	return found;
+}
+
 bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> &info_list)
 {
 	bool any = false;
@@ -225,22 +247,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 
 	for (auto const &term : info_list) {
 		alternative_present |= term.alternative;
-		bool found = false;
-
-		if (term.mode == search_info::TEXT) {
-			if (skin->skin.find(term.text) != -1)
-				found = true;
-			else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
-				found = true;
-		} else if (skin->meta && skin->meta->rev_year != -1) {
-			if (term.mode == search_info::YEAR_MIN) {
-				if (skin->meta->rev_year >= term.number)
-					found = true;
-			} else if (term.mode == search_info::YEAR_MAX) {
-				if (skin->meta->rev_year <= term.number)
-					found = true;
-			}
-		}
+		bool found = term_found(skin, term);
 
 		if (term.negation)
 			found = !found;

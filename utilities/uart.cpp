@@ -190,6 +190,48 @@ uart_input::~uart_input()
 
 namespace fs = std::filesystem;
 
+// takes the binding of an input pin from its line, if the line holds one, and puts it on the list
+void
+uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command> const &Commands, std::unordered_map<std::string, input_type_t> const &Types ) {
+
+    if( false == Entry.getTokens( 2, true, "\n\r\t " ) ) { return; }
+
+    std::size_t bindingpin {};
+    std::string bindingtypename {};
+    Entry
+        >> bindingpin
+        >> bindingtypename;
+
+    auto const typelookup = Types.find( bindingtypename );
+    if( typelookup == Types.end() ) {
+
+        WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
+        return;
+    }
+
+    auto const bindingtype { typelookup->second };
+    std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
+    auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
+    for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
+        // grab command(s) associated with the input pin
+        auto const bindingcommandname { Entry.getToken<std::string>() };
+        if( true == bindingcommandname.empty() ) {
+            // no tokens left, may as well complain then call it a day
+            WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
+            break;
+        }
+        auto const commandlookup = Commands.find( bindingcommandname );
+        if( commandlookup == Commands.end() ) {
+            WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
+        }
+        else {
+            bindingcommands[ commandidx ] = commandlookup->second;
+        }
+    }
+    // push the binding on the list
+    m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
+}
+
 bool
 uart_input::recall_bindings() {
 
@@ -225,44 +267,7 @@ uart_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 2, true, "\n\r\t " ) ) {
-
-            std::size_t bindingpin {};
-            std::string bindingtypename {};
-            entryparser
-                >> bindingpin
-                >> bindingtypename;
-
-            auto const typelookup = nametotypemap.find( bindingtypename );
-            if( typelookup == nametotypemap.end() ) {
-
-                WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
-            }
-            else {
-
-                auto const bindingtype { typelookup->second };
-                std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
-                auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
-                for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
-                    // grab command(s) associated with the input pin
-                    auto const bindingcommandname { entryparser.getToken<std::string>() };
-                    if( true == bindingcommandname.empty() ) {
-                        // no tokens left, may as well complain then call it a day
-                        WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
-                        break;
-                    }
-                    auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                    if( commandlookup == nametocommandmap.end() ) {
-                        WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
-                    }
-                    else {
-                        bindingcommands[ commandidx ] = commandlookup->second;
-                    }
-                }
-                // push the binding on the list
-                m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
-            }
-        }
+        add_binding( entryparser, nametocommandmap, nametotypemap );
     }
 
     return true;
