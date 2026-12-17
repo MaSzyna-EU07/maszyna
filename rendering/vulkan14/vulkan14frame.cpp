@@ -4241,6 +4241,12 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 		{
 			drawGenerationImage(Index, i, drawn ? scene.targets[Index].output.get() : nullptr);
 		}
+#ifdef __APPLE__
+		if (drawn && metal)
+		{
+			keepMetalfxOutput(Index);
+		}
+#endif
 		presentGenerationImages(Index);
 		return;
 	}

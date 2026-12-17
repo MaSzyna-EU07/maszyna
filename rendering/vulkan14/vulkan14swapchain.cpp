@@ -368,6 +368,7 @@ bool swapchain::build(std::string &Reason)
 	// the images the program may hold acquired at once (an acquire which waits without end may be done only within them)
 	m_acquirable = (count > capabilities.minImageCount ? count - capabilities.minImageCount : 1);
 	m_extratimeouts = 0;
+	m_extraskipped = 0;
 	m_states.assign(count, image_state{});
 
 	VkSemaphoreCreateInfo semaphoreinfo{};
@@ -426,7 +427,21 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	auto const room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
+	auto room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
+	if (m_extratimeouts >= extra_patience)
+	{
+		// a surface which keeps the image to itself would cost the wait in every frame: past the images it keeps free it's asked
+		// only once in a while
+		++m_extraskipped;
+		if (m_extraskipped < extra_retry)
+		{
+			room = std::min(room, m_acquirable - 1);
+		}
+		else
+		{
+			m_extraskipped = 0;
+		}
+	}
 	for (std::uint32_t i = 0; i < room; ++i)
 	{
 		// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
@@ -437,14 +452,10 @@ void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const 
 		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
 		if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
 		{
-			// a surface which keeps the image to itself would cost the wait in every frame: after a few in a row it isn't asked
-			// for any more, until the swapchain is made anew
 			++m_extratimeouts;
 			if (m_extratimeouts == extra_patience)
 			{
-				log_info(std::format("{}: the swapchain gave no image past the {} it keeps free {} times in a row, the frames are generated only "
-				                     "in the images it keeps free",
-				                     m_name, m_acquirable, extra_patience));
+				log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
 			}
 			break;
 		}
