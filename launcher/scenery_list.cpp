@@ -215,7 +215,7 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset) con
 	}
 	set += "endtrainset\n";
 
-	Global.trainset_overrides.emplace(trainset.file_bounds.first, set);
+	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, set);
 }
 
 void ui::scenerylist_panel::draw_trainset_box()

@@ -1132,7 +1132,7 @@ std::size_t cParser::count()
 void cParser::addCommentStyle(std::string const &Commentstart, std::string const &Commentend)
 {
 
-	mComments.insert(commentmap::value_type(Commentstart, Commentend));
+	mComments.try_emplace(Commentstart, Commentend);
 	// the character lookup depends on the comment marks
 	mCharClassesValid = false;
 }

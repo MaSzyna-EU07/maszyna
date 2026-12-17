@@ -497,7 +497,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 		auto const layout_of = [&](TTrack *Track) -> track_rails::rail_layout const & {
 			auto found{layouts.find(Track)};
 			if (found == layouts.end())
-				found = layouts.emplace(Track, Track->plan_rails(true)).first;
+				found = layouts.try_emplace(Track, Track->plan_rails(true)).first;
 			return found->second;
 		};
 		auto const length_of = [](TTrack const &Track, int const Path) { return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength(); };
@@ -629,7 +629,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 			if (found != rails.end())
 				return found->second;
 			auto &result{rails[Track]};
-			auto const &layout{layouts.emplace(Track, Track->plan_rails(true)).first->second};
+			auto const &layout{layouts.try_emplace(Track, Track->plan_rails(true)).first->second};
 			auto const heel{Track->eType == tt_Switch ? std::max(track_rails::blade_length(*Track, 0), track_rails::blade_length(*Track, 1)) : 0.0};
 			for (int path = 0; path < track_rails::path_count(*Track); ++path)
 				for (int right = 0; right < 2; ++right)

@@ -130,13 +130,13 @@ bool locale::parse_translation(std::istream &stream)
 
 	auto const commit = [&]() {
 		if (!msgid.empty() && !forms.empty())
-			plural_mapping.emplace(msgid, std::move(forms));
+			plural_mapping.try_emplace(msgid, std::move(forms));
 		else if (!msgid.empty() && !msgstr.empty()) {
 			// TODO: context support is incomplete
 			if (!msgctxt.empty())
-				lang_mapping.emplace(msgctxt + "\x1d" + msgid, msgstr);
+				lang_mapping.try_emplace(msgctxt + "\x1d" + msgid, msgstr);
 			else
-				lang_mapping.emplace(msgid, msgstr);
+				lang_mapping.try_emplace(msgid, msgstr);
 		}
 	};
 

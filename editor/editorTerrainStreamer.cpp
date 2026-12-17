@@ -2537,7 +2537,7 @@ terrain_streamer::change terrain_streamer::end_change()
 void terrain_streamer::remember(chunk_key const &Key, heightmap::chunk_ptr const &Data)
 {
 	if (m_recording > 0)
-		m_change.chunks.emplace(Key, Data); // only the first state counts
+		m_change.chunks.try_emplace(Key, Data); // only the first state counts
 }
 
 void terrain_streamer::remember_manifest()
@@ -2561,7 +2561,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 	for (auto const &[key, data] : Change.chunks)
 	{
 		auto *current{load_now(key)};
-		opposite.chunks.emplace(key, current != nullptr ? current->shared() : nullptr);
+		opposite.chunks.try_emplace(key, current != nullptr ? current->shared() : nullptr);
 		if (data == nullptr)
 		{
 			if (current != nullptr)

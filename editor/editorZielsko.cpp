@@ -735,7 +735,7 @@ void harvest::ask_counties(job &Job)
 		}
 		if (c.teryt == "-")
 			continue;
-		Job.found.emplace(c.teryt, c);
+		Job.found.try_emplace(c.teryt, c);
 		Job.wanted[c.teryt].insert(probe.sheet);
 	}
 	if (asked == 0)

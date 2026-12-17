@@ -1097,7 +1097,7 @@ bool editorIncludeBank::poll()
 	std::unordered_map<std::string, std::shared_ptr<std::string>, string_hash, std::equal_to<>> statements;
 	for (auto &entry : m_entries)
 	{
-		statements.emplace(entry.file, entry.statement);
+		statements.try_emplace(entry.file, entry.statement);
 	}
 	m_entries.clear();
 	m_scanned = true;

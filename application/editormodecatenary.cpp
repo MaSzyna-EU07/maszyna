@@ -947,7 +947,7 @@ class span_painter
 	{
 		auto found{m_marks.find(Chain)};
 		if (found == m_marks.end())
-			found = m_marks.emplace(Chain, catenary_chain_insulators(static_cast<std::size_t>(Chain))).first;
+			found = m_marks.try_emplace(Chain, catenary_chain_insulators(static_cast<std::size_t>(Chain))).first;
 		return found->second;
 	}
 	bool m_sections{false};
