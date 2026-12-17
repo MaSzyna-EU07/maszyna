@@ -1205,49 +1205,14 @@ void AtpTool::placeAtSignals()
 	std::size_t blocked{0};
 	for (auto const &signal : known)
 	{
-		if (false == takes(signal) || signal.track == nullptr || signal.facing == 0)
-			continue;
-		auto const owned = [this, &signal](TrackPoint const *Point) {
-			return Point != nullptr && false == Point->m_editorremoved && Point->Definition().system == newSystem && sameName(Point->Definition().signal, signal.name);
-		};
-		if (std::ranges::any_of(simulation::TrackPoints.sequence(), owned))
+		switch (placeAtSignal(signal, changes))
 		{
-			++bound;
-			continue;
+		case Placing::bound: ++bound; break;
+		case Placing::blocked: ++blocked; break;
+		case Placing::older: ++older; break;
+		case Placing::placed:
+		case Placing::skipped: break;
 		}
-		Walker at;
-		std::vector<TTrack *> passed;
-		auto const shp{newSystem == physics::AtpSystem::shp};
-		if (false == walkBack(signal, shp ? approach : baliseApproach, at, passed))
-		{
-			++blocked;
-			continue;
-		}
-		if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
-		{
-			++older;
-			continue;
-		}
-		TrackPointDefinition definition;
-		definition.position = pointAt(*at.track, at.offset);
-		definition.track = at.track->name() != "none" ? at.track->name() : std::string{};
-		definition.facing = facingFor(-at.way);
-		definition.system = newSystem;
-		definition.signal = signal.name;
-		if (false == shp)
-		{
-			// a crossing warning disc gives no authority: its group tells the crossing as the disc shows
-			EtcsBaliseContent content;
-			content.crossingDisc = signal.kind == "crossing";
-			content.authority = false == content.crossingDisc;
-			if (content.authority)
-				content.overlap = overlapAt(*at.track);
-			WriteEtcsBalise(content, definition);
-		}
-		if (withModel)
-			definition.model = defaultModel(newSystem);
-		fitToCant(definition, *at.track, at.offset);
-		changes.created.push_back(create(definition));
 	}
 	if (newSystem == physics::AtpSystem::shp)
 		status = format(STR_C("SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"), changes.created.size(), bound, older,
@@ -1258,6 +1223,51 @@ void AtpTool::placeAtSignals()
 	if (changes.empty())
 		return;
 	history.push_trackpoint_snapshot(std::move(changes));
+}
+
+AtpTool::Placing AtpTool::placeAtSignal(standing_signal const &signal, TrackPointChanges &changes)
+{
+	if (false == takes(signal) || signal.track == nullptr || signal.facing == 0)
+		return Placing::skipped;
+	auto const owned = [this, &signal](TrackPoint const *Point) {
+		return Point != nullptr && false == Point->m_editorremoved && Point->Definition().system == newSystem && sameName(Point->Definition().signal, signal.name);
+	};
+	if (std::ranges::any_of(simulation::TrackPoints.sequence(), owned))
+	{
+		return Placing::bound;
+	}
+	Walker at;
+	std::vector<TTrack *> passed;
+	auto const shp{newSystem == physics::AtpSystem::shp};
+	if (false == walkBack(signal, shp ? approach : baliseApproach, at, passed))
+	{
+		return Placing::blocked;
+	}
+	if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+	{
+		return Placing::older;
+	}
+	TrackPointDefinition definition;
+	definition.position = pointAt(*at.track, at.offset);
+	definition.track = at.track->name() != "none" ? at.track->name() : std::string{};
+	definition.facing = facingFor(-at.way);
+	definition.system = newSystem;
+	definition.signal = signal.name;
+	if (false == shp)
+	{
+		// a crossing warning disc gives no authority: its group tells the crossing as the disc shows
+		EtcsBaliseContent content;
+		content.crossingDisc = signal.kind == "crossing";
+		content.authority = false == content.crossingDisc;
+		if (content.authority)
+			content.overlap = overlapAt(*at.track);
+		WriteEtcsBalise(content, definition);
+	}
+	if (withModel)
+		definition.model = defaultModel(newSystem);
+	fitToCant(definition, *at.track, at.offset);
+	changes.created.push_back(create(definition));
+	return Placing::placed;
 }
 
 void AtpTool::Restore(TrackPointChanges const &Changes, bool const Undo, TrackPointChanges &Opposite)
@@ -1628,17 +1638,45 @@ void AtpTool::renderSelected()
 	auto changed{false};
 	if (track != nullptr)
 	{
-		ImGui::SetNextItemWidth(120.0f);
-		ImGui::InputDouble(STR_C("m from the start of the track"), &draftOffset, 1.0, 10.0, "%.1f");
-		if (ImGui::IsItemDeactivatedAfterEdit())
-		{
-			draftOffset = std::clamp(draftOffset, 0.0, track->CurrentSegment()->GetLength());
-			draft.position = pointAt(*track, draftOffset);
-			fitToCant(draft, *track, draftOffset);
-			changed = true;
-		}
-		renderBinding();
+		changed = renderOffset(*track);
 	}
+	changed = renderFacing() || changed;
+	// the model turned with the point keeps leaning with the cant
+	if (changed && track != nullptr)
+		fitToCant(draft, *track, draftOffset);
+	changed = nameField(STR_C("Memory cell"), draft.memcell, false) || changed;
+	item_tooltip("A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off, \"hide\" switches it off and hides its model; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same");
+	changed = renderEvents() || changed;
+	changed = renderSystemFields() || changed;
+	changed = renderModelOptions(track) || changed;
+	if (changed)
+		commit();
+	if (ImGui::Button(STR_C("Show")))
+		focus(*selected);
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Remove")))
+		removeSelected();
+}
+
+bool AtpTool::renderOffset(TTrack const &track)
+{
+	auto changed{false};
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::InputDouble(STR_C("m from the start of the track"), &draftOffset, 1.0, 10.0, "%.1f");
+	if (ImGui::IsItemDeactivatedAfterEdit())
+	{
+		draftOffset = std::clamp(draftOffset, 0.0, track.CurrentSegment()->GetLength());
+		draft.position = pointAt(track, draftOffset);
+		fitToCant(draft, track, draftOffset);
+		changed = true;
+	}
+	renderBinding();
+	return changed;
+}
+
+bool AtpTool::renderFacing()
+{
+	auto changed{false};
 	auto facing{static_cast<int>(draft.facing)};
 	std::array<char const *, 3> const facings{STR_C(facingLabel(TrackPointFacing::both)), STR_C(facingLabel(TrackPointFacing::along)), STR_C(facingLabel(TrackPointFacing::against))};
 	ImGui::SetNextItemWidth(-1.0f);
@@ -1652,12 +1690,12 @@ void AtpTool::renderSelected()
 		draft.facing = draft.facing == TrackPointFacing::along ? TrackPointFacing::against : TrackPointFacing::along;
 		changed = true;
 	}
-	// the model turned with the point keeps leaning with the cant
-	if (changed && track != nullptr)
-		fitToCant(draft, *track, draftOffset);
-	changed = nameField(STR_C("Memory cell"), draft.memcell, false) || changed;
-	item_tooltip("A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off, \"hide\" switches it off and hides its model; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same");
-	changed = renderEvents() || changed;
+	return changed;
+}
+
+bool AtpTool::renderSystemFields()
+{
+	auto changed{false};
 	if (draft.system == physics::AtpSystem::etcs)
 	{
 		changed = renderVariants() || changed;
@@ -1677,6 +1715,12 @@ void AtpTool::renderSelected()
 		item_tooltip("What the point is within its system, for a system of points of more kinds. Empty for SHP");
 		changed = renderData(draft.data) || changed;
 	}
+	return changed;
+}
+
+bool AtpTool::renderModelOptions(TTrack const *track)
+{
+	auto changed{false};
 	auto modelled{draft.model.has_value()};
 	if (ImGui::Checkbox(STR_C("Model"), &modelled))
 	{
@@ -1695,13 +1739,7 @@ void AtpTool::renderSelected()
 		}
 		item_tooltip("The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved");
 	}
-	if (changed)
-		commit();
-	if (ImGui::Button(STR_C("Show")))
-		focus(*selected);
-	ImGui::SameLine();
-	if (ImGui::Button(STR_C("Remove")))
-		removeSelected();
+	return changed;
 }
 
 bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events)
@@ -1857,6 +1895,17 @@ bool AtpTool::renderVariants()
 			changed = true;
 		}
 	}
+	renderNewVariantPopup();
+	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Click the track of the route on the scene"));
+	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
+	if (byCell && draft.memcell.empty())
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
+	return changed;
+}
+
+void AtpTool::renderNewVariantPopup()
+{
 	if (ImGui::BeginPopup("newvariant"))
 	{
 		if (ImGui::IsWindowAppearing())
@@ -1880,12 +1929,6 @@ bool AtpTool::renderVariants()
 		item_tooltip("The variant is sent when the route set ahead of the group runs over the track clicked next: the platforms of the track the route leads to, say. Several of them may be sent at once");
 		ImGui::EndPopup();
 	}
-	if (pick.has_value() && pick->list == EtcsPick::List::routeVia)
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Click the track of the route on the scene"));
-	auto const byCell{std::ranges::any_of(variants, [](std::string const &Variant) { return EtcsRouteVariantTrack(Variant).empty(); })};
-	if (byCell && draft.memcell.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
-	return changed;
 }
 
 bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data) const
@@ -1965,31 +2008,36 @@ void AtpTool::renderList()
 	{
 		if (point == nullptr || point->m_editorremoved)
 			continue;
-		auto const &definition{point->Definition()};
-		auto label{point->Track() == nullptr ? std::format("{} ({})", point->name(), STR("on no track")) : std::format("{} ({}, {})", point->name(), physics::AtpSystemName(definition.system), TrackPointFacingName(definition.facing))};
-		if (false == definition.signal.empty())
-			label += std::format(" - {}", definition.signal);
-		if (definition.system == physics::AtpSystem::etcs)
-			label += std::format(": {}", EtcsBaliseSummary(definition));
-		// the points found with problems as they were checked last: red with an error, orange with warnings
-		auto const found{std::ranges::find(checked, point, [](auto const &Entry) { return Entry.first; })};
-		auto const marked{checkedAll && found != checked.end()};
-		if (marked)
-		{
-			auto const error{std::ranges::any_of(found->second, &AtpProblem::error)};
-			ImGui::PushStyleColor(ImGuiCol_Text, error ? ImVec4(1.0f, 0.45f, 0.35f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
-		}
-		if (ImGui::Selectable(label.c_str(), point == selected))
-		{
-			select(point);
-			focus(*point);
-		}
-		if (marked)
-			ImGui::PopStyleColor();
+		renderListEntry(point);
 	}
 	ImGui::EndChild();
 	renderAutobind();
 	renderCheckAll();
+}
+
+void AtpTool::renderListEntry(TrackPoint *point)
+{
+	auto const &definition{point->Definition()};
+	auto label{point->Track() == nullptr ? std::format("{} ({})", point->name(), STR("on no track")) : std::format("{} ({}, {})", point->name(), physics::AtpSystemName(definition.system), TrackPointFacingName(definition.facing))};
+	if (false == definition.signal.empty())
+		label += std::format(" - {}", definition.signal);
+	if (definition.system == physics::AtpSystem::etcs)
+		label += std::format(": {}", EtcsBaliseSummary(definition));
+	// the points found with problems as they were checked last: red with an error, orange with warnings
+	auto const found{std::ranges::find(checked, point, [](auto const &Entry) { return Entry.first; })};
+	auto const marked{checkedAll && found != checked.end()};
+	if (marked)
+	{
+		auto const error{std::ranges::any_of(found->second, &AtpProblem::error)};
+		ImGui::PushStyleColor(ImGuiCol_Text, error ? ImVec4(1.0f, 0.45f, 0.35f, 1.0f) : ImVec4(1.0f, 0.7f, 0.3f, 1.0f));
+	}
+	if (ImGui::Selectable(label.c_str(), point == selected))
+	{
+		select(point);
+		focus(*point);
+	}
+	if (marked)
+		ImGui::PopStyleColor();
 }
 
 namespace
@@ -2163,9 +2211,7 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestPlace(values);
 	else if (Command == "atpselect")
 	{
-		// atpselect name=<point>
-		select(simulation::TrackPoints.find(selftestValue(values, "name")));
-		WriteLog("SELFTEST atpselect: " + (selected != nullptr ? pointText(*selected) : std::string{"none"}));
+		selftestSelect(values);
 	}
 	else if (Command == "atpset")
 		selftestSet(values);
@@ -2173,14 +2219,7 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestMove(values);
 	else if (Command == "atpsignals")
 	{
-		// atpsignals [system=shp|etcs] [distance=<m>] [crossing=1]: the SHP points or the balise groups placed at the signals, at the
-		// crossing warning discs too with crossing=1
-		selftestSystem(values);
-		kinds[3] = selftestValue(values, "crossing") == "1";
-		if (auto const distance{selftestValue(values, "distance")}; false == distance.empty())
-			(newSystem == physics::AtpSystem::shp ? approach : baliseApproach) = std::atof(distance.c_str());
-		placeAtSignals();
-		WriteLog("SELFTEST atpsignals: " + status);
+		selftestSignals(values);
 	}
 	else if (Command == "atpremove")
 	{
@@ -2193,26 +2232,55 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestMessage();
 	else if (Command == "atpsignalnames")
 	{
-		// atpsignalnames [filter=<part>]: the first signals the selected point may be bound to by name, the nearest first
-		auto const names{selected != nullptr ? signalsNamed(known, selected->Definition().position, selftestValue(values, "filter")) : std::vector<std::string>{}};
-		std::string text;
-		for (std::size_t i = 0; i < names.size() && i < 5; ++i)
-			text += (i > 0 ? ", " : "") + names[i];
-		WriteLog(std::format("SELFTEST atpsignalnames: {} found: {}", names.size(), text));
+		selftestSignalNames(values);
 	}
 	else if (Command == "atpcheck")
 		selftestCheck();
 	else if (Command == "atpautobind")
 	{
-		// atpautobind: Try autobind, what it bound and the list of the groups it left
-		autobind();
-		WriteLog("SELFTEST atpautobind: " + status);
-		for (auto const &entry : unbound)
-			WriteLog("SELFTEST atpautobind: " + unboundLabel(entry));
+		selftestAutobind();
 	}
 	else if (Command == "atppick")
 		selftestPick(values);
 	else
 		return editor_selftest_result::unhandled;
 	return editor_selftest_result::handled;
+}
+
+void AtpTool::selftestSelect(std::map<std::string, std::string> const &values)
+{
+// atpselect name=<point>
+select(simulation::TrackPoints.find(selftestValue(values, "name")));
+WriteLog("SELFTEST atpselect: " + (selected != nullptr ? pointText(*selected) : std::string{"none"}));
+}
+
+void AtpTool::selftestSignals(std::map<std::string, std::string> const &values)
+{
+// atpsignals [system=shp|etcs] [distance=<m>] [crossing=1]: the SHP points or the balise groups placed at the signals, at the
+// crossing warning discs too with crossing=1
+selftestSystem(values);
+kinds[3] = selftestValue(values, "crossing") == "1";
+if (auto const distance{selftestValue(values, "distance")}; false == distance.empty())
+	(newSystem == physics::AtpSystem::shp ? approach : baliseApproach) = std::atof(distance.c_str());
+placeAtSignals();
+WriteLog("SELFTEST atpsignals: " + status);
+}
+
+void AtpTool::selftestSignalNames(std::map<std::string, std::string> const &values)
+{
+// atpsignalnames [filter=<part>]: the first signals the selected point may be bound to by name, the nearest first
+auto const names{selected != nullptr ? signalsNamed(known, selected->Definition().position, selftestValue(values, "filter")) : std::vector<std::string>{}};
+std::string text;
+for (std::size_t i = 0; i < names.size() && i < 5; ++i)
+	text += (i > 0 ? ", " : "") + names[i];
+WriteLog(std::format("SELFTEST atpsignalnames: {} found: {}", names.size(), text));
+}
+
+void AtpTool::selftestAutobind()
+{
+// atpautobind: Try autobind, what it bound and the list of the groups it left
+autobind();
+WriteLog("SELFTEST atpautobind: " + status);
+for (auto const &entry : unbound)
+	WriteLog("SELFTEST atpautobind: " + unboundLabel(entry));
 }
