@@ -1085,6 +1085,26 @@ std::vector<TTrack *> stations(options const &Options)
 	return result;
 }
 
+// the unit a switch of the layout makes with the parts of its record which belong to the station and weren't taken yet
+unit unit_of(layout const &Layout, TTrack &Track, std::unordered_set<TTrack const *> const &Members, std::unordered_set<TTrack const *> &Taken)
+{
+	unit entry;
+	if (auto const record{switch_store::named(Track)})
+	{
+		entry.record = record->name;
+		if (record->kind != "switch")
+			for (auto const &name : record->parts)
+				if (auto *part{simulation::Paths.find(name)}; part != nullptr && Members.count(part) > 0 && Taken.insert(part).second)
+					entry.parts.push_back(part);
+	}
+	if (Taken.insert(&Track).second)
+		entry.parts.push_back(&Track);
+	entry.chainage = std::numeric_limits<double>::max();
+	for (auto const *part : entry.parts)
+		entry.chainage = std::min(entry.chainage, project(Layout, end_of(*part, 0, false)).x);
+	return entry;
+}
+
 std::vector<unit> numbering(layout const &Layout, bool const Reversed)
 {
 	std::unordered_set<TTrack const *> members;
@@ -1097,21 +1117,7 @@ std::vector<unit> numbering(layout const &Layout, bool const Reversed)
 	{
 		if (track->eType == tt_Table || taken.count(track) > 0)
 			continue;
-		unit entry;
-		if (auto const record{switch_store::named(*track)})
-		{
-			entry.record = record->name;
-			if (record->kind != "switch")
-				for (auto const &name : record->parts)
-					if (auto *part{simulation::Paths.find(name)}; part != nullptr && members.count(part) > 0 && taken.insert(part).second)
-						entry.parts.push_back(part);
-		}
-		if (taken.insert(track).second)
-			entry.parts.push_back(track);
-		entry.chainage = std::numeric_limits<double>::max();
-		for (auto const *part : entry.parts)
-			entry.chainage = std::min(entry.chainage, project(Layout, end_of(*part, 0, false)).x);
-		result.push_back(std::move(entry));
+		result.push_back(unit_of(Layout, *track, members, taken));
 	}
 	std::stable_sort(result.begin(), result.end(), [&](unit const &A, unit const &B) { return Reversed ? A.chainage > B.chainage : A.chainage < B.chainage; });
 	return result;
@@ -2196,10 +2202,9 @@ double cross(glm::dvec2 const &A, glm::dvec2 const &B)
 	return A.x * B.y - A.y * B.x;
 }
 
-// the stretches along the track the roads crossing it on its level take, from the edge to the edge of each, in order
-std::vector<std::pair<double, double>> crossings_of(std::vector<glm::dvec3> const &Points, std::vector<double> const &Distances, std::vector<road> const &Roads)
+// the corners of the plan around the points
+std::pair<glm::dvec2, glm::dvec2> plan_corners(std::vector<glm::dvec3> const &Points)
 {
-	std::vector<std::pair<double, double>> result;
 	glm::dvec2 low{std::numeric_limits<double>::max()};
 	glm::dvec2 high{std::numeric_limits<double>::lowest()};
 	for (auto const &point : Points)
@@ -2207,35 +2212,47 @@ std::vector<std::pair<double, double>> crossings_of(std::vector<glm::dvec3> cons
 		low = glm::min(low, glm::dvec2{point.x, point.z});
 		high = glm::max(high, glm::dvec2{point.x, point.z});
 	}
+	return {low, high};
+}
+
+// the stretches the part K of the road takes of the track, put to Result
+void crossings_of_part(std::vector<glm::dvec3> const &Points, std::vector<double> const &Distances, road const &Road, std::size_t const K, std::vector<std::pair<double, double>> &Result)
+{
+	glm::dvec2 const r0{Road.points[K - 1].x, Road.points[K - 1].z};
+	glm::dvec2 const across{glm::dvec2{Road.points[K].x, Road.points[K].z} - r0};
+	if (glm::dot(across, across) < 1e-9)
+		return;
+	for (std::size_t i = 1; i < Points.size(); ++i)
+	{
+		glm::dvec2 const p0{Points[i - 1].x, Points[i - 1].z};
+		glm::dvec2 const along{glm::dvec2{Points[i].x, Points[i].z} - p0};
+		auto const determinant{cross(along, across)};
+		if (std::abs(determinant) < 1e-9)
+			continue;
+		auto const u{cross(r0 - p0, across) / determinant};
+		auto const t{cross(r0 - p0, along) / determinant};
+		if (u < 0.0 || u > 1.0 || t < 0.0 || t > 1.0)
+			continue;
+		if (std::abs(glm::mix(Road.points[K - 1].y, Road.points[K].y, t) - glm::mix(Points[i - 1].y, Points[i].y, u)) > kLevel)
+			continue;
+		auto const sine{std::abs(determinant) / (glm::length(along) * glm::length(across))};
+		auto const half{Road.width * 0.5 / std::max(sine, kSkew)};
+		auto const at{Distances[i - 1] + (Distances[i] - Distances[i - 1]) * u};
+		Result.emplace_back(at - half, at + half);
+	}
+}
+
+// the stretches along the track the roads crossing it on its level take, from the edge to the edge of each, in order
+std::vector<std::pair<double, double>> crossings_of(std::vector<glm::dvec3> const &Points, std::vector<double> const &Distances, std::vector<road> const &Roads)
+{
+	std::vector<std::pair<double, double>> result;
+	auto const [low, high]{plan_corners(Points)};
 	for (auto const &road : Roads)
 	{
 		if (road.low.x > high.x || road.high.x < low.x || road.low.y > high.y || road.high.y < low.y)
 			continue;
 		for (std::size_t k = 1; k < road.points.size(); ++k)
-		{
-			glm::dvec2 const r0{road.points[k - 1].x, road.points[k - 1].z};
-			glm::dvec2 const across{glm::dvec2{road.points[k].x, road.points[k].z} - r0};
-			if (glm::dot(across, across) < 1e-9)
-				continue;
-			for (std::size_t i = 1; i < Points.size(); ++i)
-			{
-				glm::dvec2 const p0{Points[i - 1].x, Points[i - 1].z};
-				glm::dvec2 const along{glm::dvec2{Points[i].x, Points[i].z} - p0};
-				auto const determinant{cross(along, across)};
-				if (std::abs(determinant) < 1e-9)
-					continue;
-				auto const u{cross(r0 - p0, across) / determinant};
-				auto const t{cross(r0 - p0, along) / determinant};
-				if (u < 0.0 || u > 1.0 || t < 0.0 || t > 1.0)
-					continue;
-				if (std::abs(glm::mix(road.points[k - 1].y, road.points[k].y, t) - glm::mix(Points[i - 1].y, Points[i].y, u)) > kLevel)
-					continue;
-				auto const sine{std::abs(determinant) / (glm::length(along) * glm::length(across))};
-				auto const half{road.width * 0.5 / std::max(sine, kSkew)};
-				auto const at{Distances[i - 1] + (Distances[i] - Distances[i - 1]) * u};
-				result.emplace_back(at - half, at + half);
-			}
-		}
+			crossings_of_part(Points, Distances, road, k, result);
 	}
 	std::ranges::sort(result);
 	std::vector<std::pair<double, double>> merged;
