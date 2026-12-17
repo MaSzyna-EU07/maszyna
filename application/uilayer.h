@@ -137,6 +137,8 @@ public:
 	static ImFont *font_default;
 	static ImFont *font_mono;
 	static ImFont *font_loading;
+	// LCD digits for the HUD; never null (font_default when lcdd.ttf is missing)
+	static ImFont *font_hud;
 	// bigger and bold, for headings like the fields of work of the editor; nullptr if the font isn't there
 	static ImFont *font_bold;
 

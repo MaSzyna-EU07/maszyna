@@ -29,6 +29,7 @@ public:
     driver_ui();
 // methods
 	void showDebugUI() override;
+
     // potentially processes provided input key. returns: true if the input was processed, false otherwise
     bool
         on_key( int const Key, int const Action ) override;
@@ -71,4 +72,7 @@ private:
 	ui::time_panel m_timepanel;
 	ui::weatherphysics_panel m_weatherphysicspanel;
 	ui::cameraview_panel m_cameraviewpanel;
+	hud_panel m_hudpanel { "HUD", true };
+	// the setup of the panel above: the group switch and the per-item checkboxes
+	hud_custom_panel m_hudcustompanel { STR_C( "HUD customisation" ), false };
 };
