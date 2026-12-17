@@ -1521,6 +1521,19 @@ vee_rope_point( TTraction &Span, glm::dvec3 const &At, double const Distance, in
     return found;
 }
 
+// punkty liny przęseł przy podwieszeniu, w układzie wysięgnika: przęsło przed - Point - 1, za - Point
+std::array<std::optional<glm::dvec3>, 2>
+vee_rope_points( scene_chain &Chain, std::size_t const Point, vee_frame const &Frame, int const Ropes, glm::dvec3 const &At, double const Distance ) {
+    std::array<std::optional<glm::dvec3>, 2> found;   // przęsło przed, za
+    for( std::size_t which = 0; which < 2; ++which ) {
+        if( which == 0 && Point == 0 ) { continue; }
+        auto const span { which == 0 ? Point - 1 : Point };
+        if( span >= Chain.spans.size() || Chain.spans[ span ] == nullptr ) { continue; }
+        if( glm::dvec3 point; vee_rope_point( *Chain.spans[ span ], At, Distance, Ropes, point ) ) { found[ which ] = Frame.to_local( point ); }
+    }
+    return found;
+}
+
 // końce linki z liny przęseł przy podwieszeniu (punkt Point łańcucha: przęsło przed - Point - 1, za - Point); bez przęsła albo liny
 // zostają końce z wysięgnika. Linka V: Top[ 0 ] - strona -X wysięgnika; pojedyncza: koniec z przęsła po swojej stronie
 void
@@ -1528,13 +1541,7 @@ vee_on_rope( scene_chain &Chain, std::size_t const Point, vee_frame const &Frame
     auto const distance { Vee.count > 1 ? 0.5 * glm::length( Vee.top[ 1 ] - Vee.top[ 0 ] ) : std::abs( Vee.top[ 0 ].x - Vee.messenger.x ) };
     if( distance < 0.01 ) { return; }
     auto const at { Frame.to_scene( Vee.messenger ) };
-    std::array<std::optional<glm::dvec3>, 2> found;   // przęsło przed, za
-    for( std::size_t which = 0; which < 2; ++which ) {
-        if( which == 0 && Point == 0 ) { continue; }
-        auto const span { which == 0 ? Point - 1 : Point };
-        if( span >= Chain.spans.size() || Chain.spans[ span ] == nullptr ) { continue; }
-        if( glm::dvec3 point; vee_rope_point( *Chain.spans[ span ], at, distance, Ropes, point ) ) { found[ which ] = Frame.to_local( point ); }
-    }
+    auto const found { vee_rope_points( Chain, Point, Frame, Ropes, at, distance ) };
     auto const gap = []( glm::dvec3 const &A, glm::dvec3 const &B ) { return glm::length( A - B ); };
     if( Vee.count > 1 && found[ 0 ] && found[ 1 ] ) {
         auto const straight { gap( *found[ 0 ], Vee.top[ 0 ] ) + gap( *found[ 1 ], Vee.top[ 1 ] ) };
