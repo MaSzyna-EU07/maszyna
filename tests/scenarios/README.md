@@ -303,7 +303,7 @@ with a derailer of 20 m it goes on): not a case yet.
 ## Building the caches of the world format
 
 ```
-eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+eu07 --build-caches <scenario.scn> [--keep-binary-terrain] [-ini <settings file>] [--test-wall-timeout <seconds>]
 ```
 
 builds the caches of the world format of a scenario for the release packages, which carry them while the
@@ -328,13 +328,18 @@ assets are loaded (the terrain is a part of the caches), so it can't go with `--
 The caches stand for the settings they were recorded with (`loadtraction`, `file.binary.terrain` and whether
 the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), so it is run with the `eu07.ini`
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
-too, as the caches stand for a load with it, the one a player has from the second start on. When there is no
-usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
-scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
-naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
+too, as the caches stand for a load with it. The run writes that `.sbt` itself: one it finds is removed before
+the load (it may be older than the scenery, or written by an older exe), unless `--keep-binary-terrain` says
+it is to be trusted, or the load writes none (`file.binary.terrain no`, `world.planet`), which leaves it there. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
+next run, with `--keep-binary-terrain`, loads the scenery with that `.sbt`, writes the caches, keeps the `.sbt`
+and ends with `pass`, its `test: ...` line naming the `.sbt` kept. So the release tool runs it once, and when
+that ends with 16, once more with `--keep-binary-terrain` added. The editor's compile after a save always
+passes `--keep-binary-terrain`: the `.sbt` there is the player's own, written by their game.
 
-The `.sbt` isn't a part of the package. A player's game writes its own on the first start, which reads the scenery from its files
-and leaves the caches of the package as they are; from the second start on they're current. A load that
+The `.sbt` is a part of the package, so the caches are current from a player's first start. The run draws
+nothing, but its null renderer reads the materials and what the files of their textures say of them, as the
+drawing renderers do, so its `.sbt` is the one a player's game writes: the translucent textures (`@` in the
+name) and the clamped ones (`:s`, `:t`) come out the same. A load that
 writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
 One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
 

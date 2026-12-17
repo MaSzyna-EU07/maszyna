@@ -29,12 +29,33 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
+#include "scene/scene.h"
+#include "simulation/simulationtestrules.h"
+#include "utilities/utilities.h"
 
 #include <filesystem>
 #include <format>
 #include <system_error>
 
 namespace {
+
+// --build-caches without --keep-binary-terrain: the binary terrain file of the scenery is removed before the load, which writes its own,
+// so that the caches stand for a file the run wrote (one found may be older than the scenery, or written by an older exe). false, with
+// the run ended, when it couldn't be removed
+bool removeFoundBinaryTerrain()
+{
+	auto const file{FileOnDisk(scene::region_file_name(Global.SceneryFile))};
+	std::error_code error;
+	auto const removed{std::filesystem::remove(file, error)};
+	if (error)
+	{
+		simulation::test().finish(simulation::test_result::error, std::format("the binary terrain file {} couldn't be removed: {}", file, error.message()));
+		return false;
+	}
+	if (removed)
+		WriteLog(std::format("Binary terrain file removed, the run writes its own (--build-caches without --keep-binary-terrain): \"{}\"", file));
+	return true;
+}
 
 // --build-caches with world.terrain: the packages of the source come from a pass of their own (simulation::source_pass_wanted()), this
 // program run with the same command line and --world-source-only. it goes ahead of the load of this run, as the binary terrain files
@@ -106,6 +127,8 @@ bool scenarioloader_mode::update() {
         Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
         WriteLog( "\nLoading scenario \"" + Global.SceneryFile + "\"..." );
 
+		if (simulation::RemovesFoundBinaryTerrain(Global) && false == removeFoundBinaryTerrain())
+			return true;
 		if (simulation::source_pass_wanted(Global)) {
 			if (auto const verdict{runSourcePass()}; verdict.has_value()) {
 				simulation::test().finish(verdict->result, verdict->reason);
@@ -151,25 +174,13 @@ bool scenarioloader_mode::update() {
 		return true;
 	}
 	if (Global.test.build_caches) {
-		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them
-		auto const keepterrain{Global.test.keep_binary_terrain && false == state->binaryTerrainWritten};
-		if (false == Global.test.keep_binary_terrain && false == state->binaryTerrainWritten && false == state->binaryTerrain.empty()) {
-			// the caches stand for a load with the binary terrain file, which the package doesn't carry: made with no textures loaded
-			// (null renderer), it would show the translucent textures opaque and repeat the clamped ones. the game of a player writes
-			// its own on the first load, and the caches are current from the second on
-			std::error_code error;
-			auto const removed{std::filesystem::remove(state->binaryTerrain, error)};
-			if (error) {
-				state->cachefailures.emplace_back(std::format("the binary terrain file {} couldn't be removed: {}", state->binaryTerrain, error.message()));
-			}
-			else if (removed) {
-				WriteLog("Binary terrain file removed, the package doesn't carry it: \"" + state->binaryTerrain + "\"");
-			}
-			else {
-				// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
-				// on the plane), which comes with the scenery and stays
-				state->binaryTerrain.clear();
-			}
+		// --build-caches: the scenery was loaded for its caches only, the run ends with what became of them. the binary terrain file the
+		// caches stand for stays, and the package carries it: the null renderer describes the textures as the drawing renderers read
+		// them, so the file is the one the game of a player writes
+		if (std::error_code error; false == state->binaryTerrain.empty() && false == std::filesystem::exists(state->binaryTerrain, error)) {
+			// none there: the load read the file of the classic square standing in for the one of the unbounded region (world.binary
+			// on the plane), which comes with the scenery
+			state->binaryTerrain.clear();
 		}
 		if (simulation::source_pass_wanted(Global) && false == state->cachefiles.empty()) {
 			state->cachefiles.emplace_back("the packages of the source, by the pass without world.terrain");
@@ -178,7 +189,7 @@ bool scenarioloader_mode::update() {
 			// the pass writing the packages only: a scenario whose includes make none has nothing to write
 			state->cachefiles.emplace_back("no package of the source, none is made of the includes of the scenario");
 		}
-		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten, keepterrain)};
+		auto const verdict{simulation::cache_build_verdict(state->cachefiles, state->cachefailures, state->binaryTerrain, state->binaryTerrainWritten)};
 		state.reset();
 		simulation::test().finish(verdict.result, verdict.reason);
 		return true;

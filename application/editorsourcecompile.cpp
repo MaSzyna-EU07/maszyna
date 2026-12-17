@@ -67,15 +67,15 @@ void EditorSourceCompile::Start(std::string const &Scenario) {
         pending = Scenario;
         return;
     }
-    keepterrain = true;
-    if (false == launch(Scenario, keepterrain)) {
+    again = false;
+    if (false == launch(Scenario)) {
         pending = std::nullopt;
     }
 }
 
-bool EditorSourceCompile::launch(std::string const &Scenario, bool const Keepterrain) {
+bool EditorSourceCompile::launch(std::string const &Scenario) {
 
-    auto const arguments{simulation::cache_build_arguments(Scenario, settingsFiles(), Keepterrain)};
+    auto const arguments{simulation::cache_build_arguments(Scenario, settingsFiles())};
     std::string error;
     auto const started{StartSelf(arguments, true, error)};
     if (false == started.has_value()) {
@@ -84,8 +84,7 @@ bool EditorSourceCompile::launch(std::string const &Scenario, bool const Keepter
     }
     process = *started;
     scenario = Scenario;
-    keepterrain = Keepterrain;
-    WriteLog(std::format("Editor: the source and the caches of \"{}\" are made anew in the background (--build-caches{})", Scenario, Keepterrain ? " --keep-binary-terrain" : ""));
+    WriteLog(std::format("Editor: the source and the caches of \"{}\" are made anew in the background (--build-caches --keep-binary-terrain)", Scenario));
     return true;
 }
 
@@ -108,16 +107,17 @@ std::optional<EditorSourceCompile::Outcome> EditorSourceCompile::Poll() {
     }
     auto const result{static_cast<simulation::test_result>(*code)};
     WriteLog(std::format("Editor: the compiler of \"{}\" ended with {} ({})", scenario, *code, simulation::to_string(result)));
-    // it wrote the binary terrain file, with no textures loaded: the next run builds the caches with it, then removes it, and the game
-    // writes its own
-    if (result == simulation::test_result::run_again && keepterrain && launch(scenario, false)) {
+    // it wrote the binary terrain file: the next run builds the caches with it, once
+    if (simulation::NextCacheBuild(result, again, pending.has_value()) == simulation::CacheBuildNext::runAgain && launch(scenario)) {
+        again = true;
         return std::nullopt;
     }
     if (pending.has_value()) {
         // a save made while it ran: the source of that one is made next
         auto const next{*pending};
         pending = std::nullopt;
-        if (launch(next, true)) {
+        again = false;
+        if (launch(next)) {
             return std::nullopt;
         }
     }

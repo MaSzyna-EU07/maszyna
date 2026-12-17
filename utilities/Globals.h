@@ -131,7 +131,8 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
-        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run finds is trusted, not removed before the load (the
+        // run after one which wrote it, the editor's compile after a save)
         bool keep_binary_terrain{ false };
         // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
         // editor's compile after a save); without it the caches are made whole
