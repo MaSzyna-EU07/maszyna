@@ -131,6 +131,18 @@ void swingBranches(tree_mesh &mesh, skeleton const &grown)
 	}
 }
 
+// the leaves of a tree in more detail marked for the shaders, each tree of them in a shade of its own (leaf_mark)
+void markLeaves(tree_mesh &mesh)
+{
+	for (auto &piece : mesh.parts)
+	{
+		if (piece.kind != part::leaves && piece.kind != part::shapedLeaves)
+			continue;
+		for (auto &point : piece.vertices)
+			point.phase += leaf_mark;
+	}
+}
+
 // the points of the outline a leaf drawn in its shape has its sides at (builder::shapedBlade()): the widest three at most, but
 // for the stalk and the tip, in their order along the leaf
 std::vector<outline_point> bladeSides(foliage const leaves)
@@ -171,7 +183,7 @@ class builder
 {
   public:
 	builder(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare, bool const detailed)
-	    : m_skeleton{Skeleton}, m_species{Species}, m_detail{detail_of(Level, Share, Bare)}, m_bare{Bare}, shaped{detailed && (Level == 0)},
+	    : m_skeleton{Skeleton}, m_species{Species}, m_detail{detail_of(Level, Share, Bare)}, m_bare{Bare}, shaped{detailed && (Level == 0)}, m_detailed{detailed},
 	      m_random{Tree.seed ^ hash_text(Species.id) ^ 0x6d657368ULL}
 	{
 		m_mesh.level = Level;
@@ -400,7 +412,7 @@ class builder
 		auto const keep{std::min(1.f, budget / std::max(1.f, expected))};
 		// a crown seen from a distance has to look as full as near, where the leaves overlap less than clumps of them do: the clumps
 		// are larger still, and the leaves of the nearest level a little larger than life, for the few the budget has room for
-		auto const enlarge{std::min(16.f, std::sqrt(1.f / keep)) * m_detail.fuller};
+		auto const enlarge{std::min(16.f, std::sqrt(1.f / keep)) * m_detail.fuller * fuller()};
 		auto const box{crown_of()};
 		std::vector<leaf> leaves;
 		auto turn{0.f};
@@ -428,6 +440,16 @@ class builder
 
 	// how a leaf is lit as a part of the crown: its normal out of the crown, and darker the deeper in it and the lower it is, where
 	// the other leaves keep the sky from it
+	// a tree in more detail (treegenx.detail) has fuller crowns, the triangles as many: its leaves a quarter larger, the small ones of
+	// the lime, the beech, the hornbeam and the alder up to 1.8 times, whose crowns are as full as those of the oak in life
+	// but were drawn with as many leaves a third of its size, the sky showing through; the needles stay as they are
+	float fuller() const
+	{
+		if (false == m_detailed || needles(m_species.leaves))
+			return 1.f;
+		return std::clamp(std::sqrt(0.2f / std::max(m_species.leaf_size, 0.01f)), 1.25f, 1.8f);
+	}
+
 	static void light(leaf &Leaf, crown const &Box)
 	{
 		auto const inside{(Leaf.base - Box.centre) / Box.half};
@@ -793,6 +815,7 @@ class builder
 	detail m_detail;
 	bool m_bare{false};
 	bool shaped{false}; // the leaves in the outline of their species (treegenx.detail)
+	bool m_detailed{false}; // a tree in more detail (treegenx.detail)
 	random m_random;
 	tree_mesh m_mesh;
 	std::vector<int> m_children;
@@ -818,7 +841,10 @@ tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance 
 {
 	auto made{builder{Skeleton, Species, Tree, Level, Share, Bare, detailed}.build()};
 	if (detailed)
+	{
 		swingBranches(made, Skeleton);
+		markLeaves(made);
+	}
 	return made;
 }
 

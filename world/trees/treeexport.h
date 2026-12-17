@@ -40,7 +40,8 @@ struct season_look
 	bool fruits{false};
 };
 
-season_look look_of(species const &Species, season Season);
+// detailed (treegenx.detail): the spring and the autumn as far on as the species is in the middle of them, by its days of the year
+season_look look_of(species const &Species, season Season, bool detailed = false);
 
 // metres up to which the leaves near by are drawn in the outline of their species (part::shapedLeaves), the leaves of the nearest
 // level beyond: further off a leaf is too few pixels for its outline to tell, and the triangles of the outline would be drawn for
@@ -54,6 +55,7 @@ struct export_settings
 	// the bark, the twigs and the leaves drawn with the textures of the species beside the model (texture_name(), treetexture.h)
 	// rather than in plain colours; write_textures() makes them
 	bool textured{false};
+	bool detailed{false}; // treegenx.detail: the time of the year as look_of() gives it in more detail
 };
 
 // the textures a model written with textured settings draws with, as TGA files in Folder (ending with a slash), each made where it

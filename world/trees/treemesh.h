@@ -37,6 +37,10 @@ enum class part
 	shapedLeaves, // the leaves in the outline of their species (treegenx.detail): of the nearest level, near by only
 };
 
+// added to the phase of the flutter of the leaves of a tree in more detail (treegenx.detail): it turns their flutter by whole turns,
+// so they flutter as before, and it tells the shaders a leaf, which takes the shade of its tree (tree_tint(), tree_sway.glsl)
+inline constexpr float leaf_mark{2.f};
+
 struct vertex
 {
 	glm::vec3 position{0.f}; // metres from the foot of the tree, y up

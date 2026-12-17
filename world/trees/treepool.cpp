@@ -270,7 +270,7 @@ bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_vie
 	auto const tree{instance_of(Variant)};
 	auto const skeleton{grow(*profile, tree)};
 	// a bare tree shows its twigs: the triangles the leaves don't take go to them
-	auto const bare{look_of(*profile, madeAs.time).leaves <= 0.f};
+	auto const bare{look_of(*profile, madeAs.time, madeAs.detailed).leaves <= 0.f};
 	std::vector<tree_mesh> meshes;
 	for (int level = 0; level < levels; ++level)
 		meshes.push_back(build_mesh(skeleton, *profile, tree, level, bare ? 1.f : madeAs.share, bare, madeAs.detailed));
@@ -291,6 +291,7 @@ bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_vie
 		export_settings settings;
 		settings.time = madeAs.time;
 		settings.textured = true;
+		settings.detailed = madeAs.detailed;
 		auto const distances{variant_distances(Variant.height)};
 		settings.distances.assign(distances.begin(), distances.end());
 		write_t3d(out, meshes, *profile, settings);

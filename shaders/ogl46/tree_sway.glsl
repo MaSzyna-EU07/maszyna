@@ -67,4 +67,24 @@ vec3 tree_sway(vec4 userdata, mat4 mv)
 	return tree_sway_at(userdata, mv, tree_wind, wind_gust.xy);
 }
 
+// true for a leaf of a tree in more detail (treegenx.detail): the generator adds 2 to the phase of its flutter, whole turns of it
+// (world/trees/treemesh.h, leaf_mark)
+bool tree_leaf(vec4 userdata)
+{
+	return (swaying > 0.5) && (userdata.z >= 1.5);
+}
+
+// the shade of a tree, which its leaves take: each a little lighter or darker, yellower or bluer than the next, as the trees of
+// one species are, told by where the tree stands in the world
+vec3 tree_tint(mat4 mv)
+{
+	vec3 place = camera_lo.xyz + mat3(inv_view) * mv[3].xyz;
+	// smooth in the place, with no edges a tree standing on one could flicker across as the camera moves; its waves a few metres
+	// long, so trees as far apart as they grow differ
+	vec2 at = camera_hi.xz + place.xz;
+	float light = 1.0 + 0.22 * sin(dot(at, vec2(0.91, 0.37)) + 2.0 * sin(dot(at, vec2(-0.29, 0.83))));
+	float hue = sin(dot(at, vec2(0.43, -0.97)) + 2.0 * sin(dot(at, vec2(0.77, 0.21))));
+	return light * vec3(1.0 + 0.22 * hue, 1.0 + 0.06 * hue, 1.0 - 0.28 * hue);
+}
+
 #endif

@@ -1187,6 +1187,47 @@ TEST_CASE("treegenx: the leaves near by in the outline of their species with tre
 	CHECK(trees::seen_from_both_sides("lod0_leaves1_near"));
 }
 
+TEST_CASE("treegenx: the trees in more detail keep what each time of the year gives them")
+{
+	test::scratch_folder const folder{"treegenx_detail_seasons"};
+	auto const written{[&folder](std::string_view const Name, trees::season const Time) {
+		auto const path{folder.path(std::format("{}_{}.t3d", Name, trees::season_name(Time)))};
+		std::string error;
+		REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant(Name), trees::MadeAs{Time, 1.f, true}, "", path, error), error);
+		std::ifstream file{path, std::ios::binary};
+		std::stringstream text;
+		text << file.rdbuf();
+		return text.str();
+	}};
+	using enum trees::season;
+	for (auto const time : {spring, summer, autumn, winter})
+	{
+		CAPTURE(trees::season_name(time));
+		// the oak keeps its dry leaves over the winter, in their outline near by as the green ones
+		auto const oak{written("dab_szypulkowy_h14_o_v1", time)};
+		CHECK(oak.find("Name: lod0_leaves1_near\n") != std::string::npos);
+		// the birch is bare in winter: no leaves, in their outline or not
+		auto const birch{written("brzoza_brodawkowata_h14_o_v1", time)};
+		CHECK((birch.find("Name: lod0_leaves1_near\n") == std::string::npos) == (time == winter));
+		CHECK((birch.find("Name: lod0_leaves1\n") == std::string::npos) == (time == winter));
+	}
+	// the flowers of the spring stay
+	CHECK(written("mirabelka_h4_o_v1", spring).find("Name: lod0_flowers") != std::string::npos);
+
+	// each species as far on in the spring and the autumn as it is: the willow out before the oak, the birch bare before it
+	auto const look{[](std::string_view const Id, trees::season const Time, bool const Detailed) { return trees::look_of(species_named(Id), Time, Detailed); }};
+	CHECK(look("wierzba_placzaca", spring, true).leaves > 2.f * look("dab_szypulkowy", spring, true).leaves);
+	CHECK(look("dab_szypulkowy", autumn, true).leaves > look("brzoza_brodawkowata", autumn, true).leaves + 0.3f);
+	CHECK(look("klon_zwyczajny", autumn, true).last != look("dab_szypulkowy", autumn, true).last);
+	// the greens of the summer further apart: the willow lighter, the alder darker than they are without the detail
+	auto const green{[&look](std::string_view const Id, bool const Detailed) { return look(Id, trees::season::summer, Detailed).first.g; }};
+	CHECK(green("wierzba_placzaca", true) > green("wierzba_placzaca", false));
+	CHECK(green("olsza_czarna", true) < green("olsza_czarna", false));
+	// without the detail as before: every species alike
+	CHECK(look("wierzba_placzaca", spring, false).leaves == look("dab_szypulkowy", spring, false).leaves);
+	CHECK(look("dab_szypulkowy", autumn, false).leaves == look("brzoza_brodawkowata", autumn, false).leaves);
+}
+
 TEST_CASE("treegenx: the bark has its relief with treegenx.detail, a map of normals tiling as the bark does")
 {
 	auto const decode{[](trees::image const &Image, int const X, int const Y) {

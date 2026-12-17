@@ -68,6 +68,9 @@ void main()
 //	TangentViewPos = TBN * vec3(0.0, 0.0, 0.0);
 	TangentFragPos = TBN * f_pos.xyz;
 	UserData = v_userdata;
+	// a leaf of a tree in more detail: the shade of its tree for the fragment, w below 0 telling it (mat_default.glsl)
+	if (tree_leaf(v_userdata))
+		UserData = vec4(tree_tint(mv), -1.0);
 	f_dust_rail = instance_dust_rail();
 #ifdef MODEL_DRAWS
 	// which model block of the multi draw the fragments read (glsl_common)

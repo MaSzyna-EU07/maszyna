@@ -252,7 +252,52 @@ bool seen_from_both_sides(std::string_view const Submodel)
 	return part.starts_with("leaves") || (part == "twigs");
 }
 
-season_look look_of(species const &Species, season const Season)
+namespace
+{
+
+// the spring of a tree in more detail: as far on as its species is at the beginning of May, by the days its buds break and its leaves
+// are full: the willow green already, the birch half out, the oak and the robinia hardly budding; the leaves the fresher the younger
+void detailedSpring(season_look &look, species const &Species)
+{
+	constexpr float day{125.f};
+	auto const out{std::clamp((day - Species.bud_day) / std::max(Species.full_leaf_day - Species.bud_day, 1.f), 0.f, 1.f)};
+	look.leaves *= std::max(0.2f, out);
+	look.last = mix(Species.leaf_spring, Species.leaf_summer, 0.4f * out);
+}
+
+// the autumn of a tree in more detail: as far on as its species is in the middle of October, by the days its leaves colour and fall:
+// the oak green still, the maple red, the birch yellow and half bare
+void detailedAutumn(season_look &look, species const &Species)
+{
+	constexpr float day{290.f};
+	auto const on{std::clamp((day - Species.colour_day) / std::max(Species.fall_day - Species.colour_day, 1.f), 0.f, 1.f)};
+	look.leaves = 1.f - 0.6f * on;
+	look.first = mix(Species.leaf_summer, Species.leaf_autumn, 0.15f + 0.5f * on);
+	look.last = mix(Species.leaf_summer, Species.leaf_autumn, 0.5f + 0.5f * on);
+}
+
+// the green of a species in more detail drawn further from the green of the others, so the light willow, the dark alder and the bluish
+// pine are told apart from afar as they are in a real wood rather than merging into one green
+glm::ivec3 apart(glm::ivec3 const &Colour)
+{
+	glm::vec3 const common{66.f, 97.f, 46.f}; // about the mean of the summer greens of the species built in
+	auto const spread{common + 1.7f * (glm::vec3{Colour} - common)};
+	// a dark green no darker than a little below its own: the dense needles and leaves shade each other into black otherwise
+	return glm::ivec3{glm::clamp(glm::round(glm::max(spread, 0.85f * glm::vec3{Colour})), glm::vec3{16.f}, glm::vec3{255.f})};
+}
+
+// the needles of a conifer in more detail no darker than about the green of the pine: the summer green of the spruce, drawn in
+// clusters as dense as they are, leaves it a black shape against the sky, where a real one is a dark green lit on its sunny side
+glm::ivec3 needles(glm::ivec3 const &Colour)
+{
+	auto const colour{glm::vec3{Colour}};
+	auto const light{glm::dot(colour, glm::vec3{0.3f, 0.59f, 0.11f})};
+	return glm::ivec3{glm::min(glm::round(colour * std::max(1.f, 85.f / std::max(light, 1.f))), glm::vec3{255.f})};
+}
+
+} // namespace
+
+season_look look_of(species const &Species, season const Season, bool const detailed)
 {
 	using enum season;
 	season_look look;
@@ -261,6 +306,11 @@ season_look look_of(species const &Species, season const Season)
 	if (Species.evergreen)
 	{
 		look.last = mix(Species.leaf_summer, Species.leaf_spring, Season == spring ? 0.6f : 0.15f);
+		if (detailed)
+		{
+			look.first = needles(apart(look.first));
+			look.last = needles(apart(look.last));
+		}
 		return look;
 	}
 	switch (Season)
@@ -270,12 +320,16 @@ season_look look_of(species const &Species, season const Season)
 		look.first = Species.leaf_spring;
 		look.last = mix(Species.leaf_spring, Species.leaf_summer, 0.4f);
 		look.flowers = Species.flower_size > 0.f;
+		if (detailed)
+			detailedSpring(look, Species);
 		break;
 	case autumn:
 		look.leaves = 0.7f;
 		look.first = mix(Species.leaf_summer, Species.leaf_autumn, 0.35f);
 		look.last = Species.leaf_autumn;
 		look.fruits = Species.fruit_size > 0.f;
+		if (detailed)
+			detailedAutumn(look, Species);
 		break;
 	case winter:
 		look.leaves = Species.keeps_dry_leaves ? 0.55f : 0.f;
@@ -286,6 +340,11 @@ season_look look_of(species const &Species, season const Season)
 	default:
 		look.last = mix(Species.leaf_summer, Species.leaf_spring, 0.2f);
 		look.fruits = Species.fruit_size > 0.f && Species.fruit_day > 0.f && Species.fruit_day < 220.f;
+		if (detailed)
+		{
+			look.first = apart(look.first);
+			look.last = apart(look.last);
+		}
 		break;
 	}
 	return look;
@@ -412,7 +471,7 @@ bool writeBarkMaterial(species const &Species, std::string const &Folder, std::s
 void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species const &Species, export_settings const &Settings)
 {
 	Out << std::format("// {} ({}), made by the tree generator of MaSzyna\n\n", Species.name, Species.id);
-	auto const look{look_of(Species, Settings.time)};
+	auto const look{look_of(Species, Settings.time, Settings.detailed)};
 	auto const height{tallest(Levels)};
 	for (auto const &level : Levels)
 		writeLevel(Out, level, Species, Settings, look, height);
@@ -437,7 +496,7 @@ bool write_textures(species const &Species, season const Season, std::string con
 	if (detailed && false == writeBarkMaterial(Species, Folder, Error))
 		return false;
 	// the leaves in the colours of the time of the year, in the three shades of the depth in the crown write_t3d() gives them
-	auto const look{look_of(Species, Season)};
+	auto const look{look_of(Species, Season, detailed)};
 	for (int shade = 0; shade < leaf_shades; ++shade)
 	{
 		auto const part{std::format("leaves{}", shade)};
