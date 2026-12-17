@@ -714,6 +714,36 @@ planetSkipLogged() {
     static bool logged { false };
     return logged;
 }
+// czas wczytywania sieci (użytkownik 2026-12-17: rozeznanie, ile dałaby binarna paczka gotowej sieci): pliki sieci i pierwsze
+// powiązanie; modele - wstawianie części jako modeli scenerii (to zostaje i z paczką), przęsła - tworzenie przęseł z drutami
+struct load_timing {
+    bool running { false };
+    double files { 0.0 };       // s, pliki sieci (rozbiór i bramki, kotwienia, łańcuchy)
+    double parse { 0.0 };       // s, z tego sam rozbiór tekstu
+    double models { 0.0 };      // s, wszystkie części wstawione jako modele
+    double spans { 0.0 };       // s, przęsła (TTraction) z drutami
+    std::size_t model_count { 0 };
+};
+load_timing &
+loadTiming() {
+    static load_timing timing;
+    return timing;
+}
+double
+seconds_since( std::chrono::steady_clock::time_point const From ) {
+    return std::chrono::duration<double>( std::chrono::steady_clock::now() - From ).count();
+}
+// część sieci jako model scenerii, z czasem wstawiania do pomiaru wczytywania
+TAnimModel *
+part_model( std::string const &Entry, glm::dvec3 const &Position ) {
+    auto const start { std::chrono::steady_clock::now() };
+    auto *model { simulation::State.create_model( Entry, "none", Position ) };
+    if( false == Initialized ) {
+        loadTiming().models += seconds_since( start );
+        ++loadTiming().model_count;
+    }
+    return model;
+}
 // wpisy node sieci z plików scenerii przed FirstInit, po plikach w kolejności wczytania: dodawane razem tuż przed InitTraction,
 // jak plik z dyrektywy - wtedy kolejność wpisów w pliku nie ma znaczenia (łańcuch przed swoimi bramkami i kotwieniami)
 std::vector<std::pair<std::string, catenary::suspension_file>> Pending;
@@ -2431,7 +2461,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         }
         entry += " endmodel";
         glm::dvec3 const position { Wire.x + part.offset[ 0 ], Wire.y + part.offset[ 1 ], Wire.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
             catenary_part_detach( model );
             part_rail_near( model, Suspension.file, position );
             Suspension.parts.push_back( model );
@@ -2478,7 +2508,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         }
         entry += " endmodel";
         glm::dvec3 const position { Wire.x + part.offset[ 0 ], Wire.y + part.offset[ 1 ], Wire.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
             // części należą do pliku sieci, nie do pliku scenerii: zapis scenerii w edytorze ich nie przepisuje
             catenary_part_detach( model );
             // pył: zero słupa (oś słupa na wysokości główki szyny); zwis bramki (punkt w spodzie dźwigara) i wpis bez słupa -
@@ -3105,7 +3135,7 @@ assemble_gantry( scene_gantry &Gantry ) {
             + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
         auto const &origin { ( false == beam->model.empty() && &placement == &all.back().first ) ? ends[ 0 ] : a };
         glm::dvec3 const position { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
             catenary_part_detach( model );
             // pył: zero bliższego słupa bramki (osie słupów na wysokości główki szyny)
             part_rail_near( model, Gantry.file, position );
@@ -4265,7 +4295,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         }
         entry += " endmodel";
         glm::dvec3 const position { Origin.x + part.offset[ 0 ], Origin.y + part.offset[ 1 ], Origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
             catenary_part_detach( model );
             // pył: zero słupa kotwowego (także cudzego - podwieszenia albo bramki, na którym kotwienie stoi); pod dźwigarem - szyna
             // z nóg bramki (punkt zwisu jest w spodzie dźwigara)
@@ -5169,7 +5199,7 @@ middle_part( scene_chain &Chain, std::string const &Part, glm::dvec3 const &Orig
     auto const &data { Chain.data };
     auto const entry { scene_axes_entry( catalog->models() + Part, Skin.empty() ? cord_fitting_skin( data.state ) : Skin, data.range_max > 0.0 ? data.range_max : 1000.0, data.range_min,
         { Along, glm::cross( up, Along ), up } ) };
-    if( auto *model3d { simulation::State.create_model( entry, "none", Origin ) }; model3d != nullptr ) {
+    if( auto *model3d { part_model( entry, Origin ) }; model3d != nullptr ) {
         catenary_part_detach( model3d );
         part_rail_near( model3d, Chain.file, Origin );
         Chain.middle_parts.push_back( model3d );
@@ -5188,7 +5218,7 @@ middle_part_along( scene_chain &Chain, std::string const &Part, glm::dvec3 const
     auto const z { glm::cross( x, y ) };
     auto const &data { Chain.data };
     auto const entry { scene_axes_entry( catalog->models() + Part, cord_fitting_skin( data.state ), data.range_max > 0.0 ? data.range_max : 1000.0, data.range_min, { x, y, z } ) };
-    if( auto *model3d { simulation::State.create_model( entry, "none", Origin ) }; model3d != nullptr ) {
+    if( auto *model3d { part_model( entry, Origin ) }; model3d != nullptr ) {
         catenary_part_detach( model3d );
         part_rail_near( model3d, Chain.file, Origin );
         Chain.middle_parts.push_back( model3d );
@@ -5396,7 +5426,7 @@ assemble_middle( scene_chain &Chain ) {
                     "node " + text_number( data.range_max > 0.0 ? data.range_max : 1000.0, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + own.saddle_model + ".t3d " + fitting_default()
                     + " angles " + text_number( scened.angles[ 0 ] ) + " " + text_number( scened.angles[ 1 ] ) + " " + text_number( scened.angles[ 2 ] ) + " endmodel" };
                 glm::dvec3 const at { own.saddle_origin.x + scened.offset[ 0 ], own.saddle_origin.y + scened.offset[ 1 ], own.saddle_origin.z + scened.offset[ 2 ] };
-                if( auto *model3d { simulation::State.create_model( entry, "none", at ) }; model3d != nullptr ) {
+                if( auto *model3d { part_model( entry, at ) }; model3d != nullptr ) {
                     catenary_part_detach( model3d );
                     part_rail_near( model3d, Chain.file, at );
                     Chain.middle_parts.push_back( model3d );
@@ -5576,7 +5606,7 @@ assemble_middle( scene_chain &Chain ) {
                             "node " + text_number( data.range_max > 0.0 ? data.range_max : 1000.0, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + model + ".t3d " + skin
                             + " angles " + text_number( scened.angles[ 0 ] ) + " " + text_number( scened.angles[ 1 ] ) + " " + text_number( scened.angles[ 2 ] ) + " endmodel" };
                         glm::dvec3 const at { origin.x + scened.offset[ 0 ], origin.y + scened.offset[ 1 ], origin.z + scened.offset[ 2 ] };
-                        if( auto *model3d { simulation::State.create_model( entry, "none", at ) }; model3d != nullptr ) {
+                        if( auto *model3d { part_model( entry, at ) }; model3d != nullptr ) {
                             catenary_part_detach( model3d );
                             part_rail_near( model3d, Chain.file, at );
                             Chain.middle_parts.push_back( model3d );
@@ -8313,7 +8343,7 @@ assemble_earthing( scene_earthing &Earthing ) {
             + ( false == Placement.model.empty() ? Placement.model : Placement.role == "lpn" ? Place.model : catalog->models() + Placement.part ) + ".t3d " + partskin
             + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
         glm::dvec3 const position { Place.origin.x + part.offset[ 0 ], Place.origin.y + part.offset[ 1 ], Place.origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
             catenary_part_detach( model );
             part_rail_near( model, Earthing.file, position );
             Earthing.parts.push_back( model );
@@ -9016,7 +9046,7 @@ span_part( scene_chain &Chain, std::size_t const Span, std::string const &Part, 
         + catalog->models() + Part + ".t3d " + Skin
         + " angles " + text_number( scened.angles[ 0 ] ) + " " + text_number( scened.angles[ 1 ] ) + " " + text_number( scened.angles[ 2 ] ) + " endmodel" };
     glm::dvec3 const at { From.x + scened.offset[ 0 ], From.y + scened.offset[ 1 ], From.z + scened.offset[ 2 ] };
-    if( auto *model { simulation::State.create_model( entry, "none", at ) }; model != nullptr ) {
+    if( auto *model { part_model( entry, at ) }; model != nullptr ) {
         catenary_part_detach( model );
         part_rail_near( model, Chain.file, at );
         Chain.span_parts[ Span ].push_back( model );
@@ -9053,7 +9083,7 @@ section_cord_fittings( scene_chain &Chain, std::size_t const Span, std::vector<c
         }
         entry += " endmodel";
         glm::dvec3 const at { Origin.x + part.offset[ 0 ], Origin.y + part.offset[ 1 ], Origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", at ) }; model != nullptr ) {
+        if( auto *model { part_model( entry, at ) }; model != nullptr ) {
             catenary_part_detach( model );
             part_rail_near( model, Chain.file, at );
             Chain.span_parts[ Span ].push_back( model );
@@ -9397,7 +9427,9 @@ make_span( scene_chain &Chain, std::size_t const Span ) {
             Chain.spans[ Span ] = nullptr;
         }
         if( body.empty() ) { return false; }
+        auto const spanstart { std::chrono::steady_clock::now() };
         Chain.spans[ Span ] = catenary_span_create( span_name( Chain, Span ), Chain.data.range_max, Chain.data.range_min, body, Initialized );
+        if( false == Initialized ) { loadTiming().spans += seconds_since( spanstart ); }
     }
     return Chain.spans[ Span ] != nullptr;
 }
@@ -9426,7 +9458,7 @@ connector_clamp_models( scene_chain &Chain, std::size_t const Span, connector_cl
         auto const center { clamp_shape_of( clamp.part ).center };
         auto const origin { clamp.at - ( axes[ 0 ] * center.x + axes[ 1 ] * center.y + axes[ 2 ] * center.z ) };
         auto const entry { scene_axes_entry( catalog->models() + clamp.part, cord_fitting_skin( Chain.data.state ), 120.0, 0.0, axes ) };
-        if( auto *model3d { simulation::State.create_model( entry, "none", origin ) }; model3d != nullptr ) {
+        if( auto *model3d { part_model( entry, origin ) }; model3d != nullptr ) {
             catenary_part_detach( model3d );
             part_rail_near( model3d, Chain.file, origin );
             Chain.span_parts[ Span ].push_back( model3d );
@@ -9695,6 +9727,17 @@ namespace {
 // bramki, kotwienia i łańcuchy są od razu
 void
 add_content( catenary::suspension_file const &File, std::string const &Filename ) {
+    auto &timing { loadTiming() };
+    if( false == Initialized && false == timing.running ) {
+        timing = load_timing {};
+        timing.running = true;
+    }
+    auto const contentstart { std::chrono::steady_clock::now() };
+    struct counted {
+        load_timing &timing;
+        std::chrono::steady_clock::time_point start;
+        ~counted() { if( false == Initialized ) { timing.files += seconds_since( start ); } }
+    } const count { timing, contentstart };
     // ten sam wpis drugi raz (plik dołączony dwa razy, dyrektywą i jako warstwa): pomijany. Inaczej w scenie są dwie kopie
     // o tej samej nazwie, edytor zmienia jedną, a druga zostaje na starym miejscu
     auto const twice = [ & ]( char const *Kind, std::string const &Name, bool const Taken ) {
@@ -9993,6 +10036,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
     if( false == Global.bLoadTraction ) { return; }
     if( skipped_on_planet() ) { return; }
 
+    auto const parsestart { std::chrono::steady_clock::now() };
     std::vector<std::string> tokens;
     {
         cParser parser( filename, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
@@ -10013,6 +10057,11 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
         ErrorLog( error );
     }
     catenary::shift_suspensions( file, Offset );
+    if( false == Initialized ) {
+        // rozbiór liczy się do plików, choć add_content zaczyna mierzyć dopiero od siebie
+        loadTiming().parse += seconds_since( parsestart );
+        if( loadTiming().running ) { loadTiming().files += seconds_since( parsestart ); }
+    }
     add_content( file, filename );
     // wczytywany z pliku tej warstwy (tylko przy otwarciu scenerii do edycji, inaczej warstw nie ma)
     FileLayers.emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
@@ -10044,6 +10093,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
 void
 catenary_scene_resolve() {
 
+    auto const resolvestart { std::chrono::steady_clock::now() };
     // wpisy ze scenerii bez wywołania catenary_scene_loaded() przed InitTraction
     if( false == Initialized && false == Pending.empty() ) { catenary_scene_loaded(); }
     else if( false == Initialized ) {
@@ -10164,6 +10214,17 @@ catenary_scene_resolve() {
     WriteLog( ( "Catenary: " + std::to_string( complete ) + " of " + std::to_string( Suspensions.size() - first ) + " suspension(s) linked to supports and traction pieces" ).c_str() );
     if( assembled > 0 ) {
         WriteLog( ( "Catenary: " + std::to_string( assembled ) + " cantilever(s) assembled from " + std::to_string( parts ) + " part(s)" ).c_str() );
+    }
+    if( firstresolve && loadTiming().running ) {
+        auto &timing { loadTiming() };
+        timing.running = false;
+        // czas samej sieci: pliki (rozrzucone po wczytywaniu scenerii) i to powiązanie; reszta scenerii wczytywana pomiędzy - nie
+        auto const binding { seconds_since( resolvestart ) };
+        auto const total { timing.files + binding };
+        WriteLog( std::format( "Catenary: loaded in {:.2f} s - files {:.2f} s (of which text {:.2f} s), binding {:.2f} s; "
+            "in all {} part model(s) placed in {:.2f} s, spans made in {:.2f} s; solving and the rest {:.2f} s",
+            total, timing.files, timing.parse, binding, timing.model_count, timing.models, timing.spans,
+            total - timing.models - timing.spans - timing.parse ) );
     }
 }
 
