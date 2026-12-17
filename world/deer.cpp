@@ -1104,10 +1104,10 @@ void simulation::deer_herd::preload()
 bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 {
 	auto const *mover{Vehicle.physics};
-	auto front{mover->V > 0.1};
-	if (std::abs(mover->V) <= 0.1)
+	auto front{mover->V() > 0.1};
+	if (std::abs(mover->V()) <= 0.1)
 	{
-		front = (mover->CabOccupied >= 0);
+		front = (mover->CabOccupied() >= 0);
 	}
 	auto const &axle{front ? Vehicle.Axle0 : Vehicle.Axle1};
 	auto const direction{front ? axle.GetDirection() : -axle.GetDirection()};
