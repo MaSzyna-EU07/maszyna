@@ -11184,6 +11184,31 @@ catenary_chain_of( std::size_t const Suspension, std::size_t &Position ) {
     return -1;
 }
 
+// łańcuch, który ma przęsło, i numer przęsła w nim; Chains.size() jako łańcuch, gdy żaden go nie ma
+std::pair<std::size_t, std::size_t>
+chain_holding_span( TTraction const *Span ) {
+    std::size_t otherchain { Chains.size() }, otherspan { 0 };
+    for( std::size_t c = 0; c < Chains.size() && otherchain == Chains.size(); ++c ) {
+        auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), Span ) };
+        if( found != Chains[ c ].spans.end() ) { otherchain = c; otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() ); }
+    }
+    return { otherchain, otherspan };
+}
+
+// słupy części wspólnej każdego z zachodzeń: od początku pierwszego wspólnego przęsła do końca ostatniego; krzyżowe - wewnętrzne
+template <typename Member_>
+void
+overlap_posts( std::vector<catenary_overlap> &Result, Member_ const &Member ) {
+    for( auto &overlap : Result ) {
+        auto const first { overlap.spans.front() }, last { overlap.spans.back() };
+        overlap.outer[ 0 ] = Member( first );
+        overlap.outer[ 1 ] = Member( last + 1 );
+        for( auto point { first + 1 }; point <= last; ++point ) {
+            if( auto const index { Member( point ) }; index < Suspensions.size() ) { overlap.crossing.push_back( index ); }
+        }
+    }
+}
+
 std::vector<catenary_overlap>
 catenary_chain_overlaps( std::size_t const Index ) {
     std::vector<catenary_overlap> result;
@@ -11200,11 +11225,8 @@ catenary_chain_overlaps( std::size_t const Index ) {
         if( own == nullptr ) { continue; }
         auto const *other { overlap_span( own->pPoint1, own->pPoint2, Index ) };
         if( other == nullptr ) { continue; }
-        std::size_t otherchain { Chains.size() }, otherspan { 0 };
-        for( std::size_t c = 0; c < Chains.size() && otherchain == Chains.size(); ++c ) {
-            auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), other ) };
-            if( found != Chains[ c ].spans.end() ) { otherchain = c; otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() ); }
-        }
+        auto const place { chain_holding_span( other ) };
+        auto const otherchain { place.first }, otherspan { place.second };
         if( otherchain == Chains.size() ) { continue; }
         auto entry { std::find_if( result.begin(), result.end(), [ & ]( catenary_overlap const &O ) { return O.other == otherchain; } ) };
         if( entry == result.end() ) {
@@ -11218,20 +11240,33 @@ catenary_chain_overlaps( std::size_t const Index ) {
         entry->spans.push_back( span );
         entry->other_spans.push_back( otherspan );
     }
-    for( auto &overlap : result ) {
-        // słupy części wspólnej: od początku pierwszego wspólnego przęsła do końca ostatniego; krzyżowe - wewnętrzne
-        auto const first { overlap.spans.front() }, last { overlap.spans.back() };
-        overlap.outer[ 0 ] = member( first );
-        overlap.outer[ 1 ] = member( last + 1 );
-        for( auto point { first + 1 }; point <= last; ++point ) {
-            if( auto const index { member( point ) }; index < Suspensions.size() ) { overlap.crossing.push_back( index ); }
-        }
-    }
+    overlap_posts( result, member );
     return result;
 }
 
 // gdy łańcuch nie ma przęseł naprężenia: przęsło innego łańcucha, które biegnie przy nim najbliżej (zachodzi wzdłuż co najmniej na
 // połowie, w poprzek do 5 m) - dla edytora, żeby było widać, czego brakuje do wykrycia. false - żadnego takiego
+// przęsło Own (numer Span) łańcucha Index wobec przęseł innych łańcuchów: najbliższe dotąd (Found - czy już jakieś jest) trafia do Miss
+void
+nearest_overlap_miss( TTraction const &Own, std::size_t const Index, std::size_t const Span, catenary_overlap_miss &Miss, bool &Found ) {
+    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
+        if( chain == Index || Chains[ chain ].removed ) { continue; }
+        for( auto const *other : Chains[ chain ].spans ) {
+            if( other == nullptr ) { continue; }
+            auto const fit { overlap_measure( Own.pPoint1, Own.pPoint2, other->pPoint1, other->pPoint2 ) };
+            if( fit.along < 0.5 || fit.across > 5.0 ) { continue; }
+            auto const score { fit.across + fit.height };
+            if( Found && score >= Miss.across + Miss.height ) { continue; }
+            Found = true;
+            Miss.other = chain;
+            Miss.span = Span;
+            Miss.across = fit.across;
+            Miss.height = fit.height;
+            Miss.along = fit.along;
+        }
+    }
+}
+
 bool
 catenary_chain_overlap_miss( std::size_t const Index, catenary_overlap_miss &Miss ) {
     if( Index >= Chains.size() || Chains[ Index ].removed ) { return false; }
@@ -11239,22 +11274,7 @@ catenary_chain_overlap_miss( std::size_t const Index, catenary_overlap_miss &Mis
     for( std::size_t span = 0; span < Chains[ Index ].spans.size(); ++span ) {
         auto const *own { Chains[ Index ].spans[ span ] };
         if( own == nullptr ) { continue; }
-        for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
-            if( chain == Index || Chains[ chain ].removed ) { continue; }
-            for( auto const *other : Chains[ chain ].spans ) {
-                if( other == nullptr ) { continue; }
-                auto const fit { overlap_measure( own->pPoint1, own->pPoint2, other->pPoint1, other->pPoint2 ) };
-                if( fit.along < 0.5 || fit.across > 5.0 ) { continue; }
-                auto const score { fit.across + fit.height };
-                if( found && score >= Miss.across + Miss.height ) { continue; }
-                found = true;
-                Miss.other = chain;
-                Miss.span = span;
-                Miss.across = fit.across;
-                Miss.height = fit.height;
-                Miss.along = fit.along;
-            }
-        }
+        nearest_overlap_miss( *own, Index, span, Miss, found );
     }
     return found;
 }
