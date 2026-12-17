@@ -483,9 +483,9 @@ double const kSwitchRange{8.0}; // m from a pole to a switch path: the pole stan
 // Iet-107 (PKP PLK, wytyczne projektowania sieci trakcyjnej): the largest stagger on a straight up to 160 km/h and above it
 // (3.4.4.3, 7.4.2.1 a), on a curve (7.4.2.1 b), the normal span above 160 km/h (62 m +-4, 4.6.1.2, 7.4.3.1), neighbouring spans
 // no more than 10 % apart (4.6.1.2), the longest tension section (4.6.3.1, 7.4.5.1) and the spans by the middle anchor (4.6.3.3)
-double const kZigzagStraight[2]{0.30, 0.20};
+std::array<double, 2> const kZigzagStraight{0.30, 0.20};
 // on a curve: 0.40 m (card 0008, Glowacki 8), over 160 km/h 0.30 m (7.4.2.1 b - chapter 7 of Iet-107 is only for those; Jan 2026-12-06)
-double const kZigzagCurve[2]{0.40, 0.30};
+std::array<double, 2> const kZigzagCurve{0.40, 0.30};
 double const kFastSpan{62.0};
 double const kFastSpanTolerance{4.0};
 double const kNeighbourSpans{0.10};
@@ -495,7 +495,7 @@ double const kZigzagEpsilon{0.05}; // m: a stagger this small counts as the wire
 double const kStaggerSlack{0.015};  // m: how far a stagger measured back may go over its limit before it's a remark
 // m: the wires inside the track axis of a curve in the middle of a span, more is too long a span. Up to 160 km/h as much as the stagger on
 // a straight (Jan 2026-12-06: 0.20 outside at the poles and 0.16 inside between them is what the pantograph likes), over it tangent
-double const kMidspanInside[2]{0.30, 0.10};
+std::array<double, 2> const kMidspanInside{0.30, 0.10};
 double const kPlaceReach{15.0}; // m in the plan from the axis of a track: a click there puts a pole by that track
 
 double nearest_parameter(TTrack const &Track, int const Path, glm::dvec3 const &Point)
@@ -711,7 +711,7 @@ glm::dvec3 wire_of(catenary::suspension const &Data)
 
 // the brace 6506 of 102x put on another tubular cantilever (Jan 2026-11-01): three roles added to the entry as overrides, the solver
 // adds the parts where the flat bar fits between the strut and the steady arm
-std::pair<char const *, char const *> const kBrace[]{{"link", "6506-01"}, {"link_clamp", "4760-01"}, {"link_cord_clamp", "4210-02"}};
+std::array<std::pair<char const *, char const *>, 3> const kBrace{{{"link", "6506-01"}, {"link_clamp", "4760-01"}, {"link_cord_clamp", "4210-02"}}};
 
 bool has_brace(catenary::suspension const &Data)
 {
@@ -1077,7 +1077,7 @@ float mouse_along_segment(screen_projection const &Projection, glm::dvec3 const 
 	return length2 > 1e-6f ? std::clamp(((mouse.x - a.x) * span.x + (mouse.y - a.y) * span.y) / length2, 0.0f, 1.0f) : 0.5f;
 }
 
-char const *const kExecutions[] = {"1 - two contact wires, light arms, hk 1.70", "2 - two contact wires, heavy arms, hk 1.70", "3 - one contact wire, heavy arms, hk 1.70",
+std::array const kExecutions{"1 - two contact wires, light arms, hk 1.70", "2 - two contact wires, heavy arms, hk 1.70", "3 - one contact wire, heavy arms, hk 1.70",
                                    "4 - one contact wire, heavy arms, hk 1.30", "5 - one contact wire, light arms, hk 1.70"};
 std::array const kMaterials{"cu", "al"};
 // replaceable textures of the gantries (the masts, beams and drops have none of their own)
@@ -1367,7 +1367,7 @@ namespace
 {
 // the views by the names they're kept under in the editor settings; a name missing there keeps its default,
 // so a view added later starts as it's set in catenary_view_flags
-std::pair<char const *, bool catenary_view_flags::*> const kViewNames[] = {
+std::array<std::pair<char const *, bool catenary_view_flags::*>, 15> const kViewNames{{
 	{"poles", &catenary_view_flags::poles},
 	{"gantries", &catenary_view_flags::gantries},
 	{"anchors", &catenary_view_flags::anchors},
@@ -1383,7 +1383,7 @@ std::pair<char const *, bool catenary_view_flags::*> const kViewNames[] = {
 	{"earthing", &catenary_view_flags::earthing},
 	{"insulators", &catenary_view_flags::insulators},
 	{"disconnectors", &catenary_view_flags::disconnectors},
-};
+}};
 
 std::string catenary_view_text(catenary_view_flags const &Views)
 {
@@ -8178,10 +8178,10 @@ void catenary_editor::render_catenary_connections_ui()
 		catenary_chain_update(index, *changed);
 	}
 	ImGui::SetNextItemWidth(220.0f);
-	char const *const names[] = {STR_C("0642 parallel (track with station)"), STR_C("0648 at a switch"), STR_C("0650 to the 3 kV line, intermediate"), STR_C("0652 to the 3 kV line, at its end"),
+	std::array const names{STR_C("0642 parallel (track with station)"), STR_C("0648 at a switch"), STR_C("0650 to the 3 kV line, intermediate"), STR_C("0652 to the 3 kV line, at its end"),
 	                             STR_C("0641/0643 through a disconnector"), STR_C("0651/0653 to the 3 kV line through a disconnector")};
 	ImGui::SetNextItemWidth(260.0f);
-	ImGui::Combo(STR_C("Card of a new one"), &tool.connection_card, names, 6);
+	ImGui::Combo(STR_C("Card of a new one"), &tool.connection_card, names.data(), 6);
 	if (tool.connection_card == 2 || tool.connection_card == 3 || tool.connection_card == 5)
 	{
 		// the 3 kV lines of the file: earthing runs with a feeder line ("earthing_line ... feeder", e.g. L185)
@@ -10594,7 +10594,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				char const *label;
 				float face;
 			};
-			face_choice const faces[]{{STR_C("line 2.50"), 2.50f}, {STR_C("station 2.20"), 2.20f}, {STR_C("switch 4.00"), kSwitchFace}};
+			std::array const faces{face_choice{STR_C("line 2.50"), 2.50f}, face_choice{STR_C("station 2.20"), 2.20f}, face_choice{STR_C("switch 4.00"), kSwitchFace}};
 			for (std::size_t index = 0; index < std::size(faces); ++index)
 			{
 				if (index > 0)
