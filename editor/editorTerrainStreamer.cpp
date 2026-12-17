@@ -1035,7 +1035,8 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	// chunks gone out of range are dropped, except edited ones, which wait in memory to be saved
 	auto const outside = [&](chunk_key const &Key, int const Margin) {
 		auto const within = [&](chunk_key const &Centre) {
-			auto const dx{Key.first - Centre.first}, dz{Key.second - Centre.second};
+			auto const dx{Key.first - Centre.first};
+			auto const dz{Key.second - Centre.second};
 			return dx * dx + dz * dz <= (radius + Margin) * (radius + Margin);
 		};
 		return false == within(here) && false == within(there);
@@ -1202,7 +1203,8 @@ void terrain_streamer::upload_shape_material(editor_terrain &Chunk)
 
 std::string terrain_streamer::stats() const
 {
-	std::size_t drawn{0}, triangles{0};
+	std::size_t drawn{0};
+	std::size_t triangles{0};
 	std::map<int, std::size_t> strides;
 	for (auto const &entry : m_chunks)
 	{
@@ -1290,7 +1292,8 @@ bool terrain_streamer::raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direc
 		// seen on the screen; the depth read back says where that is
 		if (last == 0)
 			return false;
-		auto low{previous}, high{t};
+		auto low{previous};
+		auto high{t};
 		for (int i = 0; i < 24; ++i)
 		{
 			auto const middle{(low + high) * 0.5};
@@ -1397,7 +1400,10 @@ void terrain_streamer::gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max
 					// the cells cut out entirely aren't ground
 					if (data.cut_cells(ix, iz, ix + 1, iz + 1))
 						continue;
-					auto const v00{point(ix, iz)}, v10{point(ix + 1, iz)}, v01{point(ix, iz + 1)}, v11{point(ix + 1, iz + 1)};
+					auto const v00{point(ix, iz)};
+					auto const v10{point(ix + 1, iz)};
+					auto const v01{point(ix, iz + 1)};
+					auto const v11{point(ix + 1, iz + 1)};
 					Out.push_back({v00, v01, v10});
 					Out.push_back({v11, v10, v01});
 				}
@@ -1702,7 +1708,8 @@ bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, std
 		auto heights{current.heights};
 		auto base{current.base};
 		auto adjust{current.adjust.empty() ? std::vector<float>(heights.size(), 0.f) : current.adjust};
-		bool shaped{false}, touched{false};
+		bool shaped{false};
+		bool touched{false};
 		for (int iz = zs.first; iz <= zs.second; ++iz)
 			for (int ix = xs.first; ix <= xs.second; ++ix)
 			{
@@ -1740,7 +1747,8 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 {
 	if (Radius <= 0.0 || Amount <= 0.0)
 		return false;
-	glm::dvec2 const low{X - Radius, Z - Radius}, high{X + Radius, Z + Radius};
+	glm::dvec2 const low{X - Radius, Z - Radius};
+	glm::dvec2 const high{X + Radius, Z + Radius};
 	bool changed{false};
 	for (auto *chunk : chunks_in(low, high, false))
 	{
@@ -1756,7 +1764,8 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 		for (int iz = zs.first; iz <= zs.second; ++iz)
 			for (int ix = xs.first; ix <= xs.second; ++ix)
 			{
-				auto const vx{corner.x + ix * step}, vz{corner.y + iz * step};
+				auto const vx{corner.x + ix * step};
+				auto const vz{corner.y + iz * step};
 				auto const distance{std::sqrt((vx - X) * (vx - X) + (vz - Z) * (vz - Z))};
 				auto &value{adjust[static_cast<std::size_t>(iz) * current.side() + ix]};
 				if (distance > Radius || value == 0.f)
@@ -1809,7 +1818,8 @@ bool terrain_streamer::smooth(double X, double Z, double Radius, double Amount)
 {
 	if (Radius <= 0.0 || Amount <= 0.0)
 		return false;
-	glm::dvec2 const low{X - Radius, Z - Radius}, high{X + Radius, Z + Radius};
+	glm::dvec2 const low{X - Radius, Z - Radius};
+	glm::dvec2 const high{X + Radius, Z + Radius};
 	// every chunk the brush touches is smoothed from the same ground, so the edges they share stay together
 	std::vector<std::pair<editor_terrain const *, std::vector<float>>> before;
 	for (auto *chunk : chunks_in(low - glm::dvec2{6.0}, high + glm::dvec2{6.0}, false))
@@ -1880,7 +1890,8 @@ bool terrain_streamer::fill(std::vector<glm::dvec2> const &Outline, double Feath
 		return false;
 	Feather = std::max(0.0, Feather);
 	Noise = std::max(0.0, Noise);
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
 	for (auto const &point : Outline)
 	{
 		low = glm::min(low, point);
@@ -2304,10 +2315,13 @@ void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &
 		{
 			auto const index{static_cast<std::size_t>(iz) * data.side() + ix};
 			auto const ground{static_cast<double>(data.base[index])};
-			auto const x{low.x + ix * step}, z{low.y + iz * step};
+			auto const x{low.x + ix * step};
+			auto const z{low.y + iz * step};
 			// the same for any order of the modifiers: within the formation of a track its formation, of the nearest one where two
 			// overlap; elsewhere the slopes, the highest fill and the lowest cut, the nearer of the two where both reach
-			std::optional<heightmap::modifier_shape::effect> bed, fill, cut;
+			std::optional<heightmap::modifier_shape::effect> bed;
+			std::optional<heightmap::modifier_shape::effect> fill;
+			std::optional<heightmap::modifier_shape::effect> cut;
 			for (auto const &shape : shapes)
 			{
 				auto const effect{shape.evaluate(x, z, ground)};

@@ -270,9 +270,11 @@ char const *turn_name(TTrack const &Switch, int const Path)
 	auto const *other{Switch.path_segment(1 - Path)};
 	if (path == nullptr || other == nullptr)
 		return STR_C("straight on");
-	glm::dvec3 start, forward;
+	glm::dvec3 start;
+	glm::dvec3 forward;
 	track_ride_walk::frame({const_cast<TTrack *>(&Switch), Path, 0.0}, start, forward);
-	glm::dvec3 end, ignored;
+	glm::dvec3 end;
+	glm::dvec3 ignored;
 	track_ride_walk::frame({const_cast<TTrack *>(&Switch), Path, path->GetLength()}, end, ignored);
 	glm::dvec3 otherend;
 	track_ride_walk::frame({const_cast<TTrack *>(&Switch), 1 - Path, other->GetLength()}, otherend, ignored);
@@ -317,7 +319,8 @@ void track_ride::leave()
 
 int track_ride::look_direction(glm::dvec3 const &Look) const
 {
-	glm::dvec3 point, forward;
+	glm::dvec3 point;
+	glm::dvec3 forward;
 	if (false == track_ride_walk::frame(m_place, point, forward))
 		return m_direction;
 	auto const along{forward.x * Look.x + forward.z * Look.z};
@@ -329,7 +332,8 @@ int track_ride::look_direction(glm::dvec3 const &Look) const
 
 glm::dvec3 track_ride::rail_point() const
 {
-	glm::dvec3 point{0.0}, forward;
+	glm::dvec3 point{0.0};
+	glm::dvec3 forward;
 	track_ride_walk::frame(m_place, point, forward);
 	return point;
 }
@@ -452,7 +456,8 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 	{
 		// along the way ahead, a little down to the rails
 		m_orient_pending = false;
-		glm::dvec3 point, forward;
+		glm::dvec3 point;
+		glm::dvec3 forward;
 		track_ride_walk::frame(m_place, point, forward);
 		auto const ahead{forward * static_cast<double>(m_direction)};
 		Camera.Angle.y = static_cast<float>(std::atan2(-ahead.x, -ahead.z));
@@ -479,7 +484,8 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 
 bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)
 {
-	glm::dvec3 here, forward;
+	glm::dvec3 here;
+	glm::dvec3 forward;
 	if (false == track_ride_walk::frame(m_place, here, forward))
 		return false;
 	auto const ahead{forward * static_cast<double>(look_direction(Look))};
@@ -505,7 +511,8 @@ bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)
 			if (auto const last{segment->FastGetPoint_1()}; std::min(std::hypot(first.x - here.x, first.z - here.z), std::hypot(last.x - here.x, last.z - here.z)) > 0.6 * length + side_reach + 1.0)
 				continue;
 			candidate.s = track_ride_walk::nearest_distance(*segment, here);
-			glm::dvec3 point, along;
+			glm::dvec3 point;
+			glm::dvec3 along;
 			track_ride_walk::frame(candidate, point, along);
 			auto const offset{point - here};
 			auto const across{(offset.x * right.x + offset.z * right.z) * Side};
@@ -642,7 +649,8 @@ editor_selftest_result track_ride::selftest(std::string const &Command, std::ist
 		// ridejump <-1|1>: to the track alongside on the left or the right of the way ahead
 		int side{1};
 		Words >> side;
-		glm::dvec3 point, forward;
+		glm::dvec3 point;
+		glm::dvec3 forward;
 		if (false == track_ride_walk::frame(m_place, point, forward))
 		{
 			report("ridejump");

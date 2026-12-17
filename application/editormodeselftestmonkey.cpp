@@ -52,7 +52,8 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 		auto const within = [&](float const Low, float const High) { return std::uniform_real_distribution<float>(Low, std::max(Low + 1.0f, High))(random); };
 		struct area
 		{
-			ImVec2 low, high;
+			ImVec2 low;
+			ImVec2 high;
 		};
 		std::vector<area> panels;
 		for (auto const *name : {"##editortoolbar", "###tooloptions", "###inspector", "###profilestrip"})

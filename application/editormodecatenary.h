@@ -366,12 +366,21 @@ struct catenary_editor
 	// the settings of the panel which make a cantilever, kept while one pole is composed with its own
 	struct panel_settings
 	{
-		int pole{0}, execution{1}, catalog_card{0}, bend{0};
+		int pole{0};
+		int execution{1};
+		int catalog_card{0};
+		int bend{0};
 		double catalog_card_reach{-1000.0};
-		bool swinging{true}, toward{true};
+		bool swinging{true};
+		bool toward{true};
 		std::string insulators; // the insulator set of the cantilevers ("": the usual, "25": 25 kV ...)
-		std::string catalog_kind, catalog_group, catalog_family;
-		float stagger{0.30f}, height{5.60f}, system_height{0.0f}, clearance{2.50f};
+		std::string catalog_kind;
+		std::string catalog_group;
+		std::string catalog_family;
+		float stagger{0.30f};
+		float height{5.60f};
+		float system_height{0.0f};
+		float clearance{2.50f};
 	};
 	panel_settings panel_save() const;
 	void panel_restore(panel_settings const &Settings);
