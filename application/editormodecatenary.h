@@ -81,6 +81,14 @@ struct catenary_editor
 		std::optional<catenary::gantry> gantry_before; // none: the gantry was added
 		bool anchor{false}; // a change of an anchor
 		std::optional<catenary::anchor> anchor_before; // none: the anchor was added
+		// earthing sections, reinforcing feeders and LPNs, disconnectors, substations (the user 2026-12-18: they weren't taken back)
+		bool earthing{false};
+		std::optional<catenary::earthing> earthing_before; // none: it was added
+		bool disconnector{false};
+		std::optional<catenary::disconnector> disconnector_before;
+		bool substation{false};
+		std::optional<catenary::substation> substation_before;
+		int frame{-1}; // the frame of the interface the change was recorded in: a drag of a slider goes on as one change
 	};
 	struct catenary_tool
 	{
@@ -154,6 +162,8 @@ struct catenary_editor
 		int selected{-1};
 		// chains: the poles placed one after another are joined by spans
 		bool stagger_own{false}; // the stagger slider moved since the group / family was chosen: it counts, not the stagger of the catalogue
+		bool remarks_window{false}; // the remarks of all the chains in a window of their own (the user 2026-12-18)
+		std::size_t remark_next{0}; // the remark "next remark" flies to
 		bool checks{true}; // the remarks of Iet-107 and the spans over their limit in red (off: no checks, Jan 2026-10-30)
 		bool pole_insert{false}; // the Poles page: LMB by a track places a pole; off (default, the user 2026-11-30) - the poles are only selected and changed
 		bool chaining{true};
@@ -206,6 +216,9 @@ struct catenary_editor
 		bool dismantled_hangers{true}; // the messenger only: the hangers on it
 		std::map<std::size_t, catenary_spot> spots; // where the suspensions are by the track, by their numbers
 		std::vector<catenary_change> undo;
+		std::vector<catenary_change> redo; // the changes taken back, to be done again (the newest at the back)
+		std::size_t undo_mark{0}; // the length of the undo after the last undo or redo: longer - a new change, the redo goes
+		std::map<int, std::string> history_names; // the names of the steps of the undo, by their group
 		int group{0};
 		// the undo group a control of the panel opened: its next changes join it only while nothing else came between
 		int slider_group{0};
@@ -465,6 +478,7 @@ struct catenary_editor
 		std::size_t pole{std::numeric_limits<std::size_t>::max()}; // the suspension it's about; max: the whole chain
 		std::string text;
 		bool error{false};
+		std::string rule; // the point of Iet-107 it comes from ("3.3.4.4"), empty: none named; a muted one isn't reported
 	};
 	struct chain_report
 	{
@@ -494,6 +508,9 @@ struct catenary_editor
 	void catenary_earthing_make();
 	void catenary_earthing_make_manual();
 	void render_catenary_chain_report(std::size_t const Chain);
+	void render_catenary_remarks_window();
+	void catenary_fly_to_remark(std::size_t Pole);
+	void catenary_next_remark();
 	// a pole of this type can't stand there: its group doesn't stand by switches and a switch is by it
 	bool catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track) const;
 	bool catenary_switch_error(std::size_t const Index) const; // of a placed pole, remembered until it moves or changes type
@@ -642,6 +659,22 @@ struct catenary_editor
 	// the whole chain at once: its poles (those no other chain uses), its anchors and the chain itself, one step of the undo
 	void catenary_chain_delete_all(std::size_t Chain);
 	bool catenary_undo();
+	bool catenary_redo(); // false: nothing taken back to do again
+	void catenary_apply_change(catenary_change const &Change);
+	void catenary_after_history();
+	void catenary_forget_redo();
+	void catenary_record(catenary_change Change);
+	// the changes of earthing sections, disconnectors and substations, recorded for the undo
+	void earthing_change(std::size_t Index, catenary::earthing const &Data);
+	std::size_t earthing_add(std::string const &File, catenary::earthing const &Data);
+	void earthing_remove(std::size_t Index);
+	void disconnector_change(std::size_t Index, catenary::disconnector const &Data);
+	std::size_t disconnector_add(std::string const &File, catenary::disconnector const &Data);
+	void disconnector_remove(std::size_t Index);
+	void substation_change(std::size_t Index, catenary::substation const &Data);
+	std::size_t substation_add(std::string const &File, catenary::substation const &Data);
+	void substation_remove(std::size_t Index);
+	void render_catenary_history();
 	void render_catenary_ui();
 	bool render_catenary_catalog_ui();
 	bool render_catenary_pole_face(bool NewPole);

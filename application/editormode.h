@@ -3440,6 +3440,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
+	bool catenary_redo(); // false: nothing of its own to do again
+	bool catenary_can_redo() const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
 	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;

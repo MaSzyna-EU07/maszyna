@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <utility>
@@ -76,6 +77,16 @@ public:
 	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
 	std::string catenary_file(std::string const &Scenery) const;
 	void catenary_file(std::string const &Scenery, std::string const &File);
+	// the rules of the checks of the catenary (the points of Iet-107, as "3.3.4.4") whose remarks the editor doesn't show (the user
+	// 2026-12-18: they know how it hangs, the check sometimes talks nonsense); for every scenery
+	std::set<std::string> const &catenary_muted() const { return m_catenary_muted; }
+	void catenary_mute(std::string const &Rule, bool const Muted)
+	{
+		if (Muted)
+			m_catenary_muted.insert(Rule);
+		else
+			m_catenary_muted.erase(Rule);
+	}
 
 	double platform_edge() const { return m_platform_edge; }
 	void platform_edge(double Distance) { m_platform_edge = Distance; }
@@ -159,6 +170,7 @@ private:
 	std::map<std::string, std::pair<double, double>> m_orthophoto_origins;
 	std::map<std::string, nmt_sheets> m_sheets;
 	std::map<std::string, std::string> m_catenary_files;
+	std::set<std::string> m_catenary_muted;
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;

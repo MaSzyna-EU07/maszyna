@@ -205,6 +205,8 @@ bool editorSettings::load()
 			std::replace(value.begin(), value.end(), '|', ' ');
 			m_catenary_files[key] = value;
 		}
+		else if (key == "catenary_muted")
+			m_catenary_muted.insert(value);
 		else if (key == "top_tracks")
 			m_top_tracks = std::clamp(std::atoi(value.c_str()), 0, 2);
 		else if (key == "top_rails")
@@ -346,6 +348,8 @@ bool editorSettings::save()
 		std::replace(file.begin(), file.end(), ' ', '|');
 		stream << entry.first << " " << file << "\n";
 	}
+	for (auto const &rule : m_catenary_muted)
+		stream << "catenary_muted " << rule << "\n";
 	return true;
 }
 

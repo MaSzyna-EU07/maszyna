@@ -101,7 +101,7 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 		// not only the history: the catenary tool's own steps and a terrain change still pending are taken back too
 		return false == dragging;
 	case redo:
-		return false == dragging && false == g_redo.empty();
+		return false == dragging && (false == g_redo.empty() || (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_can_redo()));
 	case delete_selection:
 		// the selections of the roads and the catenary aren't m_node; delete_selected() finds what there is to delete
 		return true;
@@ -293,6 +293,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		undo_last();
 		return true;
 	case redo:
+		// in the catenary tool its own changes taken back are done again first
+		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_redo())
+			return true;
 		redo_last();
 		return true;
 	case delete_selection:
@@ -454,6 +457,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case catenary_swap:
 	case catenary_span_step:
 	case catenary_hang:
+	case catenary_next_remark:
 		return catenary_command(Id);
 	case ride_start:
 		if (m_ride.active())

@@ -24978,3 +24978,84 @@ msgstr "Numery zdjęte z %zu konstrukcji (Ctrl+Z cofa)"
 
 msgid "%zu supports numbered anew, %zu away from the lines of the kilometrage left as they were (Ctrl+Z takes it back)"
 msgstr "Ponumerowano od nowa %zu konstrukcji, %zu poza liniami kilometrażu zostało bez zmian (Ctrl+Z cofa)"
+
+msgid "Do again"
+msgstr "Ponów"
+
+msgid "Done again"
+msgstr "Ponowiono"
+
+msgid "Takes back the last change of the catenary"
+msgstr "Cofa ostatnią zmianę sieci"
+
+msgid "Does again the last change taken back"
+msgstr "Ponawia ostatnią cofniętą zmianę"
+
+msgid "History of the changes"
+msgstr "Historia zmian"
+
+msgid "A change"
+msgstr "Zmiana"
+
+msgid "An anchor changed"
+msgstr "Zmiana kotwienia"
+
+msgid "A gantry changed"
+msgstr "Zmiana bramki"
+
+msgid "A chain changed"
+msgstr "Zmiana łańcucha"
+
+msgid "An earthing section changed"
+msgstr "Zmiana uszynienia"
+
+msgid "A disconnector changed"
+msgstr "Zmiana odłącznika"
+
+msgid "A substation changed"
+msgstr "Zmiana podstacji"
+
+msgid "A pole changed"
+msgstr "Zmiana słupa"
+
+msgid "%zu remarks on this chain"
+msgstr "Uwag w tym łańcuchu: %zu"
+
+msgid "Close the remarks"
+msgstr "Zamknij uwagi"
+
+msgid "Remarks of the scenery"
+msgstr "Uwagi scenerii"
+
+msgid "The remarks of every chain in a window of their own: a click flies to the pole, a rule can be muted"
+msgstr "Uwagi wszystkich łańcuchów w osobnym oknie: kliknięcie leci do słupa, regułę można wyciszyć"
+
+msgid "No remarks about the poles"
+msgstr "Brak uwag o słupach"
+
+msgid "Remarks of the catenary###catenary_remarks"
+msgstr "Uwagi sieci trakcyjnej###catenary_remarks"
+
+msgid "Off: no remarks at all"
+msgstr "Wyłączone: żadnych uwag"
+
+msgid "Next remark"
+msgstr "Następna uwaga"
+
+msgid "Flies to the pole of the next remark, in turn"
+msgstr "Leci do słupa następnej uwagi, po kolei"
+
+msgid "The camera flies to the pole of the next remark of the checks of the catenary, in turn."
+msgstr "Kamera leci do słupa następnej uwagi sprawdzania sieci, po kolei."
+
+msgid "Mute"
+msgstr "Wycisz"
+
+msgid "No more remarks of Iet-107 %s, in any scenery (back in the list of the muted ones below)"
+msgstr "Koniec uwag z Iet-107 %s, w każdej scenerii (do przywrócenia na liście wyciszonych niżej)"
+
+msgid "Muted rules"
+msgstr "Wyciszone reguły"
+
+msgid "Hear again"
+msgstr "Przywróć"

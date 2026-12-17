@@ -157,6 +157,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride},
     {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride},
     {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::chain_continue, cs('H'), catenary, group::catenary_tools},
+    {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::find_track, cs('N'), catenary, group::catenary_tools},
 }};
 
 // the table is in the order of the commands, so a command is found by its number
@@ -328,6 +329,7 @@ bool toggles(command const Id)
 	case catenary_swap:
 	case catenary_span_step:
 	case catenary_hang:
+	case catenary_next_remark:
 	case ride_way:
 		return false;
 	default:
