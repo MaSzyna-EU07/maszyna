@@ -319,6 +319,54 @@ std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::functio
 	return data;
 }
 
+template <typename Entry>
+void renderMixEntry(Entry &entry, std::size_t const index, std::vector<std::string> const &ids, std::optional<std::size_t> &erased)
+{
+	ImGui::PushID(static_cast<int>(index));
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (ImGui::BeginCombo("##species", display_name(entry.species).c_str()))
+	{
+		for (auto const &id : ids)
+			if (ImGui::Selectable(display_name(id).c_str(), id == entry.species))
+				entry.species = id;
+		ImGui::EndCombo();
+	}
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##weight", &entry.weight, 0.5f, 0.0f, 1000.0f, "%.0f");
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##lowest", &entry.lowest, 0.1f, 0.0f, entry.tallest, "%.1f");
+	ImGui::TableNextColumn();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::DragFloat("##tallest", &entry.tallest, 0.1f, entry.lowest, 100.0f, "%.1f");
+	ImGui::TableNextColumn();
+	if (ImGui::SmallButton("x"))
+		erased = index;
+	ImGui::PopID();
+}
+
+template <typename Entries>
+void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::optional<std::size_t> &erased)
+{
+	if (ImGui::BeginTable("##treegenxentries", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+	{
+		ImGui::TableSetupColumn(STR_C("Species"));
+		ImGui::TableSetupColumn(STR_C("Weight"));
+		ImGui::TableSetupColumn(STR_C("From (m)"));
+		ImGui::TableSetupColumn(STR_C("To (m)"));
+		ImGui::TableSetupColumn("");
+		ImGui::TableHeadersRow();
+		for (std::size_t index = 0; index < entries.size(); ++index)
+		{
+			renderMixEntry(entries[index], index, ids, erased);
+		}
+		ImGui::EndTable();
+	}
+}
+
 } // namespace
 
 std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
@@ -819,44 +867,7 @@ void editor_mode::render_treegenx_species()
 	auto &entries{mixes.entries[static_cast<std::size_t>(shown)]};
 	auto const &ids{species_ids()};
 	std::optional<std::size_t> erased;
-	if (ImGui::BeginTable("##treegenxentries", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
-	{
-		ImGui::TableSetupColumn(STR_C("Species"));
-		ImGui::TableSetupColumn(STR_C("Weight"));
-		ImGui::TableSetupColumn(STR_C("From (m)"));
-		ImGui::TableSetupColumn(STR_C("To (m)"));
-		ImGui::TableSetupColumn("");
-		ImGui::TableHeadersRow();
-		for (std::size_t index = 0; index < entries.size(); ++index)
-		{
-			auto &entry{entries[index]};
-			ImGui::PushID(static_cast<int>(index));
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::BeginCombo("##species", display_name(entry.species).c_str()))
-			{
-				for (auto const &id : ids)
-					if (ImGui::Selectable(display_name(id).c_str(), id == entry.species))
-						entry.species = id;
-				ImGui::EndCombo();
-			}
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##weight", &entry.weight, 0.5f, 0.0f, 1000.0f, "%.0f");
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##lowest", &entry.lowest, 0.1f, 0.0f, entry.tallest, "%.1f");
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::DragFloat("##tallest", &entry.tallest, 0.1f, entry.lowest, 100.0f, "%.1f");
-			ImGui::TableNextColumn();
-			if (ImGui::SmallButton("x"))
-				erased = index;
-			ImGui::PopID();
-		}
-		ImGui::EndTable();
-	}
+	renderMixTable(entries, ids, erased);
 	if (erased.has_value())
 		entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*erased));
 	if (ImGui::SmallButton(STR_C("Add a species##treegenx")))
