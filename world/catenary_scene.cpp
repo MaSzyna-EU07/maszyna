@@ -878,6 +878,25 @@ swing_shift( scene_suspension const &Suspension, glm::dvec3 &Shift ) {
 bool chain_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored );
 std::size_t chain_points( scene_chain const &Chain );
 
+// suma jednostkowych kierunków (od poprzedniego do następnego) z punktu łańcucha Point (Here - jego lina) do sąsiadów
+glm::dvec2
+neighbour_direction_sum( scene_chain const &Chain, std::size_t const Point, double const *Here ) {
+    double wire[ 3 ], rope[ 3 ];
+    bool anchored;
+    glm::dvec2 sum { 0.0 };
+    for( auto const step : { -1, 1 } ) {
+        auto const other { static_cast<long>( Point ) + step };
+        if( other < 0 || other >= static_cast<long>( chain_points( Chain ) ) ) { continue; }
+        if( false == chain_point( Chain, static_cast<std::size_t>( other ), wire, rope, anchored ) ) { continue; }
+        glm::dvec2 const toward { rope[ 0 ] - Here[ 0 ], rope[ 2 ] - Here[ 2 ] };
+        if( glm::length( toward ) < 1e-3 ) { continue; }
+        // oba kierunki zgodnie (od poprzedniego do następnego)
+        auto const unit { glm::normalize( toward ) };
+        sum = glm::dvec2 { sum.x + unit.x * step, sum.y + unit.y * step };
+    }
+    return sum;
+}
+
 // kierunek liny nośnej przy podwieszeniu (poziomo, w scenerii): dwusieczna kierunków do sąsiednich punktów łańcucha, w którym
 // podwieszenie trzyma linę (pierwsza sieć); przy końcu łańcucha - kierunek do jedynego sąsiada (kotwienie albo podwieszenie)
 bool
@@ -892,20 +911,10 @@ rope_direction( scene_suspension const &Suspension, glm::dvec2 &Direction ) {
         auto const position { static_cast<std::size_t>( found - names.begin() ) };
         if( second_net( chain, position ) ) { continue; }
         auto const point { position + ( chain.data.anchor_start.empty() ? 0u : 1u ) };
-        double wire[ 3 ], rope[ 3 ], here[ 3 ];
+        double wire[ 3 ], here[ 3 ];
         bool anchored;
         if( false == chain_point( chain, point, wire, here, anchored ) ) { return false; }
-        glm::dvec2 sum { 0.0 };
-        for( auto const step : { -1, 1 } ) {
-            auto const other { static_cast<long>( point ) + step };
-            if( other < 0 || other >= static_cast<long>( chain_points( chain ) ) ) { continue; }
-            if( false == chain_point( chain, static_cast<std::size_t>( other ), wire, rope, anchored ) ) { continue; }
-            glm::dvec2 const toward { rope[ 0 ] - here[ 0 ], rope[ 2 ] - here[ 2 ] };
-            if( glm::length( toward ) < 1e-3 ) { continue; }
-            // oba kierunki zgodnie (od poprzedniego do następnego)
-            auto const unit { glm::normalize( toward ) };
-            sum = glm::dvec2 { sum.x + unit.x * step, sum.y + unit.y * step };
-        }
+        auto const sum { neighbour_direction_sum( chain, point, here ) };
         if( glm::length( sum ) < 1e-6 ) { return false; }
         Direction = glm::normalize( sum );
         return true;
@@ -8444,18 +8453,25 @@ line_radius( catenary::earthing_line const *line ) {
     return ( line != nullptr ? 0.5 * line->diameter : kEarthingRadius );
 }
 
+// punkty liny uszynienia: przy słupach, w których jest zakotwiona, albo w jej miejscu na nich
+std::vector<glm::dvec3>
+earthing_wire_points( scene_earthing const &Earthing ) {
+    std::vector<glm::dvec3> points;
+    for( auto const pole : Earthing.path ) {
+        if( auto const anchored { Earthing.anchored.find( pole ) }; anchored != Earthing.anchored.end() ) { points.push_back( anchored->second ); continue; }
+        earthing_place place;
+        if( earthing_place_at( Earthing, pole, place ) ) { points.push_back( place.wire ); }
+    }
+    return points;
+}
+
 // lina z naciągu (parabola) od A do B
 bool
 line_point_near( std::string const &File, std::string const &Name, glm::dvec3 const &Place, glm::dvec3 &Point, std::string *Line ) {
     for( auto const &earthing : Earthings ) {
         if( earthing.removed || earthing.file != File || earthing.data.name != Name ) { continue; }
         if( Line != nullptr ) { *Line = earthing.data.line; }
-        std::vector<glm::dvec3> points;
-        for( auto const pole : earthing.path ) {
-            if( auto const anchored { earthing.anchored.find( pole ) }; anchored != earthing.anchored.end() ) { points.push_back( anchored->second ); continue; }
-            earthing_place place;
-            if( earthing_place_at( earthing, pole, place ) ) { points.push_back( place.wire ); }
-        }
+        auto const points { earthing_wire_points( earthing ) };
         if( points.empty() ) { return false; }
         auto best { std::numeric_limits<double>::max() };
         for( std::size_t k = 0; k < points.size(); ++k ) {
