@@ -25059,3 +25059,15 @@ msgstr "Wyciszone reguły"
 
 msgid "Hear again"
 msgstr "Przywróć"
+
+msgid "What was clicked is edited on the page %s"
+msgstr "Kliknięty element edytuje się na stronie %s"
+
+msgid "Go there"
+msgstr "Przejdź"
+
+msgid "Stay"
+msgstr "Zostań"
+
+msgid "Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"
+msgstr "Bramki i półbramki: słupy i dźwigary, wysięgniki na zwisach i słupach"

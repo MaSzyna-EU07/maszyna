@@ -275,6 +275,9 @@ struct catenary_editor
 		std::string catalog_family;
 		int catalog_card{0};
 		double catalog_card_reach{-1000.0}; // A of the pole it was taken from
+		int gantry_page{1}; // of the gantries the last open: 1 the gantries, 4 the semi-gantries
+		// the page the element clicked is edited on, when another one is open: the panel offers it instead of a jump (the user 2026-12-18)
+		int page_hint{-1};
 		int page{0}; // the page of the catenary field of work: 0 poles, 1 gantries, 2 wires, 3 earthing, 4 semi-gantries, 5 anchors
 		int semi_mast{-1}; // the semi-gantry chosen on its page (in masts)
 		bool gantry_hanging{true}; // LMB by a track hangs a cantilever on the selected gantry; off - only the gantries are placed (Jan 2026-12-06)
@@ -692,6 +695,8 @@ struct catenary_editor
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	void catenary_hang_toggle();
+	void catenary_suggest_page(int Page);
+	void render_catenary_page_hint();
 	void catenary_number_supports(bool Clear);
 	void render_catenary_numbers();
 	bool render_catenary_catalog_find();

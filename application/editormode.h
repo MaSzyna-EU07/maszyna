@@ -3453,6 +3453,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_pick_part(scene::basic_node const *Node);
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
+	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
 
 	// a model laid along the track: bent to follow it, or repeated along it
