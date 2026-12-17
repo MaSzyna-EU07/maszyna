@@ -1320,6 +1320,11 @@ dismantle( catenary::cantilever_result &Result, catenary::suspension const &Data
     auto const none { std::numeric_limits<double>::quiet_NaN() };
     if( State <= 0 ) { return none; }
     if( State == 4 ) { construct( Result ); return none; }
+    // goły słup albo zwis (użytkownik 2026-12-17, nietypowe z terenu): sam słup z fundamentem, bez mocowań i bez odgromnika
+    if( State == 6 ) {
+        std::erase_if( Result.parts, []( catenary::cantilever_placement const &Placement ) { return Placement.role != "pole" && Placement.role != "foundation"; } );
+        return none;
+    }
     // sama lina nośna: wysięgnik jak w budowie; bez odciągu pomocniczego ("dismantled_steady off") - z liną, bez odciągu, ramion i linki
     if( State == 5 ) {
         if( Data.dismantled_steady == 1 ) {

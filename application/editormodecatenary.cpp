@@ -1374,7 +1374,7 @@ constexpr unsigned kChainDismantled{1U << 5};
 constexpr unsigned kChainHangers{1U << 6};
 // the dismantling of a chain (the user 2026-11-23): 0 intact, 1 without wires, 2 looted, 3 the poles only, 4 under construction,
 // 5 the messenger only (Jan 2026-12-06)
-char const *const kDismantled[] = {"intact", "without wires", "looted", "the poles only", "under construction", "the messenger only"};
+char const *const kDismantled[] = {"intact", "without wires", "looted", "the poles only", "under construction", "the messenger only", "the bare pole"};
 
 // the tooltip of a control which a command of the table also runs: the text, then the key of the command
 void command_key_tooltip(char const *Text, editor_commands::command const Id)
@@ -11651,11 +11651,11 @@ void catenary_editor::render_catenary_cantilever_ui()
 			if (auto const *data{catenary_scene_get(static_cast<std::size_t>(tool.selected))}; data != nullptr && data->has_pole)
 			{
 				auto const index{static_cast<std::size_t>(tool.selected)};
-				std::string const names[] = {STR("as the chain"), STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
-				char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
-				auto choice{std::clamp(data->dismantled, -1, 5) + 1};
+				std::string const names[] = {STR("as the chain"), STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5]), STR(kDismantled[6])};
+				char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str(), names[7].c_str()};
+				auto choice{std::clamp(data->dismantled, -1, 6) + 1};
 				ImGui::PushItemWidth(160.0f);
-				if (ImGui::Combo(STR_C("Dismantled here"), &choice, items, 7))
+				if (ImGui::Combo(STR_C("Dismantled here"), &choice, items, 8))
 				{
 					auto changed{*data};
 					changed.dismantled = choice - 1;
@@ -11665,7 +11665,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				}
 				ImGui::PopItemWidth();
 				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("This pole otherwise than its chain: e.g. one cantilever left on a looted line, or one pole stripped. The wires go by the chain"));
+					ImGui::SetTooltip("%s", STR_C("This pole otherwise than its chain: e.g. one cantilever left on a looted line, or one pole stripped. The wires go by the chain. The poles only - the pole or drop with its mounts (and insulators hanging from them, below); the bare pole - without the mounts too"));
 				// what's left on a dismantled pole (the user 2026-11-24): the steady arm, the insulators on the mounts, the turn on the hinges
 				if (auto const state{catenary_scene_dismantled(index)}; state > 0 && state < 4)
 					render_catenary_dismantled_ui(index, *data);

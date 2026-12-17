@@ -128,7 +128,7 @@ void chain_dismantled( chain_reader &Chain ) {
     if( false == Chain.one( value ) ) { return; }
     auto const state { dismantled_of( value ) };
     if( state >= 0 ) { Chain.line.dismantled = state; }
-    else { Chain.fail( "\"dismantled\" needs one of: intact, wires, looted, poles, construction, messenger_only" ); }
+    else { Chain.fail( "\"dismantled\" needs one of: intact, wires, looted, poles, construction, messenger_only, bare" ); }
 }
 
 void chain_shared( chain_reader &Chain ) {
@@ -837,7 +837,7 @@ void suspension_arrester( suspension_reader &Suspension ) {
 void suspension_dismantled( suspension_reader &Suspension ) {
     auto const state { Suspension.list.size() == 1 ? dismantled_of( Suspension.list[ 0 ] ) : -1 };
     if( state >= 0 ) { Suspension.entry.dismantled = state; }
-    else { Suspension.fail( "\"dismantled\" needs one of: intact, wires, looted, poles, construction, messenger_only" ); }
+    else { Suspension.fail( "\"dismantled\" needs one of: intact, wires, looted, poles, construction, messenger_only, bare" ); }
 }
 
 void suspension_dismantled_steady( suspension_reader &Suspension ) {
@@ -1305,6 +1305,7 @@ char const *dismantled_name( int const State ) {
     case 3: return "poles";
     case 4: return "construction";
     case 5: return "messenger_only";
+    case 6: return "bare";
     default: return "intact";
     }
 }
@@ -1315,6 +1316,7 @@ int dismantled_of( std::string_view const Name ) {
     if( Name == "looted" ) { return 2; }
     if( Name == "construction" ) { return 4; }
     if( Name == "messenger_only" ) { return 5; }
+    if( Name == "bare" ) { return 6; }
     return Name == "poles" ? 3 : -1;
 }
 

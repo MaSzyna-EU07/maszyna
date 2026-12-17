@@ -705,7 +705,7 @@ node 300 0 d2 disconnector state earthed from c1 s1 to cable - enddisconnector
 node 2000 0 sub1 substation at 1 2 3 voltage 3600 internal 0.15 recuperation outlet o1 disconnector d1 trip 2800 reclose 2 repeat 2 lockout 30 partner sub2.o1 outlet o2 endsubstation
 node 2000 0 cab1 substation cabin at 4 5 6 outlet o3 trip 2400 endsubstation
 error: Bad catenary file "written.inc", suspension "c3": "voltage" needs a number
-error: Bad catenary file "written.inc", suspension "c3": "dismantled" needs one of: intact, wires, looted, poles, construction, messenger_only
+error: Bad catenary file "written.inc", suspension "c3": "dismantled" needs one of: intact, wires, looted, poles, construction, messenger_only, bare
 error: Bad catenary file "written.inc", suspension "c3": "shared" needs a suspension (or "start") and "on" or "off"
 error: Bad catenary file "written.inc", suspension "c3": "middle_ground" takes for each side (before and after the middle) a count of samples (0 to 60) and as many heights over the rail heads, up to 10 m
 error: Bad catenary file "written.inc", suspension "c3": "middle_dismantled" takes intact, cut, looted, gone or construction

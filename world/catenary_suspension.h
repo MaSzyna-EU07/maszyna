@@ -136,7 +136,8 @@ struct suspension {
     double arrester_lead_at { 1.0 };
     // rozbiórka sieci na tym słupie (użytkownik 2026-11-23): -1 - jak łańcuch, 0 - kompletny, 1 - bez drutów, 2 - rozkradziony,
     // 3 - sam słup, 4 - w budowie (wysięgnik kompletny, odciąg pomocniczy podwiązany pod ukośnikiem, drutów jeszcze nie ma). Wpis
-    // "dismantled intact|wires|looted|poles|construction|messenger_only"; bez wpisu - jak łańcuch
+    // "dismantled intact|wires|looted|poles|construction|messenger_only|bare"; bez wpisu - jak łańcuch. 6 - goły słup albo zwis, bez
+    // mocowań ("bare", użytkownik 2026-12-17: nietypowe konstrukcje z terenu); same mocowania - "poles", z izolatorami - z "dismantled_insulators"
     int    dismantled { -1 };
     // ustawienia rozbiórki na tym słupie (użytkownik 2026-11-24): odciąg pomocniczy -1 - jak wypadnie (rozkradziona - losowo), 0 - zwisa,
     // 1 - zdjęty ("dismantled_steady hang|off"); izolatory zwisające z mocowań, gdy wysięgnik zdjęty: 0 - żadne, 1 - ukośnika, 2 - odciągu,
