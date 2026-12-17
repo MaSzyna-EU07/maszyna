@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include "utilities/Globals.h"
@@ -793,6 +794,23 @@ glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
 	return best;
 }
 
+// the height of the top of the bed of Track (its ballast) Distance metres from its axis, the top at Top: flat as far as the rails
+// and the bed beside them, then down its slope; none farther out (the ground of the scenery there)
+std::optional<double> bed_height(TTrack const &Track, double const Distance, double const Top)
+{
+	auto const flat{0.5 * std::abs(Track.fTrackWidth) + std::abs(Track.fTexWidth)};
+	if (Distance <= flat)
+	{
+		return Top;
+	}
+	auto const slope{std::abs(Track.fTexSlope)};
+	if ((Track.fTexHeight1 <= 0.f) || (slope <= 0.0) || (Distance > flat + slope))
+	{
+		return std::nullopt;
+	}
+	return Top - Track.fTexHeight1 * (Distance - flat) / slope;
+}
+
 // the models of the animals, read before any is needed
 constexpr std::array<vat_clip const *, 8> Animals{&Grazing, &Startle, &Flight, &Rooting, &Boarstartle, &Boarstart, &Boargallop, &Boarstop};
 
@@ -1338,7 +1356,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		auto const gap{std::max(Veermin, (Speed - Boarspeed) * Veertime)};
 		if (((distance < gap) || (way > Runalong) || (false == onpath)) && (Now >= Animal.retry))
 		{
-			if (plan_veer(Animal, Herd.side, gallop) || plan_veer(Animal, -Herd.side, gallop))
+			if (plan_veer(*Herd.track, Animal, Herd.side, gallop) || plan_veer(*Herd.track, Animal, -Herd.side, gallop))
 			{
 				Animal.time = Now;
 				Animal.state = boar_state::veering;
@@ -1412,7 +1430,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 	return false;
 }
 
-bool simulation::deer_herd::plan_veer(boar &Animal, double const Side, double const Gallop) const
+bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double const Side, double const Gallop) const
 {
 	// the gallop goes on (its frame now, at the time 0 of the veer, kept in frame), it slows down from the phase 0 of the stride
 	// after Veerturn + Afterveer
@@ -1443,7 +1461,12 @@ bool simulation::deer_herd::plan_veer(boar &Animal, double const Side, double co
 		Animal.veerheading[i] = heading;
 		Animal.veerway[i] = way;
 	}
-	// the ground under it, every Veersample places (the heights between them along the way), as run_way() looks at it
+	// the ground under it, every Veersample places (the heights between them along the way), as run_way() looks at it; on the
+	// track bed (its top and its slopes, which the ground of the scenery doesn't have) the bed, or the ground where it's higher
+	auto const across{left_of(forward)};
+	auto const bed{[&Track, &Animal, &start, &across](glm::dvec3 const &Point) {
+		return bed_height(Track, std::abs(Animal.aside + glm::dot(Point - start, across)), start.y);
+	}};
 	auto previous{start.y};
 	auto previousway{0.0};
 	std::size_t sampled{0};
@@ -1451,7 +1474,12 @@ bool simulation::deer_herd::plan_veer(boar &Animal, double const Side, double co
 	{
 		auto const at{std::min(i, count - 1)};
 		auto const here{ground_at(Animal.veer[at], start.y + Wayceiling)};
-		if ((false == here.found) || here.water || (here.height < start.y - Waybelow) || (here.height > start.y + Wayabove) ||
+		auto height{here.height};
+		if (auto const onbed{bed(Animal.veer[at])}; onbed.has_value())
+		{
+			height = (here.found && (false == here.water)) ? std::max(*onbed, here.height) : *onbed;
+		}
+		else if ((false == here.found) || here.water || (here.height < start.y - Waybelow) || (here.height > start.y + Wayabove) ||
 			(std::abs(here.height - previous) > Wayslope * std::max(0.5, Animal.veerway[at] - previousway)))
 		{
 			return false;
@@ -1459,14 +1487,22 @@ bool simulation::deer_herd::plan_veer(boar &Animal, double const Side, double co
 		for (auto j = sampled + 1; j <= at; ++j)
 		{
 			auto const span{Animal.veerway[at] - previousway};
-			Animal.veer[j].y = std::lerp(previous, here.height, span > 1e-6 ? (Animal.veerway[j] - previousway) / span : 1.0);
+			Animal.veer[j].y = std::lerp(previous, height, span > 1e-6 ? (Animal.veerway[j] - previousway) / span : 1.0);
 		}
-		previous = here.height;
+		previous = height;
 		previousway = Animal.veerway[at];
 		sampled = at;
 		if (at == count - 1)
 		{
 			break;
+		}
+	}
+	// between the samples: never under the bed
+	for (auto &place : Animal.veer)
+	{
+		if (auto const onbed{bed(place)}; onbed.has_value())
+		{
+			place.y = std::max(place.y, *onbed);
 		}
 	}
 	Animal.stopping = false;

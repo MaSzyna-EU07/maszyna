@@ -140,8 +140,8 @@ class deer_herd
 	bool tend(boar_herd &Herd, glm::dvec3 const &Front, double const Speed, bool const Horn, double const Now) const;
 	// a boar of the herd: true once the train is past it (it went)
 	bool tend(boar_herd &Herd, boar &Animal, glm::dvec3 const &Front, double const Speed, double const Now) const;
-	// the way off the track for the boar, to Side; false where it can't run there
-	bool plan_veer(boar &Animal, double const Side, double const Gallop) const;
+	// the way off the track for the boar, to Side, from the bed of Track; false where it can't run there
+	bool plan_veer(TTrack const &Track, boar &Animal, double const Side, double const Gallop) const;
 	// the models and the textures of the animals read, before any is needed
 	void preload();
 
