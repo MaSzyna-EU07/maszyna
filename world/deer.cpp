@@ -781,7 +781,7 @@ glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
 {
 	auto best{Vehicle.HeadPosition()};
 	auto bestdistance{glm::length(best - Point)};
-	auto const check{[&best, &bestdistance, &Point](TDynamicObject const &Car) {
+	auto const check{[&best, &bestdistance, Point](TDynamicObject const &Car) {
 		for (auto const end : {VehicleEnd::front, VehicleEnd::rear})
 		{
 			auto const coupler{Car.CouplerPosition(end)};
@@ -819,6 +819,13 @@ std::optional<double> bed_height(TTrack const &Track, double const Distance, dou
 		return std::nullopt;
 	}
 	return Top - Track.fTexHeight1 * (Distance - flat) / slope;
+}
+
+// the height of the bed of Track under Point, on the way of a boar from Start (Aside metres to the left of the axis of the track
+// there) with Across to its left; none off the bed
+std::optional<double> bed_under(TTrack const &Track, double const Aside, glm::dvec3 const &Start, glm::dvec3 const &Across, glm::dvec3 const &Point)
+{
+	return bed_height(Track, std::abs(Aside + glm::dot(Point - Start, Across)), Start.y);
 }
 
 // the models of the animals, read before any is needed
@@ -1377,7 +1384,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 			{
 				track = here.track;
 			}
-			if (plan_veer(*track, Animal, Herd.side, gallop) || plan_veer(*track, Animal, -Herd.side, gallop))
+			if ((track != nullptr) && (plan_veer(*track, Animal, Herd.side, gallop) || plan_veer(*track, Animal, -Herd.side, gallop)))
 			{
 				Animal.time = Now;
 				Animal.state = boar_state::veering;
@@ -1485,10 +1492,6 @@ bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double 
 	// the ground under it, every Veersample places (the heights between them along the way), as run_way() looks at it; on the
 	// track bed (its top and its slopes, which the ground of the scenery doesn't have) the bed, or the ground where it's higher
 	auto const across{left_of(forward)};
-	auto const aside{Animal.aside};
-	auto const bed{[&Track, aside, &start, &across](glm::dvec3 const &Point) {
-		return bed_height(Track, std::abs(aside + glm::dot(Point - start, across)), start.y);
-	}};
 	auto previous{start.y};
 	auto previousway{0.0};
 	std::size_t sampled{0};
@@ -1497,7 +1500,7 @@ bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double 
 		auto const at{std::min(i, count - 1)};
 		auto const here{ground_at(Animal.veer[at], start.y + Wayceiling)};
 		auto height{here.height};
-		if (auto const onbed{bed(Animal.veer[at])}; onbed.has_value())
+		if (auto const onbed{bed_under(Track, Animal.aside, start, across, Animal.veer[at])}; onbed.has_value())
 		{
 			height = (here.found && (false == here.water)) ? std::max(*onbed, here.height) : *onbed;
 		}
@@ -1522,7 +1525,7 @@ bool simulation::deer_herd::plan_veer(TTrack const &Track, boar &Animal, double 
 	// between the samples: never under the bed
 	for (auto &place : Animal.veer)
 	{
-		if (auto const onbed{bed(place)}; onbed.has_value())
+		if (auto const onbed{bed_under(Track, Animal.aside, start, across, place)}; onbed.has_value())
 		{
 			place.y = std::max(place.y, *onbed);
 		}
