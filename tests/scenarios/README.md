@@ -594,6 +594,11 @@ that: braked with the train brake from the start they passed the cell at 34 km/h
 control reservoir is short, they stop before the cell (the run is staging's up to 334 s) and, with the train brake once
 the reservoirs are charged, in front of `stacja1_p` after reversing; on staging, braked with the independent brake of
 the occupied EU07 all the way, they passed `stacja1_p` at stop at 23 km/h.
+`eu04x2_td_control_coupled_red_signal` runs two EU04, from 60 km/h. Their Westinghouse valves have no control reservoir:
+they go by the auxiliary one, which follows the pipe down as the brake applies. Taken for a reservoir not charged yet, it
+made the AI stop at the first stage and go over to the independent brake of the occupied EU04 (from 0 to full at 10 km/h,
+the pipe at 4.1 bar). The case checks that the independent brake stays as it is while the train brake is applied, not
+only that the pair stops: it stops in front of the signal either way.
 
 `eu07_coaches_td_timetable` is the timetable case with the EU07 and three coaches, a train that brakes with the train
 brake, beside the light EU07 and the SN61 alone, which brake with the independent brake. The `*_td_downgrade_w4_signal`
@@ -1054,6 +1059,8 @@ the row instead, logged by builds from this branch on.
 - `max_speed` `limit`, `tolerance`: never goes faster than `limit + tolerance`.
 - `brakes` `min_pressure`: after moving off, brake cylinder pressure reaches `min_pressure` bar
   (physicslog pressures are in bar whatever its header says; the brake pipe runs at 5.0).
+- `train_brake_alone` optional `min_applications` (1), `moving_speed` (2): the train brake is applied at least
+  `min_applications` times above `moving_speed`, and while it's applied the independent brake isn't applied any further.
 - `stops` `moving_speed`, `stop_speed`, `hold`, optional `min_distance`, `max_distance`, `max_time`,
   `nth`: after reaching `moving_speed`, stays at or below `stop_speed` for `hold` seconds; with the
   distances, that stop has to be between them (metres travelled, as in `distance`), with `max_time`

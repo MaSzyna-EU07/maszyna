@@ -73,9 +73,10 @@ existing data.
   motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
   the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
   consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
-  application doesn't brake it), they keep the independent brake as before. Notices: AI multiple-unit locomotive pairs,
-  light ET40s (and EMUs whose every car is powered, without induction motors) brake with the train brake. Needs:
-  nothing.
+  application doesn't brake it), they keep the independent brake as before. A Westinghouse distributor (`BrakeValve=K`
+  or `W`, as the EU04's) has no control reservoir and goes by the auxiliary one, which drops as the brake applies, so an
+  applied one counts as acting. Notices: AI multiple-unit locomotive pairs, light ET40s (and EMUs whose every car is
+  powered, without induction motors) brake with the train brake. Needs: nothing.
 - **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
   towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
   behind a short derailer opened again. Needs: nothing.
@@ -502,6 +503,12 @@ existing data.
   writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
   hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
   Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+- **The exact pi where the code had a rounded one** (#872). The nozzle areas of the `TEStED` valve (3.14159) and of the
+  Oerlikon distributors and relay valves (0.7854 for pi/4), the angular speed of the engines and the power of the
+  inverter drives (2 pi rounded to a `float`), the phase of the rocking of the folding doors (6.283), the angles of the
+  sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
+  In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
+  comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
 ## Sound
 
@@ -547,6 +554,11 @@ existing data.
   Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
   everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
   Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
+  (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
+  simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
+  pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
+  language. Needs: nothing. Windows only.
 
 ## Data keys that need new data
 

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/consistbraking.h"
 #include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
+#include "vehicle/dynamic/trackmoves.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
@@ -172,7 +173,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, physics::Vehicle currentPhysics, int fl = 0); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle const &currentPhysics); // ustawienie typu
 	    // members
     union
     {
@@ -185,7 +186,6 @@ public:
     { // parametry animacji
         TAnimValveGear *pValveGear; // współczynniki do animacji parowozu
         int dWheelAngle; // wskaźnik na kąt obrotu osi
-        float *fParam; // różne parametry dla animacji
         TAnimPant *fParamPants; // różne parametry dla animacji
     };
     union
@@ -889,6 +889,15 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
+    // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
+    // of the group of the vehicle
+    using TrackMove = track_moves::Kind;
+    TrackMove trackMoveAhead( UpdateStage Stage ) const;
+    // the move along the tracks of the stage after the movement made now, for a vehicle whose trackMoveAhead() is alone: the axles
+    // moved along their paths by the distance of the movement, the vehicle placed on them. the stage after the movement finds it
+    // done (moveByPhysics()). the same as making it in that stage, as long as no other vehicle looks at this one before then
+    void moveAhead();
     // what changed the tracks, the switches and anything the events do: TTrack::layout_stamp(), TTrack::change_stamp(),
     // basic_event::runs()
     using tracks_stamp = std::array<std::uint64_t, 3>;
@@ -913,6 +922,9 @@ private:
     bool finishUpdate( double dt, double dt1, UpdateStage Stage );
     // the distance of the movement of the physics, from UpdateMovement() to what follows it
     double stagedMove { 0.0 };
+    // the move along the tracks made ahead (moveAhead()), and where the vehicle was before it, for moveByPhysics()
+    bool movedAhead { false };
+    glm::dvec3 aheadFrom { 0.0 };
     // physics.lod (vehicle_table::updateKinematicConsists()): a vehicle of a consist going kinematically, stepped only in the
     // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
     struct KinematicState {
@@ -988,6 +1000,8 @@ private:
     void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
+    // the axle which sets off the events, the second one in the way of the vehicle, picked again while both are on one track
+    void pickEventAxle();
     // the antennas of the train protection moved with the axles. they're kept while the scenery has points of the train
     // protection and the vehicle carries a system of it, placed by the front axle; the one of the cab driven from reads them
     void moveAtpAntennas( double const Distance );
@@ -1471,6 +1485,9 @@ private:
     // the movement of the physics of update_staged(), by the groups on the threads of worker_pool
     void
         update_movement( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse );
+    // the moves along the tracks which touch the vehicle alone, made ahead for the members of a group in update_movement()
+    void
+        move_ahead( std::vector<std::uint32_t> const &Members );
     // the time of the vehicle at Index in update_staged(), null when it isn't timed
     float *
         update_time( std::size_t const Index );
@@ -1483,6 +1500,7 @@ private:
     std::size_t m_groupcount { 0 };
     std::vector<std::uint32_t> m_movinggroups;
     std::vector<TDynamicObject::UpdateStage> m_stages;
+    std::vector<TDynamicObject::TrackMove> m_trackmoves; // what the move along the tracks of each vehicle touches, see move_ahead()
     std::vector<float> m_updatetimes;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;

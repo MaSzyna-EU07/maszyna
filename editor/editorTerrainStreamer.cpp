@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/vertex.h"
 #include "rendering/renderer.h"
+#include "rendering/common/fargrass.h"
 #include "scene/scene.h"
 #include "scene/grassclumps.h"
 #include "simulation/simulation.h"
@@ -45,7 +46,7 @@ double constexpr pixel_distance{1920.0}; // m; a pixel of the top view is as big
 int constexpr top_radius{200}; // chunks the top view of the tracks loads around its centre at most
 double constexpr settled_walk{1.0}; // seconds; the chunks around the camera are looked over this often when nothing is coming
 double constexpr region_half{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 
 double steady_seconds()
 {
@@ -271,6 +272,32 @@ bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std:
 	if (false == Marked)
 		return Sample == FieldHole;
 	return Cut ? Sample != 0 : Sample != Mark;
+}
+
+// a kind of the grass palette as the renderer takes it
+gfx::grass_kind grassKindOf(heightmap::grass_def const &kind)
+{
+	gfx::grass_kind entry;
+	// the palette holds the colours as they're seen, the renderer lights them in linear rgb
+	entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.height = kind.height;
+	entry.variation = kind.variation;
+	entry.width = kind.width;
+	entry.density = kind.density;
+	entry.bend = kind.bend;
+	entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.seasonal = kind.seasonal;
+	entry.archetype = static_cast<int>(kind.archetype);
+	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.head_length = kind.head_length;
+	entry.head_width = kind.head_width;
+	entry.head_droop = kind.head_droop;
+	entry.awns = kind.awns;
+	entry.translucency = kind.translucency;
+	entry.sheen = kind.sheen;
+	entry.reach = kind.reach;
+	return entry;
 }
 
 } // namespace
@@ -630,6 +657,30 @@ void terrain_streamer::update_material(editor_terrain &Chunk)
 		GfxRenderer->Terrain_Release(Chunk.m_material);
 	Chunk.m_material = material;
 	Chunk.m_paintedversion = Chunk.m_paintversion;
+	updateFarGrass(Chunk);
+}
+
+void terrain_streamer::updateFarGrass(editor_terrain &Chunk) const
+{
+	Chunk.m_grassedversion = Chunk.far_grass_version();
+	auto const &data{Chunk.data()};
+	auto const count{data.grass_count()};
+	if (Chunk.m_material == null_handle)
+		return;
+	// without the far grass the material keeps no copy of the paint (forgetFarGrass() when it's turned on)
+	if (false == m_fargrass || count == 0 || m_manifest.grass.empty() || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count)
+	{
+		// the grass taken away
+		GfxRenderer->Terrain_Material_Grass(Chunk.m_material, gfx::far_grass_paint{});
+		return;
+	}
+	std::vector<gfx::grass_kind> palette;
+	for (auto const &kind : m_manifest.grass)
+		palette.push_back(grassKindOf(kind));
+	std::array<int, 4> kinds{-1, -1, -1, -1};
+	for (std::size_t slot = 0; slot < std::min<std::size_t>(count, kinds.size()); ++slot)
+		kinds[slot] = data.grass_kinds[slot];
+	GfxRenderer->Terrain_Material_Grass(Chunk.m_material, gfx::FarGrassPaint(data.grass, data.grass_density.data(), kinds, palette));
 }
 
 void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride)
@@ -716,6 +767,8 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 
 	if (Chunk.m_material == null_handle || Chunk.m_paintedversion != Chunk.m_paintversion)
 		update_material(Chunk);
+	else if (Chunk.m_grassedversion != Chunk.far_grass_version())
+		updateFarGrass(Chunk);
 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
 	// reads the source vertices of the section shapes; the terrain answers questions about the ground itself
@@ -1017,6 +1070,11 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	}
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
+	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	{
+		m_fargrass = fargrass;
+		forgetFarGrass();
+	}
 	for (auto &entry : m_chunks)
 	{
 		auto &chunk{*entry.second};
@@ -1029,6 +1087,12 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		{
 			update_material(chunk);
 			upload_shape_material(chunk);
+			++materials;
+		}
+		else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.far_grass_version() && materials < materials_per_frame)
+		{
+			// within the same limit: a new palette, or the far grass turned on, gives the far grass of every chunk anew
+			updateFarGrass(chunk);
 			++materials;
 		}
 		if (chunk.m_building)
@@ -1062,27 +1126,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	{
 		for (auto const &kind : m_manifest.grass)
 		{
-			gfx::grass_kind entry;
-			// the palette holds the colours as they're seen, the renderer lights them in linear rgb
-			entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.height = kind.height;
-			entry.variation = kind.variation;
-			entry.width = kind.width;
-			entry.density = kind.density;
-			entry.bend = kind.bend;
-			entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.seasonal = kind.seasonal;
-			entry.archetype = static_cast<int>(kind.archetype);
-			entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.head_length = kind.head_length;
-			entry.head_width = kind.head_width;
-			entry.head_droop = kind.head_droop;
-			entry.awns = kind.awns;
-			entry.translucency = kind.translucency;
-			entry.sheen = kind.sheen;
-			entry.reach = kind.reach;
-			kinds.push_back(entry);
+			kinds.push_back(grassKindOf(kind));
 		}
 		// the crops can reach further than the grass
 		auto farthest{std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)};
@@ -2107,6 +2151,13 @@ void terrain_streamer::grass_kind(std::uint16_t const Index, heightmap::grass_de
 	remember_manifest();
 	m_manifest.grass[Index] = std::move(Kind);
 	m_manifestchanged = true;
+	forgetFarGrass();
+}
+
+void terrain_streamer::forgetFarGrass()
+{
+	for (auto &entry : m_chunks)
+		entry.second->m_grassedversion = 0;
 }
 
 std::uint16_t terrain_streamer::layer(std::string const &Material, float const Size, float const Rotation)
@@ -2550,6 +2601,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 		m_manifest.water = Change.water;
 		m_manifest.patches = Change.patches;
 		m_manifest.grass = Change.grass;
+		forgetFarGrass();
 		if (false == Change.water_material.empty())
 			m_manifest.water_material = Change.water_material;
 		m_manifestchanged = true;

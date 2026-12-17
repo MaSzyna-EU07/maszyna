@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
@@ -190,10 +190,10 @@ void TCamera::Update()
 
     Angle.y -= static_cast<float>(m_rotationoffsets.y * rotationfactor);
     m_rotationoffsets.y *= static_cast<float>(1.0 - rotationfactor);
-    Angle.y = static_cast<float>(std::remainder(Angle.y, 2.0 * M_PI));
+    Angle.y = static_cast<float>(std::remainder(Angle.y, 2.0 * std::numbers::pi));
 
     // Limit the camera pitch to +/- 90°.
-    Angle.x = static_cast<float>(std::clamp(Angle.x - m_rotationoffsets.x * rotationfactor, -M_PI_2, M_PI_2));
+    Angle.x = static_cast<float>(std::clamp(Angle.x - m_rotationoffsets.x * rotationfactor, -0.5 * std::numbers::pi, 0.5 * std::numbers::pi));
     m_rotationoffsets.x *= static_cast<float>(1.0 - rotationfactor);
 
     // update position

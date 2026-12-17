@@ -9,9 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// a tree written as a text model (.t3d) of the game, to be looked at as it is: a static model, a time of the year chosen at writing,
-// the levels of detail as submodels drawn at their distances. this is the way to see the generator before the renderer draws its
-// trees itself; the model is plain, without the wind and the changes of the season. engine-free
+// a tree written as a text model (.t3d) of the game, which the game loads as any other model: made for one time of the year (the
+// leaves it keeps, the colours of its textures), the levels of detail as submodels drawn at their distances, and how each vertex
+// goes in the wind in its userdata (sway_of(), tree_sway.glsl). engine-free
 
 #include <ostream>
 #include <string_view>

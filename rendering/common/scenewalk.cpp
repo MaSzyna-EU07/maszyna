@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperRules.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "world/trees/treepool.h"
 #include "rendering/common/skyocclusion.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/arcflicker.h"
@@ -1450,7 +1451,12 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
 	m_instance_lodbounds.erase( std::unique( m_instance_lodbounds.begin(), m_instance_lodbounds.end() ), m_instance_lodbounds.end() );
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
-	if( Bandcounts != nullptr ) { Bandcounts->assign( bandcount, 0 ); }
+	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
+	// the colour pass the instances in a fade are drawn again, in the bands after these, by the levels they fade to (lod_fade.glsl)
+	auto const fades { Global.treegenx_lodfade && Model->sways() };
+	auto const fadesin { fades && ( m_renderpass.draw_mode == rendermode::color ) };
+	auto const walkcount { fadesin ? 2 * bandcount : bandcount };
+	if( Bandcounts != nullptr ) { Bandcounts->assign( walkcount, 0 ); }
 
 	// 1. Visibility / distance cull, by the records of the instances. Collect surviving instances with
 	// their precomputed camera-space root modelview matrices and lod bands. m_instance_survivors and the
@@ -1549,10 +1555,16 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			modelview[ 1 ][ 3 ] = 1.f;
 			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
 		}
-		m_instance_survivors.push_back( {
-			modelview,
-			distance,
-			static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) } );
+		auto const band { static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) };
+		// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
+		auto const fade { ( fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
+		if( fade > 0.f ) {
+			modelview[ 2 ][ 3 ] = fade;
+		}
+		m_instance_survivors.push_back( { modelview, distance, band } );
+		if( fade > 0.f ) {
+			m_instance_survivors.push_back( { modelview, distance, static_cast<std::uint32_t>( bandcount + band ) } );
+		}
 	}
 
 	if( m_instance_survivors.empty() ) {
@@ -1567,10 +1579,10 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// the depth buffer first and hide the fragments of those behind them before they get shaded.
 	// both levels are done with a single counting sort, linear in the instance count
 	auto const distanceslots { 16 };
-	auto const keycount { bandcount * distanceslots };
+	auto const keycount { walkcount * distanceslots };
 	auto const slotscale { distanceslots / std::sqrt( std::max( farthest_distancesquared, 1.f ) ) };
 	m_instance_bandstarts.assign( keycount + 1, 0 );
-	m_instance_banddistances.assign( bandcount, std::numeric_limits<float>::max() );
+	m_instance_banddistances.assign( walkcount, std::numeric_limits<float>::max() );
 	for( auto &survivor : m_instance_survivors ) {
 		m_instance_banddistances[ survivor.band ] = std::min( m_instance_banddistances[ survivor.band ], survivor.distancesquared );
 		auto const slot { std::min( distanceslots - 1, static_cast<int>( std::sqrt( survivor.distancesquared ) * slotscale ) ) };
@@ -1580,13 +1592,17 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	for( std::size_t key = 1; key <= keycount; ++key ) {
 		m_instance_bandstarts[ key ] += m_instance_bandstarts[ key - 1 ];
 	}
+	if( fadesin ) {
+		// the instances fading in are drawn by the levels starting at the bound
+		std::ranges::copy( m_instance_lodbounds, m_instance_banddistances.begin() + static_cast<std::ptrdiff_t>( bandcount ) );
+	}
 	m_instance_bandcursors.assign( m_instance_bandstarts.begin(), m_instance_bandstarts.end() - 1 );
 	m_instance_modelviews.resize( m_instance_survivors.size() );
 	for( auto const &survivor : m_instance_survivors ) {
 		m_instance_modelviews[ m_instance_bandcursors[ survivor.band ]++ ] = survivor.modelview;
 	}
 	if( Bandcounts != nullptr ) {
-		for( std::size_t band = 0; band < bandcount; ++band ) {
+		for( std::size_t band = 0; band < walkcount; ++band ) {
 			( *Bandcounts )[ band ] = static_cast<std::uint32_t>( m_instance_bandstarts[ ( band + 1 ) * distanceslots ] - m_instance_bandstarts[ band * distanceslots ] );
 		}
 	}
@@ -1599,7 +1615,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// 2. Walk the submodel tree once per lod band. The submodel-local matrix
 	// stack starts at identity; the per-instance camera transform comes from
 	// instance_modelview[gl_BaseInstance + gl_InstanceID] in the shader.
-	for( std::size_t band = 0; band < bandcount; ++band ) {
+	for( std::size_t band = 0; band < walkcount; ++band ) {
 
 		std::size_t const band_start = m_instance_bandstarts[ band * distanceslots ];
 		std::size_t const band_end = m_instance_bandstarts[ ( band + 1 ) * distanceslots ];
@@ -1619,7 +1635,11 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		Model->Root->ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
+		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
+		sway_scope const bandswaying { model_ubs.swaying, Model };
+		m_lodfade = Band_Lod_Fade( band, m_instance_lodbounds, fades );
 		Render( Model->Root );
+		m_lodfade = {};
 
 		m_current_instance_count = 0;
 		m_current_instance_base = 0;
@@ -2440,6 +2460,50 @@ void scene_walk::Render_children(TSubModel *Submodel)
 	}
 }
 
+float scene_walk::Level_Square_Distance() const
+{
+	// every way a model is walked (the instances on the cpu and on the gpu, the nodes on their own, the forks of the vulkan
+	// renderer) sets TSubModel::pRoot and fSquareDist before it gets here, so the shadows pick the levels of a tree alike in all
+	if ((m_renderpass.draw_mode != rendermode::shadows) || (false == Global.treegenx_shadowlod) || (TSubModel::pRoot == nullptr) || (false == TSubModel::pRoot->sways()))
+		return TSubModel::fSquareDist;
+	return trees::shadow_square_distance(TSubModel::fSquareDist, TSubModel::pRoot->NearestLevelEnd());
+}
+
+bool scene_walk::Drawn_At_Distance(TSubModel const *Submodel) const
+{
+	auto const squaredistance{Level_Square_Distance()};
+	return (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f);
+}
+
+lod_fade_walk Band_Lod_Fade(std::size_t const Band, std::span<float const> const Bounds, bool const Fades)
+{
+	if (false == Fades)
+		return {};
+	if (Band < Bounds.size())
+		return {lod_fade_side::out, Bounds[Band]};
+	if (auto const faded{Band - Bounds.size() - 1}; (Band > Bounds.size()) && (faded < Bounds.size()))
+		return {lod_fade_side::in, Bounds[faded]};
+	return {};
+}
+
+bool scene_walk::Lod_Fade(TSubModel const *Submodel)
+{
+	using enum lod_fade_side;
+	switch (m_lodfade.side)
+	{
+	case out:
+		// drawn at the distance of the band, so its range ends at the bound or beyond it
+		model_ubs.swaying = (Submodel->fSquareMaxDist <= m_lodfade.bound) ? 2.f : 1.f;
+		return true;
+	case in:
+		// drawn at the bound, so its range starts there or before it; those starting before it the walk of the band draws
+		model_ubs.swaying = 3.f;
+		return Submodel->fSquareMinDist >= m_lodfade.bound;
+	default:
+		return true;
+	}
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2455,7 +2519,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		model_ubs.light_part = m_lightpart;
 	}
 
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -2478,7 +2542,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		if (Submodel->eType < TP_ROTATOR)
 		{
 			// renderowanie obiektów OpenGL
-			if (Submodel->iAlpha & Submodel->iFlags & 0x1F)
+			if ((Submodel->iAlpha & Submodel->iFlags & 0x1F) && Lod_Fade(Submodel))
 			{
 				// rysuj gdy element nieprzezroczysty
 
@@ -3560,7 +3624,7 @@ void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
 		::glPushMatrix();
 		::glLoadIdentity();
 		::glTranslatef(center.x, center.y, center.z);
-		::glRotated(std::atan2(center.x, center.z) * 180.0 / M_PI, 0.0, 1.0, 0.0);
+		::glRotated(std::atan2(center.x, center.z) * 180.0 / std::numbers::pi, 0.0, 1.0, 0.0);
 		// the billboard is 2.5 m across: the flash some 0.6..1 m
 		auto const scale{0.25f + 0.15f * strength};
 		::glScalef(scale, scale, scale);
@@ -3638,7 +3702,7 @@ void scene_walk::Render_Alpha_text(TSubModel *Submodel)
 void scene_walk::Render_Alpha(TSubModel *Submodel)
 {
 	// renderowanie przezroczystych przez DL
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -3761,7 +3825,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					::glPushMatrix();
 					::glLoadIdentity(); // macierz jedynkowa
 					::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
-					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
+					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / std::numbers::pi, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
 
 					auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
 					                           Submodel->f4Diffuse :

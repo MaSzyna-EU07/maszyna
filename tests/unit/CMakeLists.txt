@@ -31,6 +31,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
 	# and the places the brush of the editor puts its models at
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
+	# and the track bed and the slopes cut out along the formation modifiers
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# and the radius of a curve read from its plan
@@ -58,6 +60,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
+	# and the colour of the grass on the ground beyond the reach of its blades
+	"${CMAKE_SOURCE_DIR}/rendering/common/fargrass.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
@@ -109,6 +113,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
+	# and what tells a shortcut from the switch of the input language
+	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
+	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
