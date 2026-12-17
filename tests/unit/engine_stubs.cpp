@@ -7,6 +7,8 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "input/command.h"
+#include "model/Model3d.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
@@ -34,6 +36,12 @@ global_settings &global_settings_detail::make() {
 
 namespace Timer {
 subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
+}
+
+// the commands the keyboard posts (input/keyboardinput.cpp), which the tests of its bindings don't press -----------------
+
+void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, std::string const *) const { // NOSONAR signature from input/command.h
+	// nothing to post them to
 }
 
 // logs: quiet, unless EU07_UNIT_TESTS_LOG is set --------------------------------------------------
@@ -130,3 +138,8 @@ std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
 }
 
 } // namespace scene
+
+// the bounds of the lod bands of a model (model/Model3d.cpp), which the culling of the instances asks for: the tests have no models
+std::vector<float> const &TModel3d::lod_bounds() {
+	return m_lodbounds;
+}

@@ -12,7 +12,7 @@ vr_openvr::vr_openvr()
     vr::EVRInitError vr_error;
     vr_system = vr::VR_Init(&vr_error, vr::VRApplication_Scene);
     if (vr_error != vr::VRInitError_None) {
-        ErrorLog("failed to init openvr!");
+        ErrorLog(std::string("failed to init openvr: ") + vr::VR_GetVRInitErrorAsEnglishDescription(vr_error));
         return;
     }
 
@@ -21,7 +21,9 @@ vr_openvr::vr_openvr()
     vr::VRInput()->GetInputSourceHandle("/user/hand/right", &inputhandle_right);
 
     std::string action_path = std::filesystem::current_path().string() + "/openvrconfig/openvr_actions.json";
-    vr::VRInput()->SetActionManifestPath(action_path.c_str());
+    const auto manifest_error = vr::VRInput()->SetActionManifestPath(action_path.c_str());
+    if (manifest_error != vr::VRInputError_None)
+        ErrorLog("OpenVR action manifest " + action_path + ": error " + std::to_string(manifest_error));
 
     vr::VRInput()->GetActionSetHandle("/actions/main", &actionset);
     vr::VRInput()->GetActionHandle("/actions/main/in/PrimaryAction", &primary_action);
@@ -168,8 +170,7 @@ void vr_openvr::begin_frame()
 
                 if (component == -1) {
                     const char *name = controllers[i]->rendermodel.c_str();
-                    strncpy(rendermodel_name, name, sizeof(rendermodel_name) - 1);
-                    rendermodel_name[255] = 0;
+                    std::snprintf(rendermodel_name, sizeof(rendermodel_name), "%s", name);
                 }
                 else {
                     vr::VRRenderModels()->GetComponentName(rendermodel, component, component_name, sizeof(component_name));
@@ -312,11 +313,6 @@ texture_done:
 
         command_active = user_command::none;
     }
-/*
-    bool prev_should_pause = should_pause;
-    should_pause = vr_system->ShouldApplicationPause();
-    if (prev_should_pause != should_pause)
-        relay.post(user_command::focuspauseset, should_pause ? 1.0 : 0.0, 0.0, GLFW_PRESS, 0);*/
 
     draw_controllers = !vr_system->IsSteamVRDrawingControllers();
 
@@ -386,12 +382,16 @@ void vr_openvr::finish_frame()
 
 vr_openvr::~vr_openvr()
 {
-    vr::VR_Shutdown();
+    if (vr_system)
+        vr::VR_Shutdown();
 }
 
 std::unique_ptr<vr_interface> vr_openvr::create_func()
 {
-    return std::unique_ptr<vr_interface>(new vr_openvr());
+    auto backend = std::make_unique<vr_openvr>();
+    if (!backend->vr_system)
+        return nullptr;
+    return backend;
 }
 
 std::unordered_map<std::string, vr_openvr::button_bindings> vr_openvr::m_buttonbindings =

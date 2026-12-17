@@ -199,7 +199,7 @@ editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &c
 		std::string name;
 		std::string detail;
 		words >> name >> detail;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		auto const beams{track != nullptr ? track_sleepers::place(*track) : std::vector<track_sleepers::beam>{}};
 		auto const *model{track != nullptr ? track_sleepers::timber_model(*track, beams) : nullptr};
 		if (model == nullptr || false == model->fastened())

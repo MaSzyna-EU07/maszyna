@@ -208,9 +208,9 @@ void fm_radio::load_stations()
 			continue;
 		}
 		station entry;
-		entry.name = trim(line.substr(0, nameend));
-		entry.url = trim(line.substr(nameend + 1, frequencystart - nameend - 1));
-		auto frequency{trim(line.substr(frequencystart + 1))};
+		entry.name = trim(std::string_view(line).substr(0, nameend));
+		entry.url = trim(std::string_view(line).substr(nameend + 1, frequencystart - nameend - 1));
+		auto frequency{trim(std::string_view(line).substr(frequencystart + 1))};
 		std::ranges::replace(frequency, ',', '.');
 		entry.frequency = static_cast<float>(std::atof(frequency.c_str()));
 		if (entry.url.empty() || entry.frequency < EU07_FMRADIO_BANDSTART || entry.frequency > EU07_FMRADIO_BANDEND)

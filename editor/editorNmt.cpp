@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorNmt.hpp"
+#include "editor/editorKruger.hpp"
 #include "editor/editorHttp.hpp"
 #include "editor/editorForeign.hpp"
 #include "editor/editorGeometry.hpp"
@@ -116,9 +117,8 @@ std::string coverage_of(std::string const &Capabilities)
 	return fallback_coverage;
 }
 
-// transverse Mercator on GRS80 (Krüger series to the third order of n, millimetres over the width of a zone): PUWG 1992 and
-// the zones of PUWG 2000 share the ellipsoid and the datum, so a point goes from one to the other through its latitude and
-// longitude, with no shift
+// transverse Mercator on GRS80 (editorKruger.hpp, millimetres over the width of a zone): PUWG 1992 and the zones of PUWG 2000
+// share the ellipsoid and the datum, so a point goes from one to the other through its latitude and longitude, with no shift
 struct mercator
 {
 	double meridian; // radians
@@ -127,79 +127,13 @@ struct mercator
 	double false_north;
 };
 
-double constexpr grs80_a{6378137.0};
-double constexpr grs80_f{1.0 / 298.257222101};
-double constexpr degree{3.14159265358979323846 / 180.0};
+using editor_kruger::degree;
 
 mercator system_of(int const Zone)
 {
 	if (Zone == 0)
 		return {19.0 * degree, 0.9993, 500000.0, -5300000.0};
 	return {3.0 * Zone * degree, 0.999923, Zone * 1000000.0 + 500000.0, 0.0};
-}
-
-struct kruger
-{
-	double n, big_a;
-	double alpha[3], beta[3], delta[3];
-	kruger()
-	{
-		n = grs80_f / (2.0 - grs80_f);
-		auto const n2{n * n}, n3{n2 * n};
-		big_a = grs80_a / (1.0 + n) * (1.0 + n2 / 4.0 + n2 * n2 / 64.0);
-		alpha[0] = n / 2.0 - 2.0 * n2 / 3.0 + 5.0 * n3 / 16.0;
-		alpha[1] = 13.0 * n2 / 48.0 - 3.0 * n3 / 5.0;
-		alpha[2] = 61.0 * n3 / 240.0;
-		beta[0] = n / 2.0 - 2.0 * n2 / 3.0 + 37.0 * n3 / 96.0;
-		beta[1] = n2 / 48.0 + n3 / 15.0;
-		beta[2] = 17.0 * n3 / 480.0;
-		delta[0] = 2.0 * n - 2.0 * n2 / 3.0 - 2.0 * n3;
-		delta[1] = 7.0 * n2 / 3.0 - 8.0 * n3 / 5.0;
-		delta[2] = 56.0 * n3 / 15.0;
-	}
-};
-
-kruger const &series()
-{
-	static kruger const value;
-	return value;
-}
-
-// latitude and longitude (radians) to easting and northing
-void to_grid(mercator const &System, double const Latitude, double const Longitude, double &East, double &North)
-{
-	auto const &k{series()};
-	auto const root{2.0 * std::sqrt(k.n) / (1.0 + k.n)};
-	auto const t{std::sinh(std::atanh(std::sin(Latitude)) - root * std::atanh(root * std::sin(Latitude)))};
-	auto const lambda{Longitude - System.meridian};
-	auto const xi{std::atan2(t, std::cos(lambda))};
-	auto const eta{std::atanh(std::sin(lambda) / std::sqrt(1.0 + t * t))};
-	double x{xi}, y{eta};
-	for (int j = 1; j <= 3; ++j)
-	{
-		x += k.alpha[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
-		y += k.alpha[j - 1] * std::cos(2.0 * j * xi) * std::sinh(2.0 * j * eta);
-	}
-	North = System.false_north + System.scale * k.big_a * x;
-	East = System.false_east + System.scale * k.big_a * y;
-}
-
-void to_geographic(mercator const &System, double const East, double const North, double &Latitude, double &Longitude)
-{
-	auto const &k{series()};
-	auto const xi{(North - System.false_north) / (System.scale * k.big_a)};
-	auto const eta{(East - System.false_east) / (System.scale * k.big_a)};
-	double x{xi}, y{eta};
-	for (int j = 1; j <= 3; ++j)
-	{
-		x -= k.beta[j - 1] * std::sin(2.0 * j * xi) * std::cosh(2.0 * j * eta);
-		y -= k.beta[j - 1] * std::cos(2.0 * j * xi) * std::sinh(2.0 * j * eta);
-	}
-	auto const chi{std::asin(std::sin(x) / std::cosh(y))};
-	Latitude = chi;
-	for (int j = 1; j <= 3; ++j)
-		Latitude += k.delta[j - 1] * std::sin(2.0 * j * chi);
-	Longitude = System.meridian + std::atan2(std::sinh(y), std::cos(x));
 }
 
 // a point from one system to the other (0: PUWG 1992, 5-8: zones of PUWG 2000)
@@ -212,8 +146,8 @@ void regrid(int const From, int const To, double const East, double const North,
 		return;
 	}
 	double latitude, longitude;
-	to_geographic(system_of(From), East, North, latitude, longitude);
-	to_grid(system_of(To), latitude, longitude, OutEast, OutNorth);
+	editor_kruger::to_geographic(system_of(From), East, North, latitude, longitude);
+	editor_kruger::to_grid(system_of(To), latitude, longitude, OutEast, OutNorth);
 }
 
 // paths are kept as UTF-8, as ImGui gives them

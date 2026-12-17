@@ -106,11 +106,15 @@ void ui::scenerylist_panel::open_link(const std::string &link)
 {
 	std::string file = ToLower(link);
 #ifdef _WIN32
-	system(("start \"eu07_link\" \"" + file + "\"").c_str());
+	std::string const command{"start \"eu07_link\" \"" + file + "\""};
 #elif __linux__
-	system(("xdg-open \"" + file + "\"").c_str());
+	std::string const command{"xdg-open \"" + file + "\""};
 #elif __APPLE__
-	system(("open \"" + file + "\"").c_str());
+	std::string const command{"open \"" + file + "\""};
+#endif
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
+	if (std::system(command.c_str()) != 0)
+		ErrorLog("Can't open the link " + file);
 #endif
 }
 

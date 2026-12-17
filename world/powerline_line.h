@@ -76,4 +76,13 @@ std::vector<double> SpanStresses(LineDefinition const &Line, double Temperature)
 // can't be solved
 std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double Stress, int Sides, int Samples);
 
+// whether the segments A-B and C-D cross in plan (x and z), their ends included; running alongside isn't crossing
+bool CrossInPlan(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::dvec3 const &D);
+
+// a line of the low voltage (nN): of an insulated bundle (AsXSn); the bare conductors (AFL) are of the 15 kV lines
+bool IsLowVoltage(LineDefinition const &Line);
+
+// whether a span of the line crosses the segment From-To in plan
+bool CrossesInPlan(LineDefinition const &Line, glm::dvec3 const &From, glm::dvec3 const &To);
+
 } // namespace powerline

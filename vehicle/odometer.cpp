@@ -398,8 +398,7 @@ store as_written(store const &States, day const Today) {
 // the states written to the file aside of File, Temporary. the error names File: the name of the file aside holds the
 // number of the process, which would make the error differ from run to run
 bool write_aside(store const &States, std::filesystem::path const &Temporary, std::filesystem::path const &File) {
-	std::ofstream output{Temporary, std::ios::binary | std::ios::trunc};
-	if (output.is_open()) {
+	if (std::ofstream output{Temporary, std::ios::binary | std::ios::trunc}; output.is_open()) {
 		States.write(output);
 		if (output.good())
 			return true;

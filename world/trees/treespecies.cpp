@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <utility>
-#include <vector>
 
 namespace trees
 {

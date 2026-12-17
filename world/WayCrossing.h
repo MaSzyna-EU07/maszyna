@@ -9,7 +9,6 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <cstddef>
 #include <vector>
 
 #include <glm/glm.hpp>

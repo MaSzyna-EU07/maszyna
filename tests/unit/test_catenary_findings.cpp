@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -8,6 +9,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -39,13 +41,8 @@ std::vector<std::string> wordsOf(std::string const &Text) {
 	return words;
 }
 
-bool mentions(std::vector<std::string> const &Errors, std::string const &Text) {
-	for (auto const &error : Errors) {
-		if (error.find(Text) != std::string::npos) {
-			return true;
-		}
-	}
-	return false;
+bool mentions(std::vector<std::string> const &Errors, std::string_view const Text) {
+	return std::ranges::any_of(Errors, [Text](std::string_view const Error) { return Error.find(Text) != std::string_view::npos; });
 }
 
 // the tensioners: a device with a lever and a fixed anchor, both with a type of the catenary that has its own messenger clamp;

@@ -509,12 +509,12 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	// the timetable: the scenery gave the train the one it started with, which another may have replaced since
 	if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
 	{
-		TrainParams = TTrainParameters(train);
+		TrainParams = Mtable::TTrainParameters(train);
 		if (train != "none" && false == TrainParams.LoadTTfile(Global.asCurrentSceneryPath, 0, Entry.value("ttvmax", 0.0)))
 			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, OwnerName()));
 	}
 	// the stations are entries of the table of the timetable, 1..StationCount, and the one after the last
-	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, MaxTTableSize)};
+	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, Mtable::MaxTTableSize)};
 	Entry.get("station", TrainParams.StationIndex, 0, laststation);
 	Entry.get("stationstart", TrainParams.StationStart, 0, laststation);
 	Entry.get("nextstation", TrainParams.NextStationName);

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
 #include <array>
 #include <cstddef>
@@ -65,6 +66,7 @@ struct catenary_span {
     double pull[ 2 ] { 0.0, 0.0 };                              // początek przęsła od pierwszego podwieszenia rozpiętości i jej długość
     bool gapped[ 2 ] { false, false };                          // przerwa na izolator sekcyjny: [0] przewody jezdne, [1] lina nośna
     double gap[ 2 ][ 2 ] { { 0.0, 0.0 }, { 0.0, 0.0 } };          // od - do, w planie od pPoint1
+    bool no_y[ 2 ] { false, false };                            // słup bez Y na końcu przęsła (dopisek "noy")
 };
 
 namespace {
@@ -94,18 +96,21 @@ points( TTraction const &Traction ) {
     return result;
 }
 
-// długość podwieszenia Y, jaką typ sieci przewiduje dla tego przęsła; 0 gdy brak
+// długość podwieszenia Y, jaką typ sieci przewiduje przy podwieszeniu na końcu End (0: Point1, 1: Point2); 0 gdy brak. Przy wysokości
+// konstrukcyjnej poniżej 1 m najkrótsza z tablicy typu, przy słupie bez Y (dopisek "noy") żadna (użytkownik 2026-12-13)
 double
-y_length( TTraction const &Traction ) {
+y_length( TTraction const &Traction, int const End ) {
 
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return 0.0; }
     if( Traction.m_catenaryspan->hangergaps.empty() ) { return 0.0; } // odcinek bez wieszaków
     if( type->type.y_tension <= 0.0 ) { return 0.0; }
+    if( Traction.m_catenaryspan->no_y[ End ] ) { return 0.0; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
     // przęsło przedzielone odciągiem: linka Y wg całej rozpiętości między podwieszeniami
     auto const span { Traction.m_catenaryspan->pulled ? Traction.m_catenaryspan->pull[ 1 ] : length };
-    auto const ylength { type->type.y_length( span ) };
+    auto const height { End == 0 ? Traction.pPoint3.y - Traction.pPoint1.y : Traction.pPoint4.y - Traction.pPoint2.y };
+    auto const ylength { type->type.y_length( span, height ) };
     return ( ylength < length ? ylength : 0.0 );
 }
 
@@ -138,7 +143,7 @@ gap_within( TTraction const &Traction, int const End, double const Reach ) {
 bool
 y_at( TTraction const &Traction, int const End ) {
 
-    auto const ylength { y_length( Traction ) };
+    auto const ylength { y_length( Traction, End ) };
     if( ylength <= 0.0 ) { return false; }
     // przy odciągu sieci linki Y nie ma (odciąg nie podwiesza sieci)
     if( pull_end( Traction, End ) ) { return false; }
@@ -146,7 +151,7 @@ y_at( TTraction const &Traction, int const End ) {
     if( neighbour == nullptr ) { return false; }
     auto const neighbourend { Traction.iNext[ End ] };
     if( neighbour->hvNext[ neighbourend ] != &Traction ) { return false; }
-    if( std::abs( y_length( *neighbour ) - ylength ) > 0.01 ) { return false; }
+    if( std::abs( y_length( *neighbour, neighbourend ) - ylength ) > 0.01 ) { return false; }
     auto const *own { definition( Traction ) };
     auto const *neighbourdefinition { definition( *neighbour ) };
     if( own == nullptr || neighbourdefinition == nullptr ) { return false; }
@@ -166,12 +171,14 @@ y_at( TTraction const &Traction, int const End ) {
 
 // liczy przęsło osobno, z linkami Y tam, gdzie są wspólne z sąsiadami; false gdy się nie da (zgłasza błąd raz)
 bool
-solve( TTraction &Traction, catenary::span_solution &Solution ) {
+solve( TTraction const &Traction, catenary::span_solution &Solution ) {
 
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return false; }
 
-    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
+    auto spanpoints { points( Traction ) };
+    for( int end = 0; end < 2; ++end ) { spanpoints.y_length[ end ] = y_length( Traction, end ); }
+    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, spanpoints, y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
         ErrorLog(
             "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.pPoint1 )
             + " can't be calculated, " + error + "; legacy geometry used instead" );
@@ -196,16 +203,18 @@ bool
 solve_joined( TTraction &Traction, catenary::span_solution &Solution ) {
 
     if( false == solve( Traction, Solution ) ) { return false; }
-    for( int end = 0; end < 2; ++end ) {
-        if( false == y_at( Traction, end ) ) { continue; }
+    int end { 0 };
+    while( end < 2 ) {
+        if( false == y_at( Traction, end ) ) { ++end; continue; }
         catenary::y_half neighbourhalf;
         if( y_half( *Traction.hvNext[ end ], Traction.iNext[ end ], neighbourhalf ) ) {
             catenary::join_y( *definition( Traction ), Solution, end == 1, neighbourhalf );
+            ++end;
         }
         else {
             // sąsiad jednak nie da się policzyć i narysuje się po staremu, więc linki Y tu nie będzie
             if( false == solve( Traction, Solution ) ) { return false; }
-            end = -1; // od nowa, już bez tego sąsiada
+            end = 0; // od nowa, już bez tego sąsiada
         }
     }
     return true;
@@ -214,10 +223,39 @@ solve_joined( TTraction &Traction, catenary::span_solution &Solution ) {
 // odległość punktu w planie od pierwszego końca przęsła, wzdłuż przęsła
 double
 plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
-    auto const dx { Traction.pPoint2.x - Traction.pPoint1.x }, dz { Traction.pPoint2.z - Traction.pPoint1.z };
+    auto const dx { Traction.pPoint2.x - Traction.pPoint1.x };
+    auto const dz { Traction.pPoint2.z - Traction.pPoint1.z };
     auto const length { std::hypot( dx, dz ) };
     if( length < 1e-6 ) { return 0.0; }
     return ( ( Point.x - Traction.pPoint1.x ) * dx + ( Point.z - Traction.pPoint1.z ) * dz ) / length;
+}
+
+// czy miejsce leży w przerwie na izolator sekcyjny: Which 0 - przewodów jezdnych, 1 - liny nośnej
+bool
+in_gap( catenary_span const &Span, int const Which, double const At ) {
+    return Span.gapped[ Which ] && At > Span.gap[ Which ][ 0 ] && At < Span.gap[ Which ][ 1 ];
+}
+
+// odcinek przewodu albo liny bez części w przerwie; A, B - położenie jego końców wzdłuż przęsła
+void
+keep_outside_gap( catenary::span_element const &element, double const a, double const b, double const g0, double const g1, std::vector<catenary::span_element> &kept ) {
+    auto const lo { std::min( a, b ) }, hi { std::max( a, b ) };
+    if( hi <= g0 || lo >= g1 || hi - lo < 1e-9 ) { kept.push_back( element ); return; }
+    auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
+        return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
+    };
+    // części odcinka przed przerwą i za nią
+    auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
+    if( lo < g0 ) {
+        auto piece { element };
+        if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
+        kept.push_back( piece );
+    }
+    if( hi > g1 ) {
+        auto piece { element };
+        if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
+        kept.push_back( piece );
+    }
 }
 
 // przerwy na izolator sekcyjny: odcinki przewodów jezdnych i liny nośnej w przerwie wycięte, wieszaki i ich uchwyty w przerwach usunięte
@@ -226,12 +264,6 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto const &span { *Traction.m_catenaryspan };
     if( false == span.gapped[ 0 ] && false == span.gapped[ 1 ] ) { return; }
-    auto const inside = [ & ]( int const Which, double const At ) {
-        return span.gapped[ Which ] && At > span.gap[ Which ][ 0 ] && At < span.gap[ Which ][ 1 ];
-    };
-    auto const lerp = []( catenary::vec3 const &A, catenary::vec3 const &B, double const T ) {
-        return catenary::vec3 { A.x + ( B.x - A.x ) * T, A.y + ( B.y - A.y ) * T, A.z + ( B.z - A.z ) * T };
-    };
     std::vector<catenary::span_element> kept;
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
@@ -239,32 +271,18 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
         auto const a { plan_along( Traction, element.from ) }, b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
             // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
-            if( element.kind == catenary::element_kind::hanger && ( inside( 0, a ) || inside( 1, a ) ) ) { continue; }
+            if( element.kind == catenary::element_kind::hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
             kept.push_back( element );
             continue;
         }
         if( false == span.gapped[ which ] ) { kept.push_back( element ); continue; }
-        auto const g0 { span.gap[ which ][ 0 ] }, g1 { span.gap[ which ][ 1 ] };
-        auto const lo { std::min( a, b ) }, hi { std::max( a, b ) };
-        if( hi <= g0 || lo >= g1 || hi - lo < 1e-9 ) { kept.push_back( element ); continue; }
-        // części odcinka przed przerwą i za nią
-        auto const at = [ & ]( double const D ) { return lerp( element.from, element.to, ( D - a ) / ( b - a ) ); };
-        if( lo < g0 ) {
-            auto piece { element };
-            if( a < b ) { piece.to = at( g0 ); } else { piece.from = at( g0 ); }
-            kept.push_back( piece );
-        }
-        if( hi > g1 ) {
-            auto piece { element };
-            if( a < b ) { piece.from = at( g1 ); } else { piece.to = at( g1 ); }
-            kept.push_back( piece );
-        }
+        keep_outside_gap( element, a, b, span.gap[ which ][ 0 ], span.gap[ which ][ 1 ], kept );
     }
     Geometry.elements.swap( kept );
     Geometry.fittings.erase(
         std::remove_if( Geometry.fittings.begin(), Geometry.fittings.end(), [ & ]( catenary::span_fitting const &F ) {
             auto const d { plan_along( Traction, F.position ) };
-            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( inside( 0, d ) || inside( 1, d ) ); } ),
+            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); } ),
         Geometry.fittings.end() );
 }
 
@@ -326,8 +344,7 @@ fetch_solid_material() {
     if( SolidMaterialFetched ) { return; }
     SolidMaterialFetched = true;
     // własny materiał tylko gdy jest w danych gry: brak pliku dałby teksturę błędu
-    std::error_code error;
-    if( std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { SolidMaterial = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
+    if( std::error_code error; std::filesystem::exists( "textures/siec_trakcyjna/przewody.mat", error ) ) { SolidMaterial = GfxRenderer->Fetch_Material( "siec_trakcyjna/przewody" ); }
     if( SolidMaterial == null_handle ) { SolidMaterial = GfxRenderer->Fetch_Material( "colored" ); }
 }
 
@@ -359,18 +376,22 @@ fill_chunk( gfx::geometrybank_handle const &Bank, gfx::geometry_handle &Chunk, g
     return Chunk;
 }
 
+// opróżnia wszystkie bryły przęsła
+void
+release_solid( catenary_solid const &Solid ) {
+    release( Solid.wires );
+    release( Solid.fittings );
+    release( Solid.rope );
+    release( Solid.copper );
+    release( Solid.bronze );
+    release( Solid.textured );
+    for( auto const &alu : Solid.alu ) { release( alu ); }
+}
+
 // bryły przęsła opróżnione; bank zostaje przy opisie (Keep) albo wraca do puli
 void
 give_back_solid( catenary_span &Span, bool const Keep ) {
-    if( Span.solidloaded ) {
-        release( Span.solid.wires );
-        release( Span.solid.fittings );
-        release( Span.solid.rope );
-        release( Span.solid.copper );
-        release( Span.solid.bronze );
-        release( Span.solid.textured );
-        for( auto &alu : Span.solid.alu ) { release( alu ); }
-    }
+    if( Span.solidloaded ) { release_solid( Span.solid ); }
     Span.solid = {};
     Span.solidloaded = false;
     if( Keep || Span.solidbank.handle == null_handle ) { return; }
@@ -390,6 +411,40 @@ catenary_metal Metals[ 3 ][ 2 ][ 4 ] {
       { { { 0.94f, 0.66f, 0.50f }, 0.85f, 0.55f, 0.50f }, { { 0.52f, 0.40f, 0.20f }, 0.8f, 0.15f, 0.15f }, { { 0.14f, 0.12f, 0.10f }, 0.5f, 0.08f, 0.05f }, { { 0.36f, 0.46f, 0.38f }, 0.4f, 0.10f, 0.10f } } } };
 bool MetalsLoaded { false };
 
+// numer słowa z tabeli; -1, gdy go w niej nie ma
+int
+word_index( std::map<std::string, int> const &Words, std::string const &Word ) {
+    auto const found { Words.find( Word ) };
+    return ( found != Words.end() ? found->second : -1 );
+}
+
+// jeden wiersz data/traction_materials.txt, już bez komentarza
+void
+read_metal( std::string const &Line, int const Linenumber ) {
+    std::istringstream stream { Line };
+    stream.imbue( std::locale::classic() );
+    std::string metal;
+    std::string part;
+    std::string state;
+    if( !( stream >> metal ) ) { return; } // pusty wiersz
+    catenary_metal value {};
+    stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
+    static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
+    static std::map<std::string, int> const partindices { { "wire", 0 }, { "fitting", 1 } };
+    static std::map<std::string, int> const stateindices { { "new", 0 }, { "worn", 1 }, { "black", 2 }, { "tarnished", 3 } };
+    auto const metalindex { word_index( metalindices, metal ) };
+    auto const partindex { word_index( partindices, part ) };
+    auto const stateindex { word_index( stateindices, state ) };
+    if( stream.fail() || metalindex < 0 || partindex < 0 || stateindex < 0 ) {
+        ErrorLog( "Bad file \"data/traction_materials.txt\" (line " + std::to_string( Linenumber ) + "): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers" );
+        return;
+    }
+    for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
+        *number = std::clamp( *number, 0.f, 1.f );
+    }
+    Metals[ metalindex ][ partindex ][ stateindex ] = value;
+}
+
 // czyta data/traction_materials.txt, o ile jest. wiersz: <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> r g b metaliczność połysk odbicie
 void
 load_metals() {
@@ -402,27 +457,7 @@ load_metals() {
     while( std::getline( file, line ) ) {
         ++linenumber;
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
-        std::istringstream stream { line };
-        stream.imbue( std::locale::classic() );
-        std::string metal;
-        std::string part;
-        std::string state;
-        if( !( stream >> metal ) ) { continue; } // pusty wiersz
-        catenary_metal value {};
-        stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
-        static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
-        auto const metallookup { metalindices.find( metal ) };
-        auto const metalindex { metallookup != metalindices.end() ? metallookup->second : -1 };
-        auto const partindex { part == "wire" ? 0 : part == "fitting" ? 1 : -1 };
-        auto const stateindex { state == "new" ? 0 : state == "worn" ? 1 : state == "black" ? 2 : state == "tarnished" ? 3 : -1 };
-        if( stream.fail() || metalindex < 0 || partindex < 0 || stateindex < 0 ) {
-            ErrorLog( "Bad file \"data/traction_materials.txt\" (line " + std::to_string( linenumber ) + "): expected <copper|aluminium|bronze> <wire|fitting> <new|worn|black|tarnished> and six numbers" );
-            continue;
-        }
-        for( auto *number : { &value.color[ 0 ], &value.color[ 1 ], &value.color[ 2 ], &value.metalness, &value.gloss, &value.reflection } ) {
-            *number = std::clamp( *number, 0.f, 1.f );
-        }
-        Metals[ metalindex ][ partindex ][ stateindex ] = value;
+        read_metal( line, linenumber );
     }
 }
 
@@ -455,6 +490,39 @@ catenary_span_metal( TTraction const &Traction, bool const Fitting ) {
     if( false == MetalsLoaded ) { load_metals(); }
     return Metals[ Traction.Material == 2 ? 1 : 0 ][ Fitting ? 1 : 0 ][ metal_state( Traction ) ];
 }
+
+namespace {
+
+// naciąg z dopisku "tension" (daN): przęsło liczone z kopią typu
+void
+use_own_tension( catenary_span &Span, double const Messenger, double const Contact ) {
+    if( false == ( Messenger > 0.0 || Contact > 0.0 ) ) { return; }
+    Span.own = std::make_shared<catenary::network_definition>( *Span.definition );
+    if( Messenger > 0.0 ) { Span.own->type.messenger_tension = 10.0 * Messenger; }
+    if( Contact > 0.0 && Span.own->type.contact_tension > 0.0 ) { Span.own->type.contact_tension = 10.0 * Contact; }
+    Span.definition = Span.own.get();
+}
+
+// część rozpiętości przedzielonej odciągami: wieszaki tablicy całej rozpiętości, które wypadają na tym przęśle
+void
+hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
+    Span.pulled = true;
+    Span.pull[ 0 ] = Pull[ 0 ];
+    Span.pull[ 1 ] = Pull[ 1 ];
+    auto const gaps { catenary::types().hanger_gaps( Span.definition->hanger_table, Pull[ 1 ] ) };
+    std::vector<double> inside;
+    double at { 0.0 };
+    for( std::size_t k = 0; k + 1 < gaps.size(); ++k ) {
+        at += gaps[ k ];
+        auto const local { at - Pull[ 0 ] };
+        if( local > 0.05 && local < Length - 0.05 ) { inside.push_back( local ); }
+    }
+    double previous { 0.0 };
+    for( auto const position : inside ) { Span.hangergaps.push_back( position - previous ); previous = position; }
+    Span.hangergaps.push_back( Length - previous );
+}
+
+} // namespace
 
 // przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków
 void
@@ -489,33 +557,13 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     }
     span->definition = registry.find( Symbol );
     if( span->definition == nullptr ) { return; } // brak typu został już zgłoszony, przęsło rysuje się po staremu
-    // naciąg z dopisku "tension" (daN): przęsło liczone z kopią typu
-    if( Messenger > 0.0 || Contact > 0.0 ) {
-        span->own = std::make_shared<catenary::network_definition>( *span->definition );
-        if( Messenger > 0.0 ) { span->own->type.messenger_tension = 10.0 * Messenger; }
-        if( Contact > 0.0 && span->own->type.contact_tension > 0.0 ) { span->own->type.contact_tension = 10.0 * Contact; }
-        span->definition = span->own.get();
-    }
+    use_own_tension( *span, Messenger, Contact );
     // odstęp wieszaków 0 w scenerii oznacza odcinek bez wieszaków (do kotwienia albo urządzenia naprężającego):
     // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
     if( Traction.iNumSections == 0 ) { return; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
     if( Pull != nullptr && Pull[ 1 ] > length + 0.01 ) {
-        // część rozpiętości przedzielonej odciągami: wieszaki tablicy całej rozpiętości, które wypadają na tym przęśle
-        span->pulled = true;
-        span->pull[ 0 ] = Pull[ 0 ];
-        span->pull[ 1 ] = Pull[ 1 ];
-        auto const gaps { registry.hanger_gaps( span->definition->hanger_table, Pull[ 1 ] ) };
-        std::vector<double> inside;
-        double at { 0.0 };
-        for( std::size_t k = 0; k + 1 < gaps.size(); ++k ) {
-            at += gaps[ k ];
-            auto const local { at - Pull[ 0 ] };
-            if( local > 0.05 && local < length - 0.05 ) { inside.push_back( local ); }
-        }
-        double previous { 0.0 };
-        for( auto const position : inside ) { span->hangergaps.push_back( position - previous ); previous = position; }
-        span->hangergaps.push_back( length - previous );
+        hang_pulled( *span, Pull, length );
         return;
     }
     span->hangergaps = registry.hanger_gaps( span->definition->hanger_table, length );
@@ -597,7 +645,7 @@ rope_clamp_model( catenary::wire_data const &Rope ) {
     for( auto const &variant : variants ) {
         if( std::abs( variant.first - area ) < std::abs( best.first - area ) ) { best = variant; }
     }
-    return "siec_trakcyjna/components/5440-0" + std::to_string( best.second ) + ".t3d";
+    return std::format( "siec_trakcyjna/components/5440-0{}.t3d", best.second );
 }
 
 // zacisk linki Y na linie nośnej (KUCA 5520-16/17/18, CuNi2Si; Jan 2026-12-04): wykonanie wg liny nośnej - L25-95, L25-120, L25-150.
@@ -607,7 +655,9 @@ rope_clamp_model( catenary::wire_data const &Rope ) {
 std::string
 y_clamp_model( catenary::wire_data const &Rope, bool const Old ) {
     auto const area { Rope.area > 0.0 ? Rope.area * 1e6 : 120.0 };
-    auto const variant { area <= 95.0 + 1e-6 ? 0 : area <= 120.0 + 1e-6 ? 1 : 2 };
+    int variant { 2 };
+    if( area <= 95.0 + 1e-6 ) { variant = 0; }
+    else if( area <= 120.0 + 1e-6 ) { variant = 1; }
     std::array<char const *, 3> const fresh { "5520-16", "5520-17", "5520-18" };
     std::array<char const *, 3> const older { "5520-06", "5520-07", "5520-08" };
     return std::string( "siec_trakcyjna/components/" ) + ( Old ? older : fresh )[ variant ] + ".t3d";
@@ -707,7 +757,7 @@ struct clamp_taking {
         auto const key { Model + "|" + Name };
         if( auto const found { points.find( key ) }; found != points.end() ) { Point = found->second; return true; }
         if( false == CatenaryFittings.point( Model, Name, Point ) ) { return false; }
-        points.emplace( key, Point );
+        points.try_emplace( key, Point );
         return true;
     }
     void add( std::string const &Model, catenary_fitting_place const &Place ) {
@@ -746,55 +796,67 @@ struct clamp_taking {
             else if( inside( element.from ) ) { element.from = end; }
         }
     }
+    // wieszak kończy się przy tym punkcie linki Y
+    bool near_hanger( catenary::vec3 const &P ) const {
+        return std::ranges::any_of( geometry.elements, [ &P ]( catenary::span_element const &Element ) {
+            if( Element.kind != catenary::element_kind::hanger ) { return false; }
+            auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
+            return close( Element.from ) || close( Element.to ); } );
+    }
+    // odcinki linki Y od zacisku do pierwszego wieszaka na niej
+    struct y_chain {
+        std::vector<std::size_t> elements;   // w kolejności od zacisku
+        glm::dvec3 target;                   // drugi koniec ostatniego z nich
+        bool towardclamp { false };          // linka biegnie w stronę zacisku (koniec "to" w End)
+        bool found { false };
+    };
+    // następny odcinek linki Y z końcem w punkcie At; liczba elementów, gdy nie ma
+    std::size_t next_y( std::vector<std::size_t> const &Chain, glm::dvec3 const &At ) const {
+        for( std::size_t index = 0; index < geometry.elements.size(); ++index ) {
+            auto const &element { geometry.elements[ index ] };
+            if( element.kind != catenary::element_kind::y_rope || std::ranges::find( Chain, index ) != Chain.end() ) { continue; }
+            if( same_point( element.from, At ) || same_point( element.to, At ) ) { return index; }
+        }
+        return geometry.elements.size();
+    }
+    y_chain y_chain_from( glm::dvec3 const &End ) const {
+        y_chain chain;
+        chain.target = End;
+        while( chain.elements.size() < 64 ) {
+            auto const next { next_y( chain.elements, chain.target ) };
+            if( next == geometry.elements.size() ) { break; }
+            auto const &element { geometry.elements[ next ] };
+            auto const tofirst { same_point( element.from, chain.target ) };
+            if( chain.elements.empty() ) { chain.towardclamp = false == tofirst; }
+            auto const other { tofirst ? element.to : element.from };
+            glm::dvec3 const point { other.x, other.y, other.z };
+            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
+            if( reach > 4.0 ) { break; }
+            chain.elements.push_back( next );
+            chain.target = point;
+            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
+                chain.found = true;
+                break;
+            }
+        }
+        return chain;
+    }
     // linka Y wychodzi z zacisku pod jego kątem (Jan 2026-12-04, 01:22: szła w górę i łamała się w dół do pierwszego wieszaka): odcinki od
     // końca End do pierwszego wieszaka na lince (najwyżej 4 m; bez wieszaka - pierwszy punkt dalej niż 1,5 m) zastąpione prostą do
     // wieszaka z łagodnym wyjściem z kierunku Exit (y_start -> y_end zacisku)
     void bend_y( glm::dvec3 const &End, glm::dvec3 const &Exit ) {
         using catenary::element_kind;
-        auto const near_hanger = [ this ]( catenary::vec3 const &P ) {
-            return std::ranges::any_of( geometry.elements, [ &P ]( catenary::span_element const &Element ) {
-                if( Element.kind != element_kind::hanger ) { return false; }
-                auto const close = [ &P ]( catenary::vec3 const &Q ) { return std::hypot( Q.x - P.x, Q.z - P.z ) < 0.1 && std::abs( Q.y - P.y ) < 0.15; };
-                return close( Element.from ) || close( Element.to ); } );
-        };
-        std::vector<std::size_t> chain;
-        std::vector<glm::dvec3> points { End };
-        auto towardclamp { false };   // linka biegnie w stronę zacisku (koniec "to" w End)
-        auto current { End };
-        auto found { false };
-        while( chain.size() < 64 ) {
-            auto next { geometry.elements.size() };
-            for( std::size_t index = 0; index < geometry.elements.size(); ++index ) {
-                auto const &element { geometry.elements[ index ] };
-                if( element.kind != element_kind::y_rope || std::ranges::find( chain, index ) != chain.end() ) { continue; }
-                if( same_point( element.from, current ) || same_point( element.to, current ) ) { next = index; break; }
-            }
-            if( next == geometry.elements.size() ) { break; }
-            auto const &element { geometry.elements[ next ] };
-            auto const tofirst { same_point( element.from, current ) };
-            if( chain.empty() ) { towardclamp = false == tofirst; }
-            auto const other { tofirst ? element.to : element.from };
-            glm::dvec3 const point { other.x, other.y, other.z };
-            auto const reach { std::hypot( point.x - End.x, point.z - End.z ) };
-            if( reach > 4.0 ) { break; }
-            chain.push_back( next );
-            points.push_back( point );
-            current = point;
-            if( ( reach > 0.3 && near_hanger( other ) ) || reach > 1.5 ) {
-                found = true;
-                break;
-            }
-        }
-        if( false == found || glm::length( Exit ) < 1e-9 ) { return; }
-        auto const target { points.back() };
+        auto chain { y_chain_from( End ) };
+        if( false == chain.found || glm::length( Exit ) < 1e-9 ) { return; }
+        auto const target { chain.target };
         auto const chord { glm::length( target - End ) };
         // linka między zaciskiem a wieszakiem nic nie niesie - prosta; tylko przy zacisku łagodnie przechodzi z jego kierunku w prostą
         // (łuk Béziera End -> Q -> R, Q na kierunku zacisku, R na prostej Q -> wieszak)
         auto const bend { std::min( 0.25, chord / 3.0 ) };
         auto const q { End + glm::normalize( Exit ) * bend };
         auto const r { q + glm::normalize( target - q ) * bend };
-        std::ranges::sort( chain, std::greater<>() );
-        for( auto const index : chain ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
+        std::ranges::sort( chain.elements, std::greater<>() );
+        for( auto const index : chain.elements ) { geometry.elements.erase( geometry.elements.begin() + static_cast<std::ptrdiff_t>( index ) ); }
         std::vector<glm::dvec3> curve;
         int constexpr steps { 6 };
         for( int step = 0; step <= steps; ++step ) {
@@ -805,14 +867,15 @@ struct clamp_taking {
         for( std::size_t index = 1; index < curve.size(); ++index ) {
             catenary::vec3 const from { curve[ index - 1 ].x, curve[ index - 1 ].y, curve[ index - 1 ].z }, to { curve[ index ].x, curve[ index ].y, curve[ index ].z };
             // kierunek odcinków jak przed zmianą
-            if( towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
+            if( chain.towardclamp ) { geometry.elements.push_back( { to, from, element_kind::y_rope } ); }
             else { geometry.elements.push_back( { from, to, element_kind::y_rope } ); }
         }
     }
     // uchwyt wieszaka (5420 na przewodzie, 5440 na linie): wieszak kończy się w uchu
     bool hanger_clamp( catenary::span_fitting const &Fitting ) {
         auto const wire { Fitting.kind == catenary::fitting_kind::wire_clamp };
-        auto const model { wire ? kWireClampModel : rope_clamp_model( Fitting.on_y ? definition.y_wire : definition.messenger_wire ) };
+        auto const &rope { Fitting.on_y ? definition.y_wire : definition.messenger_wire };
+        auto const model { wire ? kWireClampModel : rope_clamp_model( rope ) };
         glm::dvec3 eye;
         if( false == point( model, "eye", eye ) ) { return false; }
         // przewód / lina wzdłuż X modelu (Jan 2026-12-04: z Y stały obrócone o 90°)
@@ -820,7 +883,7 @@ struct clamp_taking {
         add( model, place );
         auto const at { fitting_point( place, eye ) };
         move_end( catenary::element_kind::hanger, place.position, wire, at );
-        eyes.push_back( { at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
+        eyes.emplace_back( at, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } );
         return true;
     }
     // kausze wieszaków (Jan 2026-12-04, "co z chomątówkami dla przęseł i wieszaków"): wieszak między dwoma uchami uchwytów obiega na
@@ -839,11 +902,13 @@ struct clamp_taking {
             return true;
         };
         std::vector<catenary::span_element> dressed;
-        std::erase_if( geometry.elements, [ & ]( catenary::span_element const &Element ) {
+        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &eyebar, &rope, &tip, &bend ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
-            glm::dvec3 alongfrom, alongto;
+            glm::dvec3 alongfrom;
+            glm::dvec3 alongto;
             if( false == eye_at( Element.from, alongfrom ) || false == eye_at( Element.to, alongto ) ) { return false; }
-            glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z }, to { Element.to.x, Element.to.y, Element.to.z };
+            glm::dvec3 const from { Element.from.x, Element.from.y, Element.from.z };
+            glm::dvec3 const to { Element.to.x, Element.to.y, Element.to.z };
             auto const length { glm::length( to - from ) };
             if( length < 2.0 * ( catenary_crimp_at( tip ) + 0.07 ) + 0.05 ) { return false; }
             auto const into { ( to - from ) / length };
@@ -860,68 +925,73 @@ struct clamp_taking {
             auto const other { end( to, into * -1.0, alongto ) };
             path.insert( path.end(), other.rbegin(), other.rend() );
             for( std::size_t index = 1; index < path.size(); ++index ) {
-                dressed.push_back( { catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },
-                    catenary::vec3 { path[ index ].x, path[ index ].y, path[ index ].z }, element_kind::hanger } );
+                dressed.emplace_back( catenary::vec3 { path[ index - 1 ].x, path[ index - 1 ].y, path[ index - 1 ].z },
+                    catenary::vec3 { path[ index ].x, path[ index ].y, path[ index ].z }, element_kind::hanger );
             }
             return true; } );
         geometry.elements.insert( geometry.elements.end(), dressed.begin(), dressed.end() );
+    }
+    // model zacisku linki Y z miejscami, w których linka z niego wychodzi
+    struct y_clamp_part {
+        std::string model;
+        glm::dvec3 yend, ystart;
+        bool flip { false };    // model obrócony: wyjście linki leży przy jego zerze
+    };
+    // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
+    // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
+    bool old_y_clamp( y_clamp_part &Part ) {
+        glm::dvec3 a, b;
+        if( false == point( Part.model, "wire_2_start", a ) || false == point( Part.model, "wire_2_end", b ) || false == ( glm::length( a - b ) > 1e-6 ) ) { return false; }
+        Part.yend = a.y < b.y ? a : b;
+        Part.ystart = a.y < b.y ? b : a;
+        Part.flip = glm::dot( Part.yend - Part.ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X modelu (silnik: -x)
+        return true;
+    }
+    bool find_y_clamp( y_clamp_part &Part ) {
+        Part.model = y_clamp_model( definition.messenger_wire, old );
+        // dawny zacisk opisany jak nowe ("y_start" / "y_end", Jan 2026-12-06 przerabia modele) - jak nowe
+        auto const described { old && point( Part.model, "y_end", Part.yend ) };
+        if( old && false == described && false == old_y_clamp( Part ) ) { Part.model = y_clamp_model( definition.messenger_wire, false ); }
+        if( described || Part.model == y_clamp_model( definition.messenger_wire, false ) ) {
+            if( false == point( Part.model, "y_end", Part.yend ) ) { return false; }
+            if( false == point( Part.model, "y_start", Part.ystart ) ) { Part.ystart = Part.yend; }
+        }
+        return true;
     }
     // zacisk linki Y (5520): +X modelu w stronę podwieszenia (przy początku przęsła -along, przy końcu +along); linka Y od podwieszenia
     // kończy się w "y_end". Tylko przy jednej linie nośnej (przy dwóch linka Y przechodzi w dolną linę)
     bool y_clamp( catenary::span_fitting const &Fitting ) {
         if( definition.type.messenger_count > 1 ) { return false; }
-        auto model { y_clamp_model( definition.messenger_wire, old ) };
-        glm::dvec3 yend, ystart;
-        auto flip { false };
-        // dawny zacisk opisany jak nowe ("y_start" / "y_end", Jan 2026-12-06 przerabia modele) - jak nowe
-        auto const described { old && point( model, "y_end", yend ) };
-        if( old && false == described ) {
-            // dawny zacisk z punktami "wire_2_start" / "wire_2_end" (model obrócony o 180° względem nowych): linka Y wychodzi z niższego
-            // końca otworu - ten w stronę podwieszenia (model obrócony, gdy leży przy zerze)
-            glm::dvec3 a, b;
-            if( point( model, "wire_2_start", a ) && point( model, "wire_2_end", b ) && glm::length( a - b ) > 1e-6 ) {
-                yend = a.y < b.y ? a : b;
-                ystart = a.y < b.y ? b : a;
-                flip = glm::dot( yend - ystart, glm::dvec3 { -1.0, 0.0, 0.0 } ) < 0.0;   // X modelu (silnik: -x)
-            }
-            else { model = y_clamp_model( definition.messenger_wire, false ); }
-        }
-        if( described || model == y_clamp_model( definition.messenger_wire, false ) ) {
-            if( false == point( model, "y_end", yend ) ) { return false; }
-            if( false == point( model, "y_start", ystart ) ) { ystart = yend; }
-        }
+        y_clamp_part part;
+        if( false == find_y_clamp( part ) ) { return false; }
         glm::dvec3 const position { Fitting.position.x, Fitting.position.y, Fitting.position.z };
         glm::dvec3 const along { Fitting.along.x, 0.0, Fitting.along.z };
         // przy którym końcu przęsła: linka Y kończy się tu ("to") - przy początku, zaczyna ("from") - przy końcu
-        auto atstart { false };
-        for( auto const &element : geometry.elements ) {
-            if( element.kind == catenary::element_kind::y_rope && same_point( element.to, position ) ) { atstart = true; break; }
-        }
+        auto const atstart { std::any_of( geometry.elements.begin(), geometry.elements.end(), [ &position ]( catenary::span_element const &Element ) {
+            return Element.kind == catenary::element_kind::y_rope && same_point( Element.to, position ); } ) };
         auto const toward { atstart ? along * -1.0 : along };
         // X modelu (silnik: -x) w stronę podwieszenia: "wzdłuż" części = góra × kierunek do podwieszenia
         // dawny zacisk z wyjściem linki przy zerze - X od podwieszenia
-        auto const place { place_along_x( position, flip ? toward * -1.0 : toward ) };
-        add( model, place );
-        auto const exit { fitting_point( place, yend ) };
+        auto const place { place_along_x( position, part.flip ? toward * -1.0 : toward ) };
+        add( part.model, place );
+        auto const exit { fitting_point( place, part.yend ) };
         trim_y( position, toward, exit );
         // kierunek wyjścia z zacisku; bez "y_start" (albo w tym samym miejscu) - poziomo w stronę podwieszenia
-        auto direction { exit - fitting_point( place, ystart ) };
+        auto direction { exit - fitting_point( place, part.ystart ) };
         if( glm::length( direction ) < 1e-6 ) { direction = toward; }
         bend_y( exit, direction );
         return true;
     }
     // uchwyt odległościowy (5310): w miejscu bryły zastępczej (w połowie między przewodami)
     bool spacer( catenary::span_fitting const &Fitting ) {
-        glm::dvec3 side;
-        if( false == point( kSpacerModel, "wire_1", side ) ) { return false; }
+        if( glm::dvec3 side; false == point( kSpacerModel, "wire_1", side ) ) { return false; }
         add( kSpacerModel, place_along_x( glm::dvec3 { Fitting.position.x, Fitting.position.y, Fitting.position.z }, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } ) );
         return true;
     }
     // zacisk łączący dwie liny (5430): zero w osi górnej liny (bryła zastępcza była w połowie między linami); łącznik między linami
     // w tym miejscu znika - zacisk go zastępuje
     bool link_clamp( catenary::span_fitting const &Fitting ) {
-        glm::dvec3 lower;
-        if( false == point( kLinkClampModel, "wire", lower ) ) { return false; }
+        if( glm::dvec3 lower; false == point( kLinkClampModel, "wire", lower ) ) { return false; }
         auto const stack { definition.type.messenger_stack };
         glm::dvec3 const top { Fitting.position.x, Fitting.position.y + 0.5 * stack, Fitting.position.z };
         add( kLinkClampModel, catenary_fitting_place { top, glm::dvec3 { Fitting.along.x, Fitting.along.y, Fitting.along.z } } );
@@ -941,12 +1011,13 @@ take_clamps( catenary::span_geometry &Geometry, catenary::network_definition con
     std::vector<bool> taken( Geometry.fittings.size(), false );
     for( std::size_t k = 0; k < Geometry.fittings.size(); ++k ) {
         auto const &fitting { Geometry.fittings[ k ] };
+        using enum catenary::fitting_kind;
         switch( fitting.kind ) {
-            case catenary::fitting_kind::wire_clamp:
-            case catenary::fitting_kind::rope_clamp: { taken[ k ] = taking.hanger_clamp( fitting ); break; }
-            case catenary::fitting_kind::y_clamp: { taken[ k ] = taking.y_clamp( fitting ); break; }
-            case catenary::fitting_kind::spacer: { taken[ k ] = taking.spacer( fitting ); break; }
-            case catenary::fitting_kind::link_clamp: { taken[ k ] = taking.link_clamp( fitting ); break; }
+            case wire_clamp:
+            case rope_clamp: { taken[ k ] = taking.hanger_clamp( fitting ); break; }
+            case y_clamp: { taken[ k ] = taking.y_clamp( fitting ); break; }
+            case spacer: { taken[ k ] = taking.spacer( fitting ); break; }
+            case link_clamp: { taken[ k ] = taking.link_clamp( fitting ); break; }
             default: { break; }
         }
     }
@@ -980,6 +1051,198 @@ contact_wear( TTraction const &Traction ) {
     if( ( Traction.DamageFlag & 2 ) != 0 ) { return 0.0012; }
     return 0.0003;
 }
+
+// odległość kamery od przęsła, po uwzględnieniu przybliżenia
+double
+camera_distance( TTraction const &Traction, glm::dvec3 const &Camera ) {
+    // odległość kamery od odcinka łączącego końce przewodu jezdnego
+    auto const axis { Traction.pPoint2 - Traction.pPoint1 };
+    auto const lengthsquared { glm::dot( axis, axis ) };
+    auto const t { lengthsquared > 0.0 ? std::clamp( glm::dot( Camera - Traction.pPoint1, axis ) / lengthsquared, 0.0, 1.0 ) : 0.0 };
+    // przybliżenie kamery i rozdzielczość skracają odległość tak samo, jak przy doborze szczegółowości reszty scenerii
+    return
+        glm::length( Camera - ( Traction.pPoint1 + axis * t ) )
+        / ( std::max( 0.01, static_cast<double>( Global.ZoomFactor ) ) * std::sqrt( std::max( 0.01, static_cast<double>( Global.fDistanceFactor ) ) ) );
+}
+
+// lina nośna stalowa: osobno, w grupie lin stalowych (bryły dołączone); krzemobrązowa w swojej
+void
+build_messenger( catenary::network_definition const &Definition, catenary::contact_profile const &Profile, catenary::span_geometry &Geometry,
+    std::vector<catenary::solid_vertex> &Steel, std::vector<catenary::solid_vertex> &Bronze ) {
+    auto const metal { Definition.messenger_metal };
+    if( metal == catenary::rope_metal::copper ) { return; }
+    auto const is_messenger = []( auto const &Element ) { return Element.kind == catenary::element_kind::messenger; };
+    catenary::span_geometry messenger;
+    std::ranges::copy_if( Geometry.elements, std::back_inserter( messenger.elements ), is_messenger );
+    std::erase_if( Geometry.elements, is_messenger );
+    std::vector<catenary::solid_vertex> none;
+    catenary::build_solid( Definition, messenger, metal == catenary::rope_metal::steel ? Steel : Bronze, none, Profile );
+}
+
+// ogranicznik na skrzyżowaniu nad rozjazdem (33-0561): przewody dwóch łańcuchów krzyżują się w planie bliżej niż 3 cm w pionie.
+// Które przęsło jest dolne (szlakowe - ogranicznik na nim), decyduje raz cały odcinek obu łańcuchów wokół skrzyżowania (to przęsło
+// z sąsiednimi i przęsła drugiego łańcucha z sąsiednimi): suma różnic wysokości we wszystkich przejściach - nie każde przejście
+// osobno, bo przewód rozjazdowy w "V" (przechodzi nad szlakowymi i po chwili wraca, użytkownik 2026-11-16) w jednym przejściu
+// wypadał niżej i ogranicznik przeskakiwał na niego. Przejścia na tym samym dolnym przewodzie - jeden ogranicznik od pierwszego do
+// ostatniego; rysuje go przęsło, w którym leży jego środek (ogranicznik może sięgać przez koniec przęsła)
+class crossing_limiters {
+public:
+    crossing_limiters( TTraction &Traction, catenary::span_geometry const &Geometry, catenary::contact_profile const &Profile, int const Lod,
+        std::vector<catenary::solid_vertex> &Wires, std::vector<catenary::solid_vertex> &Fittings, std::vector<fitting_batch> &Clamps )
+        : traction( Traction ), geometry( Geometry ), profile( Profile ), lod( Lod ), radius( 0.5 * catenary::wire_diameter( definition( Traction )->contact_wire ) ),
+          wires( Wires ), fittings( Fittings ), clamps( Clamps ) {}
+
+    void place() {
+        add_mine( &traction );
+        add_mine( traction.hvNext[ 0 ] );
+        add_mine( traction.hvNext[ 1 ] );
+        find_others();
+        // podział na ciągłe odcinki (przęsła połączone końcami) - każdy odcinek drugiego łańcucha osobno
+        std::vector<bool> used( others.size(), false );
+        for( std::size_t start = 0; start < others.size(); ++start ) {
+            if( used[ start ] ) { continue; }
+            place_over( connected( start, used ) );
+        }
+    }
+
+private:
+    // przęsło tego łańcucha z jego geometrią
+    void add_mine( TTraction *Span ) {
+        if( Span == nullptr || definition( *Span ) == nullptr || is_mine( Span ) ) { return; }
+        catenary::span_geometry built;
+        if( Span == &traction ) { built = geometry; }
+        else if( false == build( *Span, built ) ) { return; }
+        mine.emplace_back( Span, std::move( built ) );
+    }
+    bool is_mine( TTraction const *Span ) const { return std::any_of( mine.begin(), mine.end(), [ Span ]( auto const &M ) { return M.first == Span; } ); }
+    void add_other( TTraction *Span ) {
+        if( Span == nullptr || is_mine( Span ) || definition( *Span ) == nullptr ) { return; }
+        if( std::find( others.begin(), others.end(), Span ) == others.end() ) { others.push_back( Span ); }
+    }
+    // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
+    void find_others() {
+        for( auto const &own : mine ) {
+            for( auto *other : CatenaryCrossingCandidates( *own.first ) ) {
+                add_other( other );
+                if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
+            }
+        }
+    }
+    static bool joined( TTraction const *a, TTraction const *b ) { return a->hvNext[ 0 ] == b || a->hvNext[ 1 ] == b || b->hvNext[ 0 ] == a || b->hvNext[ 1 ] == a; }
+    // numery przęseł połączonych z Start, które nie należą jeszcze do żadnego odcinka
+    std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
+        std::vector<std::size_t> part { Start };
+        Used[ Start ] = true;
+        for( std::size_t k = 0; k < part.size(); ++k ) {
+            for( std::size_t j = 0; j < others.size(); ++j ) {
+                if( Used[ j ] || false == joined( others[ part[ k ] ], others[ j ] ) ) { continue; }
+                Used[ j ] = true;
+                part.push_back( j );
+            }
+        }
+        return part;
+    }
+    // ograniczniki na przejściach z jednym odcinkiem drugiego łańcucha
+    void place_over( std::vector<std::size_t> const &Part ) {
+        std::vector<catenary::crossing_raw> points;
+        std::vector<TTraction const *> owners;
+        for( auto const index : Part ) {
+            catenary::span_geometry othergeometry;
+            if( false == build( *others[ index ], othergeometry ) ) { continue; }
+            for( auto const &item : mine ) {
+                catenary::crossing_points( item.second, othergeometry, catenary::kCrossingLimiterGap, points );
+                owners.resize( points.size(), item.first );
+            }
+        }
+        if( points.empty() ) { return; }
+        // dolne jest to przęsło, gdy drugi łańcuch idzie średnio wyżej (remis - rozstrzyga nazwa, żeby oba łańcuchy zgodziły się)
+        auto sum { 0.0 };
+        for( auto const &point : points ) { sum += point.gap; }
+        auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) };
+        if( false == lower ) { return; }
+        std::vector<catenary::crossing_point> crossings;
+        catenary::group_crossings( points, crossings );
+        for( auto const &crossing : crossings ) {
+            if( owners[ nearest_point( crossing, points ) ] == &traction ) { place_limiter( crossing ); }
+        }
+    }
+    // środek ogranicznika - w którym przęśle tego łańcucha (najbliższy punkt przejścia)
+    static std::size_t nearest_point( catenary::crossing_point const &Crossing, std::vector<catenary::crossing_raw> const &Points ) {
+        auto const &a { Crossing.position };
+        auto const &b { Crossing.spread ? Crossing.last : Crossing.position };
+        catenary::vec3 const middle { 0.5 * ( a.x + b.x ), 0.5 * ( a.y + b.y ), 0.5 * ( a.z + b.z ) };
+        std::size_t nearest { 0 };
+        auto best { 1e30 };
+        for( std::size_t k = 0; k < Points.size(); ++k ) {
+            auto const &p { Points[ k ].position };
+            auto const distance { std::hypot( p.x - middle.x, p.z - middle.z ) };
+            if( distance < best ) { best = distance; nearest = k; }
+        }
+        return nearest;
+    }
+    // punkt górnego przewodu w modelu: "wire" albo "wire_1" (Jan 2026-12-04)
+    static bool limiter_point( glm::dvec3 &Wire ) {
+        return CatenaryFittings.point( kLimiterClampModel, "wire", Wire ) && ( Wire.y > 0.0 || ( CatenaryFittings.point( kLimiterClampModel, "wire_1", Wire ) && Wire.y > 0.0 ) );
+    }
+    void place_limiter( catenary::crossing_point const &Crossing ) {
+        // zaciski 5380 z modelu (Jan 2026-12-04): miejsca do bryły z teksturą, odcinek nad dolnym przewodem wg punktu "wire" zacisku
+        glm::dvec3 limiterwire;
+        if( lod < 0 || CatenaryFittings.point == nullptr || false == limiter_point( limiterwire ) ) {
+            catenary::build_crossing_limiter( Crossing, radius, wires, fittings, nullptr, 0.0, &profile );
+            return;
+        }
+        std::vector<catenary::span_fitting> limiters;
+        catenary::build_crossing_limiter( Crossing, radius, wires, fittings, &limiters, limiterwire.y, &profile );
+        fitting_batch batch { kLimiterClampModel, {} };
+        for( auto const &limiter : limiters ) {
+            batch.places.push_back( place_along_x( glm::dvec3 { limiter.position.x, limiter.position.y, limiter.position.z }, glm::dvec3 { limiter.along.x, limiter.along.y, limiter.along.z } ) );
+        }
+        clamps.push_back( batch );
+    }
+
+    TTraction &traction;
+    catenary::span_geometry const &geometry;
+    catenary::contact_profile const &profile;
+    int const lod;
+    double const radius;
+    std::vector<catenary::solid_vertex> &wires;
+    std::vector<catenary::solid_vertex> &fittings;
+    std::vector<fitting_batch> &clamps;
+    std::vector<std::pair<TTraction *, catenary::span_geometry>> mine;
+    std::vector<TTraction *> others;
+};
+
+// bank brył przęsła: z puli, gdy jest w niej wolny, albo nowy
+void
+take_solid_bank( catenary_span &Span ) {
+    if( Span.solidbank.handle != null_handle ) { return; }
+    if( false == SolidBanks.empty() ) {
+        Span.solidbank = SolidBanks.back();
+        SolidBanks.pop_back();
+    }
+    else {
+        Span.solidbank.handle = GfxRenderer->Create_Bank();
+    }
+}
+
+// bryła osprzętu z modeli, z teksturą
+void
+fill_textured( TTraction const &Traction, std::vector<fitting_batch> const &Clamps, int const Lod, catenary_span &Span ) {
+    if( Clamps.empty() ) { return; }
+    gfx::vertex_array data;
+    for( auto const &batch : Clamps ) { CatenaryFittings.build( batch.model, Lod, batch.places, Traction.m_origin, data ); }
+    if( data.empty() ) { return; }
+    Span.solid.textured = fill_chunk( Span.solidbank.handle, Span.solidbank.chunks.textured, std::move( data ) );
+    Span.solid.textured_material = CatenaryFittings.material( Traction.DamageFlag );
+}
+
+bool
+any_solid( catenary_solid const &Solid ) {
+    return ( Solid.wires != null_handle || Solid.fittings != null_handle || Solid.textured != null_handle
+          || Solid.rope != null_handle || Solid.copper != null_handle || Solid.bronze != null_handle
+          || std::ranges::any_of( Solid.alu, []( gfx::geometry_handle const &Alu ) { return Alu != null_handle; } ) );
+}
+
 } // namespace
 
 // bryły przęsła do oglądania z bliska; tworzone, gdy kamera jest blisko przęsła, i zwalniane, gdy się oddali
@@ -991,14 +1254,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     // askew there. the lines of the span, turned into the world as the rest of the traction, show it from every distance
     if( true == world_geometry::current_body().curved() ) { return {}; }
     auto &span { *Traction.m_catenaryspan };
-    // odległość kamery od odcinka łączącego końce przewodu jezdnego
-    auto const axis { Traction.pPoint2 - Traction.pPoint1 };
-    auto const lengthsquared { glm::dot( axis, axis ) };
-    auto const t { lengthsquared > 0.0 ? std::clamp( glm::dot( Camera - Traction.pPoint1, axis ) / lengthsquared, 0.0, 1.0 ) : 0.0 };
-    // przybliżenie kamery i rozdzielczość skracają odległość tak samo, jak przy doborze szczegółowości reszty scenerii
-    auto const distance {
-        glm::length( Camera - ( Traction.pPoint1 + axis * t ) )
-        / ( std::max( 0.01, static_cast<double>( Global.ZoomFactor ) ) * std::sqrt( std::max( 0.01, static_cast<double>( Global.fDistanceFactor ) ) ) ) };
+    auto const distance { camera_distance( Traction, Camera ) };
     // bryły powstają w zasięgu z ustawień i są zwalniane z zapasem, żeby nie migały na granicy
     auto const loaddistance { static_cast<double>( CatenarySettings.solid_range ) };
     auto const releasedistance { loaddistance * 1.25 + 10.0 };
@@ -1016,13 +1272,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
         auto const away { distance > releasedistance || loaddistance <= 0.0 };
         if( false == away && profiled == span.solidprofiled && lod == span.solidlod ) { return span.solid; }
         // kamera daleko: zwolnienie pamięci, linie wystarczą; inny przewód jezdny: bryły od nowa
-        release( span.solid.wires );
-        release( span.solid.fittings );
-        release( span.solid.rope );
-        release( span.solid.copper );
-        release( span.solid.bronze );
-        release( span.solid.textured );
-        for( auto &alu : span.solid.alu ) { release( alu ); }
+        release_solid( span.solid );
         span.solid = {};
         span.solidloaded = false;
         if( away ) { return {}; }
@@ -1040,17 +1290,9 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     catenary::contact_profile profile;
     profile.profiled = profiled;
     profile.wear = contact_wear( Traction );
-    // lina nośna stalowa: osobno, w grupie lin stalowych (bryły dołączone); krzemobrązowa w swojej
     auto steel { span.attached };
     std::vector<catenary::solid_vertex> bronze;
-    if( auto const metal { definition( Traction )->messenger_metal }; metal != catenary::rope_metal::copper ) {
-        auto const is_messenger = []( auto const &Element ) { return Element.kind == catenary::element_kind::messenger; };
-        catenary::span_geometry messenger;
-        std::ranges::copy_if( geometry.elements, std::back_inserter( messenger.elements ), is_messenger );
-        std::erase_if( geometry.elements, is_messenger );
-        std::vector<catenary::solid_vertex> none;
-        catenary::build_solid( *definition( Traction ), messenger, metal == catenary::rope_metal::steel ? steel : bronze, none, profile );
-    }
+    build_messenger( *definition( Traction ), profile, geometry, steel, bronze );
     catenary::build_solid( *definition( Traction ), geometry, wires, fittings, profile );
     span.solidprofiled = profiled;
     span.solidlod = lod;
@@ -1059,126 +1301,14 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
                           || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
     if( wires.empty() && false == attachments ) { return {}; }
-    // ogranicznik na skrzyżowaniu nad rozjazdem (33-0561): przewody dwóch łańcuchów krzyżują się w planie bliżej niż 3 cm w pionie.
-    // Które przęsło jest dolne (szlakowe - ogranicznik na nim), decyduje raz cały odcinek obu łańcuchów wokół skrzyżowania (to przęsło
-    // z sąsiednimi i przęsła drugiego łańcucha z sąsiednimi): suma różnic wysokości we wszystkich przejściach - nie każde przejście
-    // osobno, bo przewód rozjazdowy w "V" (przechodzi nad szlakowymi i po chwili wraca, użytkownik 2026-11-16) w jednym przejściu
-    // wypadał niżej i ogranicznik przeskakiwał na niego. Przejścia na tym samym dolnym przewodzie - jeden ogranicznik od pierwszego do
-    // ostatniego; rysuje go przęsło, w którym leży jego środek (ogranicznik może sięgać przez koniec przęsła)
-    if( CatenaryCrossingCandidates != nullptr ) {
-        auto const radius { 0.5 * catenary::wire_diameter( definition( Traction )->contact_wire ) };
-        std::vector<std::pair<TTraction *, catenary::span_geometry>> mine;
-        auto const add_mine = [ & ]( TTraction *Span ) {
-            if( Span == nullptr || definition( *Span ) == nullptr ) { return; }
-            if( std::any_of( mine.begin(), mine.end(), [ Span ]( auto const &M ) { return M.first == Span; } ) ) { return; }
-            catenary::span_geometry built;
-            if( Span == &Traction ) { built = geometry; }
-            else if( false == build( *Span, built ) ) { return; }
-            mine.emplace_back( Span, std::move( built ) );
-        };
-        add_mine( &Traction );
-        add_mine( Traction.hvNext[ 0 ] );
-        add_mine( Traction.hvNext[ 1 ] );
-        auto const ismine = [ & ]( TTraction const *Span ) { return std::any_of( mine.begin(), mine.end(), [ Span ]( auto const &M ) { return M.first == Span; } ); };
-        // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
-        std::vector<TTraction *> others;
-        auto const add_other = [ & ]( TTraction *Span ) {
-            if( Span == nullptr || ismine( Span ) || definition( *Span ) == nullptr ) { return; }
-            if( std::find( others.begin(), others.end(), Span ) == others.end() ) { others.push_back( Span ); }
-        };
-        for( std::size_t k = 0; k < mine.size(); ++k ) {
-            for( auto *other : CatenaryCrossingCandidates( *mine[ k ].first ) ) {
-                add_other( other );
-                if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
-            }
-        }
-        // podział na ciągłe odcinki (przęsła połączone końcami) - każdy odcinek drugiego łańcucha osobno
-        std::vector<bool> used( others.size(), false );
-        for( std::size_t start = 0; start < others.size(); ++start ) {
-            if( used[ start ] ) { continue; }
-            std::vector<std::size_t> part { start };
-            used[ start ] = true;
-            for( std::size_t k = 0; k < part.size(); ++k ) {
-                for( std::size_t j = 0; j < others.size(); ++j ) {
-                    if( used[ j ] ) { continue; }
-                    auto const *a { others[ part[ k ] ] }, *b { others[ j ] };
-                    if( a->hvNext[ 0 ] == b || a->hvNext[ 1 ] == b || b->hvNext[ 0 ] == a || b->hvNext[ 1 ] == a ) { used[ j ] = true; part.push_back( j ); }
-                }
-            }
-            std::vector<catenary::crossing_raw> points;
-            std::vector<TTraction const *> owners;
-            for( auto const index : part ) {
-                catenary::span_geometry othergeometry;
-                if( false == build( *others[ index ], othergeometry ) ) { continue; }
-                for( auto const &item : mine ) {
-                    catenary::crossing_points( item.second, othergeometry, catenary::kCrossingLimiterGap, points );
-                    owners.resize( points.size(), item.first );
-                }
-            }
-            if( points.empty() ) { continue; }
-            // dolne jest to przęsło, gdy drugi łańcuch idzie średnio wyżej (remis - rozstrzyga nazwa, żeby oba łańcuchy zgodziły się)
-            auto sum { 0.0 };
-            for( auto const &point : points ) { sum += point.gap; }
-            auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && Traction.m_name < others[ part.front() ]->m_name ) };
-            if( false == lower ) { continue; }
-            std::vector<catenary::crossing_point> crossings;
-            catenary::group_crossings( points, crossings );
-            for( auto const &crossing : crossings ) {
-                // środek ogranicznika - w którym przęśle tego łańcucha (najbliższy punkt przejścia)
-                auto const &a { crossing.position };
-                auto const &b { crossing.spread ? crossing.last : crossing.position };
-                catenary::vec3 const middle { 0.5 * ( a.x + b.x ), 0.5 * ( a.y + b.y ), 0.5 * ( a.z + b.z ) };
-                std::size_t nearest { 0 };
-                auto best { 1e30 };
-                for( std::size_t k = 0; k < points.size(); ++k ) {
-                    auto const &p { points[ k ].position };
-                    auto const distance { std::hypot( p.x - middle.x, p.z - middle.z ) };
-                    if( distance < best ) { best = distance; nearest = k; }
-                }
-                if( owners[ nearest ] != &Traction ) { continue; }
-                // zaciski 5380 z modelu (Jan 2026-12-04): miejsca do bryły z teksturą, odcinek nad dolnym przewodem wg punktu "wire" zacisku
-                glm::dvec3 limiterwire;
-                // punkt górnego przewodu w modelu: "wire" albo "wire_1" (Jan 2026-12-04)
-                auto const limiterpoint = [ &limiterwire ]() {
-                    return CatenaryFittings.point( kLimiterClampModel, "wire", limiterwire ) && ( limiterwire.y > 0.0 || ( CatenaryFittings.point( kLimiterClampModel, "wire_1", limiterwire ) && limiterwire.y > 0.0 ) );
-                };
-                if( lod >= 0 && CatenaryFittings.point != nullptr && limiterpoint() ) {
-                    std::vector<catenary::span_fitting> limiters;
-                    catenary::build_crossing_limiter( crossing, radius, wires, fittings, &limiters, limiterwire.y, &profile );
-                    fitting_batch batch { kLimiterClampModel, {} };
-                    for( auto const &limiter : limiters ) {
-                        batch.places.push_back( place_along_x( glm::dvec3 { limiter.position.x, limiter.position.y, limiter.position.z }, glm::dvec3 { limiter.along.x, limiter.along.y, limiter.along.z } ) );
-                    }
-                    clamps.push_back( batch );
-                }
-                else {
-                    catenary::build_crossing_limiter( crossing, radius, wires, fittings, nullptr, 0.0, &profile );
-                }
-            }
-        }
-    }
-    if( span.solidbank.handle == null_handle ) {
-        if( false == SolidBanks.empty() ) {
-            span.solidbank = SolidBanks.back();
-            SolidBanks.pop_back();
-        }
-        else {
-            span.solidbank.handle = GfxRenderer->Create_Bank();
-        }
-    }
+    if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
+    take_solid_bank( span );
     fetch_solid_material();
     auto const &bank { span.solidbank.handle };
     auto &chunks { span.solidbank.chunks };
     span.solid.wires = fill_chunk( bank, chunks.wires, vertices( Traction, wires ) );
     span.solid.fittings = fill_chunk( bank, chunks.fittings, vertices( Traction, fittings ) );
-    if( false == clamps.empty() ) {
-        gfx::vertex_array data;
-        for( auto const &batch : clamps ) { CatenaryFittings.build( batch.model, lod, batch.places, Traction.m_origin, data ); }
-        if( false == data.empty() ) {
-            span.solid.textured = fill_chunk( bank, chunks.textured, std::move( data ) );
-            span.solid.textured_material = CatenaryFittings.material( Traction.DamageFlag );
-        }
-    }
+    fill_textured( Traction, clamps, lod, span );
     span.solid.rope = fill_chunk( bank, chunks.rope, vertices( Traction, steel ) );
     span.solid.bronze = fill_chunk( bank, chunks.bronze, vertices( Traction, bronze ) );
     span.solid.copper = fill_chunk( bank, chunks.copper, vertices( Traction, span.attached_copper ) );
@@ -1187,9 +1317,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     }
     // przęsło bez drutów (nosiciel sieci w budowie / rozebranej - całe w przerwie): same bryły dołączone (linki wysięgników, liny
     // uszynienia); bez tego linki były tylko liniami (Jan 2026-12-05)
-    span.solidloaded = ( span.solid.wires != null_handle || span.solid.fittings != null_handle || span.solid.textured != null_handle
-                      || span.solid.rope != null_handle || span.solid.copper != null_handle || span.solid.bronze != null_handle
-                      || std::ranges::any_of( span.solid.alu, []( gfx::geometry_handle const &Alu ) { return Alu != null_handle; } ) );
+    span.solidloaded = any_solid( span.solid );
     return ( span.solidloaded ? span.solid : catenary_solid() );
 }
 
@@ -1197,17 +1325,11 @@ namespace {
 
 // bryły przęsła zwolnione; zrobią się od nowa, gdy kamera podejdzie
 void
-drop_solid( TTraction &Traction ) {
+drop_solid( TTraction const &Traction ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto &span { *Traction.m_catenaryspan };
     if( false == span.solidloaded ) { return; }
-    release( span.solid.wires );
-    release( span.solid.fittings );
-    release( span.solid.rope );
-    release( span.solid.copper );
-    release( span.solid.bronze );
-    release( span.solid.textured );
-    for( auto &alu : span.solid.alu ) { release( alu ); }
+    release_solid( span.solid );
     span.solid = {};
     span.solidloaded = false;
 }
@@ -1245,9 +1367,8 @@ catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> c
     Traction.m_catenaryspan->attached_alu = Alu;
     // linki z daleka: linie przęsła od nowa, gdy się zmieniły (powstają raz, przy tworzeniu geometrii)
     auto &lines { Traction.m_catenaryspan->attached_lines };
-    auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {
-        return A.x == B.x && A.y == B.y && A.z == B.z; } ) };
-    if( false == same ) {
+    if( auto const same { lines.size() == Lines.size() && std::equal( lines.begin(), lines.end(), Lines.begin(), []( catenary::vec3 const &A, catenary::vec3 const &B ) {
+        return A.x == B.x && A.y == B.y && A.z == B.z; } ) }; false == same ) {
         lines = Lines;
         if( Traction.m_geometry != null_handle ) {
             gfx::vertex_array vertices;
@@ -1268,6 +1389,14 @@ catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Me
         span.gapped[ which ] = ( given[ which ] != nullptr && given[ which ][ 1 ] > given[ which ][ 0 ] );
         if( span.gapped[ which ] ) { span.gap[ which ][ 0 ] = given[ which ][ 0 ]; span.gap[ which ][ 1 ] = given[ which ][ 1 ]; }
     }
+}
+
+// słupy bez Y na końcach przęsła (dopisek "noy"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
+void
+catenary_span_no_y( TTraction &Traction, bool const Start, bool const End ) {
+    if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
+    Traction.m_catenaryspan->no_y[ 0 ] = Start;
+    Traction.m_catenaryspan->no_y[ 1 ] = End;
 }
 
 bool
@@ -1299,17 +1428,16 @@ catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool cons
     // ZAŁOŻENIE: kształt liny jak z przewodami (bez nich zwisałaby trochę mniej) - na oko wystarcza
     catenary::span_geometry kept;
     for( auto element : geometry.elements ) {
-        auto const take { element.kind == catenary::element_kind::messenger || element.kind == catenary::element_kind::y_rope
-                       || ( Hangers && element.kind == catenary::element_kind::hanger ) };
-        if( false == take ) { continue; }
+        using enum catenary::element_kind;
+        if( auto const take { element.kind == messenger || element.kind == y_rope || ( Hangers && element.kind == hanger ) }; false == take ) { continue; }
         element.from.y += Lift;
         element.to.y += Lift;
         kept.elements.push_back( element );
     }
     for( auto fitting : geometry.fittings ) {
-        auto const take { fitting.kind == catenary::fitting_kind::y_clamp || fitting.kind == catenary::fitting_kind::link_clamp
-                       || ( Hangers && ( fitting.kind == catenary::fitting_kind::rope_clamp || fitting.kind == catenary::fitting_kind::wire_clamp ) ) };
-        if( false == take ) { continue; }
+        using enum catenary::fitting_kind;
+        if( auto const take { fitting.kind == y_clamp || fitting.kind == link_clamp || ( Hangers && ( fitting.kind == rope_clamp || fitting.kind == wire_clamp ) ) };
+            false == take ) { continue; }
         fitting.position.y += Lift;
         kept.fittings.push_back( fitting );
     }
@@ -1332,7 +1460,8 @@ catenary_span_point( TTraction &Traction, double const Along, bool const Messeng
     int skip { std::max( 0, Index ) };  // przewody / liny w kolejności z przęsła (liny: górna, potem dolna)
     for( auto const &element : geometry.elements ) {
         if( element.kind != kind ) { continue; }
-        auto const a { plan_along( Traction, element.from ) }, b { plan_along( Traction, element.to ) };
+        auto const a { plan_along( Traction, element.from ) };
+        auto const b { plan_along( Traction, element.to ) };
         if( std::abs( b - a ) < 1e-9 || Along < std::min( a, b ) || Along > std::max( a, b ) ) { continue; }
         if( skip > 0 ) { --skip; continue; }
         auto const t { ( Along - a ) / ( b - a ) };
