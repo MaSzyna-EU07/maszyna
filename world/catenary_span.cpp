@@ -1269,7 +1269,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     auto const profiled { profile_wanted( span.solidprofiled, distance ) };
     // osprzęt z modeli (uchwyty wieszaków): LOD wg odległości; -1, gdy modeli nie ma (bryły zastępcze). Źródło modeli rejestruje się
     // przy pierwszej bryle (w exe world/catenary_fittings.cpp, w testach atrapa)
-    static bool const registered { ( catenary_fittings_register(), true ) };
+    static bool const registered { []() { catenary_fittings_register(); return true; }() };
     static_cast<void>( registered );
     auto const modelled { CatenaryFittings.build != nullptr && CatenaryFittings.material != nullptr && CatenaryFittings.material( Traction.DamageFlag ) > 0 };
     auto const lod { modelled ? fitting_lod( span.solidlod, distance ) : -1 };
