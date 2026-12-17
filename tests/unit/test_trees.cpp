@@ -1149,17 +1149,17 @@ TEST_CASE("wind: the trees and the grass sway in one field of gusts, which the w
 	CHECK(lowest < 0.05f);
 	CHECK(highest > 0.95f);
 	// the gusts are tens of metres across: a few metres on the field is much the same, fifty metres on it's another
-	auto near{0.f};
-	auto far{0.f};
+	auto nearby{0.f};
+	auto distant{0.f};
 	for (int step = 0; step < 100; ++step)
 	{
 		glm::vec2 const place{static_cast<float>(step) * 7.3f, static_cast<float>(step % 13) * 17.1f};
-		near += std::abs(wind::Gust(place + glm::vec2{3.f, 0.f}) - wind::Gust(place));
-		far += std::abs(wind::Gust(place + glm::vec2{50.f, 0.f}) - wind::Gust(place));
+		nearby += std::abs(wind::Gust(place + glm::vec2{3.f, 0.f}) - wind::Gust(place));
+		distant += std::abs(wind::Gust(place + glm::vec2{50.f, 0.f}) - wind::Gust(place));
 	}
-	CHECK(near < 10.f);
-	CHECK(far > 20.f);
-	CHECK(far > near * 3.f);
+	CHECK(nearby < 10.f);
+	CHECK(distant > 20.f);
+	CHECK(distant > nearby * 3.f);
 
 	// carried by the wind, wrapped to the period without a jump: a place downwind later has the gust a place upwind had before
 	glm::vec3 const blowing{3.f, 0.f, -4.f};
