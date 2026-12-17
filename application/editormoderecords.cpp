@@ -184,6 +184,42 @@ bool edit_dashed(char const *Label, std::string &Value)
 	return true;
 }
 
+// the insert between the first switch of a double and the second one: the plain track joined to both
+template <typename Double>
+std::optional<Double> double_through(TTrack *first, TTrack *second)
+{
+	auto const start{second->m_paths.front().points[segment_data::point::start]};
+	for (auto const &[other, point] : editor_track::connected_points(*first, first->m_paths.front().points[segment_data::point::end]))
+	{
+		if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
+			continue;
+		auto const &path{other->m_paths.front()};
+		auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
+		if (glm::distance(opposite, start) < geometry::same_point)
+			return Double{first, other, second};
+	}
+	return std::nullopt;
+}
+
+// the double switch the switch is a part of, with its insert
+template <typename Double>
+std::optional<Double> double_of_switch(TTrack const &Switch)
+{
+	if (Switch.eType != tt_Switch || Switch.m_editorremoved)
+		return std::nullopt;
+	auto const known{switch_store::named(Switch)};
+	if (false == known.has_value() || known->kind != "double" || known->parts.size() != 2)
+		return std::nullopt;
+	auto *first{simulation::Paths.find(known->parts[0])};
+	auto *second{simulation::Paths.find(known->parts[1])};
+	for (auto const *part : {first, second})
+		if (part == nullptr || part->m_editorremoved || part->eType != tt_Switch || part->m_paths.size() != 2)
+			return std::nullopt;
+	if (first == second)
+		return std::nullopt;
+	return double_through<Double>(first, second);
+}
+
 } // namespace
 
 void editor_mode::records_watch_begin()
@@ -305,39 +341,14 @@ void editor_mode::record_connection(connection::kind const Kind, std::vector<TTr
 
 std::optional<editor_mode::double_switch> editor_mode::double_of(TTrack const &Track) const
 {
-	auto const of_switch = [](TTrack const &Switch) -> std::optional<double_switch> {
-		if (Switch.eType != tt_Switch || Switch.m_editorremoved)
-			return std::nullopt;
-		auto const known{switch_store::named(Switch)};
-		if (false == known.has_value() || known->kind != "double" || known->parts.size() != 2)
-			return std::nullopt;
-		auto *first{simulation::Paths.find(known->parts[0])};
-		auto *second{simulation::Paths.find(known->parts[1])};
-		for (auto const *part : {first, second})
-			if (part == nullptr || part->m_editorremoved || part->eType != tt_Switch || part->m_paths.size() != 2)
-				return std::nullopt;
-		if (first == second)
-			return std::nullopt;
-		auto const start{second->m_paths.front().points[segment_data::point::start]};
-		for (auto const &[other, point] : editor_track::connected_points(*first, first->m_paths.front().points[segment_data::point::end]))
-		{
-			if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
-				continue;
-			auto const &path{other->m_paths.front()};
-			auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
-			if (glm::distance(opposite, start) < geometry::same_point)
-				return double_switch{first, other, second};
-		}
-		return std::nullopt;
-	};
 	if (Track.eType == tt_Switch)
-		return of_switch(Track);
+		return double_of_switch<double_switch>(Track);
 	if (Track.eType != tt_Normal || Track.m_editorremoved || Track.m_paths.size() != 1)
 		return std::nullopt;
 	for (auto const index : {segment_data::point::start, segment_data::point::end})
 		for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
 			if (other->eType == tt_Switch)
-				if (auto const found{of_switch(*other)}; found.has_value() && found->link == &Track)
+				if (auto const found{double_of_switch<double_switch>(*other)}; found.has_value() && found->link == &Track)
 					return found;
 	return std::nullopt;
 }
