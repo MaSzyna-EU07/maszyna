@@ -562,16 +562,14 @@ collision::end_definition collision_definition(std::string const &Line)
 {
 	collision::end_definition definition;
 	auto const number = [&Line](std::string const &Key, double const Scale) -> std::optional<double> {
-		auto value{0.0};
-		if (extract_value(value, Key, Line, "") && value >= 0.0)
+		if (auto value{0.0}; extract_value(value, Key, Line, "") && value >= 0.0)
 		{
 			return value * Scale;
 		}
 		return std::nullopt;
 	};
 	auto const flag = [&Line](std::string const &Key) -> std::optional<bool> {
-		auto value{false};
-		if (extract_value(value, Key, Line, ""))
+		if (auto value{false}; extract_value(value, Key, Line, ""))
 		{
 			return value;
 		}
