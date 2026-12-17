@@ -10,7 +10,6 @@
 #include "scripting/scriptscreenprogram.h"
 #include "input/command.h"
 #include "interfaces/ITexture.h"
-#include "utilities/Globals.h"
 #include "utilities/dictionary.h"
 
 #include <algorithm>

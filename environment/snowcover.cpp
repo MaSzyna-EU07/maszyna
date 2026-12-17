@@ -129,8 +129,7 @@ void snow_cover::melt(double const Deltatime, snow_weather const &Weather)
 	// the wetness follows the warmth and the rain, and freezes into a crust in a frost
 	// (wet snow falling, above a wet-bulb temperature of zero, wets it too)
 	auto const wetfall{(Weather.snowfall > 0.f) ? std::clamp(Weather.wet_bulb, 0.f, 1.f) : 0.f};
-	auto const wet{std::max({std::clamp((temperature + 0.5f) / 2.f, 0.f, 1.f), (temperature > -1.f ? Weather.rainfall : 0.f), wetfall})};
-	if (wet > m_wetness)
+	if (auto const wet{std::max({std::clamp((temperature + 0.5f) / 2.f, 0.f, 1.f), (temperature > -1.f ? Weather.rainfall : 0.f), wetfall})}; wet > m_wetness)
 		m_wetness = approach(m_wetness, wet, Deltatime, 0.5 * HOUR);
 	else
 		m_wetness = approach(m_wetness, wet, Deltatime, (temperature < -2.f ? 2.0 : 6.0) * HOUR);
@@ -191,8 +190,7 @@ void snow_cover::stick(double const Deltatime, snow_weather const &Weather)
 	auto const speed{glm::length(m_wind)};
 	// wet snow, at a wet-bulb temperature about zero, sticks best; the dry snow of a frost sticks a little
 	auto const stickiness{std::clamp(1.f - std::abs(Weather.wet_bulb - 0.3f) / 2.5f, 0.15f, 1.f)};
-	auto const rate{m_falling * smoothstep(2.f, 10.f, speed) * stickiness};
-	if (rate > 0.f)
+	if (auto const rate{m_falling * smoothstep(2.f, 10.f, speed) * stickiness}; rate > 0.f)
 	{
 		auto const share{static_cast<float>(1.0 - std::exp(-rate * Deltatime / HOUR))};
 		m_plaster += (1.f - m_plaster) * share;

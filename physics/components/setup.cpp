@@ -75,7 +75,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 
 	if (brakes.config.valveVolume == 0 && brakes.config.maxCylinderPressure[3] > 0 && brakes.config.kind != TBrakeSystem::Individual)
 	{
-		brakes.config.valveVolume = brakes.config.maxCylinderPressure[3] / (5.0 - brakes.config.maxCylinderPressure[3]) * (brakes.config.cylinders.radius * brakes.config.cylinders.radius * brakes.config.cylinders.stroke * brakes.config.cylinders.count * M_PI) * 1000;
+		brakes.config.valveVolume = brakes.config.maxCylinderPressure[3] / (5.0 - brakes.config.maxCylinderPressure[3]) * (brakes.config.cylinders.radius * brakes.config.cylinders.radius * brakes.config.cylinders.stroke * brakes.config.cylinders.count * std::numbers::pi) * 1000;
 	}
 	if (brakes.config.valveVolume == 0.0)
 	{
@@ -149,13 +149,13 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		{
 			IncBrakeMult();
 			IncBrakeMult();
-			DecBrakeMult(); // TODO: przeinesiono do physics.cpp
+			DecBrakeMult();
 			if (loadAmount < maxLoad * 0.35)
 				DecBrakeMult();
 		}
 		else
 		{
-			IncBrakeMult(); // TODO: przeinesiono do physics.cpp
+			IncBrakeMult();
 			if (loadAmount >= maxLoad * 0.55)
 				IncBrakeMult();
 		}

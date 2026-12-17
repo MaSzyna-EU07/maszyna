@@ -13,6 +13,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 */
 
 #include "stdafx.h"
+#include <numbers>
 #include "physics/brakes.h"
 #include <typeinfo>
 #include "physics/vehicle.h"
@@ -316,7 +317,7 @@ double TBrakeCyl::P()
 /// <param name="i_ba">Number of braked axles.</param>
 /// <param name="i_nbpa">Number of blocks per axle.</param>
 TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn, int i_BD, int i_mat, int i_ba, int i_nbpa) :
-	BCN(i_bcn), BCM(1), BCA(i_bcn * i_bcr * i_bcr * M_PI), BrakeDelays(i_BD), MaxBP(i_mbp), BA(i_ba), NBpA(i_nbpa), SizeBR(i_brc * 0.0128)
+	BCN(i_bcn), BCM(1), BCA(i_bcn * i_bcr * i_bcr * std::numbers::pi), BrakeDelays(i_BD), MaxBP(i_mbp), BA(i_ba), NBpA(i_nbpa), SizeBR(i_brc * 0.0128)
 {
 	// inherited:: Create;
 	BrakeDelayFlag = bdelay_P;
@@ -368,19 +369,20 @@ TBrake::TBrake(double i_mbp, double i_bcr, double i_bcd, double i_brc, int i_bcn
 	default: // domyslnie
 		FM = std::make_shared<TP10>();
 	}
+	using enum weather_physics::brake_material;
 	switch (i_mat)
 	{
 	case bp_FR513:
 	case bp_FR510:
 	case bp_Cosid:
-		Material = weather_physics::brake_material::composite;
+		Material = composite;
 		break;
 	case bp_D1:
 	case bp_D2:
-		Material = weather_physics::brake_material::disc;
+		Material = disc;
 		break;
 	default:
-		Material = weather_physics::brake_material::cast_iron;
+		Material = cast_iron;
 	}
 }
 
@@ -2266,8 +2268,6 @@ void TEStED::CylinderFlow(double const BCP, double const BVP, double const dt, d
 	double temp;
 	RapidTemp = RapidTemp + (RM * int(Vel > RV && (BrakeDelayFlag & bdelay_R) == bdelay_R) - RapidTemp) * dt / 2;
 	temp = std::max(1 - RapidTemp, 0.001);
-	//  if EDFlag then temp:=1000;
-	//  temp:=temp/(1-);
 
 	// powtarzacz — podwojny zawor zwrotny
 	temp = std::max(LoadC * BCP / temp * std::clamp(1 - EDFlag, 0., 1.), LBP);
@@ -2338,9 +2338,9 @@ void TEStED::Init(double const PP, double const HPP, double const LPP, double co
 	Nozzles[6] = 0.9;
 
 	{
-		for (int i = 0; i < 11; ++i)
+		for (auto &nozzle : Nozzles)
 		{
-			Nozzles[i] = Nozzles[i] * Nozzles[i] * 3.14159 / 4000;
+			nozzle = nozzle * nozzle * std::numbers::pi / 4000;
 		}
 	}
 }
@@ -2970,7 +2970,6 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 		temp = 1;
 	temp = temp / LoadC;
 	// luzowanie CH
-	//  temp:=std::max(BCP,LBP);
 	IMP = std::max(IMP / temp, std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb)));
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
 		IMP = 0;

@@ -65,6 +65,7 @@ void instance_cull::begin_pass(pass_setup const &Setup)
 	m_sleepergroupmap.clear();
 	m_cpucounts.clear();
 	m_candidates = 0;
+	m_outputs = 0;
 	m_entries = 0;
 	m_sleepertracks = 0;
 	m_sleepers = 0;
@@ -122,15 +123,18 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 			lodcount = static_cast<std::uint32_t>(lodbounds.size());
 		}
 
-		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, lodcount + 1, distancemin, distancemax};
-		m_grouplist.push_back({lodfirst, lodcount, m_entries, 0});
+		// a tree crossfading its levels has the entries of its bands twice: the second set draws the instances again by the level
+		// they're fading to
+		auto const lodfade{(false == Sleepers) && m_setup.lodfade && Key.pModel->sways()};
+		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, (lodcount + 1) * (lodfade ? 2u : 1u), distancemin, distancemax, lodfade};
+		m_grouplist.push_back({lodfirst, lodcount, m_entries, lodfade ? 1u : 0u});
 		m_entries += group.entrycount;
 		lookup = groupmap.try_emplace(Key, group).first;
 		if (m_setup.drawing)
 		{
 			// any instance of the group serves; it's only prepared and asked for its material
 			TAnimModel *instance{firstInstance(Bucket)};
-			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax);
+			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax, lodfade);
 		}
 	}
 	else
@@ -168,6 +172,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	m_joblist.push_back(job);
 	m_buckets.push_back(&Bucket);
 	m_candidates += job.count;
+	m_outputs += job.count * (lookup->second.lodfade ? 2u : 1u);
 	if (Sleepers)
 	{
 		++m_sleepertracks;
@@ -374,12 +379,13 @@ void instance_cull::collect()
 			result.largestdifference = std::max(result.largestdifference, difference);
 		}
 	}
-	m_cpupasses.pop_front();
 
 	m_last = result;
 	++m_comparedframes;
 	if ((result.mismatched > 0) || (result.gputotal != result.cputotal) || (result.entries != cpu.counts.size()))
 		++m_mismatchedframes;
+	// only now: cpu refers to the pass
+	m_cpupasses.pop_front();
 }
 
 std::string instance_cull::info(std::string const &Label, bool const Occlusion) const

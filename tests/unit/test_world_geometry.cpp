@@ -476,7 +476,7 @@ TEST_CASE("the local frame: the identity on the plane, west, up and north on a c
 	auto const north{equator * glm::dvec3{0.0, 0.0, 1.0}};
 	CHECK(north.z == doctest::Approx(1.0));
 	// anywhere: orthonormal, right-handed as the axes of .scn, and the vertical in its middle row
-	for (auto const &point : {geodetic{0.9, 0.37, 120.0}, geodetic{-0.4, -2.5, 0.0}, geodetic{1.5707963267948966, 0.0, 0.0}}) {
+	for (auto const &point : {geodetic{0.9, 0.37, 120.0}, geodetic{-0.4, -2.5, 0.0}, geodetic{0.5 * std::numbers::pi, 0.0, 0.0}}) {
 		auto const at{to_cartesian(earth, point)};
 		auto const frame{local_frame(earth, at)};
 		auto const rows{glm::transpose(frame)};

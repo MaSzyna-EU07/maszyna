@@ -257,4 +257,8 @@ class command_stream
 	std::size_t m_splitchunk{0};
 };
 
+// the output of an upscaler (in the general layout) cleared to black in the commands the upscaler records itself, for a failed frame:
+// the post-processing, the exposure too, reads it rather than what was in its memory
+void ClearUpscalerOutput(VkCommandBuffer Buffer, VkImage Output);
+
 } // namespace vk14

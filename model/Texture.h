@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
 #include <functional>
@@ -125,7 +125,6 @@ struct texture_source : public ITexture {
 public:
 // methods
     void make_request();
-    void load_PNG();
     void load_DDS();
     void load_KTX();
     void load_KTX2();
@@ -318,13 +317,18 @@ protected:
 
 private:
 // types:
-    typedef std::pair<
+    using texturetimepoint_pair = std::pair<
         texture_source *,
-        resource_timestamp > texturetimepoint_pair;
+        resource_timestamp >;
 
-    typedef std::vector< texturetimepoint_pair > texturetimepointpair_sequence;
+    using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
 
 // methods:
     // checks whether specified texture is in the texture bank. returns texture id, or npos.

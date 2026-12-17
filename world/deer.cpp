@@ -214,8 +214,8 @@ struct ground_probe
 	// a shape of the ground of the logic of a section (world.terrain), in the numbers of an uploaded shape whatever was drawn
 	void storedShape(scene::shape_blocks::GroundShape const &Shape)
 	{
-		auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
-		if (glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
+		if (auto const centre{world_geometry::plan_point(Shape.origin + glm::dvec3{0.5f * (Shape.lowest + Shape.highest)})};
+		    glm::length(glm::dvec2{centre.x - point.x, centre.z - point.z}) > 0.5 * glm::length(glm::dvec3{Shape.highest - Shape.lowest}) + 1.0)
 		{
 			return;
 		}
@@ -369,7 +369,7 @@ struct path_place
 
 // the place Distance from Track at Offset along it, going the way of Direction (1 towards its end, -1 towards its start), through the
 // connected paths. false where the paths end earlier, or reach a crossing of roads or a switch
-bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance, path_place &Place)
+bool path_ahead(TTrack const *Track, double Offset, double Direction, double Distance, path_place &Place)
 {
 	auto const *track{Track};
 	auto left{Distance};
@@ -420,7 +420,7 @@ bool path_ahead(TTrack *Track, double Offset, double Direction, double Distance,
 }
 
 // the way ahead of the train to Distance and Clearpast past it plain track (straight or curved, no switch): Place the place
-bool plain_way(TTrack *Track, double const Offset, double const Direction, double const Distance, path_place &Place)
+bool plain_way(TTrack const *Track, double const Offset, double const Direction, double const Distance, path_place &Place)
 {
 	if ((Track == nullptr) || (Track->eType != tt_Normal))
 	{

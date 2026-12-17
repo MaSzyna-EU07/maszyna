@@ -42,7 +42,7 @@ TEST_CASE("wiper moments: a blade resting in the park keeps the moment it came t
 	auto last{frame(scene, -1.0, 0.0, 1.f, 10.f)};
 	for (int second = 2; second <= 5; ++second)
 	{
-		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * second);
+		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * static_cast<float>(second));
 	}
 	CHECK(scene.wiper_timer_out[0] == doctest::Approx(1.0));
 	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(10.0));
@@ -86,7 +86,7 @@ TEST_CASE("wiper moments: a change below a millionth counts as rest")
 
 TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way round from the rear cab, and the empty ones")
 {
-	std::vector<double> const positions{0.25, 0.75};
+	std::vector const positions{0.25, 0.75};
 	std::vector<bool> const directions{false, true};
 
 	auto forward{fresh_scene()};

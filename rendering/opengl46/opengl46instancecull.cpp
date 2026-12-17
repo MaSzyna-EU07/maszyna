@@ -87,7 +87,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	reserve(*m_groups, static_cast<GLsizeiptr>(m_grouplist.size() * sizeof(gl::instance_cull_group)));
 	reserve(*m_lods, static_cast<GLsizeiptr>(std::max<std::size_t>(m_lodlist.size(), 1) * sizeof(float)));
 	reserve(*m_counters, countersize);
-	reserve(*m_output, static_cast<GLsizeiptr>(m_candidates) * static_cast<GLsizeiptr>(sizeof(glm::mat4)));
+	reserve(*m_output, static_cast<GLsizeiptr>(m_outputs) * static_cast<GLsizeiptr>(sizeof(glm::mat4)));
 
 	m_jobs->update(m_joblist.data(), 0, static_cast<GLsizeiptr>(m_joblist.size() * sizeof(gl::instance_cull_job)));
 	m_groups->update(m_grouplist.data(), 0, static_cast<GLsizeiptr>(m_grouplist.size() * sizeof(gl::instance_cull_group)));

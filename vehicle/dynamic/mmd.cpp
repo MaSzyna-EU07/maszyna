@@ -48,7 +48,7 @@ extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -60,7 +60,6 @@ extern thread_local bool g_model_layout_only_request;
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 namespace
@@ -137,7 +136,7 @@ std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
             crack = ( signed_unit( random ) > 0.0 ? 1.0 : -1.0 ) * ( 0.6 + 0.4 * unit( random ) );
         }
         crack *= crackdecay;
-        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * M_PI * 97.0 * t ) };
+        auto const flutter { 0.6 + 0.4 * std::sin( 2.0 * std::numbers::pi * 97.0 * t ) };
         auto const value { envelope * ( 0.45 * hiss * flutter + 0.8 * crack ) };
         samples[ i ] = static_cast<std::int16_t>( std::clamp( value, -1.0, 1.0 ) * 0.8 * 32767.0 );
     }
@@ -213,17 +212,6 @@ void TDynamicObject::loadModelsSection( cParser &parser, std::string &token, std
             }
             // name can contain leading slash, erase it to avoid creation of double slashes when the name is combined with current directory
             erase_leading_slashes( asModel );
-            /*
-            // never really used, may as well get rid of it
-            std::size_t i = asModel.find( ',' );
-            if ( i != std::string::npos )
-            { // Ra 2015-01: może szukać przecinka w nazwie modelu, a po przecinku była by liczba tekstur?
-                if( i < asModel.length() ) {
-                    m_materialdata.multi_textures = asModel[ i + 1 ] - '0';
-                }
-                m_materialdata.multi_textures = std::clamp( m_materialdata.multi_textures, 0, 1 ); // na razie ustawiamy na 1
-            }
-            */
             asModel = asBaseDir + asModel; // McZapkie 2002-07-20: dynamics maja swoje modele w dynamics/basedir
             Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
             mdModel = TModelsManager::GetModel(asModel, true);
@@ -289,9 +277,6 @@ void TDynamicObject::loadModelsKeyword( cParser &parser, std::string &token, std
 bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
 				if( token == "animations:" ) {
 					// Ra: ustawienie ilości poszczególnych animacji - musi być jako pierwsze, inaczej ilości będą domyślne
-/*
-                    if( nullptr == pAnimations )
-*/
                     if( true == pAnimations.empty() )
                     { // jeśli nie ma jeszcze tabeli animacji, można odczytać nowe ilości
                         int co = 0;
@@ -473,17 +458,6 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         }
                     }
                 }
-                // else if (str==AnsiString("animrodprefix:")) //prefiks wiazarow dwoch
-                // {
-                //  str= Parser->GetNextSymbol();
-                //  for (int i=1; i<=2; i++)
-                //  {//McZapkie-050402: wyszukiwanie max 2 wiazarow o nazwie str*
-                //   asAnimName=str+i;
-                //   smWiazary[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                //   smWiazary[i-1]->WillBeAnimated();
-                //  }
-                // }
-
                 else {
                     return false;
                 }
@@ -554,10 +528,6 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                             pants[i].fParamPants->fHeight = sm->MaxY(m); // przeliczenie maksimum wysokości wierzchołków względem macierzy
                                             pants[i].fParamPants->fHeight -= m[3][1]; // odjęcie wysokości pivota ślizgu
                                             pants[i].fParamPants->vPos.x = m[3][2]; // przy okazji odczytać z modelu pozycję w długości
-                                            // ErrorLog("Model OK: "+asModel+",
-                                            // height="+pants[i].fParamPants->fHeight);
-                                            // ErrorLog("Model OK: "+asModel+",
-                                            // pos.x="+pants[i].fParamPants->vPos.x);
                                         }
                                         else
                                         { // gdy ktoś przesadził ze skalowaniem
@@ -883,11 +853,6 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                             pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
                             bind_door_animation( pAnimations[ i + j ] ); // od razu zapinamy potrzebny typ animacji
                             pAnimations[i + j].fMaxDist = 300 * 300; // drzwi to z daleka widać
-/*
-                            // NOTE: no longer used
-                            pAnimations[i + j].fSpeed = Random(150); // oryginalny koncept z DoorSpeedFactor
-                            pAnimations[i + j].fSpeed = (pAnimations[i + j].fSpeed + 100) / 100;
-*/
                         }
                     }
                 }
@@ -947,11 +912,6 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
 							}
                             pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
                             pAnimations[i + j].fMaxDist = 150 * 150; // drzwi to z daleka widać
-/*
-                            // NOTE: no longer used
-                            pAnimations[i + j].fSpeed = Random(150); // oryginalny koncept z DoorSpeedFactor
-                            pAnimations[i + j].fSpeed = (pAnimations[i + j].fSpeed + 100) / 100;
-*/
                         }
                     }
                 }
@@ -988,11 +948,6 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                                     VehicleEnd::rear ) << 4 )
                                 + i;
                             pAnimations[ i + j ].fMaxDist = 150 * 150; // drzwi to z daleka widać
-/*
-                            // NOTE: no longer used
-                            pAnimations[i + j].fSpeed = Random(150); // oryginalny koncept z DoorSpeedFactor
-                            pAnimations[i + j].fSpeed = (pAnimations[i + j].fSpeed + 100) / 100;
-*/
                         }
                     }
                 }
@@ -1754,10 +1709,6 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
                                 token = parser.getToken<std::string>();
                                 continue;
                             }
-/*
-                            auto announcementsound { deserialize_random_set( parser ) };
-                            replace_slashes( announcementsound );
-*/
                             sound_source soundtemplate { sound_placement::engine }; // NOTE: sound range gets filled by pa system
                             soundtemplate.deserialize( parser, sound_type::single );
                             soundtemplate.owner( this );

@@ -18,9 +18,9 @@ namespace ui
 // driven now: the adhesion of the rails under it, its brakes, the wind and the air in its drag, the contact of its pantographs
 class weatherphysics_panel : public ui_panel
 {
-	void render_settings();
-	void render_rails();
-	void render_vehicle();
+	void render_settings() const;
+	void render_rails() const;
+	void render_vehicle() const;
 
   public:
 	weatherphysics_panel();

@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ClassesH
-#define ClassesH
+#pragma once
 
 #include "interfaces/ITexture.h" // null_handle, for the handles below
 //---------------------------------------------------------------------------
@@ -78,7 +77,6 @@ using instance_handle = std::uint32_t;
 namespace Mtable
 {
 class TTrainParameters; // rozkład jazdy
-class TMtableTime; // czas dla danego posterunku
 };
 
 class TController; // obiekt sterujący pociągiem (AI)
@@ -109,5 +107,3 @@ using texture_handle = int;
 struct invalid_scenery_exception : std::runtime_error {
 	invalid_scenery_exception() : std::runtime_error("cannot load scenery") {}
 };
-
-#endif
