@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <iterator>
@@ -68,7 +69,7 @@ double span_resistivity( TTraction const &Span ) {
     return Span.fResistivity > 0.f ? Span.fResistivity : 0.075e-3;
 }
 
-void copy_point( glm::dvec3 const &Point, double *Target ) {
+void copy_point( glm::dvec3 const &Point, std::array<double, 3> &Target ) {
     Target[ 0 ] = Point.x;
     Target[ 1 ] = Point.y;
     Target[ 2 ] = Point.z;

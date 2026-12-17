@@ -583,7 +583,7 @@ void join_parallel( span_input const &A, std::size_t const ItemA, span_input con
     std::pair<int, int> pair { 0, 0 };
     for( int end = 0; end < 2; ++end ) {
         for( int otherend = 0; otherend < 2; ++otherend ) {
-            auto const gap { distance( A.ends[ end ], B.ends[ otherend ] ) };
+            auto const gap { distance( A.ends[ end ].data(), B.ends[ otherend ].data() ) };
             if( gap < 3.0 ) {
                 Join( ItemA * 2 + end, ItemB * 2 + otherend );
                 joined = true;
@@ -654,7 +654,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
     std::vector after( count, -1 );
     for( std::size_t item = 0; item < count; ++item ) {
         auto const &span { Spans[ item ] };
-        auto const length { distance( span.ends[ 0 ], span.ends[ 1 ] ) };
+        auto const length { distance( span.ends[ 0 ].data(), span.ends[ 1 ].data() ) };
         auto const perm { span.resistivity + config.rail * 1.0e-3 };
         if( span.gap[ 0 ] >= 0.0 && span.gap[ 1 ] > span.gap[ 0 ] ) {
             // izolator sekcyjny: dwie gałęzie, od końców do brzegów przerwy (brzegi to osobne węzły - przerwa w obwodzie)
@@ -687,7 +687,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
         // przęsło z izolatorem: jego zasilacz to część przed przerwą (koniec 0); koniec 1 należy już do sekcji za izolatorem
         for( int end = 0; end < ( gapped( Spans[ item ] ) ? 1 : 2 ); ++end ) {
             auto const key { std::make_pair( found->second, input.section ? find_root( whole, item * 2 + end ) : std::size_t { 0 } ) };
-            auto const gap { distance( Spans[ item ].ends[ end ], input.location ) };
+            auto const gap { distance( Spans[ item ].ends[ end ].data(), input.location.data() ) };
             auto place { nearest.find( key ) };
             if( place == nearest.end() || gap < place->second.first ) { nearest[ key ] = { gap, item * 2 + end }; }
         }
