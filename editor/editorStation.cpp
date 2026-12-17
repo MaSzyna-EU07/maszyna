@@ -2678,15 +2678,19 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 	return all;
 }
 
-std::vector<approach_point> approach(TTrack &Track, glm::dvec3 const &Point, int const Facing, double const Distance)
+namespace
 {
-	std::vector<approach_point> result;
-	if (false == rail(Track))
-		return result;
-	auto *track{&Track};
+// the path of the track and the dense points of it, with the one nearest to the point
+struct nearest_dense
+{
 	int path{0};
 	long at{0};
 	std::vector<glm::dvec3> points;
+};
+
+nearest_dense nearest_dense_point(TTrack &Track, glm::dvec3 const &Point)
+{
+	nearest_dense found;
 	auto nearest{std::numeric_limits<double>::max()};
 	for (int candidate = 0; candidate < static_cast<int>(Track.m_paths.size()); ++candidate)
 	{
@@ -2696,46 +2700,83 @@ std::vector<approach_point> approach(TTrack &Track, glm::dvec3 const &Point, int
 			if (auto const gap{plan_distance(dense[k], Point)}; gap < nearest - 1e-6)
 			{
 				nearest = gap;
-				path = candidate;
-				at = static_cast<long>(k);
+				found.path = candidate;
+				found.at = static_cast<long>(k);
 			}
-		if (path == candidate)
-			points = std::move(dense);
+		if (found.path == candidate)
+			found.points = std::move(dense);
 	}
-	auto facing{Facing > 0 ? 1 : -1};
-	auto last{points[at]};
+	return found;
+}
+
+// where approach() has got to on its way along the paths
+struct approach_walk
+{
+	TTrack *track;
+	int path;
+	int facing;
+	long at;
+	std::vector<glm::dvec3> points;
+	glm::dvec3 last;
 	double distance{0.0};
-	std::unordered_set<TTrack const *> seen{track};
+};
+
+// the points of the path from the one reached on, into the result; true once the distance asked for is reached
+bool approach_along_path(approach_walk &Walk, double const Distance, std::vector<approach_point> &Result)
+{
+	auto const count{static_cast<long>(Walk.points.size())};
+	auto const step{Walk.facing > 0 ? -1L : 1L};
+	for (auto k{Walk.at}; k >= 0 && k < count; k += step)
+	{
+		Walk.distance += plan_distance(Walk.last, Walk.points[k]);
+		Walk.last = Walk.points[k];
+		auto const ahead{Walk.points[std::clamp(k + 1, 0L, count - 1)] - Walk.points[std::clamp(k - 1, 0L, count - 1)]};
+		glm::dvec3 way{ahead.x * Walk.facing, 0.0, ahead.z * Walk.facing};
+		way = glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec3{0.0, 0.0, 1.0};
+		Result.emplace_back(Walk.track, Walk.path, Walk.facing, Walk.points[k], way, Walk.distance);
+		if (Walk.distance >= Distance)
+			return true;
+	}
+	return false;
+}
+
+// on to the track beyond the end of the path; false where there is none to go on to
+bool approach_next_track(approach_walk &Walk, std::unordered_set<TTrack const *> &Seen)
+{
+	auto const atend{Walk.facing < 0};
+	auto const end{end_of(*Walk.track, Walk.path, atend)};
+	auto *before{neighbour(*Walk.track, Walk.path, atend)};
+	int entered{0};
+	bool from_end{false};
+	if (before == nullptr || false == rail(*before) || false == Seen.insert(before).second || false == end_at(*before, end, entered, from_end))
+		return false;
+	if (before->eType == tt_Switch && false == from_end)
+		entered = straighter(*before);
+	Walk.track = before;
+	Walk.path = entered;
+	double length{0.0};
+	Walk.points = dense_points(*Walk.track, Walk.path, length);
+	Walk.facing = from_end ? 1 : -1;
+	Walk.at = from_end ? static_cast<long>(Walk.points.size()) - 2 : 1;
+	return true;
+}
+} // namespace
+
+std::vector<approach_point> approach(TTrack &Track, glm::dvec3 const &Point, int const Facing, double const Distance)
+{
+	std::vector<approach_point> result;
+	if (false == rail(Track))
+		return result;
+	auto nearest{nearest_dense_point(Track, Point)};
+	approach_walk walk{&Track, nearest.path, Facing > 0 ? 1 : -1, nearest.at, std::move(nearest.points), {}, 0.0};
+	walk.last = walk.points[walk.at];
+	std::unordered_set<TTrack const *> seen{&Track};
 	while (true)
 	{
-		auto const count{static_cast<long>(points.size())};
-		auto const step{facing > 0 ? -1L : 1L};
-		for (auto k{at}; k >= 0 && k < count; k += step)
-		{
-			distance += plan_distance(last, points[k]);
-			last = points[k];
-			auto const ahead{points[std::clamp(k + 1, 0L, count - 1)] - points[std::clamp(k - 1, 0L, count - 1)]};
-			glm::dvec3 way{ahead.x * facing, 0.0, ahead.z * facing};
-			way = glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec3{0.0, 0.0, 1.0};
-			result.emplace_back(track, path, facing, points[k], way, distance);
-			if (distance >= Distance)
-				return result;
-		}
-		auto const atend{facing < 0};
-		auto const end{end_of(*track, path, atend)};
-		auto *before{neighbour(*track, path, atend)};
-		int entered{0};
-		bool from_end{false};
-		if (before == nullptr || false == rail(*before) || false == seen.insert(before).second || false == end_at(*before, end, entered, from_end))
+		if (approach_along_path(walk, Distance, result))
 			return result;
-		if (before->eType == tt_Switch && false == from_end)
-			entered = straighter(*before);
-		track = before;
-		path = entered;
-		double length{0.0};
-		points = dense_points(*track, path, length);
-		facing = from_end ? 1 : -1;
-		at = from_end ? static_cast<long>(points.size()) - 2 : 1;
+		if (false == approach_next_track(walk, seen))
+			return result;
 	}
 }
 
