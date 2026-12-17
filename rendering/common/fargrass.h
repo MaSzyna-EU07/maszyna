@@ -65,8 +65,7 @@ struct far_grass_frame
 	glm::vec4 lod{0.f}; // of the grass of the frame, as grass_field::frame_draw::lod
 	float crops{1.f}; // gfx.grass.crops
 	float density{1.f}; // gfx.grass.density
-	bool distant{true}; // gfx.grass.far: the ground takes the grass over where the blades end
-	bool under{false}; // gfx.grass.light: the ground among the blades in the colour of the dead grass and the shade under them
+	bool light{false}; // gfx.grass.light: the colours of the kinds are linear, as the textures, for the blades and the far grass
 	bool operator==(far_grass_frame const &) const = default;
 };
 

@@ -13,7 +13,8 @@ layout(location = 1) out vec4 out_motion;
 
 // heightmap terrain: up to 8 materials (layers) painted over a chunk, blended by their weights.
 // the textures of all layers of the terrain are kept in texture arrays; the table of the chunk tells which layers it has:
-//   row 0, per layer: index in the arrays, 1 / metres the textures repeat at, has normal map, has specular/gloss map
+//   row 0, per layer: index in the arrays, 1 / metres the textures repeat at, has normal map, its third map: 1 specular/gloss,
+//   2 occlusion/roughness/metalness (a material of shader: pbr)
 //   row 1, per layer: reflection, cosine and sine of the angle the textures are turned by
 // f_coord holds metres from the corner of the pack of chunks, along x and -z
 
@@ -86,20 +87,6 @@ vec4 far_grass_density(ivec2 point)
 	return texelFetch(layertable, ivec2(point.x, FAR_GRASS_ROWS + point.y), 0);
 }
 
-// gfx.grass.light: the ground among the blades, where they're drawn, isn't the bare paint of the layers but the lower blades of the
-// sward, the colour of the field in their shade, lighter and darker in patches of half a metre (where a pixel covers them), of
-// two and of eight metres; Grass: the colour of the field, Cover: its share
-vec3 among_grass(vec3 albedo, vec3 grass, float cover, float footprint)
-{
-	float patches = (far_grass_noise(f_coord, 0.5) - 0.5) * (1.0 - smoothstep(0.1, 0.4, footprint));
-	float broad = far_grass_noise(f_coord, 2.0) - 0.5;
-	float wide = far_grass_noise(f_coord, 8.0) - 0.5;
-	vec3 sward = grass * 0.8 * (1.0 + 0.7 * patches + 0.5 * broad + 0.35 * wide);
-	// a little more saturated than the blades above, as the lower leaves in their shade
-	sward = mix(vec3(dot(sward, vec3(0.3, 0.59, 0.11))), sward, 1.2);
-	return mix(albedo, sward, 0.9 * cover);
-}
-
 // the albedo of the ground with the grass painted on it as a field of it looks from afar, where the blades fade out and beyond
 // them, in clumps. Local: the place within the chunk, 0..1; Distance: from the camera, as the blades have it; Footprint: metres
 // a pixel covers; Elevation: the sine of the angle the ground is seen at
@@ -107,7 +94,7 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 {
 	if (textureSize(layertable, 0).y <= FAR_GRASS_ROWS)
 		return albedo;
-	// x: the samples along a side, y: the ground among the blades (gfx.grass.light), z: the far grass (gfx.grass.far)
+	// x: the samples along a side, y: the blades lit as blades (gfx.grass.light)
 	vec4 flags = texelFetch(layertable, ivec2(4, 3), 0);
 	float side = flags.x;
 	vec2 at = local * (side - 1.0);
@@ -117,27 +104,20 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	                   mix(far_grass_density(base + ivec2(0, 1)), far_grass_density(base + ivec2(1, 1)), t.x), t.y);
 	vec3 colour = vec3(0.0);
 	float cover = 0.0;
-	vec3 among = vec3(0.0);
-	float amongcover = 0.0;
 	for (int kind = 0; kind < 4; ++kind)
 	{
 		vec4 kindcolour = texelFetch(layertable, ivec2(kind, 2), 0);
-		// with gfx.grass.light the blades reflect 0.6 of the colours of their kinds (grass_plant.glsl), so does the grass far away
+		// with gfx.grass.light the colours of the kinds are linear, as the textures (grass_plant.glsl), so is the grass far away
 		if (flags.y > 0.5)
-			kindcolour.rgb *= 0.6;
+			kindcolour.rgb = pow(kindcolour.rgb, vec3(2.2));
 		// a kind not drawn (or none) has no distances
 		if (kindcolour.a < 0.5)
 			continue;
 		vec4 reach = texelFetch(layertable, ivec2(kind, 3), 0);
-		float share = density[kind] * reach.z * smoothstep(reach.x, reach.y, distance) * flags.z;
+		float share = density[kind] * reach.z * smoothstep(reach.x, reach.y, distance);
 		colour += kindcolour.rgb * share;
 		cover += share;
-		float ground = density[kind] * min(reach.z, 1.0) * (1.0 - smoothstep(reach.x, reach.y, distance));
-		among += kindcolour.rgb * ground;
-		amongcover += ground;
 	}
-	if (flags.y > 0.5 && amongcover > 0.004)
-		albedo = among_grass(albedo, among / amongcover, min(amongcover, 1.0), footprint);
 	if (cover < 0.004)
 		return albedo;
 	colour /= cover;
@@ -190,7 +170,7 @@ void main()
 		vec3 coord = vec3(rotation * f_coord * info.y, info.x);
 		vec2 dx = rotation * coorddx * info.y;
 		vec2 dy = rotation * coorddy * info.y;
-		albedo += textureGrad(layerdiffuse, coord, dx, dy).rgb * weight;
+		vec3 layeralbedo = textureGrad(layerdiffuse, coord, dx, dy).rgb;
 		vec3 layernormal_ts = vec3(0.0, 0.0, 1.0);
 		float layerreflection = extra.x;
 		if (info.z > 0.5)
@@ -203,7 +183,17 @@ void main()
 			layerreflection *= normalmap.a;
 		}
 		normal += layernormal_ts * weight;
-		if (info.w > 0.5)
+		if (info.w > 1.5)
+		{
+			// a physically based material: a dielectric (0.5: 4% head on) of the roughness of its map, its occlusion darkens the
+			// colour, as the cavities of the ground hold the light back
+			vec4 orm = textureGrad(layerspecgloss, coord, dx, dy);
+			layeralbedo *= orm.r;
+			specularity += 0.5 * weight;
+			gloss += (1.0 - orm.g) * weight;
+			metal += orm.b * weight;
+		}
+		else if (info.w > 0.5)
 		{
 			vec4 specgloss = textureGrad(layerspecgloss, coord, dx, dy);
 			specularity += specgloss.r * weight;
@@ -216,6 +206,7 @@ void main()
 			specularity += 0.5 * weight;
 			gloss += (1.0 - phong_roughness(abs(param[1].w))) * weight;
 		}
+		albedo += layeralbedo * weight;
 		reflectivity += layerreflection * weight;
 		total += weight;
 	}

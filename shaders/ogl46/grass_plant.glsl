@@ -26,6 +26,8 @@ layout(location = 5) out vec4 f_clip_future_pos;
 // (a blade with gfx.grass.light: x, y its own, z 0 at its tip .. 1 at its root, w -1)
 layout(location = 6) out vec4 f_canopy;
 layout(location = 7) out vec4 UserData;
+// gfx.grass.light: the direction across a blade in the view (xyz) and the place across it, -1 .. 1 (w); none for the other plants
+layout(location = 13) out vec4 f_blade;
 
 const int ARCHETYPE_BLADE = 0;
 const int ARCHETYPE_CEREAL = 1;
@@ -147,6 +149,7 @@ void collapse()
 	f_clip_future_pos = gl_Position;
 	f_canopy = vec4(0.0);
 	UserData = vec4(0.0);
+	f_blade = vec4(0.0);
 }
 
 // what a plant is made of, worked out once for all its vertices
@@ -363,7 +366,7 @@ void main()
 	// across and placed at random in its cell
 	bool bladelight = (grass_chunk.w > 0.5);
 	if (bladelight)
-		point = mix(point, tuft_of(point), 0.35);
+		point = mix(point, tuft_of(point), 0.25);
 	if (any(lessThan(point, vec2(0.0))) || any(greaterThanEqual(point, vec2(grass_chunk.x))))
 	{
 		collapse();
@@ -436,8 +439,6 @@ void main()
 	// field covered)
 	float width = shape.z * (0.8 + 0.4 * widthrandom) / pow(lod_thinning(kind, distance), grass_lods[kind].w);
 	// gfx.grass.light: most blades narrower than the widest ones, and bowed further
-	if (bladelight)
-		width *= 0.6 + 0.4 * widthrandom;
 
 	// the face of the blade turns towards the camera further away, so the blades don't vanish edge on
 	vec2 facing = vec2(cos(turnrandom), sin(turnrandom));
@@ -464,6 +465,7 @@ void main()
 	vec3 normal;
 	float t;
 	float headshare = 0.0;
+	vec4 bladeframe = vec4(0.0);
 	if (archetype == ARCHETYPE_BLADE)
 	{
 		int level = min(VERTEX_ID / 2, segments);
@@ -483,6 +485,7 @@ void main()
 			// its face, the side the camera sees, up to 25 m: the blades turned to the sun lit, those turned away from it darker
 			vec2 face = (dot(facing, grass_camera.xz - root.xz) < 0.0) ? -facing : facing;
 			normal += vec3(face.x, 0.0, face.y) * (0.45 * (1.0 - smoothstep(10.0, 25.0, distance)));
+			bladeframe = vec4(modelviewnormal * vec3(across.x, 0.0, across.y), side * 2.0);
 		}
 		normal = normalize(normal);
 	}
@@ -535,11 +538,11 @@ void main()
 			float blade = fract(shade * 13.7 + early * 7.3) * 2.0 - 1.0;
 			float hue = 0.85 * clumps + 0.15 * blade;
 			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.05 * blade);
-			// what a leaf reflects: the colours of the kinds are as bright as a pale lawn, a leaf reflects less; the shade of
-			// the root is the occlusion of the pbr light (grass_pbr.frag)
-			albedo *= 0.6;
+			// the colours of the kinds are picked as they look (sRGB), the textures of the ground are read as linear colours:
+			// so is the blade. the shade of its root is the occlusion of the pbr light (grass_pbr.frag)
+			albedo = pow(max(albedo, vec3(0.0)), vec3(2.2));
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
-			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.05, 1.0 - t, -1.0);
+			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.3, 1.0 - t, -1.0);
 		}
 		else
 		{
@@ -565,6 +568,7 @@ void main()
 	f_pos = modelview * vec4(position, 1.0);
 	f_normal = normalize(modelviewnormal * normal);
 	f_albedo = albedo;
+	f_blade = bladeframe;
 	f_clip_pos = projection * f_pos;
 	f_clip_future_pos = (projection * future) * f_pos;
 	gl_Position = f_clip_pos;

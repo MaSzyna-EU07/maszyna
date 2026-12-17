@@ -9,6 +9,9 @@ layout(location = 3) in vec4 f_pos;
 layout(location = 12) in vec3 f_albedo;
 layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
+#ifdef PBR_SURFACE
+layout(location = 13) in vec4 f_blade;
+#endif
 
 #include "common.glsl"
 
@@ -32,10 +35,21 @@ void main()
 	metalic = 0.0;
 	vec3 albedo = canopy_albedo(f_albedo);
 #ifdef PBR_SURFACE
-	// gfx.grass.light (grass_pbr.frag): a leaf lit as the pbr materials are, a rough dielectric reflecting 4% head on; the deeper
-	// down the blade (f_canopy.z), the less of the sky reaches it between the others
-	pbr_roughness = 0.6;
-	pbr_occlusion = mix(1.0, 0.35, f_canopy.z);
+	// gfx.grass.light (grass_pbr.frag): the leaf as a material, as the foliage of the pbr engines has it: a dielectric (metallic 0,
+	// specular 0.5: 4% head on), rough 0.45, its colour linear (grass_plant.glsl); the light through the leaf and its sheen are
+	// canopy_light(). the sward hides much of the sky from a blade, the more the deeper down it (f_canopy.z): the occlusion of
+	// its ambient light and its reflections
+	if (dot(f_blade.xyz, f_blade.xyz) > 1e-6)
+	{
+		// the normal: the leaf folded along its midrib, its halves turned up to it, and the fine veins beside it where a pixel is
+		// narrower than them
+		vec3 tangent = normalize(f_blade.xyz - fragnormal * dot(f_blade.xyz, fragnormal));
+		float u = f_blade.w;
+		float veins = sin(u * 18.85) * (1.0 - smoothstep(0.3, 0.8, fwidth(u) * 6.0));
+		fragnormal = normalize(fragnormal - tangent * (0.35 * sign(u) * smoothstep(0.0, 0.2, abs(u)) - 0.1 * veins));
+	}
+	pbr_roughness = 0.45;
+	pbr_occlusion = mix(0.75, 0.25, f_canopy.z);
 	float specular = 0.5;
 #else
 	float specular = 0.2;

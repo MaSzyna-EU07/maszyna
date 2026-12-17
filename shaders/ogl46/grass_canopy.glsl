@@ -28,7 +28,11 @@ vec3 canopy_light(vec3 fragnormal, vec3 albedo)
 	float against = pow(max(dot(-V, L), 0.0), 4.0);
 	vec3 through = albedo * vec3(1.05, 1.15, 0.7) * (f_canopy.x * against * (0.3 + 0.7 * top));
 	float grazing = pow(1.0 - max(dot(fragnormal, V), 0.0), 4.0);
-	vec3 sheen = vec3(0.85, 0.9, 1.0) * (f_canopy.y * grazing * top * 0.25);
+	// the sheen of a blade lit as a blade (gfx.grass.light) takes the colour of the leaf, as the tint of a principled sheen
+	vec3 sheentint = vec3(0.85, 0.9, 1.0);
+	if (f_canopy.w < -0.5)
+		sheentint = mix(vec3(1.0), albedo / max(max(albedo.r, albedo.g), 1e-3), 0.7);
+	vec3 sheen = sheentint * (f_canopy.y * grazing * top * 0.25);
 	vec3 light = sunlight * through + (sunlight * max(dot(fragnormal, L), 0.0) + ambient) * sheen;
 	if (f_canopy.w < -0.5)
 	{
