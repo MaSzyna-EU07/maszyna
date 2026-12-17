@@ -3893,6 +3893,34 @@ bool catenary_editor::catenary_propose_toward(bool &Toward)
 namespace
 {
 
+// the points of the path walked from the parameter to the target (0 or 1), the first of them only when the list is empty; the length grows by what is walked
+void walk_path(std::vector<glm::dvec2> &Points, bezier const &Curve, double const Parameter, double const Target, double &Length)
+{
+	auto const steps{std::clamp(static_cast<int>(Curve.plan_length() * std::abs(Target - Parameter) / 3.0), 1, 200)};
+	for (int k = Points.empty() ? 0 : 1; k <= steps; ++k)
+	{
+		Points.push_back(plan_of(Curve.point(Parameter + (Target - Parameter) * k / steps)));
+		if (Points.size() > 1)
+			Length += glm::length(Points.back() - Points[Points.size() - 2]);
+	}
+}
+
+// the path of the track which starts or ends within half a metre of the point, nearest first found (-1 for none); End is set to the end it is at
+int joined_path(TTrack const &Next, glm::dvec2 const &Here, double &End)
+{
+	auto best{0.5};
+	auto joined{-1};
+	for (int k = 0; k < static_cast<int>(Next.m_paths.size()); ++k)
+		for (auto const end : {0.0, 1.0})
+			if (auto const gap{glm::length(plan_of(bezier{Next.m_paths[k]}.point(end)) - Here)}; gap < best)
+			{
+				best = gap;
+				joined = k;
+				End = end;
+			}
+	return joined;
+}
+
 // the axis of the track in the plan from a place of it, the way of its parameter or the other way, on the tracks joined to it too
 std::vector<glm::dvec2> route_points(TTrack const &Track, int const Path, double const Parameter, bool const Onward)
 {
@@ -3906,27 +3934,12 @@ std::vector<glm::dvec2> route_points(TTrack const &Track, int const Path, double
 	{
 		bezier const curve{track->m_paths[path]};
 		auto const target{onward ? 1.0 : 0.0};
-		auto const steps{std::clamp(static_cast<int>(curve.plan_length() * std::abs(target - parameter) / 3.0), 1, 200)};
-		for (int k = points.empty() ? 0 : 1; k <= steps; ++k)
-		{
-			points.push_back(plan_of(curve.point(parameter + (target - parameter) * k / steps)));
-			if (points.size() > 1)
-				length += glm::length(points.back() - points[points.size() - 2]);
-		}
+		walk_path(points, curve, parameter, target, length);
 		auto const *next{onward ? track->trNext : track->trPrev};
 		if (next == nullptr || next == &Track || next->m_editorremoved)
 			break;
 		// the path of the joined track which starts or ends here
-		auto best{0.5};
-		auto joined{-1};
-		for (int k = 0; k < static_cast<int>(next->m_paths.size()); ++k)
-			for (auto const end : {0.0, 1.0})
-				if (auto const gap{glm::length(plan_of(bezier{next->m_paths[k]}.point(end)) - points.back())}; gap < best)
-				{
-					best = gap;
-					joined = k;
-					parameter = end;
-				}
+		auto const joined{joined_path(*next, points.back(), parameter)};
 		if (joined < 0)
 			break;
 		track = next;
@@ -4670,6 +4683,47 @@ bool catenary_editor::catenary_nested_fit(std::size_t const Index, bool const Qu
 	return problem.empty();
 }
 
+namespace
+{
+// where the messenger of the chain is held at the pole, from its holder: that high higher, in the axis of the pole
+glm::dvec3 lifted_rope_point(catenary::suspension const &Source, catenary::chain const &Chain, std::size_t const Index)
+{
+	glm::dvec3 rope{wire_of(Source)};
+	auto const holdername{catenary::messenger_holder(Chain, Source.name)};
+	catenary::suspension const *holding{&Source};
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+		if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == holdername && catenary_scene_file_of(index) == catenary_scene_file_of(Index))
+			holding = other;
+	if (holding->has_rope)
+		rope = glm::dvec3{holding->rope[0], holding->rope[1], holding->rope[2]};
+	else
+		rope.y += 1.70;
+	return rope;
+}
+
+// a messenger only card (129x, then 1002-1015) with band A over the reach here, otherwise the nearest; nullptr when there is none
+catenary::cantilever_scheme const *messenger_only_scheme(catenary::cantilever_catalog const &Catalog, double const Reach)
+{
+	catenary::cantilever_scheme const *best{nullptr};
+	auto bestscore{1e30};
+	for (auto const &item : Catalog.schemes())
+	{
+		auto const &scheme{item.second};
+		auto const ropeonly{scheme.assembly == "messenger_only"};
+		if (false == ropeonly && (scheme.card < 1002 || scheme.card > 1015))
+			continue;
+		auto const outside{std::max(0.0, std::max(scheme.reach_min - Reach, Reach - scheme.reach_max))};
+		auto const score{outside + (ropeonly ? 0.0 : 0.001)};
+		if (score < bestscore)
+		{
+			bestscore = score;
+			best = &scheme;
+		}
+	}
+	return best;
+}
+} // namespace
+
 void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::size_t const Chain)
 {
 	auto &tool{m_catenary};
@@ -4683,18 +4737,7 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::si
 	auto const source{*found};
 	auto const chaindata{*chain};
 	// the messenger of the chain here (from its holder) and where the new one holds it: that high higher, in the axis of the pole
-	glm::dvec3 rope{wire_of(sourcedata)};
-	{
-		auto const holdername{catenary::messenger_holder(chaindata, sourcedata.name)};
-		catenary::suspension const *holding{&sourcedata};
-		for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-			if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == holdername && catenary_scene_file_of(index) == catenary_scene_file_of(Index))
-				holding = other;
-		if (holding->has_rope)
-			rope = glm::dvec3{holding->rope[0], holding->rope[1], holding->rope[2]};
-		else
-			rope.y += 1.70;
-	}
+	auto const rope{lifted_rope_point(sourcedata, chaindata, Index)};
 	auto const foot{pole_of(sourcedata)};
 	catenary_spot spot;
 	{
@@ -4716,22 +4759,7 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::si
 	auto data{spot.data};
 	// a messenger only card (129x, then 1002-1015) with band A over the reach here, otherwise the nearest
 	{
-		catenary::cantilever_scheme const *best{nullptr};
-		auto bestscore{1e30};
-		for (auto const &item : catalog->schemes())
-		{
-			auto const &scheme{item.second};
-			auto const ropeonly{scheme.assembly == "messenger_only"};
-			if (false == ropeonly && (scheme.card < 1002 || scheme.card > 1015))
-				continue;
-			auto const outside{std::max(0.0, std::max(scheme.reach_min - spot.reach, spot.reach - scheme.reach_max))};
-			auto const score{outside + (ropeonly ? 0.0 : 0.001)};
-			if (score < bestscore)
-			{
-				bestscore = score;
-				best = &scheme;
-			}
-		}
+		auto const *best{messenger_only_scheme(*catalog, spot.reach)};
 		if (best == nullptr)
 		{
 			tool.status = STR("No messenger only cantilever (129x, 1002-1015) in the catalogue");
@@ -9022,6 +9050,30 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	return true;
 }
 
+namespace
+{
+// the place of the pole in the plan, or of the cantilever when it has none
+glm::dvec2 plan_foot(catenary::suspension const &Data)
+{
+	return Data.has_pole ? glm::dvec2{Data.pole[0], Data.pole[2]} : glm::dvec2{Data.at[0], Data.at[2]};
+}
+} // namespace
+
+// the heights of the ground over the rail heads every step along the way from the foot, as far as it is found within 10 m of the rails
+std::vector<double> catenary_editor::middle_ground_samples(glm::dvec2 const &Foot, glm::dvec2 const &Way, double const Length, double const Rails, std::size_t const Count) const
+{
+	std::vector<double> samples;
+	for (std::size_t n = 0; n < Count; ++n)
+	{
+		auto const at{Foot + Way * std::min(static_cast<double>(n) * catenary::kMiddleGroundStep, Length)};
+		auto const ground{e.ground_at({at.x, Rails, at.y}).y};
+		if (false == std::isfinite(ground) || std::abs(ground - Rails) > 10.0)
+			break;
+		samples.push_back(std::round((ground - Rails) * 100.0) / 100.0);
+	}
+	return samples;
+}
+
 // the ground under the middle anchor rope left lying (the entry middle_ground, Jan 2026-12-03): on each side every 4 m from the pole
 // next to the middle one towards the middle pole, as far as the rope lies (as world/catenary_scene.cpp lays it: down from the device,
 // then as long as it was to the clamp 1.00 m by the middle pole); heights over the rail heads by that pole. false - nothing found
@@ -9040,8 +9092,8 @@ bool catenary_editor::middle_rope_ground(std::size_t const Chain, catenary::chai
 		if (neighbour == nullptr)
 			continue;
 		auto const rails{neighbour->has_pole ? neighbour->pole[1] : neighbour->at[1] - 5.60};
-		glm::dvec2 const foot{neighbour->has_pole ? glm::dvec2{neighbour->pole[0], neighbour->pole[2]} : glm::dvec2{neighbour->at[0], neighbour->at[2]}};
-		glm::dvec2 const target{middle->has_pole ? glm::dvec2{middle->pole[0], middle->pole[2]} : glm::dvec2{middle->at[0], middle->at[2]}};
+		auto const foot{plan_foot(*neighbour)};
+		auto const target{plan_foot(*middle)};
 		auto const length{glm::length(target - foot)};
 		if (length < 1.0)
 			continue;
@@ -9050,15 +9102,7 @@ bool catenary_editor::middle_rope_ground(std::size_t const Chain, catenary::chai
 		// as far as the rope lies: what it had to the clamp less the drop from the device, within the span
 		auto const reach{std::min(std::max(0.5, length - 1.0 - (rope + 0.5)), length)};
 		auto const count{std::min(static_cast<std::size_t>(std::ceil(reach / catenary::kMiddleGroundStep)) + 1, catenary::kMiddleGroundMax)};
-		std::vector<double> samples;
-		for (std::size_t n = 0; n < count; ++n)
-		{
-			auto const at{foot + way * std::min(static_cast<double>(n) * catenary::kMiddleGroundStep, length)};
-			auto const ground{e.ground_at({at.x, rails, at.y}).y};
-			if (false == std::isfinite(ground) || std::abs(ground - rails) > 10.0)
-				break;
-			samples.push_back(std::round((ground - rails) * 100.0) / 100.0);
-		}
+		auto const samples{middle_ground_samples(foot, way, length, rails, count)};
 		if (samples.empty())
 			continue;
 		Data.middle_ground[side] = samples;
@@ -9623,6 +9667,42 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 	}
 }
 
+// the anchor of the messenger takes the contact wires again: the whole network on it
+void catenary_editor::catenary_anchor_messenger_whole(catenary::chain const &Chain, std::string_view const File, bool const Start)
+{
+	auto &tool{m_catenary};
+	auto const main{catenary_anchor_of(Chain, File, Start)};
+	auto const *messenger{main < catenary_anchor_size() ? catenary_anchor_get(main) : nullptr};
+	if (messenger == nullptr)
+		return;
+	auto const *devices{catenary_scene_tensioners()};
+	auto const *device{devices != nullptr ? devices->device(messenger->device) : nullptr};
+	if (device == nullptr || device->only != "messenger")
+		return;
+	auto whole{*messenger};
+	whole.device = device->fixed ? "0403" : "0461";
+	catenary_change before;
+	before.group = tool.group;
+	before.anchor = true;
+	before.index = main;
+	before.anchor_before = *messenger;
+	tool.undo.push_back(before);
+	catenary_anchor_update(main, whole);
+}
+
+// the contact wires anchored apart removed, with a step of the undo
+void catenary_editor::catenary_anchor_wires_gone(std::size_t const Index, catenary::anchor const &Wires)
+{
+	auto &tool{m_catenary};
+	catenary_change gone;
+	gone.group = tool.group;
+	gone.anchor = true;
+	gone.index = Index;
+	gone.anchor_before = Wires;
+	tool.undo.push_back(gone);
+	catenary_anchor_remove(Index);
+}
+
 void catenary_editor::catenary_anchor_delete(std::size_t const Chain, bool const Start, bool const Contact)
 {
 	auto &tool{m_catenary};
@@ -9640,25 +9720,7 @@ void catenary_editor::catenary_anchor_delete(std::size_t const Chain, bool const
 	{
 		changed.anchor_start_contact = Start ? std::string{} : changed.anchor_start_contact;
 		changed.anchor_end_contact = Start ? changed.anchor_end_contact : std::string{};
-		// the anchor of the messenger takes the contact wires again: the whole network on it
-		auto const main{catenary_anchor_of(*chain, file, Start)};
-		if (auto const *messenger{main < catenary_anchor_size() ? catenary_anchor_get(main) : nullptr}; messenger != nullptr)
-		{
-			auto const *devices{catenary_scene_tensioners()};
-			auto const *device{devices != nullptr ? devices->device(messenger->device) : nullptr};
-			if (device != nullptr && device->only == "messenger")
-			{
-				auto whole{*messenger};
-				whole.device = device->fixed ? "0403" : "0461";
-				catenary_change before;
-				before.group = tool.group;
-				before.anchor = true;
-				before.index = main;
-				before.anchor_before = *messenger;
-				tool.undo.push_back(before);
-				catenary_anchor_update(main, whole);
-			}
-		}
+		catenary_anchor_messenger_whole(*chain, file, Start);
 	}
 	else
 	{
@@ -9667,13 +9729,7 @@ void catenary_editor::catenary_anchor_delete(std::size_t const Chain, bool const
 		auto const contact{catenary_anchor_of(*chain, file, Start, true)};
 		if (auto const *wires{contact < catenary_anchor_size() ? catenary_anchor_get(contact) : nullptr}; wires != nullptr)
 		{
-			catenary_change gone;
-			gone.group = tool.group;
-			gone.anchor = true;
-			gone.index = contact;
-			gone.anchor_before = *wires;
-			tool.undo.push_back(gone);
-			catenary_anchor_remove(contact);
+			catenary_anchor_wires_gone(contact, *wires);
 			(Start ? changed.anchor_start_contact : changed.anchor_end_contact).clear();
 		}
 	}
@@ -14305,18 +14361,38 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 	return false;
 }
 
+// the hint of the Wires page (2)
+std::string catenary_editor::catenary_wires_mode_name() const
+{
+	if (m_catenary.anchor_pick >= 0)
+		return STR_C("Wires: LMB on the pole the tensioning device goes on");
+	if (m_catenary.connect_from >= 0)
+		return STR_C("Wires: LMB on the next pole hangs the span to it");
+	return STR_C("Wires: LMB on a span selects its chain, LMB on a pole selects it");
+}
+
+// the hint of the Semi-gantries page (4)
+std::string catenary_editor::catenary_semi_gantry_mode_name() const
+{
+	if (m_catenary.gantry_placing)
+		return m_catenary.gantry_first.has_value() ? STR_C("Semi-gantries: LMB where the beam points") : STR_C("Semi-gantries: LMB the mast");
+	return m_catenary.gantry_selected >= 0 && m_catenary.gantry_hanging ? STR_C("Semi-gantries: LMB by a track puts a cantilever on the selected one, drag it to move it") : STR_C("Semi-gantries: LMB on one selects it, or place a new one");
+}
+
+// the hint of the Gantries page (1)
+std::string catenary_editor::catenary_gantry_mode_name() const
+{
+	if (m_catenary.gantry_placing)
+		return STR_C("Gantries: LMB the masts");
+	return m_catenary.gantry_selected >= 0 && m_catenary.gantry_hanging ? STR_C("Gantries: LMB by a track puts a cantilever on the selected gantry, drag the beam to move it") : STR_C("Gantries: LMB on a gantry selects it, or place a new one below");
+}
+
 std::string catenary_editor::catenary_mode_name() const
 {
 	if (m_catenary.overlap_placing)
 		return STR_C("Tension overlap: LMB by the track at the first crossing pole, Esc cancels");
 	if (m_catenary.page == 2)
-	{
-		if (m_catenary.anchor_pick >= 0)
-			return STR_C("Wires: LMB on the pole the tensioning device goes on");
-		if (m_catenary.connect_from >= 0)
-			return STR_C("Wires: LMB on the next pole hangs the span to it");
-		return STR_C("Wires: LMB on a span selects its chain, LMB on a pole selects it");
-	}
+		return catenary_wires_mode_name();
 	if (m_catenary.anchor_cantilever >= 0)
 		return STR_C("Anchor: LMB by the track the cantilever on the anchor pole reaches to; Esc stops");
 	if (m_catenary.page == 6)
@@ -14324,17 +14400,9 @@ std::string catenary_editor::catenary_mode_name() const
 	if (m_catenary.page == 5)
 		return m_catenary.anchor_pick >= 0 ? STR_C("Anchors: LMB on the pole the tensioning device goes on") : STR_C("Anchors: LMB on a span selects its chain, LMB on a tensioning device selects the anchor");
 	if (m_catenary.page == 4)
-	{
-		if (m_catenary.gantry_placing)
-			return m_catenary.gantry_first.has_value() ? STR_C("Semi-gantries: LMB where the beam points") : STR_C("Semi-gantries: LMB the mast");
-		return m_catenary.gantry_selected >= 0 && m_catenary.gantry_hanging ? STR_C("Semi-gantries: LMB by a track puts a cantilever on the selected one, drag it to move it") : STR_C("Semi-gantries: LMB on one selects it, or place a new one");
-	}
+		return catenary_semi_gantry_mode_name();
 	if (m_catenary.page == 1)
-	{
-		if (m_catenary.gantry_placing)
-			return STR_C("Gantries: LMB the masts");
-		return m_catenary.gantry_selected >= 0 && m_catenary.gantry_hanging ? STR_C("Gantries: LMB by a track puts a cantilever on the selected gantry, drag the beam to move it") : STR_C("Gantries: LMB on a gantry selects it, or place a new one below");
-	}
+		return catenary_gantry_mode_name();
 	if (m_catenary.umbrella_from >= 0)
 		return STR_C("Umbrella: LMB by the track on the other side of the pole puts the second cantilever on it; Esc stops");
 	if (m_catenary.selected >= 0)

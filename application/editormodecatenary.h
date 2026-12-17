@@ -614,6 +614,8 @@ struct catenary_editor
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)
 	void catenary_anchor_delete(std::size_t Chain, bool Start, bool Contact = false);
+	void catenary_anchor_messenger_whole(catenary::chain const &Chain, std::string_view File, bool Start);
+	void catenary_anchor_wires_gone(std::size_t Index, catenary::anchor const &Wires);
 	// the anchor whose tensioning device is under the cursor; -1 if none
 	int catenary_anchor_hit() const;
 	// the mark of a section insulator under the cursor (Widok > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
@@ -634,6 +636,7 @@ struct catenary_editor
 	void render_catenary_anchors_page();
 	// the ground under the middle anchor rope left lying, from the ground of the scenery (entry middle_ground); false - none found
 	bool middle_rope_ground(std::size_t Chain, catenary::chain &Data);
+	std::vector<double> middle_ground_samples(glm::dvec2 const &Foot, glm::dvec2 const &Way, double Length, double Rails, std::size_t Count) const;
 	void render_catenary_second_net(std::size_t Chain);
 	void catenary_choose_page(int const Page);
 	void draw_catenary_overlay() const;
@@ -643,6 +646,9 @@ struct catenary_editor
 	// the hooks of editor_mode
 	bool catenary_intent(track_intent &Intent);
 	std::string catenary_mode_name() const;
+	std::string catenary_wires_mode_name() const;
+	std::string catenary_semi_gantry_mode_name() const;
+	std::string catenary_gantry_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods);
 	// the commands of the catenary (editor/editorCommands.hpp). returns: false if it can't be run now
