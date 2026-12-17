@@ -48,6 +48,39 @@ inline bool startsWithBOM(const std::string &s)
 		&& static_cast<unsigned char>(s[1]) == 0xBB
 		&& static_cast<unsigned char>(s[2]) == 0xBF;
 }
+
+// reads the file in one go into the buffer. returns: false if it can't be read
+bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
+{
+	std::ifstream file(Name, std::ios_base::binary);
+	if (file.fail())
+	{
+		// named in another case than it's on the disk
+		if (auto const cased{FileCased(Name.string())}; false == cased.empty())
+		{
+			file.clear();
+			file.open(cased, std::ios_base::binary);
+		}
+	}
+	if (file.fail())
+	{
+		return false;
+	}
+	auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
+	file.rdbuf()->pubseekoff(0, std::ios_base::beg);
+	if (size > 0 && static_cast<std::uintmax_t>(size) < Buffer.max_size())
+	{
+		Buffer.resize(static_cast<std::size_t>(size));
+		file.read(Buffer.data(), static_cast<std::streamsize>(Buffer.size()));
+		Buffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
+	}
+	else if (size != 0)
+	{
+		// not a file which can be read, e.g. a directory, which some systems allow to open
+		return false;
+	}
+	return true;
+}
 } // namespace
 
 // the recording an outermost parser makes. the side effects of the includes happen in the parsers of the included files, which don't
@@ -134,36 +167,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		else
 		{
-		std::ifstream file(name, std::ios_base::binary);
-		if (file.fail())
-		{
-			// named in another case than it's on the disk
-			if (auto const cased{FileCased(name.string())}; false == cased.empty())
-			{
-				file.clear();
-				file.open(cased, std::ios_base::binary);
-			}
-		}
-		if (file.fail())
-		{
-			mFailBit = true;
-		}
-		else
-		{
-			auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
-			file.rdbuf()->pubseekoff(0, std::ios_base::beg);
-			if (size > 0 && static_cast<std::uintmax_t>(size) < mBuffer.max_size())
-			{
-				mBuffer.resize(static_cast<std::size_t>(size));
-				file.read(mBuffer.data(), static_cast<std::streamsize>(mBuffer.size()));
-				mBuffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
-			}
-			else if (size != 0)
-			{
-				// not a file which can be read, e.g. a directory, which some systems allow to open
-				mFailBit = true;
-			}
-		}
+		mFailBit = false == readWholeFile(name, mBuffer);
 		if (false == mFailBit && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
