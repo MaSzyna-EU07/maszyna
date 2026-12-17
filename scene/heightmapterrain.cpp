@@ -1775,13 +1775,22 @@ bool surface_patch::height(double const X, double const Z, double &Height) const
 	return true;
 }
 
-std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
+namespace
 {
-	std::vector<std::uint32_t> result;
+double cross(glm::dvec2 const &O, glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
+}
+
+bool insideTriangle(glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C)
+{
+	return cross(A, B, P) >= 0.0 && cross(B, C, P) >= 0.0 && cross(C, A, P) >= 0.0;
+}
+
+// the indices of the outline, turned counterclockwise
+std::vector<std::uint32_t> counterclockwiseRing(std::vector<glm::dvec2> const &Outline)
+{
 	auto const count{Outline.size()};
-	if (count < 3)
-		return result;
-	// ear clipping, the outline turned counterclockwise first
 	double area{0.0};
 	for (std::size_t i = 0; i < count; ++i)
 	{
@@ -1792,44 +1801,58 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	std::vector<std::uint32_t> ring(count);
 	for (std::size_t i = 0; i < count; ++i)
 		ring[i] = static_cast<std::uint32_t>(area >= 0.0 ? i : count - 1 - i);
-	auto const cross = [](glm::dvec2 const &O, glm::dvec2 const &A, glm::dvec2 const &B) { return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x); };
-	auto const inside = [&](glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
-		return cross(A, B, P) >= 0.0 && cross(B, C, P) >= 0.0 && cross(C, A, P) >= 0.0;
-	};
+	return ring;
+}
+
+// whether no other corner of the ring lies in the triangle of the corner and its neighbours
+bool isEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> const &Ring, std::uint32_t const Prev, std::uint32_t const Curr, std::uint32_t const Next)
+{
+	auto const &a{Outline[Prev]};
+	auto const &b{Outline[Curr]};
+	auto const &c{Outline[Next]};
+	for (auto const other : Ring)
+	{
+		if (other == Prev || other == Curr || other == Next)
+			continue;
+		if (insideTriangle(Outline[other], a, b, c))
+			return false;
+	}
+	return true;
+}
+
+// clips the first ear off the ring into the result; false when there is none
+bool clipEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> &Ring, std::vector<std::uint32_t> &Result)
+{
+	for (std::size_t i = 0; i < Ring.size(); ++i)
+	{
+		auto const prev{Ring[(i + Ring.size() - 1) % Ring.size()]};
+		auto const curr{Ring[i]};
+		auto const next{Ring[(i + 1) % Ring.size()]};
+		if (cross(Outline[prev], Outline[curr], Outline[next]) <= 1e-12)
+			continue; // reflex or degenerate corner
+		if (false == isEar(Outline, Ring, prev, curr, next))
+			continue;
+		Result.insert(Result.end(), {prev, curr, next});
+		Ring.erase(Ring.begin() + i);
+		return true;
+	}
+	return false;
+}
+} // namespace
+
+std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
+{
+	std::vector<std::uint32_t> result;
+	auto const count{Outline.size()};
+	if (count < 3)
+		return result;
+	// ear clipping, the outline turned counterclockwise first
+	auto ring{counterclockwiseRing(Outline)};
 	std::size_t guard{0};
 	while (ring.size() > 3 && guard < count * count)
 	{
 		++guard;
-		bool clipped{false};
-		for (std::size_t i = 0; i < ring.size(); ++i)
-		{
-			auto const prev{ring[(i + ring.size() - 1) % ring.size()]};
-			auto const curr{ring[i]};
-			auto const next{ring[(i + 1) % ring.size()]};
-			auto const &a{Outline[prev]};
-			auto const &b{Outline[curr]};
-			auto const &c{Outline[next]};
-			if (cross(a, b, c) <= 1e-12)
-				continue; // reflex or degenerate corner
-			bool ear{true};
-			for (auto const other : ring)
-			{
-				if (other == prev || other == curr || other == next)
-					continue;
-				if (inside(Outline[other], a, b, c))
-				{
-					ear = false;
-					break;
-				}
-			}
-			if (false == ear)
-				continue;
-			result.insert(result.end(), {prev, curr, next});
-			ring.erase(ring.begin() + i);
-			clipped = true;
-			break;
-		}
-		if (false == clipped)
+		if (false == clipEar(Outline, ring, result))
 			break; // a self-crossing outline; what's left goes as a fan
 	}
 	for (std::size_t i = 1; i + 1 < ring.size(); ++i)
