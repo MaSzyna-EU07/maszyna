@@ -1231,6 +1231,11 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd5033: disable because it is all over Python headers
 	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
 	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
+	# Increase number of sections in the .obj file to avoid:
+	# error C1128: number of sections exceeded object file format limit
+	set_source_files_properties("application/editormode.cpp"
+	  PROPERTIES COMPILE_OPTIONS /bigobj
+	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 
