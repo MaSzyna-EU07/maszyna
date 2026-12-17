@@ -1562,14 +1562,9 @@ private:
     // (korekta z terenu, użytkownik 2026-11-18: łapki na linie w 127x i podobnych pochylone w stronę mocowania)
     void put_arm_set( std::string const &setrole, cantilever_part const &set, bool const flip, double const tilt = 0.0 ) {
         auto const side { flip ? -1.0 : 1.0 };
-<<<<<<< HEAD
-        auto const pitch_angle { side * tilt * 3.14159265358979323846 / 180.0 };
+        auto const pitch_angle { side * tilt * std::numbers::pi / 180.0 };
         auto const pc { std::cos( pitch_angle ) };
         auto const ps { std::sin( pitch_angle ) };
-=======
-        auto const pitch_angle { side * tilt * std::numbers::pi / 180.0 };
-        auto const pc { std::cos( pitch_angle ) }, ps { std::sin( pitch_angle ) };
->>>>>>> origin/staging
         auto const turn = [ & ]( cantilever_placement &Placement ) {
             if( flip ) { turn_back( Placement ); }
             if( pitch_angle == 0.0 ) { return; }
@@ -3269,14 +3264,9 @@ private:
     }
     // słup z mocowaniami obrócony wokół swojej osi (X = polex, Y = Distance); wysięgnik zostaje w swojej płaszczyźnie (zawiasy)
     void turn_pole() {
-<<<<<<< HEAD
-        auto const angle { m_umbrella.turn * 3.14159265358979323846 / 180.0 };
+        auto const angle { m_umbrella.turn * std::numbers::pi / 180.0 };
         auto const c { std::cos( angle ) };
         auto const s { std::sin( angle ) };
-=======
-        auto const angle { m_umbrella.turn * std::numbers::pi / 180.0 };
-        auto const c { std::cos( angle ) }, s { std::sin( angle ) };
->>>>>>> origin/staging
         for( auto &placement : m_poleparts ) {
             auto const dx { placement.position[ 0 ] - m_polex };
             auto const dy { placement.position[ 1 ] - m_distance };
