@@ -630,7 +630,7 @@ void build( std::vector<span_input> const &Spans, std::vector<source_input> cons
     auto const count { Spans.size() };
     std::vector<std::size_t> parent( count * 2 );
     std::iota( parent.begin(), parent.end(), 0 );
-    auto const join = [ & ]( std::size_t const A, std::size_t const B ) { parent[ find_root( parent, A ) ] = find_root( parent, B ); };
+    auto const join = [ &parent ]( std::size_t const A, std::size_t const B ) { parent[ find_root( parent, A ) ] = find_root( parent, B ); };
     for( std::size_t item = 0; item < count; ++item ) {
         auto const &span { Spans[ item ] };
         for( int end = 0; end < 2; ++end ) {
