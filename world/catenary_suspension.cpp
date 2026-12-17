@@ -135,7 +135,7 @@ void chain_shared( chain_reader &Chain ) {
     std::string after;
     std::string value;
     if( false == ( Chain.one( after ) && Chain.one( value ) ) ) { return; }
-    if( value != "on" && value != "off" ) { Chain.fail( "\"shared\" needs a suspension (or \"start\") and \"on\" or \"off\"" ); }
+    if( value != "on" && value != "off" ) { Chain.fail( R"("shared" needs a suspension (or "start") and "on" or "off")" ); }
     else { Chain.line.shared.emplace_back( after, value == "on" ); }
 }
 
@@ -216,7 +216,7 @@ void chain_insulator( chain_reader &Chain ) {
     chain::section_insulator insulator;
     std::string power;
     if( false == ( Chain.one( insulator.after ) && Chain.one( insulator.kind ) && Chain.one( power ) ) ) { return; }
-    if( insulator.kind != "resin" && insulator.kind != "ceramic" ) { Chain.fail( "insulator kind \"" + insulator.kind + "\" isn't \"resin\" or \"ceramic\"" ); }
+    if( insulator.kind != "resin" && insulator.kind != "ceramic" ) { Chain.fail( R"(insulator kind ")" + insulator.kind + R"(" isn't "resin" or "ceramic")" ); }
     insulator.power = ( power == "-" ? std::string() : power );
     if( Chain.optional( "at" ) ) { Chain.number( insulator.at ); }
     if( Chain.optional( "skin" ) ) { Chain.one( insulator.skin ); }
@@ -423,7 +423,7 @@ void parse_disconnector( entry_reader &Reader, suspension const &Entry, bool Goo
     while( Reader.next_key( "enddisconnector", context.key, closed ) ) { disconnector_key( context ); }
     if( false == closed ) { context.fail( "missing \"enddisconnector\"" ); }
     if( line.name.empty() ) { context.fail( "a disconnector needs a name (events switch it by the name)" ); }
-    if( line.from_chain.empty() || line.to_chain.empty() ) { context.fail( "a disconnector needs \"from <chain> <suspension>\" and \"to <chain> <suspension>\"" ); }
+    if( line.from_chain.empty() || line.to_chain.empty() ) { context.fail( R"(a disconnector needs "from <chain> <suspension>" and "to <chain> <suspension>")" ); }
     if( Good ) { Output.disconnectors.push_back( line ); }
 }
 
@@ -623,8 +623,8 @@ void parse_earthing( entry_reader &Reader, suspension const &Entry, bool Good, s
     auto closed { false };
     while( Reader.next_key( "endearthing", context.key, closed ) ) { earthing_key( context ); }
     if( false == closed ) { context.fail( "missing \"endearthing\"" ); }
-    if( line.section() ) { if( false == line.poles.empty() ) { context.fail( "an earthing gives either \"from ... to\" or \"poles\", not both" ); } }
-    else if( false == line.from.empty() || false == line.to.empty() ) { context.fail( "an earthing section needs both \"from\" and \"to\"" ); }
+    if( line.section() ) { if( false == line.poles.empty() ) { context.fail( R"(an earthing gives either "from ... to" or "poles", not both)" ); } }
+    else if( false == line.from.empty() || false == line.to.empty() ) { context.fail( R"(an earthing section needs both "from" and "to")" ); }
     else if( line.poles.size() < 2 ) { context.fail( "an earthing needs at least two poles" ); }
     if( Good ) { Output.earthings.push_back( line ); }
 }
@@ -851,7 +851,7 @@ void suspension_dismantled( suspension_reader &Suspension ) {
 void suspension_dismantled_steady( suspension_reader &Suspension ) {
     auto const &list { Suspension.list };
     if( list.size() == 1 && ( list[ 0 ] == "hang" || list[ 0 ] == "off" ) ) { Suspension.entry.dismantled_steady = list[ 0 ] == "off" ? 1 : 0; }
-    else { Suspension.fail( "\"dismantled_steady\" needs \"hang\" or \"off\"" ); }
+    else { Suspension.fail( R"("dismantled_steady" needs "hang" or "off")" ); }
 }
 
 void suspension_dismantled_insulators( suspension_reader &Suspension ) {
@@ -887,7 +887,7 @@ void suspension_sign( suspension_reader &Suspension ) {
         else { good_sign = false; }
     }
     if( good_sign ) { entry.sign = list[ 0 ]; }
-    else { Suspension.reader.report( entry.name, "\"sign\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, \"back\" and \"above\"" ); entry.sign.clear(); Suspension.good = false; }
+    else { Suspension.reader.report( entry.name, R"("sign" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, "back" and "above")" ); entry.sign.clear(); Suspension.good = false; }
 }
 
 void suspension_arrester_lead_at( suspension_reader &Suspension ) {

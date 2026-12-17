@@ -120,7 +120,7 @@ private:
         good = false;
     }
     void begin_card( std::string_view const title ) {
-        if( open ) { fail( "\"overlap\" without \"endoverlap\" before it" ); }
+        if( open ) { fail( R"("overlap" without "endoverlap" before it)" ); }
         card = overlap_card();
         open = true;
         good = true;
