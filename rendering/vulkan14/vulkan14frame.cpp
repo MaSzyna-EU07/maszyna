@@ -3115,11 +3115,13 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 		{
 			auto program{std::make_shared<vk14::scene_program>()};
 			program->vertex = ctx.shaders.get("grass.vert");
-			program->fragment = ctx.shaders.get("grass.frag");
-			program->fragment_name = "grass.frag";
+			// gfx.grass.light: the blades lit as the pbr materials
+			std::string const fragment{Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag"};
+			program->fragment = ctx.shaders.get(fragment);
+			program->fragment_name = fragment;
 			program->vertex_name = "grass.vert";
 			program->vertices = vk14::vertex_kind::none;
-			program->name = "grass.vert + grass.frag";
+			program->name = "grass.vert + " + fragment;
 			scene.grass_program = program;
 		}
 		catch (gfx::shader_exception const &e)

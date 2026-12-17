@@ -23,7 +23,7 @@ layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
 // the canopy of a crop, for grass.frag: x: how much of the sun comes through the leaves seen against it; y: the sheen at grazing
 // angles; z: how deep in the canopy the point is, 0 at its top .. 1 on the ground; w: how dense the canopy is (leaf area index)
-// (a blade with gfx.grass.light: x, y its own, z 0 at its tip .. 1 at its root, w 0)
+// (a blade with gfx.grass.light: x, y its own, z 0 at its tip .. 1 at its root, w -1)
 layout(location = 6) out vec4 f_canopy;
 layout(location = 7) out vec4 UserData;
 
@@ -535,11 +535,11 @@ void main()
 			float blade = fract(shade * 13.7 + early * 7.3) * 2.0 - 1.0;
 			float hue = 0.85 * clumps + 0.15 * blade;
 			albedo *= vec3(1.0 + 0.16 * hue, 1.0 + 0.04 * hue, 1.0 - 0.22 * hue) * (1.0 + 0.05 * blade);
-			// the colours of the kinds are picked as they look (sRGB); the light works with what the blade reflects, a quarter
-			// of that or less, as grass does; and the root deeper in the shade of the others
-			albedo = pow(max(albedo, vec3(0.0)), vec3(2.2)) * mix(0.45, 1.0, sqrt(t));
+			// what a leaf reflects: the colours of the kinds are as bright as a pale lawn, a leaf reflects less; the shade of
+			// the root is the occlusion of the pbr light (grass_pbr.frag)
+			albedo *= 0.6;
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
-			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.15, 1.0 - t, -1.0);
+			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.05, 1.0 - t, -1.0);
 		}
 		else
 		{

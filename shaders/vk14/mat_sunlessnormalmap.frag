@@ -39,7 +39,7 @@ layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 1) uniform sampler
 void main()
 {
 	vec4 tex_color = surface_texture(diffuse, f_coord);
-	tex_color.rgb *= plant_shade(f_pos.xyz);
+	tex_color.rgb *= plant_shade(f_pos.xyz, tex_color.rgb);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)

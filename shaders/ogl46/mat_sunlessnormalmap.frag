@@ -34,7 +34,7 @@ layout(binding = 1) uniform sampler2D normalmap;
 void main()
 {
 	vec4 tex_color = surface_texture(diffuse, f_coord);
-	tex_color.rgb *= plant_shade(f_pos.xyz);
+	tex_color.rgb *= plant_shade(f_pos.xyz, tex_color.rgb);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)

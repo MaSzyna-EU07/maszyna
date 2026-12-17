@@ -50,7 +50,8 @@ bool opengl46_grass::init()
 	try
 	{
 		gl::shader const vertex("grass.vert");
-		gl::shader const fragment("grass.frag");
+		// gfx.grass.light: the blades lit as the pbr materials
+		gl::shader const fragment(Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag");
 		m_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
 	}
 	catch (gl::shader_exception const &e)

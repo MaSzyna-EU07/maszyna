@@ -94,7 +94,7 @@ vec3 among_grass(vec3 albedo, vec3 grass, float cover, float footprint)
 	float patches = (far_grass_noise(f_coord, 0.5) - 0.5) * (1.0 - smoothstep(0.1, 0.4, footprint));
 	float broad = far_grass_noise(f_coord, 2.0) - 0.5;
 	float wide = far_grass_noise(f_coord, 8.0) - 0.5;
-	vec3 sward = grass * 0.62 * (1.0 + 0.7 * patches + 0.5 * broad + 0.35 * wide);
+	vec3 sward = grass * 0.8 * (1.0 + 0.7 * patches + 0.5 * broad + 0.35 * wide);
 	// a little more saturated than the blades above, as the lower leaves in their shade
 	sward = mix(vec3(dot(sward, vec3(0.3, 0.59, 0.11))), sward, 1.2);
 	return mix(albedo, sward, 0.9 * cover);
@@ -122,9 +122,9 @@ vec3 far_grass(vec3 albedo, vec2 local, float distance, float footprint, float e
 	for (int kind = 0; kind < 4; ++kind)
 	{
 		vec4 kindcolour = texelFetch(layertable, ivec2(kind, 2), 0);
-		// with gfx.grass.light the blades reflect their colours as picked by the eye (sRGB), so does the ground they cover
+		// with gfx.grass.light the blades reflect 0.6 of the colours of their kinds (grass_plant.glsl), so does the grass far away
 		if (flags.y > 0.5)
-			kindcolour.rgb = pow(kindcolour.rgb, vec3(2.2));
+			kindcolour.rgb *= 0.6;
 		// a kind not drawn (or none) has no distances
 		if (kindcolour.a < 0.5)
 			continue;
