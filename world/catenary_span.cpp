@@ -529,7 +529,7 @@ hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
 
 // przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków
 void
-catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, glm::dvec3 const *Rope2, bool const *Rope2set, double const *Spread, double const *Pull ) {
+catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, catenary_span_extras const &Extra ) {
 
     // przęsło wczytane od nowa (edytor, catenary_span_reload): bank brył przechodzi na nowy opis, bryły zrobią się od nowa
     solid_bank bank;
@@ -546,11 +546,11 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     auto span { std::make_shared<catenary_span>() };
     span->symbol = Symbol;
     span->solidbank = bank;
-    for( int end = 0; end < 2 && Rope2 != nullptr && Rope2set != nullptr; ++end ) {
-        span->rope2set[ end ] = Rope2set[ end ];
-        span->rope2[ end ] = catenary::vec3 { Rope2[ end ].x, Rope2[ end ].y, Rope2[ end ].z };
+    for( int end = 0; end < 2 && Extra.rope2 != nullptr && Extra.rope2set != nullptr; ++end ) {
+        span->rope2set[ end ] = Extra.rope2set[ end ];
+        span->rope2[ end ] = catenary::vec3 { Extra.rope2[ end ].x, Extra.rope2[ end ].y, Extra.rope2[ end ].z };
     }
-    if( Spread != nullptr ) { span->spread[ 0 ] = Spread[ 0 ]; span->spread[ 1 ] = Spread[ 1 ]; }
+    if( Extra.spread != nullptr ) { span->spread[ 0 ] = Extra.spread[ 0 ]; span->spread[ 1 ] = Extra.spread[ 1 ]; }
     Traction.m_catenaryspan = span;
     if( false == Global.CatenaryProcedural ) { return; }
 
@@ -565,8 +565,8 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
     if( Traction.iNumSections == 0 ) { return; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
-    if( Pull != nullptr && Pull[ 1 ] > length + 0.01 ) {
-        hang_pulled( *span, Pull, length );
+    if( Extra.pull != nullptr && Extra.pull[ 1 ] > length + 0.01 ) {
+        hang_pulled( *span, Extra.pull, length );
         return;
     }
     span->hangergaps = registry.hanger_gaps( span->definition->hanger_table, length );
