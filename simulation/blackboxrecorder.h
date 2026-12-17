@@ -95,6 +95,9 @@ private:
 
 	void open();
 	void write_map();
+	void write_tracks();
+	void write_signals();
+	void write_stop_points();
 	static std::vector<std::pair<glm::dvec3, float>> stop_point_headings();
 	void write_cab();
 	// with the physics logs off, the line of the log of the driver the user is with, to its log, physicslog/<vehicle>.dat,
