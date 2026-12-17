@@ -14,9 +14,12 @@
 #ifndef TREE_SWAY_GLSL
 #define TREE_SWAY_GLSL
 
+#include "wind_gust.glsl"
+
 // the displacement of a vertex in the space of the view, m. Userdata: the userdata of the vertex; Mv: the modelview of its instance;
-// Wind: tree_wind, or tree_wind_past for where the vertex was in the frame the velocities point to
-vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind)
+// Wind: tree_wind, or tree_wind_past for where the vertex was in the frame the velocities point to; Scroll: the gusts carried as far
+// as in that frame (wind_gust.glsl)
+vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind, vec2 scroll)
 {
 	if ((swaying < 0.5) || (userdata.x + userdata.y <= 0.0))
 		return vec3(0.0);
@@ -35,13 +38,19 @@ vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind)
 	// the crown leans with the wind, the more the stronger it blows (as the square of the speed, up to 1.6 times the lean at 10 m/s),
 	// and swings about the lean, slowly, with the gusts, each tree hurrying and tarrying in its own time
 	float strength = min(speed * speed / 100.0, 1.6);
-	float gust = 0.8 + 0.2 * sin(time * 0.31 + apart);
+	// with gfx.wind.gusts in the gusts of the field the grass sways in too (wind_gust.glsl): a lull bends the crown a third as
+	// far as a gust, a gust no further than the tree's own gusts did (trees::sway_reach())
+	bool infield = wind_gusts();
+	float gust = infield ? 0.3 + 0.7 * wind_gust_at(mod(camera_hi.xz, 256.0) + place.xz, scroll) : 0.8 + 0.2 * sin(time * 0.31 + apart);
 	float swing = sin(time * 1.4 + apart + 0.9 * sin(time * 0.23 + pace));
 	vec3 shift = along * (userdata.x * strength * gust * (0.6 + 0.4 * swing));
 	// the leaves and the twigs flutter fast, across the wind and up and down, each in its own phase; at most 1.5 times the flutter
 	// at 8 m/s
 	vec3 side = cross(vec3(0.0, 1.0, 0.0), along);
 	float flutter = userdata.y * min(speed / 8.0, 1.5) * sin(time * 7.0 + 18.849556 * userdata.z + apart);
+	// a gust of the field shakes the leaves harder
+	if (infield)
+		flutter *= gust;
 	shift += (side * 0.6 + vec3(0.0, 0.8, 0.0)) * flutter;
 	// out of the world into the view of the pass: inv_view is a rotation, its transpose the rotation back
 	return transpose(mat3(inv_view)) * shift;
@@ -50,7 +59,7 @@ vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind)
 // the displacement of a vertex in this frame
 vec3 tree_sway(vec4 userdata, mat4 mv)
 {
-	return tree_sway_at(userdata, mv, tree_wind);
+	return tree_sway_at(userdata, mv, tree_wind, wind_gust.xy);
 }
 
 #endif

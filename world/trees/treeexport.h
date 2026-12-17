@@ -70,8 +70,10 @@ inline constexpr float sway_period{628.318530718f};
 // the farthest the wind takes a vertex from where it stands, m, whatever the wind and the time: what the bounds a tree is culled
 // with are widened by
 float sway_reach(glm::vec4 const &Userdata);
-// where the wind takes a vertex, m, in the world (y up). Wind: m/s; Time: s; Place: of the tree in the world, x and z
-glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float Time, glm::vec2 const &Place);
+// where the wind takes a vertex, m, in the world (y up). Wind: m/s; Time: s; Place: of the tree in the world, x and z; Gust: how
+// much of a gust of the field the grass sways in too blows at the tree (gfx.wind.gusts, wind::Gust()), 0..1, or below 0 for the
+// gusts of each tree of its own, as before
+glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float Time, glm::vec2 const &Place, float Gust = -1.f);
 
 // a submodel of a tree of the generator written once and drawn from both sides, its faces not culled: the leaves and the twigs of a
 // bare crown, lit as one body (mesh_part::lit_as_crown). Submodel: its name as write_t3d() gives it

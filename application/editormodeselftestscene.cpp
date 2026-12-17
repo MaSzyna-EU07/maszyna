@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
@@ -647,6 +648,10 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double seconds{0.0};
 		words >> seconds;
 		Timer::set_time(Timer::GetTime() + seconds);
+		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
+		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
+		for (int step = 0; step < steps; ++step)
+			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}

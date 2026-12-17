@@ -26,6 +26,8 @@ layout(location = 5) out vec4 f_clip_future_pos;
 layout(location = 6) out vec4 f_canopy;
 layout(location = 7) out vec4 UserData;
 
+#include "wind_gust.glsl"
+
 const int ARCHETYPE_BLADE = 0;
 const int ARCHETYPE_CEREAL = 1;
 const int ARCHETYPE_AWNED = 2;
@@ -412,7 +414,12 @@ void main()
 
 	// the lean of the blade and the wind: a steady push along it, with gusts running across the field, and a flutter
 	vec2 lean = vec2(cos(leanrandom), sin(leanrandom)) * (shape.w * (0.4 + 0.6 * leanamount));
-	float gust = 0.5 + 0.5 * sin(grass_wind.w * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
+	// with gfx.wind.gusts in the field of gusts the trees sway in too (wind_gust.glsl), else in waves of the chunk's own
+	float gust;
+	if (wind_gusts())
+		gust = wind_gust_at(gust_place(mat3(inv_view) * (modelview * vec4(root, 1.0)).xyz), wind_gust.xy);
+	else
+		gust = 0.5 + 0.5 * sin(grass_wind.w * 0.9 - dot(root.xz, grass_wind.xy) * 0.12);
 	float flutter = sin(grass_wind.w * (2.0 + phase) + phase * 6.2831853);
 	vec2 sway = grass_wind.xy * grass_wind.z * (0.15 + 0.45 * gust + 0.08 * flutter);
 	vec2 bend = lean + sway;

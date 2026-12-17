@@ -10,6 +10,7 @@
 #include "world/trees/treemodels.h"
 #include "world/trees/treepool.h"
 #include "world/trees/treetexture.h"
+#include "world/windgust.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1049,9 +1050,12 @@ float checkSway(trees::tree_mesh const &Mesh, trees::species const &Species, flo
 			{
 				auto const time{static_cast<float>(index % 613) * 1.027f};
 				glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
-				auto const shift{trees::sway_shift(userdata, wind, time, place)};
-				REQUIRE(finite(shift));
-				REQUIRE(glm::length(shift) <= reach + 1e-4f);
+				for (auto const gust : {-1.f, 0.f, 0.37f, 1.f})
+				{
+					auto const shift{trees::sway_shift(userdata, wind, time, place, gust)};
+					REQUIRE(finite(shift));
+					REQUIRE(glm::length(shift) <= reach + 1e-4f);
+				}
 			}
 		}
 	}
@@ -1118,6 +1122,71 @@ TEST_CASE("treegenx: the sway is the same wherever the camera is, begins anew wh
 	std::ranges::sort(leans);
 	CHECK(leans.back() - leans.front() > 0.05f);
 	CHECK(std::ranges::adjacent_find(leans, [](float const One, float const Other) { return std::abs(One - Other) < 1e-5f; }) == leans.end());
+}
+
+TEST_CASE("wind: the trees and the grass sway in one field of gusts, which the wind carries (gfx.wind.gusts)")
+{
+	// a lull somewhere and a gust somewhere, never out of 0..1, and the same field a whole period of it away, so a place less
+	// the whole periods of the camera's is the same place
+	auto lowest{1.f};
+	auto highest{0.f};
+	auto const period{static_cast<float>(wind::gustPeriod)};
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			glm::vec2 const place{static_cast<float>(x) * 4.03f, static_cast<float>(z) * 3.97f};
+			auto const gust{wind::Gust(place)};
+			REQUIRE(gust >= 0.f);
+			REQUIRE(gust <= 1.f);
+			lowest = std::min(lowest, gust);
+			highest = std::max(highest, gust);
+			CHECK(std::abs(wind::Gust(place + glm::vec2{period * 3.f, -period * 7.f}) - gust) < 2e-3f);
+			// smooth: a blade a few centimetres on has all but the same gust
+			CHECK(std::abs(wind::Gust(place + glm::vec2{0.05f, -0.04f}) - gust) < 0.01f);
+		}
+	}
+	CHECK(lowest < 0.05f);
+	CHECK(highest > 0.95f);
+	// the gusts are tens of metres across: a few metres on the field is much the same, fifty metres on it's another
+	auto near{0.f};
+	auto far{0.f};
+	for (int step = 0; step < 100; ++step)
+	{
+		glm::vec2 const place{static_cast<float>(step) * 7.3f, static_cast<float>(step % 13) * 17.1f};
+		near += std::abs(wind::Gust(place + glm::vec2{3.f, 0.f}) - wind::Gust(place));
+		far += std::abs(wind::Gust(place + glm::vec2{50.f, 0.f}) - wind::Gust(place));
+	}
+	CHECK(near < 10.f);
+	CHECK(far > 20.f);
+	CHECK(far > near * 3.f);
+
+	// carried by the wind, wrapped to the period without a jump: a place downwind later has the gust a place upwind had before
+	glm::vec3 const blowing{3.f, 0.f, -4.f};
+	glm::dvec2 scroll{250.0, 2.0};
+	glm::dvec2 const start{scroll};
+	for (int step = 0; step < 600; ++step)
+	{
+		scroll = wind::Carried(scroll, blowing, 1.0 / 60.0);
+		REQUIRE(scroll.x >= 0.0);
+		REQUIRE(scroll.x < wind::gustPeriod);
+		REQUIRE(scroll.y >= 0.0);
+		REQUIRE(scroll.y < wind::gustPeriod);
+	}
+	glm::vec2 const upwind{40.f, 60.f};
+	glm::vec2 const downwind{upwind + glm::vec2{blowing.x, blowing.z} * 10.f};
+	CHECK(wind::Gust(downwind - glm::vec2{scroll}) == doctest::Approx(wind::Gust(upwind - glm::vec2{start})).epsilon(0.01));
+	// no wind: the gusts stand
+	CHECK(wind::Carried(start, glm::vec3{0.f}, 10.0) == start);
+
+	// a tree and the grass beside it: a tree in a gust leans further than in a lull, the same tree, the same moment
+	glm::vec4 const leaf{0.4f, 0.05f, 0.37f, 2.f};
+	glm::vec3 const blow{6.f, 0.f, -8.f};
+	auto const lull{trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, 0.f)};
+	auto const gusting{trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, 1.f)};
+	CHECK(glm::dot(gusting, blow) > glm::dot(lull, blow) * 2.f);
+	// below 0: the tree's own gusts, as before
+	CHECK(trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, -1.f) == trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}));
 }
 
 TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on every compiler")

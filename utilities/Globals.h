@@ -689,6 +689,10 @@ struct global_settings {
     // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
     // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
     bool treegenx_lodfade = false;
+    // gfx.wind.gusts: the trees of TreeGenX and the grass sway in one field of gusts which the wind carries over the land
+    // (world/windgust.h), a gust running through a field and the crowns beside it at once. off: each tree in gusts of its own and the
+    // grass in waves of its own, as before
+    bool gfxWindGusts = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

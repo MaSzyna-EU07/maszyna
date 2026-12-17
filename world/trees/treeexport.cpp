@@ -192,7 +192,7 @@ float sway_reach(glm::vec4 const &Userdata)
 	return std::max(Userdata.x, 0.f) * sway_bend_most + std::max(Userdata.y, 0.f) * sway_flutter_most;
 }
 
-glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float const Time, glm::vec2 const &Place)
+glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float const Time, glm::vec2 const &Place, float const Gust)
 {
 	// tree_sway.glsl, line by line
 	if (Userdata.x + Userdata.y <= 0.f)
@@ -205,11 +205,14 @@ glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float con
 	auto const apart{glm::dot(Place, glm::vec2{17.f, 23.f} * turn) + 1.7f * std::sin(glm::dot(Place, glm::vec2{-29.f, 13.f} * turn))};
 	auto const pace{glm::dot(Place, glm::vec2{11.f, -31.f} * turn)};
 	auto const strength{std::min(speed * speed / 100.f, sway_bend_most)};
-	auto const gust{0.8f + 0.2f * std::sin(Time * 0.31f + apart)};
+	auto const infield{Gust >= 0.f};
+	auto const gust{infield ? 0.3f + 0.7f * Gust : 0.8f + 0.2f * std::sin(Time * 0.31f + apart)};
 	auto const swing{std::sin(Time * 1.4f + apart + 0.9f * std::sin(Time * 0.23f + pace))};
 	auto shift{along * (Userdata.x * strength * gust * (0.6f + 0.4f * swing))};
 	auto const side{glm::cross(glm::vec3{0.f, 1.f, 0.f}, along)};
-	auto const flutter{Userdata.y * std::min(speed / 8.f, sway_flutter_most) * std::sin(Time * 7.f + 18.849556f * Userdata.z + apart)};
+	auto flutter{Userdata.y * std::min(speed / 8.f, sway_flutter_most) * std::sin(Time * 7.f + 18.849556f * Userdata.z + apart)};
+	if (infield)
+		flutter *= gust;
 	shift += (side * 0.6f + glm::vec3{0.f, 0.8f, 0.f}) * flutter;
 	return shift;
 }

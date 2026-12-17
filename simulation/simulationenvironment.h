@@ -62,6 +62,13 @@ public:
     inline auto const &
         wind() const {
             return m_wind.vector; }
+    // the wind and its gusts moved on by so many seconds of the simulation: by update() each frame, and by the self-test of the
+    // editor (simtime), where the simulation time stands
+    void StepWind( float seconds );
+    // how far the wind has carried the gusts the trees and the grass sway in (wind::Carried(), gfx.wind.gusts)
+    inline auto const &
+        GustScroll() const {
+            return gustScroll; }
     inline auto const &
         wind_azimuth() const {
             return m_wind.azimuth; }
@@ -92,7 +99,7 @@ private:
         glm::vec3 vector;
     };
 // methods
-    void update_wind();
+    void update_wind( float timedelta );
     void update_described_wind( float const Timedelta );
 // members
     CSkyDome m_skydome;
@@ -106,6 +113,7 @@ private:
     basic_precipitation m_precipitation;
     sound_source m_rainsound { sound_placement::external, -1 };
     basic_wind m_wind;
+    glm::dvec2 gustScroll { 0.0 };
     world_weather m_weather;
 };
 
