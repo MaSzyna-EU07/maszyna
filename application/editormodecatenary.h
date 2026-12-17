@@ -617,11 +617,20 @@ struct catenary_editor
 	void catenary_release();
 	void catenary_gantry_hangers(std::size_t const Gantry, std::vector<std::pair<std::size_t, catenary::suspension>> &Hangers) const;
 	bool catenary_delete_selected();
+	bool catenary_delete_anchor_picked();
+	bool catenary_delete_gantry_selected();
+	void catenary_delete_leave_chains(std::size_t Index);
+	void catenary_delete_leave_umbrella(std::size_t Index);
+	void catenary_delete_hand_over_pole(std::size_t Index);
+	void catenary_delete_free_anchors(std::size_t Index);
 	// the whole chain at once: its poles (those no other chain uses), its anchors and the chain itself, one step of the undo
 	void catenary_chain_delete_all(std::size_t Chain);
 	void catenary_anchor_remove_named(std::string const &Name, std::string const &File, int Group);
 	bool catenary_pole_remove_named(std::string const &Name, std::string const &File);
 	bool catenary_undo();
+	void catenary_undo_change(catenary_change const &Change);
+	void catenary_undo_gantry(catenary_change const &Change);
+	void catenary_undo_chain(catenary_change const &Change);
 	void render_catenary_ui();
 	bool render_catenary_catalog_ui();
 	void render_catenary_chain_ui();
