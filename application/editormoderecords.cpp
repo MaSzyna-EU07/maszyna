@@ -292,7 +292,7 @@ void editor_mode::records_to_history()
 
 // the switch is kept in the scenery with its type: of the catalogue template, of the switch of the scenery it was copied
 // from, or measured; on a curve it is an arc switch, one-sided when it diverges to the side the curve turns to
-void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape)
+void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape) const
 {
 	if (Track.eType != tt_Switch || Track.m_paths.size() < 2 || Track.name().empty() || scene::Layers.empty())
 		return;
@@ -306,7 +306,7 @@ void editor_mode::record_switch(TTrack &Track, editor_track::switch_template con
 }
 
 // a double switch is kept as one record of its two switches, with the type, the size and the side of the first one
-void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape)
+void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const
 {
 	if (First.eType != tt_Switch || Second.eType != tt_Switch || First.m_paths.size() < 2 || First.name().empty() || Second.name().empty() || scene::Layers.empty())
 		return;
@@ -319,7 +319,7 @@ void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::swi
 	switch_store::put(entry, alignment_store::layer_of(First));
 }
 
-void editor_mode::record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape)
+void editor_mode::record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const
 {
 	if (Switches.empty() || Switches.front()->eType != tt_Switch || Switches.front()->m_paths.size() < 2 || scene::Layers.empty())
 		return;
@@ -454,7 +454,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	return slip;
 }
 
-std::vector<TTrack *> editor_mode::slip_taken_out(slip_set const &Slip, bool const Throughs)
+std::vector<TTrack *> editor_mode::slip_taken_out(slip_set const &Slip, bool const Throughs) const
 {
 	switch_store::forget(Slip.record.name);
 	auto const &style{*Slip.switches.front()};
@@ -516,7 +516,7 @@ std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }
 
-void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle)
+void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle) const
 {
 	if (Parts.empty() || scene::Layers.empty())
 		return;

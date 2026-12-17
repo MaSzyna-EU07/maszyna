@@ -2019,7 +2019,7 @@ void catenary_editor::catenary_file_follow()
 }
 
 // the file given by the user is kept for the scenery (eu07_editor.ini); Save: written to the disk at once
-void catenary_editor::catenary_file_store(bool const Save)
+void catenary_editor::catenary_file_store(bool const Save) const
 {
 	auto const &tool{m_catenary};
 	EditorSettings.catenary_file(Global.SceneryFile, tool.file_own ? std::string{tool.file} : std::string{});
@@ -6534,7 +6534,7 @@ earthing_joint earthing_joint_of(std::string const &File, std::vector<std::strin
 // joining two sections of the same line (earthing, LPN, feeder) into one (Jan 2026-12-06: not everyone builds a whole run at once
 // or clicks pole by pole where no way is found): the nearest ends meet, the poles between them on the way through the chains when
 // there is one, otherwise straight; the result is a list of poles in the first one, the other one goes
-bool catenary_editor::earthing_join(std::size_t const Index, std::size_t const Other)
+bool catenary_editor::earthing_join(std::size_t const Index, std::size_t const Other) const
 {
 	auto const *one{catenary_earthing_get(Index)};
 	auto const *two{catenary_earthing_get(Other)};
@@ -7960,7 +7960,7 @@ void catenary_editor::render_new_disconnector()
 
 // the sliders of the places where the leads of a disconnector clamp onto the wires of its chains, "from" and "to" (not for the
 // feeder cable): metres from the pole along the span, negative - in the span on the other side of the pole
-void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, catenary::disconnector const &Data)
+void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, catenary::disconnector const &Data) const
 {
 	auto const slider = [Index, &Data](char const *Label, double catenary::disconnector::*Member, bool const To) {
 		auto at{static_cast<float>(Data.*Member)};

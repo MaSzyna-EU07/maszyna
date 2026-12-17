@@ -2469,7 +2469,7 @@ std::optional<std::uint32_t> eu07m_model_panel::cabLampPart() const
 	return canHoldLight(index) ? std::optional{index} : std::nullopt;
 }
 
-void eu07m_model_panel::renderCabLights()
+void eu07m_model_panel::renderCabLights() const
 {
 	auto *train{cabTrain()};
 	if (train == nullptr)

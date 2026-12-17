@@ -1177,7 +1177,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 
-void terrain_streamer::upload_shape_material(editor_terrain &Chunk)
+void terrain_streamer::upload_shape_material(editor_terrain &Chunk) const
 {
 	if (Chunk.m_section == nullptr)
 		return;

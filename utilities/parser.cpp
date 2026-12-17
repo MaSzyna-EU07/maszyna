@@ -821,7 +821,7 @@ void cParser::startRecording(parser_tape::writer &Tape)
 	Tape.begin(Name(), parser_state(*this));
 }
 
-void cParser::recordFile(std::string const &Name)
+void cParser::recordFile(std::string const &Name) const
 {
 	if (m_recorder != nullptr && mIncludeTape == nullptr)
 	{
@@ -850,7 +850,7 @@ void cParser::SkipUntil(std::string_view const Endmark)
 	}
 }
 
-void cParser::recordToken(std::string const &Token)
+void cParser::recordToken(std::string const &Token) const
 {
 	if (Token.empty() || mIncludeTape != nullptr)
 	{

@@ -79,7 +79,7 @@ class image_cache
 		unsigned int generation{0};
 	};
 	void work();
-	void release(entry &Entry);
+	void release(entry &Entry) const;
 	// members
 	std::unordered_map<std::string, entry> m_entries;
 	std::uint64_t m_frame{0};

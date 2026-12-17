@@ -332,7 +332,7 @@ class terrain_streamer
 	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
 	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
-	void upload_shape_material(editor_terrain &Chunk);
+	void upload_shape_material(editor_terrain &Chunk) const;
 	// takes the chunk out of the scene, its geometry slot and material given back
 	void undraw(editor_terrain &Chunk);
 	void request_mesh(editor_terrain &Chunk, int const Stride, double const Priority);

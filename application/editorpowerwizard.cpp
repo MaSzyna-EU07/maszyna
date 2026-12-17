@@ -328,7 +328,7 @@ void power_luminaire_wizard::render_source()
 		ImGui::TextWrapped("%s", STR_C("This source is in the catalogue already: its link and title are kept."));
 }
 
-bool power_luminaire_wizard::render_add()
+bool power_luminaire_wizard::render_add() const
 {
 	ImGui::Separator();
 	std::string problem;

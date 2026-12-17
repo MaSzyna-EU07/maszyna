@@ -174,7 +174,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PopStyleVar();
 }
 
-std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str)
+std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str) const
 {
 	std::vector<search_info> info_list;
 	std::istringstream query_stream(ToLower(str));
@@ -262,7 +262,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 	return alternative_present ? !any : false;
 }
 
-bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable)
+bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable) const
 {
 	ImGui::PushID(pickable);
 

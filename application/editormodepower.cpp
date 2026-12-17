@@ -1761,7 +1761,7 @@ bool power_editor::render_lamp(powerpole_node &Pole, int const Index)
 	return changed;
 }
 
-void power_editor::luminaire_choice(char const *Id, int &Chosen)
+void power_editor::luminaire_choice(char const *Id, int &Chosen) const
 {
 	auto const &luminaires{PowerlineCatalogue().Luminaires()};
 	std::vector<bool> listed;
@@ -2128,7 +2128,7 @@ void editor_mode::power_choose_tool(int const Tool)
 	power_tool().choose_tool(static_cast<power_editor::tool>(Tool));
 }
 
-void editor_mode::power_leave()
+void editor_mode::power_leave() const
 {
 	if (m_power_editor)
 		m_power_editor->leave();

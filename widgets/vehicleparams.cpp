@@ -57,7 +57,7 @@ void screen_window_callback(ImGuiSizeCallbackData *data)
 	data->DesiredSize.y = data->DesiredSize.x * (float)config->size.y / (float)config->size.x;
 }
 
-void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color)
+void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color) const
 {
 	if (pos.x != -1.0f)
 	{

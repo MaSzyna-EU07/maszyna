@@ -272,7 +272,7 @@ void image_cache::clear()
 	m_entries.clear();
 }
 
-void image_cache::release(entry &Entry)
+void image_cache::release(entry &Entry) const
 {
 	if (Entry.texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
 	{

@@ -439,7 +439,7 @@ class eu07m_model_panel
 	// the cab its lamp, else the nearest one; none when the model has no lighting
 	std::optional<std::uint32_t> lightingParent(std::optional<std::uint32_t> Clicked, glm::dvec3 const &Point) const;
 	// the switches of the lights of the cab it has (TTrain::cab_light), under the choice of the cab
-	void renderCabLights();
+	void renderCabLights() const;
 	// the cabs of the vehicle to pick from, those its .mmd defines, when it has more than one
 	void renderCabChoice(TDynamicObject &Vehicle);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
