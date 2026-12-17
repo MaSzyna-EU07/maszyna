@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtestrules.h"
 
 #include "simulation/simulationsnapshot.h"
+#include "utilities/Globals.h"
 
 #include <charconv>
 #include <cmath>
@@ -98,6 +99,8 @@ std::string combinationError(test_command_line const &Options)
 		return "--player-settings needs --build-caches";
 	if (Options.reuse_segments && Options.build_caches.empty())
 		return "--reuse-segments needs --build-caches";
+	if (Options.world_source_only && Options.build_caches.empty())
+		return "--world-source-only needs --build-caches";
 	// the terrain is a part of what the caches hold, and the run without the assets leaves it out
 	if (Options.no_assets && false == Options.build_caches.empty())
 		return "--build-caches loads the assets, it can't go with --test-no-assets";
@@ -146,6 +149,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		else if (option == "--reuse-segments")
 		{
 			result.reuse_segments = true;
+		}
+		else if (option == "--world-source-only")
+		{
+			result.world_source_only = true;
 		}
 		else if (option == "--build-caches")
 		{
@@ -276,6 +283,38 @@ std::vector<std::string> cache_build_arguments(std::string_view const Scenario, 
 	arguments.emplace_back("--reuse-segments");
 	if (Keepbinaryterrain)
 		arguments.emplace_back("--keep-binary-terrain");
+	return arguments;
+}
+
+void apply_cache_build_settings(global_settings &Settings)
+{
+	if (false == Settings.test.build_caches)
+		return;
+	// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
+	// (world.source), and the terrain isn't left out (test.noassets)
+	Settings.world_binary = true;
+	Settings.world_source = false;
+	Settings.test.no_assets = false;
+	// world.terrain stays as the settings give it: with it the cache of the shapes is written beside the logic cache, the same as a
+	// player's game writes, as the null renderer describes the textures the shapes follow as the others read them
+	if (Settings.test.world_source_only)
+	{
+		// the pass which writes the packages of the source: loaded without world.terrain, as a world.source load reads them, and
+		// logged to files of its own, as the run which started it has log.txt open
+		Settings.world_terrain = false;
+		Settings.MultipleLogs = true;
+	}
+}
+
+bool source_pass_wanted(global_settings const &Settings)
+{
+	return Settings.test.build_caches && false == Settings.test.world_source_only && Settings.world_terrain;
+}
+
+std::vector<std::string> source_pass_arguments(std::span<std::string const> const Arguments)
+{
+	std::vector<std::string> arguments{Arguments.begin(), Arguments.end()};
+	arguments.emplace_back("--world-source-only");
 	return arguments;
 }
 

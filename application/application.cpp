@@ -1540,6 +1540,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
+	Global.test.world_source_only = testcommandline.world_source_only;
+	if (Global.test.build_caches)
+		Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
@@ -1633,7 +1636,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings" || token == "--world-source-only")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1930,7 +1933,7 @@ void eu07_application::select_gfx_backend()
 	}
 	else if (Global.GfxRenderer == "null")
 	{
-		// draws nothing and loads no textures (test mode)
+		// draws nothing (test mode): reads the materials and what the texture files say of them, with no texture made
 		m_gfxbackend = factory->backend("null");
 	}
 

@@ -686,6 +686,31 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 	return result;
 }
 
+std::array<std::string, 2> MaterialShaderFiles(shader_api const api, std::string const &name, std::string const &basedir)
+{
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	auto const ownvertex{std::filesystem::exists(directory + "mat_" + name + ".vert")};
+	return {ownvertex ? "mat_" + name + ".vert" : std::string("vertex.vert"), "mat_" + name + ".frag"};
+}
+
+shader_program MaterialShaderDirectives(shader_api const api, std::string const &name, std::string const &basedir)
+{
+	shader_program program;
+	program.name = name;
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	for (auto const &file : MaterialShaderFiles(api, name, basedir))
+	{
+		auto const source{preprocess_shader(api, file, {}, {}, true, basedir)};
+		if (std::string reason; (false == source.has_source) && load_shader_binary(source, reason).empty())
+		{
+			throw shader_exception("cannot read shader: " + directory + file);
+		}
+		program.texture_conf.insert(source.texture_conf.begin(), source.texture_conf.end());
+		program.param_conf.insert(source.param_conf.begin(), source.param_conf.end());
+	}
+	return program;
+}
+
 std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words)
 {
 	constexpr std::uint32_t opVariable{59};

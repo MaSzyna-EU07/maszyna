@@ -136,6 +136,10 @@ struct global_settings {
         // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
         // editor's compile after a save); without it the caches are made whole
         bool reuse_segments{ false };
+        // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
+        bool world_source_only{ false };
+        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        std::vector<std::string> arguments;
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save

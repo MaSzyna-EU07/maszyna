@@ -1141,9 +1141,15 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
-   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
-   caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
+   failed. With `world.terrain` it writes the cache of the shapes beside them, which its tape goes with: the null renderer of
+   the run reads the materials and what the files of their textures say of them (alpha, clamping) as the renderers drawing them do,
+   with no texture made, so the cache is the one a player's start writes. Its packages then come from a pass of their own, the
+   program started again with `--world-source-only` ahead of the load, which loads the scenario without `world.terrain`, as a
+   `world.source` load that reads them does, and writes only them: the tape with the shapes kept off it gives no package of the
+   maps holding shapes, and those it gives would carry the settings of another load. The pass logs to its own files in `logs/`,
+   and its `run again` ends the run. A scenery the game would give an `.sbt` gets it first:
+   that run ends with 16, "run again", and the next records the
+   caches for a load with it, then removes it; a player's first start writes its
    own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,

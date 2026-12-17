@@ -108,19 +108,7 @@ void apply_test_mode_settings()
 #endif
 	Global.iMultiplayer = 0;
 	Global.exec_on_exit.clear();
-	if (Global.test.build_caches)
-	{
-		// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
-		// (world.source), and the terrain isn't left out (test.noassets)
-		Global.world_binary = true;
-		Global.world_source = false;
-		Global.test.no_assets = false;
-		// nor with world.terrain: its tape is replayed only with its cache of the shapes, which follows the textures (the translucency
-		// of a shape, the clamping of its texture coordinates) and so goes with the renderer. this run loads no textures (null), so a
-		// player's game would take neither cache and record both again. the package carries the caches of a load without it, which
-		// a player's game with it records on its first start, as it does without a package
-		Global.world_terrain = false;
-	}
+	apply_cache_build_settings(Global);
 	// nor the weather model: the eu07.ini of whoever runs the test mustn't decide its result (the live weather would put the date
 	// and the clock of the system in place of the scenario's, the weather in the physics would change the braking the test checks).
 	// global_settings::FinalizeConfig() does the same after every parse, a config block of the scenery included
