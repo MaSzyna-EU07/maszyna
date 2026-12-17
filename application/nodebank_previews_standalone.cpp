@@ -291,6 +291,10 @@ bool render_in_a_season(TAnimModel &Instance, preview_settings const &Settings, 
 	std::array<char const *, 4> const seasons{"summer:", "winter:", "spring:", "autumn:"};
 	auto const season{Global.Season};
 	auto const drawn{std::ranges::any_of(seasons, [&](char const *Season) {
+		if (season == Season)
+		{
+			return false; // drawn in it already
+		}
 		Global.Season = Season;
 		Instance.on_season_update();
 		return GfxRenderer->Render_Preview(&Instance, Settings.resolution, Settings.margin, Settings.shadows, Image);
