@@ -148,6 +148,61 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 	return std::clamp(length * Track.Length() / std::max(total, 1e-6), 0.0, Track.Length());
 }
 
+std::vector<std::string> trainset_text(std::string const &trackname, char const *timetable_text, double const offset, double const velocity, bool const against, std::string const &nodes)
+{
+	std::string timetable{timetable_text};
+	timetable.erase(std::ranges::remove_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; }).begin(), timetable.end());
+	std::vector<std::string> lines;
+	lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + trackname + " " + to_string(offset, 2) + " " + to_string(velocity, 0));
+	if (against)
+		lines.emplace_back("reversed");
+	std::istringstream stream{nodes};
+	for (std::string line; std::getline(stream, line);)
+		if (false == line.empty())
+			lines.push_back(line);
+	lines.emplace_back("endtrainset");
+	return lines;
+}
+
+// what is told once the trainset stands on the track
+std::string placed_status(std::string const &head, int const behind, std::string const &trackname)
+{
+	if (behind > 0)
+		return format(STR_P("%s and %d vehicle behind it stand on %s", "%s and %d vehicles behind it stand on %s", behind), head.c_str(), behind, trackname.c_str());
+	return format(STR_C("%s stands on %s"), head.c_str(), trackname.c_str());
+}
+
+std::string unused_vehicle_name(std::string const &stem, std::vector<std::string> const &names)
+{
+	std::string name;
+	for (int index = 1; index < 10000; ++index)
+	{
+		name = ToLower(std::format("editor_{}_{}", stem, index));
+		if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
+			break;
+	}
+	return name;
+}
+
+template <typename Tool, typename Vehicles>
+void describe_placement(Tool &tool, std::string const &head, Vehicles const &vehicles, double const offset, bool const against, std::string const &nodes)
+{
+	auto const trackname{name_of(*tool.track)};
+	auto const behind{static_cast<int>(vehicles.size()) - 1};
+	tool.status = placed_status(head, behind, trackname);
+	if (tool.write && tool.track->name().empty())
+		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
+	else if (tool.write)
+	{
+		typename Tool::trainset entry{head, tool.track->name(), trainset_text(tool.track->name(), tool.timetable, offset, tool.velocity, against, nodes)};
+		tool.trainsets.push_back(std::move(entry));
+		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
+	}
+	else
+		tool.status += ". " + std::string{STR_C("Only to drive, it isn't written to the scenery")};
+	WriteLog("Editor: " + tool.status, logtype::generic);
+}
+
 } // namespace
 
 void vehicle_tool::start(TTrack &Track, glm::dvec3 const &Point)
@@ -185,13 +240,7 @@ bool vehicle_tool::place()
 	{
 		auto const &item{train[i]};
 		auto const stem{item.vehicle->path.stem().generic_string()};
-		std::string name;
-		for (int index = 1; index < 10000; ++index)
-		{
-			name = ToLower(std::format("editor_{}_{}", stem, index));
-			if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
-				break;
-		}
+		auto const name{unused_vehicle_name(stem, names)};
 		names.push_back(name);
 		auto const leads{i == 0};
 		if (leads)
@@ -207,30 +256,7 @@ bool vehicle_tool::place()
 	}
 	tool.placed = head;
 	m_guide.first_step_done(editor_first_step::drive);
-	auto const trackname{name_of(*tool.track)};
-	auto const behind{static_cast<int>(vehicles.size()) - 1};
-	tool.status = behind > 0 ? format(STR_P("%s and %d vehicle behind it stand on %s", "%s and %d vehicles behind it stand on %s", behind), head.c_str(), behind, trackname.c_str()) : format(STR_C("%s stands on %s"), head.c_str(), trackname.c_str());
-	if (tool.write && tool.track->name().empty())
-		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
-	else if (tool.write)
-	{
-		std::string timetable{tool.timetable};
-		timetable.erase(std::ranges::remove_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; }).begin(), timetable.end());
-		vehicle_state::trainset entry{head, tool.track->name(), {}};
-		entry.lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + tool.track->name() + " " + to_string(offset, 2) + " " + to_string(tool.velocity, 0));
-		if (against)
-			entry.lines.emplace_back("reversed");
-		std::istringstream lines{nodes};
-		for (std::string line; std::getline(lines, line);)
-			if (false == line.empty())
-				entry.lines.push_back(line);
-		entry.lines.emplace_back("endtrainset");
-		tool.trainsets.push_back(std::move(entry));
-		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
-	}
-	else
-		tool.status += ". " + std::string{STR_C("Only to drive, it isn't written to the scenery")};
-	WriteLog("Editor: " + tool.status, logtype::generic);
+	describe_placement(tool, head, vehicles, offset, against, nodes);
 	return true;
 }
 

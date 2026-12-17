@@ -446,36 +446,44 @@ void circuit::solve_island( std::size_t const Island ) {
     m_regenscale[ Island ] = scale;
 }
 
+namespace {
+
+// prąd i wyjście zasilacza oraz jego wyłącznik szybki (wyzwolenie, przerwa do ponownego załączenia)
+void update_source( source &Item, double const V, double const Dt ) {
+    Item.current = ( Item.tripped || false == Item.conducting ) ? 0.0 : ( Item.voltage - V ) / Item.internal;
+    Item.output = Item.tripped ? 0.0 : V;
+    if( Item.tripped ) {
+        Item.timer += Dt;
+        if( Item.locked ? Item.timer >= Item.slow_timeout : Item.timer >= Item.fast_timeout ) {
+            Item.tripped = false;
+            Item.conducting = true;
+            if( Item.locked ) {
+                Item.locked = false;
+                Item.trips = 0;
+            }
+            Item.timer = 0.0;
+        }
+        return;
+    }
+    Item.timer += Dt;
+    // spokój dłużej niż długa przerwa: licznik ponownych załączeń od zera
+    if( Item.trips > 0 && Item.timer > Item.slow_timeout ) { Item.trips = 0; }
+    if( Item.trip_current > 0.0 && std::abs( Item.current ) > Item.trip_current ) {
+        Item.tripped = true;
+        Item.timer = 0.0;
+        ++Item.trips;
+        Item.locked = ( Item.trips > Item.repetition );
+    }
+}
+
+} // namespace
+
 void circuit::solve( double const Dt ) {
     if( false == m_islandsvalid ) { build_islands(); }
     for( std::size_t island = 0; island < m_islandnodes.size(); ++island ) { solve_island( island ); }
     // prądy zasilaczy i wyłączniki szybkie
     for( auto &item : m_sources ) {
-        auto const v { voltage( item.node ) };
-        item.current = ( item.tripped || false == item.conducting ) ? 0.0 : ( item.voltage - v ) / item.internal;
-        item.output = item.tripped ? 0.0 : v;
-        if( item.tripped ) {
-            item.timer += Dt;
-            if( item.locked ? item.timer >= item.slow_timeout : item.timer >= item.fast_timeout ) {
-                item.tripped = false;
-                item.conducting = true;
-                if( item.locked ) {
-                    item.locked = false;
-                    item.trips = 0;
-                }
-                item.timer = 0.0;
-            }
-            continue;
-        }
-        item.timer += Dt;
-        // spokój dłużej niż długa przerwa: licznik ponownych załączeń od zera
-        if( item.trips > 0 && item.timer > item.slow_timeout ) { item.trips = 0; }
-        if( item.trip_current > 0.0 && std::abs( item.current ) > item.trip_current ) {
-            item.tripped = true;
-            item.timer = 0.0;
-            ++item.trips;
-            item.locked = ( item.trips > item.repetition );
-        }
+        update_source( item, voltage( item.node ), Dt );
     }
     if( update_breakers( Dt ) ) { m_islandsvalid = false; }
 }

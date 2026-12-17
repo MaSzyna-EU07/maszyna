@@ -192,11 +192,45 @@ bool slip_part(TTrack const &Switch)
 	return towards_switch(Switch, Switch.m_paths[0].points[segment_data::point::end]) && towards_switch(Switch, Switch.m_paths[1].points[segment_data::point::end]);
 }
 
-} // namespace
-
-void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+void recordMeasured(TTrack *track, editor_track::switch_template const &shape)
 {
-	auto const templates{editor_track::standard_switch_templates()};
+	switch_store::record entry;
+	entry.kind = "switch";
+	entry.name = track->name();
+	entry.parts = {entry.name};
+	entry.radius = shape.radius;
+	entry.ratio = shape.ratio;
+	entry.source = "measured";
+	auto const rail{editor_track::rail_of(track)};
+	entry.rail = rail.empty() ? std::string{"-"} : rail;
+	switch_store::place(entry, *track);
+	switch_store::classify(entry, *track);
+	switch_store::put(entry, alignment_store::layer_of(*track));
+}
+
+template <typename Rep>
+editor_track::switch_template shapeOfSwitch(Rep &Report, std::vector<editor_track::switch_template> const &templates, int const found, switch_size const &size, TTrack *track)
+{
+	editor_track::switch_template shape;
+	if (found >= 0)
+	{
+		shape = templates[found];
+		++Report.designed;
+		++Report.types[shape.label.substr(0, shape.label.find("  "))];
+	}
+	else
+	{
+		shape.source = track;
+		shape.radius = nominal_radius(size.radius);
+		shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
+		++Report.measured;
+		++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
+	}
+	return shape;
+}
+
+std::vector<std::pair<int, switch_size>> plainSwitchSizes(std::vector<editor_track::switch_template> const &templates)
+{
 	std::vector<std::pair<int, switch_size>> sizes;
 	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
 	{
@@ -204,6 +238,15 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		if (shape.source == nullptr && false == shape.double_slip && false == shape.twofold())
 			sizes.emplace_back(i, size_of(shape.local[0], shape.local[1]));
 	}
+	return sizes;
+}
+
+} // namespace
+
+void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+{
+	auto const templates{editor_track::standard_switch_templates()};
+	auto const sizes{plainSwitchSizes(templates)};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (false == usable_switch(track))
@@ -230,21 +273,7 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		auto const size{size_of(main, branch)};
 		auto const movable{track->SwitchExtension != nullptr && track->SwitchExtension->m_movablenose};
 		auto const found{matching(templates, sizes, size, editor_track::rail_of(track), movable)};
-		editor_track::switch_template shape;
-		if (found >= 0)
-		{
-			shape = templates[found];
-			++Report.designed;
-			++Report.types[shape.label.substr(0, shape.label.find("  "))];
-		}
-		else
-		{
-			shape.source = track;
-			shape.radius = nominal_radius(size.radius);
-			shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
-			++Report.measured;
-			++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
-		}
+		auto const shape{shapeOfSwitch(Report, templates, found, size, track)};
 		if (false == named(*track))
 		{
 			// the record finds the switch by its name; the names of the scenery stay as they are
@@ -255,18 +284,7 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 			record_switch(*track, shape);
 		else if (Write)
 		{
-			switch_store::record entry;
-			entry.kind = "switch";
-			entry.name = track->name();
-			entry.parts = {entry.name};
-			entry.radius = shape.radius;
-			entry.ratio = shape.ratio;
-			entry.source = "measured";
-			auto const rail{editor_track::rail_of(track)};
-			entry.rail = rail.empty() ? std::string{"-"} : rail;
-			switch_store::place(entry, *track);
-			switch_store::classify(entry, *track);
-			switch_store::put(entry, alignment_store::layer_of(*track));
+			recordMeasured(track, shape);
 		}
 		++Report.recorded;
 	}

@@ -82,6 +82,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
+	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/scenemodelentries.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary

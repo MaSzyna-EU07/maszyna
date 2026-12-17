@@ -90,11 +90,107 @@ void mark(int &Pointing, int const Value)
 		Pointing = Value;
 }
 
+bool add_parts(std::vector<switch_design::part> &Parts)
+{
+	bool changed{false};
+	auto const radius{Parts.empty() ? 300.0 : std::max({std::abs(Parts.back().radius1), std::abs(Parts.back().radius2), 0.0})};
+	if (ImGui::SmallButton(STR_C("+ Straight")))
+	{
+		Parts.emplace_back(5.0, 0.0, 0.0);
+		changed = true;
+	}
+	item_tooltip("Adds a straight of 5 m at the end of the diverging track");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("+ Arc")))
+	{
+		auto const r{radius > 0.0 ? radius : 300.0};
+		Parts.emplace_back(20.0, r, r);
+		changed = true;
+	}
+	item_tooltip("Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("+ Transition curve")))
+	{
+		Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
+		changed = true;
+	}
+	item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
+	return changed;
+}
+
+bool edit_part(switch_design::part &part, int const i, bool const Editable, int &Pointing, int const Pointed, int &up, int &erase)
+{
+	bool changed{false};
+	char const *kinds[] = {STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
+	ImGui::PushID(i);
+	ImGui::AlignTextToFramePadding();
+	ImGui::Text("%d.", i + 1);
+	mark(Pointing, Pointed + i);
+	ImGui::SameLine();
+	auto kind{static_cast<int>(kind_of(part))};
+	ImGui::SetNextItemWidth(130.0f);
+	if (ImGui::Combo("##kind", &kind, kinds, 3))
+	{
+		set_kind(part, static_cast<part_kind>(kind));
+		changed = true;
+	}
+	item_tooltip("What this part of the diverging track is: a straight, an arc or a transition curve");
+	mark(Pointing, Pointed + i);
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(90.0f);
+	changed |= ImGui::InputDouble(STR_C("m##length"), &part.length, 0.0, 0.0, "%.3f");
+	mark(Pointing, Pointed + i);
+	item_tooltip("Length of the part, measured along it");
+	switch (static_cast<part_kind>(kind))
+	{
+	case part_kind::arc:
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		if (ImGui::InputDouble(STR_C("R##radius"), &part.radius1, 0.0, 0.0, "%.1f"))
+		{
+			part.radius2 = part.radius1;
+			changed = true;
+		}
+		mark(Pointing, Pointed + i);
+		item_tooltip("Radius of the arc in m; negative turns back towards the main track");
+		if (part.radius1 != 0.0)
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("%.3f°", glm::degrees(part.length / part.radius1));
+		}
+		break;
+	case part_kind::transition:
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		changed |= ImGui::InputDouble(STR_C("R from##radius1"), &part.radius1, 0.0, 0.0, "%.1f");
+		item_tooltip("Radius at the start of the transition curve in m, 0: from a straight");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		changed |= ImGui::InputDouble(STR_C("to##radius2"), &part.radius2, 0.0, 0.0, "%.1f");
+		item_tooltip("Radius at the end of the transition curve in m, 0: into a straight; the curvature changes evenly along it");
+		break;
+	default:
+		break;
+	}
+	if (Editable)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton("^") && i > 0)
+			up = i;
+		item_tooltip("Move the part up");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("x"))
+			erase = i;
+		item_tooltip("Remove the part");
+	}
+	ImGui::PopID();
+	return changed;
+}
+
 // the parts of the diverging track as a table; true when something changed
 bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool const Editable, int &Pointing, int const Pointed)
 {
 	bool changed{false};
-	char const *kinds[] = {STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
 	ImGui::PushID(Id);
 	if (false == Editable)
 		ImGui::BeginDisabled();
@@ -102,69 +198,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 	int up{-1};
 	for (int i = 0; i < static_cast<int>(Parts.size()); ++i)
 	{
-		auto &part{Parts[i]};
-		ImGui::PushID(i);
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text("%d.", i + 1);
-		mark(Pointing, Pointed + i);
-		ImGui::SameLine();
-		auto kind{static_cast<int>(kind_of(part))};
-		ImGui::SetNextItemWidth(130.0f);
-		if (ImGui::Combo("##kind", &kind, kinds, 3))
-		{
-			set_kind(part, static_cast<part_kind>(kind));
-			changed = true;
-		}
-		item_tooltip("What this part of the diverging track is: a straight, an arc or a transition curve");
-		mark(Pointing, Pointed + i);
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(90.0f);
-		changed |= ImGui::InputDouble(STR_C("m##length"), &part.length, 0.0, 0.0, "%.3f");
-		mark(Pointing, Pointed + i);
-		item_tooltip("Length of the part, measured along it");
-		switch (static_cast<part_kind>(kind))
-		{
-		case part_kind::arc:
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			if (ImGui::InputDouble(STR_C("R##radius"), &part.radius1, 0.0, 0.0, "%.1f"))
-			{
-				part.radius2 = part.radius1;
-				changed = true;
-			}
-			mark(Pointing, Pointed + i);
-			item_tooltip("Radius of the arc in m; negative turns back towards the main track");
-			if (part.radius1 != 0.0)
-			{
-				ImGui::SameLine();
-				ImGui::TextDisabled("%.3f°", glm::degrees(part.length / part.radius1));
-			}
-			break;
-		case part_kind::transition:
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			changed |= ImGui::InputDouble(STR_C("R from##radius1"), &part.radius1, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the start of the transition curve in m, 0: from a straight");
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			changed |= ImGui::InputDouble(STR_C("to##radius2"), &part.radius2, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the end of the transition curve in m, 0: into a straight; the curvature changes evenly along it");
-			break;
-		default:
-			break;
-		}
-		if (Editable)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton("^") && i > 0)
-				up = i;
-			item_tooltip("Move the part up");
-			ImGui::SameLine();
-			if (ImGui::SmallButton("x"))
-				erase = i;
-			item_tooltip("Remove the part");
-		}
-		ImGui::PopID();
+		changed = edit_part(Parts[i], i, Editable, Pointing, Pointed, up, erase) || changed;
 	}
 	if (up > 0)
 	{
@@ -177,30 +211,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 		changed = true;
 	}
 	if (Editable)
-	{
-		auto const radius{Parts.empty() ? 300.0 : std::max({std::abs(Parts.back().radius1), std::abs(Parts.back().radius2), 0.0})};
-		if (ImGui::SmallButton(STR_C("+ Straight")))
-		{
-			Parts.emplace_back(5.0, 0.0, 0.0);
-			changed = true;
-		}
-		item_tooltip("Adds a straight of 5 m at the end of the diverging track");
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("+ Arc")))
-		{
-			auto const r{radius > 0.0 ? radius : 300.0};
-			Parts.emplace_back(20.0, r, r);
-			changed = true;
-		}
-		item_tooltip("Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with");
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("+ Transition curve")))
-		{
-			Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
-			changed = true;
-		}
-		item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
-	}
+		changed = add_parts(Parts) || changed;
 	if (false == Editable)
 		ImGui::EndDisabled();
 	ImGui::PopID();

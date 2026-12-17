@@ -949,6 +949,37 @@ std::string format_bbox(double const MinX, double const MinY, double const MaxX,
 	return std::format("{:.3f},{:.3f},{:.3f},{:.3f}", MinX, MinY, MaxX, MaxY);
 }
 
+// a response which is a GeoTIFF, put into the raster by its own tags; none where it's an image to decode
+std::optional<fetched> read_georeferenced(std::vector<std::uint8_t> const &data, fs::path const &path, source const &Source, bool const terrain, raster &Out, std::string &Error)
+{
+	if (false == terrain && is_tiff(data))
+	{
+		// imagery as a GeoTIFF (WCS): placed by its own tags
+		if (read_geotiff(data, Out) && false == Out.rgba.empty())
+			return fetched::data;
+		std::error_code fault;
+		fs::remove(path, fault);
+		Error = "the imagery of " + Source.name + " is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)";
+		return fetched::failed;
+	}
+	if (terrain)
+	{
+		if (false == read_geotiff(data, Out) || Out.heights.empty())
+		{
+			std::error_code fault;
+			fs::remove(path, fault);
+			Error = "the terrain of " + Source.name + " isn't a GeoTIFF this can read";
+			return fetched::failed;
+		}
+		if (Source.has_nodata)
+			for (auto &value : Out.heights)
+				if (std::abs(value - Source.nodata) < 1e-3)
+					value = std::numeric_limits<float>::quiet_NaN();
+		return fetched::data;
+	}
+	return std::nullopt;
+}
+
 // a WMS or WCS asked for the target grid, at its pixel or the finest of the source if that's coarser
 fetched fetch_service(editor_http::client &Client, source const &Source, target_grid const &Grid, fs::path const &Cache, raster &Out, std::string &Error,
                       editor_http::stop_check const &Stop)
@@ -1000,31 +1031,8 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	auto const result{download(Client, url, path, terrain, data, Error, Stop)};
 	if (result != fetched::data)
 		return result;
-	if (false == terrain && is_tiff(data))
-	{
-		// imagery as a GeoTIFF (WCS): placed by its own tags
-		if (read_geotiff(data, Out) && false == Out.rgba.empty())
-			return fetched::data;
-		std::error_code fault;
-		fs::remove(path, fault);
-		Error = "the imagery of " + Source.name + " is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)";
-		return fetched::failed;
-	}
-	if (terrain)
-	{
-		if (false == read_geotiff(data, Out) || Out.heights.empty())
-		{
-			std::error_code fault;
-			fs::remove(path, fault);
-			Error = "the terrain of " + Source.name + " isn't a GeoTIFF this can read";
-			return fetched::failed;
-		}
-		if (Source.has_nodata)
-			for (auto &value : Out.heights)
-				if (std::abs(value - Source.nodata) < 1e-3)
-					value = std::numeric_limits<float>::quiet_NaN();
-		return fetched::data;
-	}
+	if (auto const done{read_georeferenced(data, path, Source, terrain, Out, Error)}; done.has_value())
+		return *done;
 	if (false == decode(data, Out.width, Out.height, Out.rgba))
 	{
 		std::error_code fault;

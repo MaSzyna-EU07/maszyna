@@ -783,6 +783,35 @@ glm::dvec3 place_vertex(glm::dvec3 Position, glm::vec3 const &Rotation, glm::dve
 	return Position + Offset;
 }
 
+// a node of the text: the triangles of it go to the visitor, anything else is skipped to its end
+void visit_node_triangles(cParser &Input, terrain_file::triangle_visitor const &Visit, glm::vec3 const &Rotation, glm::dvec3 const &Offset, std::size_t &Count)
+{
+	node_data nodedata;
+	Input.getTokens(4);
+	Input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type == "triangles" || nodedata.type == "triangle_strip" || nodedata.type == "triangle_fan")
+	{
+		auto const shape{shape_node().import_from(Input, nodedata)};
+		auto const &data{shape.data()};
+		auto const *material{GfxRenderer->Material(data.material)};
+		auto const name{material != nullptr ? material->GetName() : std::string{}};
+		for (std::size_t index{0}; index + 2 < data.vertices.size(); index += 3)
+		{
+			Visit(name, {place_vertex(data.vertices[index].position, Rotation, Offset), place_vertex(data.vertices[index + 1].position, Rotation, Offset),
+			             place_vertex(data.vertices[index + 2].position, Rotation, Offset)});
+			++Count;
+		}
+	}
+	else
+	{
+		// anything else the file holds (the editor keeps sweeps there) is of no interest here
+		auto const end{"end" + nodedata.type};
+		auto rest{Input.getToken<std::string>()};
+		while (false == rest.empty() && rest != end)
+			rest = Input.getToken<std::string>();
+	}
+}
+
 bool read_text_triangles(std::string const &Text, terrain_reference const &Reference, terrain_file::triangle_visitor const &Visit, std::string &Message)
 {
 	conversion_scope scope;
@@ -797,30 +826,7 @@ bool read_text_triangles(std::string const &Text, terrain_reference const &Refer
 	{
 		if (token == "node")
 		{
-			node_data nodedata;
-			input.getTokens(4);
-			input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-			if (nodedata.type == "triangles" || nodedata.type == "triangle_strip" || nodedata.type == "triangle_fan")
-			{
-				auto const shape{shape_node().import_from(input, nodedata)};
-				auto const &data{shape.data()};
-				auto const *material{GfxRenderer->Material(data.material)};
-				auto const name{material != nullptr ? material->GetName() : std::string{}};
-				for (std::size_t index{0}; index + 2 < data.vertices.size(); index += 3)
-				{
-					Visit(name, {place_vertex(data.vertices[index].position, rotation, offsets.top()), place_vertex(data.vertices[index + 1].position, rotation, offsets.top()),
-					             place_vertex(data.vertices[index + 2].position, rotation, offsets.top())});
-					++count;
-				}
-			}
-			else
-			{
-				// anything else the file holds (the editor keeps sweeps there) is of no interest here
-				auto const end{"end" + nodedata.type};
-				auto rest{input.getToken<std::string>()};
-				while (false == rest.empty() && rest != end)
-					rest = input.getToken<std::string>();
-			}
+			visit_node_triangles(input, Visit, rotation, offsets.top(), count);
 		}
 		else if (token == "origin")
 		{

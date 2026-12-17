@@ -546,6 +546,24 @@ bool physics::Vehicle::RunBlowersCommand(VehicleCommand const Command, double CV
 	return true;
 }
 
+namespace {
+
+// the end of the vehicle a pantograph valve command is meant for, with the order of the ends of the consist taken into account
+VehicleEnd pantographValveEnd(physics::Vehicle const &Vehicle, double const CValue1, double const CValue2)
+{
+	auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
+	auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
+	auto const noswap{Vehicle.TrainType() == train_type::emu || Vehicle.TrainType() == train_type::et41};
+	auto swap{false == noswap && Vehicle.Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
+	if (auto const reversed{inputcab != (Vehicle.CabActive != -1 ? 1 : 0)}; reversed)
+	{
+		swap = !swap;
+	} // TODO: check whether this part has RL equivalent
+	return static_cast<VehicleEnd>(swap ? 1 - inputend : inputend);
+}
+
+} // namespace
+
 // RunCommand() for the line breaker, the relays and the pantographs; returns whether the command is one of them
 bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
@@ -561,16 +579,8 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 	}
 	else if (Command == VehicleCommand::pantographValve) // Winger 160204
 	{ // Ra: uwzględnić trzeba jeszcze zgodność sprzęgów
-		auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
-		auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
-		auto const noswap{trainType == train_type::emu || trainType == train_type::et41};
-		auto swap{false == noswap && Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
-		if (auto const reversed{inputcab != (CabActive != -1 ? 1 : 0)}; reversed)
-		{
-			swap = !swap;
-		} // TODO: check whether this part has RL equivalent
-		OperatePantographValve(static_cast<VehicleEnd>(swap ? 1 - inputend : inputend), static_cast<operation_t>(inputoperation), range_t::local);
+		OperatePantographValve(pantographValveEnd(*this, CValue1, CValue2), static_cast<operation_t>(inputoperation), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::pantographsValve)
@@ -702,6 +712,21 @@ bool setOrClear(DamageSet &damage, int const number)
 	return false;
 }
 
+// the damage command: CValue2 tells whether the damage is set (1) or taken away (-1), CValue1 which one
+void RunDamageCommand(physics::Vehicle &Vehicle, double const CValue1, double const CValue2, bool &OK)
+{
+	if (CValue2 == 1)
+		OK = setOrClear(Vehicle.DamageFlag, static_cast<int>(floor(CValue1)));
+	if (CValue2 == -1)
+	{
+		auto const derailed{Vehicle.DamageFlag.HasAll(VehicleDamage::derailed)};
+		OK = setOrClear(Vehicle.DamageFlag, static_cast<int>(-floor(CValue1)));
+		// taking the derailment off puts the vehicle back on the rails, with what the criteria of derailment held
+		if (derailed && false == Vehicle.DamageFlag.HasAll(VehicleDamage::derailed))
+			Vehicle.rerail();
+	}
+}
+
 } // namespace
 
 // RunCommand() for the load and the damage; returns whether the command is one of them
@@ -749,16 +774,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	}
 	else if (Command == VehicleCommand::setDamage)
 	{
-		if (CValue2 == 1)
-			OK = setOrClear(DamageFlag, static_cast<int>(floor(CValue1)));
-		if (CValue2 == -1)
-		{
-			auto const derailed{DamageFlag.HasAll(VehicleDamage::derailed)};
-			OK = setOrClear(DamageFlag, static_cast<int>(-floor(CValue1)));
-			// taking the derailment off puts the vehicle back on the rails, with what the criteria of derailment held
-			if (derailed && false == DamageFlag.HasAll(VehicleDamage::derailed))
-				rerail();
-		}
+		RunDamageCommand(*this, CValue1, CValue2, OK);
 	}
 	else
 	{
