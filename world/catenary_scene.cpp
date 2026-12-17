@@ -576,15 +576,21 @@ std::vector<scene_substation> Substations;
 catenary::cantilever_catalog const *cantilevers();
 bool drop_rail( catenary::suspension const &Data, catenary::cantilever_pole const &Pole, double &Rail );
 
-bool
-rail_near( std::string const &File, glm::dvec3 const &Position, double &Rail ) {
-    auto best { 3.0 * 3.0 };
-    auto found { false };
-    auto const consider = [ & ]( double const *Point ) {
-        auto const dx { Point[ 0 ] - Position.x }, dz { Point[ 2 ] - Position.z };
+// najbliższy w planie punkt słupa dotąd i wysokość szyny w nim
+struct rail_search {
+    glm::dvec3 const &position;
+    double best { 3.0 * 3.0 };
+    double rail { 0.0 };
+    bool found { false };
+    void consider( double const *Point ) {
+        auto const dx { Point[ 0 ] - position.x }, dz { Point[ 2 ] - position.z };
         auto const distance { dx * dx + dz * dz };
-        if( distance < best ) { best = distance; Rail = Point[ 1 ]; found = true; }
-    };
+        if( distance < best ) { best = distance; rail = Point[ 1 ]; found = true; }
+    }
+};
+
+void
+suspension_rails_near( std::string const &File, rail_search &Search ) {
     auto const *catalog { cantilevers() };
     for( auto const &suspension : Suspensions ) {
         if( suspension.removed || suspension.file != File || false == suspension.data.has_pole ) { continue; }
@@ -594,25 +600,32 @@ rail_near( std::string const &File, glm::dvec3 const &Position, double &Rail ) {
         if( pole != nullptr && false == pole->drop.empty() ) {
             if( double rail; drop_rail( suspension.data, *pole, rail ) ) {
                 double const point[ 3 ] { suspension.data.pole[ 0 ], rail, suspension.data.pole[ 2 ] };
-                consider( point );
+                Search.consider( point );
             }
             continue;
         }
-        consider( suspension.data.pole );
+        Search.consider( suspension.data.pole );
     }
+}
+
+bool
+rail_near( std::string const &File, glm::dvec3 const &Position, double &Rail ) {
+    rail_search search { Position };
+    suspension_rails_near( File, search );
     for( auto const &anchor : Anchors ) {
         // na słupie podwieszenia albo bramki: ten słup jest już wyżej
         if( anchor.removed || anchor.file != File || false == anchor.data.on.empty() || false == anchor.data.gantry.empty() ) { continue; }
-        consider( anchor.data.pole );
+        search.consider( anchor.data.pole );
     }
     for( auto const &gantry : Gantries ) {
         if( gantry.removed || gantry.file != File ) { continue; }
         for( int mast = 0; mast < 2; ++mast ) {
             // pojedynczy wspornik: drugi punkt to koniec wspornika, nie słup
-            if( false == gantry.data.masts[ mast ].empty() ) { consider( gantry.data.points[ mast ] ); }
+            if( false == gantry.data.masts[ mast ].empty() ) { search.consider( gantry.data.points[ mast ] ); }
         }
     }
-    return found;
+    if( search.found ) { Rail = search.rail; }
+    return search.found;
 }
 
 // część wstawiona przez sieć: wysokość szyny jej słupa dla pyłu, o ile się znalazł
