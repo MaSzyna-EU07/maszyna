@@ -1387,7 +1387,7 @@ catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> c
 
 // przerwy na izolator sekcyjny (dopisek "gap"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
 void
-catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Messenger ) {
+catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto &span { *Traction.m_catenaryspan };
     double const *given[ 2 ] { Contact, Messenger };
@@ -1399,7 +1399,7 @@ catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Me
 
 // słupy bez Y na końcach przęsła (dopisek "noy"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
 void
-catenary_span_no_y( TTraction &Traction, bool const Start, bool const End ) {
+catenary_span_no_y( TTraction const &Traction, bool const Start, bool const End ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     Traction.m_catenaryspan->no_y[ 0 ] = Start;
     Traction.m_catenaryspan->no_y[ 1 ] = End;
