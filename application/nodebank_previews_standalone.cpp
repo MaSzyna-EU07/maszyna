@@ -285,7 +285,9 @@ bool save_png(std::string const &Path, std::vector<std::uint8_t> const &Image, i
 }
 
 // draws the preview in the seasons in turn, for a model shown only in some of them (winter_variant and the like), which draws
-// nothing out of season. returns: true when one of them drew it
+// nothing out of season. only the variants change: the textures of a .mat with seasonal blocks were picked when the model
+// loaded, in summer, so a winter variant with such a material is drawn with its summer textures. returns: true when one of them
+// drew it
 bool render_in_a_season(TAnimModel &Instance, preview_settings const &Settings, std::vector<std::uint8_t> &Image)
 {
 	std::array<char const *, 4> const seasons{"summer:", "winter:", "spring:", "autumn:"};
