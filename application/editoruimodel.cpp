@@ -1108,6 +1108,35 @@ glm::vec3 shift_of(std::unordered_map<TSubModel const *, glm::vec3> const &Shift
 	return found != Shifts.end() ? found->second : glm::vec3{0.f};
 }
 
+void scanModelFiles(std::vector<std::string> &files)
+{
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator entry{"models", std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error))
+	{
+		std::error_code status;
+		auto const extension{ToLower(entry->path().extension().string())};
+		if ((false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
+		{
+			continue;
+		}
+		files.push_back(std::filesystem::relative(entry->path(), "models", status).generic_string());
+	}
+	std::ranges::sort(files);
+}
+
+void findModelFiles(std::vector<std::string> const &files, std::string const &search, std::vector<std::size_t> &found)
+{
+	auto const wanted_text{lowered(search)};
+	found.clear();
+	for (std::size_t idx = 0; idx < files.size(); ++idx)
+	{
+		if (lowered(files[idx]).find(wanted_text) != std::string::npos)
+		{
+			found.push_back(idx);
+		}
+	}
+}
+
 } // namespace
 
 void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
@@ -1720,18 +1749,7 @@ void eu07m_model_panel::render_insert()
 		// the folder of the models looked through once, when the list is first opened
 		m_scanned = true;
 		searched = true;
-		std::error_code error;
-		for (std::filesystem::recursive_directory_iterator entry{"models", std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error))
-		{
-			std::error_code status;
-			auto const extension{ToLower(entry->path().extension().string())};
-			if ((false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
-			{
-				continue;
-			}
-			m_files.push_back(std::filesystem::relative(entry->path(), "models", status).generic_string());
-		}
-		std::ranges::sort(m_files);
+		scanModelFiles(m_files);
 	}
 	std::array<char, 64> buffer{};
 	std::memcpy(buffer.data(), m_filesearch.data(), std::min(m_filesearch.size(), buffer.size() - 1));
@@ -1743,15 +1761,7 @@ void eu07m_model_panel::render_insert()
 	}
 	if (searched)
 	{
-		auto const wanted_text{lowered(m_filesearch)};
-		m_found.clear();
-		for (std::size_t idx = 0; idx < m_files.size(); ++idx)
-		{
-			if (lowered(m_files[idx]).find(wanted_text) != std::string::npos)
-			{
-				m_found.push_back(idx);
-			}
-		}
+		findModelFiles(m_files, m_filesearch, m_found);
 	}
 	ImGui::TextDisabled("%s", STR_C("A click puts the model in front of the camera; then Whole model in the toolbar moves it"));
 	if (ImGui::BeginChild("##eu07mfiles", ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 8.f), ImGuiChildFlags_Borders))
@@ -1882,38 +1892,72 @@ void eu07m_model_panel::renderList()
 	}
 }
 
+void eu07m_model_panel::renderLightEntry(std::uint32_t const idx, std::vector<std::uint32_t> &listed, std::optional<std::uint32_t> &range)
+{
+	auto const &record{m_model.components[idx]};
+	listed.push_back(record.target);
+	payload::light light;
+	std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
+	ImGui::PushID(static_cast<int>(idx));
+	ImGui::ColorButton("##colour", ImVec4(light.color[0], light.color[1], light.color[2], 1.f), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker);
+	ImGui::SameLine();
+	auto const kind{light.kind == payload::light_kind::spot ? STR_C("spot") : STR_C("bulb")};
+	auto const label{std::format("{}  ({})", part_name(record.target), kind)};
+	if (ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
+	{
+		if (ImGui::GetIO().KeyShift)
+		{
+			range = record.target;
+		}
+		else
+		{
+			clicked(record.target);
+		}
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+		{
+			fly_to(record.target);
+		}
+	}
+	ImGui::PopID();
+}
+
+void eu07m_model_panel::renderLightPlacing()
+{
+if (m_placing)
+{
+	ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
+	if (ImGui::Button(STR_C("Cancel")))
+	{
+		m_placing.reset();
+	}
+}
+else
+{
+	ImGui::BeginDisabled(m_submodels.empty());
+	if (ImGui::Button(STR_C("+ Bulb")))
+	{
+		m_placing = false;
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("A light which shines all around, as a bulb; then a click on the model puts it there"));
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("+ Spot")))
+	{
+		m_placing = true;
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("A light which shines one way, as a headlamp; then a click on the model puts it there, shining towards the camera"));
+	}
+	ImGui::EndDisabled();
+}
+}
+
 void eu07m_model_panel::render_lights_page()
 {
-	if (m_placing)
-	{
-		ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
-		if (ImGui::Button(STR_C("Cancel")))
-		{
-			m_placing.reset();
-		}
-	}
-	else
-	{
-		ImGui::BeginDisabled(m_submodels.empty());
-		if (ImGui::Button(STR_C("+ Bulb")))
-		{
-			m_placing = false;
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("A light which shines all around, as a bulb; then a click on the model puts it there"));
-		}
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("+ Spot")))
-		{
-			m_placing = true;
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("A light which shines one way, as a headlamp; then a click on the model puts it there, shining towards the camera"));
-		}
-		ImGui::EndDisabled();
-	}
+	renderLightPlacing();
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("Light marks"), &m_marks);
 	ImGui::SameLine();
@@ -1936,30 +1980,7 @@ void eu07m_model_panel::render_lights_page()
 		{
 			continue;
 		}
-		listed.push_back(record.target);
-		payload::light light;
-		std::memcpy(&light, m_model.component_data.data() + record.data_offset, sizeof(light));
-		ImGui::PushID(static_cast<int>(idx));
-		ImGui::ColorButton("##colour", ImVec4(light.color[0], light.color[1], light.color[2], 1.f), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker);
-		ImGui::SameLine();
-		auto const kind{light.kind == payload::light_kind::spot ? STR_C("spot") : STR_C("bulb")};
-		auto const label{std::format("{}  ({})", part_name(record.target), kind)};
-		if (ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
-		{
-			if (ImGui::GetIO().KeyShift)
-			{
-				range = record.target;
-			}
-			else
-			{
-				clicked(record.target);
-			}
-			if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-			{
-				fly_to(record.target);
-			}
-		}
-		ImGui::PopID();
+		renderLightEntry(idx, listed, range);
 	}
 	if (range.has_value())
 	{
@@ -5082,33 +5103,7 @@ void eu07m_model_panel::renderLamps()
 	}
 	for (int idx = 0; idx < instance->iNumLights; ++idx)
 	{
-		ImGui::PushID(idx);
-		auto const value{instance->lsLights[static_cast<std::size_t>(idx)]};
-		// numbered as the parts of the lamp are, Light_On00 and Light_Off00; one shown other than the scenery has it is marked
-		auto const number{std::format("{:02}", idx)};
-		auto const changed{(static_cast<std::size_t>(idx) < lampDefaults.size()) && (lampDefaults[static_cast<std::size_t>(idx)] != value)};
-		auto const label{std::vformat(STR("Lamp {}"), std::make_format_args(number)) + (changed ? " *" : "")};
-		if (changed)
-		{
-			ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
-		}
-		auto const opened{ImGui::BeginCombo(label.c_str(), lamp_state_name(value).c_str())};
-		if (changed)
-		{
-			ImGui::PopStyleColor();
-		}
-		if (opened)
-		{
-			for (auto const &state : lamp_states)
-			{
-				if (ImGui::Selectable(STR_C(state.name), state.value == value) && (state.value != value))
-				{
-					pickLamp(idx, state.value);
-				}
-			}
-			ImGui::EndCombo();
-		}
-		ImGui::PopID();
+		renderLamp(instance, idx);
 	}
 	if (lampDefaults.empty())
 	{
@@ -5129,6 +5124,37 @@ void eu07m_model_panel::renderLamps()
 		restoreLamps();
 	}
 	hint(STR_C("Lamps marked * are only shown. Keep writes them with the scenery when it's saved."));
+}
+
+void eu07m_model_panel::renderLamp(TAnimModel const *instance, int const idx)
+{
+	ImGui::PushID(idx);
+	auto const value{instance->lsLights[static_cast<std::size_t>(idx)]};
+	// numbered as the parts of the lamp are, Light_On00 and Light_Off00; one shown other than the scenery has it is marked
+	auto const number{std::format("{:02}", idx)};
+	auto const changed{(static_cast<std::size_t>(idx) < lampDefaults.size()) && (lampDefaults[static_cast<std::size_t>(idx)] != value)};
+	auto const label{std::vformat(STR("Lamp {}"), std::make_format_args(number)) + (changed ? " *" : "")};
+	if (changed)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
+	}
+	auto const opened{ImGui::BeginCombo(label.c_str(), lamp_state_name(value).c_str())};
+	if (changed)
+	{
+		ImGui::PopStyleColor();
+	}
+	if (opened)
+	{
+		for (auto const &state : lamp_states)
+		{
+			if (ImGui::Selectable(STR_C(state.name), state.value == value) && (state.value != value))
+			{
+				pickLamp(idx, state.value);
+			}
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::PopID();
 }
 
 t3d_edit::Submodel const *eu07m_model_panel::t3dRecord(std::uint32_t const Node) const
