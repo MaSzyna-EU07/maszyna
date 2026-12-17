@@ -4484,6 +4484,9 @@ void vulkan14_renderer::renderMetalfxGeneration(std::size_t const index)
 	m_generationframe = ctx.framecount;
 	metalfxInterpolationFrame = true;
 
+	// the frame interpolated, written on the metal queue, read as the output of the viewport is (present_viewport()); in the third submit
+	ctx.passes.begin_pass("metalfx frame interpolated", {vk14::use_of(*generation.outputs[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, read)});
+	ctx.passes.end_pass();
 	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 	{
 		drawGenerationImage(index, i, generation.outputs[0].get());
