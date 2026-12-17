@@ -3554,6 +3554,76 @@ std::vector<catenary_editor::drop_place> catenary_editor::catenary_drops_of(std:
 	return drops;
 }
 
+namespace
+{
+// the drops of the places which hang on the same drop as the first: the same beam, the same kind of pole, the same spot of the beam;
+// their indexes go to Done
+std::vector<catenary_editor::drop_place const *> drop_members(std::vector<catenary_editor::drop_place> const &Drops, catenary_editor::drop_place const &Drop, std::vector<std::size_t> &Done)
+{
+	std::vector<catenary_editor::drop_place const *> members;
+	for (auto const &other : Drops)
+		if (other.span == Drop.span && other.spot.data.pole_type == Drop.spot.data.pole_type && glm::distance(pole_of(other.spot.data), pole_of(Drop.spot.data)) < 0.01)
+		{
+			members.push_back(&other);
+			Done.push_back(other.index);
+		}
+	return members;
+}
+
+// the drops of its own kind if they go with the beam, otherwise of the ones which do; the shortest first
+std::vector<std::pair<double, std::string>> drop_kinds(catenary::cantilever_catalog const &Catalog, catenary::gantry_beam const &Beam, catenary::cantilever_pole const &Own, std::string const &PoleType, bool const Shortest)
+{
+	auto const fits{catenary::cantilever_catalog::drop_fits(Beam, Own.drop)};
+	std::vector<std::pair<double, std::string>> kinds;
+	for (auto const &entry : Catalog.poles())
+		if (fits ? entry.second.drop == Own.drop : catenary::cantilever_catalog::drop_fits(Beam, entry.second.drop))
+			kinds.emplace_back(entry.second.length, entry.first);
+	std::ranges::sort(kinds);
+	if (false == Shortest && fits)
+		kinds.insert(kinds.begin(), {Own.length, PoleType});
+	if (kinds.empty())
+		kinds.emplace_back(Own.length, PoleType);
+	return kinds;
+}
+} // namespace
+
+// the spots of the members of a drop with the pole of that kind at the foot; true when the mounts of all of them fit
+bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string const &Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots)
+{
+	Spots.clear();
+	auto good{true};
+	for (auto const *member : Members)
+	{
+		auto place{member->spot};
+		place.data.pole_type = Kind;
+		catenary_drop_reach(place, Pole, Spots.emplace_back()); // with no card for A the one it has stays
+		catenary::cantilever_result probe;
+		catenary_scene_probe(Spots.back().data, probe);
+		good = good && std::ranges::none_of(probe.warnings, [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; });
+	}
+	return good;
+}
+
+// the members of a drop given their new spots: the ones which changed are put there, with a step of the undo each
+void catenary_editor::catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int const Group)
+{
+	auto &tool{m_catenary};
+	for (std::size_t k = 0; k < Members.size(); ++k)
+	{
+		auto const index{Members[k]->index};
+		auto const *current{catenary_scene_get(index)};
+		if (current == nullptr)
+			continue;
+		auto const &data{Spots[k].data};
+		if (data.pole_type == current->pole_type && data.card == current->card && glm::distance(pole_of(data), pole_of(*current)) < 1e-4)
+			continue;
+		if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == Group && false == Change.chain && false == Change.gantry && false == Change.anchor && Change.index == index; }))
+			tool.undo.emplace_back(Group, false, index, *current, std::nullopt, false);
+		catenary_scene_update(index, data);
+		tool.spots[index] = Spots[k];
+	}
+}
+
 // the drops hung again on the beams of their spans, where the beams are now: the wires stay by the track (with a beam moved along it they
 // go along it too), the cards by the new A. A drop too short (Shortest: in any case) gives way to the shortest one which reaches down to
 // the mounts. How many couldn't: the beam isn't over them any more
@@ -3568,13 +3638,7 @@ std::size_t catenary_editor::catenary_drops_hang(std::vector<drop_place> const &
 		if (catalog == nullptr || std::ranges::find(done, drop.index) != done.end())
 			continue;
 		// all that hang on this drop
-		std::vector<drop_place const *> members;
-		for (auto const &other : Drops)
-			if (other.span == drop.span && other.spot.data.pole_type == drop.spot.data.pole_type && glm::distance(pole_of(other.spot.data), pole_of(drop.spot.data)) < 0.01)
-			{
-				members.push_back(&other);
-				done.push_back(other.index);
-			}
+		auto const members{drop_members(Drops, drop, done)};
 		glm::dvec3 from;
 		glm::dvec3 to;
 		double bottom{0.0};
@@ -3589,48 +3653,11 @@ std::size_t catenary_editor::catenary_drops_hang(std::vector<drop_place> const &
 			continue;
 		}
 		auto const pole{pole_of(moved.data)};
-		// the drops of its own kind if they go with the beam, otherwise of the ones which do; the shortest first
-		auto const fits{catenary::cantilever_catalog::drop_fits(*beam, own->drop)};
-		std::vector<std::pair<double, std::string>> kinds;
-		for (auto const &entry : catalog->poles())
-			if (fits ? entry.second.drop == own->drop : catenary::cantilever_catalog::drop_fits(*beam, entry.second.drop))
-				kinds.emplace_back(entry.second.length, entry.first);
-		std::ranges::sort(kinds);
-		if (false == Shortest && fits)
-			kinds.insert(kinds.begin(), {own->length, drop.spot.data.pole_type});
-		if (kinds.empty())
-			kinds.emplace_back(own->length, drop.spot.data.pole_type);
+		auto const kinds{drop_kinds(*catalog, *beam, *own, drop.spot.data.pole_type, Shortest)};
 		std::vector<catenary_spot> spots;
-		auto const reaches = [&](std::string const &Kind) {
-			spots.clear();
-			auto good{true};
-			for (auto const *member : members)
-			{
-				auto place{member->spot};
-				place.data.pole_type = Kind;
-				catenary_drop_reach(place, pole, spots.emplace_back()); // with no card for A the one it has stays
-				catenary::cantilever_result probe;
-				catenary_scene_probe(spots.back().data, probe);
-				good = good && std::ranges::none_of(probe.warnings, [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; });
-			}
-			return good;
-		};
-		if (std::ranges::none_of(kinds, [&reaches](auto const &Kind) { return reaches(Kind.second); }))
-			reaches(std::ranges::max_element(kinds)->second);
-		for (std::size_t k = 0; k < members.size(); ++k)
-		{
-			auto const index{members[k]->index};
-			auto const *current{catenary_scene_get(index)};
-			if (current == nullptr)
-				continue;
-			auto const &data{spots[k].data};
-			if (data.pole_type == current->pole_type && data.card == current->card && glm::distance(pole_of(data), pole_of(*current)) < 1e-4)
-				continue;
-			if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == Group && false == Change.chain && false == Change.gantry && false == Change.anchor && Change.index == index; }))
-				tool.undo.emplace_back(Group, false, index, *current, std::nullopt, false);
-			catenary_scene_update(index, data);
-			tool.spots[index] = spots[k];
-		}
+		if (std::ranges::none_of(kinds, [this, &members, &pole, &spots](auto const &Kind) { return catenary_drops_reach(members, Kind.second, pole, spots); }))
+			catenary_drops_reach(members, std::ranges::max_element(kinds)->second, pole, spots);
+		catenary_drops_apply(members, spots, Group);
 		if (members.size() > 1)
 			for (auto const *member : members)
 				catenary_nested_fit(member->index, true);

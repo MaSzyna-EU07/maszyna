@@ -413,6 +413,8 @@ struct catenary_editor
 	std::optional<std::size_t> catenary_drop_gantry(std::size_t Index) const;
 	std::vector<drop_place> catenary_drops_of(std::vector<std::size_t> const &Spans);
 	std::size_t catenary_drops_hang(std::vector<drop_place> const &Drops, int Group, bool Shortest);
+	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string const &Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots);
+	void catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int Group);
 	bool catenary_drop_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To) const;
 	// the suspension on its drop moved to Along of the beam (0 its start, 1 its end), the wires staying by the track; false: no card
 	bool catenary_drop_spot(std::size_t const Index, double const Along, catenary_spot &Spot);
