@@ -604,6 +604,8 @@ struct catenary_editor
 	bool catenary_delete_selected();
 	// the whole chain at once: its poles (those no other chain uses), its anchors and the chain itself, one step of the undo
 	void catenary_chain_delete_all(std::size_t Chain);
+	void catenary_anchor_remove_named(std::string const &Name, std::string const &File, int Group);
+	bool catenary_pole_remove_named(std::string const &Name, std::string const &File);
 	bool catenary_undo();
 	void render_catenary_ui();
 	bool render_catenary_catalog_ui();

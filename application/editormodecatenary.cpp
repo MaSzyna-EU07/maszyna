@@ -622,10 +622,8 @@ glm::dvec2 right_of(glm::dvec2 const &Direction)
 	return {-Direction.y, Direction.x};
 }
 
-// the signed distance of Point from the axis of the track a chain ends over (Jan 2026-11-06: the anchor pole from -30 to +30 m
-// of the axis, on it too). The track: the one nearest to Over (the wire at the last pole), or one joined to it when Point is
-// past its end. Right: the unit vector across that track at Point (+ right of the track)
-bool track_offset(glm::dvec3 const &Over, glm::dvec3 const &Point, double &Offset, glm::dvec2 &Right, double *Rail = nullptr)
+// the track nearest to the point within 5 m (the wire at the last pole); nullptr when there is none
+TTrack *track_nearest(glm::dvec3 const &Over)
 {
 	TTrack *base{nullptr};
 	auto best{5.0};
@@ -646,15 +644,18 @@ bool track_offset(glm::dvec3 const &Over, glm::dvec3 const &Point, double &Offse
 			}
 		}
 	}
-	if (base == nullptr)
-		return false;
-	// the base track and the ones joined to it, two deep each way: the one Point is square to (not past its end), nearest
-	std::vector<TTrack *> candidates{base};
-	auto const join = [&](TTrack *Track) {
+	return base;
+}
+
+// the base track and the ones joined to it, two deep each way
+std::vector<TTrack *> tracks_joined_to(TTrack *Base)
+{
+	std::vector<TTrack *> candidates{Base};
+	auto const join = [&candidates](TTrack *Track) {
 		if (Track != nullptr && std::find(candidates.begin(), candidates.end(), Track) == candidates.end())
 			candidates.push_back(Track);
 	};
-	for (auto *from : {base->CurrentPrev(), base->CurrentNext()})
+	for (auto *from : {Base->CurrentPrev(), Base->CurrentNext()})
 	{
 		if (from == nullptr)
 			continue;
@@ -662,9 +663,21 @@ bool track_offset(glm::dvec3 const &Over, glm::dvec3 const &Point, double &Offse
 		join(from->CurrentPrev());
 		join(from->CurrentNext());
 	}
+	return candidates;
+}
+
+// the signed distance of Point from the axis of the track a chain ends over (Jan 2026-11-06: the anchor pole from -30 to +30 m
+// of the axis, on it too). The track: the one nearest to Over (the wire at the last pole), or one joined to it when Point is
+// past its end. Right: the unit vector across that track at Point (+ right of the track)
+bool track_offset(glm::dvec3 const &Over, glm::dvec3 const &Point, double &Offset, glm::dvec2 &Right, double *Rail = nullptr)
+{
+	auto *base{track_nearest(Over)};
+	if (base == nullptr)
+		return false;
+	// the base track and the ones joined to it, two deep each way: the one Point is square to (not past its end), nearest
 	auto found{false};
 	auto nearest{std::numeric_limits<double>::max()};
-	for (auto *track : candidates)
+	for (auto *track : tracks_joined_to(base))
 	{
 		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
 			continue;
@@ -4384,18 +4397,46 @@ void catenary_editor::catenary_keep_pole(catenary_spot &Spot, catenary::suspensi
 	Spot.data.spread = Current.spread;
 }
 
+namespace
+{
+// the console mount of the pole of the cantilever for the spread ones; nullptr when it has none
+catenary::cantilever_mount const *spread_console(catenary::cantilever_catalog const *Catalog, catenary::suspension const *Current)
+{
+	auto const *pole{Current != nullptr && Catalog != nullptr ? Catalog->pole(Current->pole_type) : nullptr};
+	// a cantilever without strut and stay (spread steady arms 0167) goes on the beam 4690, the others on the console 4890
+	auto const *scheme{Current != nullptr && Catalog != nullptr ? Catalog->scheme(Current->card, Current->execution) : nullptr};
+	auto const steadyonly{scheme != nullptr && !scheme->roles.contains("strut") && !scheme->roles.contains("stay")};
+	if (pole == nullptr)
+		return nullptr;
+	auto const &consolename{steadyonly && false == pole->steady_console.empty() ? pole->steady_console : pole->console};
+	return false == consolename.empty() && Catalog != nullptr ? Catalog->mount(consolename) : nullptr;
+}
+
+// the name "rozstaw_<pole>" (with a number after the first) no cantilever has as its umbrella yet
+std::string free_spread_name(std::string const &Pole)
+{
+	std::string name;
+	for (int k = 1; name.empty(); ++k)
+	{
+		auto const candidate{"rozstaw_" + Pole + (k > 1 ? "_" + std::to_string(k) : std::string{})};
+		auto used{false};
+		for (std::size_t index = 0; index < catenary_scene_size() && false == used; ++index)
+			if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->umbrella == candidate)
+				used = true;
+		if (false == used)
+			name = candidate;
+	}
+	return name;
+}
+} // namespace
+
 void catenary_editor::catenary_spread_create(std::size_t const Index)
 {
 	auto &tool{m_catenary};
 	auto const *current{catenary_scene_get(Index)};
 	auto const *found{catenary_spot_of(Index)};
 	auto const *catalog{catenary_scene_catalog()};
-	auto const *pole{current != nullptr && catalog != nullptr ? catalog->pole(current->pole_type) : nullptr};
-	// a cantilever without strut and stay (spread steady arms 0167) goes on the beam 4690, the others on the console 4890
-	auto const *scheme{current != nullptr && catalog != nullptr ? catalog->scheme(current->card, current->execution) : nullptr};
-	auto const steadyonly{scheme != nullptr && !scheme->roles.contains("strut") && !scheme->roles.contains("stay")};
-	auto const consolename{pole == nullptr ? std::string{} : steadyonly && false == pole->steady_console.empty() ? pole->steady_console : pole->console};
-	auto const *console{false == consolename.empty() && catalog != nullptr ? catalog->mount(consolename) : nullptr};
+	auto const *console{spread_console(catalog, current)};
 	if (current == nullptr || found == nullptr || false == current->has_pole || current->has_spread)
 		return;
 	if (console == nullptr || false == console->console)
@@ -4442,17 +4483,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	first.range_min = sourcedata.range_min;
 	first.skin = sourcedata.skin;
 	first.overrides = sourcedata.overrides;
-	std::string name;
-	for (int k = 1; name.empty(); ++k)
-	{
-		auto const candidate{"rozstaw_" + first.name + (k > 1 ? "_" + std::to_string(k) : std::string{})};
-		auto used{false};
-		for (std::size_t index = 0; index < catenary_scene_size() && false == used; ++index)
-			if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->umbrella == candidate)
-				used = true;
-		if (false == used)
-			name = candidate;
-	}
+	auto const name{free_spread_name(first.name)};
 	first.umbrella = name;
 	catenary_scene_update(Index, first);
 	tool.spots[Index] = spots[0];
@@ -6202,6 +6233,59 @@ void catenary_editor::catenary_chain_apply(unsigned const Fields)
 	catenary_chain_update(index, changed);
 }
 
+namespace
+{
+// the pole of that name is in a chain of the file other than the one given
+bool pole_in_other_chain(std::string const &File, std::size_t const Chain, std::string const &Name)
+{
+	for (std::size_t other = 0; other < catenary_chain_size(); ++other)
+	{
+		auto const *chained{catenary_chain_get(other)};
+		if (other == Chain || chained == nullptr || catenary_chain_file(other) != File)
+			continue;
+		if (std::ranges::find(chained->suspensions, Name) != chained->suspensions.end())
+			return true;
+	}
+	return false;
+}
+} // namespace
+
+// the anchor of that name in the file removed, with a step of the undo; the first one found only
+void catenary_editor::catenary_anchor_remove_named(std::string const &Name, std::string const &File, int const Group)
+{
+	auto &tool{m_catenary};
+	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
+	{
+		auto const *anchor{catenary_anchor_get(index)};
+		if (anchor == nullptr || anchor->name != Name || catenary_anchor_file(index) != File)
+			continue;
+		catenary_change removed;
+		removed.group = Group;
+		removed.anchor = true;
+		removed.index = index;
+		removed.anchor_before = *anchor;
+		tool.undo.push_back(removed);
+		catenary_anchor_remove(index);
+		break;
+	}
+}
+
+// the first pole of that name in the file selected and deleted; true when it was
+bool catenary_editor::catenary_pole_remove_named(std::string const &Name, std::string const &File)
+{
+	auto &tool{m_catenary};
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+	{
+		auto const *own{catenary_scene_get(index)};
+		if (own == nullptr || own->name != Name || catenary_scene_file_of(index) != File)
+			continue;
+		tool.selected = static_cast<int>(index);
+		tool.anchor_selected = -1;
+		return catenary_delete_selected();
+	}
+	return false;
+}
+
 // the whole chain selected (Jan 2026-12-06: "usuń cały łańcuch"): its anchors, its poles which no other chain has, then the chain;
 // one step of the undo
 void catenary_editor::catenary_chain_delete_all(std::size_t const Chain)
@@ -6217,51 +6301,17 @@ void catenary_editor::catenary_chain_delete_all(std::size_t const Chain)
 	// the anchors of its ends and its contact wires
 	for (auto const *name : {&data.anchor_start, &data.anchor_end, &data.anchor_start_contact, &data.anchor_end_contact})
 	{
-		if (name->empty())
-			continue;
-		for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
-		{
-			auto const *anchor{catenary_anchor_get(index)};
-			if (anchor == nullptr || anchor->name != *name || catenary_anchor_file(index) != file)
-				continue;
-			catenary_change removed;
-			removed.group = group;
-			removed.anchor = true;
-			removed.index = index;
-			removed.anchor_before = *anchor;
-			tool.undo.push_back(removed);
-			catenary_anchor_remove(index);
-			break;
-		}
+		if (false == name->empty())
+			catenary_anchor_remove_named(*name, file, group);
 	}
 	// its poles: one used by another chain too stays
-	auto const elsewhere = [&file, Chain](std::string const &Name) {
-		for (std::size_t other = 0; other < catenary_chain_size(); ++other)
-		{
-			auto const *chained{catenary_chain_get(other)};
-			if (other == Chain || chained == nullptr || catenary_chain_file(other) != file)
-				continue;
-			if (std::ranges::find(chained->suspensions, Name) != chained->suspensions.end())
-				return true;
-		}
-		return false;
-	};
 	std::size_t poles{0};
 	for (auto const &name : data.suspensions)
 	{
-		if (name.empty() || elsewhere(name))
+		if (name.empty() || pole_in_other_chain(file, Chain, name))
 			continue;
-		for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-		{
-			auto const *own{catenary_scene_get(index)};
-			if (own == nullptr || own->name != name || catenary_scene_file_of(index) != file)
-				continue;
-			tool.selected = static_cast<int>(index);
-			tool.anchor_selected = -1;
-			if (catenary_delete_selected())
-				++poles;
-			break;
-		}
+		if (catenary_pole_remove_named(name, file))
+			++poles;
 	}
 	// what's left of the chain itself
 	if (auto const *left{catenary_chain_get(Chain)}; left != nullptr)
