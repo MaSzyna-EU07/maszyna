@@ -1137,6 +1137,65 @@ void findModelFiles(std::vector<std::string> const &files, std::string const &se
 	}
 }
 
+template <typename Model, typename Keys, typename Counts>
+void collectNodeKeys(Model const &model, Keys &keys, Counts &counts)
+{
+	for (auto const &node : model.nodes)
+	{
+		// a submodel at the top is under none, and so is one under the node the game adds above those of a vehicle, without a name
+		auto const parent{node.parent >= 0 ? lowered(model.string(model.nodes[static_cast<std::size_t>(node.parent)].name)) : std::string{}};
+		keys.emplace_back(parent.empty() ? std::string{"none"} : parent, lowered(model.string(node.name)));
+		++counts[keys.back()];
+	}
+}
+
+template <typename Files, typename Records>
+void collectRecords(Files const &files, std::set<std::string, std::less<>> const &names, Records &records)
+{
+	for (std::size_t file = 0; file < files.size(); ++file)
+	{
+		auto const &submodels{files[file].text.submodels};
+		for (std::size_t idx = 0; idx < submodels.size(); ++idx)
+		{
+			auto parent{lowered(submodels[idx].parent)};
+			if (false == names.contains(parent))
+			{
+				parent = "none";
+			}
+			records[{std::move(parent), lowered(submodels[idx].name)}].emplace_back(file, idx);
+		}
+	}
+}
+
+// the one complete record of the files a part of the model is written as, none where the files have it twice or not whole
+template <typename Files, typename Records, typename Key>
+std::optional<std::pair<std::size_t, std::size_t>> uniqueRecord(Files const &files, Records const &records, Key const &key, std::size_t const count)
+{
+	auto const found{records.find(key)};
+	if ((found == records.end()) || (found->second.size() != 1) || (count != 1))
+	{
+		return std::nullopt;
+	}
+	auto const [file, record]{found->second.front()};
+	if (false == files[file].text.submodels[record].complete)
+	{
+		return std::nullopt;
+	}
+	return std::make_pair(file, record);
+}
+
+template <typename Files>
+void collectNames(Files const &files, std::set<std::string, std::less<>> &names)
+{
+	for (auto const &read : files)
+	{
+		for (auto const &submodel : read.text.submodels)
+		{
+			names.insert(lowered(submodel.name));
+		}
+	}
+}
+
 } // namespace
 
 void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
@@ -1414,36 +1473,12 @@ void eu07m_model_panel::linkText(bool const Keep)
 	// the submodels of the files by their parent and their name; a pair written twice can't be told apart. a submodel whose parent none
 	// of the files has hangs at the top, as the game puts it (TModel3d::AddTo())
 	std::set<std::string, std::less<>> names;
-	for (auto const &read : t3dFiles)
-	{
-		for (auto const &submodel : read.text.submodels)
-		{
-			names.insert(lowered(submodel.name));
-		}
-	}
+	collectNames(t3dFiles, names);
 	std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::size_t, std::size_t>>> records;
-	for (std::size_t file = 0; file < t3dFiles.size(); ++file)
-	{
-		auto const &submodels{t3dFiles[file].text.submodels};
-		for (std::size_t idx = 0; idx < submodels.size(); ++idx)
-		{
-			auto parent{lowered(submodels[idx].parent)};
-			if (false == names.contains(parent))
-			{
-				parent = "none";
-			}
-			records[{std::move(parent), lowered(submodels[idx].name)}].emplace_back(file, idx);
-		}
-	}
+	collectRecords(t3dFiles, names, records);
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
-	for (auto const &node : m_model.nodes)
-	{
-		// a submodel at the top is under none, and so is one under the node the game adds above those of a vehicle, without a name
-		auto const parent{node.parent >= 0 ? lowered(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name)) : std::string{}};
-		keys.emplace_back(parent.empty() ? std::string{"none"} : parent, lowered(m_model.string(node.name)));
-		++counts[keys.back()];
-	}
+	collectNodeKeys(m_model, keys, counts);
 	auto previous{std::move(t3dLinks)};
 	t3dLinks.clear();
 	// the places of the parts in the model as the game has them and as the files write them, the parents first; the node without a
@@ -1454,13 +1489,10 @@ void eu07m_model_panel::linkText(bool const Keep)
 	{
 		auto const *submodel{m_submodels[idx]};
 		T3dLink link;
-		if (auto const found{records.find(keys[idx])}; (found != records.end()) && (found->second.size() == 1) && (counts[keys[idx]] == 1))
+		if (auto const unique{uniqueRecord(t3dFiles, records, keys[idx], counts[keys[idx]])}; unique.has_value())
 		{
-			if (auto const [file, record]{found->second.front()}; t3dFiles[file].text.submodels[record].complete)
-			{
-				link.file = file;
-				link.record = record;
-			}
+			link.file = unique->first;
+			link.record = unique->second;
 		}
 		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()))
 		{
