@@ -585,7 +585,7 @@ bool holder_item( earthing_reader &Earthing, earthing_holder &Holder ) {
 }
 
 void earthing_holder_entry( earthing_reader &Earthing ) {
-    auto &reader { Earthing.reader };
+    auto const &reader { Earthing.reader };
     auto &line { Earthing.line };
     earthing_holder holder;
     holder.pole = Earthing.next();
@@ -1038,7 +1038,7 @@ void parse_node( entry_reader &Reader, std::set<std::string, std::less<>> &Names
     suspension entry;
     auto const good { to_number( tokens[ index ], entry.range_max ) && to_number( tokens[ index + 1 ], entry.range_min ) };
     entry.name = tokens[ index + 2 ];
-    auto const type { tokens[ index + 3 ] };
+    auto const &type { tokens[ index + 3 ] };
     Reader.index += 4;
     if( false == good ) { Reader.report( entry.name, "visibility range isn't a number" ); }
     if( type == "chain" ) { parse_chain( Reader, entry, good, Output ); }
@@ -1569,8 +1569,8 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         }
         auto const colon { line.find( ':' ) };
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); continue; }
-        auto const key { trim( line.substr( 0, colon ) ) };
-        auto const value { trim( line.substr( colon + 1 ) ) };
+        auto const key { trim( std::string_view( line ).substr( 0, colon ) ) };
+        auto const value { trim( std::string_view( line ).substr( colon + 1 ) ) };
         if( auto const problem { support_value( key, value, data ) }; false == problem.empty() ) { report( problem ); }
     }
     if( inside ) { report( "support \"" + model + R"(" isn't closed with "}")" ); }
