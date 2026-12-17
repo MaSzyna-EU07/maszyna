@@ -292,7 +292,7 @@ std::optional<powerline::LampModel> fittedThere(powerline::Luminaire const &Lamp
 	auto const fitted{fitModel(Lamp, why)};
 	if (false == fitted.has_value() && false == why.empty())
 		ErrorLog(std::format(R"(Bad model: the luminaire "{}" is drawn as a box: its model "{}" can't be hung: {})", Lamp.info.code, Lamp.model, why));
-	made.emplace(line, fitted);
+	made.try_emplace(line, fitted);
 	return fitted;
 }
 

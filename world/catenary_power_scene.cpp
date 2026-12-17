@@ -230,7 +230,7 @@ outlet_map collect_outlets( std::unordered_map<std::string, bool> &used ) {
         for( std::size_t outlet = 0; outlet < station->outlets.size(); ++outlet ) {
             if( false == station->outlets[ outlet ].disconnector.empty() ) {
                 outletof.try_emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
-                used.emplace( station->name, true );
+                used.try_emplace( station->name, true );
             }
         }
     }
@@ -335,7 +335,7 @@ std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
         State.spans.emplace( spans[ item ], item );
         ++kept;
     }
-    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
+    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.try_emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
     State.pending.assign( State.map.network.branches().size(), 0.0 );
     State.pending_b.assign( State.map.network.branches().size(), 0.0 );
     return kept;
@@ -356,7 +356,7 @@ void rebuild() {
     for( auto const *span : spans ) { inputs.push_back( span_branch( *span, index, owners ) ); }
     // Odpływ podstacji wchodzi w sieć przez odłącznik z kablem zasilacza, który wskazuje
     std::unordered_map<std::string, bool> used;
-    for( auto const &input : inputs ) { used.emplace( input.power, true ); }
+    for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
     auto sources { collect_sources( used ) };
     // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
