@@ -96,8 +96,8 @@ bool guy_facing(std::vector<catenary::pole_guy> const &Guys, double const Headin
 	return std::ranges::any_of(Guys, [Heading](catenary::pole_guy const &Guy) { return std::abs(std::fmod(Guy.heading - Heading + 540.0, 360.0) - 180.0) < 20.0; });
 }
 
-// one guy of render_pole_guys_ui; true - something was changed
-bool render_pole_guy_ui(catenary::pole_guy &Guy, int const Points, bool const Expert)
+// the direction of a guy: a slider and the other way round; true - something was changed
+bool guy_heading_ui(catenary::pole_guy &Guy)
 {
 	auto changed{false};
 	auto heading{static_cast<float>(Guy.heading)};
@@ -116,6 +116,13 @@ bool render_pole_guy_ui(catenary::pole_guy &Guy, int const Points, bool const Ex
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The guy on the opposite side of the pole"));
+	return changed;
+}
+
+// where the foundation of a guy is: its distance from the pole and its height; true - something was changed
+bool guy_foundation_place_ui(catenary::pole_guy &Guy, bool const Expert)
+{
+	auto changed{false};
 	auto distance{static_cast<float>(Guy.distance)};
 	if (ImGui::SliderFloat(STR_C("Foundation from the pole eye (m)"), &distance, Expert ? 2.0f : 4.0f, Expert ? 15.0f : 10.0f, "%.2f"))
 	{
@@ -132,6 +139,14 @@ bool render_pole_guy_ui(catenary::pole_guy &Guy, int const Points, bool const Ex
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The head of the foundation is at the rail heads plus the lift of the pole; this moves it apart from the pole (a slope, a ditch). The clamp on the pole goes 7.10 m above it. Drag or Ctrl+click to type"));
+	return changed;
+}
+
+// one guy of render_pole_guys_ui; true - something was changed
+bool render_pole_guy_ui(catenary::pole_guy &Guy, int const Points, bool const Expert)
+{
+	auto changed{guy_heading_ui(Guy)};
+	changed = guy_foundation_place_ui(Guy, Expert) || changed;
 	std::array const loads{STR("22 kN (1560)"), STR("35 kN (1540 / 1550)")};
 	std::array const loaditems{loads[0].c_str(), loads[1].c_str()};
 	int load{Guy.load == 22 ? 0 : 1};
@@ -7291,11 +7306,10 @@ std::size_t chain_named(std::string const &File, std::string_view const Name)
 	return catenary_chain_size();
 }
 
-// łańcuch pliku File i jego słup z dwóch list (użytkownik 2026-12-13: końce odłącznika bez usuwania i wstawiania od nowa); true - zmiana
-bool chain_point_picker(char const *Id, std::string const &File, std::string &Chain, std::string &Point)
+// lista łańcuchów pliku File; po wyborze słup, którego nie ma w wybranym łańcuchu, zmienia się na pierwszy; true - zmiana
+bool chain_combo(std::string const &File, std::string &Chain, std::string &Point)
 {
 	auto changed{false};
-	ImGui::PushID(Id);
 	ImGui::SetNextItemWidth(180.0f);
 	if (ImGui::BeginCombo("##chain", Chain.empty() ? "-" : Chain.c_str()))
 	{
@@ -7314,7 +7328,13 @@ bool chain_point_picker(char const *Id, std::string const &File, std::string &Ch
 		}
 		ImGui::EndCombo();
 	}
-	ImGui::SameLine();
+	return changed;
+}
+
+// lista słupów wybranego łańcucha pliku File; true - zmiana
+bool point_combo(std::string const &File, std::string const &Chain, std::string &Point)
+{
+	auto changed{false};
 	auto const index{chain_named(File, Chain)};
 	auto const *chain{index < catenary_chain_size() ? catenary_chain_get(index) : nullptr};
 	ImGui::SetNextItemWidth(90.0f);
@@ -7330,6 +7350,16 @@ bool chain_point_picker(char const *Id, std::string const &File, std::string &Ch
 		}
 		ImGui::EndCombo();
 	}
+	return changed;
+}
+
+// łańcuch pliku File i jego słup z dwóch list (użytkownik 2026-12-13: końce odłącznika bez usuwania i wstawiania od nowa); true - zmiana
+bool chain_point_picker(char const *Id, std::string const &File, std::string &Chain, std::string &Point)
+{
+	ImGui::PushID(Id);
+	auto changed{chain_combo(File, Chain, Point)};
+	ImGui::SameLine();
+	changed = point_combo(File, Chain, Point) || changed;
 	ImGui::PopID();
 	return changed;
 }
@@ -7471,6 +7501,30 @@ bool substation_outlet_row(catenary::substation const &Station, std::string cons
 	return changed;
 }
 
+// napięcie, rezystancja wewnętrzna i rekuperacja podstacji; true - zmiana (w Changed)
+bool substation_electrics(catenary::substation const &Station, catenary::substation &Changed)
+{
+	auto dirty{false};
+	auto voltage{static_cast<float>(Station.voltage)};
+	ImGui::SetNextItemWidth(110.0f);
+	if (ImGui::DragFloat(STR_C("Voltage (V)##station"), &voltage, 5.0f, 2000.0f, 4000.0f, "%.0f"))
+	{
+		Changed.voltage = std::round(static_cast<double>(voltage));
+		dirty = true;
+	}
+	ImGui::SameLine();
+	auto internal{static_cast<float>(Station.internal)};
+	ImGui::SetNextItemWidth(110.0f);
+	if (ImGui::DragFloat(STR_C("Internal resistance (ohm)##station"), &internal, 0.005f, 0.01f, 2.0f, "%.3f"))
+	{
+		Changed.internal = std::round(static_cast<double>(internal) * 1000.0) / 1000.0;
+		dirty = true;
+	}
+	ImGui::SameLine();
+	dirty |= ImGui::Checkbox(STR_C("Recuperation##station"), &Changed.recuperation);
+	return dirty;
+}
+
 // jedna podstacja / kabina: dane, odpływy, usunięcie
 void substation_fields(std::size_t const Index, std::string &Status, substation_place &Place)
 {
@@ -7504,25 +7558,7 @@ void substation_fields(std::size_t const Index, std::string &Status, substation_
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Enter takes it: the chains with it as their power source and the \"partner\" breakers of other substations get the new name too"));
 	if (false == station->cabin)
-	{
-		auto voltage{static_cast<float>(station->voltage)};
-		ImGui::SetNextItemWidth(110.0f);
-		if (ImGui::DragFloat(STR_C("Voltage (V)##station"), &voltage, 5.0f, 2000.0f, 4000.0f, "%.0f"))
-		{
-			changed.voltage = std::round(static_cast<double>(voltage));
-			dirty = true;
-		}
-		ImGui::SameLine();
-		auto internal{static_cast<float>(station->internal)};
-		ImGui::SetNextItemWidth(110.0f);
-		if (ImGui::DragFloat(STR_C("Internal resistance (ohm)##station"), &internal, 0.005f, 0.01f, 2.0f, "%.3f"))
-		{
-			changed.internal = std::round(static_cast<double>(internal) * 1000.0) / 1000.0;
-			dirty = true;
-		}
-		ImGui::SameLine();
-		dirty |= ImGui::Checkbox(STR_C("Recuperation##station"), &changed.recuperation);
-	}
+		dirty = substation_electrics(*station, changed);
 	auto const moving{Place.index == static_cast<int>(Index)};
 	if (ImGui::SmallButton(moving ? STR_C("Stop moving") : STR_C("Move: LMB on the map")))
 	{
@@ -8518,6 +8554,41 @@ void line_table(catenary::line_entry const &Line)
 
 } // namespace
 
+// the networks of the line at the place of the cursor by PKP PLK, one per track, with a button to take each one; true when one was taken
+bool catenary_editor::render_catenary_line_here(catenary::line_tables const &Lines)
+{
+	auto &tool{m_catenary};
+	auto taken{false};
+	ImGui::TextDisabled("%s", format(STR_C("Line %s, km %s, by PKP PLK:"), tool.line_number.c_str(), kilometrage::text(tool.line_km).c_str()).c_str());
+	auto found{false};
+	for (auto const track : {'N', 'P'})
+	{
+		auto const *span{Lines.find(tool.line_number, track, tool.line_km)};
+		if (span == nullptr)
+			continue;
+		found = true;
+		ImGui::PushID(track);
+		ImGui::Text("%s: %s", track == 'N' ? STR_C("odd track (1)") : STR_C("even track (2)"), span->network.empty() ? STR_C("not electrified") : span->network.c_str());
+		network_tooltip(span->network);
+		// only the networks there are files of
+		if (auto const known{std::ranges::find(tool.networks, span->network)}; known != tool.networks.end())
+		{
+			ImGui::SameLine();
+			if (auto const index{static_cast<int>(known - tool.networks.begin())}; index == tool.network)
+				ImGui::TextDisabled("%s", STR_C("(set)"));
+			else if (ImGui::SmallButton(STR_C("Use##network")))
+			{
+				tool.network = index;
+				taken = true;
+			}
+		}
+		ImGui::PopID();
+	}
+	if (false == found)
+		ImGui::TextDisabled("%s", STR_C("not on the list"));
+	return taken;
+}
+
 bool catenary_editor::render_catenary_lines_ui()
 {
 	auto &tool{m_catenary};
@@ -8527,35 +8598,7 @@ bool catenary_editor::render_catenary_lines_ui()
 	catenary_line_find();
 	auto taken{false};
 	if (false == tool.line_number.empty())
-	{
-		ImGui::TextDisabled("%s", format(STR_C("Line %s, km %s, by PKP PLK:"), tool.line_number.c_str(), kilometrage::text(tool.line_km).c_str()).c_str());
-		auto found{false};
-		for (auto const track : {'N', 'P'})
-		{
-			auto const *span{lines.find(tool.line_number, track, tool.line_km)};
-			if (span == nullptr)
-				continue;
-			found = true;
-			ImGui::PushID(track);
-			ImGui::Text("%s: %s", track == 'N' ? STR_C("odd track (1)") : STR_C("even track (2)"), span->network.empty() ? STR_C("not electrified") : span->network.c_str());
-			network_tooltip(span->network);
-			// only the networks there are files of
-			if (auto const known{std::ranges::find(tool.networks, span->network)}; known != tool.networks.end())
-			{
-				ImGui::SameLine();
-				if (auto const index{static_cast<int>(known - tool.networks.begin())}; index == tool.network)
-					ImGui::TextDisabled("%s", STR_C("(set)"));
-				else if (ImGui::SmallButton(STR_C("Use##network")))
-				{
-					tool.network = index;
-					taken = true;
-				}
-			}
-			ImGui::PopID();
-		}
-		if (false == found)
-			ImGui::TextDisabled("%s", STR_C("not on the list"));
-	}
+		taken = render_catenary_line_here(lines);
 	if (ImGui::TreeNode(STR_C("Network types of the lines (PKP PLK)")))
 	{
 		ImGui::PushItemWidth(80.0f);
@@ -13854,6 +13897,32 @@ bool catenary_editor::catenary_drop_reach(catenary_spot const &Place, glm::dvec3
 	return scheme != nullptr;
 }
 
+// the drop just grabbed: its beam, and the places of it and of the others dragged with it, as they are now
+void catenary_editor::catenary_drop_grab(std::size_t const Selected)
+{
+	auto &tool{m_catenary};
+	auto &hang{tool.drag_hang};
+	if (false == catenary_drop_beam(Selected, hang.from, hang.to))
+		return;
+	auto members{tool.drag_pole};
+	if (members.empty())
+		members.push_back(Selected);
+	for (auto const index : members)
+	{
+		// the track by its wires found anew: the remembered one could be another (Jan 2026-12-06)
+		tool.spots.erase(index);
+		if (auto const *found{catenary_spot_of(index)}; found != nullptr)
+			hang.places.emplace_back(index, *found);
+	}
+	if (hang.places.size() != members.size())
+	{
+		hang.places.clear();
+		return;
+	}
+	hang.cursor = plan_of(e.cursor_level(hang.from.y));
+	hang.moved = false;
+}
+
 // the selected pole is a drop, dragged: along the beam of its gantry with all the cantilevers on it, as far as their cards reach. Counted
 // from where it was grabbed, not from the step before, so nothing adds up (Jan 2026-12-06: the drop ran off to the next track)
 bool catenary_editor::catenary_drop_drag()
@@ -13868,25 +13937,7 @@ bool catenary_editor::catenary_drop_drag()
 	auto &hang{tool.drag_hang};
 	if (hang.places.empty())
 	{
-		if (false == catenary_drop_beam(selected, hang.from, hang.to))
-			return true;
-		auto members{tool.drag_pole};
-		if (members.empty())
-			members.push_back(selected);
-		for (auto const index : members)
-		{
-			// the track by its wires found anew: the remembered one could be another (Jan 2026-12-06)
-			tool.spots.erase(index);
-			if (auto const *found{catenary_spot_of(index)}; found != nullptr)
-				hang.places.emplace_back(index, *found);
-		}
-		if (hang.places.size() != members.size())
-		{
-			hang.places.clear();
-			return true;
-		}
-		hang.cursor = plan_of(e.cursor_level(hang.from.y));
-		hang.moved = false;
+		catenary_drop_grab(selected);
 		return true;
 	}
 	auto const u{plan_of(hang.to) - plan_of(hang.from)};

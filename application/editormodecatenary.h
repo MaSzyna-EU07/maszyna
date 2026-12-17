@@ -28,6 +28,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+namespace catenary
+{
+class line_tables;
+}
 namespace editor_previews
 {
 class image_cache;
@@ -411,6 +415,7 @@ struct catenary_editor
 	bool catenary_drop_spot(std::size_t const Index, double const Along, catenary_spot &Spot);
 	bool catenary_drop_reach(catenary_spot const &Place, glm::dvec3 const &Pole, catenary_spot &Spot) const;
 	bool catenary_drop_drag();
+	void catenary_drop_grab(std::size_t Selected);
 	// the poles of the chain from position From on get the zigzag of Iet-107: the first of them keeps its side (or goes the other
 	// way with Flip), the next ones in turn on a straight, outwards on a curve
 	void catenary_zigzag_chain(std::size_t const Chain, std::size_t const From, bool const Flip);
@@ -605,6 +610,7 @@ struct catenary_editor
 	void render_catenary_chain_ui();
 	// the network the PKP PLK papers have at the selected chain (else at the last pole), and the list of a line; true: a network taken
 	bool render_catenary_lines_ui();
+	bool render_catenary_line_here(catenary::line_tables const &Lines);
 	void catenary_line_find();
 	// the anchors at both ends of the selected chain: add, settings, remove
 	void render_catenary_anchor_ui(std::size_t Chain);
