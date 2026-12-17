@@ -239,6 +239,10 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
+	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
+	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
+	void openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters);
+	void openIncludeLayer(std::string const &includefile, std::string const &layername);
 	scene::include_site include_site() const;
 	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
 	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
