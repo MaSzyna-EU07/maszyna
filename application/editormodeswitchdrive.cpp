@@ -132,6 +132,75 @@ bool nose_file(std::string const &Path)
 	return first == kNoseHeader;
 }
 
+template <typename Families, typename Entry>
+void collectDrive(Families &Drives, Entry const &entry)
+{
+	if (entry.category != "switch drive")
+		return;
+	include_info info;
+	std::string error;
+	if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
+		return;
+	auto const hand{drive_side(info.switch_hand)};
+	auto const drive{drive_side(info.switch_drive)};
+	if (hand < 0 || drive < 0)
+		return;
+	auto const name{info.name.empty() ? entry.file : info.name};
+	auto family{std::ranges::find_if(Drives, [&](auto const &Family) { return Family.name == name; })};
+	if (family == Drives.end())
+	{
+		Drives.push_back({name, {}});
+		family = std::prev(Drives.end());
+	}
+	family->files[hand * 2 + drive] = entry.file;
+	family->heights[hand * 2 + drive] = info.switch_height;
+	family->preferred |= info.switch_default;
+}
+
+bool noseIncluded(bool included, std::string const &file)
+{
+	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	{
+		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
+		std::ranges::replace(name, '\\', '/');
+		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+	}
+	return included;
+}
+
+void leaveOtherNoseFiles(std::string const &file)
+{
+	// the keys written for this scenery under another name, the file it was copied from, give way to these: with both included
+	// each key would stand twice. their files stay on the disk, for the scenery they were made for
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
+	{
+		auto const layer{static_cast<scene::layer_handle>(handle)};
+		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
+			continue;
+		auto name{scene::Layers.layer(layer).name};
+		std::ranges::replace(name, '\\', '/');
+		auto const lower{ToLower(name)};
+		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
+			continue;
+		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
+			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
+	}
+}
+
+void writeNoseFile(std::string const &path, std::string const &content)
+{
+	std::string current;
+	{
+		std::ifstream input{path, std::ios_base::binary};
+		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	}
+	if (current != content)
+	{
+		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
+		output << content;
+	}
+}
+
 } // namespace
 
 bool editor_mode::scan_switch_drives(bool const Wait)
@@ -150,26 +219,7 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 	tool.drives.clear();
 	for (auto const &entry : EditorIncludes.entries())
 	{
-		if (entry.category != "switch drive")
-			continue;
-		include_info info;
-		std::string error;
-		if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
-			continue;
-		auto const hand{drive_side(info.switch_hand)};
-		auto const drive{drive_side(info.switch_drive)};
-		if (hand < 0 || drive < 0)
-			continue;
-		auto const name{info.name.empty() ? entry.file : info.name};
-		auto family{std::ranges::find_if(tool.drives, [&](switch_tool::drive_family const &Family) { return Family.name == name; })};
-		if (family == tool.drives.end())
-		{
-			tool.drives.push_back({name, {}});
-			family = std::prev(tool.drives.end());
-		}
-		family->files[hand * 2 + drive] = entry.file;
-		family->heights[hand * 2 + drive] = info.switch_height;
-		family->preferred |= info.switch_default;
+		collectDrive(tool.drives, entry);
 	}
 	std::ranges::sort(tool.drives, [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
 	auto const preferred{std::ranges::find_if(tool.drives, [](switch_tool::drive_family const &Family) { return Family.preferred; })};
@@ -694,38 +744,9 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	if (noses == 0 && false == exists)
 		return false;
 	auto const content{std::string{kNoseHeader} + "\r\n" + text.str()};
-	std::string current;
-	{
-		std::ifstream input{path, std::ios_base::binary};
-		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-	}
-	if (current != content)
-	{
-		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
-		output << content;
-	}
-	// the keys written for this scenery under another name, the file it was copied from, give way to these: with both included
-	// each key would stand twice. their files stay on the disk, for the scenery they were made for
-	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
-	{
-		auto const layer{static_cast<scene::layer_handle>(handle)};
-		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
-			continue;
-		auto name{scene::Layers.layer(layer).name};
-		std::ranges::replace(name, '\\', '/');
-		auto const lower{ToLower(name)};
-		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
-			continue;
-		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
-			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
-	}
-	auto included{m_nose_included};
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
-	{
-		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
-		std::ranges::replace(name, '\\', '/');
-		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
-	}
+	writeNoseFile(path, content);
+	leaveOtherNoseFiles(file);
+	auto const included{noseIncluded(m_nose_included, file)};
 	if (included)
 		return false;
 	Rootstatements.push_back("include " + file + " end");
