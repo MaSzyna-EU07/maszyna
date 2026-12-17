@@ -390,6 +390,20 @@ parts of a node without a track stay as in its TRS.
   the model hasn't gives `Bad event: ... can't find clip` in the log. This is a new form of the `animation` event, which the
   current release doesn't read; the forms before it (`rotate`, `translate`, `digital`, `.vmd`) read as they did.
 
+- **Pantographs of a vehicle.** `animpantclipprefix: <prefix>` in the `models:` section of the `.mmd` (after `animations:`) shows
+  the pantographs by clips of the model in place of their turned arms: the clip `<prefix>1` the first pantograph, `<prefix>2` the
+  second and so on, the names regardless of case. Such a clip is linear, from the pantograph folded at its start to raised at its
+  end; its start stands for `MinH` and its end for `MaxH` of the `.fiz` (the height of the strip above the base of the pantograph,
+  as the wire is found), and the clip is set by the height of the strip the arms of the simulation give. On its way up to the
+  wire the pantograph eases in and out over the clip; once it touched the wire it follows the height of the strip over the whole
+  clip, till it's folded again. Without a wire over it, such a pantograph goes up to `MaxH` (a pantograph without a clip, as
+  before, to 1.4 m with `livetraction no` and as high as its arms open with `livetraction yes`). A pantograph whose clip the model hasn't
+  keeps its arms (`Bad model: ... - missed clip ...` in the log), and a `.fiz` whose power source isn't a current collector with
+  `MaxH` above `MinH` leaves them all to their arms. The key before `animations:` does nothing but a line in the log. The model
+  still needs the submodels of the arms and their keys (`animpantrd1prefix:`, `animpantrg1prefix:` and the rest): the height of the
+  strip comes from them, and without it the clip stays at its start. The wheels and every other part of a vehicle move as before.
+  The key is new; the current release skips it.
+
 The current release doesn't read the clip sections, and a file without them loads as before.
 
 ### Channels

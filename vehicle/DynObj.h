@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Spring.h"
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
+#include "vehicle/pantographclip.h"
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
@@ -38,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <vector>
 #include <memory>
+#include <optional>
 
 // the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
 namespace snow_wake { class Haze; }
@@ -151,7 +153,11 @@ class TAnimPant
 	float rg1rf{1.f}; // mnoznik obrotu ramienia gornego 1
 	float rg2rf{1.f}; // mnoznik obrotu ramienia gornego 2
 	float slizgrf{1.f}; // mnoznik obrotu slizgacza
+	// the clip of the model which shows the pantograph in place of its arms (animpantclipprefix: of the .mmd), when it has one
+	std::optional<PantographClip> clip;
 	void common_pantograph_settings();
+	// the height of the strip with the arms folded
+	double RestHeight() const;
 	// the lower arm at the Angle, the upper one and the height of the strip (PantWys) following it, unless the arms would go past
 	// the most they open
 	void SetLowerArm(double Angle);
@@ -1175,6 +1181,7 @@ private:
     bool loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName );
     bool loadModelsPantographLowerKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsPantographClipKeyword( cParser &parser, std::string_view token, std::string const &fileName );
     bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
     void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
