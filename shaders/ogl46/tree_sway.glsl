@@ -52,6 +52,11 @@ vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind, vec2 scroll)
 	if (infield)
 		flutter *= gust;
 	shift += (side * 0.6 + vec3(0.0, 0.8, 0.0)) * flutter;
+	// a branch swings on its own (treegenx.detail), faster than the crown, each in its own phase: w of the userdata above its 2 the
+	// whole centimetres it swings the vertex at 10 m/s and its phase after the point (trees::BranchSway()); none at a w of 2
+	float coded = max(userdata.w - 2.0, 0.0);
+	float centimetres = floor(coded);
+	shift += (along * 0.7 + side * 0.4 + vec3(0.0, 0.25, 0.0)) * (centimetres * 0.01 * strength * gust * sin(time * 3.1 + 6.2831853 * (coded - centimetres) + apart));
 	// out of the world into the view of the pass: inv_view is a rotation, its transpose the rotation back
 	return transpose(mat3(inv_view)) * shift;
 }

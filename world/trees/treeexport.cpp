@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <numbers>
 #include <string>
 #include <unordered_map>
@@ -91,7 +92,9 @@ struct submodel
 
 glm::vec4 sway_of(vertex const &Vertex, submodel const &Model)
 {
-	return trees::sway_of(Vertex.position.y, Vertex.flex, Vertex.phase, Model.height, Model.stiffness);
+	auto sway{trees::sway_of(Vertex.position.y, Vertex.flex, Vertex.phase, Model.height, Model.stiffness)};
+	sway.w += BranchSway(Vertex.swing, Vertex.bone);
+	return sway;
 }
 
 // the vertices of a part taken into a submodel: each once, numbered in the order they were taken
@@ -165,7 +168,7 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 	for (auto const &point : vertices)
 	{
 		auto const sway{sway_of(point, Model)};
-		Out << compact(sway.x, 3) << ' ' << compact(sway.y, 3) << ' ' << compact(sway.z, 2) << ' ' << compact(sway.w, 0) << '\n';
+		Out << compact(sway.x, 3) << ' ' << compact(sway.y, 3) << ' ' << compact(sway.z, 2) << ' ' << compact(sway.w, 3) << '\n';
 	}
 	Out << "\n";
 }
@@ -183,13 +186,29 @@ glm::vec4 sway_of(float const Up, float const Flex, float const Phase, float con
 	return {bend, flutter, Phase, 2.f};
 }
 
+float BranchSway(float const swing, int const bone)
+{
+	if (swing <= 0.f)
+		return 0.f;
+	auto const phase{std::fmod(static_cast<float>(bone) * 0.618034f, 1.f)};
+	return std::round(std::min(swing, 0.5f) * 100.f) + std::min(phase, 0.97f);
+}
+
+glm::vec2 BranchOf(float const w)
+{
+	auto const coded{std::max(w - 2.f, 0.f)};
+	auto const centimetres{std::floor(coded)};
+	return {centimetres * 0.01f, coded - centimetres};
+}
+
 float sway_reach(glm::vec4 const &Userdata)
 {
 	// for the vertices of a tree only (TModel3d::sways()), as tree_sway.glsl
 	if (Userdata.x + Userdata.y <= 0.f)
 		return 0.f;
-	// the bend at its most along the wind and the flutter at its most across it, as if they went the same way
-	return std::max(Userdata.x, 0.f) * sway_bend_most + std::max(Userdata.y, 0.f) * sway_flutter_most;
+	// the bend at its most along the wind and the flutter at its most across it, and the swing of the branch at its most, as if they
+	// all went the same way
+	return std::max(Userdata.x, 0.f) * sway_bend_most + std::max(Userdata.y, 0.f) * sway_flutter_most + BranchOf(Userdata.w).x * sway_bend_most;
 }
 
 glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float const Time, glm::vec2 const &Place, float const Gust)
@@ -214,12 +233,16 @@ glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float con
 	if (infield)
 		flutter *= gust;
 	shift += (side * 0.6f + glm::vec3{0.f, 0.8f, 0.f}) * flutter;
+	// a branch swings on its own (treegenx.detail), faster than the crown, each in its own phase
+	auto const branch{BranchOf(Userdata.w)};
+	shift += (along * 0.7f + side * 0.4f + glm::vec3{0.f, 0.25f, 0.f})
+	         * (branch.x * strength * gust * std::sin(Time * 3.1f + 6.2831853f * branch.y + apart));
 	return shift;
 }
 
 bool seen_from_both_sides(std::string_view const Submodel)
 {
-	// lod<level>_leaves<shade> and lod<level>_twigs, as writeLevel() names them
+	// lod<level>_leaves<shade>, lod<level>_leaves<shade>_near and lod<level>_twigs, as writeLevel() names them
 	if (false == Submodel.starts_with("lod"))
 		return false;
 	auto const separator{Submodel.find('_')};
@@ -308,14 +331,14 @@ float tallest(std::vector<tree_mesh> const &Levels)
 	return height;
 }
 
-void writeLeaves(std::ostream &Out, level_submodels const &Submodels, mesh_part const &Leaves, species const &Species, season_look const &Look)
+void writeLeaves(std::ostream &Out, level_submodels const &Submodels, mesh_part const &Leaves, species const &Species, season_look const &Look, std::string_view const suffix = "")
 {
 	// three shades, by how deep in the crown the leaves are, of those the time of the year leaves on (by their rank); the
 	// colours of the season are in the texture
 	auto const leavesOn{Look.leaves};
 	for (int shade = 0; shade < leaf_shades; ++shade)
 	{
-		write_part(Out, Submodels.mapped(Species, std::format("leaves{}", shade), darker(mix(Look.first, Look.last, 0.5f), shade), std::format("leaves{}", shade)), Leaves,
+		write_part(Out, Submodels.mapped(Species, std::format("leaves{}{}", shade, suffix), darker(mix(Look.first, Look.last, 0.5f), shade), std::format("leaves{}", shade)), Leaves,
 		           [shade, leavesOn](vertex const &Vertex) { return Vertex.rank < leavesOn && shade_of(Vertex.shade) == shade; });
 	}
 }
@@ -333,14 +356,55 @@ void writeLevel(std::ostream &Out, tree_mesh const &Level, species const &Specie
 		write_part(Out, submodels.mapped(Species, "bark", Species.bark, "bark"), *bark, [](vertex const &Vertex) { return Vertex.flex <= 0.f; });
 		write_part(Out, submodels.mapped(Species, "branches", twig_colour(Species), "twig"), *bark, [](vertex const &Vertex) { return Vertex.flex > 0.f; });
 	}
+	auto const *shaped{Level.find(part::shapedLeaves)};
 	if (auto const *leaves{Level.find(part::leaves)}; leaves != nullptr && Look.leaves > 0.f)
-		writeLeaves(Out, submodels, *leaves, Species, Look);
+	{
+		// with the leaves in their outline (treegenx.detail) near by, these from where they end
+		auto beyond{submodels};
+		if (shaped != nullptr)
+			beyond.closest = std::min(shaped_leaves_end, farthest);
+		writeLeaves(Out, beyond, *leaves, Species, Look);
+	}
+	if (shaped != nullptr && Look.leaves > 0.f)
+	{
+		auto nearBy{submodels};
+		nearBy.farthest = std::min(shaped_leaves_end, farthest);
+		writeLeaves(Out, nearBy, *shaped, Species, Look, "_near");
+	}
 	if (auto const *twigs{Level.find(part::twigs)})
 		write_part(Out, submodels.mapped(Species, "twigs", twig_colour(Species), "twig"), *twigs, [](vertex const &) { return true; });
 	if (auto const *flowers{Level.find(part::flowers)}; flowers != nullptr && Look.flowers)
 		write_part(Out, submodels.named("flowers", Species.flower), *flowers, [](vertex const &) { return true; });
 	if (auto const *fruits{Level.find(part::fruits)}; fruits != nullptr && Look.fruits)
 		write_part(Out, submodels.named("fruits", Species.fruit), *fruits, [](vertex const &) { return true; });
+}
+
+// the material which lays the relief on the bark (treegenx.detail), where it isn't there yet: found before the texture of the same
+// name, beside the model (material_manager::find_on_disk()). written aside and renamed, so a material half written is never read
+bool writeBarkMaterial(species const &Species, std::string const &Folder, std::string &Error)
+{
+	auto const material{Folder + texture_name(Species, "bark") + ".mat"};
+	std::error_code error;
+	if (std::filesystem::exists(material, error))
+		return true;
+	auto const part{material + ".part"};
+	{
+		std::ofstream out{part, std::ios::binary | std::ios::trunc};
+		// no reflection: the shader takes it from the alpha of the normals, which the map hasn't, and the bark would mirror the sky
+		out << std::format("shader: normalmap\ntexture_diffuse: {}\ntexture_normalmap: {}\nparam_reflection: 0\n", texture_name(Species, "bark"), texture_name(Species, "bark_normal"));
+		if (false == out.good())
+		{
+			Error = std::format("can't write {}", part);
+			return false;
+		}
+	}
+	std::filesystem::rename(part, material, error);
+	if (error)
+	{
+		Error = std::format("can't put {} in place: {}", material, error.message());
+		return false;
+	}
+	return true;
 }
 
 } // namespace
@@ -354,7 +418,7 @@ void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species 
 		writeLevel(Out, level, Species, Settings, look, height);
 }
 
-bool write_textures(species const &Species, season const Season, std::string const &Folder, std::string &Error)
+bool write_textures(species const &Species, season const Season, std::string const &Folder, std::string &Error, bool const detailed)
 {
 	// a path the system can't tell of (a name it refuses, a folder it won't look into) is a texture missing, to be written and to
 	// fail there with its reason: nothing is thrown
@@ -367,6 +431,10 @@ bool write_textures(species const &Species, season const Season, std::string con
 	if (missing("bark") && false == write("bark", bark_image(Species, Species.bark, false)))
 		return false;
 	if (missing("twig") && false == write("twig", bark_image(Species, twig_colour(Species), true)))
+		return false;
+	if (detailed && missing("bark_normal") && false == write("bark_normal", BarkNormals(Species)))
+		return false;
+	if (detailed && false == writeBarkMaterial(Species, Folder, Error))
 		return false;
 	// the leaves in the colours of the time of the year, in the three shades of the depth in the crown write_t3d() gives them
 	auto const look{look_of(Species, Season)};

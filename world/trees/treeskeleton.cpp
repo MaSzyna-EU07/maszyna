@@ -720,7 +720,7 @@ class grower
 			if (bones.size() >= bones_most)
 				break;
 			chains[branch].bone = static_cast<int>(bones.size());
-			bones.emplace_back();
+			bones.emplace_back().branch = true;
 		}
 		assign_bones(pieces);
 		shape_bones();

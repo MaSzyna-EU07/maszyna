@@ -42,6 +42,11 @@ struct season_look
 
 season_look look_of(species const &Species, season Season);
 
+// metres up to which the leaves near by are drawn in the outline of their species (part::shapedLeaves), the leaves of the nearest
+// level beyond: further off a leaf is too few pixels for its outline to tell, and the triangles of the outline would be drawn for
+// every tree of the nearest level, hundreds of metres out
+inline constexpr float shaped_leaves_end{50.f};
+
 struct export_settings
 {
 	season time{season::summer};
@@ -52,8 +57,9 @@ struct export_settings
 };
 
 // the textures a model written with textured settings draws with, as TGA files in Folder (ending with a slash), each made where it
-// isn't there yet; on a fault Error says which and why
-bool write_textures(species const &Species, season Season, std::string const &Folder, std::string &Error);
+// isn't there yet; on a fault Error says which and why. detailed (treegenx.detail): the bark with its relief too, a map of its
+// normals and the material which lays it on the bark (<id>_bark.mat)
+bool write_textures(species const &Species, season Season, std::string const &Folder, std::string &Error, bool detailed = false);
 
 // the wind (shaders/ogl46/tree_sway.glsl sways the vertices by the userdata of the model; the functions below are its sums on the
 // cpu, kept with it).
@@ -67,6 +73,12 @@ inline constexpr float sway_flutter_most{1.5f};
 // the time the sway is given wraps every so many seconds, where each of its motions begins anew: their paces are whole hundredths
 // of a radian a second
 inline constexpr float sway_period{628.318530718f};
+// the swing of a branch kept in the w of the userdata, on top of its 2 (treegenx.detail): whole centimetres the branch swings the
+// vertex in a wind of 10 m/s (vertex::swing), 50 at most, and the phase of the branch, 0..1, after the point; 0 for a vertex on
+// the trunk, so w stays 2 as it was. centimetres, so the phase keeps a 32nd of a turn in the half floats of a binary model
+float BranchSway(float swing, int bone);
+// the swing of a branch out of the w of the userdata: x metres, y its phase; none from a w of 2
+glm::vec2 BranchOf(float w);
 // the farthest the wind takes a vertex from where it stands, m, whatever the wind and the time: what the bounds a tree is culled
 // with are widened by
 float sway_reach(glm::vec4 const &Userdata);

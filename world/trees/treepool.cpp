@@ -210,9 +210,9 @@ std::string_view season_name(season const Season)
 	}
 }
 
-std::string made_folder(season const Season, float const Share)
+std::string made_folder(season const Season, float const Share, bool const detailed)
 {
-	return std::format("{}{}_{}_g{}/", pool_folder, season_name(Season), static_cast<int>(std::clamp(Share, 0.05f, 1.f) * 100.f + 0.5f), generator_version);
+	return std::format("{}{}_{}_g{}{}/", pool_folder, season_name(Season), static_cast<int>(std::clamp(Share, 0.05f, 1.f) * 100.f + 0.5f), generator_version, detailed ? "d" : "");
 }
 
 namespace
@@ -258,7 +258,7 @@ std::optional<species> species_named(std::string_view const Id, std::string_view
 	return builtin_species(Id);
 }
 
-bool write_variant(variant const &Variant, season const Season, float const Share, std::string_view const Profiles, std::string const &Path, std::string &Error,
+bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view const Profiles, std::string const &Path, std::string &Error,
                    std::vector<std::string> *const Warnings)
 {
 	auto const profile{species_named(Variant.species, Profiles, Warnings)};
@@ -270,14 +270,14 @@ bool write_variant(variant const &Variant, season const Season, float const Shar
 	auto const tree{instance_of(Variant)};
 	auto const skeleton{grow(*profile, tree)};
 	// a bare tree shows its twigs: the triangles the leaves don't take go to them
-	auto const bare{look_of(*profile, Season).leaves <= 0.f};
+	auto const bare{look_of(*profile, madeAs.time).leaves <= 0.f};
 	std::vector<tree_mesh> meshes;
 	for (int level = 0; level < levels; ++level)
-		meshes.push_back(build_mesh(skeleton, *profile, tree, level, bare ? 1.f : Share, bare));
+		meshes.push_back(build_mesh(skeleton, *profile, tree, level, bare ? 1.f : madeAs.share, bare, madeAs.detailed));
 	std::error_code made;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), made);
 	// the textures of the species beside the model, the first time a model of it is made in the folder
-	if (false == write_textures(*profile, Season, std::filesystem::path{Path}.parent_path().generic_string() + "/", Error))
+	if (false == write_textures(*profile, madeAs.time, std::filesystem::path{Path}.parent_path().generic_string() + "/", Error, madeAs.detailed))
 		return false;
 	// written aside and renamed, so a model half written is never read
 	auto const part{Path + ".part"};
@@ -289,7 +289,7 @@ bool write_variant(variant const &Variant, season const Season, float const Shar
 			return false;
 		}
 		export_settings settings;
-		settings.time = Season;
+		settings.time = madeAs.time;
 		settings.textured = true;
 		auto const distances{variant_distances(Variant.height)};
 		settings.distances.assign(distances.begin(), distances.end());

@@ -693,6 +693,9 @@ struct global_settings {
     // (world/windgust.h), a gust running through a field and the crowns beside it at once. off: each tree in gusts of its own and the
     // grass in waves of its own, as before
     bool gfxWindGusts = false;
+    // treegenx.detail: the trees of TreeGenX near by in more detail: the leaves of the nearest level in the outline of their
+    // species (trees::build_mesh()). their models are made in a folder of their own (trees::made_folder()); off: as before
+    bool treegenxDetail = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

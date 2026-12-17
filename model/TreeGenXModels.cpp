@@ -93,7 +93,7 @@ trees::session_models &session()
 	auto &models{state().models};
 	if (false == models.begun())
 	{
-		models.begin(season_now(), Global.treegenx_share);
+		models.begin(season_now(), Global.treegenx_share, Global.treegenxDetail);
 	}
 	return models;
 }
@@ -152,7 +152,7 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 	auto written{false};
 	try
 	{
-		written = trees::write_variant(Variant, kept.models.time(), kept.models.share(), profiles_folder, path + ".t3d", Error, &warnings);
+		written = trees::write_variant(Variant, kept.models.Made(), profiles_folder, path + ".t3d", Error, &warnings);
 	}
 	catch (std::exception const &fault)
 	{
