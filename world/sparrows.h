@@ -71,6 +71,7 @@ class SparrowFlocks
 		double frame{0.0}; // of the clip at the time time
 		double time{0.0};
 		double roll{0.0}; // banking into the turn, degrees
+		double placed{0.0}; // the time of the simulation it was placed at last
 		double lateral{0.0}; // its sideways acceleration, m/s^2
 		glm::dvec3 jitter{0.0}; // its own darting about, m/s^2, changed at nextJitter
 		double nextJitter{0.0};

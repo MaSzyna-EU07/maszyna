@@ -541,6 +541,15 @@ existing data.
   headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
   night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
+- **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
+  flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
+  `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
+  (`sparrows.crosschance`, default 0.3). `sparrows no` turns them off. Like the deer, they are not part of the scenery.
+  The height of a flock is taken from the rails only, so in a cutting or beside a hillside the birds can fly through
+  the ground. Notices: players, without changing anything; the log has `Sparrows ...` lines. Needs: the model
+  `models/animals/wrobel_lot` with its `.mat` and VAT textures (in the SVN); without it there are no sparrows, with one
+  line in the log.
+
 ## Editor
 
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).

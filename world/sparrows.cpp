@@ -77,6 +77,8 @@ constexpr double Sharpturn{15.0};
 // banking: this many degrees for a m/s^2 of the turn, at most Maxroll
 constexpr double Rollrate{1.6};
 constexpr double Maxroll{50.0};
+// and gets there by 1 - e^(-Rollsmooth t) in t seconds (a fifth a frame at 60 fps)
+constexpr double Rollsmooth{13.4};
 // a flock keeps this far from the track to its own side, metres; past Goneaside, away from it for good, it goes
 constexpr double Keepaway{12.0};
 constexpr double Goneaside{80.0};
@@ -187,11 +189,10 @@ TrainFront frontOf(TDynamicObject const &Vehicle)
 	return {axle.GetTrack(), axle.GetTranslation(), front ? axle.GetDirection() : -axle.GetDirection()};
 }
 
-// the frame of the clip the bird plays now
-double clipFrame(double const Frame, double const Time, double const Now)
+// how many times the clip the bird plays came round to its start by Now
+double clipRounds(double const Frame, double const Time, double const Now)
 {
-	auto const frame{std::fmod(Frame + (Now - Time) * Flight.fps, Flight.frames)};
-	return frame < 0.0 ? frame + Flight.frames : frame;
+	return std::floor((Frame + (Now - Time) * Flight.fps) / Flight.frames);
 }
 
 // the model of a bird moved to Position (in the world), turned by Turn and banked by Roll
@@ -258,8 +259,11 @@ bool findWire(animals::Place const &Place, WirePlace &Found)
 // the wires ahead of the train with the place of the track under them; false where there are none
 bool wiresAhead(TrainFront const &Front, double const Speed, WirePlace &Found, animals::Place &Track)
 {
-	for (auto distance{std::clamp(Speed * Wiretime, Wirenear, Wirefar)}; distance <= Wirefar + Wirestep * 4.0; distance += Wirestep)
+	auto const nearest{std::clamp(Speed * Wiretime, Wirenear, Wirefar)};
+	auto const steps{static_cast<int>(std::floor((Wirefar + Wirestep * 4.0 - nearest) / Wirestep + 1e-6))};
+	for (int step = 0; step <= steps; ++step)
 	{
+		auto const distance{nearest + Wirestep * static_cast<double>(step)};
 		if (false == animals::PathAhead(Front.track, Front.offset, Front.direction, distance, Track))
 		{
 			return false;
@@ -651,16 +655,19 @@ void simulation::SparrowFlocks::Place(Flock &Group, double const Now) const
 	for (auto &member : Group.birds)
 	{
 		// the beats without a break in the take-off and in a sharp turn, the bounding flight otherwise; changed when the clip
-		// played comes round to its start (both start with the wings up)
+		// played came round to its start since the bird was placed last (both start with the wings up), at any frame rate
 		auto const wanted{((age < Takeofftime) || (std::abs(member.lateral) > Sharpturn)) ? Beating : Bounding};
-		if (auto const frame{clipFrame(member.frame, member.time, Now)}; (wanted != member.clip) && ((frame < 1.0) || (frame > Flight.frames - 1.0)))
+		auto const before{std::max(member.placed, member.time)};
+		if ((wanted != member.clip) && (clipRounds(member.frame, member.time, Now) > clipRounds(member.frame, member.time, before)))
 		{
 			member.clip = wanted;
 			member.frame = 0.02; // a little after the start, never the end of the clip before
 			member.time = Now;
 		}
+		// banking into the turn, as fast at any frame rate
 		auto const roll{std::clamp(member.lateral * Rollrate, -Maxroll, Maxroll)};
-		member.roll = std::lerp(member.roll, roll, 0.2);
+		member.roll = std::lerp(member.roll, roll, 1.0 - std::exp(-Rollsmooth * std::max(0.0, Now - member.placed)));
+		member.placed = Now;
 		auto const heading{level(member.velocity)};
 		moveBird(*member.model, world_geometry::plan_world_point(member.position), animals::VatTurn(heading, Flight, member.clip, member.frame, member.time),
 		          static_cast<float>(member.roll));
