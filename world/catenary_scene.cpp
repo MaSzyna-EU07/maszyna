@@ -10446,6 +10446,8 @@ catenary_scene_add( std::string const &File, catenary::suspension const &Data ) 
     }
     scene_suspension suspension;
     suspension.data = Data;
+    // nowy wpis bez numeru słupa (zrobiony z ustawień innego miał jego numer): numer daje numerowanie albo ręczny wpis
+    suspension.data.number = {};
     suspension.file = File;
     auto const *file { file_named( File ) };
     suspension.skin = ( Data.skin.empty() ? file->skin : Data.skin );
@@ -10479,6 +10481,16 @@ only_sign_changed( catenary::suspension const &Old, catenary::suspension const &
     return catenary::write_suspension( same ) == catenary::write_suspension( Old );
 }
 
+// sam numer słupu inny (numerowanie w edytorze, użytkownik 2026-12-17): wpis zapisany jak był poza numerem - nic do składania od nowa
+template <typename Entry, typename Writer>
+bool
+only_number_changed( Entry const &Old, Entry const &New, Writer const &Write ) {
+    if( catenary::write_pole_number( Old.number ) == catenary::write_pole_number( New.number ) ) { return false; }
+    auto same { New };
+    same.number = Old.number;
+    return Write( same ) == Write( Old );
+}
+
 } // namespace
 
 bool
@@ -10486,6 +10498,11 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
 
     if( Index >= Suspensions.size() || Suspensions[ Index ].removed ) { return false; }
     auto &suspension { Suspensions[ Index ] };
+    if( only_number_changed( suspension.data, Data, catenary::write_suspension ) ) {
+        suspension.data = Data;
+        mark_changed( suspension.file );
+        return true;
+    }
     // sam wskaźnik We: od nowa tylko ten wysięgnik (only_sign_changed)
     if( only_sign_changed( suspension.data, Data ) ) {
         suspension.data = Data;
@@ -12348,6 +12365,7 @@ catenary_gantry_add( std::string const &File, catenary::gantry const &Data ) {
     }
     scene_gantry gantry;
     gantry.data = Data;
+    gantry.data.number = {};
     gantry.file = File;
     Gantries.emplace_back( gantry );
     assemble_gantry( Gantries.back() );
@@ -12359,6 +12377,11 @@ bool
 catenary_gantry_update( std::size_t const Index, catenary::gantry const &Data ) {
     if( Index >= Gantries.size() ) { return false; }
     auto &gantry { Gantries[ Index ] };
+    if( false == gantry.removed && only_number_changed( gantry.data, Data, catenary::write_gantry ) ) {
+        gantry.data = Data;
+        mark_changed( gantry.file );
+        return true;
+    }
     auto const before { gantry.data };
     // odciągi nóg rysuje podwieszenie, które je niesie (przed zmianą i po niej może być inne)
     auto const carrierbefore { gantry_has_guys( gantry ) ? gantry_guy_carrier( gantry ) : Suspensions.size() };
@@ -12685,6 +12708,7 @@ catenary_anchor_add( std::string const &File, catenary::anchor const &Data ) {
     }
     scene_anchor anchor;
     anchor.data = Data;
+    anchor.data.number = {};
     anchor.file = File;
     Anchors.emplace_back( anchor );
     assemble_anchor( Anchors.back() );
@@ -12697,6 +12721,11 @@ bool
 catenary_anchor_update( std::size_t const Index, catenary::anchor const &Data ) {
     if( Index >= Anchors.size() ) { return false; }
     auto &anchor { Anchors[ Index ] };
+    if( false == anchor.removed && only_number_changed( anchor.data, Data, catenary::write_anchor ) ) {
+        anchor.data = Data;
+        mark_changed( anchor.file );
+        return true;
+    }
     scene_anchor before;
     before.data = anchor.data;
     before.solved = anchor.solved && false == anchor.removed;

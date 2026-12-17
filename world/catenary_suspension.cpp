@@ -3,6 +3,7 @@
 #include "world/catenary_suspension.h"
 
 #include <array>
+#include <charconv>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -38,7 +39,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "number", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -278,6 +279,16 @@ void parse_chain( entry_reader &Reader, suspension const &Entry, bool Good, susp
     if( Good ) { Output.chains.push_back( line ); }
 }
 
+// "number <km> <kolejny> [manual]": dwie wartości i słowo manual, gdy stoi zaraz za nimi
+template <typename Reader>
+void read_pole_number( Reader &Context, pole_number &Number ) {
+    std::vector<std::string> list;
+    for( int k = 0; k < 2; ++k ) { list.push_back( Context.one() ); }
+    auto &reader { Context.reader };
+    if( reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
+    if( false == parse_pole_number( list, Number ) ) { Context.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); }
+}
+
 // bramka: słowa kluczowe z wartościami do endgantry
 struct gantry_reader {
     entry_reader &reader;
@@ -339,6 +350,7 @@ bool gantry_key( gantry_reader &Gantry ) {
     else if( key == "mast" ) { return gantry_mast( Gantry ); }
     else if( key == "tip" ) { return gantry_tip( Gantry ); }
     else if( key == "guy" ) { gantry_guy( Gantry ); }
+    else if( key == "number" ) { read_pole_number( Gantry, Gantry.line.number ); }
     else { Gantry.fail( "unexpected token \"" + key + "\" in a gantry" ); }
     return true;
 }
@@ -751,6 +763,7 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
     { "pole_lift", anchor_pole_lift },
     { "foundation", anchor_foundation },
     { "guy", anchor_guy },
+    { "number", []( anchor_reader &Anchor ) { read_pole_number( Anchor, Anchor.line.number ); } },
 } ) };
 
 void parse_anchor( entry_reader &Reader, suspension const &Entry, bool Good, suspension_file &Output ) {
@@ -980,6 +993,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "lean", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.lean, []( double const Value ) { return std::abs( Value ) <= 10.0; }, "\"lean\" needs one number of degrees, up to 10", 0.0 ); } },
     { "pole_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.pole_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"pole_lift\" needs one number of metres, up to 3: the pole raised (+) or lowered (-) against the rail head", 0.0 ); } },
     { "foundation", suspension_foundation },
+    { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); } } },
     { "guy", suspension_guy },
     { "pull_from", []( suspension_reader &Suspension ) { suspension_name( Suspension, Suspension.entry.pull_from, "\"pull_from\" needs exactly one name: the pull-off on the next track this one goes on from" ); } },
     { "stay_shift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.stay_shift, []( double const Value ) { return std::abs( Value ) <= 2.5 + 1e-9; }, "\"stay_shift\" needs one number from -2.5 to 2.5: the top mount moved up (+) or down (-), metres", 0.0 ); } },
@@ -1158,6 +1172,7 @@ std::string written_suspension_shifts( suspension const &Entry ) {
     if( Entry.turn_by_hand != 0.0 ) { text += " turn_by_hand " + fixed_number( Entry.turn_by_hand, 2 ); }
     if( Entry.lean != 0.0 ) { text += " lean " + fixed_number( Entry.lean, 2 ); }
     if( Entry.pole_lift != 0.0 ) { text += " pole_lift " + fixed_number( Entry.pole_lift, 3 ); }
+    text += write_pole_number( Entry.number );
     return text;
 }
 
@@ -1456,6 +1471,7 @@ std::string write_gantry( gantry const &Entry ) {
             text += std::format( " guy {}{}", mast + 1, write_guys( { guy } ).substr( 4 ) );
         }
     }
+    text += write_pole_number( Entry.number );
     return text + " endgantry";
 }
 
@@ -1495,6 +1511,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( Entry.dismantled_lift != 0.0 ) { text += " dismantled_lift " + number( Entry.dismantled_lift, 3 ); }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     if( Entry.pole_lift != 0.0 ) { text += " pole_lift " + number( Entry.pole_lift, 3 ); }
+    text += write_pole_number( Entry.number );
     text += write_guys( Entry.guys );
     text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
     return text + " endanchor";
@@ -1594,6 +1611,27 @@ shift_suspensions( suspension_file &File, double const *Offset, double const Sig
     for( auto &anchor : File.anchors ) { shift( anchor.pole ); shift( anchor.toward.data() ); }
     for( auto &gantry : File.gantries ) { shift( gantry.points[ 0 ] ); shift( gantry.points[ 1 ] ); }
     for( auto &station : File.substations ) { shift( station.at ); }
+}
+
+bool parse_pole_number( std::vector<std::string> const &List, pole_number &Number ) {
+    if( List.size() < 2 || List.size() > 3 || ( List.size() == 3 && List[ 2 ] != "manual" ) ) { return false; }
+    pole_number read;
+    for( std::size_t k = 0; k < 2; ++k ) {
+        auto const &text { List[ k ] };
+        int value { 0 };
+        auto const [ end, error ] { std::from_chars( text.data(), text.data() + text.size(), value ) };
+        if( error != std::errc{} || end != text.data() + text.size() ) { return false; }
+        ( k == 0 ? read.km : read.sequence ) = value;
+    }
+    if( read.km < 0 || read.km > kPoleNumberKmMax || read.sequence < 1 || read.sequence > kPoleNumberMax ) { return false; }
+    read.manual = ( List.size() == 3 );
+    Number = read;
+    return true;
+}
+
+std::string write_pole_number( pole_number const &Number ) {
+    if( false == Number.set() ) { return {}; }
+    return std::format( " number {} {}{}", Number.km, Number.sequence, Number.manual ? " manual" : "" );
 }
 
 bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {

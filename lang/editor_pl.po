@@ -24909,3 +24909,72 @@ msgstr "Szuka w nazwach i opisach rodzin i ich grup oraz w numerach kart, we wsz
 
 msgid "More found: add a word"
 msgstr "Znaleziono więcej: dopisz słowo"
+
+msgid "Numbers of the supports"
+msgstr "Numery słupów"
+
+msgid "The ID of the support on its number plate (km of the line / the number on the km), not a hectometre"
+msgstr "ID konstrukcji na tablicy numerowej (km linii / numer na tym km), nie hektometr"
+
+msgid "by the side of the line"
+msgstr "wg strony linii"
+
+msgid "in order"
+msgstr "kolejno"
+
+msgid "odd"
+msgstr "nieparzyste"
+
+msgid "even"
+msgstr "parzyste"
+
+msgid "by hand"
+msgstr "ręcznie"
+
+msgid "Numbering"
+msgstr "Numeracja"
+
+msgid "By the side of the line: on the right, looking the way the km grow (track 1), odd numbers, on the left even ones. In order, odd, even: every support so. By hand: only the numbers typed in. Gantries in order, numbers of their own; the km from the kilometrage of the tracks editor"
+msgstr "Wg strony linii: po prawej, patrząc w kierunku wzrostu kilometrażu (tor 1), numery nieparzyste, po lewej parzyste. Kolejno, nieparzyste, parzyste: tak wszystkie konstrukcje. Ręcznie: tylko wpisane numery. Bramki kolejno, z własnej puli; km z kilometrażu edytora torów"
+
+msgid "Number the supports"
+msgstr "Ponumeruj słupy"
+
+msgid "Every pole, the own pole of an anchor and every gantry by a line of the kilometrage gets its number anew; the ones typed by hand stay"
+msgstr "Każdy słup, własny słup kotwienia i każda bramka przy linii z kilometrażem dostaje numer od nowa; wpisane ręcznie zostają"
+
+msgid "Take the numbers off"
+msgstr "Zdejmij numery"
+
+msgid "The numbers not typed by hand taken off every support"
+msgstr "Numery niewpisane ręcznie zdjęte ze wszystkich konstrukcji"
+
+msgid "LMB a pole, a gantry or an anchor with its own pole: its number by hand"
+msgstr "LPM na słupie, bramce albo kotwieniu z własnym słupem: jego numer ręcznie"
+
+msgid "km##number"
+msgstr "km##number"
+
+msgid "number##number"
+msgstr "numer##number"
+
+msgid "Not by hand"
+msgstr "Nie ręcznie"
+
+msgid "The number goes back to the numbering: the next numbering gives this support its number anew"
+msgstr "Numer wraca do numeracji: następne numerowanie da tej konstrukcji numer od nowa"
+
+msgid "No number yet"
+msgstr "Jeszcze bez numeru"
+
+msgid "Number %s, by hand"
+msgstr "Numer %s, ręcznie"
+
+msgid "Number %s"
+msgstr "Numer %s"
+
+msgid "The numbers taken off %zu supports (Ctrl+Z takes it back)"
+msgstr "Numery zdjęte z %zu konstrukcji (Ctrl+Z cofa)"
+
+msgid "%zu supports numbered anew, %zu away from the lines of the kilometrage left as they were (Ctrl+Z takes it back)"
+msgstr "Ponumerowano od nowa %zu konstrukcji, %zu poza liniami kilometrażu zostało bez zmian (Ctrl+Z cofa)"

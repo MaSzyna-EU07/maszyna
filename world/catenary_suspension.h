@@ -43,6 +43,22 @@ inline constexpr int kFoundationVariants { 4 };
 bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int &Skin );
 std::string write_foundation( int Variant, int Skin );
 
+// numer konstrukcji wsporczej na tablicy numerowej (BN-69/9317-75, karta 23-0092; użytkownik 2026-12-17): kilometr linii i kolejny
+// numer konstrukcji na nim - ID słupa, nie hektometr. Wpis "number <km> <kolejny> [manual]"; manual - wpisany ręcznie, edytor przy
+// numerowaniu go nie zmienia. Bez wpisu (km < 0) - bez tablicy
+struct pole_number {
+    int  km { -1 };
+    int  sequence { 0 };
+    bool manual { false };
+    bool set() const { return km >= 0 && sequence > 0; }
+};
+inline constexpr int kPoleNumberKmMax { 9999 };
+inline constexpr int kPoleNumberMax { 999 };
+// wartości wpisu "number"; false - zły zapis (Number bez zmian)
+bool parse_pole_number( std::vector<std::string> const &List, pole_number &Number );
+// " number <km> <kolejny> [manual]" albo nic
+std::string write_pole_number( pole_number const &Number );
+
 // jeden wpis "node <max> <min> <nazwa> suspension ... endsuspension"
 struct suspension {
     std::string name;                       // nazwa wpisu
@@ -171,6 +187,7 @@ struct suspension {
     // wierzch i najwyższe mocowanie idą o tyle, wysięgnik dalej na wysokości przewodów. Wpis "pole_lift <m>" (do ±kPoleLiftMax);
     // tylko wpis, który stawia słup
     double pole_lift { 0.0 };
+    pole_number number;                 // tablica numerowa słupa (tylko wpis, który słup stawia)
     // odciągi słupa do ziemi (pole_guy); tylko wpis, który stawia słup
     std::vector<pole_guy> guys;
     // wykonanie i tekstura fundamentu wylewanego (parse_foundation); tylko wpis, który stawia słup
@@ -376,6 +393,7 @@ struct anchor {
     // własny słup kotwowy (bez "on" i "gantry"): wysokość względem główki szyny i odciągi do ziemi, jak w podwieszeniu ("pole_lift",
     // "guy"). Edytor przy stawianiu kotwienia dodaje odciąg w przedłużeniu kotwienia (na istniejącym słupie - do jego podwieszenia)
     double      pole_lift { 0.0 };
+    pole_number number;                     // tablica numerowa własnego słupa kotwowego
     std::vector<pole_guy> guys;
     int         foundation_variant { 0 };   // fundament wylewany własnego słupa, jak w podwieszeniu ("foundation")
     int         foundation_skin { 0 };
@@ -401,6 +419,7 @@ struct gantry {
     // odciągi prętowe nóg bramki do ziemi (Jan 2026-12-03; "guy <słup 1|2> <sześć liczb jak w podwieszeniu>", do kGuysMax na słup):
     // tylko ręcznie, na obejmie 1550 (słupy bramek nie mają w danych otworów); bez wpisu bramka jak dotąd
     std::array<std::vector<pole_guy>, 2> guys;
+    pole_number number;                     // tablica numerowa bramki: na obu nogach, od wewnątrz
 };
 
 // uszynienie grupowe (karta 0805, Jan 2026-10-25): lina uszynienia po konstrukcjach wsporczych, niezależna od sieci. Wpis

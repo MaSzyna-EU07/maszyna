@@ -173,6 +173,10 @@ struct catenary_editor
 		bool anchor_pick_contact{false}; // ... the contact wires only (anchored apart from the messenger)
 		int anchor_move{-1}; // this anchor with a pole of its own goes onto the pole clicked next (one already standing)
 		int span_selected{-1}; // the span of the chain shown clicked in the view (from its pole k to k + 1 of the list)
+		// the numbers of the supports (BN-69/9317-75, the user 2026-12-17): 0 by the side of the line (right of the growing km odd, left
+		// even), 1 in order, 2 odd only, 3 even only, 4 by hand; gantries in order, in a pool of their own
+		int numbering{0};
+		bool numbers_shown{true}; // the numbers written by the poles in the view
 		int anchor_selected{-1}; // the anchor picked in the view: its chain is shown, the panel marks it, Del removes it
 		int disconnector_selected{-1}; // the disconnector picked on the Power page or in the view
 		// a new disconnector on the Power page (the user 2026-12-13: placing them had to be simpler): feeder (to the cable of a feeder)
@@ -655,6 +659,8 @@ struct catenary_editor
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	void catenary_hang_toggle();
+	void catenary_number_supports(bool Clear);
+	void render_catenary_numbers();
 	bool render_catenary_catalog_find();
 	void catenary_earthing_holder_spread(std::size_t Section, catenary::earthing_holder const &Holder, bool AllOfLine);
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);

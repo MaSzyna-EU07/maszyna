@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <limits>
 #include <ranges>
+#include <tuple>
 #include <cctype>
 
 namespace
@@ -1416,6 +1417,116 @@ void command_key_tooltip(char const *Text, editor_commands::command const Id)
 		ImGui::SetTooltip("%s (%s)", STR_C(Text), key);
 	else
 		ImGui::SetTooltip("%s", STR_C(Text));
+}
+
+// a support to be numbered: a pole which stands a suspension (not a drop, not a mast of a gantry), the own pole of an anchor, a gantry
+struct numbered_support
+{
+	int kind{0}; // 0 suspension, 1 anchor, 2 gantry
+	std::size_t index{0};
+	glm::dvec3 point{0.0};
+	catenary::pole_number number;
+	std::string line;
+	double km{0.0};
+	bool right{true}; // on the right of the line, looking the way the km grow (track 1)
+};
+
+std::vector<numbered_support> numbered_supports()
+{
+	std::vector<numbered_support> list;
+	auto const *catalog{catenary_scene_catalog()};
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+	{
+		auto const *data{catenary_scene_get(index)};
+		if (data == nullptr || false == data->has_pole || catenary_scene_pole_owner(index) != index)
+			continue;
+		auto const *pole{catalog != nullptr ? catalog->pole(data->pole_type) : nullptr};
+		if (pole != nullptr && (false == pole->drop.empty() || pole->gantry))
+			continue;
+		list.push_back({0, index, glm::dvec3{data->pole[0], data->pole[1], data->pole[2]}, data->number});
+	}
+	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
+		if (auto const *data{catenary_anchor_get(index)}; data != nullptr && data->on.empty() && data->gantry.empty())
+			list.push_back({1, index, glm::dvec3{data->pole[0], data->pole[1], data->pole[2]}, data->number});
+	for (std::size_t index = 0; index < catenary_gantry_size(); ++index)
+	{
+		auto const *data{catenary_gantry_get(index)};
+		if (data == nullptr)
+			continue;
+		glm::dvec3 point{data->points[0][0], data->points[0][1], data->points[0][2]};
+		if (false == data->masts[1].empty())
+			point = 0.5 * (point + glm::dvec3{data->points[1][0], data->points[1][1], data->points[1][2]});
+		list.push_back({2, index, point, data->number});
+	}
+	return list;
+}
+
+// the line, its km and the side of it the support stands on; false away from every line of the kilometrage
+bool support_on_line(numbered_support &Support)
+{
+	auto const line{kilometrage::line_at(Support.point)};
+	auto const *axis{line.empty() ? nullptr : kilometrage::axis_of(line)};
+	if (axis == nullptr || false == kilometrage::km_at(line, Support.point, Support.km) || Support.km < 0.0)
+		return false;
+	double gap{0.0};
+	auto const chainage{kilometrage::chainage_of(*axis, Support.point, gap)};
+	auto const on{kilometrage::point_on(*axis, chainage)};
+	auto const growing{kilometrage::direction_on(*axis, chainage) * static_cast<double>(axis->growth)};
+	Support.right = glm::dot(glm::dvec2{Support.point.x - on.x, Support.point.z - on.z}, glm::dvec2{growing.y, -growing.x}) >= 0.0;
+	Support.line = line;
+	return true;
+}
+
+// the pool of numbers a support takes its number from, and where they start and how they step
+struct number_pool
+{
+	int pool{0};
+	int first{1};
+	int step{1};
+};
+
+number_pool pool_of(numbered_support const &Support, int const Numbering)
+{
+	if (Support.kind == 2)
+		return {2, 1, 1};
+	switch (Numbering)
+	{
+	case 0:
+		return Support.right ? number_pool{0, 1, 2} : number_pool{1, 2, 2};
+	case 2:
+		return {0, 1, 2};
+	case 3:
+		return {0, 2, 2};
+	default:
+		return {0, 1, 1};
+	}
+}
+
+std::string number_text(catenary::pole_number const &Number)
+{
+	return std::format("{}/{}", Number.km, Number.sequence);
+}
+
+void set_support_number(numbered_support const &Support, catenary::pole_number const &Number)
+{
+	if (Support.kind == 0)
+	{
+		auto data{*catenary_scene_get(Support.index)};
+		data.number = Number;
+		catenary_scene_update(Support.index, data);
+	}
+	else if (Support.kind == 1)
+	{
+		auto data{*catenary_anchor_get(Support.index)};
+		data.number = Number;
+		catenary_anchor_update(Support.index, data);
+	}
+	else
+	{
+		auto data{*catenary_gantry_get(Support.index)};
+		data.number = Number;
+		catenary_gantry_update(Support.index, data);
+	}
 }
 
 } // namespace
@@ -13363,6 +13474,8 @@ void catenary_editor::render_catenary_ui()
 	{
 		render_catenary_cantilever_ui();
 	}
+	if (tool.page == 0 || tool.page == 1 || tool.page == 5)
+		render_catenary_numbers();
 	if (false == tool.undo.empty())
 	{
 		ImGui::Separator();
@@ -13393,6 +13506,18 @@ void catenary_editor::draw_catenary_overlay() const
 		if (projection.project(wire, point))
 			drawlist->AddCircleFilled(point, Width + 1.5f, Colour);
 	};
+	// the numbers of the supports, at the height of their plates
+	if (tool.numbers_shown)
+		for (auto const &support : numbered_supports())
+		{
+			ImVec2 point;
+			if (false == support.number.set() || glm::distance(support.point, camera) > 300.0 || false == projection.project(support.point + glm::dvec3{0.0, 1.5, 0.0}, point))
+				continue;
+			auto const text{number_text(support.number)};
+			auto const size{ImGui::CalcTextSize(text.c_str())};
+			drawlist->AddRectFilled(ImVec2(point.x - 2.0f, point.y - 1.0f), ImVec2(point.x + size.x + 2.0f, point.y + size.y + 1.0f), IM_COL32(242, 208, 0, 220));
+			drawlist->AddText(point, IM_COL32(0, 0, 0, 255), text.c_str());
+		}
 	// gantries: the masts and the line of the bottom of the beam, where the drops hang from
 	auto const *catalog{catenary_scene_catalog()};
 	for (std::size_t index = 0; index < catenary_gantry_size(); ++index)
@@ -14881,6 +15006,173 @@ void catenary_editor::catenary_earthing_holder_spread(std::size_t const Section,
 		++sections;
 	}
 	tool.status = format(STR_C("The mount set on %zu poles of %zu sections"), poles, sections);
+}
+
+
+// every support on a line of the kilometrage numbered anew by the km it stands on, in the order the km grow; the ones numbered by hand
+// keep theirs, and their numbers aren't given again on that km. Clear: the numbers not written by hand taken off. One step of the undo
+void catenary_editor::catenary_number_supports(bool const Clear)
+{
+	auto &tool{m_catenary};
+	auto supports{numbered_supports()};
+	std::size_t away{0};
+	std::vector<numbered_support *> placed;
+	for (auto &support : supports)
+	{
+		if (Clear || support_on_line(support))
+			placed.push_back(&support);
+		else
+			++away;
+	}
+	// the numbers given: by the line, the km and the pool; the ones by hand first
+	std::map<std::tuple<std::string, int, int>, std::set<int>> taken;
+	if (false == Clear)
+		for (auto const *support : placed)
+			if (support->number.manual && support->number.set())
+				taken[{support->line, support->number.km, pool_of(*support, tool.numbering).pool}].insert(support->number.sequence);
+	std::ranges::stable_sort(placed, [](numbered_support const *A, numbered_support const *B) { return A->km < B->km; });
+	std::map<std::tuple<std::string, int, int>, int> next;
+	auto const group{++tool.group};
+	std::size_t changed{0};
+	for (auto *support : placed)
+	{
+		if (support->number.manual)
+			continue;
+		catenary::pole_number number;
+		if (false == Clear)
+		{
+			auto const pool{pool_of(*support, tool.numbering)};
+			auto const km{static_cast<int>(std::floor(support->km))};
+			std::tuple<std::string, int, int> const key{support->line, km, pool.pool};
+			auto &value{next.try_emplace(key, pool.first).first->second};
+			auto const &used{taken[key]};
+			while (used.contains(value))
+				value += pool.step;
+			number.km = std::min(km, catenary::kPoleNumberKmMax);
+			number.sequence = std::min(value, catenary::kPoleNumberMax);
+			value += pool.step;
+		}
+		if (catenary::write_pole_number(number) == catenary::write_pole_number(support->number))
+			continue;
+		catenary_change before;
+		before.group = group;
+		before.index = support->index;
+		if (support->kind == 0)
+			before.before = *catenary_scene_get(support->index);
+		else if (support->kind == 1)
+		{
+			before.anchor = true;
+			before.anchor_before = *catenary_anchor_get(support->index);
+		}
+		else
+		{
+			before.gantry = true;
+			before.gantry_before = *catenary_gantry_get(support->index);
+		}
+		tool.undo.push_back(before);
+		set_support_number(*support, number);
+		++changed;
+	}
+	tool.status = Clear ? format(STR_C("The numbers taken off %zu supports (Ctrl+Z takes it back)"), changed)
+	                    : format(STR_C("%zu supports numbered anew, %zu away from the lines of the kilometrage left as they were (Ctrl+Z takes it back)"), changed, away);
+}
+
+// the numbering of the supports and the number of the selected one, by hand
+void catenary_editor::render_catenary_numbers()
+{
+	auto &tool{m_catenary};
+	if (false == ImGui::CollapsingHeader(STR_C("Numbers of the supports")))
+		return;
+	ImGui::TextDisabled("%s", STR_C("The ID of the support on its number plate (km of the line / the number on the km), not a hectometre"));
+	std::array<char const *, 5> const modes{STR_C("by the side of the line"), STR_C("in order"), STR_C("odd"), STR_C("even"), STR_C("by hand")};
+	ImGui::SetNextItemWidth(220.0f);
+	ImGui::Combo(STR_C("Numbering"), &tool.numbering, modes.data(), static_cast<int>(modes.size()));
+	item_tooltip("By the side of the line: on the right, looking the way the km grow (track 1), odd numbers, on the left even ones. In order, odd, even: every support so. By hand: only the numbers typed in. Gantries in order, numbers of their own; the km from the kilometrage of the tracks editor");
+	ImGui::BeginDisabled(tool.numbering == 4);
+	if (ImGui::Button(STR_C("Number the supports")))
+		catenary_number_supports(false);
+	ImGui::EndDisabled();
+	item_tooltip("Every pole, the own pole of an anchor and every gantry by a line of the kilometrage gets its number anew; the ones typed by hand stay");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Take the numbers off")))
+		catenary_number_supports(true);
+	item_tooltip("The numbers not typed by hand taken off every support");
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Show in the view"), &tool.numbers_shown);
+	// the selected support: its own number by hand
+	numbered_support support;
+	auto found{false};
+	if (tool.gantry_selected >= 0 && catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) != nullptr)
+	{
+		support = {2, static_cast<std::size_t>(tool.gantry_selected), glm::dvec3{0.0}, catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected))->number};
+		found = true;
+	}
+	else if (tool.selected >= 0 && catenary_scene_get(static_cast<std::size_t>(tool.selected)) != nullptr)
+	{
+		auto const owner{catenary_scene_pole_owner(static_cast<std::size_t>(tool.selected))};
+		if (auto const *data{catenary_scene_get(owner)}; data != nullptr && data->has_pole)
+		{
+			support = {0, owner, glm::dvec3{0.0}, data->number};
+			found = true;
+		}
+	}
+	else if (auto const *anchor{tool.anchor_selected >= 0 ? catenary_anchor_get(static_cast<std::size_t>(tool.anchor_selected)) : nullptr}; anchor != nullptr && anchor->on.empty() && anchor->gantry.empty())
+	{
+		support = {1, static_cast<std::size_t>(tool.anchor_selected), glm::dvec3{0.0}, anchor->number};
+		found = true;
+	}
+	if (false == found)
+	{
+		ImGui::TextDisabled("%s", STR_C("LMB a pole, a gantry or an anchor with its own pole: its number by hand"));
+		return;
+	}
+	auto number{support.number};
+	auto km{std::max(number.km, 0)};
+	auto sequence{std::max(number.sequence, 1)};
+	auto changed{false};
+	ImGui::SetNextItemWidth(90.0f);
+	changed |= ImGui::InputInt(STR_C("km##number"), &km, 0);
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(90.0f);
+	changed |= ImGui::InputInt(STR_C("number##number"), &sequence, 0);
+	if (changed)
+	{
+		number.km = std::clamp(km, 0, catenary::kPoleNumberKmMax);
+		number.sequence = std::clamp(sequence, 1, catenary::kPoleNumberMax);
+		number.manual = true;
+	}
+	ImGui::SameLine();
+	if (number.manual && ImGui::SmallButton(STR_C("Not by hand")))
+	{
+		number.manual = false;
+		changed = true;
+	}
+	item_tooltip("The number goes back to the numbering: the next numbering gives this support its number anew");
+	if (false == changed)
+	{
+		std::string shown{STR_C("No number yet")};
+		if (number.set())
+			shown = format(number.manual ? STR_C("Number %s, by hand") : STR_C("Number %s"), number_text(number).c_str());
+		ImGui::TextDisabled("%s", shown.c_str());
+		return;
+	}
+	catenary_change before;
+	before.group = ++tool.group;
+	before.index = support.index;
+	if (support.kind == 0)
+		before.before = *catenary_scene_get(support.index);
+	else if (support.kind == 1)
+	{
+		before.anchor = true;
+		before.anchor_before = *catenary_anchor_get(support.index);
+	}
+	else
+	{
+		before.gantry = true;
+		before.gantry_before = *catenary_gantry_get(support.index);
+	}
+	tool.undo.push_back(before);
+	set_support_number(support, number);
 }
 
 // hanging the wires from the selected pole to the poles clicked after it, on or off (the button and the key, colleagues 2026-12-17)
