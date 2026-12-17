@@ -26,4 +26,7 @@ std::optional<std::string_view> classic_species(std::string_view Texture);
 // of the variant of the pool, at the place and the height of the tree, leaving the state of the scenery as the template leaves it;
 // none for another include or a tree of no species
 std::optional<std::string> classic_tree_text(std::string_view File, std::vector<std::string> const &Parameters, pool_settings const &Settings);
+// the model node of that tree alone, at the origin of the include: the editor plants it at the place the include gives
+// (editor_mode::treegenx_convert_classic())
+std::optional<std::string> classic_tree_node(std::string_view File, std::vector<std::string> const &Parameters, pool_settings const &Settings);
 } // namespace trees

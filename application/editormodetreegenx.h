@@ -69,6 +69,8 @@
 	void treegenx_plant();
 	// the trees of TreeGenX within the area taken away, one step of the history; returns how many
 	std::size_t treegenx_remove(bool Joined);
+	// the classic trees of the includes within the area turned into the trees of TreeGenX treegenx.classic shows in their place
+	void treegenx_convert_classic();
 	// a tree of the pool put in the scenery; nullptr if its model can't be made
 	TAnimModel *treegenx_put(glm::dvec2 const &At, float Height, std::string const &Species, trees::form Grown, std::string const &Name);
 	std::string treegenx_next_name();

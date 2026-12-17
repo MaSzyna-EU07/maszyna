@@ -1112,6 +1112,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST undo" + what);
 		return selftest_result::handled;
 	}
+	if (command == "treegenxclassic")
+	{
+		m_treegenx.scope = 1;
+		auto const start{std::chrono::steady_clock::now()};
+		treegenx_convert_classic();
+		WriteLog(std::format("SELFTEST treegenxclassic: {} in {:.2f} s", m_treegenx_status, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()));
+		return selftest_result::handled;
+	}
 	if (command == "redo")
 	{
 		redo_last();

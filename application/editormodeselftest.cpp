@@ -96,6 +96,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   bendset <key>=<value>...             the bent model being edited: length, lateral, height, along, side, height
 //   bendprobe                            logs the bent model being edited
 //   undo, redo
+//   treegenxclassic                      the classic trees of the whole scenery turned into trees of TreeGenX (F2), logged
 //   key <S|W|CTRL|RMB> <press|release> [ctrl]  a key or right button event, as the window gives it
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event

@@ -1386,6 +1386,11 @@ TEST_CASE("treegenx: the include of a classic tree reads a model node of the poo
 	// the state after the template as the template leaves it
 	CHECK(text->ends_with("rotate 0 0 0\nendorigin\n"));
 	CHECK(trees::classic_tree_text("tree.inc", birch, settings) == text);
+	// the node the editor plants in place of the include (treegenx_convert_classic()) is the one the include reads
+	auto const node{trees::classic_tree_node("tree.inc", birch, settings)};
+	REQUIRE(node.has_value());
+	CHECK(*text == "origin 120.5 3.0 -40.25\nrotate 0 0 0\n" + *node + "\nrotate 0 0 0\nendorigin\n");
+	CHECK_FALSE(trees::classic_tree_node("grass.inc", birch, settings).has_value());
 	// the variant named is one the pool makes
 	auto const model{text->substr(text->find("treegenx/"), text->find(" none scale") - text->find("treegenx/"))};
 	auto const variant{trees::parse_variant(model)};

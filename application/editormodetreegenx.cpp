@@ -28,6 +28,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "editor/editorIncludeInfo.hpp"
+#include "scene/scenelayers.h"
+#include "world/trees/treeclassic.h"
 #include "world/trees/treemath.h"
 #include "world/trees/treepool.h"
 #include "imgui/imgui.h"
@@ -510,6 +513,62 @@ std::size_t editor_mode::treegenx_remove(bool const Joined)
 	return found.size();
 }
 
+void editor_mode::treegenx_convert_classic()
+{
+	// each include of tree.inc, treesmall.inc or treebig.inc within the area goes, and the model node the include reads with
+	// treegenx.classic is planted at its place on the active layer: the scenery saved has the trees of TreeGenX whatever the switch
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Array;
+	step.joined = true; // with the removal of the includes, which goes into the history first
+	std::vector<scene::instance_handle> converted;
+	std::size_t skipped{0};
+	for (scene::instance_handle instance = 1; instance <= scene::Layers.instance_count(); ++instance)
+	{
+		auto const &included{scene::Layers.instance(instance)};
+		if (included.removed || included.dead)
+			continue;
+		std::string file;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(instance), file, values))
+			continue;
+		auto const node{trees::classic_tree_node(file, values, trees::pool_settings{})};
+		if (false == node.has_value())
+			continue;
+		// with a turn or a scale in effect the place of the tree isn't the one its parameters give (see place_include())
+		if (included.context.rotation != glm::vec3{0.f} || included.context.scale != glm::vec3{1.f} || false == scene::Layers.removable(instance))
+		{
+			++skipped;
+			continue;
+		}
+		auto const at{included.context.offset + glm::dvec3{std::strtod(values[1].c_str(), nullptr), std::strtod(values[2].c_str(), nullptr), std::strtod(values[3].c_str(), nullptr)}};
+		if (false == treegenx_in_scope(glm::dvec2{at.x, at.z}))
+			continue;
+		auto *model{simulation::State.create_model(*node, std::string{}, at)};
+		if (model == nullptr)
+		{
+			++skipped;
+			continue;
+		}
+		add_to_hierarchy(model);
+		converted.push_back(instance);
+		EditorSnapshot::array_copy copy;
+		copy.model = model;
+		copy.uuid = model->uuid;
+		step.layer = model->layer();
+		step.copies.push_back(std::move(copy));
+	}
+	remove_templates(converted);
+	if (false == step.copies.empty())
+	{
+		m_history.push_back(std::move(step));
+		g_redo.clear();
+	}
+	m_treegenx_status = format(STR_C("Classic trees turned into trees of TreeGenX: %zu; Ctrl+Z takes it all back"), converted.size());
+	if (skipped > 0)
+		m_treegenx_status += format(STR_C(". Left as they are: %zu in a turned or scaled origin, or which can't be removed"), skipped);
+	WriteLog("TreeGenX: " + m_treegenx_status);
+}
+
 void editor_mode::treegenx_plant()
 {
 	auto const candidates{treegenx_candidates()};
@@ -985,6 +1044,10 @@ void editor_mode::render_treegenx_actions()
 		auto const removed{treegenx_remove(false)};
 		m_treegenx_status = format(STR_C("Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"), removed);
 	}
+	if (ImGui::Button(STR_C("Classic trees into trees of TreeGenX##treegenx"), ImVec2(-FLT_MIN, 0.0f)))
+		treegenx_convert_classic();
+	item_tooltip(STR_C("The trees of tree.inc, treesmall.inc and treebig.inc within the area become the trees of TreeGenX that treegenx.classic shows in "
+	                   "their place, saved as model nodes on the active layer, one step of the history. A release without TreeGenX doesn't read them"));
 	ImGui::EndDisabled();
 	if (false == m_treegenx_status.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());

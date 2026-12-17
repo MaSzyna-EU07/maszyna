@@ -21276,6 +21276,18 @@ msgstr "Policz i pokaż##treegenx"
 msgid "Remove the trees of TreeGenX in the area##treegenx"
 msgstr "Usuń drzewa TreeGenX w obszarze##treegenx"
 
+msgid "Classic trees into trees of TreeGenX##treegenx"
+msgstr "Klasyczne drzewa na drzewa TreeGenX##treegenx"
+
+msgid "The trees of tree.inc, treesmall.inc and treebig.inc within the area become the trees of TreeGenX that treegenx.classic shows in their place, saved as model nodes on the active layer, one step of the history. A release without TreeGenX doesn't read them"
+msgstr "Drzewa z tree.inc, treesmall.inc i treebig.inc w obszarze stają się drzewami TreeGenX, które treegenx.classic pokazuje w ich miejscu, zapisanymi jako węzły modeli w aktywnej warstwie, w jednym kroku historii. Wydanie bez TreeGenX ich nie wczyta"
+
+msgid "Classic trees turned into trees of TreeGenX: %zu; Ctrl+Z takes it all back"
+msgstr "Klasyczne drzewa zamienione na drzewa TreeGenX: %zu; Ctrl+Z cofa całość"
+
+msgid ". Left as they are: %zu in a turned or scaled origin, or which can't be removed"
+msgstr ". Pozostawione bez zmian: %zu w obróconym lub przeskalowanym układzie albo takie, których nie można usunąć"
+
 msgid "The scenery has no terrain yet. It's made in the Terrain field of work"
 msgstr "Sceneria nie ma jeszcze terenu. Robi się go w dziale Teren"
 
