@@ -889,10 +889,12 @@ public:
     // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
     void
         RestoreSpilledShapes();
+    // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
+    enum class HeightsStored { written, nothing, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
     // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
-    // nothing is written when there's neither. returns: whether it was written
-    bool
+    // nothing is written when there's neither
+    HeightsStored
         StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
     // and get their shapes from their blocks when their geometry is made

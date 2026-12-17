@@ -1080,6 +1080,11 @@ texture_source::load_DDS() {
             GL_RGB :
             GL_RGBA ) };
 
+    if( true == describedOnly ) {
+        data_components = components;
+        data_state = resource_state::good;
+        return;
+    }
     if( true == Global.gfx_texture_streaming ) {
         // the data is read by a worker thread, everything else about the texture is known already
         request = std::make_shared<texture_request>();
@@ -1249,6 +1254,10 @@ texture_source::load_KTX2() {
         WriteLog( std::format( "Warning: BC6H/BC7 texture \"{}\" has its first row at the top and can't be flipped, it's loaded as stored", name ), logtype::texture );
     }
 
+    if( true == describedOnly ) {
+        data_state = resource_state::good;
+        return;
+    }
     if( true == Global.gfx_texture_streaming ) {
         // the levels are read and unpacked by a worker thread, everything else about the texture is known already
         request = std::make_shared<texture_request>();

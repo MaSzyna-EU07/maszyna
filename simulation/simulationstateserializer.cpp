@@ -706,13 +706,15 @@ logicSource( std::string const &Cachefile ) {
     return cache.header().source_hash;
 }
 
-// the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build, and of whether the renderer loads the
-// textures, as the translucency of a shape and the clamping of its texture coordinates follow its texture (the null renderer loads none).
-// with world.terrain.prefabs, of the prefabs too, so that a cache made with the switch set otherwise is made anew
+// the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build. the translucency of a shape and the
+// clamping of its texture coordinates follow its texture, which the null renderer of the game describes as the others read it
+// (null_renderer::Init()), so the cache is the same whichever renderer made it. the word keeps it apart from the blocks of
+// gfx.geometry.compact.cache, which go into a file of the same name. with world.terrain.prefabs, of the prefabs too, so that a cache
+// made with the switch set otherwise is made anew
 std::uint64_t
 shapeCacheEngine( std::uint64_t const Logicengine ) {
 
-    auto const engine { world_logic_cache::fnv1a( Global.GfxRenderer == "null" ? "no textures" : "textures", scene::shape_blocks::EngineHash( Logicengine ) ) };
+    auto const engine { world_logic_cache::fnv1a( "textures", scene::shape_blocks::EngineHash( Logicengine ) ) };
     return ( Global.world_terrain_prefabs ? world_logic_cache::fnv1a( "prefabs 1", engine ) : engine );
 }
 
@@ -787,7 +789,11 @@ storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uin
 
     auto const chosentrainsets { false == State.cachesettings.trainset_overrides.empty() };
     auto const filename { scene::shape_blocks::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
-    if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) { return; }
+    // the logic cache recorded replays only with it: for --build-caches the caches weren't built without it
+    if( false == Region->StoreShapes( filename, Engine, State.logicsource ) ) {
+        State.cachefailures.emplace_back( std::format( "the cache of the shapes {} wasn't written", filename ) );
+        return;
+    }
     if( State.census.has_value() ) {
         for( auto const &line : scene::prefab_census::SummaryLines( State.census->Summarise( 5 ) ) ) {
             WriteLog( line );
@@ -795,10 +801,20 @@ storeShapeCache( deserializer_state &State, std::uint64_t const Engine, std::uin
     }
     if( auto const reason { openShapeCache( State.scenariofile, chosentrainsets, Engine, State.logicsource, State.shapes ) }; false == reason.empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" written can't be read: {}", filename, reason ) );
+        State.cachefailures.emplace_back( std::format( "the cache of the shapes {} written can't be read: {}", filename, reason ) );
         return;
     }
+    State.cachefiles.emplace_back( filename );
     if( true == State.scratchpad.binary.terrain_heights ) {
-        Region->StoreHeights( scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ), Heightsengine, State.logicsource, heightLayerTerrain() );
+        auto const heights { scene::height_layer::FileName( Global.asCurrentSceneryPath, State.scenariofile, chosentrainsets ) };
+        using enum scene::basic_region::HeightsStored;
+        if( auto const stored { Region->StoreHeights( heights, Heightsengine, State.logicsource, heightLayerTerrain() ) }; stored == written ) {
+            State.cachefiles.emplace_back( heights );
+        }
+        else if( stored == failed ) {
+            // the replay goes on without it, but the package would be missing it
+            State.cachefailures.emplace_back( std::format( "the height layer {} wasn't written", heights ) );
+        }
     }
     Region->ReleaseStoredShapes();
 }
@@ -2312,10 +2328,19 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         std::vector<world_logic_cache::segment> segments;
-        if( true == error.empty() && true == world_source_write_asked() ) {
+        // what the packages are hashed with decides, not whether the shapes are still kept off the tape: a world.terrain load whose
+        // included SBT file took over (terrainGaveWay) has them on its tape again, but its settings still say world.terrain
+        if( true == error.empty() && true == world_source_write_asked() && false == state->cachesettings.terrain ) {
             // ahead of the split, which moves the statements of the table onto the tapes of the segments
             write_world_source( *state, tape, files, includes, logic_cache_engine() );
         }
+        else if( true == world_source_write_asked() && true == state->cachesettings.terrain ) {
+            // the shapes kept off the tape leave the runs which hold them out of the packages, and the settings of the load aren't those
+            // of a world.source load, which reads them, made without world.terrain
+            WriteLog( "World source not written: the load keeps the shapes off its tape (world.terrain); --build-caches writes the packages in a pass without it" );
+        }
+        // the pass of --build-caches which writes the packages only: the logic cache is that of the run with world.terrain
+        auto const logiccache { false == Global.test.world_source_only };
         auto const spillfiles { spilled.has_value() ? std::format( "{}.segment", state->tapefile.string() ) : std::string {} };
         // the files the cache depends on: those of the tape, and with includes taken over all those of the cache they come from but its
         // scenario file, as which of them the includes read isn't known
@@ -2333,14 +2358,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 }
             }
         }
-        else if( true == error.empty() ) {
+        else if( true == error.empty() && true == logiccache ) {
             // the shared segments of the cache written before which are as they were (after an edit of another part of the scenery)
             // are taken over rather than made again, in the editor's compile
             auto const earlier { earlier_segments( writtenfile, logic_cache_engine() ) };
             error = world_logic_cache::split_tape( tape, files, includes, state->statements, segments, spillfiles, &earlier );
         }
         world_logic_cache::name_includes( segments, state->includekeys );
-        if( true == error.empty() ) {
+        if( true == error.empty() && true == logiccache ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, sources, logic_cache_engine(), state->cachesettings, state->statements );
         }
         auto const tapesize { tape.size() };
@@ -2357,6 +2382,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
             state->cachefailures.emplace_back( std::format( "{} couldn't be written: {}", cachefile, error ) );
+        }
+        else if( false == logiccache ) {
+            WriteLog( "Logic cache not written: this pass of --build-caches writes the packages of the source only (--world-source-only)" );
         }
         else {
             // the source hash of the cache as it was written, which the cache of the shapes goes with
