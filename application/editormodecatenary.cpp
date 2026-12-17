@@ -528,6 +528,31 @@ double nearest_parameter(TTrack const &Track, int const Path, glm::dvec3 const &
 	return 0.5 * (low + high);
 }
 
+// the path of the track which starts or ends nearest to the point, and how far from it (-1 when the track has no path)
+std::pair<int, double> path_at_end(TTrack const &Track, glm::dvec3 const &End)
+{
+	auto best{std::numeric_limits<double>::max()};
+	int path{-1};
+	for (int k = 0; k < static_cast<int>(Track.m_paths.size()); ++k)
+	{
+		bezier const other{Track.m_paths[k]};
+		auto const gap{std::min(geometry::plan_distance(other.point(0.0), End), geometry::plan_distance(other.point(1.0), End))};
+		if (gap < best)
+		{
+			best = gap;
+			path = k;
+		}
+	}
+	return {path, best};
+}
+
+// the end of the path (0 or 1) which lies nearer to the point
+double entered_end(TTrack const &Track, int const Path, glm::dvec3 const &End)
+{
+	bezier const other{Track.m_paths[Path]};
+	return geometry::plan_distance(other.point(0.0), End) < geometry::plan_distance(other.point(1.0), End) ? 0.0 : 1.0;
+}
+
 // a pole dragged past the end of its track goes over to the track joined there (a line is made of many short paths): from the
 // end the foot of the cursor fell on, onwards through the joined tracks while the foot falls past their far end too. Only the
 // joined tracks: a parallel one is never taken, so a pole between two tracks doesn't jump over to the other one
@@ -548,25 +573,12 @@ bool drag_onwards(TTrack *&Track, int &Path, glm::dvec3 const &Cursor)
 		if (next == nullptr || next->m_editorremoved || next->m_paths.empty() || next == Track)
 			break;
 		// the path of the joined track which starts or ends at this end (a switch: the one set, then any)
-		auto best{std::numeric_limits<double>::max()};
-		int nextpath{-1};
-		for (int k = 0; k < static_cast<int>(next->m_paths.size()); ++k)
-		{
-			bezier const other{next->m_paths[k]};
-			auto const gap{std::min(geometry::plan_distance(other.point(0.0), end), geometry::plan_distance(other.point(1.0), end))};
-			if (gap < best)
-			{
-				best = gap;
-				nextpath = k;
-			}
-		}
+		auto const [nextpath, best]{path_at_end(*next, end)};
 		if (nextpath < 0 || best > 0.5)
 			break;
 		auto const nextparameter{nearest_parameter(*next, nextpath, Cursor)};
-		bezier const other{next->m_paths[nextpath]};
 		// the foot back at the end it was entered by: the cursor is at the joint, the track before keeps it
-		auto const entered{geometry::plan_distance(other.point(0.0), end) < geometry::plan_distance(other.point(1.0), end) ? 0.0 : 1.0};
-		if (std::abs(nextparameter - entered) <= kEnd)
+		if (std::abs(nextparameter - entered_end(*next, nextpath, end)) <= kEnd)
 			break;
 		track = next;
 		path = nextpath;
@@ -2445,6 +2457,36 @@ void catenary_editor::catenary_gantry_shift(glm::dvec2 const &Shift)
 	catenary_drops_hang(drops, tool.shift_group, false);
 }
 
+namespace
+{
+// the mast of the catalogue named by the index among the names (none named: the catalogue's answer for an empty name)
+catenary::gantry_mast const *mast_at(catenary::cantilever_catalog const &Catalog, std::vector<std::string> const &Names, int const Index)
+{
+	return Catalog.mast(Names.empty() ? std::string{} : Names[std::clamp(Index, 0, static_cast<int>(Names.size()) - 1)]);
+}
+
+// across the track, turned to the side the delta points to
+glm::dvec2 across_towards(glm::dvec2 const &Across, glm::dvec2 const &Delta)
+{
+	return glm::dot(Across, Delta) >= 0.0 ? Across : -Across;
+}
+
+// the span of the beam of the catalogue nearest to the distance between the masts (0 for none), its name set in Beam
+double nearest_beam_span(catenary::cantilever_catalog const &Catalog, bool const Single, double const Offsets, double const Distance, std::string &Beam)
+{
+	auto best{std::numeric_limits<double>::max()};
+	double span{0.0};
+	for (auto const &[type, beam] : Catalog.beams())
+		if (beam.single == Single && std::abs(beam.span + Offsets - Distance) < best)
+		{
+			best = std::abs(beam.span + Offsets - Distance);
+			span = beam.span;
+			Beam = type;
+		}
+	return span;
+}
+} // namespace
+
 // the second mast: towards the cursor, as far as the nearest beam of the catalogue spans
 bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3 &Second, std::string &Beam) const
 {
@@ -2460,17 +2502,14 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	if (distance < 1.0)
 		return false;
 	// the beam runs between the faces of the masts: their axes are farther apart by the offsets of both
-	auto const *a{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)])};
-	auto const *b{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)])};
+	auto const *a{mast_at(*catalog, tool.masts, tool.mast_first)};
+	auto const *b{mast_at(*catalog, tool.masts, tool.mast_second)};
 	// a semi-gantry (1901): its beam is in its model, the second click only says which way it goes
 	if (a != nullptr && a->semi > 0.0)
 	{
 		auto direction{delta / distance};
 		if (tool.gantry_square && tool.gantry_track.has_value())
-		{
-			auto const across{right_of(*tool.gantry_track)};
-			direction = glm::dot(across, delta) >= 0.0 ? across : -across;
-		}
+			direction = across_towards(right_of(*tool.gantry_track), delta);
 		Beam = a->name;
 		Second = {first.x + direction.x * (a->offset + a->semi), first.y, first.z + direction.y * (a->offset + a->semi)};
 		return catalog->beam(Beam) != nullptr;
@@ -2479,24 +2518,13 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	auto const firstOffset{a != nullptr ? a->offset : 0.0};
 	auto const secondOffset{b != nullptr ? b->offset : 0.0};
 	auto const offsets{tool.gantry_single ? firstOffset : firstOffset + secondOffset - 0.20};
-	auto best{std::numeric_limits<double>::max()};
-	double span{0.0};
-	for (auto const &[type, beam] : catalog->beams())
-		if (beam.single == tool.gantry_single && std::abs(beam.span + offsets - distance) < best)
-		{
-			best = std::abs(beam.span + offsets - distance);
-			span = beam.span;
-			Beam = type;
-		}
+	auto const span{nearest_beam_span(*catalog, tool.gantry_single, offsets, distance, Beam)};
 	if (span <= 0.0)
 		return false;
 	auto direction{delta / distance};
+	// square to the track by the first mast, on the side of the cursor
 	if (tool.gantry_square && tool.gantry_track.has_value())
-	{
-		// square to the track by the first mast, on the side of the cursor
-		auto const across{right_of(*tool.gantry_track)};
-		direction = glm::dot(across, delta) >= 0.0 ? across : -across;
-	}
+		direction = across_towards(right_of(*tool.gantry_track), delta);
 	// both masts at the height of the first one (the rail heads of the track by it); their heights can be changed by 0.20 m later
 	Second = {first.x + direction.x * (span + offsets), first.y, first.z + direction.y * (span + offsets)};
 	return true;
@@ -3163,59 +3191,70 @@ void catenary_editor::catenary_copy(std::vector<std::size_t> const &Targets)
 	{
 		if (static_cast<int>(index) == tool.selected)
 			continue;
-		auto const *current{catenary_scene_get(index)};
-		auto const *found{catenary_spot_of(index)};
-		if (current == nullptr || found == nullptr)
-		{
-			++failed;
-			continue;
-		}
-		auto spot{*found};
-		auto const right{right_of(spot.forward) * static_cast<double>(spot.side)};
-		double offset{0.0};
-		stagger_of(index, offset);
-		auto const *catalog{catenary_scene_catalog()};
-		auto const *own{catalog != nullptr ? catalog->pole(current->pole_type) : nullptr};
-		auto const drop{own != nullptr && false == own->drop.empty()};
-		if (own != nullptr && own->gantry)
-		{
-			catenary_compose(spot, glm::dot(plan_of(pole_of(*current)) - plan_of(spot.axis), right) - 0.5 * own->depth(0.0), std::abs(offset), offset >= 0.0, current->pole_type);
-			std::ranges::copy(current->pole, spot.data.pole);
-		}
-		else if (false == drop && pole_sharers(index).size() > 1)
-			catenary_keep_pole(spot, *current, std::abs(offset), offset >= 0.0);
+		if (catenary_copy_one(index))
+			++copied;
 		else
-			catenary_compose(spot, tool.clearance, std::abs(offset), offset >= 0.0, drop ? current->pole_type : std::string{});
-		if (drop)
-		{
-			spot.data.pole[1] = current->pole[1];
-			if (glm::dvec3 from, to; spot.card > 0 && catenary_drop_beam(index, from, to) && false == drop_onto_beam(spot, from, to))
-				spot.card = 0; // off the beam
-		}
-		if (spot.card == 0)
-		{
 			++failed;
-			continue;
-		}
-		auto data{spot.data};
-		data.name = current->name;
-		data.range_max = current->range_max;
-		data.range_min = current->range_min;
-		data.skin = current->skin;
-		keep_pole_skin(*current, data);
-		data.overrides = current->overrides;
-		data.umbrella = current->umbrella;
-		data.has_spread = current->has_spread;
-		data.shared_pole = current->shared_pole;
-		data.spread = current->spread;
-		keep_lifted(*current, data);
-		tool.undo.emplace_back(tool.group, false, index, *current, std::nullopt, false);
-		catenary_scene_update(index, data);
-		tool.spots[index] = spot;
-		tool.spots[index].data = data;
-		++copied;
 	}
 	tool.status = failed == 0 ? format(STR_C("Settings copied to %zu poles"), copied) : format(STR_C("Settings copied to %zu poles, %zu couldn't take them (no card for their A or not by a track)"), copied, failed);
+}
+
+// the settings of the selected pole onto one other of the chain: false when it can't take them
+bool catenary_editor::catenary_copy_one(std::size_t const Index)
+{
+	auto &tool{m_catenary};
+	auto const *current{catenary_scene_get(Index)};
+	auto const *found{catenary_spot_of(Index)};
+	if (current == nullptr || found == nullptr)
+		return false;
+	auto spot{*found};
+	catenary_copy_compose(spot, *current, Index);
+	if (spot.card == 0)
+		return false;
+	auto data{spot.data};
+	data.name = current->name;
+	data.range_max = current->range_max;
+	data.range_min = current->range_min;
+	data.skin = current->skin;
+	keep_pole_skin(*current, data);
+	data.overrides = current->overrides;
+	data.umbrella = current->umbrella;
+	data.has_spread = current->has_spread;
+	data.shared_pole = current->shared_pole;
+	data.spread = current->spread;
+	keep_lifted(*current, data);
+	tool.undo.emplace_back(tool.group, false, Index, *current, std::nullopt, false);
+	catenary_scene_update(Index, data);
+	tool.spots[Index] = spot;
+	tool.spots[Index].data = data;
+	return true;
+}
+
+// the pole of the spot put where the selected one's settings say, its own stagger kept
+void catenary_editor::catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t const Index)
+{
+	auto &tool{m_catenary};
+	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
+	double offset{0.0};
+	stagger_of(Index, offset);
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *own{catalog != nullptr ? catalog->pole(Current.pole_type) : nullptr};
+	auto const drop{own != nullptr && false == own->drop.empty()};
+	if (own != nullptr && own->gantry)
+	{
+		catenary_compose(Spot, glm::dot(plan_of(pole_of(Current)) - plan_of(Spot.axis), right) - 0.5 * own->depth(0.0), std::abs(offset), offset >= 0.0, Current.pole_type);
+		std::ranges::copy(Current.pole, Spot.data.pole);
+	}
+	else if (false == drop && pole_sharers(Index).size() > 1)
+		catenary_keep_pole(Spot, Current, std::abs(offset), offset >= 0.0);
+	else
+		catenary_compose(Spot, tool.clearance, std::abs(offset), offset >= 0.0, drop ? Current.pole_type : std::string{});
+	if (drop)
+	{
+		Spot.data.pole[1] = Current.pole[1];
+		if (glm::dvec3 from, to; Spot.card > 0 && catenary_drop_beam(Index, from, to) && false == drop_onto_beam(Spot, from, to))
+			Spot.card = 0; // off the beam
+	}
 }
 
 bool catenary_editor::catenary_restagger(std::size_t const Index, double const Stagger, bool const Toward, bool const Curve, int const Group)

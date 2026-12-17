@@ -490,6 +490,8 @@ struct catenary_editor
 	// the spot put into the suspension at Index (what the panel doesn't set stays), without an undo step
 	void catenary_apply_to(std::size_t Index, catenary_spot const &Spot);
 	void catenary_copy(std::vector<std::size_t> const &Targets);
+	bool catenary_copy_one(std::size_t Index);
+	void catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t Index);
 	bool catenary_propose_toward(bool &Toward);
 	void catenary_place(catenary_spot const &Spot);
 	// the second cantilever of an umbrella on the pole (or drop) of tool.umbrella_from, towards this track; false when it can't
