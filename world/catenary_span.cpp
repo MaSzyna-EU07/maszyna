@@ -268,14 +268,15 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     std::vector<catenary::span_element> kept;
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
+        using enum catenary::element_kind;
         int which { -1 };
-        if( element.kind == catenary::element_kind::contact ) { which = 0; }
-        else if( element.kind == catenary::element_kind::messenger ) { which = 1; }
+        if( element.kind == contact ) { which = 0; }
+        else if( element.kind == messenger ) { which = 1; }
         auto const a { plan_along( Traction, element.from ) };
         auto const b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
             // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
-            if( element.kind == catenary::element_kind::hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
+            if( element.kind == hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
             kept.push_back( element );
             continue;
         }
