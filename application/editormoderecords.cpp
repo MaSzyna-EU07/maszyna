@@ -445,7 +445,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	auto const ahead = [&](std::size_t const Index) { return glm::dot(plan_of(ends[Index].first) - crossing, da); };
 	auto const ib{ahead(others[0]) >= ahead(others[1]) ? others[0] : others[1]};
 	auto const ic{ib == others[0] ? others[1] : others[0]};
-	std::size_t const order[]{ia, ib, ic, id};
+	std::array const order{ia, ib, ic, id};
 	for (std::size_t i = 0; i < 4; ++i)
 	{
 		slip.ends[i] = ends[order[i]].first;

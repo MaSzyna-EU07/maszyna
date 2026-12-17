@@ -132,10 +132,10 @@ bool render_pole_guy_ui(catenary::pole_guy &Guy, int const Points, bool const Ex
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The head of the foundation is at the rail heads plus the lift of the pole; this moves it apart from the pole (a slope, a ditch). The clamp on the pole goes 7.10 m above it. Drag or Ctrl+click to type"));
-	std::string const loads[] = {STR("22 kN (1560)"), STR("35 kN (1540 / 1550)")};
-	char const *const loaditems[] = {loads[0].c_str(), loads[1].c_str()};
+	std::array const loads{STR("22 kN (1560)"), STR("35 kN (1540 / 1550)")};
+	std::array const loaditems{loads[0].c_str(), loads[1].c_str()};
 	int load{Guy.load == 22 ? 0 : 1};
-	if (ImGui::Combo(STR_C("Load of the guy"), &load, loaditems, 2))
+	if (ImGui::Combo(STR_C("Load of the guy"), &load, loaditems.data(), 2))
 	{
 		Guy.load = load == 0 ? 22 : 35;
 		changed = true;
@@ -1079,7 +1079,7 @@ float mouse_along_segment(screen_projection const &Projection, glm::dvec3 const 
 
 char const *const kExecutions[] = {"1 - two contact wires, light arms, hk 1.70", "2 - two contact wires, heavy arms, hk 1.70", "3 - one contact wire, heavy arms, hk 1.70",
                                    "4 - one contact wire, heavy arms, hk 1.30", "5 - one contact wire, light arms, hk 1.70"};
-char const *const kMaterials[] = {"cu", "al"};
+std::array const kMaterials{"cu", "al"};
 // replaceable textures of the gantries (the masts, beams and drops have none of their own)
 std::array<char const *, 5> const kGantrySkins = {"siec_trakcyjna/bramki_new1", "siec_trakcyjna/bramki_new2", "siec_trakcyjna/bramki_old1", "siec_trakcyjna/bramki_old2", "siec_trakcyjna/bramki_old3"};
 
@@ -1313,8 +1313,8 @@ bool fitting_skin_combo(char const *Label, std::string const &Current, std::stri
 
 // the states of the wires in the panel, and as they're written in the entries
 // "black": czarne matowe druty, brudny osprzęt - między przejściowymi a zaśniedziałymi (Jan 2026-11-01: stare rurowe, świeże teowniki)
-char const *const kStates[] = {"new", "worn", "black", "tarnished"};
-int const kStateValues[] = {0, 2, 4, 1};
+std::array const kStates{"new", "worn", "black", "tarnished"};
+std::array const kStateValues{0, 2, 4, 1};
 // the settings of a chain changed in its panel: only those go to the chain
 constexpr unsigned kChainNetwork{1U << 0};
 constexpr unsigned kChainMaterial{1U << 1};
@@ -1325,7 +1325,7 @@ constexpr unsigned kChainDismantled{1U << 5};
 constexpr unsigned kChainHangers{1U << 6};
 // the dismantling of a chain (the user 2026-11-23): 0 intact, 1 without wires, 2 looted, 3 the poles only, 4 under construction,
 // 5 the messenger only (Jan 2026-12-06)
-char const *const kDismantled[] = {"intact", "without wires", "looted", "the poles only", "under construction", "the messenger only"};
+std::array const kDismantled{"intact", "without wires", "looted", "the poles only", "under construction", "the messenger only"};
 
 // the tooltip of a control which a command of the table also runs: the text, then the key of the command
 void command_key_tooltip(char const *Text, editor_commands::command const Id)
@@ -6831,9 +6831,9 @@ void catenary_editor::render_catenary_earthing_ui()
 			else
 			{
 				auto arm{holder.arm ? 1 : 0};
-				char const *kinds[]{STR_C("Holder 6120"), STR_C("Earthing arm 6130")};
+				std::array kinds{STR_C("Holder 6120"), STR_C("Earthing arm 6130")};
 				ImGui::SetNextItemWidth(170.0f);
-				if (ImGui::Combo("##earthing_kind", &arm, kinds, 2))
+				if (ImGui::Combo("##earthing_kind", &arm, kinds.data(), 2))
 				{
 					holder.arm = (arm == 1);
 					changed = true;
@@ -6877,9 +6877,9 @@ void catenary_editor::render_catenary_earthing_ui()
 				// the limiter at the end of a section with an anchoring (cards 23-0891 / 0892)
 				{
 					auto limiter{holder.limiter};
-					char const *innerKinds[]{STR_C("No limiter"), STR_C("Limiter to the nearer rail"), STR_C("Limiter to the farther rail")};
+					std::array innerKinds{STR_C("No limiter"), STR_C("Limiter to the nearer rail"), STR_C("Limiter to the farther rail")};
 					ImGui::SetNextItemWidth(190.0f);
-					if (ImGui::Combo("##earthing_limiter", &limiter, innerKinds, 3))
+					if (ImGui::Combo("##earthing_limiter", &limiter, innerKinds.data(), 3))
 					{
 						holder.limiter = limiter;
 						changed = true;
@@ -6923,7 +6923,7 @@ void catenary_editor::render_catenary_earthing_ui()
 		ImGui::TextDisabled("%s", STR_C("LMB a pole: its section and the holder on it"));
 	// the sections: length, ends, the boundary moved by a pole, joined, split, removed
 	ImGui::Separator();
-	char const *kinds[]{STR_C("none"), "13-0491", "13-0492", "13-0493"};
+	std::array kinds{STR_C("none"), "13-0491", "13-0492", "13-0493"};
 	auto const kind_of = [](std::string const &Kind) { return Kind == "anchor" ? 1 : Kind == "plain" ? 2 : Kind == "split" ? 3 : 0; };
 	auto const kind_name = [](int const Kind) { return Kind == 1 ? std::string{"anchor"} : Kind == 2 ? std::string{"plain"} : Kind == 3 ? std::string{"split"} : std::string{}; };
 	// the section which goes on right after the last pole of section Index; -1 none. from the poles of the sections as they were
@@ -6956,8 +6956,8 @@ void catenary_editor::render_catenary_earthing_ui()
 			auto start{kind_of(data.start)};
 			auto end{kind_of(data.end)};
 			// a reinforcing feeder: only the anchoring 23-0419 (as "anchor") or nothing
-			char const *feeder_kinds[]{STR_C("none"), "23-0419"};
-			auto const *shown{innerFeeder ? feeder_kinds : kinds};
+			std::array feeder_kinds{STR_C("none"), "23-0419"};
+			auto const *shown{innerFeeder ? feeder_kinds.data() : kinds.data()};
 			auto const shown_count{innerFeeder ? 2 : 4};
 			if (innerFeeder)
 			{
@@ -7698,7 +7698,7 @@ void catenary_editor::render_catenary_power_ui()
 void catenary_editor::render_disconnector_row(std::size_t const Index, catenary::disconnector const &Data)
 {
 	auto &tool{m_catenary};
-	char const *const states[]{STR_C("closed"), STR_C("open"), STR_C("earthed")};
+	std::array const states{STR_C("closed"), STR_C("open"), STR_C("earthed")};
 	ImGui::PushID(static_cast<int>(Index) + 500000);
 	auto const chosen{tool.disconnector_selected == static_cast<int>(Index)};
 	if (chosen)
@@ -7742,7 +7742,7 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	ImGui::SameLine();
 	ImGui::PushItemWidth(110.0f);
 	auto state{Data.state};
-	if (ImGui::Combo(STR_C("State"), &state, states, 3))
+	if (ImGui::Combo(STR_C("State"), &state, states.data(), 3))
 	{
 		auto changed{Data};
 		changed.state = state;
@@ -8130,7 +8130,7 @@ void catenary_editor::render_catenary_connections_ui()
 		return;
 	if (false == ImGui::TreeNode(format(STR_C("Electrical connections with other chains (%zu)###connections"), chain->connections.size()).c_str()))
 		return;
-	char const *const cards[] = {"0642", "0648", "0650", "0652"};
+	std::array const cards{"0642", "0648", "0650", "0652"};
 	auto const card_label{[](std::string const &Card) {
 		if (Card == "0642")
 			return 0;
@@ -8147,7 +8147,7 @@ void catenary_editor::render_catenary_connections_ui()
 		ImGui::TextUnformatted(format(STR_C("%s with %s, past %s"), connection.card.c_str(), connection.other.c_str(), connection.after.c_str()).c_str());
 		auto card{card_label(connection.card)};
 		ImGui::SetNextItemWidth(70.0f);
-		if (ImGui::Combo("##card", &card, cards, 4))
+		if (ImGui::Combo("##card", &card, cards.data(), 4))
 		{
 			changed = *chain;
 			changed->connections[k].card = cards[card];
@@ -8297,9 +8297,9 @@ void catenary_editor::render_catenary_dismantled_ui(std::size_t const Index, cat
 	ImGui::Indent();
 	ImGui::PushItemWidth(160.0f);
 	{
-		std::string const names[] = {STR("as it comes"), STR("hangs down"), STR("taken off")};
-		char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str()};
-		if (auto choice{std::clamp(Data.dismantled_steady, -1, 1) + 1}; ImGui::Combo(STR_C("Steady arm"), &choice, items, 3))
+		std::array const names{STR("as it comes"), STR("hangs down"), STR("taken off")};
+		std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str()};
+		if (auto choice{std::clamp(Data.dismantled_steady, -1, 1) + 1}; ImGui::Combo(STR_C("Steady arm"), &choice, items.data(), 3))
 		{
 			auto changed{Data};
 			changed.dismantled_steady = choice - 1;
@@ -8309,9 +8309,9 @@ void catenary_editor::render_catenary_dismantled_ui(std::size_t const Index, cat
 			ImGui::SetTooltip("%s", STR_C("As it comes: it hangs down, on a looted line it's gone here and there"));
 	}
 	{
-		std::string const names[] = {STR("none"), STR("of the strut"), STR("of the stay"), STR("both")};
-		char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str()};
-		if (auto choice{std::clamp(Data.dismantled_insulators, 0, 3)}; ImGui::Combo(STR_C("Insulators left on the mounts"), &choice, items, 4))
+		std::array const names{STR("none"), STR("of the strut"), STR("of the stay"), STR("both")};
+		std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str()};
+		if (auto choice{std::clamp(Data.dismantled_insulators, 0, 3)}; ImGui::Combo(STR_C("Insulators left on the mounts"), &choice, items.data(), 4))
 		{
 			auto changed{Data};
 			changed.dismantled_insulators = choice;
@@ -8555,12 +8555,12 @@ void catenary_editor::render_catenary_chain_ui()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Only the nominal span: the recommended distance of the next pole and the limit in the remarks of Iet-107 (traction_layout.txt)"));
 	}
-	if (ImGui::Combo(STR_C("Material"), &tool.material, kMaterials, 2))
+	if (ImGui::Combo(STR_C("Material"), &tool.material, kMaterials.data(), 2))
 		changed |= kChainMaterial;
 	item_tooltip("The material of the wires, written into the traction entries of the spans: cu copper, al aluminium");
-	std::string const statenames[] = {STR(kStates[0]), STR(kStates[1]), STR(kStates[2]), STR(kStates[3])};
-	char const *const states[] = {statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str(), statenames[3].c_str()};
-	if (ImGui::Combo(STR_C("State of the wires##Wires"), &tool.state, states, 4))
+	std::array const statenames{STR(kStates[0]), STR(kStates[1]), STR(kStates[2]), STR(kStates[3])};
+	std::array const states{statenames[0].c_str(), statenames[1].c_str(), statenames[2].c_str(), statenames[3].c_str()};
+	if (ImGui::Combo(STR_C("State of the wires##Wires"), &tool.state, states.data(), 4))
 		changed |= kChainState;
 	item_tooltip("New, worn or tarnished, written into the traction entries of the spans; the anchors of a chain with tarnished wires get the old fittings");
 	if (catenary_power_combo(STR_C("Power source"), tool.power.data(), tool.power.size()))
@@ -8569,9 +8569,9 @@ void catenary_editor::render_catenary_chain_ui()
 		changed |= kChainVoltage;
 	item_tooltip("The nominal voltage of the chain in V, written into the traction entries of its spans (3000 V DC on PKP)");
 	{
-		std::string const names[] = {STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
-		char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str()};
-		if (ImGui::Combo(STR_C("Dismantled"), &tool.dismantled, items, 6))
+		std::array const names{STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
+		std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str()};
+		if (ImGui::Combo(STR_C("Dismantled"), &tool.dismantled, items.data(), 6))
 			changed |= kChainDismantled;
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("A line with its catenary taken down, or not strung yet. Without wires: no spans (no wires, no pantograph contact, no current), the anchors what is left of them (on the anchor panel), the cantilevers stay without the holders of the wires, the steady arm hangs down, a swinging cantilever stands turned loose on its hinges. Looted: also without the steady arm here and there or without the whole cantilever. The poles only: the poles with their mounts. Under construction: no wires yet, the cantilevers complete, the steady arm with its arms tied up under the strut. A pole can have its own exception"));
@@ -9261,18 +9261,18 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				ImGui::SetTooltip("%s", STR_C("Half-section length (from the middle or fixed anchor): the weights and the pulley move with the air temperature this much more"));
 		}
 		std::array const colornames = {STR(kWeightColorNames[0]), STR(kWeightColorNames[1]), STR(kWeightColorNames[2]), STR(kWeightColorNames[3])};
-		char const *const colors[] = {colornames[0].c_str(), colornames[1].c_str(), colornames[2].c_str(), colornames[3].c_str()};
+		std::array const colors{colornames[0].c_str(), colornames[1].c_str(), colornames[2].c_str(), colornames[3].c_str()};
 		if (false == fixed)
 		{
 			auto color{weight_color_index(data.color)};
-			if (ImGui::Combo(STR_C("Colour of the weights##Weights"), &color, colors, 4))
+			if (ImGui::Combo(STR_C("Colour of the weights##Weights"), &color, colors.data(), 4))
 			{
 				data.color = kWeightColors[color];
 				edited = true;
 			}
 			item_tooltip("The colour the weights of the stack are painted");
 			auto top{data.top_color.empty() ? color : weight_color_index(data.top_color)};
-			if (ImGui::Combo(STR_C("Colour of the top weight##Top weight"), &top, colors, 4))
+			if (ImGui::Combo(STR_C("Colour of the top weight##Top weight"), &top, colors.data(), 4))
 			{
 				data.top_color = kWeightColors[top];
 				edited = true;
@@ -9284,12 +9284,12 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			// the insulators of the chains to the wires: resin 7150 or the old roller ESN-2025
 			static std::array<char const *, 5> const values = {"", "new", "old", "messenger", "contact"};
 			std::array const names = {STR("by the wires (roller ones when tarnished)"), STR("resin 7150"), STR("roller ESN-2025 on both"), STR("roller on the messenger only"), STR("roller on the contact wires only")};
-			char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str()};
+			std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str()};
 			int chosen{0};
 			for (int i = 0; i < 5; ++i)
 				if (data.insulators == values[i])
 					chosen = i;
-			if (ImGui::Combo(STR_C("Insulators"), &chosen, items, 5))
+			if (ImGui::Combo(STR_C("Insulators"), &chosen, items.data(), 5))
 			{
 				data.insulators = values[chosen];
 				edited = true;
@@ -9297,10 +9297,10 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Old assemblies have the roller insulator ESN-2025 straight in the lever hole, then the turnbuckle and the clamp; by default the roller ones come with tarnished wires, as the 5110 clamps do"));
 			// the weight guide: the tube 5070 with a ring on the stack, or the old one of card 0454 (two fixed rings 5060 with rods 5050)
-			std::string const guidenames[] = {STR("tube 5070"), STR("old 0454 (rings and rods)")};
-			char const *const guides[] = {guidenames[0].c_str(), guidenames[1].c_str()};
+			std::array const guidenames{STR("tube 5070"), STR("old 0454 (rings and rods)")};
+			std::array const guides{guidenames[0].c_str(), guidenames[1].c_str()};
 			int guide{data.old_guide ? 1 : 0};
-			if (ImGui::Combo(STR_C("Weight guide"), &guide, guides, 2))
+			if (ImGui::Combo(STR_C("Weight guide"), &guide, guides.data(), 2))
 			{
 				data.old_guide = (guide == 1);
 				edited = true;
@@ -9369,9 +9369,9 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		{
 			std::string const names[] = {STR("as the chain"), STR("whole, the wires cut off"), STR("cut, the weights on the ground"), STR("looted: the brackets only"), STR("nothing"),
 			                             STR("being built: no weights"), STR("working, with the weights")};
-			char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
+			std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
 			auto wreck{std::clamp(data.dismantled, -1, 5) + 1};
-			if (ImGui::Combo(STR_C("Anchor left"), &wreck, items, 7))
+			if (ImGui::Combo(STR_C("Anchor left"), &wreck, items.data(), 7))
 			{
 				data.dismantled = wreck - 1;
 				edited = true;
@@ -9380,10 +9380,10 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				ImGui::SetTooltip("%s", STR_C("As the chain: wires taken - whole or cut at random, looted - the brackets bolted to the pole only, poles taken - nothing, being built - no weights and no links to the wires"));
 			if (false == fixed && data.dismantled == 1)
 			{
-				std::string const fallen[] = {STR("slid down the guide"), STR("scattered by the pole"), STR("scattered, the steel taken for scrap")};
-				char const *const ways[] = {fallen[0].c_str(), fallen[1].c_str(), fallen[2].c_str()};
+				std::array const fallen{STR("slid down the guide"), STR("scattered by the pole"), STR("scattered, the steel taken for scrap")};
+				std::array const ways{fallen[0].c_str(), fallen[1].c_str(), fallen[2].c_str()};
 				auto way{std::clamp(data.dismantled_weights, 0, 2)};
-				if (ImGui::Combo(STR_C("Fallen weights"), &way, ways, 3))
+				if (ImGui::Combo(STR_C("Fallen weights"), &way, ways.data(), 3))
 				{
 					data.dismantled_weights = way;
 					edited = true;
@@ -9526,9 +9526,9 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			{
 				std::string const wrecknames[] = {STR("as the chain"), STR("the rope left, hanging and on the ground"), STR("the rope cut at the device"), STR("looted: the brackets only"),
 				                                  STR("nothing"), STR("being built: the devices only")};
-				char const *const wrecks[] = {wrecknames[0].c_str(), wrecknames[1].c_str(), wrecknames[2].c_str(), wrecknames[3].c_str(), wrecknames[4].c_str(), wrecknames[5].c_str()};
+				std::array const wrecks{wrecknames[0].c_str(), wrecknames[1].c_str(), wrecknames[2].c_str(), wrecknames[3].c_str(), wrecknames[4].c_str(), wrecknames[5].c_str()};
 				auto wreck{std::clamp(chain->middle_dismantled, -1, 4) + 1};
-				if (ImGui::Combo(STR_C("Middle anchor left"), &wreck, wrecks, 6))
+				if (ImGui::Combo(STR_C("Middle anchor left"), &wreck, wrecks.data(), 6))
 				{
 					changed.middle_dismantled = wreck - 1;
 					edited = true;
@@ -10625,9 +10625,9 @@ void catenary_editor::render_catenary_cantilever_ui()
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("From the face of the drop to the track axis: the drop is moved along the beam to it and the card goes by it. Ctrl+click types a value"));
 		}
-		std::string const bendnames[] = {STR("by the track"), STR("straight"), STR("arc")};
-		char const *const bends[] = {bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()};
-		if (ImGui::Combo(STR_C("Cards for"), &tool.bend, bends, 3))
+		std::array const bendnames{STR("by the track"), STR("straight"), STR("arc")};
+		std::array const bends{bendnames[0].c_str(), bendnames[1].c_str(), bendnames[2].c_str()};
+		if (ImGui::Combo(STR_C("Cards for"), &tool.bend, bends.data(), 3))
 			changed = true;
 		item_tooltip("The cards of a straight or of a curve (table 0007); by the track: of a curve where its radius is under 4000 m");
 		if (false == catenary_scene_structures().empty())
@@ -11250,7 +11250,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				{
 					// the tees too (the user 2026-11-24): the strut 6101 and the top bars 4310 (swinging) / 4320 - the solver tilts the strut to meet
 					// the bar when only one of them is changed
-					static char const *const families[]{"6001", "6002", "6003", "6007", "6011", "6111", "6101", "4310", "4320"};
+					static std::array const families{"6001", "6002", "6003", "6007", "6011", "6111", "6101", "4310", "4320"};
 					for (auto const &[role, card] : scheme->roles)
 					{
 						if (card.size() < 4 || std::find_if(std::begin(families), std::end(families), [&](char const *F) { return card.compare(0, 4, F) == 0; }) == std::end(families))
@@ -11461,11 +11461,11 @@ void catenary_editor::render_catenary_cantilever_ui()
 			if (auto const *data{catenary_scene_get(static_cast<std::size_t>(tool.selected))}; data != nullptr && data->has_pole)
 			{
 				auto const index{static_cast<std::size_t>(tool.selected)};
-				std::string const names[] = {STR("as the chain"), STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
-				char const *const items[] = {names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
+				std::array const names{STR("as the chain"), STR(kDismantled[0]), STR(kDismantled[1]), STR(kDismantled[2]), STR(kDismantled[3]), STR(kDismantled[4]), STR(kDismantled[5])};
+				std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
 				auto choice{std::clamp(data->dismantled, -1, 5) + 1};
 				ImGui::PushItemWidth(160.0f);
-				if (ImGui::Combo(STR_C("Dismantled here"), &choice, items, 7))
+				if (ImGui::Combo(STR_C("Dismantled here"), &choice, items.data(), 7))
 				{
 					auto revised{*data};
 					revised.dismantled = choice - 1;
@@ -11955,10 +11955,10 @@ void catenary_editor::render_catenary_shared(std::size_t const Chain)
 	{
 		auto const set{std::ranges::find_if(chain->shared, [&](auto const &Shared) { return Shared.first == key; })};
 		int chosen{set == chain->shared.end() ? 0 : set->second ? 1 : 2};
-		char const *items[]{STR_C("automatic"), STR_C("always"), STR_C("never")};
+		std::array items{STR_C("automatic"), STR_C("always"), STR_C("never")};
 		ImGui::PushID(key.c_str());
 		ImGui::PushItemWidth(120.0f);
-		if (ImGui::Combo(format(STR_C("Shared running line: %s"), label.c_str()).c_str(), &chosen, items, 3))
+		if (ImGui::Combo(format(STR_C("Shared running line: %s"), label.c_str()).c_str(), &chosen, items.data(), 3))
 		{
 			auto changed{*chain};
 			std::erase_if(changed.shared, [&](auto const &Shared) { return Shared.first == key; });

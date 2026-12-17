@@ -11,6 +11,7 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <mutex>
@@ -390,7 +391,7 @@ std::string to_hex_str(int const Value, int const Width)
 	return std::format("0x{:0{}X}", static_cast<unsigned int>(Value), Width);
 };
 
-std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
+std::array const fractionlabels{U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {

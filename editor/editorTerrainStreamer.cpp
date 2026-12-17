@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
 
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -2823,7 +2824,7 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 	// Sutherland-Hodgman: the outline clipped to a triangle of a cell (A, B, C counterclockwise)
 	auto const clip = [&](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
 		std::vector<glm::dvec2> polygon{outline};
-		glm::dvec2 const corners[]{A, B, C};
+		std::array const corners{A, B, C};
 		for (int side = 0; side < 3 && polygon.size() >= 3; ++side)
 		{
 			auto const &p{corners[side]};

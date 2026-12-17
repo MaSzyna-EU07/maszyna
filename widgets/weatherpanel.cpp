@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
+#include <array>
+
 namespace
 {
 
@@ -110,8 +112,8 @@ bool ui::weather_controls(world_weather &Weather)
 	edited |= ImGui::SliderFloat("ground fog, m##weathergroundfog", &conditions.groundfog_thickness, 0.f, 500.f, "%.0f");
 	edited |= ImGui::SliderFloat("visibility in it, m##weathergroundfogvisibility", &conditions.groundfog_visibility, 20.f, 5000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	edited |= ImGui::SliderFloat("patchiness##weathernoise", &conditions.fog_noise, 0.f, 1.f);
-	char const *precipitations[]{"by the temperature", "none", "rain", "snow"};
-	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
+	std::array precipitations{"by the temperature", "none", "rain", "snow"};
+	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations.data(), static_cast<int>(precipitations.size())))
 	{
 		conditions.precipitation = static_cast<precipitation_type>(precipitation);
 		edited = true;
