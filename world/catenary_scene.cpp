@@ -4402,6 +4402,32 @@ bool second_net( scene_chain const &Chain, std::size_t Point );
 bool raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored, bool &WireKnown, bool &RopeKnown );
 bool single_contact( scene_chain const &Chain );
 
+// przewód (ForWire) albo lina najbliższego punktu łańcucha przed Point (Step -1) albo za nim (Step 1), który je ma; false - nie ma takiego
+bool
+chain_neighbour_point( scene_chain const &Chain, std::size_t const Point, int const Step, bool const ForWire, glm::dvec3 &Found ) {
+    for( auto point { static_cast<long>( Point ) + Step }; point >= 0 && point < static_cast<long>( chain_points( Chain ) ); point += Step ) {
+        double w[ 3 ], r[ 3 ];
+        bool anchored, knownwire, knownrope;
+        if( false == raw_point( Chain, static_cast<std::size_t>( point ), w, r, anchored, knownwire, knownrope ) ) { return false; }
+        if( ForWire ? false == knownwire : false == knownrope ) { continue; }
+        Found = ForWire ? glm::dvec3 { w[ 0 ], w[ 1 ], w[ 2 ] } : glm::dvec3 { r[ 0 ], r[ 1 ], r[ 2 ] };
+        return true;
+    }
+    return false;
+}
+
+// punkt na prostej między sąsiadami punktu Point, w miejscu Near (rzut w planie); bez jednego z sąsiadów - bez zmiany
+bool
+chain_point_between( scene_chain const &Chain, std::size_t const Point, bool const ForWire, glm::dvec3 const &Near, double *Target ) {
+    glm::dvec3 a, b;
+    if( false == chain_neighbour_point( Chain, Point, -1, ForWire, a ) || false == chain_neighbour_point( Chain, Point, 1, ForWire, b ) ) { return false; }
+    auto const along { glm::dvec2 { b.x - a.x, b.z - a.z } };
+    auto const t { std::clamp( glm::dot( glm::dvec2 { Near.x - a.x, Near.z - a.z }, along ) / std::max( glm::dot( along, along ), 1e-9 ), 0.0, 1.0 ) };
+    auto const point { a + ( b - a ) * t };
+    Target[ 0 ] = point.x; Target[ 1 ] = point.y; Target[ 2 ] = point.z;
+    return true;
+}
+
 bool
 chain_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Rope, bool &Anchored ) {
     bool wireknown, ropeknown;
@@ -4409,31 +4435,10 @@ chain_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *
     if( wireknown && ropeknown ) { return true; }
     // druga sieć bez uchwytu przewodu albo liny w tym miejscu: przewód / lina idą prosto między sąsiednimi punktami, które je mają
     // (102x - wysięgnik trzyma tylko drugą linę, przewody sieci B przechodzą między słupami B; 117x/118x - tylko drugi przewód)
-    auto const neighbour = [ & ]( int const Step, bool const ForWire, glm::dvec3 &Found ) {
-        for( auto point { static_cast<long>( Point ) + Step }; point >= 0 && point < static_cast<long>( chain_points( Chain ) ); point += Step ) {
-            double w[ 3 ], r[ 3 ];
-            bool anchored, knownwire, knownrope;
-            if( false == raw_point( Chain, static_cast<std::size_t>( point ), w, r, anchored, knownwire, knownrope ) ) { return false; }
-            if( ForWire ? false == knownwire : false == knownrope ) { continue; }
-            Found = ForWire ? glm::dvec3 { w[ 0 ], w[ 1 ], w[ 2 ] } : glm::dvec3 { r[ 0 ], r[ 1 ], r[ 2 ] };
-            return true;
-        }
-        return false;
-    };
-    // punkt na prostej między sąsiadami, w miejscu Near (rzut w planie); bez jednego z sąsiadów - bez zmiany
-    auto const between = [ & ]( bool const ForWire, glm::dvec3 const &Near, double *Target ) {
-        glm::dvec3 a, b;
-        if( false == neighbour( -1, ForWire, a ) || false == neighbour( 1, ForWire, b ) ) { return false; }
-        auto const along { glm::dvec2 { b.x - a.x, b.z - a.z } };
-        auto const t { std::clamp( glm::dot( glm::dvec2 { Near.x - a.x, Near.z - a.z }, along ) / std::max( glm::dot( along, along ), 1e-9 ), 0.0, 1.0 ) };
-        auto const point { a + ( b - a ) * t };
-        Target[ 0 ] = point.x; Target[ 1 ] = point.y; Target[ 2 ] = point.z;
-        return true;
-    };
     auto const height { Rope[ 1 ] - Wire[ 1 ] };
-    if( false == wireknown ) { between( true, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Wire ); }
+    if( false == wireknown ) { chain_point_between( Chain, Point, true, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Wire ); }
     if( false == ropeknown ) {
-        if( false == between( false, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Rope ) ) {
+        if( false == chain_point_between( Chain, Point, false, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Rope ) ) {
             // bez sąsiada z liną z obu stron: nad przewodem, na wysokości konstrukcyjnej
             Rope[ 0 ] = Wire[ 0 ]; Rope[ 1 ] = Wire[ 1 ] + ( height > 0.2 ? height : 1.70 ); Rope[ 2 ] = Wire[ 2 ];
         }
@@ -12269,6 +12274,18 @@ namespace {
 // Whole: wszystkie przęsła łańcucha; inaczej tylko przęsło do tego kotwienia (zmienione położenie / wysokości, naciąg ten sam).
 // Przeciąganie wysokości suwakiem przebudowywało co klatkę cały łańcuch (solver wieszaków, linki Y w każdym przęśle) - spadek
 // klatek tylko w trakcie przesuwania (Jan 2026-11-04)
+// wszystkie przęsła łańcucha za kotwieniem
+void
+follow_anchor_whole( scene_chain &Chain ) {
+    // łańcuch z kotwieniem środkowym: inny naciąg (brakujące ciężary) przesuwa wysięgniki - składane od nowa
+    if( false == Chain.data.middle.empty() && Initialized ) {
+        for( auto const &name : Chain.data.suspensions ) {
+            if( auto const index { suspension_named( Chain.file, name ) }; index < Suspensions.size() ) { reassemble( index ); }
+        }
+    }
+    for( std::size_t span = 0; span < Chain.spans.size(); ++span ) { rebuild_span( Chain, span ); }
+}
+
 void
 follow_anchor( scene_anchor const &Anchor, bool const Whole ) {
     for( auto &chain : Chains ) {
@@ -12276,13 +12293,7 @@ follow_anchor( scene_anchor const &Anchor, bool const Whole ) {
         bool start { false };
         if( false == anchors_chain( chain.data, Anchor.data.name, &start ) ) { continue; }
         if( Whole ) {
-            // łańcuch z kotwieniem środkowym: inny naciąg (brakujące ciężary) przesuwa wysięgniki - składane od nowa
-            if( false == chain.data.middle.empty() && Initialized ) {
-                for( auto const &name : chain.data.suspensions ) {
-                    if( auto const index { suspension_named( chain.file, name ) }; index < Suspensions.size() ) { reassemble( index ); }
-                }
-            }
-            for( std::size_t span = 0; span < chain.spans.size(); ++span ) { rebuild_span( chain, span ); }
+            follow_anchor_whole( chain );
             continue;
         }
         if( chain.spans.empty() ) { continue; }
