@@ -32,6 +32,7 @@ namespace editor_previews
 {
 class image_cache;
 }
+class powerline_node;
 
 struct catenary_editor
 {
@@ -175,6 +176,24 @@ struct catenary_editor
 		int span_selected{-1}; // the span of the chain shown clicked in the view (from its pole k to k + 1 of the list)
 		int anchor_selected{-1}; // the anchor picked in the view: its chain is shown, the panel marks it, Del removes it
 		int disconnector_selected{-1}; // the disconnector picked on the Power page or in the view
+		// a new disconnector on the Power page (the user 2026-12-13: placing them had to be simpler): feeder (to the cable of a feeder)
+		// or between two chains; its ends picked from lists or from the pole selected in the view
+		struct new_disconnector
+		{
+			bool feeder{true};
+			std::string from_chain;
+			std::string from_point;
+			std::string to_chain;
+			std::string to_point;
+			std::string outlet; // "substation.feeder" whose disconnector it becomes (feeder only)
+			int card{1};        // index in the list of cards ("-", 0661, ...)
+		} new_disconnector;
+		std::array<char, 64> disconnector_filter{}; // the lists of the Power page and of the chains, filtered by a part of the name
+		std::array<char, 64> insulator_filter{};
+		std::array<char, 64> chain_filter{};
+		std::array<char, 64> chain_name{}; // the name of the selected chain as typed, taken with Enter
+		int chain_name_of{-1};             // ... and the chain it was taken from
+		int name_poles_of{-1};             // the chain just renamed whose poles may be named after it (asked first: it drops the undo steps)
 		bool anchor_scroll{false}; // the panel scrolls to the anchor picked in the view, once
 		std::array<char, 64> power{'n', 'o', 'n', 'e'};
 		float voltage{3000.0f};
@@ -473,8 +492,6 @@ struct catenary_editor
 	bool catenary_anchor_cantilever_spot(TTrack &Track, int Path, catenary_spot &Spot) const;
 	// the cantilever goes on the anchor pole, the anchor goes onto its pole (on <name>)
 	void catenary_anchor_cantilever_place(catenary_spot const &Spot);
-	// the two cantilevers of the umbrella of this suspension become separate ones
-	void catenary_umbrella_break(std::size_t Index);
 	// a cantilever of an umbrella or of spread cantilevers: composed with its pole (and its console mount) where they are
 	void catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double Stagger, bool Toward) const;
 	// spread cantilevers on the console of the pole: this one onto the first mount, a second one onto the other, same track
@@ -512,6 +529,9 @@ struct catenary_editor
 		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
+	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
+	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none
+	powerline_node const *catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const;
 	// the next pole placed starts a new chain
 	void catenary_chain_end();
 	// the next poles placed go on from this pole: at the end (or the start) of its chain, or a new chain from it;
@@ -525,6 +545,14 @@ struct catenary_editor
 	bool catenary_connection_to_line();
 	void render_catenary_connections_ui();
 	void render_catenary_dismantled_ui(std::size_t Index, catenary::suspension const &Data);
+	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data);
+	void render_disconnector_row(std::size_t Index, catenary::disconnector const &Data);
+	void render_new_disconnector();
+	void render_catenary_insulator_list();
+	void render_catenary_chain_list();
+	std::string catenary_pole_name(std::string const &File, int Chain, std::size_t Position) const;
+	void render_catenary_name_poles();
+	void render_catenary_chain_name();
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);
 	void catenary_connect(std::size_t const To);
@@ -552,7 +580,6 @@ struct catenary_editor
 	bool catenary_find_target(place_target &Target) const;
 	// the anchor selected in the view moved with the cursor, along the track at the distance its pole has from it
 	void catenary_anchor_drag();
-	bool catenary_on_gantry(catenary_spot &Spot);
 	void catenary_drag_update();
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
 	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square);
@@ -607,4 +634,6 @@ struct catenary_editor
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods);
+	// the commands of the catenary (editor/editorCommands.hpp). returns: false if it can't be run now
+	bool catenary_command(editor_commands::command const Id);
 };

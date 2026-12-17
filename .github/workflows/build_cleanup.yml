@@ -8,7 +8,8 @@ permissions:
 
 jobs:
   cleanup:
-    if: github.event.ref_type == 'branch'
+    # the merge queue's temporary branches have no public build
+    if: github.event.ref_type == 'branch' && !startsWith(github.event.ref, 'gh-readonly-queue/')
     runs-on: ubuntu-24.04
     steps:
       - name: Delete the rolling release of the branch

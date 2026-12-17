@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -100,7 +99,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             rear = light::rearendsignals; // tablice blaszane
             // trzeba to uzależnić od "załączenia baterii" w pojeździe
         }
-        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) // jeśli nadal obydwie możliwości
+        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) { // jeśli nadal obydwie możliwości
             if( iInventory[
                 iDirection ?
                     VehicleEnd::rear :
@@ -111,6 +110,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             else {
                 rear = light::rearendsignals; // tablice blaszane
             }
+        }
     }
     // w zależności od kierunku pojazdu w składzie
     if( head >= 0 ) {

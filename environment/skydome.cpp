@@ -46,7 +46,6 @@ float CSkyDome::m_zenithymatrix[ 3 ][ 4 ] = {
 CSkyDome::CSkyDome (int const Tesselation) :
                m_tesselation( Tesselation ) {
 
-//	SetSunPosition( glm::vec3(75.0f, 0.0f, 0.0f) );
 	SetTurbidity( Global.fTurbidity );
 	SetExposure( true, 10.0f );
     SetOvercastFactor( 0.05f );
@@ -70,13 +69,13 @@ void CSkyDome::Generate() {
 
     for( int i = 0; i <= latitudes; ++i ) {
 
-        auto const latitude = static_cast<float>(M_PI * ( -0.5f + (float)i / static_cast<float>(latitudes) / 2 ));  // half-sphere only
+        auto const latitude = static_cast<float>(std::numbers::pi * ( -0.5f + (float)i / static_cast<float>(latitudes) / 2 ));  // half-sphere only
         float const z = std::sin( latitude );
         float const zr = std::cos( latitude );
 
         for( int j = 0; j <= longitudes; ++j ) {
 
-            auto const longitude = static_cast<float>(2.0 * M_PI * (float)j / longitudes);
+            auto const longitude = static_cast<float>(2.0 * std::numbers::pi * (float)j / longitudes);
             float const x = std::cos( longitude );
             float const y = std::sin( longitude );
 /*
@@ -187,7 +186,7 @@ void CSkyDome::RebuildColors() {
     auto gammacorrection = glm::mix( glm::vec3( 1.0f ), glm::vec3( 0.45f ), twilightfactor );
 
 	// get zenith luminance
-	auto const chi = static_cast<float>(( 4.0f / 9.0f - m_turbidity / 120.0f ) * ( M_PI - 2.0f * m_thetasun ));
+	auto const chi = static_cast<float>(( 4.0f / 9.0f - m_turbidity / 120.0f ) * ( std::numbers::pi - 2.0f * m_thetasun ));
 	float zenithluminance = ( 4.0453f * m_turbidity - 4.9710f ) * std::tan( chi ) - 0.2155f * m_turbidity + 2.4192f;
 
 	// get x / y zenith
@@ -227,7 +226,6 @@ void CSkyDome::RebuildColors() {
 		const float gamma = std::acos( std::clamp( glm::dot( vertex, m_sundirection ), -1.0f, 1.0f ) );
 
 		// warning : major hack!!! .. i had to do something with values under horizon
-		//vertex.y = Clamp<float>( vertex.y, 0.05f, 1.0f );
 		if ( vertex.y < 0.05f ) vertex.y = 0.05f;
 
 //		from paper:
@@ -274,7 +272,7 @@ void CSkyDome::RebuildColors() {
 
         // override the hue, based on sun height above the horizon. crude way to deal with model shortcomings
         // correction begins when the sun is higher than 10 degrees above the horizon, and fully in effect at 10+15 degrees
-        auto const degreesabovehorizon = static_cast<float>(90.0f - m_thetasun * ( 180.0f / M_PI ));
+        auto const degreesabovehorizon = static_cast<float>(90.0f - m_thetasun * ( 180.0f / std::numbers::pi ));
         auto const sunbasedphase = std::clamp( 1.0f / 15.0f * ( degreesabovehorizon - 10.0f ), 0.0f, 1.0f );
         // correction is applied in linear manner from the bottom, becomes fully in effect for vertices with y = 0.50
         auto const heightbasedphase = std::clamp( vertex.y * 2.0f, 0.0f, 1.0f );

@@ -17,21 +17,22 @@ http://mozilla.org/MPL/2.0/.
 glm::vec2 circle_to_square( glm::vec2 const &Point, int const Roundness = 0 ) {
 
     // Determine the theta angle
-    auto angle = std::atan2( Point.x, Point.y ) + M_PI;
+    auto angle = std::atan2( Point.x, Point.y ) + std::numbers::pi;
 
+    auto constexpr eighth { std::numbers::pi / 4.0 }; // of the full turn
     glm::vec2 squared;
     // Scale according to which wall we're clamping to
     // X+ wall
-    if( angle <= M_PI_4 || angle > 7 * M_PI_4 )
+    if( angle <= eighth || angle > 7 * eighth )
         squared = Point * (float)( 1.0 / std::cos( angle ) );
     // Y+ wall
-    else if( angle > M_PI_4 && angle <= 3 * M_PI_4 )
+    else if( angle > eighth && angle <= 3 * eighth )
         squared = Point * (float)( 1.0 / std::sin( angle ) );
     // X- wall
-    else if( angle > 3 * M_PI_4 && angle <= 5 * M_PI_4 )
+    else if( angle > 3 * eighth && angle <= 5 * eighth )
         squared = Point * (float)( -1.0 / std::cos( angle ) );
     // Y- wall
-    else if( angle > 5 * M_PI_4 && angle <= 7 * M_PI_4 )
+    else if( angle > 5 * eighth && angle <= 7 * eighth )
         squared = Point * (float)( -1.0 / std::sin( angle ) );
 
     // Early-out for a perfect square output
@@ -350,7 +351,7 @@ gamepad_input::process_axes() {
     // since some commands can potentially collect values from two different axes we can't post them directly
     // instead, we use a small scratchpad to first put these commands together, then post them in their completed state
     std::unordered_map<user_command, std::tuple< double, double, int > > commands;
-    // HACK: generate movement reset, it'll be eiter overriden by actual movement command, or issued if another control mode was activated
+    // HACK: generate movement reset, it'll be either overridden by actual movement command, or issued if another control mode was activated
     commands[ user_command::movehorizontal ] = { 0.0, 0.0, GLFW_PRESS };
 
     for( auto &axis : m_inputaxes ) {

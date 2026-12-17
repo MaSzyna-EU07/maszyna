@@ -283,7 +283,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (true == State)
 	{
 		// when door are put in remote control mode they're automatically open
-		// TBD, TODO: make it dependant on config switch?
+		// TBD, TODO: make it dependent on config switch?
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}
@@ -562,7 +562,7 @@ float physics::door_data::moveFold(basic_door &door, bool const opening, double 
 			// drawn only for a hold, so the random numbers of the vehicles without one go as they did
 			rocking.amplitude = static_cast<float>(Random(1.0, 2.5));
 			rocking.frequency = static_cast<float>(Random(0.25, 0.5));
-			rocking.phase = static_cast<float>(Random(0.0, 6.283));
+			rocking.phase = static_cast<float>(Random(0.0, 2.0 * std::numbers::pi));
 		}
 		door_wings::fold_begin(door.fold, door.position, range, opening, times, rocking);
 	}

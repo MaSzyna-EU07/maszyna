@@ -25,9 +25,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
+#include "scene/grassclumps.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/fieldinsects.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
@@ -39,9 +41,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <ranges>
 #include <stdexcept>
 #include <set>
@@ -594,7 +598,10 @@ basic_cell::erase( TTrack *Path ) {
         }
     }
     Path->RaOwnerSet( nullptr );
-    // TODO: update cell bounding area
+    // NOTE: the bounding area of the cell isn't shrunk here, it only ever grows. too large an area costs some culling and nothing
+    // else, as what's still in the cell stays inside it. it can't be worked out again from the nodes the cell holds: the shapes
+    // let go of (basic_section::ReleaseShapes()), streamed or not made yet (the blocks of the cache of the shapes) stretched it too,
+    // and aren't there to be counted
 }
 
 void
@@ -648,7 +655,10 @@ basic_cell::erase( TAnimModel *Instance ) {
             }
         }
     }
-    // TODO: update cell bounding area
+    // NOTE: the bounding area of the cell isn't shrunk here, it only ever grows. too large an area costs some culling and nothing
+    // else, as what's still in the cell stays inside it. it can't be worked out again from the nodes the cell holds: the shapes
+    // let go of (basic_section::ReleaseShapes()), streamed or not made yet (the blocks of the cache of the shapes) stretched it too,
+    // and aren't there to be counted
 }
 
 // removes provided memory cell from the cell
@@ -840,6 +850,9 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometry
 
     if( false == m_active ) { return; } // nothing to do here
 
+    if( true == ClassicGrassClumps::Wanted() ) {
+        TakeGrassClumps();
+    }
     for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
     for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     for( auto *path : m_paths )              { path->create_geometry( Bank ); }
@@ -851,6 +864,59 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometry
         TTrack::sort_by_material );
 
     m_geometrycreated = true; // helper for legacy animation code, get rid of it after refactoring
+}
+
+namespace {
+
+// the kind of the clumps of grass a shape may hold, by its material: gfx::ModelKind()
+int
+clumpKind( shape_node const &shape ) {
+
+    auto const *material { ( shape.data().material != null_handle ) ? GfxRenderer->Material( shape.data().material ) : nullptr };
+    if( material == nullptr ) { return -1; }
+    auto name { material->GetName() };
+    std::ranges::transform( name, name.begin(), []( unsigned char const Character ) { return static_cast<char>( std::tolower( Character ) ); } );
+    return gfx::ModelKind( name );
+}
+
+// the planes of the clumps of grass of the shape moved into planes, one shape for each square of the clumps, drawn beyond the reach
+// of the blades (scene_walk), and the places of the clumps kept. returns: whether the shape has nothing left
+bool
+takeClumpsOf( shape_node &shape, std::vector<shape_node> &planes ) {
+
+    auto const kind { clumpKind( shape ) };
+    if( kind < 0 ) { return false; }
+    auto parts { shape.SplitOff( [ kind ]( world_vertex const *triangle ) -> std::optional<std::int64_t> {
+        auto const plane { ClassicGrassClumps::PlaneOf( triangle ) };
+        if( false == plane.has_value() ) { return std::nullopt; }
+        GrassClumps.Add( plane->foot, kind );
+        return ClassicGrassClumps::Square( plane->foot ); } ) };
+    if( true == parts.empty() ) { return false; }
+    for( auto &part : parts ) {
+        part.ClumpPlanes();
+        planes.push_back( std::move( part ) );
+    }
+    return shape.data().vertices.empty();
+}
+
+} // namespace
+
+void
+basic_cell::TakeGrassClumps() {
+
+    for( auto *shapes : { &m_shapesopaque, &m_shapestranslucent } ) {
+        std::vector<shape_node> planes;
+        std::vector<std::size_t> emptied;
+        for( std::size_t index = 0; index < shapes->size(); ++index ) {
+            if( takeClumpsOf( ( *shapes )[ index ], planes ) ) {
+                emptied.push_back( index );
+            }
+        }
+        for( auto const index : emptied | std::views::reverse ) {
+            shapes->erase( shapes->begin() + static_cast<std::ptrdiff_t>( index ) );
+        }
+        std::ranges::move( planes, std::back_inserter( *shapes ) );
+    }
 }
 
 void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra)
@@ -2177,6 +2243,8 @@ section_in_region( int const Row, int const Column ) {
 basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
+
+    GrassClumps.Clear();
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
     // no section waits on a damaged file any more, and the next start writes it anew

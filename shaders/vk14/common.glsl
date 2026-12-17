@@ -19,8 +19,8 @@
 //
 // the locations of the inputs and outputs between the stages are the table of shaders/ogl46/common.glsl, the same for a name
 // in every shader: 0 f_normal, 1 f_normal_raw, 2 f_coord, 3 f_pos, 4 f_clip_pos, 5 f_clip_future_pos, 6 TangentFragPos,
-// 7 UserData, 8-10 f_tbn, 12 f_albedo, 13 f_color, 14 f_coords, 15 f_local, 16 f_soft, 17 f_streak, 22 f_dust_rail (11 f_model_draw
-// is not used: the draw is in the push constants)
+// 7 UserData, 8-10 f_tbn, 12 f_albedo, 13 f_color, 14 f_coords, 15 f_local, 16 f_soft, 17 f_streak, 22 f_dust_rail, 23 f_lod_fade
+// (11 f_model_draw is not used: the draw is in the push constants)
 #ifndef COMMON_GLSL
 #define COMMON_GLSL
 
@@ -366,11 +366,13 @@ layout(std140, set = PASS_SET, binding = SCENE_UBO) uniform scene_ubo
 	mat4 world_frame;
 	// the world space to the axes of the maps of the occlusion of the sky (the identity on the plane), see gl::scene_ubs
 	mat4 sky_occlusion_frame;
-	// the wind swaying the trees of TreeGenX (not drawn by this renderer), see gl::scene_ubs
+	// the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
 	vec4 tree_wind;
 	// the script screens drawn as displays, see gl::scene_ubs and screen_display.glsl
 	vec4 screen_display;
 	vec4 screen_white_balance;
+	// the wind of the trees in the frame the velocities of the colour pass point to, see gl::scene_ubs and tree_sway.glsl
+	vec4 tree_wind_past;
 };
 
 #ifndef LAYOUT_COMPUTE
@@ -392,6 +394,8 @@ struct model_draw_s
 	float cab_interior;
 	// the part of a numbered light the draw is of (gl::model_ubs::light_part)
 	float light_part;
+	// 1 while a tree of TreeGenX is drawn, see gl::model_ubs and tree_sway.glsl
+	float swaying;
 };
 
 layout(std430, set = PASS_SET, binding = DRAW_SSBO) readonly buffer model_draw_ssbo
@@ -431,6 +435,7 @@ layout(location = 11) flat in uint f_model_draw;
 #define shadow_tone model_draws[MODEL_DRAW].shadow_tone
 #define cab_interior model_draws[MODEL_DRAW].cab_interior
 #define light_part model_draws[MODEL_DRAW].light_part
+#define swaying model_draws[MODEL_DRAW].swaying
 
 // per-instance modelview matrices of the instanced draws, element 0 the identity. a draw which isn't instanced is drawn with
 // firstInstance 0, an instanced one from its base instance on, with modelview set to the submodel-local chain (computed from
@@ -523,6 +528,13 @@ vec2 instance_dust_rail()
 {
 	mat4 instance = instance_modelview[gl_InstanceIndex];
 	return vec2(instance[2][3], instance[1][3]);
+}
+
+// for a tree of TreeGenX in the crossfade of its levels of detail the same element [2][3] says how far it is through the fade
+// (lod_fade.glsl); a tree has no rails
+float instance_lod_fade()
+{
+	return instance_modelview[gl_InstanceIndex][2][3];
 }
 
 mat3 effective_modelviewnormal()

@@ -232,6 +232,15 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// with physics.fixedstep (simulation/fixedstep.h): the time the drawn frames gave which the frames of the simulation hadn't run
+// yet when the snapshot was taken, kept in its header ("frameleftover"). a run loaded from it starts its frames from there, so
+// that they fall between its drawn frames where they fell in the run the snapshot was taken in. at most this much [s], more
+// than the accumulator keeps at the highest time speed
+inline constexpr double longest_frame_leftover{60.0};
+void set_frame_leftover(record &Header, double Leftover);
+// the leftover the header keeps: 0 where it doesn't tell (a snapshot of an older simulator, or taken without
+// physics.fixedstep), and for a value which can't be one, which is refused (refuse())
+double frame_leftover(record const &Header);
 // with world.regions: what a region let go of keeps of its objects (region_release::region_state), written into an entry and read
 // back. the skins go by the names of their materials: Skinname gives the name of a handle (empty for none), Skinhandle the handle of a
 // name. returns: empty if the entry doesn't hold a whole state, which is refused (refuse())

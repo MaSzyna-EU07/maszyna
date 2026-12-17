@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/driverkeyboardinput.h"
 #include "input/drivermouseinput.h"
 #include "input/gamepadinput.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "vehicle/Camera.h"
 #include "application/consistviews.h"
 #include "audio/railsinging.h"

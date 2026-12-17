@@ -131,10 +131,10 @@ void opengl46_terrain_materials::gpu_weights(texture_handle const Texture, int c
 	::glGenerateMipmap(GL_TEXTURE_2D);
 }
 
-void opengl46_terrain_materials::gpu_table(texture_handle const Texture, float const *Table)
+void opengl46_terrain_materials::gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height)
 {
 	bind_for_upload(m_gltextures.texture(Texture));
-	::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(max_layers), 2, 0, GL_RGBA, GL_FLOAT, Table);
+	::glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, Width, Height, 0, GL_RGBA, GL_FLOAT, Table);
 }
 
 void opengl46_terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)

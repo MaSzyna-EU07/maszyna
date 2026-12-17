@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,10 +54,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
-const float maxrot = (float)(M_PI / 3.0); // 60°
+const float maxrot = (float)(std::numbers::pi / 3.0); // 60°
 
 bool TDynamicObject::bDynamicRemove { false };
 
@@ -698,6 +697,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // McZapkie: zmieniono na ilosc osi brane z chk
     // iNumAxles=(physics->NAxles()>3 ? 4 : 2 );
     initial_track = MyTrack;
+    initial_track_name = ( MyTrack != nullptr ? MyTrack->name() : std::string{} );
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
     fAxleDist = safe_clamp(

@@ -49,15 +49,16 @@ climate::station const &scenery_station(world_weather const &Weather)
 
 char const *weather_mode_name()
 {
+	using enum global_settings::weather_mode;
 	switch (Global.WeatherMode)
 	{
-	case global_settings::weather_mode::manual:
+	case manual:
 		return STR_C("set in eu07.ini (weather.manual)");
-	case global_settings::weather_mode::automatic:
+	case automatic:
 		return STR_C("of the climate of the place (weather.mode auto)");
-	case global_settings::weather_mode::preset:
+	case preset:
 		return STR_C("of a preset of the climate (weather.mode preset)");
-	case global_settings::weather_mode::live:
+	case live:
 		return STR_C("now at the vehicle driven, Open-Meteo (weather.mode live)");
 	default:
 		return STR_C("of the scenery");
