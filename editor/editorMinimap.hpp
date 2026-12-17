@@ -86,6 +86,10 @@ class editor_minimap
 	void clear();
 	tile *ready(key const &Key);
 	void upload();
+	std::deque<result> take_finished();
+	void give_texture(tile &Entry);
+	void show_finished(result const &Item);
+	void let_go_unseen();
 	void draw_tile(ImDrawList &Drawlist, key const &Where, std::function<ImVec2(double, double)> const &Screen, std::vector<key> &Wanted);
 	void ask(std::vector<key> &Wanted, double const Centre_x, double const Centre_y);
 
