@@ -12010,7 +12010,7 @@ rename_in_earthings_and_disconnectors( std::string const &File, Rename_ const &R
 // of those which had a name to change
 template <typename Rename_>
 std::vector<std::size_t>
-rename_own_suspensions( std::string const &File, std::map<std::string, std::string> const &Renames, Rename_ const &Rename ) {
+rename_own_suspensions( std::string const &File, std::map<std::string, std::string, std::less<>> const &Renames, Rename_ const &Rename ) {
     std::vector<std::size_t> suspensions;
     for( std::size_t k = 0; k < Suspensions.size(); ++k ) {
         if( Suspensions[ k ].removed || Suspensions[ k ].file != File ) { continue; }
