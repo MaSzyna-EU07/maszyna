@@ -182,8 +182,12 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 		result.crush = std::max(result.crush, crush_of(vehicle));
 		if (derailed(vehicle)) {
 			++result.derailed;
-			result.overridden += vehicle.CollisionDerail() == COLLISION_OVERRIDE;
-			result.pushed += vehicle.CollisionDerail() == COLLISION_PUSHED_OFF;
+			if (vehicle.CollisionDerail() == COLLISION_OVERRIDE) {
+				++result.overridden;
+			}
+			if (vehicle.CollisionDerail() == COLLISION_PUSHED_OFF) {
+				++result.pushed;
+			}
 			result.locomotive = result.locomotive || i == standing;
 			result.list += std::format("{} ({:.1f} t) {}; ", name, vehicle.TotalMass() / 1000.0, vehicle.CollisionDerail() == COLLISION_OVERRIDE ? "overrode" : "pushed off");
 		}
@@ -192,7 +196,9 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 		}
 	}
 	for (std::size_t i = 0; i + 1 < train.size(); ++i) {
-		result.broken += train[i]->Couplers[VehicleEnd::rear].broken;
+		if (train[i]->Couplers[VehicleEnd::rear].broken) {
+			++result.broken;
+		}
 	}
 	return result;
 }
@@ -711,7 +717,9 @@ TEST_CASE("collisions: a locomotive running onto an empty wagon at 9 km/h doesn'
 		pushed = std::max(pushed, empty->Couplers[VehicleEnd::rear].CForce);
 		auto const ratio{pushed_ratio_of(empty.physics(), VehicleEnd::rear, locomotive->Dim.L, curve.radius)};
 		worst = std::max(worst, ratio);
-		over += ratio >= derailment::climbing_limit;
+		if (ratio >= derailment::climbing_limit) {
+			++over;
+		}
 	}
 	MESSAGE(std::format("EU07 at 9 km/h onto the empty 3WL: up to {:.0f} kN, Y/Q {:.2f}, {} steps of 0.01 s past the limit, the wagon at {:.1f} km/h", pushed / 1000.0, worst, over,
 	                    empty.speed()));
@@ -1071,7 +1079,9 @@ TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 		} result{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush, std::max(crush_of(train[0].physics()), crush_of(train[3].physics())), 0,
 		         derailed(train[2].physics())};
 		for (std::size_t i = 0; i < train.size(); ++i) {
-			result.derailed += derailed(train[i].physics());
+			if (derailed(train[i].physics())) {
+				++result.derailed;
+			}
 		}
 		return result;
 	};
@@ -1388,7 +1398,9 @@ TEST_CASE("collisions: a locomotive pushing a standing braked train at full powe
 		auto const push = [&]() {
 			auto const force{std::max(0.0, -locomotive->Couplers[VehicleEnd::front].CForce)};
 			pushed = std::max(pushed, force);
-			seconds += force >= 100.0e3;
+			if (force >= 100.0e3) {
+				++seconds;
+			}
 		};
 		// the line contactors close at the first position, once their delay and the pressure switch let them
 		locomotive->IncMainCtrl(1);
@@ -1475,9 +1487,13 @@ train_damage damage_of(consist &Train) {
 		for (auto const end : VehicleEnds) {
 			result.energy += vehicle.crush_curve_at(end).energy(0.0, vehicle.Couplers[end].crush);
 		}
-		result.derailed += vehicle.CollisionDerail() != NONE;
+		if (vehicle.CollisionDerail() != NONE) {
+			++result.derailed;
+		}
 		if (i + 1 < Train.size()) {
-			result.broken += vehicle.Couplers[VehicleEnd::rear].broken;
+			if (vehicle.Couplers[VehicleEnd::rear].broken) {
+				++result.broken;
+			}
 		}
 		if (crush_of(vehicle) > 0.0 || vehicle.CollisionDerail() != NONE) {
 			result.list += std::format("{} crushed {:.2f} m{}; ", i, crush_of(vehicle), vehicle.CollisionDerail() != NONE ? ", derailed" : "");

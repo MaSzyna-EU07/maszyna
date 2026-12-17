@@ -38,7 +38,7 @@ void gl::ssbo::resize(GLsizeiptr size)
 	create(size);
 }
 
-void gl::ssbo::update(const void *data, GLintptr offset, GLsizeiptr size)
+void gl::ssbo::update(const void *data, GLintptr offset, GLsizeiptr size) const
 {
 	glNamedBufferSubData(*this, offset, size, data);
 }

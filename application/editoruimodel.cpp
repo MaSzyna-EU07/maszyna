@@ -644,7 +644,7 @@ void part_hold_row(TDynamicObject &Vehicle, std::size_t const Part)
 	part_cell(part_text(name), variants.c_str());
 	std::array const lamp{STR_C("Lit"), STR_C("Off"), STR_C("Dimmed"), STR_C("As the vehicle has it")};
 	std::array const coupler{STR_C("Connected"), STR_C("Disconnected"), STR_C("Other position"), STR_C("As the vehicle has it")};
-	if (auto const clicked{choice_buttons(name, position_of(part_holds, Vehicle.held_part(Part)), is_lamp(name) ? lamp : coupler)})
+	if (auto const clicked{choice_buttons(name, position_of(part_holds, Vehicle.held_part(Part)), is_lamp(name) ? lamp : coupler)}; clicked.has_value())
 	{
 		Vehicle.hold_part(Part, part_holds[*clicked]);
 	}
@@ -657,7 +657,7 @@ void pantograph_hold_row(TDynamicObject &Vehicle, int const Pantograph)
 	auto const label{std::vformat(STR("Pantograph {}"), std::make_format_args(number))};
 	part_cell(label.c_str(), nullptr);
 	std::array const labels{STR_C("Up"), STR_C("Down"), STR_C("As the vehicle has it")};
-	if (auto const clicked{choice_buttons(label.c_str(), position_of(pantograph_holds, Vehicle.held_pantograph(Pantograph)), labels)})
+	if (auto const clicked{choice_buttons(label.c_str(), position_of(pantograph_holds, Vehicle.held_pantograph(Pantograph)), labels)}; clicked.has_value())
 	{
 		Vehicle.hold_pantograph(Pantograph, pantograph_holds[*clicked]);
 	}
@@ -945,7 +945,7 @@ bool matrix_edits(t3d_edit::Submodel const &Record, glm::mat4 const &Matrix, std
 		// than anyone moves a part
 		if (std::abs(value - old) > 1e-5f * std::max(1.f, std::abs(old)))
 		{
-			Edits.push_back({Record.transform[idx], t3d_edit::Number(value)});
+			Edits.emplace_back(Record.transform[idx], t3d_edit::Number(value));
 		}
 	}
 	return true;
@@ -1167,7 +1167,7 @@ void eu07m_model_panel::update(scene::basic_node *Selected, bool const Active)
 	// the lamps of the scenery model shown are looked at from up close, where the game wouldn't light the light sources of signals
 	lightUpClose(m_target.instance, true);
 	render_unsaved_popup();
-	if (m_placing && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	if (m_placing.has_value() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 	{
 		m_placing.reset();
 	}
@@ -1384,7 +1384,7 @@ void eu07m_model_panel::linkText(bool const Keep)
 {
 	// the submodels of the files by their parent and their name; a pair written twice can't be told apart. a submodel whose parent none
 	// of the files has hangs at the top, as the game puts it (TModel3d::AddTo())
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	for (auto const &read : t3dFiles)
 	{
 		for (auto const &submodel : read.text.submodels)
@@ -1590,7 +1590,7 @@ void eu07m_model_panel::render_bank()
 			{
 				label += std::string{"  "} + STR_C("(driven)");
 			}
-			label += "##vehicle" + std::to_string(idx);
+			label += std::format("##vehicle{}", idx);
 			if (ImGui::Selectable(label.c_str(), vehicle == m_target.vehicle))
 			{
 				m_pickedvehicle = vehicle;
@@ -1619,7 +1619,7 @@ void eu07m_model_panel::render_vehicle_part()
 		return;
 	}
 	std::array const parts{STR_C("Body"), STR_C("Cab")};
-	if (auto const clicked{choice_buttons("##part", static_cast<std::size_t>(m_target.part), parts)})
+	if (auto const clicked{choice_buttons("##part", static_cast<std::size_t>(m_target.part), parts)}; clicked.has_value())
 	{
 		// the other part is shown in the next frame; from the cab the camera goes out to look at the body
 		m_part = static_cast<int>(*clicked);
@@ -2040,7 +2040,7 @@ void eu07m_model_panel::render_elements_page()
 		{
 			continue;
 		}
-		auto const label{name + "##found" + std::to_string(idx)};
+		auto const label{std::format("{}##found{}", name, idx)};
 		if (ImGui::Selectable(label.c_str(), picked(idx), ImGuiSelectableFlags_AllowDoubleClick))
 		{
 			clicked(idx);
@@ -2057,7 +2057,7 @@ void eu07m_model_panel::render_tree_node(std::uint32_t const Index)
 {
 	auto const &node{m_model.nodes[Index]};
 	auto const components{node_components(m_model, Index)};
-	auto const label{node_label(m_model, Index, components) + "##node" + std::to_string(Index)};
+	auto const label{std::format("{}##node{}", node_label(m_model, Index, components), Index)};
 	auto flags{ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth};
 	if (node.subtree_end == Index + 1)
 	{
@@ -2136,7 +2136,7 @@ void eu07m_model_panel::render_selection()
 
 void eu07m_model_panel::renderKind(std::uint32_t const Index) const
 {
-	if (light_of(Index))
+	if (light_of(Index).has_value())
 	{
 		ImGui::TextDisabled("%s", STR_C("A light source"));
 	}
@@ -2354,14 +2354,14 @@ void eu07m_model_panel::renderChanges(std::optional<std::uint32_t> const Picked)
 		ImGui::PopStyleColor();
 		return;
 	}
-	if (light && (false == m_together.empty()))
+	if (light.has_value() && (false == m_together.empty()))
 	{
 		render_light_settings(*light);
 		return;
 	}
 	syncTyped(index);
 	renderName(index);
-	if (light)
+	if (light.has_value())
 	{
 		render_light_settings(*light);
 	}
@@ -3004,7 +3004,7 @@ void eu07m_model_panel::render_view()
 		renderPoseDrag();
 	}
 	// what a click is to do now, by the cursor
-	if (m_placing && (false == ImGui::GetIO().WantCaptureMouse))
+	if (m_placing.has_value() && (false == ImGui::GetIO().WantCaptureMouse))
 	{
 		auto const mouse{ImGui::GetMousePos()};
 		ImGui::GetForegroundDrawList()->AddText(ImVec2(mouse.x + 18.f, mouse.y + 4.f), IM_COL32(255, 220, 90, 255), STR_C("Click the model where the light is to be"));
@@ -3075,7 +3075,7 @@ void eu07m_model_panel::render_gizmo(glm::dmat4 const &Placement, glm::dvec3 con
 {
 	auto const index{static_cast<std::uint32_t>(m_selected)};
 	auto const *target{submodel(index)};
-	if (m_placing || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)) ||
+	if (m_placing.has_value() || moves_whole() || Animating() || (target == nullptr) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0) || (false == writable(index)) ||
 	    (Pivoting() && (false == canPivot(index))))
 	{
 		return;
@@ -3389,7 +3389,7 @@ void eu07m_model_panel::add_light(std::uint32_t const Parent, glm::vec3 const &P
 	}
 	auto &added{m_source->AddEditorLight(*parent, name, eu07m::local_transform(m_model, index), light_node_flags, light)};
 	m_submodels.insert(m_submodels.begin() + index, &added);
-	m_boxes.insert(m_boxes.begin() + index, std::nullopt);
+	m_boxes.emplace(m_boxes.begin() + index, std::nullopt);
 	before.change = {tree_change::kind::added, index, &added, parent, previous};
 	push_change(std::move(before));
 	m_before = take(false);
@@ -3564,7 +3564,7 @@ std::optional<std::uint32_t> eu07m_model_panel::addEmpty(std::uint32_t const Par
 	before.change.previous = last_child(*parent);
 	auto &added{m_source->AddEditorEmpty(*parent, name, eu07m::local_transform(m_model, index))};
 	m_submodels.insert(m_submodels.begin() + index, &added);
-	m_boxes.insert(m_boxes.begin() + index, std::nullopt);
+	m_boxes.emplace(m_boxes.begin() + index, std::nullopt);
 	before.change.what = tree_change::kind::added;
 	before.change.index = index;
 	before.change.submodel = &added;
@@ -3740,7 +3740,7 @@ void eu07m_model_panel::renderParent(std::uint32_t const Index)
 			{
 				continue;
 			}
-			auto const label{part_name(idx) + "##hang" + std::to_string(idx)};
+			auto const label{std::format("{}##hang{}", part_name(idx), idx)};
 			if (ImGui::Selectable(label.c_str(), false))
 			{
 				chosen = idx;
@@ -3825,7 +3825,7 @@ void eu07m_model_panel::place_light(glm::dvec3 const &Point, std::optional<std::
 	// on the part of the lighting clicked or nearest (lightingParent()), so that it shines when the game lights that up; on the part
 	// clicked in a model without lighting. a light clicked gets one beside it rather than under it
 	auto parent{Part.value_or(0u)};
-	if (light_of(parent) && (m_model.nodes[parent].parent >= 0))
+	if (light_of(parent).has_value() && (m_model.nodes[parent].parent >= 0))
 	{
 		parent = static_cast<std::uint32_t>(m_model.nodes[parent].parent);
 	}
@@ -3869,7 +3869,7 @@ bool eu07m_model_panel::pick(scene::basic_node const *Picked)
 	{
 		return false;
 	}
-	if (m_placing)
+	if (m_placing.has_value())
 	{
 		place_light(*point, part);
 		return true;
@@ -5532,7 +5532,7 @@ void eu07m_model_panel::renderMotion(std::uint32_t const Index)
 	auto const space{model_space(*submodel(Index))};
 	for (int axis = 0; axis < 3; ++axis)
 	{
-		auto const label{std::string{axis_label(space, axis)} + "##motionaxis" + std::to_string(axis)};
+		auto const label{std::format("{}##motionaxis{}", axis_label(space, axis), axis)};
 		if (ImGui::RadioButton(label.c_str(), moved.axis == axis))
 		{
 			moved.axis = axis;

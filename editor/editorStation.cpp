@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <format>
 
 namespace station
 {
@@ -1126,7 +1127,7 @@ std::string prefix(std::string const &Code)
 
 std::string switch_name(std::string const &Code, int const Number, std::size_t const Part, std::size_t const Parts)
 {
-	auto result{prefix(Code) + std::to_string(Number)};
+	auto result{std::format("{}{}", prefix(Code), Number)};
 	if (Parts > 1)
 		result += static_cast<char>('a' + std::min<std::size_t>(Part, 25));
 	return result;
@@ -1170,7 +1171,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 				if (line.reached == nullptr || one_unit(from, line.reached) || std::any_of(meets.begin(), meets.end(), [&](glm::dvec3 const &Meet) { return glm::distance(Meet, start) < same_point; }))
 					continue;
 				meets.push_back(start);
-				result.push_back({nullptr, start});
+				result.emplace_back(nullptr, start);
 				continue;
 			}
 			if (through.count(line.tracks.front()) > 0)
@@ -1339,7 +1340,10 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	std::iota(group.begin(), group.end(), 0);
 	auto const root = [&](std::size_t Index) {
 		while (group[Index] != Index)
-			Index = group[Index] = group[group[Index]];
+		{
+			group[Index] = group[group[Index]];
+			Index = group[Index];
+		}
 		return Index;
 	};
 	std::unordered_set<std::size_t> const plain(rest.begin(), rest.end());
@@ -1549,7 +1553,7 @@ std::vector<track_end> ends_out(std::vector<TTrack *> const &Tracks)
 			auto const *next{neighbour(*track, 0, atend)};
 			if (next != nullptr && rail(*next) && own.contains(next))
 				continue;
-			result.push_back({track, atend, end_of(*track, 0, atend), next == nullptr || false == rail(*next)});
+			result.emplace_back(track, atend, end_of(*track, 0, atend), next == nullptr || false == rail(*next));
 		}
 	}
 	return result;
@@ -1754,7 +1758,7 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 	std::ranges::sort(shunting, [&](signal const &A, signal const &B) { return project(Layout, A.point).x < project(Layout, B.point).x; });
 	for (std::size_t index = 0; index < shunting.size(); ++index)
 	{
-		shunting[index].name = "Tm" + std::to_string(index + 1);
+		shunting[index].name = std::format("Tm{}", index + 1);
 		result.push_back(std::move(shunting[index]));
 	}
 	return result;
@@ -1874,7 +1878,8 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 	{
 		if (paired[i] != 0 || paired[partner] != 0)
 			continue;
-		paired[i] = paired[partner] = 1;
+		paired[partner] = 1;
+		paired[i] = paired[partner];
 		result[i].partner = static_cast<int>(partner);
 		result[partner].partner = static_cast<int>(i);
 		// the trains towards the station on the track on their right; along the chainage the right one is track 1
@@ -2071,7 +2076,7 @@ beyond out_of(TTrack const &Track, bool const Atend)
 		if (node(*next))
 		{
 			result.node = next;
-			if (auto const at{fouling(*next, path, atend)})
+			if (auto const at{fouling(*next, path, atend)}; at.has_value())
 				result.fouling = result.out - *at;
 			return result;
 		}
@@ -2332,7 +2337,8 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				if (auto const out{fouling(*step.track, step.path, false == step.atend)})
 					after.fouling = distances.back() + *out;
 			}
-			before.open = after.open = before.node == nullptr;
+			after.open = before.node == nullptr;
+			before.open = after.open;
 			bounds.emplace_back(before, after);
 			at = way.back().track;
 			atend = way.back().atend;
@@ -2616,7 +2622,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 						here.warning = static_cast<int>(index);
 					continue;
 				}
-				result.push_back({static_cast<int>(index), here.warning, here.length + distance, here.speed, here.turnouts, false});
+				result.emplace_back(static_cast<int>(index), here.warning, here.length + distance, here.speed, here.turnouts, false);
 				stopped = true;
 				break;
 			}
@@ -2625,7 +2631,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 			auto const length{here.length + (here.facing > 0 ? total - here.from : here.from)};
 			if (length > Limit)
 			{
-				result.push_back({-1, here.warning, Limit, here.speed, here.turnouts, false});
+				result.emplace_back(-1, here.warning, Limit, here.speed, here.turnouts, false);
 				continue;
 			}
 			auto const atend{here.facing > 0};
@@ -2646,7 +2652,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 						went = true;
 					}
 			if (false == went)
-				result.push_back({-1, here.warning, length, here.speed, here.turnouts, true});
+				result.emplace_back(-1, here.warning, length, here.speed, here.turnouts, true);
 		}
 		return result;
 	};
@@ -2694,7 +2700,7 @@ std::vector<approach_point> approach(TTrack &Track, glm::dvec3 const &Point, int
 			auto const ahead{points[std::clamp(k + 1, 0L, count - 1)] - points[std::clamp(k - 1, 0L, count - 1)]};
 			glm::dvec3 way{ahead.x * facing, 0.0, ahead.z * facing};
 			way = glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec3{0.0, 0.0, 1.0};
-			result.push_back({track, path, facing, points[k], way, distance});
+			result.emplace_back(track, path, facing, points[k], way, distance);
 			if (distance >= Distance)
 				return result;
 		}

@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <format>
 
 namespace
 {
@@ -428,7 +429,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 void editor_mode::treegenx_count()
 {
 	m_treegenx_preview = treegenx_candidates();
-	std::map<std::string, std::size_t> counts;
+	std::map<std::string, std::size_t, std::less<>> counts;
 	for (auto const &candidate : m_treegenx_preview)
 		++counts[candidate.species];
 	m_treegenx_status = format(STR_C("%zu trees would be planted"), m_treegenx_preview.size());
@@ -444,7 +445,7 @@ std::string editor_mode::treegenx_next_name()
 	for (auto const *model : simulation::Instances.sequence())
 		if (model != nullptr && model->name().starts_with(treegenx_prefix))
 			number = std::max<std::size_t>(number, number_of(model->name()) + 1);
-	return std::string{treegenx_prefix} + std::to_string(number);
+	return std::format("{}{}", treegenx_prefix, number);
 }
 
 TAnimModel *editor_mode::treegenx_put(glm::dvec2 const &At, float const Height, std::string const &Species, trees::form const Grown, std::string const &Name)
@@ -529,7 +530,7 @@ void editor_mode::treegenx_plant()
 	for (std::size_t index = 0; index < candidates.size(); ++index)
 	{
 		auto const &candidate{candidates[index]};
-		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::string{treegenx_prefix} + std::to_string(number))};
+		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 		{
 			++missed;
@@ -612,7 +613,7 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 		                 trees::choose_from(static_cast<trees::setting>(std::clamp(settings.brush_mix, 0, static_cast<int>(trees::settings_count) - 1)), m_treegenx_mixes, height, seed_of(spot))};
 		if (species.empty())
 			continue;
-		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::string{treegenx_prefix} + std::to_string(number))};
+		auto *model{treegenx_put(spot, height, species, trees::form::edge, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 			continue;
 		++number;

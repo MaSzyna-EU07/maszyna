@@ -53,9 +53,9 @@ std::string sp32_warm(test::scratch_folder const &Folder) {
 
 // the SP32's circuit of the vehicle; one with nothing defined, without it
 physics::sp32::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
-	static physics::sp32::DieselElectricCircuit const none;
+	static physics::sp32::DieselElectricCircuit const emptyCircuit;
 	auto const *main{dynamic_cast<physics::sp32::MainCircuit const *>(Loco->DieselCircuit())};
-	return main != nullptr ? main->Circuit() : none;
+	return main != nullptr ? main->Circuit() : emptyCircuit;
 }
 
 // a point of the tractive effort on the last position: the speed [km/h], what the physics model gives and what fig. 2 of

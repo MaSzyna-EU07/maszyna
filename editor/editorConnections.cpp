@@ -411,7 +411,8 @@ result plan(request const &Request)
 					out.error = STR_C("The spacings of the tracks of a ladder have to be at least 1 m");
 					return out;
 				}
-				offsets.push_back(sum += spacing);
+				sum += spacing;
+				offsets.push_back(sum);
 			}
 			if (offsets.empty())
 			{

@@ -32,7 +32,7 @@ GLuint make_map(GLenum const Format, int const Side)
 
 opengl46_sky_occlusion::~opengl46_sky_occlusion()
 {
-	gpu_release();
+	opengl46_sky_occlusion::gpu_release();
 	if (m_emptyheights != 0)
 		glDeleteTextures(1, &m_emptyheights);
 	if (m_emptyocclusion != 0)
@@ -43,11 +43,11 @@ void opengl46_sky_occlusion::init()
 {
 	// a sampler with no texture to read from is undefined, also where the shading doesn't read it
 	m_emptyheights = make_map(GL_RGBA32F, 1);
-	float const none[4]{-1.0e4f, 1.0e4f, 1.0e4f, -1.0e4f};
-	glClearTexImage(m_emptyheights, 0, GL_RGBA, GL_FLOAT, none);
+	std::array<float, 4> const none{-1.0e4f, 1.0e4f, 1.0e4f, -1.0e4f};
+	glClearTexImage(m_emptyheights, 0, GL_RGBA, GL_FLOAT, none.data());
 	m_emptyocclusion = make_map(GL_RGBA16F, 1);
-	float const open[4]{1.f, 1.f, 1.f, -1000.f};
-	glClearTexImage(m_emptyocclusion, 0, GL_RGBA, GL_FLOAT, open);
+	std::array<float, 4> const open{1.f, 1.f, 1.f, -1000.f};
+	glClearTexImage(m_emptyocclusion, 0, GL_RGBA, GL_FLOAT, open.data());
 	bind();
 }
 
@@ -67,8 +67,8 @@ bool opengl46_sky_occlusion::gpu_allocate(int const Side)
 	if (snow_surface())
 	{
 		m_surface = make_map(GL_RGBA32F, Side);
-		float const none[4]{-1.0e4f, 1.0e4f, 1.0e4f, 0.f};
-		glClearTexImage(m_surface, 0, GL_RGBA, GL_FLOAT, none);
+		std::array<float, 4> const none{-1.0e4f, 1.0e4f, 1.0e4f, 0.f};
+		glClearTexImage(m_surface, 0, GL_RGBA, GL_FLOAT, none.data());
 	}
 	bind();
 	return true;

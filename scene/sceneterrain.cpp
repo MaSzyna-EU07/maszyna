@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <stack>
 #include <unordered_map>
+#include <format>
 
 /*
 binary terrain file layout, all values little endian:
@@ -442,7 +443,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 					auto const offset{scratchpad.location.offset.empty() ? glm::dvec3{0.0} : scratchpad.location.offset.top()};
 					auto const placed{offset != glm::dvec3{0.0}};
 					if (placed)
-						extra += "origin " + std::to_string(offset.x) + ' ' + std::to_string(offset.y) + ' ' + std::to_string(offset.z) + "\n";
+						extra += std::format("origin {:f} {:f} {:f}\n", offset.x, offset.y, offset.z);
 					extra += Text.substr(begin, end - begin) + "\n";
 					if (placed)
 						extra += "endorigin\n";
@@ -451,7 +452,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 				}
 				if (nodedata.type != "triangles" && nodedata.type != "triangle_strip" && nodedata.type != "triangle_fan")
 				{
-					Message = "node of type \"" + nodedata.type + "\" (line " + std::to_string(input.Line()) + ") can't be a part of binary terrain";
+					Message = std::format("node of type \"{}\" (line {}) can't be a part of binary terrain", nodedata.type, input.Line());
 					return false;
 				}
 				auto shape{shape_node().import_from(input, nodedata)};
@@ -481,7 +482,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 			}
 			else
 			{
-				Message = "\"" + token + "\" (line " + std::to_string(input.Line()) + ") can't be a part of binary terrain";
+				Message = std::format("\"{}\" (line {}) can't be a part of binary terrain", token, input.Line());
 				return false;
 			}
 			token = input.getToken<std::string>();
@@ -641,7 +642,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		return false;
 	}
 
-	Message = std::to_string(sections.size()) + " section(s), " + std::to_string(shapecount) + " shape(s), " + std::to_string(vertexcount / 3) + " triangle(s)";
+	Message = std::format("{} section(s), {} shape(s), {} triangle(s)", sections.size(), shapecount, vertexcount / 3);
 	return true;
 }
 
@@ -1030,8 +1031,7 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	{
 		ErrorLog("Bad file: \"" + Binaryfile + "\" is damaged, part of its content may be missing");
 	}
-	WriteLog("Terrain file \"" + Binaryfile + "\": " + std::to_string(sectioncount) + " section(s), " + std::to_string(header.vertexcount / 3) + " triangle(s)" +
-	         (Deferred ? ", loaded when needed" : ""));
+	WriteLog(std::format("Terrain file \"{}\": {} section(s), {} triangle(s){}", Binaryfile, sectioncount, header.vertexcount / 3, Deferred ? ", loaded when needed" : ""));
 	return true;
 }
 

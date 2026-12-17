@@ -132,7 +132,7 @@ void ui::scenerylist_panel::draw_scenery_image()
 
 		if (tex.get_is_ready()) {
 			float avail_width = ImGui::GetContentRegionAvail().x;
-			float height = avail_width / tex.get_width() * tex.get_height();
+			float height = avail_width / static_cast<float>(tex.get_width()) * static_cast<float>(tex.get_height());
 
 			ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(avail_width, height), ImVec2(0, 1), ImVec2(1, 0));
 		}
@@ -192,8 +192,8 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 	std::string set = "trainset ";
 	set += trainset.name + " ";
 	set += trainset.track + " ";
-	set += std::to_string(trainset.offset) + " ";
-	set += std::to_string(trainset.velocity) + (trainset.reversed ? " reversed\n" : "\n");
+	set += std::format("{:f} ", trainset.offset);
+	set += std::format("{:f}{}", trainset.velocity, trainset.reversed ? " reversed\n" : "\n");
 	for (const auto &veh : trainset.vehicles) {
 		if (!veh.skin) {
 			ErrorLog("trainset contains invalid vehicle " + veh.name);
@@ -204,11 +204,11 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 		set += veh.vehicle->path.parent_path().generic_string() + " ";
 		set += veh.skin->skin + " ";
 		set += veh.vehicle->path.stem().generic_string() + " ";
-		set += std::to_string(veh.offset) + " " + veh.drivertype + " ";
+		set += std::format("{:f} {} ", veh.offset, veh.drivertype);
 		set += std::to_string(veh.coupling);
 		if (veh.params.size() > 0)
 			set += "." + veh.params;
-		set += " " + std::to_string(veh.loadcount) + " ";
+		set += std::format(" {} ", veh.loadcount);
 		if (veh.loadcount > 0)
 			set += veh.loadtype + " ";
 		set += "enddynamic\n";
@@ -221,7 +221,7 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 void ui::scenerylist_panel::draw_trainset_box()
 {
 	ImGuiListClipper clipper;
-	clipper.Begin(selected_scenery->trainsets.size());
+	clipper.Begin(static_cast<int>(selected_scenery->trainsets.size()));
 	while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
 		draw_trainset(selected_scenery->trainsets[i]);
 }
@@ -321,7 +321,7 @@ void ui::scenerylist_panel::draw_trainset(trainset_desc &trainset)
 		ImGui::PushID(static_cast<const void*>(&dyn_desc));
 
 		glm::ivec2 size = mini->size();
-		float width = 30.0f / size.y * size.x;
+		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
 		float beforeX = ImGui::GetCursorPosX();
 		ImGui::Image((ImTextureID)(intptr_t)mini->get(), ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 		float afterX = ImGui::GetCursorPosX();

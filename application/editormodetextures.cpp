@@ -151,7 +151,7 @@ void editor_mode::render_texture_browser()
 		browser.listed = true;
 		browser.folders.clear();
 		browser.items.clear();
-		std::map<std::string, texture_browser::item> items;
+		std::map<std::string, texture_browser::item, std::less<>> items;
 		std::error_code error;
 		for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
 		{

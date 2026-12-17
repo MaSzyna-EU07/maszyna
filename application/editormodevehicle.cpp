@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <optional>
 #include <limits>
+#include <format>
 
 namespace
 {
@@ -170,7 +171,7 @@ bool vehicle_tool::place()
 	{
 		if (tool.vehicle == nullptr || tool.skin == nullptr)
 			return false;
-		train.push_back({tool.vehicle, tool.skin, false});
+		train.emplace_back(tool.vehicle, tool.skin, false);
 	}
 	auto const path{tool.track->eType == tt_Switch ? path_under(*tool.track, tool.point) : 0};
 	if (tool.track->eType == tt_Switch && tool.track->GetSwitchState() != path)
@@ -187,7 +188,7 @@ bool vehicle_tool::place()
 		std::string name;
 		for (int index = 1; index < 10000; ++index)
 		{
-			name = ToLower("editor_" + stem + "_" + std::to_string(index));
+			name = ToLower(std::format("editor_{}_{}", stem, index));
 			if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
 				break;
 		}
@@ -218,12 +219,12 @@ bool vehicle_tool::place()
 		vehicle_state::trainset entry{head, tool.track->name(), {}};
 		entry.lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + tool.track->name() + " " + to_string(offset, 2) + " " + to_string(tool.velocity, 0));
 		if (against)
-			entry.lines.push_back("reversed");
+			entry.lines.emplace_back("reversed");
 		std::istringstream lines{nodes};
 		for (std::string line; std::getline(lines, line);)
 			if (false == line.empty())
 				entry.lines.push_back(line);
-		entry.lines.push_back("endtrainset");
+		entry.lines.emplace_back("endtrainset");
 		tool.trainsets.push_back(std::move(entry));
 		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
 	}
@@ -289,7 +290,7 @@ void vehicle_tool::render_options()
 			tool.vehicle = vehicle;
 			tool.skin = skin;
 			if (ImGui::IsMouseDoubleClicked(0))
-				tool.consist.push_back({vehicle, skin, false});
+				tool.consist.emplace_back(vehicle, skin, false);
 		}
 		item_tooltip("Picks this vehicle; a double click adds it to the end of the train");
 		if (ImGui::IsItemVisible())
@@ -311,7 +312,7 @@ void vehicle_tool::render_options()
 	if (tool.vehicle != nullptr && tool.skin != nullptr)
 	{
 		if (ImGui::Button(format(STR_C("Add %s to the train"), skin_name(*tool.skin).c_str()).c_str(), ImVec2(-1.0f, 0.0f)))
-			tool.consist.push_back({tool.vehicle, tool.skin, false});
+			tool.consist.emplace_back(tool.vehicle, tool.skin, false);
 		item_tooltip("A double click on the list adds it too");
 	}
 

@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <format>
 
 // standalone generation of preview images of the models of the node bank of the scenery editor:
 // -generate-nodebank-previews [-entries "node ... endmodel" ...] [-catenary] [-resolution <pixels>] [-margin <pixels>] [-no-shadows] [-software]
@@ -132,7 +133,7 @@ std::vector<std::string> catenary_entries()
 {
 	std::vector<std::string> entries;
 	std::ifstream file("data/traction_supports.txt", std::ios_base::in | std::ios_base::binary);
-	std::set<std::string> models;
+	std::set<std::string, std::less<>> models;
 	// the beams go every 0.1 m: one image for each full metre of a kind (the folder of the model, single elements apart), the
 	// beam nearest to that metre; the editor shows it for all beams around it (editormodecatenary.cpp, catenary_preview)
 	struct beam
@@ -140,7 +141,7 @@ std::vector<std::string> catenary_entries()
 		std::string model;
 		double span{0.0};
 	};
-	std::map<std::string, std::vector<beam>> beams;
+	std::map<std::string, std::vector<beam>, std::less<>> beams;
 	std::string line;
 	while (std::getline(file, line))
 	{
@@ -482,7 +483,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		{
 			++failures;
 		}
-		report("[" + std::to_string(idx + 1) + "/" + std::to_string(entries.size()) + "] " + entries[idx] + (success ? " -> " : ": ") + outcome, (false == success));
+		report(std::format("[{}/{}] {}{}{}", idx + 1, entries.size(), entries[idx], success ? " -> " : ": ", outcome), (false == success));
 	}
 	report(std::to_string(saved.size()) + " previews saved in " + editor_previews::folder + (failures > 0 ? ", " + std::to_string(failures) + " entries failed" : ""));
 

@@ -100,7 +100,7 @@ public:
 
 private:
     void report( std::string const &Reason ) {
-        errors.push_back( "Catenary: file \"" + source + "\" line " + std::to_string( number + 1 ) + ": " + Reason );
+        errors.push_back( std::format( "Catenary: file \"{}\" line {}: {}", source, number + 1, Reason ) );
     }
     // słowa przed " : " i tytuł za nim
     void split() {

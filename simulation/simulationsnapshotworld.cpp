@@ -1289,8 +1289,8 @@ void capture_player(document &Document)
 void capture_regions(document &Document)
 {
 	auto const &launches{Events.deferred_launches()};
-	auto const add_launches = [&launches](record &Entry, std::uint64_t const Region) {
-		auto const lookup{launches.find(Region)};
+	auto const add_launches = [&launches](record &Entry, std::uint64_t const LogicRegion) {
+		auto const lookup{launches.find(LogicRegion)};
 		auto const count{lookup != launches.end() ? lookup->second.size() : 0};
 		Entry.set("launches", count);
 		for (std::size_t index{0}; index < count; ++index)
@@ -1329,13 +1329,13 @@ std::optional<std::uint64_t> entry_region(record const &Entry)
 }
 
 // the launches kept for the region of the entry, as capture_regions() wrote them
-bool apply_launches(record const &Entry, std::uint64_t const Region)
+bool apply_launches(record const &Entry, std::uint64_t const LogicRegion)
 {
 	auto const count{read_count(Entry, "launches")};
 	if (false == count.has_value())
 		return false;
 	for (std::size_t index{0}; index < *count; ++index)
-		Events.keep_launch(Region, Entry.text(std::format("launch{}", index)), Entry.text(std::format("launch{}owner", index)));
+		Events.keep_launch(LogicRegion, Entry.text(std::format("launch{}", index)), Entry.text(std::format("launch{}owner", index)));
 	return true;
 }
 
@@ -1355,7 +1355,7 @@ void apply_regions(document const &Document, apply_summary &Summary)
 			++Summary.skipped;
 			continue;
 		}
-		states.emplace(*region, std::move(*state));
+		states.try_emplace(*region, std::move(*state));
 		++Summary.entries;
 	}
 	for (auto const *entry : Document.of("deferred"))

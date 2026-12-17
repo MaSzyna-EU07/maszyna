@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <map>
 #include <random>
@@ -136,7 +137,7 @@ settings load_settings() {
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
         if( false == read_key( key, line, numbers, result ) ) {
-            ErrorLog( "Bad file \"data/traction_arcing.txt\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
+            ErrorLog( std::format( "Bad file \"data/traction_arcing.txt\" (line {}): unknown key or wrong values \"{}\"", linenumber, text ) );
         }
     }
     return result;

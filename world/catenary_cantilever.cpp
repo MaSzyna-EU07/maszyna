@@ -352,7 +352,7 @@ void line_description( block_reader &Reader, catenary::earthing_line &Line, bool
 
 void line_arms( block_reader &Reader, catenary::earthing_line &Line, bool &Good ) {
     // arms <wysięgnik> ... (do następnego słowa kluczowego - nazwy wpisów earthing_arm)
-    static std::set<std::string> const keywords { "endearthing_line", "diameter", "feeder", "description", "arms", "insulator", "insulator_new",
+    static std::set<std::string, std::less<>> const keywords { "endearthing_line", "diameter", "feeder", "description", "arms", "insulator", "insulator_new",
         "mass", "tension", "gantry", "gantry_arm", "brackets", "jumper", "guide", "chain" };
     while( Reader.index < Reader.count && keywords.count( Reader.tokens[ Reader.index ] ) == 0 ) { Line.arms.push_back( Reader.tokens[ Reader.index++ ] ); }
     if( Line.arms.empty() ) { Good = false; }
@@ -382,7 +382,7 @@ void line_jumper( block_reader &Reader, catenary::earthing_line &Line, bool &Goo
     // jumper diameter <m> along <m> drop <m>
     auto const &tokens { Reader.tokens };
     while( Reader.index + 1 < Reader.count && ( tokens[ Reader.index ] == "diameter" || tokens[ Reader.index ] == "along" || tokens[ Reader.index ] == "drop" || tokens[ Reader.index ] == "rise" ) ) {
-        auto const which { tokens[ Reader.index++ ] };
+        auto const &which { tokens[ Reader.index++ ] };
         Reader.number( which == "diameter" ? Line.jumper_diameter : which == "along" ? Line.jumper_along : which == "rise" ? Line.jumper_rise : Line.jumper_drop, Good );
     }
 }
@@ -716,7 +716,7 @@ void register_semi_beam( block_reader const &Reader, gantry_mast const &Mast, st
     integrated.drop = Mast.drop;
     integrated.single = true;
     integrated.semi = true;
-    if( false == Beams.emplace( Mast.name, integrated ).second ) { Reader.report( Reader.entry, "is a semi-gantry with the name of a beam; its beam isn't registered" ); }
+    if( false == Beams.try_emplace( Mast.name, integrated ).second ) { Reader.report( Reader.entry, "is a semi-gantry with the name of a beam; its beam isn't registered" ); }
 }
 
 // słup bramki z mocowaniami wysięgnika to też słup dla wysięgników (pod tą samą nazwą): bez modelu - stawia go
@@ -739,7 +739,7 @@ void register_mast_pole( block_reader const &Reader, gantry_mast const &Mast, st
     pole.steady = Mast.steady;
     pole.console = Mast.console;
     pole.steady_console = Mast.steady_console;
-    if( false == Poles.emplace( Mast.name, pole ).second ) { Reader.report( Reader.entry, "has the name of a pole, it can't carry cantilevers" ); }
+    if( false == Poles.try_emplace( Mast.name, pole ).second ) { Reader.report( Reader.entry, "has the name of a pole, it can't carry cantilevers" ); }
 }
 
 // konstrukcje bramek: mast <nazwa> model … endmast
@@ -896,7 +896,7 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
 
     block_reader reader { Tokens, Source, Errors };
     while( reader.index < reader.count ) {
-        auto const token { Tokens[ reader.index++ ] };
+        auto const &token { Tokens[ reader.index++ ] };
         auto more { true };
         if( token == "part" ) { more = parse_part( reader, m_parts ); }
         else if( token == "registration" ) { more = parse_registration( reader, m_registrations ); }
@@ -1317,7 +1317,7 @@ struct platform_frame {
 std::vector<double> hole_pairs( cantilever_part const &Strut ) {
     std::vector<double> marks;
     for( int index = 1; ; ++index ) {
-        auto const found { Strut.points.find( "hole_" + std::to_string( index ) ) };
+        auto const found { Strut.points.find( std::format( "hole_{}", index ) ) };
         if( found == Strut.points.end() ) { break; }
         marks.push_back( -found->second.first );
     }
@@ -1989,7 +1989,7 @@ private:
         auto const &holder { part( w[ 2 ] ) };
         std::vector<double> marks;
         for( int index = 1; ; ++index ) {
-            auto const mark { holder.points.find( w[ 3 ] + "_" + std::to_string( index ) ) };
+            auto const mark { holder.points.find( std::format( "{}_{}", w[ 3 ], index ) ) };
             if( mark == holder.points.end() ) { break; }
             marks.push_back( -mark->second.first );
         }
@@ -2060,13 +2060,13 @@ private:
     // punkty, którymi pręt górny łączy się z uchem ukośnika teowego: "eye", otwory hole_N, a bez nich koniec pręta
     std::vector<std::pair<std::string, vec2>> bar_joints( cantilever_part const &Bar ) {
         std::vector<std::pair<std::string, vec2>> joints;
-        if( Bar.points.contains( "eye" ) ) { joints.push_back( { "eye", point_of( Bar, "eye" ) } ); }
+        if( Bar.points.contains( "eye" ) ) { joints.emplace_back( "eye", point_of( Bar, "eye" ) ); }
         for( int index = 1; index < 20; ++index ) {
-            auto const name { "hole_" + std::to_string( index ) };
+            auto const name { std::format( "hole_{}", index ) };
             if( !Bar.points.contains( name ) ) { break; }
             joints.push_back( { name, point_of( Bar, name ) } );
         }
-        if( joints.empty() ) { joints.push_back( { "length", vec2 { -Bar.length, 0.0 } } ); }
+        if( joints.empty() ) { joints.emplace_back( "length", vec2 { -Bar.length, 0.0 } ); }
         return joints;
     }
     // kąt sprowadzony do przedziału -pi .. pi
@@ -2144,8 +2144,8 @@ private:
         m_points[ "strut_eye" ] = lug;
         m_points[ "saddle" ] = strutpin + rotate( base + flatmin, tilt ) + along * slide;
         // wszystkie nazwane punkty ukośnika w układzie wysięgnika: strut.<punkt> (np. strut.hole_2 - uchwyt linki 4230)
-        for( auto const &named : strutpart.points ) {
-            m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+        for( auto const &[pointName, pointAt] : strutpart.points ) {
+            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointAt.first, pointAt.second }, tilt );
         }
         make_line( "strut_insulator", strutpin, rotate( legdir, tilt ) );
         make_line( "tee", strutpin + rotate( base, tilt ), along );
@@ -2200,12 +2200,12 @@ private:
         m_points[ "stay_pin" ] = stay;
         m_points[ "stay_start" ] = barzero;
         m_points[ "saddle" ] = vec2 { rope.y, barz + flatmin.z };
-        for( auto const &named : strutpart.points ) {
-            m_points[ "strut." + named.first ] = strutpin + rotate( base + vec2 { named.second.first, named.second.second }, tilt );
+        for( auto const &[pointName, pointAt] : strutpart.points ) {
+            m_points[ "strut." + pointName ] = strutpin + rotate( base + vec2 { pointAt.first, pointAt.second }, tilt );
         }
         // nazwane punkty pręta w układzie wysięgnika: stay.<punkt> (np. stay.hole_1 - uchwyt linki 4230 na końcu pręta)
-        for( auto const &named : barpart.points ) {
-            m_points[ "stay." + named.first ] = barzero + vec2 { named.second.first, named.second.second };
+        for( auto const &[pointName, pointAt] : barpart.points ) {
+            m_points[ "stay." + pointName ] = barzero + vec2 { pointAt.first, pointAt.second };
         }
         make_line( "strut_insulator", strutpin, rotate( axis, tilt ) );
         make_line( "tee", strutpin + rotate( base, tilt ), rotate( toward_track, tilt ) );
@@ -2360,7 +2360,7 @@ private:
             auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
             double to[ 3 ];
             placed_point( arm, holdx, hold.first, hold.second, to );
-            put_cord( ( index == 0 ? rope : rope + "." + std::to_string( index + 1 ) ), cord, from, to, true );
+            put_cord( ( index == 0 ? rope : std::format( "{}.{}", rope, index + 1 ) ), cord, from, to, true );
         }
     }
 
@@ -2389,7 +2389,7 @@ private:
             double at[ 3 ];
             placed_point( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
             auto clampplacement { arm };
-            clampplacement.role = clamprole + "." + std::to_string( index + 1 );
+            clampplacement.role = std::format( "{}.{}", clamprole, index + 1 );
             clampplacement.part = clamp.name;
             clampplacement.model.clear();
             std::ranges::fill(clampplacement.scale, 1.0 );
@@ -2397,7 +2397,7 @@ private:
             put( clampplacement );
             double eye[ 3 ];
             placed_point( clampplacement, 0.0, 0.0, clamp.eye, eye );
-            auto const suffix { "." + std::to_string( index + 1 ) };
+            auto const suffix { std::format( ".{}", index + 1 ) };
             if( arms.size() == 1 ) {
                 for( auto const side : { -1.0, 1.0 } ) {
                     double const target[ 3 ] { side * spread, to.y, to.z };
@@ -2445,7 +2445,7 @@ private:
         std::pair<double, double> const *best { nullptr };
         std::string bestname;
         for( int hole = 1; hole < 20; ++hole ) {
-            auto const name { "hole_" + std::to_string( hole ) };
+            auto const name { std::format( "hole_{}", hole ) };
             auto const *found { find_point( Bracket, name.c_str() ) };
             if( found == nullptr ) { break; }
             if( best == nullptr || std::abs( Drop + found->second ) < std::abs( Drop + best->second ) ) { best = found; bestname = name; }
@@ -3193,8 +3193,8 @@ private:
     // zwis na bramce: mocowania nie mogą zejść poniżej jego końca
     void check_lowest_mount() {
         if( false == m_pole.has_mount_min ) { return; }
-        for( auto const &height : m_heights ) {
-            if( height.second < m_pole.mount_min - 1e-6 ) { m_notes.push_back( height.first + " mount " + to_text( m_pole.mount_min - height.second ) + " m below the lowest mount position of the pole" ); }
+        for( auto const &[heightName, heightValue] : m_heights ) {
+            if( heightValue < m_pole.mount_min - 1e-6 ) { m_notes.push_back( heightName + " mount " + to_text( m_pole.mount_min - heightValue ) + " m below the lowest mount position of the pole" ); }
         }
     }
 
@@ -3297,13 +3297,13 @@ private:
     double const m_leanangle;
     double const m_leancos;
     double const m_leansin;
-    std::map<std::string, cantilever_mount const *> m_consoles;
+    std::map<std::string, cantilever_mount const *, std::less<>> m_consoles;
     cantilever_mount const *m_strut { nullptr };
     cantilever_mount const *m_stay { nullptr };
     cantilever_mount const *m_steady { nullptr };
     std::vector<cantilever_placement> m_poleparts;
     std::vector<std::string> m_notes;
-    std::map<std::string, double> m_heights;
+    std::map<std::string, double, std::less<>> m_heights;
     double m_raise { 0.0 };                     // lina nośna ponad wysokością konstrukcyjną schematu
     double m_staybolts { 0.0 };
     cantilever_point m_stayeye;

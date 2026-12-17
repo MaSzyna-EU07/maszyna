@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <format>
 
 editorModelSets EditorModelSets;
 
@@ -218,7 +219,7 @@ std::string editorModelSets::unique_name(std::string const &Base, int const Igno
 	};
 	auto name = base;
 	for (int suffix = 2; taken(name); ++suffix)
-		name = base + " " + std::to_string(suffix);
+		name = std::format("{} {}", base, suffix);
 	return name;
 }
 

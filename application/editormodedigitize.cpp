@@ -48,7 +48,7 @@ double constexpr kInsertLongest{150.0};
 double constexpr kSpacingLeast{2.5};
 double constexpr kSpacingMost{15.0};
 // radii of the diverging track the switches are made with; a measured one this close to one of them is taken for it
-double constexpr kNominalRadii[]{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
+std::array constexpr kNominalRadii{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
 double constexpr kNominalNear{0.04};
 
 double nominal_radius(double const Radius)

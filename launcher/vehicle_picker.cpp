@@ -77,7 +77,7 @@ void ui::vehiclepicker_panel::render_contents()
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 					auto group = model_list[i];
@@ -109,7 +109,7 @@ void ui::vehiclepicker_panel::render_contents()
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 					auto const &desc = model_list[i];
@@ -141,7 +141,7 @@ void ui::vehiclepicker_panel::render_contents()
 
 	if (ImGui::BeginChild("box3")) {
 		ImGuiListClipper clipper;
-		clipper.Begin(skinset_list.size());
+		clipper.Begin(static_cast<int>(skinset_list.size()));
 		while (clipper.Step())
 			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 				auto skin = skinset_list[i];
@@ -270,7 +270,7 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 
 	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
 		glm::ivec2 size = image->size();
-		float width = 30.0f / size.y * size.x;
+		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);
 		ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 

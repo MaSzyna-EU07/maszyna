@@ -167,11 +167,11 @@ bool draw(ImDrawList *List, icon const Icon, ImVec2 const &Center, ImU32 const C
 	auto const index{static_cast<int>(Icon)};
 	auto const width{static_cast<float>(columns * stride(pixels))};
 	auto const height{static_cast<float>(rows * stride(pixels))};
-	ImVec2 const uv0{((index % columns) * stride(pixels) + 1) / width, ((index / columns) * stride(pixels) + 1) / height};
-	ImVec2 const uv1{uv0.x + pixels / width, uv0.y + pixels / height};
+	ImVec2 const uv0{static_cast<float>((index % columns) * stride(pixels) + 1) / width, static_cast<float>((index / columns) * stride(pixels) + 1) / height};
+	ImVec2 const uv1{uv0.x + static_cast<float>(pixels) / width, uv0.y + static_cast<float>(pixels) / height};
 	// on whole pixels, the icon was scaled for them
-	ImVec2 const min{std::round(Center.x - pixels * 0.5f), std::round(Center.y - pixels * 0.5f)};
-	List->AddImage(static_cast<ImTextureID>(g_atlas.texture), min, ImVec2(min.x + pixels, min.y + pixels), uv0, uv1, Color);
+	ImVec2 const min{std::round(Center.x - static_cast<float>(pixels) * 0.5f), std::round(Center.y - static_cast<float>(pixels) * 0.5f)};
+	List->AddImage(static_cast<ImTextureID>(g_atlas.texture), min, ImVec2(min.x + static_cast<float>(pixels), min.y + static_cast<float>(pixels)), uv0, uv1, Color);
 	return true;
 }
 

@@ -63,7 +63,7 @@ struct LegacyWipers {
 	void step(std::array<physics::WiperScheme, 4> const &list, int const switchPos, int const cabActive, bool const battery, double const dt) {
 		for (int i = 0; i < static_cast<int>(position.size()); i++) {
 			bool const wipersActive = active(list, i, switchPos, cabActive, battery);
-			auto const params = list[workingSwitchPos[i]];
+			auto const &params = list[workingSwitchPos[i]];
 			outTimer[i] += dt;
 			parkTimer[i] += dt;
 			if (!wipersActive && position[i] <= 0.0) {
@@ -300,9 +300,9 @@ TEST_CASE("wipers: the common switch stays within the rows") {
 	CHECK(wipers.SelectorPosition() == 0);
 	CHECK(wipers.StepSelector(9));
 	CHECK(wipers.SelectorPosition() == 3);
-	physics::Wipers none;
-	CHECK_FALSE(none.StepSelector(1));
-	CHECK(none.SelectorPosition() == 0);
+	physics::Wipers noWipers;
+	CHECK_FALSE(noWipers.StepSelector(1));
+	CHECK(noWipers.SelectorPosition() == 0);
 }
 
 TEST_CASE("wipers: a wiper cut off its drive stops where it is while the others work") {

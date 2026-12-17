@@ -150,7 +150,7 @@ void ClassicGrassClumps::Add(glm::dvec3 const &foot, int const kind)
 		for (auto cz = cellOf(foot.z - radius, chunkSize); cz <= cellOf(foot.z + radius, chunkSize); ++cz)
 		{
 			auto &entry{chunks[{cx, cz}]};
-			entry.clumps.push_back({foot, kind});
+			entry.clumps.emplace_back(foot, kind);
 			++version;
 			entry.version = version;
 		}

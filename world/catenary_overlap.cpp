@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_overlap.h"
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <sstream>
@@ -115,7 +116,7 @@ public:
 
 private:
     void fail( std::string const &Reason ) {
-        errors.push_back( "Bad overlap file \"" + source + "\" (line " + std::to_string( number ) + "): " + Reason );
+        errors.push_back( std::format( "Bad overlap file \"{}\" (line {}): {}", source, number, Reason ) );
         good = false;
     }
     void begin_card( std::string const &title ) {

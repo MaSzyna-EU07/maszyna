@@ -311,7 +311,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 	kept->frame = ImGui::GetFrameCount();
 	kept->revision = tool.drives_revision;
 	kept->instances = instances;
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const variant{variants.find(standing.file)};
 		auto const [family, index]{variant != variants.end() ? variant->second : std::pair<int, int>{-1, -1}};
@@ -364,7 +364,7 @@ std::vector<editor_mode::stray_drive> const &editor_mode::stray_drives(bool cons
 		kept.emplace();
 		kept->revision = m_switch.drives_revision;
 		kept->instances = instances;
-		for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+		for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 		{
 			stray_drive drive{standing.instance, {}, {}, standing.file, standing.location};
 			for (auto const &suffix : drive_switches(standing.file, variants))
@@ -539,7 +539,7 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 		if (track != nullptr)
 			names.push_back(drive_file(track->name()));
 	auto const variants{drive_variants()};
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == variants.contains(File) && false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == variants.contains(File) && false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
 		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return std::ranges::find(names, drive_file(standing.values[0] + Suffix)) != names.end(); }))
@@ -573,7 +573,7 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	auto const variants{drive_variants()};
 	// each drive throwing a switch deleted, also one the editor kept beside a drive described for it; the drive of a double switch throws
 	// the others too, so it goes with the last of them
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
 		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return named(standing.values[0] + Suffix); }) &&

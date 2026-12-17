@@ -1175,7 +1175,7 @@ std::vector<flank_contact> read_flank_contacts(record const &Entry)
 			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
 			continue;
 		}
-		contacts.push_back({other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]});
+		contacts.emplace_back( other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5] );
 	}
 	return contacts;
 }

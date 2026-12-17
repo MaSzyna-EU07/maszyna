@@ -702,12 +702,12 @@ line recognize(std::vector<double> const &Chainages, std::vector<double> const &
 	auto parts{gradeParts(track, Grades, Options)};
 	mergeParts(track, parts, Options);
 
-	result.points.push_back({Chainages.front(), Elevations.front(), 0.0});
+	result.points.emplace_back(Chainages.front(), Elevations.front(), 0.0);
 	for (std::size_t i = 0; i + 1 < parts.size(); ++i)
 		addPointBetween(result, track, parts[i], parts[i + 1], Options);
 	if (Chainages[count - 1] - result.points.back().chainage < 0.5 && result.points.size() > 1)
 		result.points.pop_back();
-	result.points.push_back({Chainages[count - 1], Elevations[count - 1], 0.0});
+	result.points.emplace_back(Chainages[count - 1], Elevations[count - 1], 0.0);
 
 	radiiBySagitta(result, track);
 	if (Options.detail <= 0.0)
@@ -1588,7 +1588,7 @@ std::size_t GroundFit::layPoint(std::size_t const First, std::set<std::size_t> c
 // radius stays within the nodes of its bend; where the ends held the line sharper, the curve is as sharp as the line
 void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 {
-	result.points.push_back({origin, x[0]});
+	result.points.emplace_back(origin, x[0]);
 	for (std::size_t k = 1; k + 1 < nodes;)
 	{
 		if (false == bends(k))
@@ -1598,7 +1598,7 @@ void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 		}
 		k = layPoint(k, Splits, Laid);
 	}
-	result.points.push_back({node(nodes - 1), x[nodes - 1]});
+	result.points.emplace_back(node(nodes - 1), x[nodes - 1]);
 	Laid.rooms.push_back(0.0);
 	Laid.lengths.push_back(0.0);
 	Laid.runs.emplace_back(nodes, nodes);
@@ -1910,7 +1910,7 @@ std::vector<double> breaks(line const &Line)
 
 std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, double const Tolerance)
 {
-	return fewest_breaks(breaks(Line), std::move(Joints), Tolerance, [&](double const Chainage) { return elevation(Line, Chainage); }, [&](double const Chainage) { return grade(Line, Chainage); });
+	return fewest_breaks(breaks(Line), std::move(Joints), Tolerance, [&Line](double const Chainage) { return elevation(Line, Chainage); }, [&Line](double const Chainage) { return grade(Line, Chainage); });
 }
 
 std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade)
@@ -1967,7 +1967,7 @@ std::string format_chainage(double const Chainage)
 {
 	auto const value{std::abs(Chainage)};
 	auto const kilometres{static_cast<long>(value / 1000.0)};
-	return format("%s%ld+%06.2f", Chainage < 0.0 ? "-" : "", kilometres, value - kilometres * 1000.0);
+	return format("%s%ld+%06.2f", Chainage < 0.0 ? "-" : "", kilometres, value - static_cast<double>(kilometres) * 1000.0);
 }
 
 }

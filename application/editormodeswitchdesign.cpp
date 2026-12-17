@@ -44,15 +44,21 @@ part_kind kind_of(switch_design::part const &Part)
 
 void set_kind(switch_design::part &Part, part_kind const Kind)
 {
-	auto const radius{Part.radius2 != 0.0 ? Part.radius2 : Part.radius1 != 0.0 ? Part.radius1 : 300.0};
+	auto const radius{[&] {
+		if (Part.radius2 != 0.0)
+			return Part.radius2;
+		return Part.radius1 != 0.0 ? Part.radius1 : 300.0;
+	}()};
 	switch (Kind)
 	{
 	using enum part_kind;
 	case straight:
-		Part.radius1 = Part.radius2 = 0.0;
+		Part.radius2 = 0.0;
+		Part.radius1 = Part.radius2;
 		break;
 	case arc:
-		Part.radius1 = Part.radius2 = radius;
+		Part.radius2 = radius;
+		Part.radius1 = Part.radius2;
 		break;
 	case transition:
 		Part.radius1 = 0.0;
@@ -175,7 +181,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 		auto const radius{Parts.empty() ? 300.0 : std::max({std::abs(Parts.back().radius1), std::abs(Parts.back().radius2), 0.0})};
 		if (ImGui::SmallButton(STR_C("+ Straight")))
 		{
-			Parts.push_back({5.0, 0.0, 0.0});
+			Parts.emplace_back(5.0, 0.0, 0.0);
 			changed = true;
 		}
 		item_tooltip("Adds a straight of 5 m at the end of the diverging track");
@@ -183,7 +189,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 		if (ImGui::SmallButton(STR_C("+ Arc")))
 		{
 			auto const r{radius > 0.0 ? radius : 300.0};
-			Parts.push_back({20.0, r, r});
+			Parts.emplace_back(20.0, r, r);
 			changed = true;
 		}
 		item_tooltip("Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with");
@@ -234,7 +240,7 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 		drawlist->AddRectFilled({corner.x - 2.0f, corner.y}, {corner.x + size.x + 2.0f, corner.y + size.y}, IM_COL32(18, 22, 28, 235), 2.0f);
 		drawlist->AddText(corner, Colour, Text.c_str());
 	};
-	ImU32 const colours[] = {IM_COL32(200, 200, 200, 255), IM_COL32(90, 200, 255, 255), IM_COL32(200, 200, 200, 255), IM_COL32(255, 170, 60, 255)};
+	std::array const colours{IM_COL32(200, 200, 200, 255), IM_COL32(90, 200, 255, 255), IM_COL32(200, 200, 200, 255), IM_COL32(255, 170, 60, 255)};
 	// the diverging track sampled along its length, for the parts of it
 	struct sample
 	{
@@ -387,7 +393,11 @@ void editor_mode::switch_templates_refresh(std::string const &Arm)
 	for (auto const &entry : tool.templates)
 		if (entry.source != nullptr)
 			scenery.push_back(entry);
-	auto const armed{false == Arm.empty() ? Arm : tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{}};
+	auto const armed{[&]() -> std::string {
+		if (false == Arm.empty())
+			return Arm;
+		return tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{};
+	}()};
 	tool.templates = editor_track::standard_switch_templates();
 	tool.templates.insert(tool.templates.end(), scenery.begin(), scenery.end());
 	tool.collected = true;
@@ -432,7 +442,7 @@ void editor_mode::switch_designer_measure()
 	if (plan.size() >= 7)
 	{
 		switch_design::clicks_fit fitted;
-		char const *const shapes[] = {STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
+		std::array const shapes{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
 		if (switch_design::fit_clicks(entry, plan, static_cast<switch_design::tangent_fit>(designer.fit_kind), designer.quick_first, fitted, problem))
 		{
 			designer.quick_radius = std::round(fitted.radius);
@@ -532,7 +542,7 @@ void editor_mode::draw_switch_designer_clicks() const
 				auto const at{geometry::plan_of(clicks[0]) + main * Point.z + across * Point.x};
 				return glm::dvec3{at.x, clicks[0].y + 0.2, at.y};
 			};
-			ImU32 const colours[] = {IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
+			std::array const colours{IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
 			for (std::size_t i = 0; i < shape.paths.size(); ++i)
 			{
 				std::vector<segment_data> pieces{shape.paths[i].pieces};
@@ -642,7 +652,7 @@ void editor_mode::render_switch_designer()
 	}
 	if (designer.picking)
 	{
-		char const *const steps[] = {STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
+		std::array const steps{STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
 		auto const at{std::min<std::size_t>(designer.clicks.size(), 4)};
 		for (std::size_t i = 0; i < 5; ++i)
 			if (i == at)
@@ -730,7 +740,7 @@ void editor_mode::render_switch_designer()
 		}
 		item_tooltip("The name of the template, as the switch tool lists it");
 		char const *types[] = {STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
-		char const *codes[] = {"Rz", "Rpd", "Rpj", "Rps"};
+		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
 		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
 		field_row("Type##designtype");
 		if (ImGui::Combo("##designtype", &type, types, 4))
@@ -771,9 +781,9 @@ void editor_mode::render_switch_designer()
 		input("b, m##quickb", "##quickb", designer.quick_b, "%.3f");
 		mark(pointing, value::b);
 		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
-		char const *fits[] = {STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
+		std::array fits{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
 		field_row("Rest of the tangents##quickkind");
-		ImGui::Combo("##quickkind", &designer.fit_kind, fits, 4);
+		ImGui::Combo("##quickkind", &designer.fit_kind, fits.data(), static_cast<int>(fits.size()));
 		item_tooltip("What makes up where a or b is longer than the tangent of the arc");
 		if (designer.fit_kind == static_cast<int>(switch_design::tangent_fit::arc_straight_arc))
 		{
@@ -854,7 +864,9 @@ void editor_mode::render_switch_designer()
 		}
 		else if (entry.lead2 >= 0.0 || entry.entry2 >= 0.0 || entry.tip2 >= 0.0)
 		{
-			entry.lead2 = entry.entry2 = entry.tip2 = -1.0;
+			entry.tip2 = -1.0;
+			entry.entry2 = entry.tip2;
+			entry.lead2 = entry.entry2;
 			changed = true;
 		}
 	}

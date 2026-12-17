@@ -236,7 +236,7 @@ uart_input::recall_bindings() {
             auto const typelookup = nametotypemap.find( bindingtypename );
             if( typelookup == nametotypemap.end() ) {
 
-                WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown control type, \"" + bindingtypename + "\"" );
+                WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
             }
             else {
 
@@ -248,12 +248,12 @@ uart_input::recall_bindings() {
                     auto const bindingcommandname { entryparser.getToken<std::string>() };
                     if( true == bindingcommandname.empty() ) {
                         // no tokens left, may as well complain then call it a day
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " didn't specify associated command(s)" );
+                        WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
                         break;
                     }
                     auto const commandlookup = nametocommandmap.find( bindingcommandname );
                     if( commandlookup == nametocommandmap.end() ) {
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown command, \"" + bindingcommandname + "\"" );
+                        WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
                     }
                     else {
                         bindingcommands[ commandidx ] = commandlookup->second;
@@ -362,7 +362,7 @@ void uart_input::poll()
 			unsigned char sc = 0;
 			while ((ret = sp_blocking_read(port, &sc, 1, 10)) >= 0) {
 				if (conf.debug)
-					WriteLog("uart: read byte: " + std::to_string((int)sc));
+					WriteLog(std::format("uart: read byte: {}", (int)sc));
 				if (sc == 0xEF)
 					sync_cnt++;
 				else {
@@ -543,7 +543,7 @@ void uart_input::poll()
 	    auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
 	    auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
 	    auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
-	    uint32_t odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
+	    auto odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
         auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
         if( trainstate.cab > 0 ) {
             // NOTE: moving from a cab to engine room doesn't change cab indicator

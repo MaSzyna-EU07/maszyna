@@ -60,7 +60,13 @@ bool is_utf8(std::string const &Text, bool &HasExtended)
 			continue;
 		}
 		HasExtended = true;
-		auto const length{(lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0};
+		auto const length{[lead] {
+			if ((lead & 0xE0) == 0xC0)
+				return 2;
+			if ((lead & 0xF0) == 0xE0)
+				return 3;
+			return (lead & 0xF8) == 0xF0 ? 4 : 0;
+		}()};
 		if (length == 0 || idx + length > Text.size())
 		{
 			return false;
@@ -768,10 +774,7 @@ std::string normalized(std::string File)
 
 std::string number(double const Value)
 {
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	return converter.str();
+	return std::format("{:.3f}", Value);
 }
 
 int parameter_with_role(include_info const &Info, std::string const &Role)
@@ -884,7 +887,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		auto const role{lookup != std::end(Info.parameters) ? lookup->role : std::string{"free"}};
 		auto value{lookup != std::end(Info.parameters) ? lookup->value : std::string{}};
-		if (auto const given{Values.find("#" + std::to_string(id))}; given != Values.end())
+		if (auto const given{Values.find(std::format("#{}", id))}; given != Values.end())
 		{
 			value = given->second;
 		}
@@ -904,7 +907,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = number(Location.z);
 		}
-		else if (role == "rot.y" && Yaw)
+		else if (role == "rot.y" && Yaw.has_value())
 		{
 			value = number(*Yaw);
 		}

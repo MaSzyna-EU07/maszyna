@@ -43,8 +43,8 @@ decoded_sound decode_sound( std::string const &File ) {
 
 	sf_command(sf, SFC_SET_NORM_FLOAT, nullptr, SF_TRUE);
 
-	std::unique_ptr<float[]> fbuf { new float[si.frames * si.channels] };
-	if (sf_readf_float(sf, fbuf.get(), si.frames) != si.frames) {
+	std::vector<float> fbuf( static_cast<std::size_t>( si.frames * si.channels ) );
+	if (sf_readf_float(sf, fbuf.data(), si.frames) != si.frames) {
 		sf_close(sf);
 		throw std::runtime_error("sound: incomplete file");
 	}
@@ -126,7 +126,7 @@ struct buffer_manager::decoder {
 	std::deque<std::shared_ptr<job>> queue; // files no worker has taken yet
 	std::vector<std::shared_ptr<job>> pending; // files without AL buffer yet, in order of request. main thread only
 	bool stop { false };
-	std::vector<std::thread> workers;
+	std::vector<std::jthread> workers;
 
 	decoder() {
 		auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 9 ) - 1 };
@@ -451,7 +451,7 @@ buffer_manager::emplace( std::string Filename ) {
 
     // NOTE: we store mapping without file type extension, to simplify lookups
     erase_extension( Filename );
-    m_buffermappings.emplace(
+    m_buffermappings.try_emplace(
         Filename,
         handle );
 
