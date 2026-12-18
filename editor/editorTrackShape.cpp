@@ -183,7 +183,7 @@ std::vector<segment_data> editor_track::stretched(segment_data const &Path, bool
 	spread_rolls(pieces, path, original, radius);
 	if (false == Atend)
 	{
-		std::reverse(pieces.begin(), pieces.end());
+		std::ranges::reverse(pieces);
 		for (auto &piece : pieces)
 			piece = reversed(piece);
 	}
@@ -635,7 +635,7 @@ editor_track::branch_link editor_track::link_branch(branch_end const &From, doub
 
 void editor_track::edit::capture(TTrack &Track)
 {
-	if (std::find(changed.begin(), changed.end(), &Track) != changed.end())
+	if (std::ranges::find(changed, &Track) != changed.end())
 		return;
 	states.emplace_back(&Track, editor_track::capture(Track));
 	changed.push_back(&Track);

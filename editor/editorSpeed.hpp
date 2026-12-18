@@ -53,8 +53,10 @@ struct verdict
 	double cant{0.0}; // mm, there
 	// over the reference length around the point: the radius and the cant at its ends, 0 m for a straight.
 	// negative where the curve turns the other way than at the point
-	double radius_from{0.0}, radius_to{0.0};
-	double cant_from{0.0}, cant_to{0.0}; // mm
+	double radius_from{0.0};
+	double radius_to{0.0};
+	double cant_from{0.0};
+	double cant_to{0.0}; // mm
 	double cant_slope{0.0}; // mm per m
 	// km/h, the safe speed without the limit of the switch branches, which is only a warning
 	double hard{0.0};

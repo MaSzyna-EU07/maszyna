@@ -214,7 +214,7 @@ void scene_walk::walk_sleepers_drawn(TTrack const &Track, std::vector<float> con
 			return (Bound > 0.f) && (Bound < std::numeric_limits<float>::max());
 		};
 		auto &counts{m_sleeperbandcounts[sleeper_key(Track)]};
-		if (auto const bands{static_cast<std::size_t>(std::count_if(Lodbounds.begin(), Lodbounds.end(), counted)) + 1}; counts.size() < bands)
+		if (auto const bands{static_cast<std::size_t>(std::ranges::count_if(Lodbounds, counted)) + 1}; counts.size() < bands)
 		{
 			counts.resize(bands, 0);
 		}
@@ -973,7 +973,7 @@ void scene_walk::Order_Indirect_Draws()
 		}
 		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, draw.twosided, static_cast<std::uint32_t>(index));
 	}
-	std::sort(std::begin(m_indirectstatekeys), std::end(m_indirectstatekeys), [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
+	std::ranges::sort(m_indirectstatekeys, [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
 	m_indirectdrawstates.resize(count);
 	std::uint32_t statecount{0};
 	for (std::size_t index = 0; index < count; ++index)

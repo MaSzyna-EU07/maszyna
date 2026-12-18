@@ -146,7 +146,7 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 	else if (words.size() == 2)
 		for (auto word : words)
 		{
-			std::replace(word.begin(), word.end(), ',', '.');
+			std::ranges::replace(word, ',', '.');
 			numbers.push_back(word);
 		}
 	if (numbers.size() != 2)
@@ -380,7 +380,9 @@ void editor_map::request(glm::vec2 const &Size)
 		thread_local editor_http::client client;
 		if (false == client.get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		int w{0}, h{0}, components{0};
+		int w{0};
+		int h{0};
+		int components{0};
 		// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
 		// keeps the north edge in the first row whatever it is by then
 		stbi_set_flip_vertically_on_load_thread(0);

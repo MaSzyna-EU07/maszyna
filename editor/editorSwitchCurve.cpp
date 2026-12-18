@@ -183,7 +183,7 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 		report.warnings.emplace_back(STR_C("The curvature of the main track turns from one side to the other within the switch, which isn't allowed (9.7 pkt 12)"));
 	if (report.curved)
 	{
-		auto const limit{std::find_if(std::begin(kBent), std::end(kBent), [&](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })};
+		auto const limit{std::ranges::find_if(kBent, [&](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })};
 		if (limit == std::end(kBent))
 			report.notes.emplace_back(format(STR_C("The basic switch of R %.0f m isn't in table 11.9, its limiting curvature isn't checked"), Radius));
 		else
@@ -210,7 +210,7 @@ switch_report check(std::vector<track_point> const &Main, std::vector<track_poin
 slip_report check_slip(std::vector<std::vector<track_point>> const &Tracks, std::vector<std::vector<track_point>> const &Curves, std::vector<track_point> const &Line, double const From, double const To)
 {
 	slip_report report;
-	if (Tracks.size() < 2 || Line.size() < 2 || std::any_of(Tracks.begin(), Tracks.end(), [](std::vector<track_point> const &Track) { return Track.size() < 2; }))
+	if (Tracks.size() < 2 || Line.size() < 2 || std::ranges::any_of(Tracks, [](std::vector<track_point> const &Track) { return Track.size() < 2; }))
 		return report;
 	// the curvatures counted positive the way the line turns, as the first track goes along it
 	auto const sign{(Line.back().heading - Line.front().heading < 0.0 ? -1.0 : 1.0) * (To >= From ? 1.0 : -1.0)};
@@ -284,14 +284,14 @@ exit_report check_exit(double const Curvature, double const Straight, std::vecto
 	auto curvature{Curvature};
 	if (Straight > 0.0 && std::abs(Curvature) > kSudden)
 	{
-		changes.push_back({-Straight, Curvature, 0.0});
+		changes.emplace_back(-Straight, Curvature, 0.0);
 		curvature = 0.0;
 	}
 	double along{0.0};
 	for (auto const &[length, start, end] : Line)
 	{
 		if (std::abs(start - curvature) > kSudden)
-			changes.push_back({along, curvature, start});
+			changes.emplace_back(along, curvature, start);
 		curvature = end;
 		along += length;
 	}

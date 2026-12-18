@@ -896,7 +896,7 @@ bool TAnimModel::play_clip( std::string_view const Name, float const Speed, floa
     // started as long before now as From takes at the pace; a pace of 0 holds the clip at its start and a negative one runs it
     // backwards, as before, From counted only for a clip going forwards
     auto const ahead { Speed > 0.f ? static_cast<double>( From / Speed ) : 0.0 };
-    m_clips.push_back( { index, Timer::GetTime() - ahead, Speed } );
+    m_clips.emplace_back(index, Timer::GetTime() - ahead, Speed);
     m_autoplaystarted = true;
     return true;
 }
@@ -974,7 +974,7 @@ void TAnimModel::apply_clips() {
         m_autoplaystarted = true;
         for( std::size_t idx = 0; idx < clips.size(); ++idx ) {
             if( clips[ idx ].autoplay ) {
-                m_clips.push_back( { idx, now, 1.f } );
+                m_clips.emplace_back(idx, now, 1.f);
             }
         }
     }
