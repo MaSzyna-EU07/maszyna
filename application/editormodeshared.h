@@ -148,8 +148,7 @@ inline void step_heading(int const Number, char const *Text)
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + radius - height * 0.5f);
 	ImGui::TextUnformatted(Text);
 	auto const end{ImGui::GetItemRectMax().x + radius * 0.6f};
-	auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x};
-	if (edge > end)
+	if (auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x}; edge > end)
 		draw->AddLine(ImVec2(end, centre.y), ImVec2(edge, centre.y), ImGui::GetColorU32(ImGuiCol_Separator));
 	ImGui::Spacing();
 }

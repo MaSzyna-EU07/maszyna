@@ -2017,8 +2017,7 @@ bool editor_mode::render_route_parameters()
 	item_tooltip("Common design speeds in km/h, picked with a click");
 	design.speed = std::max(1.0, design.speed);
 	ImGui::TextDisabled("%s", STR_C("Transition curve"));
-	int shape = static_cast<int>(design.shape);
-	if (segmented("transitionshape", shape,
+	if (int shape = static_cast<int>(design.shape); segmented("transitionshape", shape,
 	              {{static_cast<int>(alignment::transition_shape::cubic_parabola), STR_C("Cubic parabola"), "The usual one on the Polish lines"},
 	               {static_cast<int>(alignment::transition_shape::clothoid), STR_C("Clothoid"), "Curvature growing linearly with the length"}}))
 	{
@@ -2447,8 +2446,7 @@ void editor_mode::render_route_result()
 
 editor_track::straight const &editor_mode::current_straight()
 {
-	auto *track{selected_track()};
-	if (track != m_straights.current_for)
+	if (auto *track{selected_track()}; track != m_straights.current_for)
 	{
 		m_straights.current_for = track;
 		m_straights.handle = -1;

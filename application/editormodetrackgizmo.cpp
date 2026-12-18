@@ -297,8 +297,7 @@ void editor_mode::track_gizmo_switches(TTrack &Track)
 		auto const from{level(link.tangent)};
 		auto const to{level(tangent)};
 		auto const grade{geometry::grade_of(tangent) - geometry::grade_of(link.tangent)};
-		bool const changed{glm::distance(point, link.point) > 1e-9 || glm::distance(from, to) > 1e-12 || std::abs(grade) > 1e-12 || std::abs(roll - link.roll) > 1e-6};
-		if (false == changed && false == link.moved)
+		if (bool const changed{glm::distance(point, link.point) > 1e-9 || glm::distance(from, to) > 1e-12 || std::abs(grade) > 1e-12 || std::abs(roll - link.roll) > 1e-6}; false == changed && false == link.moved)
 			continue;
 		link.moved = true;
 		track_gizmo_carry(link, point, from, to, grade);
@@ -608,8 +607,7 @@ void editor_mode::track_gizmo_turn_cant(TTrack &Track, double const Angle)
 
 void editor_mode::track_gizmo_turn(TTrack &Track, int const Axis, double const Angle)
 {
-	auto const &drag{m_track_gizmo_drag};
-	if (drag.control && drag.fixed != glm::dvec3{})
+	if (auto const &drag{m_track_gizmo_drag}; drag.control && drag.fixed != glm::dvec3{})
 		return;
 	if (Axis == 1)
 		track_gizmo_turn_direction(Track, Angle);

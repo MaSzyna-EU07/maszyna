@@ -344,8 +344,7 @@ void editor_ui::before_frame()
 	{
 		// the islands come: the layout of the docks is kept to be put back when they go. not before imgui.ini is read, which
 		// brings the one kept in an earlier session, nor over one kept already, nor when there are no docks to keep
-		auto const *context{ImGui::GetCurrentContext()};
-		if (context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
+		if (auto const *context{ImGui::GetCurrentContext()}; context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
 			m_docksnapshot = ImGui::SaveIniSettingsToMemory();
 		m_islandsteardown = true;
 		return;
@@ -1465,8 +1464,7 @@ void editor_ui::scene_row(std::size_t const Entry)
 		ImGui::TextDisabled("%s", entry.name.c_str());
 		return;
 	}
-	auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid};
-	if (ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
+	if (auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid}; ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
 		m_sceneselect(node, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
 	if (ImGui::IsItemHovered())
 	{

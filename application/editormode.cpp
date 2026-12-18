@@ -542,11 +542,9 @@ namespace
     std::string scenery_stem()
     {
         std::string scenery = Global.SceneryFile;
-        auto const slash = scenery.find_last_of("/\\");
-        if (slash != std::string::npos)
+        if (auto const slash = scenery.find_last_of("/\\"); slash != std::string::npos)
             scenery = scenery.substr(slash + 1);
-        auto const dot = scenery.find_last_of('.');
-        if (dot != std::string::npos)
+        if (auto const dot = scenery.find_last_of('.'); dot != std::string::npos)
             scenery = scenery.substr(0, dot);
         return scenery.empty() ? "default" : scenery;
     }
@@ -944,8 +942,7 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
 
 glm::dvec3 editor_mode::clamp_mouse_offset_to_max(const glm::dvec3 &offset)
 {
-    double len = glm::length(offset);
-    if (len <= static_cast<double>(kMaxPlacementDistance) || len <= 1e-6)
+    if (double len = glm::length(offset); len <= static_cast<double>(kMaxPlacementDistance) || len <= 1e-6)
         return offset;
     return glm::normalize(offset) * static_cast<double>(kMaxPlacementDistance);
 }
@@ -1920,8 +1917,7 @@ void editor_mode::render_settings()
             ImGui::TextUnformatted(STR_C("Camera movement"));
 
             const char *schemes[] = {STR_C("WSAD (new)"), STR_C("Arrows (legacy)")};
-            int current = EditorSettings.movement() == editorSettings::movement_scheme::legacy ? 1 : 0;
-            if (ImGui::Combo("##movement_scheme", &current, schemes, IM_ARRAYSIZE(schemes)))
+            if (int current = EditorSettings.movement() == editorSettings::movement_scheme::legacy ? 1 : 0; ImGui::Combo("##movement_scheme", &current, schemes, IM_ARRAYSIZE(schemes)))
             {
                 EditorSettings.movement(current == 1 ? editorSettings::movement_scheme::legacy
                                                      : editorSettings::movement_scheme::wsad);
@@ -1935,8 +1931,7 @@ void editor_mode::render_settings()
             ImGui::Separator();
             ImGui::TextUnformatted(STR_C("Colours of the editor"));
             const char *palettes[] = {STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
-            int palette = std::clamp(EditorSettings.palette(), 0, 3);
-            if (ImGui::Combo("##palette", &palette, palettes, IM_ARRAYSIZE(palettes)))
+            if (int palette = std::clamp(EditorSettings.palette(), 0, 3); ImGui::Combo("##palette", &palette, palettes, IM_ARRAYSIZE(palettes)))
             {
                 EditorSettings.palette(palette);
                 EditorSettings.save();
@@ -2208,8 +2203,7 @@ void editor_mode::render_terrain_brush_panel()
         terrain_brush_sync(true);
     if (m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level)
     {
-        auto touchup = m_streamer.touch_up();
-        if (ImGui::Checkbox(STR_C("Touch up over the tracks"), &touchup))
+        if (auto touchup = m_streamer.touch_up(); ImGui::Checkbox(STR_C("Touch up over the tracks"), &touchup))
             m_streamer.touch_up(touchup);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", STR_C("On: the brush shapes the terrain as it's seen, also where the tracks (modifiers) shape it;\n"
@@ -2574,8 +2568,7 @@ void editor_mode::render_terrain_files_panel()
         m_streamer.detail(detail);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("How far the full grid of the chunks reaches: metres of distance per metre of the drawn grid. Further away the grid is coarser"));
-    bool compress{m_streamer.manifest().compress};
-    if (ImGui::Checkbox(STR_C("Compress the files (zstd)"), &compress))
+    if (bool compress{m_streamer.manifest().compress}; ImGui::Checkbox(STR_C("Compress the files (zstd)"), &compress))
         m_streamer.compress(compress);
     item_tooltip("The files of the chunks written packed with zstd, smaller on the disk, from the next save on; packed and plain files are both read");
     ImGui::TextDisabled("%s", STR_C("The terrain is written with the scenery (Ctrl+S)."));
@@ -3186,8 +3179,7 @@ void editor_mode::draw_ortho_compass() const
         return;
     screen_projection const projection;
     ImVec2 north_from, north_to, east_from, east_to;
-    glm::dvec3 const eye{Camera.Pos};
-    if (false == projection.project(eye + glm::dvec3{0.0, 0.0, -80.0}, north_from) || false == projection.project(eye + glm::dvec3{0.0, 0.0, 80.0}, north_to) ||
+    if (glm::dvec3 const eye{Camera.Pos}; false == projection.project(eye + glm::dvec3{0.0, 0.0, -80.0}, north_from) || false == projection.project(eye + glm::dvec3{0.0, 0.0, 80.0}, north_to) ||
         false == projection.project(eye + glm::dvec3{80.0, 0.0, 0.0}, east_from) || false == projection.project(eye + glm::dvec3{-80.0, 0.0, 0.0}, east_to))
         return;
     auto const dir = [](ImVec2 const From, ImVec2 const To) {
@@ -4982,8 +4974,7 @@ void editor_mode::update_wms_layers()
     for (std::size_t i = 0; i < m_wms.size(); ++i)
     {
         auto &layer{*m_wms[i]};
-        auto config{layer.settings()};
-        if (config.north != base.north || config.east != base.east || config.radius != base.radius || config.drape != base.drape || config.lift != base.lift || config.height != base.height ||
+        if (auto config{layer.settings()}; config.north != base.north || config.east != base.east || config.radius != base.radius || config.drape != base.drape || config.lift != base.lift || config.height != base.height ||
             config.opacity != stored[i].opacity)
         {
             config.north = base.north;
@@ -5077,24 +5068,20 @@ void editor_mode::render_environment_window()
         };
         auto const &time{simulation::Time.data()};
         auto minute{time.wHour * 60 + time.wMinute};
-        auto const clock{format("%02d:%02d (%s)", time.wHour, time.wMinute, name(Global.Period).c_str())};
-        if (ImGui::SliderInt((std::string(STR_C("Time of day")) + "###timeofday").c_str(), &minute, 0, 1439, clock.c_str()))
+        if (auto const clock{format("%02d:%02d (%s)", time.wHour, time.wMinute, name(Global.Period).c_str())}; ImGui::SliderInt((std::string(STR_C("Time of day")) + "###timeofday").c_str(), &minute, 0, 1439, clock.c_str()))
             set_date_time(static_cast<int>(std::round(Global.fMoveLight)), std::clamp(minute, 0, 1439));
         auto yearday{Global.fMoveLight};
-        auto const day{format("%.0f (%s)", Global.fMoveLight, name(Global.Season).c_str())};
-        if (ImGui::SliderFloat((std::string(STR_C("Day of the year")) + "###dayofyear").c_str(), &yearday, 0.0f, 364.0f, day.c_str()))
+        if (auto const day{format("%.0f (%s)", Global.fMoveLight, name(Global.Season).c_str())}; ImGui::SliderFloat((std::string(STR_C("Day of the year")) + "###dayofyear").c_str(), &yearday, 0.0f, 364.0f, day.c_str()))
             set_date_time(static_cast<int>(std::round(std::clamp(yearday, 0.0f, 365.0f))), time.wHour * 60 + time.wMinute);
         ImGui::Separator();
         auto visibility{std::log(Global.fFogEnd)};
-        auto const fog{format("%.0f m", Global.fFogEnd)};
-        if (ImGui::SliderFloat((std::string(STR_C("Visibility")) + "###visibility").c_str(), &visibility, std::log(10.0f), std::log(50000.0f), fog.c_str()))
+        if (auto const fog{format("%.0f m", Global.fFogEnd)}; ImGui::SliderFloat((std::string(STR_C("Visibility")) + "###visibility").c_str(), &visibility, std::log(10.0f), std::log(50000.0f), fog.c_str()))
         {
             Global.fFogEnd = std::clamp(std::exp(visibility), 10.0f, 50000.0f);
             simulation::Environment.compute_weather();
         }
         auto overcast{Global.Overcast};
-        auto const clouds{format("%.2f (%s)", Global.Overcast, name(Global.Weather).c_str())};
-        if (ImGui::SliderFloat((std::string(STR_C("Clouds")) + "###overcast").c_str(), &overcast, 0.0f, 2.0f, clouds.c_str()))
+        if (auto const clouds{format("%.2f (%s)", Global.Overcast, name(Global.Weather).c_str())}; ImGui::SliderFloat((std::string(STR_C("Clouds")) + "###overcast").c_str(), &overcast, 0.0f, 2.0f, clouds.c_str()))
         {
             Global.Overcast = std::clamp(overcast, 0.0f, 2.0f);
             simulation::Environment.compute_weather();
@@ -5102,8 +5089,7 @@ void editor_mode::render_environment_window()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", STR_C("Up to 1 the sky clouds over, past it rain or snow falls, by the air temperature"));
         auto temperature{Global.AirTemperature};
-        auto const air{format("%.1f °C", Global.AirTemperature)};
-        if (ImGui::SliderFloat((std::string(STR_C("Air temperature")) + "###airtemperature").c_str(), &temperature, -35.0f, 40.0f, air.c_str()))
+        if (auto const air{format("%.1f °C", Global.AirTemperature)}; ImGui::SliderFloat((std::string(STR_C("Air temperature")) + "###airtemperature").c_str(), &temperature, -35.0f, 40.0f, air.c_str()))
         {
             Global.AirTemperature = std::clamp(temperature, -35.0f, 40.0f);
             simulation::Environment.compute_weather();
@@ -6236,8 +6222,7 @@ void editor_mode::update_array()
         m_array.base = nullptr;
         return;
     }
-    auto const *base = m_array.base;
-    if (m_array.settings == m_array.applied && base->location() == m_array.location && base->Angles() == m_array.angles && base->Scale() == m_array.scale)
+    if (auto const *base = m_array.base; m_array.settings == m_array.applied && base->location() == m_array.location && base->Angles() == m_array.angles && base->Scale() == m_array.scale)
         return;
     shape_array();
 }
@@ -6549,8 +6534,7 @@ bool takes_skin(TSubModel *Submodel)
 // texture: one of the textures of its folder (default_skin::Guess()), none for a model which doesn't take one
 std::string skin_to_put(std::string const &File)
 {
-	auto *const model{TModelsManager::GetModel(File, false, true, 0, true)};
-	if ((model == nullptr) || (false == takes_skin(model->GetSMRoot())))
+	if (auto *const model{TModelsManager::GetModel(File, false, true, 0, true)}; (model == nullptr) || (false == takes_skin(model->GetSMRoot())))
 	{
 		return "none";
 	}
@@ -6608,8 +6592,7 @@ bool editor_mode::modelsClick(scene::basic_node *Node)
 	}
 	// a model the surroundings wouldn't select (of a template, of a locked layer, out of the reach of moving) has its model edited
 	// all the same; the node stays as it is and isn't selected
-	auto const outOfReach{glm::distance(Node->location(), glm::dvec3{Global.pCamera.Pos}) > static_cast<double>(kMaxPlacementDistance)};
-	if ((false == Node->from_template()) && scene::Layers.editable(Node) && (false == outOfReach))
+	if (auto const outOfReach{glm::distance(Node->location(), glm::dvec3{Global.pCamera.Pos}) > static_cast<double>(kMaxPlacementDistance)}; (false == Node->from_template()) && scene::Layers.editable(Node) && (false == outOfReach))
 	{
 		return false;
 	}
@@ -9317,8 +9300,7 @@ void editor_mode::render_change_history(){
 
 
     ImGui::Begin((std::string(STR_C("Change History")) + "###editorhistory").c_str(), &m_change_history);
-    int maxsize = m_max_history_size;
-    if (ImGui::InputInt(STR_C("Max history size"), &maxsize))
+    if (int maxsize = m_max_history_size; ImGui::InputInt(STR_C("Max history size"), &maxsize))
     {
         m_max_history_size = std::max(1, maxsize);
         if ((int)m_history.size() > m_max_history_size && m_max_history_size >= 0)
@@ -9333,8 +9315,7 @@ void editor_mode::render_change_history(){
         
     }  
 
-    float dist = kMaxPlacementDistance;
-    if (ImGui::InputFloat(STR_C("Max placement distance"), &dist))
+    if (float dist = kMaxPlacementDistance; ImGui::InputFloat(STR_C("Max placement distance"), &dist))
     {
         kMaxPlacementDistance = std::max(0.0f, dist);
     }
@@ -9484,8 +9465,7 @@ void editor_mode::render_top_tracks_choice(bool const Combo)
     if (chosen < 2)
         return;
     ImGui::SameLine();
-    auto colour{ImGui::ColorConvertU32ToFloat4(EditorSettings.top_rails())};
-    if (ImGui::ColorEdit3("##toprails", &colour.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel))
+    if (auto colour{ImGui::ColorConvertU32ToFloat4(EditorSettings.top_rails())}; ImGui::ColorEdit3("##toprails", &colour.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel))
     {
         EditorSettings.top_rails(ImGui::ColorConvertFloat4ToU32(ImVec4(colour.x, colour.y, colour.z, 1.0f)));
         EditorSettings.save();
@@ -9508,8 +9488,7 @@ void editor_mode::render_camera_settings()
     auto changed{false};
     auto release{false};
     ImGui::PushItemWidth(180.0f * Global.ui_scale);
-    auto speed{static_cast<float>(camera.speed)};
-    if (ImGui::SliderFloat(STR_C("Speed of the camera"), &speed, 0.05f, 10.0f, "x %.2f", ImGuiSliderFlags_Logarithmic))
+    if (auto speed{static_cast<float>(camera.speed)}; ImGui::SliderFloat(STR_C("Speed of the camera"), &speed, 0.05f, 10.0f, "x %.2f", ImGuiSliderFlags_Logarithmic))
     {
         camera.speed = speed;
         changed = true;
@@ -9517,8 +9496,7 @@ void editor_mode::render_camera_settings()
     release |= ImGui::IsItemDeactivatedAfterEdit();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("How fast the arrows or WSAD move the camera, Shift a bit faster; 1 as it was"));
-    auto fast{static_cast<float>(camera.fast)};
-    if (ImGui::SliderFloat(STR_C("Ctrl speeds it up"), &fast, 1.0f, 30.0f, "x %.1f", ImGuiSliderFlags_Logarithmic))
+    if (auto fast{static_cast<float>(camera.fast)}; ImGui::SliderFloat(STR_C("Ctrl speeds it up"), &fast, 1.0f, 30.0f, "x %.1f", ImGuiSliderFlags_Logarithmic))
     {
         camera.fast = fast;
         changed = true;

@@ -1029,8 +1029,7 @@ double editor_mode::signal_default_height(signal_template const &Template, glm::
 	if (false == Template.depth.has_value())
 		return zero;
 	auto const bottom{zero - *Template.depth};
-	auto const ground{ground_at({Position.x, rails, Position.z}).y};
-	if (ground < bottom && bottom - ground < kGroundReach)
+	if (auto const ground{ground_at({Position.x, rails, Position.z}).y}; ground < bottom && bottom - ground < kGroundReach)
 		return zero - (bottom - ground);
 	return zero;
 }
@@ -1044,8 +1043,7 @@ double editor_mode::signal_default_change(signal_template const &From, signal_te
 
 void editor_mode::signal_carry(signal_spot const &From, signal_spot &To, signal_template const &Template) const
 {
-	auto const gantry{Template.mount == "gantry"};
-	if (false == gantry && From.offset >= kCarryNearest && From.offset <= kCarryFarthest)
+	if (auto const gantry{Template.mount == "gantry"}; false == gantry && From.offset >= kCarryNearest && From.offset <= kCarryFarthest)
 		if (auto const away{plan_of(To.position) - plan_of(To.axis)}; glm::length(away) >= 1e-6)
 		{
 			auto const out{glm::normalize(away) * From.offset};
@@ -1136,8 +1134,7 @@ void editor_mode::signal_release()
 	if (false == tool.moving)
 		return;
 	tool.moving = false;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; glm::length(glm::vec2{mouse.x, mouse.y} - tool.pressed) <= kDragStart)
 		return;
 	if (false == tool.moved_valid)
 	{
@@ -1950,8 +1947,7 @@ std::string editor_mode::signal_next_name(std::string const &Name) const
 		--digits;
 	if (digits < Name.size() && Name.size() - digits < 9)
 		return Name.substr(0, digits) + std::to_string(std::stoi(Name.substr(digits)) + 1);
-	auto const last{static_cast<unsigned char>(Name.back())};
-	if (std::isalpha(last) && last != 'z' && last != 'Z')
+	if (auto const last{static_cast<unsigned char>(Name.back())}; std::isalpha(last) && last != 'z' && last != 'Z')
 		return Name.substr(0, Name.size() - 1) + static_cast<char>(last + 1);
 	return Name + "2";
 }

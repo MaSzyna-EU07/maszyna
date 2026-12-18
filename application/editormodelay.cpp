@@ -439,8 +439,7 @@ bool editor_mode::switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point)
 	auto *selected{selected_track()};
 	if (m_track_tab != track_tab::turnout || m_switch.armed < 0 || selected == nullptr || selected->eType != tt_Normal || selected->m_paths.empty())
 		return false;
-	auto const &line{current_straight()};
-	if (false == line.tracks.empty())
+	if (auto const &line{current_straight()}; false == line.tracks.empty())
 	{
 		auto const along{std::clamp(line.along(Ground), 0.0, line.length)};
 		Point = line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * along;
@@ -477,8 +476,7 @@ bool editor_mode::handle_drag_step(glm::dvec3 &Position, TTrack const *Ground)
 		drag = {};
 		return false;
 	}
-	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
-	if (false == drag.moved && glm::length(mouse - drag.from) < kDragPixels)
+	if (glm::vec2 const mouse{io.MousePos.x, io.MousePos.y}; false == drag.moved && glm::length(mouse - drag.from) < kDragPixels)
 		return false;
 	drag.moved = true;
 	screen_projection const projection;
@@ -2139,8 +2137,7 @@ void editor_mode::lay_enter()
 	lay_trim();
 	if (tool.points.empty())
 		return;
-	auto const end{tool.mouse_snap};
-	if (end.track != nullptr && glm::distance(end.position, tool.points.front()) > 1.0)
+	if (auto const end{tool.mouse_snap}; end.track != nullptr && glm::distance(end.position, tool.points.front()) > 1.0)
 	{
 		tool.points.push_back(end.position);
 		tool.modes.push_back(tool.mode);

@@ -350,15 +350,13 @@ void ui::scenerywizard_panel::render_town_list()
 	auto const &found{m_towns.found()};
 	if (found.empty())
 		return;
-	auto const rows{static_cast<float>(std::min(found.size(), town_rows))};
-	if (false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
+	if (auto const rows{static_cast<float>(std::min(found.size(), town_rows))}; false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
 		return;
 	std::optional<std::size_t> clicked;
 	for (std::size_t i = 0; i < found.size(); ++i)
 	{
 		auto const &place{found[i]};
-		auto const label{std::format("{}  {}##town{}", place.name, place.where, i)};
-		if (ImGui::Selectable(label.c_str(), false))
+		if (auto const label{std::format("{}  {}##town{}", place.name, place.where, i)}; ImGui::Selectable(label.c_str(), false))
 			clicked = i;
 		// where it is, as the centre will be put
 		if (auto const point{editor_places::position(place)}; point && ImGui::IsItemHovered())

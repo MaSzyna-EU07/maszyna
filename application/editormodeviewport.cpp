@@ -781,8 +781,7 @@ void editor_mode::render_capsule_tools()
 	for (std::size_t index = 0; index < buttons.size(); ++index)
 	{
 		auto const &button{buttons[index]};
-		auto const gap{button.group ? 12.0f * s : 2.0f * s};
-		if (index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
+		if (auto const gap{button.group ? 12.0f * s : 2.0f * s}; index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
 			ImGui::SameLine(0.0f, gap);
 		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
 		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
@@ -852,8 +851,7 @@ void editor_mode::render_viewport_gizmo()
 	float width{0.0f};
 	for (auto const &button : buttons)
 		width += side + (&button == &buttons.front() ? 0.0f : button.group ? groupgap : gap);
-	ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin};
-	if (begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
+	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());
 		auto x{origin.x};

@@ -2266,8 +2266,7 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 
 void editor_mode::render_nmt_banner()
 {
-	auto const &state{m_nmt_state};
-	if (false == nmt_busy() || state.shown >= ImGui::GetFrameCount() - 1)
+	if (auto const &state{m_nmt_state}; false == nmt_busy() || state.shown >= ImGui::GetFrameCount() - 1)
 		return;
 	auto const low{editor_ui::view_min()};
 	auto const high{editor_ui::view_max()};
@@ -2384,8 +2383,7 @@ void editor_mode::render_nmt_buried()
 		item_tooltip("The tracks stay hidden in the ground and the message closes");
 		ImGui::SameLine();
 		ImGui::AlignTextToFramePadding();
-		bool ask{EditorSettings.terrain_buried_ask()};
-		if (ImGui::Checkbox(STR_C("Tell me each time"), &ask))
+		if (bool ask{EditorSettings.terrain_buried_ask()}; ImGui::Checkbox(STR_C("Tell me each time"), &ask))
 		{
 			EditorSettings.terrain_buried_ask(ask);
 			EditorSettings.save();
@@ -2853,8 +2851,7 @@ void editor_mode::render_nmt_prompt()
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::Spacing();
-	bool ask{EditorSettings.terrain_offer()};
-	if (ImGui::Checkbox(STR_C("Ask with every new scenery"), &ask))
+	if (bool ask{EditorSettings.terrain_offer()}; ImGui::Checkbox(STR_C("Ask with every new scenery"), &ask))
 	{
 		EditorSettings.terrain_offer(ask);
 		EditorSettings.save();
@@ -4092,8 +4089,7 @@ double rise_out(segment_data const &Path, bool const Atend)
 {
 	auto const &points{Path.points};
 	auto const control{points[Atend ? segment_data::point::control2 : segment_data::point::control1]};
-	auto const along{glm::length(geometry::plan_of(control))};
-	if (along > 1e-6)
+	if (auto const along{glm::length(geometry::plan_of(control))}; along > 1e-6)
 		return control.y / along;
 	auto const length{geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
 	return (points[segment_data::point::end].y - points[segment_data::point::start].y) * (Atend ? -1.0 : 1.0) / std::max(1e-9, length);

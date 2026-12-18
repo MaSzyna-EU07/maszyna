@@ -72,8 +72,7 @@ void ui_panel::render()
 	if (size_min.x > 0)
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2S(size_max.x, size_max.y));
 
-	auto const panelname{(title.empty() ? m_name : title) + "###" + m_name};
-	if (ImGui::Begin(panelname.c_str(), &is_open, flags))
+	if (auto const panelname{(title.empty() ? m_name : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, flags))
 	{
 		render_contents();
 
@@ -954,8 +953,7 @@ void ui_layer::render_menu_contents()
 {
 	if (ImGui::BeginMenu(STR_C("General")))
 	{
-		bool flag = DebugModeFlag;
-		if (ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
+		if (bool flag = DebugModeFlag; ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
 		{
 			command_relay relay;
 			relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
@@ -989,14 +987,12 @@ void ui_layer::render_menu_contents()
 		render_debug_windows_entries();
 		if(EditorModeFlag){
 			render_hierarchy_entry();
-			bool change_history_enabled = editor_mode::change_history();
-			if (ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
+			if (bool change_history_enabled = editor_mode::change_history(); ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
 			{
 				editor_mode::set_change_history(change_history_enabled);
 			}
 			ui::rest_description(STR_C("The window of the changes made in this session, the newest at the end, which Ctrl+Z takes back one by one. In it you set how many changes are kept and how far from the camera an object may be placed."));
-			bool settings_open = editor_mode::settings_open();
-			if (ImGui::MenuItem(STR_C("Editor Settings"), nullptr, &settings_open))
+			if (bool settings_open = editor_mode::settings_open(); ImGui::MenuItem(STR_C("Editor Settings"), nullptr, &settings_open))
 			{
 				editor_mode::set_settings_open(settings_open);
 			}

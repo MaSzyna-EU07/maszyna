@@ -223,8 +223,7 @@ drivingaid_panel::render_contents() {
 
     ImGui::SameLine();
 
-    auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr;
-    if (driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
@@ -1666,8 +1665,7 @@ bool edit_link( coupler_physics::end_parameters &Parameters ) {
     changed = edit_value( "Yield force [kN]", link.yield, 1000.0, 10.0, 5000.0, "%.0f" ) || changed;
     link.yield = std::min( link.yield, link.ultimate );
     // the permanent stretch at which the link breaks, which is what the hardening gives
-    auto stretch { ( link.ultimate - link.yield ) / link.hardening };
-    if( edit_value( "Stretch to break [mm]", stretch, 0.001, 1.0, 200.0, "%.1f" ) ) {
+    if(auto stretch { ( link.ultimate - link.yield ) / link.hardening };  edit_value( "Stretch to break [mm]", stretch, 0.001, 1.0, 200.0, "%.1f" ) ) {
         link.hardening = std::max( ( link.ultimate - link.yield ) / stretch, 1.0 );
         changed = true;
     }
@@ -1839,8 +1837,7 @@ namespace {
 template <class Names_>
 bool name_combo( char const *Label, std::string &Value, Names_ const &Names, char const *Defaultlabel, std::string_view const Defaultvalue ) {
 
-    auto const preview { Value == Defaultvalue ? std::string{ Defaultlabel } : Value };
-    if( false == ImGui::BeginCombo( Label, preview.c_str() ) ) { return false; }
+    if(auto const preview { Value == Defaultvalue ? std::string{ Defaultlabel } : Value };  false == ImGui::BeginCombo( Label, preview.c_str() ) ) { return false; }
 
     static std::vector<std::string> names; // one list per call site, as each passes its own lambda
     if( ImGui::IsWindowAppearing() ) {

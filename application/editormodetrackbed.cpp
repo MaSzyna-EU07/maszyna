@@ -119,8 +119,7 @@ std::vector<double> editor_mode::bed_heights(std::vector<glm::dvec3> const &Poin
 
 double editor_mode::bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const
 {
-	auto const height{bed_heights({Point}, {Direction}, Style).front()};
-	if (false == std::isnan(height))
+	if (auto const height{bed_heights({Point}, {Direction}, Style).front()}; false == std::isnan(height))
 		return height;
 	auto const nearby{nearby_ground(Point)};
 	return std::isnan(nearby) ? Point.y : nearby + trackbed(Style).first;

@@ -1166,8 +1166,7 @@ void editor_mode::track_field_finish()
 void editor_mode::track_field_settle()
 {
 	// a field left without being drawn again, the selection gone or folded away: what was typed is taken as it is
-	auto const &edit{m_track_field};
-	if (edit.property < 0 || edit.frame + 1 >= ImGui::GetFrameCount())
+	if (auto const &edit{m_track_field}; edit.property < 0 || edit.frame + 1 >= ImGui::GetFrameCount())
 		return;
 	track_field_finish();
 }
@@ -1207,8 +1206,7 @@ void editor_mode::textures_index()
 			{
 				// the normal maps go with their textures, not on a track by themselves; the previews of the node bank, thousands of
 				// them, are images of models and not textures of anything
-				auto const folder{lowered(entry->path().filename().string())};
-				if (folder == "normals" || (folder == "previews" && entry.depth() == 0))
+				if (auto const folder{lowered(entry->path().filename().string())}; folder == "normals" || (folder == "previews" && entry.depth() == 0))
 					entry.disable_recursion_pending();
 				continue;
 			}
@@ -1446,8 +1444,7 @@ bool editor_mode::texture_field(char const *Label, float const Width, std::strin
 	ImGui::SetNextItemWidth(Width);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 36.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
 	auto const slash{Value.find_last_of('/')};
-	auto const preview{none ? std::string{Offer.none != nullptr ? Offer.none : ""} : slash == std::string::npos ? Value : Value.substr(slash + 1)};
-	if (ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
+	if (auto const preview{none ? std::string{Offer.none != nullptr ? Offer.none : ""} : slash == std::string::npos ? Value : Value.substr(slash + 1)}; ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
 	{
 		if (std::string chosen; texture_picker(Offer, Value, false, chosen))
 		{
@@ -2362,8 +2359,7 @@ void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
 		return;
 	if (false == lines.empty())
 	{
-		auto const reading{arc_reading::Read(lines)};
-		if (reading.Straight())
+		if (auto const reading{arc_reading::Read(lines)}; reading.Straight())
 			ImGui::Text(STR_C("A straight, %.0f m"), reading.length);
 		else
 			ImGui::Text(STR_C("Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"), reading.sharpest, glm::degrees(reading.turn), reading.length);
@@ -2373,8 +2369,7 @@ void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
 		return;
 	if (switches.size() == 1)
 	{
-		auto const reading{read_switch(*switches.front())};
-		if (false == reading.name.empty())
+		if (auto const reading{read_switch(*switches.front())}; false == reading.name.empty())
 			ImGui::TextWrapped(reading.measured ? STR_C("Switch like %s") : STR_C("Switch %s"), reading.name.c_str());
 		else if (reading.radius > 0.0)
 			ImGui::Text(STR_C("Switch R %.0f m, 1:%.1f, of no template known"), reading.radius, reading.ratio);
@@ -2455,8 +2450,7 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 		}
 		for (std::size_t i = 0; i < std::size(keys) && i < m_track_similar.size(); ++i)
 		{
-			auto const &found{m_track_similar[i]};
-			if (ImGui::MenuItem(STR_C(labels[i]), tracks_count(found.size()).c_str(), false, false == found.empty()))
+			if (auto const &found{m_track_similar[i]}; ImGui::MenuItem(STR_C(labels[i]), tracks_count(found.size()).c_str(), false, false == found.empty()))
 			{
 				select_tracks(found);
 				ui()->set_status(format(STR_C("%s: %s selected in the scenery"), STR_C(labels[i]), tracks_count(found.size()).c_str()), false);

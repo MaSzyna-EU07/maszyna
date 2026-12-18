@@ -336,8 +336,7 @@ void editor_mode::grade_line_take_off(bool const Off)
 		auto const found{lines.find(grade_line_key(*span.track))};
 		if (found == lines.end())
 			continue;
-		auto &line{found->second};
-		if (Off && line >= 0)
+		if (auto &line{found->second}; Off && line >= 0)
 		{
 			line = nmt_state::grade_line_off_number - line;
 			m_nmt_state.grade_lines_hand.erase(found->first);
@@ -626,8 +625,7 @@ void editor_mode::grade_line_renamed(TTrack const &Track, std::string const &Old
 	auto &state{m_nmt_state};
 	auto const from{grade_line_key(Old, Track)};
 	auto const to{grade_line_key(Track)};
-	auto const found{state.grade_lines.find(from)};
-	if (found != state.grade_lines.end() && false == state.grade_lines.contains(to))
+	if (auto const found{state.grade_lines.find(from)}; found != state.grade_lines.end() && false == state.grade_lines.contains(to))
 	{
 		auto const line{found->second};
 		auto const byhand{state.grade_lines_hand.contains(from)};
@@ -663,8 +661,7 @@ std::vector<TTrack const *> const &editor_mode::grade_line_members(int const Num
 // click does with it
 void editor_mode::draw_grade_line_pick()
 {
-	auto const &state{m_profile};
-	if (false == state.open || false == state.picking || state.route.spans.empty())
+	if (auto const &state{m_profile}; false == state.open || false == state.picking || state.route.spans.empty())
 		return;
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};

@@ -75,8 +75,7 @@ std::string switch_rejoin(TTrack &Track, std::vector<editor_track::joint> const 
 		if (Handled[i] || joint.other->m_editorremoved)
 			continue;
 		auto const &theirs{joint.other->m_paths[joint.theirs.path]};
-		auto const shift{glm::distance(editor_track::point_position(Track, joint.own), editor_track::point_position(*joint.other, joint.theirs))};
-		if (shift > 0.3 * bezier{theirs}.plan_length())
+		if (auto const shift{glm::distance(editor_track::point_position(Track, joint.own), editor_track::point_position(*joint.other, joint.theirs))}; shift > 0.3 * bezier{theirs}.plan_length())
 		{
 			loose += (loose.empty() ? "" : ", ") + name_of(*joint.other);
 			continue;
@@ -216,8 +215,7 @@ bool editor_mode::switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec
 	if (Shift > 0.0)
 	{
 		auto const a{Line.along(From)};
-		auto const b{Line.along(To)};
-		if (cut_straight(Line, std::min(a, b), std::max(a, b), Edit.states, Edit.created, Edit.removed, nullptr))
+		if (auto const b{Line.along(To)}; cut_straight(Line, std::min(a, b), std::max(a, b), Edit.states, Edit.created, Edit.removed, nullptr))
 			return true;
 		Status = STR_C("The switch would overlap another switch, move it onto plain track");
 		return false;

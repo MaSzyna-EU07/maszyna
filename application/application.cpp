@@ -1909,8 +1909,7 @@ void eu07_application::select_gfx_backend()
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
 		std::string reason;
-		auto const *vulkan{factory->backend("vulkan")};
-		if (vulkan == nullptr)
+		if (auto const *vulkan{factory->backend("vulkan")}; vulkan == nullptr)
 		{
 			reason = "this build of the simulator has no vulkan renderer";
 		}

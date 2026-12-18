@@ -179,8 +179,7 @@ std::optional<double> arc_curvature(segment_data const &Path)
 	if (std::abs(turn) < 1e-6)
 		return std::nullopt;
 	auto const radius{glm::length(plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])) / (2.0 * std::sin(std::abs(turn) * 0.5))};
-	auto const control{4.0 / 3.0 * std::tan(std::abs(turn) * 0.25) * radius};
-	if (std::abs(glm::length(along) - control) > 1e-4 * control || std::abs(glm::length(back) - control) > 1e-4 * control)
+	if (auto const control{4.0 / 3.0 * std::tan(std::abs(turn) * 0.25) * radius}; std::abs(glm::length(along) - control) > 1e-4 * control || std::abs(glm::length(back) - control) > 1e-4 * control)
 		return std::nullopt;
 	return std::copysign(1.0 / radius, turn);
 }
@@ -214,8 +213,7 @@ double lateral_of(TTrack const &Src, TTrack const &Dst)
 
 TTrack *parallel_tool::parallel_source() const
 {
-	auto const &set{m_selection.track_set()};
-	if (set.size() >= 2)
+	if (auto const &set{m_selection.track_set()}; set.size() >= 2)
 		return set.front();
 	return m_selection.selected_track();
 }

@@ -1587,8 +1587,7 @@ void editor_mode::render_track_search()
 		auto *track{search.found[i]};
 		if (track->m_editorremoved)
 			continue;
-		auto const label{format("%s##found%zu", name_of(*track).c_str(), i)};
-		if (ImGui::Selectable(label.c_str(), track == selected_track()))
+		if (auto const label{format("%s##found%zu", name_of(*track).c_str(), i)}; ImGui::Selectable(label.c_str(), track == selected_track()))
 		{
 			m_node = track;
 			m_track_point = {};
@@ -1627,8 +1626,7 @@ std::vector<double> editor_mode::typed_values() const
 	while (at < text.size())
 	{
 		auto const end{text.find(' ', at)};
-		auto const word{text.substr(at, end == std::string::npos ? std::string::npos : end - at)};
-		if (false == word.empty() && word != "-" && word != ".")
+		if (auto const word{text.substr(at, end == std::string::npos ? std::string::npos : end - at)}; false == word.empty() && word != "-" && word != ".")
 			values.push_back(std::strtod(word.c_str(), nullptr));
 		if (end == std::string::npos)
 			break;
@@ -1662,8 +1660,7 @@ bool editor_mode::typed_key(int const Key)
 	}
 	else
 		return false;
-	auto const start{m_typed.empty() || m_typed.back() == ' '};
-	if ((character == '-' && false == start) || (character == ' ' && start) || (character == '.' && m_typed.substr(m_typed.rfind(' ') == std::string::npos ? 0 : m_typed.rfind(' ')).find('.') != std::string::npos))
+	if (auto const start{m_typed.empty() || m_typed.back() == ' '}; (character == '-' && false == start) || (character == ' ' && start) || (character == '.' && m_typed.substr(m_typed.rfind(' ') == std::string::npos ? 0 : m_typed.rfind(' ')).find('.') != std::string::npos))
 		return true;
 	if (m_typed.size() < 24)
 		m_typed += character;
@@ -1859,8 +1856,7 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 std::vector<TTrack *> const &editor_mode::track_spread_preview(TTrack &Start) const
 {
 	auto &spread{m_spread};
-	auto const signature{spread.stop | (spread.same_rails ? 4 : 0) | (spread.same_bed ? 8 : 0) | (spread.same_speed ? 16 : 0) | (static_cast<int>(spread.reach) << 5)};
-	if (spread.from != &Start || spread.signature != signature)
+	if (auto const signature{spread.stop | (spread.same_rails ? 4 : 0) | (spread.same_bed ? 8 : 0) | (spread.same_speed ? 16 : 0) | (static_cast<int>(spread.reach) << 5)}; spread.from != &Start || spread.signature != signature)
 	{
 		spread.from = &Start;
 		spread.signature = signature;
@@ -2002,8 +1998,7 @@ void editor_mode::draw_track_set() const
 		drawlist->AddRectFilled(from, io.MousePos, IM_COL32(255, 160, 40, 40));
 		drawlist->AddRect(from, io.MousePos, IM_COL32(255, 160, 40, 220), 0.0f, 0, 1.5f);
 	}
-	auto const *listed{m_track_list_hover_frame >= ImGui::GetFrameCount() - 1 ? m_track_list_hover : nullptr};
-	if (listed != nullptr && false == listed->m_editorremoved)
+	if (auto const *listed{m_track_list_hover_frame >= ImGui::GetFrameCount() - 1 ? m_track_list_hover : nullptr}; listed != nullptr && false == listed->m_editorremoved)
 		for (auto const &path : listed->m_paths)
 		{
 			bezier const curve{path};
