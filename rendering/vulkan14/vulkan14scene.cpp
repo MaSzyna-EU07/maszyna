@@ -1686,11 +1686,11 @@ std::string vulkan14_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> 
 {
 	if (m_context)
 	{
-		for (auto const &program : m_context->scene.materials)
+		for (auto const &[materialName, material] : m_context->scene.materials)
 		{
-			if (program.second == Program)
+			if (material == Program)
 			{
-				return program.first;
+				return materialName;
 			}
 		}
 	}
@@ -2965,10 +2965,10 @@ void vulkan14_renderer::list_prewarm_pipelines()
 	if (auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))}; (main != m_viewports.end()) && make_viewport_targets(index))
 	{
 		auto const &targets{scene.targets[index].formats};
-		for (auto const &material : scene.materials)
+		for (auto const &[materialName, program] : scene.materials)
 		{
-			add(material.second, targets, vk14::blend_mode::none);
-			add(material.second, targets, vk14::blend_mode::scene_alpha);
+			add(program, targets, vk14::blend_mode::none);
+			add(program, targets, vk14::blend_mode::scene_alpha);
 		}
 	}
 	if (Global.gfx_shadowmap_enabled)
@@ -3255,13 +3255,24 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 	                                                         "leaves"};
 	static gfx::string_set const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
 	auto prepassclass{0};
-	for (auto const &program : scene.materials)
+	for (auto const &[programName, program] : scene.materials)
 	{
-		if (program.second.get() != material.shader.get())
+		if (program.get() != material.shader.get())
 		{
 			continue;
 		}
-		prepassclass = (alphatested.contains(program.first) ? 2 : solid.contains(program.first) ? 1 : 0);
+		if (alphatested.contains(programName))
+		{
+			prepassclass = 2;
+		}
+		else if (solid.contains(programName))
+		{
+			prepassclass = 1;
+		}
+		else
+		{
+			prepassclass = 0;
+		}
 		break;
 	}
 	scene.prepass_classes.emplace(material.shader.get(), prepassclass);
