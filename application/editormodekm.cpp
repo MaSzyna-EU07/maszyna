@@ -886,7 +886,7 @@ struct km_tool::overlay_view
 	ImDrawList *drawlist;
 	glm::dvec3 camera;
 	glm::dvec3 lift;
-	bool near(glm::dvec3 const &Point, double const Range) const { return Global.EditorOrtho || glm::distance(Point, camera) < Range; }
+	bool within(glm::dvec3 const &Point, double const Range) const { return Global.EditorOrtho || glm::distance(Point, camera) < Range; }
 };
 
 // the axis, faint where the km run on past the last point
@@ -895,7 +895,7 @@ void km_tool::draw_overlay_axis(overlay_view const &View, drawn const &Entry) co
 	for (std::size_t i = 1; i < Entry.points.size(); i += 5)
 	{
 		auto const next{std::min(i + 4, Entry.points.size() - 1)};
-		if (View.near(Entry.points[next], kOverlayRange))
+		if (View.within(Entry.points[next], kOverlayRange))
 			View.projection.line(View.drawlist, Entry.points[i - 1] + View.lift, Entry.points[next] + View.lift, Entry.guessed[next] != 0 ? kGuessed : kAxis, Global.EditorOrtho ? 4.0f : 2.5f);
 	}
 }
@@ -904,9 +904,9 @@ void km_tool::draw_overlay_axis(overlay_view const &View, drawn const &Entry) co
 void km_tool::draw_overlay_tick_label(overlay_view const &View, tick const &Tick, glm::dvec3 const &Centre, double const Reach, bool const Whole) const
 {
 	ImVec2 screen;
-	if (Whole && View.near(Tick.at, kLabelRange) && View.projection.project(Centre + Tick.across * Reach + glm::dvec3{0.0, 0.6, 0.0}, screen))
+	if (Whole && View.within(Tick.at, kLabelRange) && View.projection.project(Centre + Tick.across * Reach + glm::dvec3{0.0, 0.6, 0.0}, screen))
 		draw_label(View.drawlist, screen, IM_COL32(0, 0, 0, 170), kKm, format("km %d", Tick.hectometres / 10));
-	else if (false == Whole && View.near(Tick.at, kDigitRange) && View.projection.project(Centre + Tick.across * Reach + glm::dvec3{0.0, 0.4, 0.0}, screen))
+	else if (false == Whole && View.within(Tick.at, kDigitRange) && View.projection.project(Centre + Tick.across * Reach + glm::dvec3{0.0, 0.4, 0.0}, screen))
 		draw_label(View.drawlist, screen, IM_COL32(0, 0, 0, 140), kTick, std::to_string(std::abs(Tick.hectometres) % 10));
 }
 
@@ -914,7 +914,7 @@ void km_tool::draw_overlay_ticks(overlay_view const &View, drawn const &Entry) c
 {
 	for (auto const &tick : Entry.ticks)
 	{
-		if (false == View.near(tick.at, kTickRange))
+		if (false == View.within(tick.at, kTickRange))
 			continue;
 		auto const centre{tick.at + View.lift};
 		auto const whole{tick.hectometres % 10 == 0};
@@ -933,7 +933,7 @@ void km_tool::draw_overlay_marks(overlay_view const &View) const
 	for (std::size_t index = 0; index < marks.size(); ++index)
 	{
 		auto const &mark{marks[index]};
-		if (false == View.near(mark.point, kLabelRange * 2.0))
+		if (false == View.within(mark.point, kLabelRange * 2.0))
 			continue;
 		auto astray{true};
 		for (auto const &entry : m_drawn)
@@ -959,7 +959,7 @@ void km_tool::draw_overlay_vias(overlay_view const &View) const
 	{
 		auto const &via{vias[index]};
 		ImVec2 screen;
-		if (false == View.near(via.point, kLabelRange * 2.0) || false == View.projection.project(via.point + View.lift, screen))
+		if (false == View.within(via.point, kLabelRange * 2.0) || false == View.projection.project(via.point + View.lift, screen))
 			continue;
 		auto blocked{false};
 		if (auto const *axis{kilometrage::axis_of(via.line)}; axis != nullptr)
