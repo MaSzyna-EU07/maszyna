@@ -182,6 +182,9 @@ public:
 
     // the hash of this build for the logic cache
     static std::uint64_t logic_cache_engine();
+    // the hashes of this build for the cache of the shapes and for the height layer, which a load takes only of it
+    static std::uint64_t ShapeCacheEngine();
+    static std::uint64_t HeightLayerEngine();
     // the settings of a load which go into the source hash of the logic cache, for a load with the binary terrain file or not, and with
     // the shapes in the cache of the shapes or not (world.terrain)
     static world_logic_cache::load_settings logic_cache_settings( bool const Binaryterrain, bool const Terrainblocks );

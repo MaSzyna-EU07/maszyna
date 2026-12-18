@@ -36,6 +36,10 @@ using TemplateReader = std::function<std::optional<std::string>( std::string_vie
 // only such definitions (ReadTemplate). a shape, a model of 3d terrain (a negative range), a range or kind given by a parameter, an
 // include within the template, an edit with no text, or other text refuse it. returns: the empty string when they do, the reason why
 // not otherwise
+// only the text an edit put in is looked at, not the text it replaced. that is enough only because the logic patch
+// (world/worldlogicpatch.h), which the edits have passed, lets through nothing but numbers changed with the same tokens: the edit keeps
+// the kind of its node, and a model of 3d terrain edited isn't on the tape, so that the patch refuses it. a logic patch which lets more
+// through needs the old text looked at here too, or the re-stamp keeps shapes a full build would drop
 std::string Refusal( std::span<SaveEdit const> Edits, TemplateReader const &ReadTemplate );
 
 // what became of a cache file given the new source hash
@@ -54,8 +58,9 @@ struct Result {
 // gives the cache file the source hash Newsource in place of Oldsource (world_cache::source_hash_offset), every other byte left as it
 // is: in place, with a single write of its 8 bytes within the first sector of the file, which a reader holding the file open (the game)
 // sees whole either way; where the file can't be written in place, through a temporary copy next to it which then replaces it. on
-// Windows a file another process holds open for reading (as the game does) is written in place, while a copy can't replace it
-Result Restamp( std::string const &File, std::uint64_t Oldsource, std::uint64_t Newsource );
+// Windows a file another process holds open for reading (as the game does) is written in place, while a copy can't replace it. a file
+// whose engine hash isn't Engine, of another build, is foreign and left as it is: a load refuses it whatever its source hash
+Result Restamp( std::string const &File, std::uint64_t Engine, std::uint64_t Oldsource, std::uint64_t Newsource );
 
 // both files of the logic cache replaced, given its new source hash (Restamp()). the height layer first, and the cache of the shapes
 // only when that didn't fail: a load re-records the logic cache when the cache of the shapes isn't current and writes both files anew
@@ -64,6 +69,34 @@ struct TiedResult {
     Result heights;
     Result shapes;
 };
-TiedResult RestampTied( std::string const &Shapesfile, std::string const &Heightsfile, std::uint64_t Oldsource, std::uint64_t Newsource );
+// the two files, each with the engine hash of the build the load takes it of
+struct TiedFiles {
+    std::string shapes;
+    std::uint64_t shapesEngine { 0 };
+    std::string heights;
+    std::uint64_t heightsEngine { 0 };
+};
+TiedResult RestampTied( TiedFiles const &Files, std::uint64_t Oldsource, std::uint64_t Newsource );
+
+// the caches tied to the logic cache patched, as the load of the scenario has them
+struct TiedCaches {
+    bool shapes { false }; // the logic cache was written with world.terrain, and the cache of the shapes with it
+    bool heights { false }; // and the height layer with them (world.terrain.heights or gfx.terrain.far)
+    // the scenery has terrain to make the height layer of: a load of one with neither terrain files nor heightmap terrain writes none
+    bool terrain { true };
+    TiedFiles files;
+    std::uint64_t oldSource { 0 };
+    std::uint64_t newSource { 0 };
+};
+struct AfterPatch {
+    // empty when the tied caches are current: none is tied, or they were given the new source hash, the height layer where one is
+    // made; the reason otherwise
+    std::string stale;
+    // what became of the files, when they were given the new source hash
+    std::optional<TiedResult> files;
+};
+// the caches tied to the logic cache given its new source hash after the patch (RestampTied()), when the edits of the save leave them
+// as a full build would make them (Refusal()). nothing is done when none is tied
+AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> Edits, TemplateReader const &ReadTemplate );
 
 } // namespace scene::cache_stamp

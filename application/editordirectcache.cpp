@@ -10,9 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editordirectcache.h"
 
+#include "editor/editorTerrainStreamer.hpp"
 #include "scene/cachestamp.h"
 #include "scene/heightlayer.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneterrain.h"
 #include "scene/scenerytext.h"
 #include "scene/shapeblocks.h"
 #include "simulation/simulation.h"
@@ -26,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -125,6 +128,32 @@ std::optional<std::string> templateText(std::string_view const File) {
     return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
 }
 
+// whether the scenery has terrain a height layer is made of (scene::basic_region::StoreHeights()): a file named by a terrain directive, a
+// terrain file among its files (height_layer::TerrainFile()), a file of the binary terrain, whose shapes aren't told apart here, or packs
+// of heightmap terrain. a load of a scenery with none of them writes no height layer
+bool sceneryTerrain() {
+    if (false == scene::terrain_file::references().empty()) {
+        return true;
+    }
+    for (std::size_t index = 1; index <= scene::Layers.size(); ++index) {
+        if (auto const &layer{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; layer.binary || scene::height_layer::TerrainFile(layer.name)) {
+            return true;
+        }
+    }
+    if (false == EditorTerrain.active()) {
+        return false;
+    }
+    std::error_code error;
+    std::filesystem::directory_iterator item{EditorTerrain.directory(), error};
+    for (; false == static_cast<bool>(error) && item != std::filesystem::directory_iterator{}; item.increment(error)) {
+        if (item->path().extension() == ".tch") {
+            return true;
+        }
+    }
+    // a folder which can't be read may hold packs
+    return static_cast<bool>(error) && error != std::errc::no_such_file_or_directory;
+}
+
 std::string_view outcomeText(scene::cache_stamp::Outcome const Outcome) {
     using enum scene::cache_stamp::Outcome;
     switch (Outcome) {
@@ -140,32 +169,37 @@ std::string_view outcomeText(scene::cache_stamp::Outcome const Outcome) {
 }
 
 // E: the cache of the shapes and the height layer made with the logic cache before the patch are given its new source hash, when the
-// edits of the save leave them as a full build would make them (scene/cachestamp.h). returns the empty string when the cache of the
-// shapes is current then, or when none goes with the logic cache (written without world.terrain), the reason otherwise
+// edits of the save leave them as a full build would make them (scene/cachestamp.h). returns the empty string when they're current
+// then, or when none goes with the logic cache (written without world.terrain), the reason otherwise
 std::string restampShapes(AfterLogic const &Patched) {
-    if (false == Patched.logic.settings.terrain) {
+    auto const &settings{Patched.logic.settings};
+    if (false == settings.terrain) {
         return {};
     }
     auto const start{std::chrono::steady_clock::now()};
-    if (auto const refusal{scene::cache_stamp::Refusal(Patched.edits, templateText)}; false == refusal.empty()) {
-        auto const reason{std::format("the caches of the shapes and the heights aren't given the new source hash: {}", refusal)};
-        WriteLog("Editor: " + reason);
-        return reason;
-    }
     // named as the logic cache patched is
     auto const chosentrainsets{false == Patched.request.settings.front().trainset_overrides.empty()};
-    auto const shapesfile{FileOnDiskToWrite(scene::shape_blocks::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets))};
-    auto const heightsfile{FileOnDiskToWrite(scene::height_layer::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets))};
-    auto const result{scene::cache_stamp::RestampTied(shapesfile, heightsfile, Patched.logic.previousSource, Patched.logic.source)};
+    scene::cache_stamp::TiedCaches caches;
+    caches.shapes = settings.terrain;
+    caches.heights = settings.terrain_heights;
+    caches.terrain = sceneryTerrain();
+    caches.files.shapes = FileOnDiskToWrite(scene::shape_blocks::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets));
+    caches.files.shapesEngine = simulation::state_serializer::ShapeCacheEngine();
+    caches.files.heights = FileOnDiskToWrite(scene::height_layer::FileName(Global.asCurrentSceneryPath, Global.SceneryFile, chosentrainsets));
+    caches.files.heightsEngine = simulation::state_serializer::HeightLayerEngine();
+    caches.oldSource = Patched.logic.previousSource;
+    caches.newSource = Patched.logic.source;
+    auto const after{scene::cache_stamp::RestampAfterPatch(caches, Patched.edits, templateText)};
+    if (false == after.files.has_value()) {
+        WriteLog("Editor: " + after.stale);
+        return after.stale;
+    }
     auto const describe = [](scene::cache_stamp::Result const &Result) {
         return Result.reason.empty() ? std::string{outcomeText(Result.outcome)} : std::format("{}, {}", outcomeText(Result.outcome), Result.reason);
     };
-    WriteLog(std::format(R"(Editor: the new source hash of the logic cache, {:016x}: the cache of the shapes "{}" {}; the height layer "{}" {}; {:.3f} s)", Patched.logic.source, shapesfile,
-        describe(result.shapes), heightsfile, describe(result.heights), secondsSince(start)));
-    if (result.shapes.outcome != scene::cache_stamp::Outcome::restamped || result.heights.outcome == scene::cache_stamp::Outcome::failed) {
-        return "the cache of the shapes isn't current";
-    }
-    return {};
+    WriteLog(std::format(R"(Editor: the new source hash of the logic cache, {:016x}: the cache of the shapes "{}" {}; the height layer "{}" {}; {:.3f} s)", Patched.logic.source,
+        caches.files.shapes, describe(after.files->shapes), caches.files.heights, describe(after.files->heights), secondsSince(start)));
+    return after.stale;
 }
 
 // the steps after the logic cache is patched, in their order: the packages of the source (D), then the headers of the cache of the shapes

@@ -35,6 +35,9 @@ constexpr std::array shapeFreeKinds { std::string_view { "model" }, std::string_
     std::string_view { "tractionpowersource" }, std::string_view { "memcell" }, std::string_view { "eventlauncher" }, std::string_view { "sound" },
     std::string_view { "dynamic" } };
 
+// the engine hash lies right ahead of the source hash
+constexpr std::size_t engineHashOffset { world_cache::source_hash_offset - 8 };
+
 // the bytes of the fixed part of the header read, up to the end of the source hash
 using HeaderBytes = std::array<char, world_cache::source_hash_offset + 8>;
 using StampBytes = std::array<char, 8>;
@@ -119,8 +122,14 @@ std::string editRefusal( SaveEdit const &Edit, TemplateReader const &ReadTemplat
     return {};
 }
 
-// the source hash of the cache file; nothing when it isn't a cache file of the world format this game reads
-std::optional<std::uint64_t> sourceOf( std::string const &File ) {
+// the header of a cache file which tells whether a load may take it
+struct Stamp {
+    std::uint64_t engine { 0 };
+    std::uint64_t source { 0 };
+};
+
+// the engine and the source hash of the cache file; nothing when it isn't a cache file of the world format this game reads
+std::optional<Stamp> stampOf( std::string const &File ) {
 
     std::ifstream input( File, std::ios::binary );
     HeaderBytes header {};
@@ -129,7 +138,15 @@ std::optional<std::uint64_t> sourceOf( std::string const &File ) {
      || ( littleEndian( header, 8, 2 ) != world_cache::version_major ) ) {
         return std::nullopt;
     }
-    return littleEndian( header, world_cache::source_hash_offset, 8 );
+    return Stamp { littleEndian( header, engineHashOffset, 8 ), littleEndian( header, world_cache::source_hash_offset, 8 ) };
+}
+
+// the source hash of the cache file; nothing when it isn't a cache file of the world format this game reads
+std::optional<std::uint64_t> sourceOf( std::string const &File ) {
+
+    auto const stamp { stampOf( File ) };
+    if( false == stamp.has_value() ) { return std::nullopt; }
+    return stamp->source;
 }
 
 // writes the source hash into the file where it lies. returns: whether the file took it
@@ -191,14 +208,15 @@ std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const
     return {};
 }
 
-Result Restamp( std::string const &File, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
+Result Restamp( std::string const &File, std::uint64_t const Engine, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
 
     std::error_code error;
     if( false == std::filesystem::exists( File, error ) ) { return { Outcome::absent, "there's no file" }; }
-    auto const source { sourceOf( File ) };
-    if( false == source.has_value() ) { return { Outcome::foreign, "it isn't a cache file of the world format of this version" }; }
-    if( *source == Newsource ) { return { Outcome::restamped, {} }; }
-    if( *source != Oldsource ) { return { Outcome::foreign, "it wasn't made with the logic cache replaced" }; }
+    auto const stamp { stampOf( File ) };
+    if( false == stamp.has_value() ) { return { Outcome::foreign, "it isn't a cache file of the world format of this version" }; }
+    if( stamp->engine != Engine ) { return { Outcome::foreign, "it was made by another build" }; }
+    if( stamp->source == Newsource ) { return { Outcome::restamped, {} }; }
+    if( stamp->source != Oldsource ) { return { Outcome::foreign, "it wasn't made with the logic cache replaced" }; }
     if( writeInPlace( File, Newsource ) && ( sourceOf( File ) == Newsource ) ) { return { Outcome::restamped, {} }; }
     auto const failure { writeCopy( File, Newsource ) };
     auto const now { sourceOf( File ) };
@@ -209,15 +227,34 @@ Result Restamp( std::string const &File, std::uint64_t const Oldsource, std::uin
     return { Outcome::failed, std::format( "it can't be written ({}), it's removed", failure ) };
 }
 
-TiedResult RestampTied( std::string const &Shapesfile, std::string const &Heightsfile, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
+TiedResult RestampTied( TiedFiles const &Files, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
 
     TiedResult result;
-    result.heights = Restamp( Heightsfile, Oldsource, Newsource );
+    result.heights = Restamp( Files.heights, Files.heightsEngine, Oldsource, Newsource );
     if( result.heights.outcome == Outcome::failed ) {
         result.shapes = { Outcome::failed, "left as it was, as the height layer couldn't be given the new source hash" };
         return result;
     }
-    result.shapes = Restamp( Shapesfile, Oldsource, Newsource );
+    result.shapes = Restamp( Files.shapes, Files.shapesEngine, Oldsource, Newsource );
+    return result;
+}
+
+AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const> const Edits, TemplateReader const &ReadTemplate ) {
+
+    AfterPatch result;
+    if( false == Caches.shapes ) { return result; }
+    if( auto const refusal { Refusal( Edits, ReadTemplate ) }; false == refusal.empty() ) {
+        result.stale = std::format( "the caches of the shapes and the heights aren't given the new source hash: {}", refusal );
+        return result;
+    }
+    auto const &files { result.files.emplace( RestampTied( Caches.files, Caches.oldSource, Caches.newSource ) ) };
+    if( ( files.shapes.outcome != Outcome::restamped ) || ( files.heights.outcome == Outcome::failed ) ) {
+        result.stale = "the cache of the shapes isn't current";
+    }
+    else if( Caches.heights && ( files.heights.outcome != Outcome::restamped ) && ( Caches.terrain || ( files.heights.outcome != Outcome::absent ) ) ) {
+        // the far terrain isn't drawn until the height layer is made anew
+        result.stale = "the height layer isn't current";
+    }
     return result;
 }
 
