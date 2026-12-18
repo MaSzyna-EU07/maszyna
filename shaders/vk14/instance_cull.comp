@@ -228,6 +228,9 @@ bool passes(instance_cull_job job, instance_record record, out vec3 location, ou
 		bool lightpoints = ((record.flags & INSTANCE_LIGHTPOINTS) != 0u) && (size_params.y != 0.0);
 		if (((record.flags & INSTANCE_KEEP_SMALL) == 0u) && (record.radius * record.radius * size_params.x / distancesquared < MIN_SCREEN_SIZE * MIN_SCREEN_SIZE) && (!lightpoints))
 			return false;
+		// a pass of the sun shadows: too small for a texel or two of its map (z: the least radius, 0 in the other passes)
+		if (((record.flags & INSTANCE_KEEP_SMALL) == 0u) && (record.radius < size_params.z))
+			return false;
 	}
 
 	// band: the number of lod bounds the distance reached, like upper_bound over the sorted bounds

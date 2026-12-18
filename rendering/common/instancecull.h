@@ -67,6 +67,7 @@ class instance_cull
 		float drawrange{0.f}; // squared draw range
 		float zoom{1.f};
 		bool lightpoints{false}; // instances of models with light points are kept however small in the view (scene_walk::Keeps_Light_Points())
+		float castersize{0.f}; // a shadow pass leaves out the instances of a smaller radius (scene_walk::Shadow_Caster_Radius())
 		bool drawing{false}; // the instances are drawn from the result (Global.gfx_gpucull 1), not compared
 		bool lodfade{false}; // the trees of TreeGenX cross fade their levels of detail (treegenx.lodfade, the colour pass)
 	};

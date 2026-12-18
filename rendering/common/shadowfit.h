@@ -59,6 +59,8 @@ class shadow_fit
 		// size of the area of the map of each cascade: of the whole slice of the view, and as drawn; metres
 		std::array<float, gl::MAX_CASCADES> slice{};
 		std::array<float, gl::MAX_CASCADES> drawn{};
+		// the cascades which kept the map of an earlier frame (keep_cascade())
+		std::array<bool, gl::MAX_CASCADES> kept{};
 	};
 	using areas = std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES>;
 
@@ -100,6 +102,12 @@ class shadow_fit
 	// depth, when there is one (and it lies within the slice); Slicesize: the size of the slice across the light. returns the step
 	// the bounds of the map are quantized to, 0 when the area isn't fitted
 	static float fit_slice(std::vector<glm::vec4> &Points, std::array<glm::vec3, 8> const *Area, glm::mat3 const &Lightrotation, float &Slicesize);
+	// whether a cascade of the sun shadows keeps the map it was drawn into in an earlier frame instead of being drawn in this one
+	// (gfx.shadow.cascade.interval): not the nearest one, drawn at most the interval of frames ago, not in its turn (the far
+	// cascades take turns, one of them a frame), and the map still holds all of the slice of the view the cascade has now.
+	// Drawnframe: the frame the map was drawn in, none when it holds nothing usable; Drawn: the camera it was drawn with;
+	// Slice: the corners of the slice of this frame (setup_pass(), around Camera in world axes)
+	static bool keep_cascade(std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe, opengl_camera const &Drawn, std::vector<glm::vec4> const &Slice, glm::dvec3 const &Camera);
 
   private:
 	// a measurement on its way back, kept by its number

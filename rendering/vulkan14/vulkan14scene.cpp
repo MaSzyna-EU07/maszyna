@@ -1834,7 +1834,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			draw.depthskip = (draw.program == nullptr);
 			return;
 		}
-		if (prepassclass == 2)
+		if ((prepassclass == 2) && (false == texture_passes_alpha_test(materialtextures[0])))
 		{
 			// a texture which isn't there (yet) would leave the one bound before to the alpha test
 			if (materialtextures[0] == null_handle)
@@ -1923,13 +1923,18 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 texture_handle vulkan14_renderer::Indirect_Shadow_Texture(material_handle const Material) const
 {
 	auto const texture{gfx::scene_walk::Indirect_Shadow_Texture(Material)};
-	if (auto const &main{m_main != nullptr ? *m_main : *this}; (texture == null_handle) || (false == main.m_shadowskipalphatest))
+	return (texture_passes_alpha_test(texture) ? null_handle : texture);
+}
+
+bool vulkan14_renderer::texture_passes_alpha_test(texture_handle const Texture) const
+{
+	if (auto const &main{m_main != nullptr ? *m_main : *this}; (Texture == null_handle) || (false == main.m_shadowskipalphatest))
 	{
-		return texture;
+		return false;
 	}
 	// a texture not made yet keeps the test: what it holds isn't known
-	auto const &source{static_cast<vk14::vulkan14_texture const &>(m_context->textures->texture(texture))};
-	return ((source.resident() && source.passes_alpha_test()) ? null_handle : texture);
+	auto const &source{static_cast<vk14::vulkan14_texture const &>(m_context->textures->texture(Texture))};
+	return (source.resident() && source.passes_alpha_test());
 }
 
 opengl_material const &vulkan14_renderer::walk_material_data(material_handle const Material) const

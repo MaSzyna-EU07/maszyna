@@ -598,32 +598,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
 	// whether the prepass of the class draws the draw, and with which diffuse texture (class 2)
 	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) {
-		auto const &entry{m_indirectdraws[Index]};
-		if ((entry.blending) || (entry.ubs.opacity < 0.f))
-		{
-			return false;
-		}
-		if ((entry.type != GL_TRIANGLES) && (entry.type != GL_TRIANGLE_STRIP) && (entry.type != GL_TRIANGLE_FAN))
-		{
-			return false;
-		}
-		if (prepass_class(entry.material) != Prepassclass)
-		{
-			return false;
-		}
-		Texture = null_handle;
-		if (Prepassclass == 2)
-		{
-			// the diffuse texture of the colour pass, the same choice as walk_material() makes
-			auto const &material{m_materials.material(entry.material)};
-			auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(entry.submodel))};
-			if (textures[0] == null_handle)
-			{
-				return false;
-			}
-			Texture = textures[0];
-		}
-		return true;
+		return prepass_draw_class(m_indirectdraws[Index], Texture) == Prepassclass;
 	};
 	// inside the colour pass the depth goes a little farther than the surface, without the colour (the depth pass of the scene has
 	// its own state)
@@ -690,6 +665,39 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		draw.depthBias = -1;
 	}
 	return counts;
+}
+
+// the program of the depth prepass which draws a recorded draw (prepass_class()), 0 for none, with the diffuse texture of the alpha
+// test for class 2. a texture every texel of which passes the test goes to the program without it (texture_passes_alpha_test())
+int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_handle &Texture)
+{
+	Texture = null_handle;
+	if ((Entry.blending) || (Entry.ubs.opacity < 0.f))
+	{
+		return 0;
+	}
+	if ((Entry.type != GL_TRIANGLES) && (Entry.type != GL_TRIANGLE_STRIP) && (Entry.type != GL_TRIANGLE_FAN))
+	{
+		return 0;
+	}
+	auto const prepassclass{prepass_class(Entry.material)};
+	if (prepassclass != 2)
+	{
+		return prepassclass;
+	}
+	// the diffuse texture of the colour pass, the same choice as walk_material() makes
+	auto const &material{m_materials.material(Entry.material)};
+	auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(Entry.submodel))};
+	if (textures[0] == null_handle)
+	{
+		return 0;
+	}
+	if (texture_passes_alpha_test(textures[0]))
+	{
+		return 1;
+	}
+	Texture = textures[0];
+	return 2;
 }
 
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
