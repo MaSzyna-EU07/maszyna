@@ -3825,7 +3825,7 @@ bool editor_mode::save()
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
         journal_saved(result.files, result.previous);
-        m_saved_state = history_state();
+        mark_saved();
     }
     if (result.success && controls)
         m_turntable_included = true;

@@ -79,7 +79,7 @@ TEST_CASE("scenery journal: the description is kept beside the scenery, and an e
 {
 	scratch_folder folder;
 	auto const scenario{folder.path / "test.scn"};
-	CHECK(scenery_journal::read_notes(scenario).empty());
+	CHECK(scenery_journal::read_notes(scenario) == std::string{});
 	CHECK(scenery_journal::write_notes(scenario, "the station to finish\nsignals missing"));
 	CHECK(scenery_journal::read_notes(scenario) == "the station to finish\nsignals missing");
 	CHECK(fs::exists(folder.path / "test.scn.notes.txt"));
@@ -178,6 +178,31 @@ TEST_CASE("scenery journal: the definitions of two versions of a file compared b
 	CHECK(std::ranges::none_of(counts, [](auto const &Count) { return Count.kind == "events" || Count.kind == "includes"; }));
 	CHECK(counts.front().kind == "tracks");
 	CHECK(scenery_journal::describe(counts).starts_with("tracks: +2, -1, changed 1\nmodels: +2, -1"));
+}
+
+TEST_CASE("scenery journal: an event launcher and a power source end with a bare end, as the loader reads them")
+{
+	// before: an event launcher took in the tokens up to the next endevent, a power source those up to the next endtraction
+	std::string const old{
+	    "node -1 0 l1 eventlauncher 0 0 0 10 none 0 ev1 end\n"
+	    "event ev1 multiple 0 none a b endevent\n"
+	    "node -1 0 ps1 tractionpowersource 0 0 0 3000 600 10 0.2 0.2 0.1 end\n"
+	    "node -1 0 w1 traction none 0 endtraction\n"
+	    "node -1 0 t1 track normal 50 endtrack\n"};
+	std::string const now{
+	    "node -1 0 l1 eventlauncher 0 0 0 20 none 0 ev1 end\n"
+	    "event ev1 multiple 0 none a b endevent\n"
+	    "node -1 0 ps1 tractionpowersource 0 0 0 3000 600 10 0.2 0.2 0.1 end\n"
+	    "node -1 0 w1 traction none 0 endtraction\n"
+	    "node -1 0 t1 track normal 50 endtrack\n"
+	    "node -1 0 t2 track normal 40 endtrack\n"};
+	auto const counts{scenery_journal::compare(old, now)};
+	auto const launchers{count_of(counts, "event launchers")};
+	CHECK(launchers.changed == 1);
+	CHECK(launchers.added == 0);
+	CHECK(count_of(counts, "tracks").added == 1);
+	// the event, the power source and the wire are the same in both: not listed
+	CHECK(std::ranges::none_of(counts, [](auto const &Count) { return Count.kind == "events" || Count.kind == "catenary power" || Count.kind == "catenary"; }));
 }
 
 TEST_CASE("scenery journal: the changes since the last version are counted from the files waiting")

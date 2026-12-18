@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/sceneryJournal.hpp"
 
+#include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 
@@ -266,9 +267,26 @@ char const *node_kind(std::string const &Type)
 	return found == kinds.end() ? "other nodes" : found->second;
 }
 
-// a token closing a node of Type: "endtrack" for track, "endtri" for triangles, "endline" for lines...
+// the token closing a node of Type, as the loader has them (state_serializer::preview_include): "endtrack" for track, "endtri" for
+// triangles, and a bare "end" for an event launcher and a power source
+std::string_view node_end(std::string_view Type)
+{
+	static std::map<std::string, std::string, std::less<>> const ends{
+	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"},
+	    {"spawn", "endspawn"}, {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"},
+	    {"tractionpowersource", "end"}, {"model", "endmodel"}, {"triangles", "endtri"}, {"triangle_strip", "endtri"},
+	    {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
+	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
+	    {"powerpole", "endpowerpole"}};
+	auto const found{ends.find(Type)};
+	return found == ends.end() ? std::string_view{} : std::string_view{found->second};
+}
+
+// a token closing a node of Type. a type the loader doesn't list is closed by "end" and its own name, or the beginning of it
 bool closes_node(std::string const &Token, std::string const &Type)
 {
+	if (auto const end{node_end(Type)}; false == end.empty())
+		return Token == end;
 	if (false == Token.starts_with("end") || Token.size() == 3)
 		return false;
 	auto const rest{std::string_view{Token}.substr(3)};
@@ -430,9 +448,11 @@ std::filesystem::path history_folder(std::filesystem::path const &Scenario)
 	return path;
 }
 
-std::string read_notes(std::filesystem::path const &Scenario)
+std::optional<std::string> read_notes(std::filesystem::path const &Scenario)
 {
-	return read_text(notes_file(Scenario)).value_or(std::string{});
+	if (false == present(notes_file(Scenario)))
+		return std::string{};
+	return read_text(notes_file(Scenario));
 }
 
 bool write_notes(std::filesystem::path const &Scenario, std::string_view Notes)
@@ -532,7 +552,16 @@ std::vector<entry> entries(std::filesystem::path const &Scenario)
 		std::error_code status;
 		if (false == item->is_directory(status))
 			continue;
-		auto const number{entry_number(item->path().filename().string())};
+		// a name the code page can't hold isn't the name of an entry: string() would throw on it on Windows
+		int number{0};
+		try
+		{
+			number = entry_number(item->path().filename().string());
+		}
+		catch (std::exception const &)
+		{
+			continue;
+		}
 		if (number == 0)
 			continue;
 		if (auto read{read_entry(item->path(), number)}; read.has_value())
@@ -568,9 +597,13 @@ bool restore(std::filesystem::path const &Scenario, std::filesystem::path const 
 		Error = say("the journal keeps no file of entry #{}", Number);
 		return false;
 	}
-	// the state left now is kept first, whatever made it, the files waiting for a version with it
-	std::string ignored;
-	record(Scenario, Folder, say("the state before going back to #{}", Number), touched, ignored);
+	// the state left now is kept first, whatever made it, the files waiting for a version with it. a state which couldn't be kept
+	// isn't overwritten: nothing is brought back then
+	if (std::string kept; record(Scenario, Folder, say("the state before going back to #{}", Number), touched, kept) == 0)
+	{
+		Error = kept.empty() ? say("the journal keeps no file of entry #{}", Number) : kept;
+		return false;
+	}
 	for (auto const &[name, source] : plan)
 	{
 		if (false == copy_into(source, Folder / name))
@@ -579,7 +612,9 @@ bool restore(std::filesystem::path const &Scenario, std::filesystem::path const 
 			return false;
 		}
 	}
-	record(Scenario, Folder, say("back to the state of #{}", Number), touched, ignored);
+	// the files are back already: an entry of it which couldn't be written is told in the log, the step itself is done
+	if (std::string after; record(Scenario, Folder, say("back to the state of #{}", Number), touched, after) == 0 && false == after.empty())
+		WriteLog(std::format("Editor: the journal has no entry of going back to #{}: {}", Number, after), logtype::generic);
 	return true;
 }
 

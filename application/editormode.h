@@ -1257,9 +1257,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool confirming{false}; // the second step: what is written, the last word before it is
 		std::string since; // the version the changes are counted from, or that this is the first one
 		std::string suggestion;
-		std::array<char, 8192> text{};
-		std::array<char, 4096> notes{};
+		std::string text;
+		std::string notes;
+		std::optional<std::string> notes_read; // the description as the file had it, nothing if it couldn't be read
 		bool notes_open{false};
+		int number{0}; // of the version to be made
 		std::vector<std::string> files; // waiting for the version, saved already
 		std::string error;
 	};
@@ -1269,9 +1271,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_save_version_confirm();
 	void save_version_prepare();
 	bool save_version();
-	// what isn't saved: the history since the last save, by the serial of its last step and its length
+	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
+	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
+	struct history_watch
+	{
+		std::uint64_t serial{0};
+		std::size_t size{0};
+		std::size_t changes{0};
+		bool operator==(history_watch const &) const = default;
+	};
+	mutable history_watch m_history_seen;
+	mutable std::uint64_t m_edits{0};
+	std::optional<std::uint64_t> m_saved_edits;
 	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
 	std::pair<std::uint64_t, std::size_t> history_state() const;
+	void watch_history() const;
+	void mark_saved();
 	bool unsaved() const;
 	// the editor closing with what isn't saved: asked about, then confirmed (also by Open, New scenery and going back to a version,
 	// which ask themselves)

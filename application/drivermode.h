@@ -51,6 +51,9 @@ public:
     bool is_command_processor() const override;
     void begin_render() override;
     void end_render() override;
+    // the editor opened over this mode. push_mode() doesn't call exit() of the mode it covers, so the singing of the rails is
+    // stopped here: its loops would go on playing in the editor, and the scenery may change there
+    void push_editor(); // also when a quit finds the editor beneath with changes not saved
 
 private:
     void update_simulation(double deltatime);
@@ -106,9 +109,6 @@ private:
     };
 
 // methods
-    // the editor opened over this mode. push_mode() doesn't call exit() of the mode it covers, so the singing of the rails is
-    // stopped here: its loops would go on playing in the editor, and the scenery may change there
-    void push_editor();
     void update_camera( const double Deltatime );
     double shake_fraction() const;
     // handles vehicle change flag

@@ -25682,6 +25682,9 @@ msgstr "Napisz, co się zmieniło: bez tego wersja nie powstanie."
 msgid "Description of the scenery (for you; the simulator doesn't read it)"
 msgstr "Opis scenerii (dla ciebie; symulator go nie czyta)"
 
+msgid "The description couldn't be read: it is left as it is."
+msgstr "Opisu nie udało się odczytać: zostaje taki, jaki jest."
+
 msgid "Next..."
 msgstr "Dalej..."
 

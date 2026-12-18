@@ -57,7 +57,8 @@ struct change_count
 std::filesystem::path notes_file(std::filesystem::path const &Scenario);
 std::filesystem::path history_folder(std::filesystem::path const &Scenario);
 
-std::string read_notes(std::filesystem::path const &Scenario);
+// empty without a description; nothing if there is one which couldn't be read
+std::optional<std::string> read_notes(std::filesystem::path const &Scenario);
 // an empty description removes the file
 bool write_notes(std::filesystem::path const &Scenario, std::string_view Notes);
 
