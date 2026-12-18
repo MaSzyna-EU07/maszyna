@@ -247,9 +247,10 @@ TController::pick_optimal_speed( double const Range ) {
 
     // Ra 2F1I: wyłączyć kiedyś to uśrednianie i przeanalizować skanowanie, czemu migocze
     if( AccDesired > EU07_AI_NOACCELERATION ) { // hamowania lepeiej nie uśredniać
-        AccDesired = fAccDesiredAv =
+        fAccDesiredAv =
             0.2 * AccDesired +
             0.8 * fAccDesiredAv; // uśrednione, żeby ograniczyć migotanie
+        AccDesired = fAccDesiredAv;
     }
     if( VelDesired == 0.0 ) {
         // Ra 2F1J: jeszcze jedna prowizoryczna łatka

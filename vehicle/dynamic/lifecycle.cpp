@@ -90,18 +90,28 @@ TDynamicObject::TDynamicObject() {
     NoVoltTime = 0;
     mdModel = nullptr;
     mdKabina = nullptr;
-    smWahacze[0] = smWahacze[1] = smWahacze[2] = smWahacze[3] = nullptr;
+    smWahacze[3] = nullptr;
+    smWahacze[2] = smWahacze[3];
+    smWahacze[1] = smWahacze[2];
+    smWahacze[0] = smWahacze[1];
     fWahaczeAmp = 0;
     smBrakeMode = nullptr;
     smLoadMode = nullptr;
     mdLoad = nullptr;
     mdLowPolyInt = nullptr;
-    smBuforLewy[0] = smBuforLewy[1] = nullptr;
-    smBuforPrawy[0] = smBuforPrawy[1] = nullptr;
-    smBogie[0] = smBogie[1] = nullptr;
-	bogieRot[0] = bogieRot[1] = glm::dvec3(0, 0, 0);
+    smBuforLewy[1] = nullptr;
+    smBuforLewy[0] = smBuforLewy[1];
+    smBuforPrawy[1] = nullptr;
+    smBuforPrawy[0] = smBuforPrawy[1];
+    smBogie[1] = nullptr;
+    smBogie[0] = smBogie[1];
+	bogieRot[1] = glm::dvec3(0, 0, 0);
+	bogieRot[0] = bogieRot[1];
 	modelRot = glm::dvec3(0, 0, 0);
-    cp1 = cp2 = sp1 = sp2 = 0;
+    sp2 = 0;
+    sp1 = sp2;
+    cp2 = sp1;
+    cp1 = cp2;
     iDirection = 1; // stoi w kierunku tradycyjnym (0, gdy jest odwrócony)
     iAxleFirst = 0; // numer pierwszej osi w kierunku ruchu (przełączenie
     // następuje, gdy osie sa na
@@ -359,9 +369,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                     float rnd = static_cast<float>( Random(100) );
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
-                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1] =
+                        physics->brakes.config.cylinders.leverRatio[1] =
                             (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
                             2;
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
                     }
                     else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
                     {

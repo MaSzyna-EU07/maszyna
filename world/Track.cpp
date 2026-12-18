@@ -77,7 +77,8 @@ void init_switch_piece( TSegment &Segment, segment_data const &Piece, bool const
     if( Piece.radius == 0.f
      && ( glm::length2( ( p1 + p1 + p2 ) / 3.0 - p1 - cp1 ) < sq( 0.02 )
        || glm::length2( ( p1 + p2 + p2 ) / 3.0 - p2 - cp2 ) < sq( 0.02 ) ) ) {
-        cp1 = cp2 = glm::dvec3( 0, 0, 0 );
+        cp2 = glm::dvec3( 0, 0, 0 );
+        cp1 = cp2;
     }
     auto const straight { cp1 == glm::dvec3() && cp2 == glm::dvec3() };
     auto segsize { 10.0 };
@@ -137,7 +138,9 @@ TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
     pNexts[1] = nullptr;
     pPrevs[0] = nullptr;
     pPrevs[1] = nullptr;
-    fOffset1 = fOffset = fDesiredOffset = -fOffsetDelay; // położenie zasadnicze
+    fDesiredOffset = -fOffsetDelay;
+    fOffset = fDesiredOffset;
+    fOffset1 = fOffset; // położenie zasadnicze
     fOffset2 = 0.f; // w zasadniczym wewnętrzna iglica dolega
     Segments[0] = std::make_shared<TSegment>(owner); // z punktu 1 do 2
     Segments[1] = std::make_shared<TSegment>(owner); // z punktu 3 do 4 (1=3 dla zwrotnic; odwrócony dla skrzyżowań, ewentualnie 1=4)
@@ -975,7 +978,8 @@ void TTrack::init_segments( bool const Initial ) {
 
         if( straightened( p1, cp1, p2 ) ) {
             // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-			cp1 = cp2 = glm::dvec3(0, 0, 0);
+			cp2 = glm::dvec3(0, 0, 0);
+			cp1 = cp2;
         }
 
         if( fRadius != 0 ) {
@@ -1071,7 +1075,8 @@ void TTrack::init_segments( bool const Initial ) {
 			// length2 is better than length for comparing because it does not require sqrt function
             if( straightened( p1, cp1, p2 ) ) {
                 // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp1 = cp2 = glm::dvec3(0, 0, 0);
+				cp2 = glm::dvec3(0, 0, 0);
+				cp1 = cp2;
             }
         }
 
@@ -1135,7 +1140,8 @@ void TTrack::init_segments( bool const Initial ) {
 			// length2 is better than length for comparing because it does not require sqrt function
             if( straightened( p3, cp3, p4 ) ) {
                 // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp3 = cp4 = glm::dvec3(0, 0, 0);
+				cp4 = glm::dvec3(0, 0, 0);
+				cp3 = cp4;
             }
         }
 
@@ -1935,7 +1941,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             std::array<double, 4> a; // kąty osi ulic wchodzących
 			std::array<glm::dvec3, 4> p; // punkty się przydadzą do obliczeń
             // na razie połowa odległości pomiędzy Point1 i Point2, potem się dopracuje
-            a[0] = a[1] = 0.5; // parametr do poszukiwania przecięcia łuków
+            a[1] = 0.5;
+            a[0] = a[1]; // parametr do poszukiwania przecięcia łuków
             // modyfikować a[0] i a[1] tak, aby trafić na przecięcie odcinka 34
             p[0] = SwitchExtension->Segments[0]->FastGetPoint(a[0]); // współrzędne środka pierwszego odcinka
             p[1] = SwitchExtension->Segments[1]->FastGetPoint(a[1]); //-//- drugiego
@@ -2293,7 +2300,8 @@ bool TTrack::Switch(int i, float const t, float const d)
             { // 1: rozłączenie sąsiednich torów od obrotnicy
                 detachNeighbour( trPrev, iPrevDirection ); // tor od Point1 obrotnicy
                 detachNeighbour( trNext, iNextDirection ); // tor od Point2 obrotnicy
-                trNext = trPrev = nullptr; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
+                trPrev = nullptr;
+                trNext = trPrev; // na końcu rozłączamy obrotnicę (wkaźniki do sąsiadów już niepotrzebne)
                 fVelocity = 0.0; // AI, nie ruszaj się!
                 // the ends leave the lookup directories of their cells before they move, as they're registered there
                 node_ends::TableReleased( *simulation::Region, this );
