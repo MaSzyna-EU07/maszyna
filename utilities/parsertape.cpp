@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace parser_tape {
 
@@ -18,17 +19,21 @@ namespace {
 
 constexpr std::uint8_t tape_version{3};
 // the fields of a token's state which differ from the state before it
-constexpr std::uint8_t changed_file{1};
-constexpr std::uint8_t changed_line{2};
-constexpr std::uint8_t changed_line_main{4};
-constexpr std::uint8_t changed_begin{8};
-constexpr std::uint8_t changed_end{16};
-constexpr std::uint8_t layer_file_bit{32};
+constexpr std::byte changed_file{1};
+constexpr std::byte changed_line{2};
+constexpr std::byte changed_line_main{4};
+constexpr std::byte changed_begin{8};
+constexpr std::byte changed_end{16};
+constexpr std::byte layer_file_bit{32};
 // what an include entry says of its file
-constexpr std::uint8_t include_placed{1};
-constexpr std::uint8_t include_templated{2};
-constexpr std::uint8_t include_parameters{4};
-constexpr std::uint8_t include_empty{8};
+constexpr std::byte include_placed{1};
+constexpr std::byte include_templated{2};
+constexpr std::byte include_parameters{4};
+constexpr std::byte include_empty{8};
+
+bool has_flag(std::byte const Flags, std::byte const Flag) {
+	return (Flags & Flag) != std::byte{0};
+}
 
 void put_varint(std::string &Output, std::uint64_t Value) {
 	while (Value >= 0x80) {
@@ -55,19 +60,20 @@ public:
 
 	bool ok() const { return m_ok; }
 	void fail() { m_ok = false; }
-	std::uint8_t byte() {
+	std::byte raw_byte() {
 		if (m_position >= m_bytes.size()) {
 			m_ok = false;
-			return 0;
+			return std::byte{0};
 		}
-		return static_cast<std::uint8_t>(m_bytes[m_position++]);
+		return static_cast<std::byte>(m_bytes[m_position++]);
 	}
+	std::uint8_t byte() { return std::to_integer<std::uint8_t>(raw_byte()); }
 	std::uint64_t varint() {
 		std::uint64_t value{0};
 		for (int shift = 0; shift < 64 && m_ok; shift += 7) {
-			auto const next{byte()};
-			value |= static_cast<std::uint64_t>(next & 0x7F) << shift;
-			if ((next & 0x80) == 0)
+			auto const next{raw_byte()};
+			value |= std::to_integer<std::uint64_t>(next & std::byte{0x7F}) << shift;
+			if (!has_flag(next, std::byte{0x80}))
 				return value;
 		}
 		m_ok = false;
@@ -114,7 +120,7 @@ state get_full_state(decoder &Input) {
 
 // the state of a token, as its differences from the state before
 void put_state(std::string &Output, state const &State, state const &Previous, std::size_t const Length) {
-	std::uint8_t flags{0};
+	std::byte flags{0};
 	if (State.file != Previous.file)
 		flags |= changed_file;
 	if (State.line != Previous.line)
@@ -128,36 +134,36 @@ void put_state(std::string &Output, state const &State, state const &Previous, s
 	if (State.layer_file)
 		flags |= layer_file_bit;
 	Output.push_back(static_cast<char>(flags));
-	if ((flags & changed_file) != 0)
+	if (has_flag(flags, changed_file))
 		put_varint(Output, State.file);
-	if ((flags & changed_line) != 0)
+	if (has_flag(flags, changed_line))
 		put_signed(Output, static_cast<std::int64_t>(State.line) - static_cast<std::int64_t>(Previous.line));
-	if ((flags & changed_line_main) != 0)
+	if (has_flag(flags, changed_line_main))
 		put_signed(Output, static_cast<std::int64_t>(State.line_main) - static_cast<std::int64_t>(Previous.line_main));
-	if ((flags & changed_begin) != 0)
+	if (has_flag(flags, changed_begin))
 		put_signed(Output, static_cast<std::int64_t>(State.begin - Previous.end));
-	if ((flags & changed_end) != 0)
+	if (has_flag(flags, changed_end))
 		put_signed(Output, static_cast<std::int64_t>(State.end - State.begin));
 }
 
 state get_state(decoder &Input, state const &Previous, std::size_t const Length, std::size_t const Files) {
-	auto const flags{Input.byte()};
+	auto const flags{Input.raw_byte()};
 	state result{Previous};
 	result.begin = Previous.end;
-	result.layer_file = (flags & layer_file_bit) != 0;
-	if ((flags & changed_file) != 0) {
+	result.layer_file = has_flag(flags, layer_file_bit);
+	if (has_flag(flags, changed_file)) {
 		// an index beyond the table of files is a broken tape, which the reader tells by the index
 		auto const file{Input.varint()};
 		result.file = file < Files ? static_cast<std::uint32_t>(file) : static_cast<std::uint32_t>(Files);
 	}
-	if ((flags & changed_line) != 0)
+	if (has_flag(flags, changed_line))
 		result.line = static_cast<std::size_t>(static_cast<std::int64_t>(Previous.line) + Input.signed_value());
-	if ((flags & changed_line_main) != 0)
+	if (has_flag(flags, changed_line_main))
 		result.line_main = static_cast<int>(Previous.line_main + Input.signed_value());
-	if ((flags & changed_begin) != 0)
+	if (has_flag(flags, changed_begin))
 		result.begin = Previous.end + static_cast<std::streamoff>(Input.signed_value());
 	result.end = result.begin + static_cast<std::streamoff>(Length);
-	if ((flags & changed_end) != 0)
+	if (has_flag(flags, changed_end))
 		result.end = result.begin + static_cast<std::streamoff>(Input.signed_value());
 	return result;
 }
@@ -168,16 +174,16 @@ include_entry get_include(decoder &Input, std::size_t const Files) {
 	auto const file{Input.varint()};
 	result.begin = Input.signed_value();
 	result.end = Input.signed_value();
-	auto const flags{Input.byte()};
+	auto const flags{Input.raw_byte()};
 	// an index beyond the table of files leaves the entry broken, as one of a token
 	if (parent >= Files || file >= Files)
 		Input.fail();
 	result.parent = static_cast<std::uint32_t>(parent);
 	result.file = static_cast<std::uint32_t>(file);
-	result.placed = (flags & include_placed) != 0;
-	result.templated = (flags & include_templated) != 0;
-	result.parameters = (flags & include_parameters) != 0;
-	result.empty = (flags & include_empty) != 0;
+	result.placed = has_flag(flags, include_placed);
+	result.templated = has_flag(flags, include_templated);
+	result.parameters = has_flag(flags, include_parameters);
+	result.empty = has_flag(flags, include_empty);
 	return result;
 }
 
@@ -256,7 +262,7 @@ void writer::include(std::string_view const Parent, std::string_view const File,
 	put_varint(m_bytes, Entry.file);
 	put_signed(m_bytes, Entry.begin);
 	put_signed(m_bytes, Entry.end);
-	std::uint8_t flags{0};
+	std::byte flags{0};
 	if (Entry.placed)
 		flags |= include_placed;
 	if (Entry.templated)
