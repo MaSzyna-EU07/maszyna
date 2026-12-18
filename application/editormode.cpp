@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/debugwindows.h"
 #include "world/TrackPoint.h"
 #include "world/TrackSleepers.h"
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -349,7 +350,7 @@ namespace
             ages.emplace_back(record.second.used);
         for (auto const &record : ground_models)
             ages.emplace_back(record.second.used);
-        std::sort(ages.begin(), ages.end());
+        std::ranges::sort(ages);
         // the older half goes, except for what the current question needed
         auto const threshold = std::min(ages[ages.size() / 2], ground_question - 1);
         for (auto record = ground_shapes.begin(); record != ground_shapes.end();)
@@ -970,18 +971,18 @@ void editor_mode::nullify_history_pointers(scene::basic_node *node)
             if (copy.model == node)
                 copy.model = nullptr;
         }
-        s.infra.erase(std::remove_if(s.infra.begin(), s.infra.end(), followed), s.infra.end());
+        std::erase_if(s.infra, followed);
     }
 
     for (auto &s : g_redo)
     {
         if (s.node_ptr == node)
             s.node_ptr = nullptr;
-        s.infra.erase(std::remove_if(s.infra.begin(), s.infra.end(), followed), s.infra.end());
+        std::erase_if(s.infra, followed);
     }
 
     // deleted nodes drop out of the selection and their group
-    m_selection.erase(std::remove(m_selection.begin(), m_selection.end(), node), m_selection.end());
+    std::erase(m_selection, node);
     scene::Groups.remove(node);
 
     // an array no longer follows its settings once the model it was made of is gone
@@ -1049,7 +1050,7 @@ void editor_mode::undo_last()
     {
         auto const joined{m_history.back().joined};
         undo_one();
-        if (m_node != nullptr && std::find(touched.begin(), touched.end(), m_node) == touched.end())
+        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
             touched.push_back(m_node);
         if (false == joined)
             break;
@@ -1272,7 +1273,7 @@ void editor_mode::redo_last()
     do
     {
         redo_one();
-        if (m_node != nullptr && std::find(touched.begin(), touched.end(), m_node) == touched.end())
+        if (m_node != nullptr && std::ranges::find(touched, m_node) == touched.end())
             touched.push_back(m_node);
     } while (false == g_redo.empty() && g_redo.back().joined);
     if (touched.size() > 1)
@@ -1637,7 +1638,7 @@ bool editor_mode::update()
             simulation::Instances.purge(retired.first);
         }
     }
-    m_retired.erase(std::remove_if(m_retired.begin(), m_retired.end(), [](std::pair<TAnimModel *, int> const &Retired) { return Retired.second <= 0; }), m_retired.end());
+    std::erase_if(m_retired, [](std::pair<TAnimModel *, int> const &Retired) { return Retired.second <= 0; });
 
     simulation::Region->update_sounds();
     audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
@@ -3163,7 +3164,7 @@ void editor_mode::render_orthophoto_ui()
 
 void editor_mode::draw_orthophoto()
 {
-    if (false == m_orthophoto.enabled() && std::none_of(m_wms.begin(), m_wms.end(), [](auto const &Layer) { return Layer->enabled(); }))
+    if (false == m_orthophoto.enabled() && std::ranges::none_of(m_wms, [](auto const &Layer) { return Layer->enabled(); }))
         return;
     // the camera was just published to the renderer (update_camera), so build the view from it rather than
     // from the renderer's previous frame; camera-relative rotation, same projection as the other overlays
@@ -3295,7 +3296,7 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
     if (any)
         fill_from_nearest(heights, found, side);
     else
-        std::fill(heights.begin(), heights.end(), m_terrain_baseheight);
+        std::ranges::fill(heights, m_terrain_baseheight);
     auto const added = m_streamer.add_chunk(Key.first, Key.second, Spacing, [&](double const X, double const Z) {
         auto const ix = static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / step), 0, cells));
         auto const iz = static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / step), 0, cells));
@@ -3446,11 +3447,11 @@ namespace
         };
         for (auto const &[key, section] : simulation::Region->all_sections())
         {
-            section->m_shapes.erase(std::remove_if(section->m_shapes.begin(), section->m_shapes.end(), dropping), section->m_shapes.end());
+            std::erase_if(section->m_shapes, dropping);
             for (auto &cell : section->m_cells)
             {
-                cell.m_shapesopaque.erase(std::remove_if(cell.m_shapesopaque.begin(), cell.m_shapesopaque.end(), dropping), cell.m_shapesopaque.end());
-                cell.m_shapestranslucent.erase(std::remove_if(cell.m_shapestranslucent.begin(), cell.m_shapestranslucent.end(), dropping), cell.m_shapestranslucent.end());
+                std::erase_if(cell.m_shapesopaque, dropping);
+                std::erase_if(cell.m_shapestranslucent, dropping);
             }
         }
         return dropped;
@@ -3614,7 +3615,7 @@ std::string editor_mode::convert_ground()
         {
             // the points of the grid hit the ground, the samples in between didn't; the nearest triangle covers the chunk
             counts[localmaterials.front()] = 1;
-            std::fill(paint.begin(), paint.end(), localmaterials.front());
+            std::ranges::fill(paint, localmaterials.front());
         }
         else
             fill_from_nearest(paint, painted, paintside);
@@ -3622,7 +3623,7 @@ std::string editor_mode::convert_ground()
         std::vector<std::pair<std::size_t, std::uint16_t>> ranking;
         for (auto const &count : counts)
             ranking.emplace_back(count.second, count.first);
-        std::sort(ranking.begin(), ranking.end(), [](auto const &A, auto const &B) { return A.first > B.first; });
+        std::ranges::sort(ranking, [](auto const &A, auto const &B) { return A.first > B.first; });
         if (ranking.size() > heightmap::max_chunk_layers)
             ranking.resize(heightmap::max_chunk_layers);
 
@@ -3716,8 +3717,8 @@ bool editor_mode::save()
     auto const same_file = [](std::string const &A, std::string const &B) {
         auto a{std::filesystem::path(A).lexically_normal().generic_string()};
         auto b{std::filesystem::path(B).lexically_normal().generic_string()};
-        std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-        std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+        std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+        std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
         return a == b;
     };
     // the catenary straight in the scenery files: the node entries of the changed ones go into the files of their layers anew
@@ -5200,7 +5201,7 @@ bool editor_mode::restart_editor(std::string const &Scenery)
 void editor_mode::render_open_scenery_popup()
 {
     auto const lower = [](std::string Text) {
-        std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+        std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
         return Text;
     };
     if (m_openscenery_asked)
@@ -5224,7 +5225,7 @@ void editor_mode::render_open_scenery_popup()
             if (entry->is_regular_file(status) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".scn" && name.front() != '$')
                 m_openscenery_list.emplace_back(name);
         }
-        std::sort(m_openscenery_list.begin(), m_openscenery_list.end(), [&](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
+        std::ranges::sort(m_openscenery_list, [&](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
         ImGui::OpenPopup(STR_C("Open scenery##restart"));
     }
     if (false == ImGui::BeginPopupModal(STR_C("Open scenery##restart"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -5296,7 +5297,7 @@ editor_mode::texture_offer editor_mode::terrain_texture_offer(char const *None)
             [this]() {
                 std::vector<texture_use> list;
                 auto const add = [&](std::string const &Name, char const *Note) {
-                    if (Name.empty() || Name == "none" || std::any_of(list.begin(), list.end(), [&](texture_use const &Use) { return Use.name == Name; }))
+                    if (Name.empty() || Name == "none" || std::ranges::any_of(list, [&](texture_use const &Use) { return Use.name == Name; }))
                         return;
                     list.push_back({null_handle, Name, 0, Note});
                 };
@@ -5355,7 +5356,7 @@ fill_store::area editor_mode::fill_settings() const
     else
         for (auto const *entry : ui()->nodebank().set_entries(m_fill_source))
             area.templates.push_back(*entry);
-    area.templates.erase(std::remove_if(area.templates.begin(), area.templates.end(), [](std::string const &Template) { return Template.empty(); }), area.templates.end());
+    std::erase_if(area.templates, [](std::string const &Template) { return Template.empty(); });
     return area;
 }
 

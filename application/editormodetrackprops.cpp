@@ -83,7 +83,7 @@ std::string decimal(double const Value, int const Digits)
 
 bool parse_number(std::string Text, double &Value)
 {
-	std::replace(Text.begin(), Text.end(), ',', '.');
+	std::ranges::replace(Text, ',', '.');
 	auto const *start{Text.c_str()};
 	char *end{nullptr};
 	Value = std::strtod(start, &end);
@@ -176,7 +176,7 @@ std::uint64_t material_image(material_handle const Material)
 
 std::string lowered(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
@@ -487,7 +487,7 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.iCategoryFlag & 15) == 1; };
 		property.choices = {"No profile", "S60 (60E1)", "UIC60", "S49 (49E1)", "S42", "S39", "S30 PN", "S30 DIN", "S24", "S20", "S18", "S14", "S10", "R65", "Ri60N", "LK1"};
 		property.get = [](TTrack const &Track) {
-			auto const at{std::find_if(std::begin(profiles), std::end(profiles), [&](char const *Name) { return Track.m_profile1.first == Name; })};
+			auto const at{std::ranges::find_if(profiles, [&](char const *Name) { return Track.m_profile1.first == Name; })};
 			return at != std::end(profiles) ? std::to_string(at - std::begin(profiles)) : Track.m_profile1.first;
 		};
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -692,7 +692,7 @@ std::vector<track_property> make_properties()
 			return result;
 		};
 		auto const index_of = [](std::vector<std::string> const &Models, std::string const &Name) {
-			auto const found{std::find(Models.begin(), Models.end(), Name)};
+			auto const found{std::ranges::find(Models, Name)};
 			return found == Models.end() ? 0 : static_cast<int>(found - Models.begin()) + 1;
 		};
 		{
@@ -862,7 +862,7 @@ value_counts values_of(track_property const &Property, std::vector<TTrack *> con
 		if (track != nullptr && false == track->m_editorremoved && Property.applies(*track))
 			++counted[Property.get(*track)];
 	value_counts result(counted.begin(), counted.end());
-	std::stable_sort(result.begin(), result.end(), [](auto const &Left, auto const &Right) { return Left.second > Right.second; });
+	std::ranges::stable_sort(result, [](auto const &Left, auto const &Right) { return Left.second > Right.second; });
 	return result;
 }
 
@@ -992,7 +992,7 @@ void editor_mode::select_tracks(std::vector<TTrack *> const &Tracks)
 	// the tracks may be the set itself
 	std::vector<TTrack *> tracks;
 	for (auto *track : Tracks)
-		if (track != nullptr && false == track->m_editorremoved && std::find(tracks.begin(), tracks.end(), track) == tracks.end())
+		if (track != nullptr && false == track->m_editorremoved && std::ranges::find(tracks, track) == tracks.end())
 			tracks.push_back(track);
 	m_track_set.clear();
 	if (tracks.size() >= 2)
@@ -1185,7 +1185,7 @@ void editor_mode::track_textures_scan()
 		for (auto const &[material, count] : counted)
 			if (material != null_handle)
 				list.push_back({material, editor_track::material_name(material), count, format(STR_C("In this scenery: %s"), tracks_count(static_cast<std::size_t>(count)).c_str())});
-		std::stable_sort(list.begin(), list.end(), [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
+		std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	}
 }
 
@@ -1281,7 +1281,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	item_tooltip("Shows only the textures whose names hold all the words typed; Enter chooses the first one found");
 	auto const words{words_of(lowered(filter.data()))};
 	auto const matches = [&](std::string const &Lowered) {
-		return std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
+		return std::ranges::all_of(words, [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
 	};
 	// those in use first, then every other one of the folder
 	std::vector<texture_use const *> used;
@@ -1329,7 +1329,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	else
 	{
 		ImGui::TextUnformatted(shown.c_str());
-		auto const use{std::find_if(m_texture_used.begin(), m_texture_used.end(), [&](texture_use const &Use) { return Use.name == shown; })};
+		auto const use{std::ranges::find_if(m_texture_used, [&](texture_use const &Use) { return Use.name == shown; })};
 		auto const isset{false == Mixed && lowered(shown) == current};
 		if (use != m_texture_used.end())
 			ImGui::TextDisabled("%s", use->note.c_str());

@@ -86,7 +86,7 @@ alignment::trace_stretch turned_round(alignment::trace_stretch const &Fit)
 		// the arcs from the far end: the first one of the vertex, then its arcs, each with the transition before it
 		std::vector<alignment::compound_arc> arcs{{curve.radius, 0.0, curve.share, curve.first_cant}};
 		arcs.insert(arcs.end(), curve.arcs.begin(), curve.arcs.end());
-		std::reverse(arcs.begin(), arcs.end());
+		std::ranges::reverse(arcs);
 		// the transition between two arcs moves to the arc after it the other way round
 		for (std::size_t i = arcs.size(); i-- > 1;)
 			arcs[i].transition = arcs[i - 1].transition;
@@ -97,7 +97,7 @@ alignment::trace_stretch turned_round(alignment::trace_stretch const &Fit)
 	}
 	if (false == result.offsets.empty())
 		result.offsets.pop_back();
-	std::reverse(result.offsets.begin(), result.offsets.end());
+	std::ranges::reverse(result.offsets);
 	result.leaving = -Fit.leaving;
 	return result;
 }
@@ -807,7 +807,7 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 				continue;
 			std::vector<segment_data> pieces{path.pieces.empty() ? std::vector<segment_data>{path} : path.pieces};
 			if (atend)
-				std::reverse(pieces.begin(), pieces.end());
+				std::ranges::reverse(pieces);
 			for (auto const &piece : pieces)
 				back.push_back({bezier{piece}.plan_length(), atend ? curvature_at(piece, 1.0) : -curvature_at(piece, 0.0), atend ? curvature_at(piece, 0.0) : -curvature_at(piece, 1.0)});
 		}
@@ -875,7 +875,7 @@ std::vector<segment_data> editor_mode::join_pieces(TTrack const *From, editor_tr
 	Length = result.length;
 	std::vector<std::string> notes;
 	for (auto const &warning : result.warnings)
-		if (m_join_radius > 0.0 || std::find(result.radius_warnings.begin(), result.radius_warnings.end(), warning) == result.radius_warnings.end())
+		if (m_join_radius > 0.0 || std::ranges::find(result.radius_warnings, warning) == result.radius_warnings.end())
 			notes.push_back(warning);
 	if (result.kind == alignment::join_kind::bezier)
 		notes.insert(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));

@@ -238,7 +238,7 @@ bool joints_tool::joints_model()
 	auto shift{0.0};
 	if (false == m_ground.terrain_model_fitted() && false == known.empty())
 	{
-		std::nth_element(known.begin(), known.begin() + known.size() / 2, known.end());
+		std::ranges::nth_element(known, known.begin() + known.size() / 2);
 		if (std::abs(known[known.size() / 2]) > kUnfitted)
 			shift = known[known.size() / 2];
 	}
@@ -449,7 +449,7 @@ void joints_tool::update()
 		return;
 	if (state.model_waiting && false == joints_model())
 		return;
-	std::stable_sort(state.issues.begin(), state.issues.end(), [](joint_issue const &A, joint_issue const &B) {
+	std::ranges::stable_sort(state.issues, [](joint_issue const &A, joint_issue const &B) {
 		if (A.type != B.type)
 			return A.type < B.type;
 		return std::abs(A.value) > std::abs(B.value);
@@ -475,7 +475,7 @@ void joints_tool::joints_focus(int const Index)
 	state.selected = Index;
 	auto const &issue{state.issues[Index]};
 	auto const &paths{simulation::Paths.sequence()};
-	if (std::find(paths.begin(), paths.end(), issue.track) == paths.end() || issue.track->m_editorremoved)
+	if (std::ranges::find(paths, issue.track) == paths.end() || issue.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(issue.track);
 	m_selection.clear_track_point();
@@ -510,9 +510,9 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 	}
 	if (physics == nullptr)
 		return false;
-	if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == physics; }))
+	if (std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == physics; }))
 		States.emplace_back(physics, editor_track::capture(*physics));
-	if (std::find(Changed.begin(), Changed.end(), physics) == Changed.end())
+	if (std::ranges::find(Changed, physics) == Changed.end())
 		Changed.push_back(physics);
 	editor_track::snap_target target;
 	target.track = fixed;

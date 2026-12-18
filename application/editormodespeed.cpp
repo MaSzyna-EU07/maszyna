@@ -121,15 +121,15 @@ void speed_tool::update()
 	// the worst first: the violations, then the warnings, each by the largest excess of the speed set over the safe one
 	auto const excess = [&](speed_check::verdict const &Verdict) { return Verdict.set > 0.0 ? Verdict.set - Verdict.safe : state.options.top - Verdict.safe; };
 	auto const rank = [&](speed_check::verdict const &Verdict) { return Verdict.violated(state.options) ? 0 : Verdict.warned(state.options) ? 1 : 2; };
-	std::stable_sort(state.results.begin(), state.results.end(), [&](auto const &A, auto const &B) {
+	std::ranges::stable_sort(state.results, [&](auto const &A, auto const &B) {
 		auto const a{rank(A)};
 		auto const b{rank(B)};
 		if (a != b)
 			return a < b;
 		return a < 2 ? excess(A) > excess(B) : A.safe < B.safe;
 	});
-	auto const count{std::count_if(state.results.begin(), state.results.end(), [&](auto const &Verdict) { return Verdict.violated(state.options); })};
-	auto const warnings{std::count_if(state.results.begin(), state.results.end(), [&](auto const &Verdict) { return Verdict.warned(state.options); })};
+	auto const count{std::ranges::count_if(state.results, [&](auto const &Verdict) { return Verdict.violated(state.options); })};
+	auto const warnings{std::ranges::count_if(state.results, [&](auto const &Verdict) { return Verdict.warned(state.options); })};
 	state.status = format(STR_C("%zu paths checked, %d with the speed above what the geometry allows, %d switch branch warnings"), state.results.size(), static_cast<int>(count), static_cast<int>(warnings));
 	WriteLog("Editor: speed check - " + state.status, logtype::generic);
 }
@@ -156,7 +156,7 @@ void speed_tool::speed_focus(int const Index)
 	state.selected = Index;
 	auto const &verdict{state.results[Index]};
 	auto const &paths{simulation::Paths.sequence()};
-	if (std::find(paths.begin(), paths.end(), verdict.track) == paths.end() || verdict.track->m_editorremoved)
+	if (std::ranges::find(paths, verdict.track) == paths.end() || verdict.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(verdict.track);
 	m_view.focus_track(*verdict.track, verdict.path, verdict.position);
@@ -184,7 +184,7 @@ void speed_tool::speed_apply(std::vector<int> const &Indices, bool const Branche
 			++locked;
 			continue;
 		}
-		auto existing{std::find_if(changes.begin(), changes.end(), [&](change const &Change) { return Change.track == verdict.track; })};
+		auto existing{std::ranges::find_if(changes, [&](change const &Change) { return Change.track == verdict.track; })};
 		if (existing == changes.end())
 		{
 			changes.push_back({verdict.track, {speed_check::path_velocity(*verdict.track, 0), speed_check::path_velocity(*verdict.track, 1)}});

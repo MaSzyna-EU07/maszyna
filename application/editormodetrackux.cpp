@@ -350,7 +350,7 @@ void editor_mode::draw_track_labels() const
 	// gone along from its start
 	auto const row = [&](TTrack &Track, std::function<bool(TTrack const &, bool)> const &Belongs) {
 		std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
-		auto const known = [&](TTrack const *Other) { return std::any_of(run.begin(), run.end(), [&](auto const &Member) { return Member.first == Other; }); };
+		auto const known = [&](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
 		for (auto const throughend : {true, false})
 		{
 			TTrack *previous{&Track};
@@ -1622,7 +1622,7 @@ std::vector<double> editor_mode::typed_values() const
 {
 	std::vector<double> values;
 	std::string text{m_typed};
-	std::replace(text.begin(), text.end(), ',', '.');
+	std::ranges::replace(text, ',', '.');
 	std::size_t at{0};
 	while (at < text.size())
 	{
@@ -1696,7 +1696,7 @@ void editor_mode::typed_turn()
 
 bool editor_mode::in_track_set(TTrack const *Track) const
 {
-	return std::find(m_track_set.begin(), m_track_set.end(), Track) != m_track_set.end();
+	return std::ranges::find(m_track_set, Track) != m_track_set.end();
 }
 
 bool editor_mode::track_selected(TTrack const *Track) const
@@ -1706,7 +1706,7 @@ bool editor_mode::track_selected(TTrack const *Track) const
 
 void editor_mode::track_set_prune()
 {
-	m_track_set.erase(std::remove_if(m_track_set.begin(), m_track_set.end(), [](TTrack const *Track) { return Track == nullptr || Track->m_editorremoved; }), m_track_set.end());
+	std::erase_if(m_track_set, [](TTrack const *Track) { return Track == nullptr || Track->m_editorremoved; });
 	// the set is the selection only together with the selected track, another one chosen elsewhere ends it
 	if (false == m_track_set.empty() && false == in_track_set(selected_track()))
 		m_track_set.clear();
@@ -1726,7 +1726,7 @@ void editor_mode::track_set_toggle(TTrack &Track)
 	if (m_track_set.empty())
 		if (auto *selected{selected_track()}; selected != nullptr && selected != &Track)
 			m_track_set.push_back(selected);
-	if (auto const found{std::find(m_track_set.begin(), m_track_set.end(), &Track)}; found != m_track_set.end())
+	if (auto const found{std::ranges::find(m_track_set, &Track)}; found != m_track_set.end())
 		m_track_set.erase(found);
 	else
 		m_track_set.push_back(&Track);
@@ -1884,7 +1884,7 @@ void editor_mode::track_spread_apply(TTrack &Start)
 	if (in_track_set(&Start))
 	{
 		std::unordered_set<TTrack const *> const out(taken.begin(), taken.end());
-		m_track_set.erase(std::remove_if(m_track_set.begin(), m_track_set.end(), [&](TTrack const *Track) { return out.count(Track) > 0; }), m_track_set.end());
+		std::erase_if(m_track_set, [&](TTrack const *Track) { return out.count(Track) > 0; });
 	}
 	else
 		for (auto *track : taken)
@@ -1904,7 +1904,7 @@ void editor_mode::track_set_grow()
 	{
 		m_spread.reach = std::max(0.01f, static_cast<float>(track->Length()) - 0.01f);
 		for (auto *other : track_spread_from(*track))
-			if (false == in_track_set(other) && std::find(added.begin(), added.end(), other) == added.end())
+			if (false == in_track_set(other) && std::ranges::find(added, other) == added.end())
 				added.push_back(other);
 	}
 	m_spread.reach = reach;
@@ -2051,7 +2051,7 @@ void editor_mode::track_set_delete()
 		}
 		editor_track::retire(*track);
 		removed.push_back(track);
-		if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+		if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 			m_route = {};
 	}
 	auto const designs{designs_trimmed(removed)};
@@ -2099,9 +2099,9 @@ bool editor_mode::track_set_begin(bool const Rotate)
 	for (auto *track : m_track_set)
 	{
 		auto joints{editor_track::joints(*track)};
-		joints.erase(std::remove_if(joints.begin(), joints.end(), [&](editor_track::joint const &Joint) { return in_track_set(Joint.other); }), joints.end());
+		std::erase_if(joints, [&](editor_track::joint const &Joint) { return in_track_set(Joint.other); });
 		for (auto const &joint : joints)
-			if (std::find(m_track_drag.begin(), m_track_drag.end(), joint.other) == m_track_drag.end())
+			if (std::ranges::find(m_track_drag, joint.other) == m_track_drag.end())
 				m_track_drag.push_back(joint.other);
 		m_track_set_joints.emplace_back(track, std::move(joints));
 	}

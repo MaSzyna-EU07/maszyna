@@ -274,7 +274,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 	bool reversed;
 	auto index{alignment_store::find(chain.start, chain.end, reversed)};
 	route.departed = alignment_store::departed(chain.tracks, route.departure);
-	auto const loose{std::any_of(chain.tracks.begin(), chain.tracks.end(), [](TTrack const *Track) { return false == alignment_store::on_track(*Track).has_value(); })};
+	auto const loose{std::ranges::any_of(chain.tracks, [](TTrack const *Track) { return false == alignment_store::on_track(*Track).has_value(); })};
 	bool digitized{false};
 	int parts{0};
 	int skipped{0};
@@ -454,7 +454,7 @@ void editor_mode::digitize_all(int *Kept, int *Failed)
 int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *Reason, int &Skipped)
 {
 	auto const count{Chain.tracks.size()};
-	if (count == 0 || std::all_of(Chain.tracks.begin(), Chain.tracks.end(), [](TTrack const *Track) { return alignment_store::on_track(*Track).has_value(); }))
+	if (count == 0 || std::ranges::all_of(Chain.tracks, [](TTrack const *Track) { return alignment_store::on_track(*Track).has_value(); }))
 		return 0;
 	TTrack *culprit{nullptr};
 	std::string reason;
@@ -469,7 +469,7 @@ int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *R
 			*Reason = reason;
 		return 0;
 	}
-	auto const found{static_cast<std::size_t>(std::find(Chain.tracks.begin(), Chain.tracks.end(), culprit) - Chain.tracks.begin())};
+	auto const found{static_cast<std::size_t>(std::ranges::find(Chain.tracks, culprit) - Chain.tracks.begin())};
 	auto const split{found < count ? std::max<std::size_t>(1, found) : count / 2};
 	int parts{0};
 	for (auto const &[first, last] : {std::pair<std::size_t, std::size_t>{0, split - 1}, std::pair<std::size_t, std::size_t>{split, count - 1}})
@@ -1039,7 +1039,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	for (auto const &place : placements)
 	{
 		auto joints{editor_track::joints(*place.track)};
-		joints.erase(std::remove_if(joints.begin(), joints.end(), [&](editor_track::joint const &Joint) { return std::find(Chain.tracks.begin(), Chain.tracks.end(), Joint.other) != Chain.tracks.end(); }), joints.end());
+		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
 		remember(place.track);
 		std::vector<TTrack *> changed{place.track};
 		for (auto const &joint : joints)

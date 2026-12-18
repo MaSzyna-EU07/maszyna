@@ -697,7 +697,7 @@ void autohide_vertical_text(ImDrawList *List, ImVec2 const Position, ImU32 const
 std::size_t editor_ui::autohide_group_of(unsigned int const Window)
 {
 	for (std::size_t index = 0; index < m_autohide.size(); ++index)
-		if (std::find(m_autohide[index].windows.begin(), m_autohide[index].windows.end(), Window) != m_autohide[index].windows.end())
+		if (std::ranges::find(m_autohide[index].windows, Window) != m_autohide[index].windows.end())
 			return index;
 	return static_cast<std::size_t>(-1);
 }
@@ -796,7 +796,7 @@ void editor_ui::autohide_begin()
 		{
 			for (std::size_t index = 0; index < m_autohide.size(); ++index)
 				m_autohidepin.push_back(index);
-			std::stable_sort(m_autohidepin.begin(), m_autohidepin.end(), [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
+			std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
 		}
 	}
 	for (auto const index : m_autohidepin)
@@ -1443,7 +1443,7 @@ void editor_ui::scene_rebuild()
 			continue;
 		m_sceneentries.push_back({entry.first, entry.second->layer(), entry.second->group(), entry.second->name()});
 	}
-	std::sort(m_sceneentries.begin(), m_sceneentries.end(), [](scene_entry const &Left, scene_entry const &Right) {
+	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)
 			return Left.layer < Right.layer;
 		if (Left.group != Right.group)

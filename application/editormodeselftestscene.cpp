@@ -1106,7 +1106,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);

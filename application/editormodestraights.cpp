@@ -353,7 +353,7 @@ void editor_mode::render_straights_ui()
 			auto const &line{state.found[i]};
 			if (line.tracks.empty())
 				continue;
-			if (state.filter[0] != '\0' && std::none_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return Track->name().find(state.filter) != std::string::npos; }))
+			if (state.filter[0] != '\0' && std::ranges::none_of(line.tracks, [&](TTrack const *Track) { return Track->name().find(state.filter) != std::string::npos; }))
 				continue;
 			auto const label{std::to_string(i + 1) + ".  " + describe(line) + "##straight" + std::to_string(i)};
 			auto const picked{ImGui::Selectable(label.c_str(), state.listed == i)};
@@ -433,7 +433,7 @@ void editor_mode::render_straight_ui()
 	if (grouped)
 	{
 		if (member)
-			state.set.erase(std::remove_if(state.set.begin(), state.set.end(), [&](editor_track::straight const &Member) { return std::any_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return std::find(Member.tracks.begin(), Member.tracks.end(), Track) != Member.tracks.end(); }); }), state.set.end());
+			std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Track) { return std::ranges::find(Member.tracks, Track) != Member.tracks.end(); }); });
 		else
 			state.set.push_back(line);
 	}
@@ -573,7 +573,7 @@ bool editor_mode::in_straight_set(editor_track::straight const &Line) const
 {
 	for (auto const &member : m_straights.set)
 		for (auto const *track : Line.tracks)
-			if (std::find(member.tracks.begin(), member.tracks.end(), track) != member.tracks.end())
+			if (std::ranges::find(member.tracks, track) != member.tracks.end())
 				return true;
 	return false;
 }
@@ -588,7 +588,7 @@ void editor_mode::straights_apply(std::vector<editor_track::straight> const &Lin
 	auto &state{m_straights};
 	state.status.clear();
 	auto const finite = [](glm::dvec3 const &Point) { return std::isfinite(Point.x) && std::isfinite(Point.y) && std::isfinite(Point.z); };
-	if (std::any_of(Ends.begin(), Ends.end(), [&](std::pair<glm::dvec3, glm::dvec3> const &End) {
+	if (std::ranges::any_of(Ends, [&](std::pair<glm::dvec3, glm::dvec3> const &End) {
 		    return false == finite(End.first) || false == finite(End.second) || false == (glm::distance(End.first, End.second) >= 0.1 && glm::distance(End.first, End.second) <= 100000.0);
 	    }))
 	{
@@ -833,7 +833,7 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			auto const b{line.along(path.points[segment_data::point::end])};
 			spans.push_back({line.tracks[i], line.paths[i], std::min(a, b), std::max(a, b), a < b});
 		}
-		std::sort(spans.begin(), spans.end(), [](span const &A, span const &B) { return A.from < B.from; });
+		std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	};
 	int first{-1};
 	int last{-1};
@@ -1004,7 +1004,7 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	editor_track::commit(tracks);
 	for (auto const &entry : splitstates)
 	{
-		auto const found{std::find_if(states.begin(), states.end(), [&](auto const &State) { return State.first == entry.first; })};
+		auto const found{std::ranges::find_if(states, [&](auto const &State) { return State.first == entry.first; })};
 		if (found != states.end())
 			found->second = entry.second;
 		else
@@ -1136,7 +1136,7 @@ void editor_mode::toggle_straight_set(TTrack &Track)
 	if (line.tracks.empty())
 		return;
 	if (in_straight_set(line))
-		state.set.erase(std::remove_if(state.set.begin(), state.set.end(), [&](editor_track::straight const &Member) { return std::any_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Other) { return std::find(Member.tracks.begin(), Member.tracks.end(), Other) != Member.tracks.end(); }); }), state.set.end());
+		std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Other) { return std::ranges::find(Member.tracks, Other) != Member.tracks.end(); }); });
 	else
 		state.set.push_back(line);
 	m_node = &Track;
@@ -1228,7 +1228,7 @@ void editor_mode::apply_detour()
 		auto const b{line.along(path.points[segment_data::point::end])};
 		spans.push_back({line.tracks[i], std::min(a, b), std::max(a, b)});
 	}
-	std::sort(spans.begin(), spans.end(), [](span const &A, span const &B) { return A.from < B.from; });
+	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	int first{-1};
 	int last{-1};
 	for (int i = 0; i < static_cast<int>(spans.size()); ++i)

@@ -93,7 +93,7 @@ inline std::string curve_label(alignment::curve_report const &Curve, alignment::
 	if (Curve.transition_in > 0.0 || Curve.transition_out > 0.0)
 		text += std::abs(Curve.transition_in - Curve.transition_out) < 0.5 ? format("  L %.0f", Curve.transition_in) : format("  L %.0f/%.0f", Curve.transition_in, Curve.transition_out);
 	// a compound curve shows the cant of each arc where they aren't all the same
-	auto const varied{std::any_of(Curve.cants.begin(), Curve.cants.end(), [&](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })};
+	auto const varied{std::ranges::any_of(Curve.cants, [&](double const Cant) { return std::abs(Cant - Curve.cants.front()) >= 0.5; })};
 	if (varied)
 		for (std::size_t i = 0; i < Curve.cants.size(); ++i)
 			text += format(i == 0 ? "  h %.0f" : "/%.0f", Curve.cants[i]);

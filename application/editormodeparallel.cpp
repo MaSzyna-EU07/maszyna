@@ -366,7 +366,7 @@ void parallel_tool::parallel_apply()
 	auto const remember = [&](TTrack *Track) {
 		if (Track == nullptr)
 			return;
-		if (std::any_of(states.begin(), states.end(), [&](auto const &Entry) { return Entry.first == Track; }))
+		if (std::ranges::any_of(states, [&](auto const &Entry) { return Entry.first == Track; }))
 			return;
 		states.emplace_back(Track, editor_track::capture(*Track));
 	};

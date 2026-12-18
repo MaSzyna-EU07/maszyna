@@ -137,7 +137,7 @@ void copy_text(char *Buffer, std::size_t const Size, std::string const &Text)
 
 std::string lower_case(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 
@@ -204,7 +204,7 @@ std::vector<std::pair<road_node *, road_node::state>> point_changes(std::vector<
 		for (auto const &end : editor_road::ends_at(Points[index]))
 		{
 			// a piece with both its ends among the points gets both changed
-			auto entry{std::find_if(changes.begin(), changes.end(), [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+			auto entry{std::ranges::find_if(changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
 			if (entry == changes.end())
 			{
 				changes.emplace_back(end.road, end.road->definition());
@@ -328,7 +328,7 @@ void editor_mode::update_road_tool()
 		tool.chain = false;
 	}
 	// so are the points whose pieces were removed or changed behind the back of the selection
-	tool.points.erase(std::remove_if(tool.points.begin(), tool.points.end(), [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); }), tool.points.end());
+	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	tool.plan = road_plan{};
 	tool.hashover = false;
 	if (false == tool.window || tool.tool != 2)
@@ -1175,7 +1175,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 		bool shared{plan.start.junction != nullptr && plan.start.junction == plan.end.junction};
 		auto const touches = [](editor_road::branch const &Branch, road_node const *Road) {
 			return std::any_of(Branch.changes.begin(), Branch.changes.end(), [Road](std::pair<road_node *, road_node::state> const &Change) { return Change.first == Road; }) ||
-			       std::find(Branch.removed.begin(), Branch.removed.end(), Road) != Branch.removed.end();
+			       std::ranges::find(Branch.removed, Road) != Branch.removed.end();
 		};
 		for (auto const &change : plan.start.changes)
 			shared = shared || touches(plan.end, change.first);
@@ -1296,7 +1296,7 @@ bool editor_mode::road_lift_start()
 	glm::dvec3 joint;
 	if (tool.tool != 0 || false == road_joint_on_screen(joint))
 		return false;
-	auto const listed{std::find_if(tool.points.begin(), tool.points.end(), [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
+	auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
 	if (listed == tool.points.end())
 		tool.points.assign(1, joint);
 	tool.selected = nullptr;
@@ -1378,7 +1378,7 @@ void editor_mode::road_click()
 		if (editor_road::nearest_joint(ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && road_joint_on_screen(joint)))
 		{
 			// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
-			auto const listed{std::find_if(tool.points.begin(), tool.points.end(), [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
+			auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
 			if (false == Global.shiftState)
 			{
 				tool.points.assign(1, joint);
@@ -1549,7 +1549,7 @@ void editor_mode::road_click()
 			std::swap(piece.points[segment_data::point::start], piece.points[segment_data::point::end]);
 			std::swap(piece.points[segment_data::point::control1], piece.points[segment_data::point::control2]);
 		}
-		std::reverse(pieces.begin(), pieces.end());
+		std::ranges::reverse(pieces);
 	}
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
@@ -1907,7 +1907,7 @@ bool editor_mode::road_points_delete()
 	}
 	push_road_snapshot(std::move(record));
 	// the points which stayed are still selected, so it's clear which ones these are
-	tool.points.erase(std::remove_if(tool.points.begin(), tool.points.end(), [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); }), tool.points.end());
+	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	tool.status = (taken == 0 ? std::string{STR_C("Nothing deleted")} : taken == 1 ? std::string{STR_C("Point deleted, Ctrl+Z brings it back")} :
 	                                                                 format(STR_C("Points deleted: %d, Ctrl+Z brings them back"), taken));
 	tool.status += notes;
@@ -2035,7 +2035,7 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 	{
 		for (auto const &arm : editor_road::arms_at(tool.points[index]))
 		{
-			auto entry{std::find_if(junctions.begin(), junctions.end(), [&arm](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == arm.first; })};
+			auto entry{std::ranges::find_if(junctions, [&arm](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == arm.first; })};
 			if (entry == junctions.end())
 			{
 				junctions.emplace_back(arm.first, arm.first->definition());
@@ -2085,7 +2085,7 @@ void editor_mode::road_point_roll(double const Percent, bool const Auto)
 		auto const roll{glm::degrees(std::atan(percent / 100.0)) * (side < 0 ? -1.0 : 1.0)};
 		for (auto const &end : ends)
 		{
-			auto entry{std::find_if(changes.begin(), changes.end(), [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+			auto entry{std::ranges::find_if(changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
 			if (entry == changes.end())
 			{
 				changes.emplace_back(end.road, end.road->definition());
@@ -2479,7 +2479,7 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 	std::vector<texture_use> list;
 	for (auto const &[name, number] : counted)
 		list.push_back({null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number)});
-	std::stable_sort(list.begin(), list.end(), [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
+	std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	return list;
 }
 

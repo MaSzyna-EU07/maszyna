@@ -134,7 +134,7 @@ bool editor_mode::on_route_grade_line(TTrack const &Track)
 	auto const found{lines.find(grade_line_key(Track))};
 	if (found == lines.end() || found->second < 0)
 		return false;
-	return std::any_of(m_profile.route.spans.begin(), m_profile.route.spans.end(), [&](auto const &Span) {
+	return std::ranges::any_of(m_profile.route.spans, [&](auto const &Span) {
 		auto const own{lines.find(grade_line_key(*Span.track))};
 		return own != lines.end() && own->second == found->second;
 	});

@@ -64,7 +64,7 @@ glm::mat4 gizmo_along(glm::dvec3 const &Position, glm::dvec3 const &Axis)
 
 void add_once(std::vector<TTrack *> &Tracks, TTrack *Track)
 {
-	if (std::find(Tracks.begin(), Tracks.end(), Track) == Tracks.end())
+	if (std::ranges::find(Tracks, Track) == Tracks.end())
 		Tracks.emplace_back(Track);
 }
 
@@ -156,7 +156,7 @@ void editor_mode::track_gizmo_conform(TTrack &Track) const
 
 bool editor_mode::track_gizmo_clustered(TTrack const *Track) const
 {
-	return std::any_of(m_track_gizmo_drag.switches.begin(), m_track_gizmo_drag.switches.end(), [&](auto const &Link) { return std::any_of(Link.cluster.begin(), Link.cluster.end(), [&](auto const &Member) { return Member.first == Track; }); });
+	return std::ranges::any_of(m_track_gizmo_drag.switches, [&](auto const &Link) { return std::ranges::any_of(Link.cluster, [&](auto const &Member) { return Member.first == Track; }); });
 }
 
 void editor_mode::track_gizmo_stretch(TTrack &Track, double const Length)
@@ -376,7 +376,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 	std::vector<TTrack *> members{Connection.first};
 	for (std::size_t k = 0; k < members.size(); ++k)
 		for (auto *next : editor_track::neighbours(*members[k]))
-			if (Movable(next) && std::find(members.begin(), members.end(), next) == members.end())
+			if (Movable(next) && std::ranges::find(members, next) == members.end())
 				members.push_back(next);
 	for (auto *member : members)
 	{
@@ -662,7 +662,7 @@ void editor_mode::track_gizmo_rotated(TTrack &Track)
 	std::array<double, 3> const angles{std::atan2(turn[1][2], turn[1][1]), std::atan2(turn[2][0], turn[0][0]), std::atan2(turn[0][1], turn[0][0])};
 	if (drag.ring < 0)
 	{
-		auto const largest{std::max_element(angles.begin(), angles.end(), [](double const A, double const B) { return std::abs(A) < std::abs(B); })};
+		auto const largest{std::ranges::max_element(angles, [](double const A, double const B) { return std::abs(A) < std::abs(B); })};
 		if (std::abs(*largest) > 1e-5)
 			drag.ring = static_cast<int>(largest - angles.begin());
 	}
