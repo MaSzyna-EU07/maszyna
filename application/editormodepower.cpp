@@ -1932,7 +1932,7 @@ bool power_editor::selftest_choice(std::string_view const Command, std::istrings
 		// the model of the pole Back from the newest (1: the newest) as a click elsewhere in the editor meets it
 		std::size_t back{1};
 		Words >> back;
-		auto const poles{simulation::PowerPoles.sequence()};
+		auto const &poles{simulation::PowerPoles.sequence()};
 		auto const *pole{back >= 1 && back <= poles.size() ? poles[poles.size() - back] : nullptr};
 		auto const picked{pole != nullptr && e.power_pick_instance(pole->Model())};
 		WriteLog(format("SELFTEST powerpick: %s, %s", pole != nullptr ? pole->name().c_str() : "none", picked ? "selected" : "not taken"));
