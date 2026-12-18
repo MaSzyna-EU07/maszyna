@@ -133,8 +133,7 @@ shape_node::shapenode_data::deserialize( std::istream &Input ) {
     // material
     translucent = sn_utils::d_bool( Input );
 	bool has_userdata = sn_utils::d_bool( Input );
-    auto const materialname { sn_utils::d_str( Input ) };
-    if( false == materialname.empty() ) {
+    if( auto const materialname { sn_utils::d_str( Input ) }; false == materialname.empty() ) {
         material = GfxRenderer->Fetch_Material( materialname );
     }
     lighting.deserialize( Input );

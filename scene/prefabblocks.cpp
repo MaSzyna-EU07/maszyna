@@ -95,8 +95,7 @@ std::array<std::int16_t, 4> turned( std::array<std::int16_t, 4> const &Packed, g
     if( result.w < 0.f ) {
         result = -result;
     }
-    constexpr float bias { 1.f / snorm16Scale };
-    if( result.w < bias ) {
+    if( constexpr float bias { 1.f / snorm16Scale }; result.w < bias ) {
         auto const scale { std::sqrt( 1.f - bias * bias ) / std::max( glm::length( glm::vec3 { result.x, result.y, result.z } ), 1e-12f ) };
         result = glm::quat { bias, result.x * scale, result.y * scale, result.z * scale };
     }
@@ -209,8 +208,7 @@ bool DecodePrefab( std::span<std::byte const> const Block, gfx::CompactMesh &Mes
     }
     auto const vertices { std::size_t { header.vertex_count } };
     auto const indices { std::size_t { header.index_count } };
-    auto const size { sizeof( header ) + vertices * ( sizeof( glm::vec3 ) + sizeof( gfx::compact_attributes ) ) + indices * header.index_size };
-    if( Block.size() != size ) { return false; }
+    if( auto const size { sizeof( header ) + vertices * ( sizeof( glm::vec3 ) + sizeof( gfx::compact_attributes ) ) + indices * header.index_size }; Block.size() != size ) { return false; }
     gfx::CompactMesh mesh;
     mesh.positions.resize( vertices );
     mesh.attributes.resize( vertices );
@@ -228,11 +226,10 @@ bool DecodePrefab( std::span<std::byte const> const Block, gfx::CompactMesh &Mes
     else {
         read( Block, offset, mesh.indices.data(), indices );
     }
-    auto const whole {
+    if( auto const whole {
         std::ranges::all_of( mesh.indices, [ vertices ]( gfx::basic_index const Index ) { return Index < vertices; } )
      && std::ranges::all_of( mesh.positions, finite )
-     && std::ranges::all_of( mesh.attributes, []( gfx::compact_attributes const &Attributes ) { return std::isfinite( Attributes.texture.x ) && std::isfinite( Attributes.texture.y ); } ) };
-    if( false == whole ) { return false; }
+     && std::ranges::all_of( mesh.attributes, []( gfx::compact_attributes const &Attributes ) { return std::isfinite( Attributes.texture.x ) && std::isfinite( Attributes.texture.y ); } ) }; false == whole ) { return false; }
     Mesh = std::move( mesh );
     return true;
 }
