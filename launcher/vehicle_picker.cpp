@@ -2,7 +2,7 @@
 #include "launcher/vehicle_picker.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
-    : ui_panel(STR("Select vehicle"), false), placeholder_mini("textures/mini/other")
+    : ui_panel(STR("Select vehicle"), false)
 {
 	bank.scan_textures();
 }
