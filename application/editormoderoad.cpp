@@ -179,26 +179,28 @@ double const kBankStep{0.5};
 
 roadpoint_node::kind_type point_kind(int const Index)
 {
+	using enum roadpoint_node::kind_type;
 	if (Index == 1)
 	{
-		return roadpoint_node::kind_type::spawn;
+		return spawn;
 	}
 	if (Index == 2)
 	{
-		return roadpoint_node::kind_type::despawn;
+		return despawn;
 	}
 	if (Index == 3)
 	{
-		return roadpoint_node::kind_type::crosswalk;
+		return crosswalk;
 	}
-	return roadpoint_node::kind_type::crossing;
+	return crossing;
 }
 
 char const *point_label(roadpoint_node::kind_type const Kind)
 {
-	return Kind == roadpoint_node::kind_type::spawn     ? STR_C("spawn point") :
-	       Kind == roadpoint_node::kind_type::despawn   ? STR_C("removal point") :
-	       Kind == roadpoint_node::kind_type::crosswalk ? STR_C("pedestrian crossing") :
+	using enum roadpoint_node::kind_type;
+	return Kind == spawn     ? STR_C("spawn point") :
+	       Kind == despawn   ? STR_C("removal point") :
+	       Kind == crosswalk ? STR_C("pedestrian crossing") :
 	                                                      STR_C("level crossing");
 }
 
@@ -539,24 +541,25 @@ void editor_mode::roadpoint_place()
 	push_road_snapshot(std::move(record));
 	switch (state.kind)
 	{
-	case roadpoint_node::kind_type::crossing:
+		using enum roadpoint_node::kind_type;
+	case crossing:
 	{
 		tool.status = format(STR_C("Level crossing made, Ctrl+Z takes it back. Lanes stopping %.1f m from its middle: %d, tracks watched for trains: %d"), static_cast<double>(state.clearance),
 		                     static_cast<int>(point->stops().size()), static_cast<int>(point->rails()));
 		break;
 	}
-	case roadpoint_node::kind_type::spawn:
+	case spawn:
 	{
 		tool.status = (state.vehicles.empty() ? std::string{STR_C("Spawn point made, with no vehicles: nothing appears there until it's given some (Select, click the point)")} :
 		                                        format(STR_C("Spawn point made, Ctrl+Z takes it back. Vehicles on the roads at a time: up to %d. They appear while the simulation runs"), state.count));
 		break;
 	}
-	case roadpoint_node::kind_type::despawn:
+	case despawn:
 	{
 		tool.status = format(STR_C("Removal point made, Ctrl+Z takes it back. Lanes it takes vehicles from: %d"), static_cast<int>(point->lanes().size()));
 		break;
 	}
-	case roadpoint_node::kind_type::crosswalk:
+	case crosswalk:
 	{
 		tool.status = STR_C("Pedestrian crossing painted, Ctrl+Z takes it back");
 		break;
