@@ -514,12 +514,12 @@ void eu07_application::DiscordRPCService()
 				PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
-					c = toupper(c);
+					c = static_cast<char>(toupper(c));
 
 				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
-				uint16_t playerTrainVelocity = simulation::Train->Dynamic()->GetVelocity();
+				uint16_t playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
@@ -892,8 +892,8 @@ int eu07_application::run()
 			if (!loop_remaining)
 			{
 				// loop break forced by counter
-				float received = m_network->client->get_frame_counter();
-				float awaiting = m_network->client->get_awaiting_frames();
+				float received = static_cast<float>(m_network->client->get_frame_counter());
+				float awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
 
 				// TODO: don't meddle with mode progresbar
 				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);

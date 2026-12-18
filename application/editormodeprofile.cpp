@@ -1275,7 +1275,7 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 		for (std::size_t iz = 0; iz < side; ++iz)
 			for (std::size_t ix = 0; ix < side; ++ix)
 			{
-				glm::dvec3 const point{low.x + ix * cellsize, 0.0, low.y + iz * cellsize};
+				glm::dvec3 const point{low.x + static_cast<double>(ix) * cellsize, 0.0, low.y + static_cast<double>(iz) * cellsize};
 				auto best{around.front()};
 				auto distance{std::numeric_limits<double>::max()};
 				for (auto const i : around)

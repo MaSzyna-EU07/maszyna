@@ -38,8 +38,8 @@ void global_settings::LoadIniFile(std::string asFileName)
 	// initialize season data in case the main config file doesn't
 	std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = tm.tm_yday + 1; // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(fMoveLight);
+	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -918,10 +918,10 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         {
             std::tm const tm = local_tm(std::time(nullptr));
 
-            fMoveLight = tm.tm_yday + 1;
+            fMoveLight = static_cast<float>(tm.tm_yday + 1);
         }
 
-        simulation::Environment.compute_season(fMoveLight);
+        simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         return true;
     }
 
@@ -934,7 +934,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         {
             ScenarioDate = date;
             fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
-            simulation::Environment.compute_season(fMoveLight);
+            simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         }
         else
             ErrorLog("Bad config: scenario.date \"" + date + "\" isn't a date DD.MM, nor today");
@@ -944,7 +944,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "seasons.wintertextures")
     {
         ParseOne(Parser, WinterTextures, 1, false);
-        simulation::Environment.compute_season(fMoveLight);
+        simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         return true;
     }
 

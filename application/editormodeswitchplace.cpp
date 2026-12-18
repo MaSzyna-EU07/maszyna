@@ -758,7 +758,7 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 	auto const count{std::max<std::size_t>(chain.tracks.size(), (hasbefore ? 1 : 0) + (hasafter ? 1 : 0))};
 	std::size_t countbefore{0};
 	if (hasbefore && hasafter)
-		countbefore = std::clamp<std::size_t>(static_cast<std::size_t>(std::round(count * before / (before + after))), 1, count - 1);
+		countbefore = std::clamp<std::size_t>(static_cast<std::size_t>(std::round(static_cast<double>(count) * before / (before + after))), 1, count - 1);
 	else if (hasbefore)
 		countbefore = count;
 	std::vector<segment_data> pieces;
@@ -766,8 +766,8 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 		for (std::size_t i = 0; i < Count; ++i)
 		{
 			segment_data path;
-			path.points[segment_data::point::start] = point(Start + (End - Start) * i / Count);
-			path.points[segment_data::point::end] = point(Start + (End - Start) * (i + 1) / Count);
+			path.points[segment_data::point::start] = point(Start + (End - Start) * static_cast<double>(i) / static_cast<double>(Count));
+			path.points[segment_data::point::end] = point(Start + (End - Start) * static_cast<double>(i + 1) / static_cast<double>(Count));
 			pieces.push_back(path);
 		}
 	};

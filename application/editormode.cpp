@@ -8178,7 +8178,7 @@ void editor_mode::toggle_ortho()
     }
     else
     {
-        Camera.Angle.x = m_ortho_pitch;
+        Camera.Angle.x = static_cast<float>(m_ortho_pitch);
         ortho_pan_stop();
         camera_above_ground();
     }
