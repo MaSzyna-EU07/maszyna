@@ -26,7 +26,7 @@ class garbage_collector {
 
 public:
 // constructor:
-    garbage_collector( Container_ &Container, unsigned int const Secondstolive, std::size_t const Sweepsize, std::string const Resourcename = "resource" ) :
+    garbage_collector( Container_ &Container, unsigned int const Secondstolive, std::size_t const Sweepsize, std::string const &Resourcename = "resource" ) :
         m_unusedresourcetimetolive{ std::chrono::seconds{ Secondstolive } },
         m_unusedresourcesweepsize{ Sweepsize },
         m_resourcename{ Resourcename },
