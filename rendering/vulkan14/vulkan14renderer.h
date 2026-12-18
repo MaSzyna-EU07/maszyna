@@ -381,6 +381,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the state of the frame a walker takes from the main renderer, before it walks a pass; and a helper from the walk it works for
 	void take_state(vulkan14_renderer const &Main);
 	void take_helper_state(vulkan14_renderer const &Walk);
+	// a walker of a pass or a helper of the walk of groups takes the state of the thread of the main renderer that was copied to it
+	void adopt_fork_state() const;
+	void walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream);
 	// the helpers of the walks of this renderer (M3)
 	std::vector<std::unique_ptr<vulkan14_renderer>> m_helpers;
 	// for the panel: the groups the helpers walked in the last frame; the groups of the walk under way
