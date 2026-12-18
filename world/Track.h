@@ -85,17 +85,16 @@ class TSwitchExtension
     int iNextDirection[2]; // to te¿ z [2]+[2] przerobiæ na [4]
     int iPrevDirection[2];
     int CurrentIndex = 0; // dla zwrotnicy
-    float
-        fOffset{ 0.f },
-        fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
+    float fOffset{ 0.f };
+    float fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
     float fOffsetSpeed = 0.1f; // prędkość liniowa ruchu iglic
     float fOffsetDelay = 0.05f; // opóźnienie ruchu drugiej iglicy względem pierwszej // dodatkowy ruch drugiej iglicy po zablokowaniu pierwszej na opornicy
     union
     {
         struct
         { // zmienne potrzebne tylko dla zwrotnicy
-            float fOffset1,
-                  fOffset2; // przesunięcia iglic - 0=na wprost
+            float fOffset1;
+            float fOffset2; // przesunięcia iglic - 0=na wprost
             bool RightSwitch; // czy zwrotnica w prawo
         };
         struct
@@ -113,8 +112,8 @@ class TSwitchExtension
     bool bMovement = false; // czy w trakcie animacji
     scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
-    basic_event *evPlus = nullptr,
-           *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
+    basic_event *evPlus = nullptr;
+    basic_event *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
     bool m_runthrough { false }; // run through by a vehicle: damaged for the rest of the run (world/switchfork.h)
     bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
     bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
@@ -288,13 +287,12 @@ public:
     using event_sequence = std::vector<std::pair<std::string, basic_event *> >;
 
     dynamics_sequence Dynamics;
-    event_sequence
-        m_events0all,
-        m_events1all,
-        m_events2all,
-        m_events0,
-        m_events1,
-        m_events2;
+    event_sequence m_events0all;
+    event_sequence m_events1all;
+    event_sequence m_events2all;
+    event_sequence m_events0;
+    event_sequence m_events1;
+    event_sequence m_events2;
     bool m_events { false }; // Ra: flaga informująca o obecności eventów
     std::pair<std::string, TMemCell *> m_friction { "", nullptr };
 

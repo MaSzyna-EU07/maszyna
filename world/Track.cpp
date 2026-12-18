@@ -297,17 +297,20 @@ TTrack::sort_by_material( TTrack const *Left, TTrack const *Right ) {
 
 TTrack * TTrack::NullCreate(int dir)
 { // tworzenie toru wykolejającego od strony (dir), albo pętli dla samochodów
-    TTrack
-        *trk { nullptr },
-        *trk2 { nullptr };
+    TTrack *trk { nullptr };
+    TTrack *trk2 { nullptr };
     scene::node_data nodedata;
     nodedata.name = "auto_null"; // track isn't visible so only name is needed
     trk = new TTrack( nodedata );
     trk->m_visible = false; // nie potrzeba pokazywać, zresztą i tak nie ma tekstur
     trk->iCategoryFlag = iCategoryFlag & 15 | 0x80; // taki sam typ plus informacja, że dodatkowy
-    float r1, r2;
+    float r1;
+    float r2;
     Segment->GetRolls(r1, r2); // pobranie przechyłek na początku toru
-	glm::dvec3 p1, cv1, cv2, p2; // będziem tworzyć trajektorię lotu
+	glm::dvec3 p1;
+	glm::dvec3 cv1;
+	glm::dvec3 cv2;
+	glm::dvec3 p2; // będziem tworzyć trajektorię lotu
     if (iCategoryFlag & 1)
     { // tylko dla kolei
         trk->iDamageFlag = 128; // wykolejenie
@@ -459,7 +462,8 @@ void TTrack::ConnectNextNext(TTrack *pTrack, int typ)
 
 void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
 { // pobranie obiektu trajektorii ruchu
-	double a1, a2;
+	double a1;
+	double a2;
     std::string str;
     size_t i; //,state; //Ra: teraz już nie ma początkowego stanu zwrotnicy we wpisie
     std::string token;
@@ -812,7 +816,9 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
             // - offset:    local-space offset applied per-instance (x=left/right, y=forward/back, z=up/down)
             // - ballastZ:  vertical shift applied to the auto-generated trackbed (ballast). negative pushes ballast down.
             float frequency { 0.f };
-            float offsetx { 0.f }, offsety { 0.f }, offsetz { 0.f };
+            float offsetx { 0.f };
+            float offsety { 0.f };
+            float offsetz { 0.f };
             float ballastz { 0.f };
             parser->getTokens( 1, false ); *parser >> frequency;
             auto modelpath { parser->getToken<std::string>( false ) };
@@ -912,8 +918,18 @@ bool TTrack::straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dve
 
 void TTrack::init_segments( bool const Initial ) {
 
-	glm::dvec3 p1, p2, cp1, cp2, p3, p4, cp3, cp4; // dodatkowe punkty potrzebne do skrzyżowań
-	double r1, r2, r3, r4;
+	glm::dvec3 p1;
+	glm::dvec3 p2;
+	glm::dvec3 cp1;
+	glm::dvec3 cp2;
+	glm::dvec3 p3;
+	glm::dvec3 p4;
+	glm::dvec3 cp3;
+	glm::dvec3 cp4; // dodatkowe punkty potrzebne do skrzyżowań
+	double r1;
+	double r2;
+	double r3;
+	double r4;
     double segsize = 5.0; // długość odcinka segmentowania
 
     fTexHeight1 -= fTexHeightOffset;
@@ -1198,8 +1214,10 @@ void TTrack::init_segments( bool const Initial ) {
         if( eType == tt_Switch )
         // Ra: zamienić później na iloczyn wektorowy
         {
-			glm::dvec3 v1, v2;
-            double a1, a2;
+			glm::dvec3 v1;
+			glm::dvec3 v2;
+            double a1;
+            double a2;
             v1 =  SwitchExtension->Segments[0]->FastGetPoint_1()
                 - SwitchExtension->Segments[0]->FastGetPoint_0();
             v2 =  SwitchExtension->Segments[1]->FastGetPoint_1()
@@ -1702,7 +1720,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     case 1: // tor
     {
         // zwykla szyna: //Ra: czemu główki są asymetryczne na wysokości 0.140?
-        gfx::vertex_array rpts1, rpts2;
+        gfx::vertex_array rpts1;
+        gfx::vertex_array rpts2;
         create_track_rail_profile( rpts1, rpts2 );
         auto const drawing { make_rail_drawing( Bank ) };
         // the open ends of a track and the blade tips: no wheel runs over them, they aren't worn
@@ -1825,7 +1844,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             };
             if( m_material1 || m_material2 ) {
                 // iglice liczone tylko dla zwrotnic
-                gfx::vertex_array rpts3, rpts4;
+                gfx::vertex_array rpts3;
+                gfx::vertex_array rpts4;
                 create_track_blade_profile( rpts3, rpts4 );
                 // TODO, TBD: change all track geometry to triangles, to allow packing data in less, larger buffers
                 auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
@@ -1892,7 +1912,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
                 auto const slop{ std::abs( fTexSlope ) }; // brzeg zewnętrzny
                 auto const texturelength { texture_length( m_material2 ) };
-                gfx::vertex_array rpts1, rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+                gfx::vertex_array rpts1;
+                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
                 create_road_side_profile( rpts1, rpts2, bpts1 );
                 gfx::vertex_array vertices;
                 if( fTexHeight1 >= 0.0 || slop != 0.0 ) {
@@ -1968,7 +1989,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             // ale pobocza renderują się później, więc nawierzchnia nie załapuje się na renderowanie w swoim czasie
             if( m_material2 ) 
             { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
-                gfx::vertex_array rpts1, rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+                gfx::vertex_array rpts1;
+                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
                 create_road_side_profile( rpts1, rpts2, bpts1, true );
                 // Ra 2014-07: trzeba to przerobić na pętlę i pobierać profile (przynajmniej 2..4) z sąsiednich dróg
                 bool render = m_material2 != 0; // renderować nie trzeba, ale trzeba wyznaczyć punkty brzegowe nawierzchni
@@ -2022,8 +2044,10 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 }
             }
             // renderowanie nawierzchni na końcu
-            double sina0 = sin(a[0]), cosa0 = cos(a[0]);
-            double u, v;
+            double sina0 = sin(a[0]);
+            double cosa0 = cos(a[0]);
+            double u;
+            double v;
             if( false == SwitchExtension->bPoints // jeśli tablica nie wypełniona
              && b != nullptr ) {
                 SwitchExtension->bPoints = true; // tablica punktów została wypełniona
@@ -2095,7 +2119,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             }
             if (m_material2)
             { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
-                gfx::vertex_array rpts1, rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+                gfx::vertex_array rpts1;
+                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
                 create_road_side_profile( rpts1, rpts2, bpts1 );
                 gfx::vertex_array vertices;
                 Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, fTexLength );
@@ -2607,9 +2632,11 @@ TTrack * TTrack::RaAnimate()
          && ( false == Geometry1.empty()
            || false == Geometry2.empty() ) ) {
             // iglice liczone tylko dla zwrotnic
-            gfx::vertex_array rpts1, rpts2;
+            gfx::vertex_array rpts1;
+            gfx::vertex_array rpts2;
             create_track_rail_profile( rpts1, rpts2 );
-            gfx::vertex_array rpts3, rpts4;
+            gfx::vertex_array rpts3;
+            gfx::vertex_array rpts4;
             create_track_blade_profile( rpts3, rpts4 );
             gfx::vertex_array vertices;
             auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
@@ -2644,9 +2671,8 @@ TTrack * TTrack::RaAnimate()
                     SwitchExtension->fOffset =
                         static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
                         + ac->AngleGet() ); // pobranie kąta z submodelu
-                    double
-                        sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) ),
-                        cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
+                    double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
+                    double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
                     SwitchExtension->vTrans = ac->TransGet();
                     // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
                     // out in the view there and taken back into the world, the new segment is made outside it
@@ -3422,17 +3448,15 @@ TTrack::create_track_rail_profile( gfx::vertex_array &Right, gfx::vertex_array &
 	float const fHTW2{((iTrapezoid & 2) != 0 ? // ten bit oznacza, że istnieje odpowiednie pNext
 	                       0.5f * std::fabs(trNext->fTrackWidth) : // połowa rozstawu/nawierzchni
 	                       fHTW)};
-    float
-        roll1{ 0.f },
-        roll2{ 0.f };
+    float roll1{ 0.f };
+    float roll2{ 0.f };
 
     profile_rolls( roll1, roll2 );
 
-    float const
-        sin1 { std::sin( roll1 ) },
-        cos1 { std::cos( roll1 ) },
-        sin2 { std::sin( roll2 ) },
-        cos2 { std::cos( roll2 ) };
+    float const sin1 { std::sin( roll1 ) };
+    float const cos1 { std::cos( roll1 ) };
+    float const sin2 { std::sin( roll2 ) };
+    float const cos2 { std::cos( roll2 ) };
 
     auto const &railprofile { Shape != nullptr ? *Shape : track_rail_profile( m_profile1.second ) };
     // NOTE: rail profile defines both regular rail and switch blade profiles, so we halve total point count
@@ -3533,17 +3557,15 @@ TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array 
             0.5f * std::fabs( trNext->fTrackWidth ) : // połowa rozstawu/nawierzchni
             fHTW ) };
 
-    float
-        roll1 { 0.f },
-        roll2 { 0.f };
+    float roll1 { 0.f };
+    float roll2 { 0.f };
 
     profile_rolls( roll1, roll2 );
 
-    float const
-        sin1 { std::sin( roll1 ) },
-        cos1 { std::cos( roll1 ) },
-        sin2 { std::sin( roll2 ) },
-        cos2 { std::cos( roll2 ) };
+    float const sin1 { std::sin( roll1 ) };
+    float const cos1 { std::cos( roll1 ) };
+    float const sin2 { std::sin( roll2 ) };
+    float const cos2 { std::cos( roll2 ) };
 
     auto const &railprofile { track_rail_profile( m_profile1.second ) };
     // NOTE: rail profile defines both regular rail and switch blade profiles, so we halve total point count
@@ -3611,7 +3633,12 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
     }
 
     glm::vec3 normal2;
-    float fHTW2, side2, slop2, rozp2, fTexHeight2, hypot2;
+    float fHTW2;
+    float side2;
+    float slop2;
+    float rozp2;
+    float fTexHeight2;
+    float hypot2;
     if( Next != nullptr
      && Next->eType != tt_Switch
      && ( iTrapezoid & 2 // ten bit oznacza, że istnieje odpowiednie pNext
@@ -3641,17 +3668,15 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
         normal2 = normal1;
     }
 
-    float
-        roll1{ 0.f },
-        roll2{ 0.f };
+    float roll1{ 0.f };
+    float roll2{ 0.f };
 
     profile_rolls( roll1, roll2 );
 
-    float const
-        sin1 { std::sin( roll1 ) },
-        cos1 { std::cos( roll1 ) },
-        sin2 { std::sin( roll2 ) },
-        cos2 { std::cos( roll2 ) };
+    float const sin1 { std::sin( roll1 ) };
+    float const cos1 { std::cos( roll1 ) };
+    float const sin2 { std::sin( roll2 ) };
+    float const cos2 { std::cos( roll2 ) };
 
     // profile
     auto const transition { iTrapezoid != 0 || eType == tt_Switch };
@@ -3844,9 +3869,8 @@ TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransiti
 
     if( transition ) {
         // trapez albo przechyłki
-        float
-            roll1 { 0.f },
-            roll2 { 0.f };
+        float roll1 { 0.f };
+        float roll2 { 0.f };
 
         if( Segment ) {
             Segment->GetRolls( roll1, roll2 );
@@ -3889,7 +3913,11 @@ TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &L
     auto const slop{ std::abs( fTexSlope ) }; // brzeg zewnętrzny
     auto const rozp{ fHTW + side + slop }; // brzeg zewnętrzny
 
-    float fHTW2, side2, slop2, rozp2, fTexHeight2;
+    float fHTW2;
+    float side2;
+    float slop2;
+    float rozp2;
+    float fTexHeight2;
     if( iTrapezoid & 2 ) {
         // ten bit oznacza, że istnieje odpowiednie pNext
         // Ra: jest OK
@@ -4059,7 +4087,8 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
     // generate trackbed for each path of the switch...
     auto const texturelength { texture_length( SwitchExtension->m_material3 ) };
     gfx::vertex_array trackbedprofile;
-    gfx::vertex_array trackbedvertices1, trackbedvertices2;
+    gfx::vertex_array trackbedvertices1;
+    gfx::vertex_array trackbedvertices2;
     // main trackbed
     create_track_bed_profile( trackbedprofile, SwitchExtension->pPrevs[ 0 ], SwitchExtension->pNexts[ 0 ] );
     SwitchExtension->Segments[ 0 ]->RenderLoft( trackbedvertices1, m_origin, trackbedprofile, true, texturelength );
@@ -4619,7 +4648,8 @@ path_table::CheckTracks() const {
         track.velocity = path->VelocityGet();
         track.plain = ( path->eType == tt_Normal );
         track.radius = track.plain ? tightest_radius( *path->Segment ) : 0.0;
-        float roll1 { 0.f }, roll2 { 0.f };
+        float roll1 { 0.f };
+        float roll2 { 0.f };
         path->Segment->GetRolls( roll1, roll2 );
         track.gauge = path->fTrackWidth;
         auto const spacing { 1000.0 * derailment::contact_spacing( track.gauge ) };

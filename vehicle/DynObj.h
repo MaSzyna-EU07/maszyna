@@ -247,7 +247,9 @@ public:
 
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
 	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
-	glm::dvec3 vUp, vFront, vLeft; // wektory jednostkowe ustawienia pojazdu
+	glm::dvec3 vUp;
+	glm::dvec3 vFront;
+	glm::dvec3 vLeft; // wektory jednostkowe ustawienia pojazdu
     int iDirection; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
     TTrackParam tp; // parametry toru przekazywane do fizyki
@@ -579,7 +581,10 @@ private:
     TButton btCCtrl2;
     TButton btCPass1; // mostki przejsciowe
     TButton btCPass2;
-    char cp1, sp1, cp2, sp2; // ustawienia węży
+    char cp1;
+    char sp1;
+    char cp2;
+    char sp2; // ustawienia węży
 
     TButton m_endsignal12; // sygnalu konca pociagu
     TButton m_endsignal13;

@@ -2530,7 +2530,8 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
     Input.getTokens( 3 );
     // fog range
     {
-        double fograngestart, fograngeend;
+        double fograngestart;
+        double fograngeend;
         Input.getTokens( 2 );
         Input
             >> fograngestart
@@ -2573,8 +2574,10 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
 void
 state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    glm::dvec3 xyz, abc;
-    int i = -1, into = -1; // do której definicji kamery wstawić
+    glm::dvec3 xyz;
+    glm::dvec3 abc;
+    int i = -1;
+    int into = -1; // do której definicji kamery wstawić
     std::string token;
     do { // opcjonalna siódma liczba określa numer kamery, a kiedyś były tylko 3
         Input.getTokens();
