@@ -1787,7 +1787,7 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 		if (name.size() != 16 + std::string_view{".tape.eu07"}.size() || !name.ends_with(".tape.eu07"))
 			continue;
 		std::uint64_t hash{0};
-		if (auto const [end, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || end != name.data() + 16 || listed.contains(hash))
+		if (auto const [parsedend, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || parsedend != name.data() + 16 || listed.contains(hash))
 			continue;
 		std::error_code ignored;
 		std::filesystem::remove(entry->path(), ignored);
