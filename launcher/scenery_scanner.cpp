@@ -101,7 +101,7 @@ void scenery_scanner::parse_trainset(cParser &parser)
 	desc.trainsets.emplace_back();
 	auto &trainset = desc.trainsets.back();
 
-	trainset.file_bounds.first = parser.Line();
+	trainset.file_bounds.first = static_cast<int>(parser.Line());
 	parser.getTokens(4);
 	parser >> trainset.name >> trainset.track >> trainset.offset >> trainset.velocity;
 
@@ -171,7 +171,7 @@ void scenery_scanner::parse_trainset(cParser &parser)
 		parser.getTokens();
 	}
 
-	trainset.file_bounds.second = parser.Line();
+	trainset.file_bounds.second = static_cast<int>(parser.Line());
 }
 
 void scenery_scanner::build_categories()

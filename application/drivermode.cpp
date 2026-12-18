@@ -649,7 +649,7 @@ void driver_mode::update_simulation(double const deltatime)
 		        auto const iterations = std::ceil(dt / m_primaryupdaterate);
 		        updatecount = std::min( 20, static_cast<int>( iterations ) );
 		*/
-		updatecount = std::ceil(deltatime / m_primaryupdaterate);
+		updatecount = static_cast<int>(std::ceil(deltatime / m_primaryupdaterate));
 		/*
 		        // NOTE: changing dt wrecks things further down the code. re-acquire proper value later or cleanup here
 		        dt = dt / iterations; // Ra: fizykę lepiej by było przeliczać ze stałym krokiem
@@ -1019,8 +1019,8 @@ void driver_mode::update_camera(double const Deltatime)
 			}
 			auto const *dynamic{simulation::Train->Dynamic()};
 			auto const shakeangles{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
-			Camera.Angle.x = 0.5 * shakeangles.second; // hustanie kamery przod tyl
-			Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+			Camera.Angle.x = static_cast<float>(0.5 * shakeangles.second); // hustanie kamery przod tyl
+			Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 			Camera.vUp = controlled->VectorUp();
 		}
 		else
@@ -1046,8 +1046,8 @@ void driver_mode::update_camera(double const Deltatime)
 			{
 				// podczas pauzy nie przeliczać kątów przypadkowymi wartościami
 				auto const shakeangles{Camera.m_owner->shake_angles(shake)};
-				Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-				Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+				Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakeangles.second); // hustanie kamery przod tyl
+				Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 			}
 			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
@@ -1451,8 +1451,8 @@ void driver_mode::ExternalView()
 			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakeangles.second); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 
 		break;
 	}
@@ -1481,8 +1481,8 @@ void driver_mode::ExternalView()
 			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakeangles.second); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 		break;
 	}
 	case view::bogie:
@@ -1509,8 +1509,8 @@ void driver_mode::ExternalView()
 			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakeangles.second); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 
 		break;
 	}
@@ -1566,8 +1566,8 @@ void driver_mode::CabView()
 	Camera.Angle.y = train->pMechViewAngle.y;
 
 	auto const shakeangles{Camera.m_owner->shake_angles()};
-	Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-	Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+	Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakeangles.second); // hustanie kamery przod tyl
+	Camera.Angle.z = static_cast<float>(shakeangles.first); // hustanie kamery na boki
 
 	if (train->Occupied()->CabOccupied() == 0)
 	{
