@@ -404,7 +404,7 @@ void parallel_tool::render_parallel_controls(bool const Scope)
 
 void parallel_tool::render_options()
 {
-	auto &tool{m_parallel};
+	auto const &tool{m_parallel};
 	ImGui::PushTextWrapPos(0.0f);
 	if (parallel_target() != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Two tracks selected: set the spacing of the other in the Select tool"));
@@ -432,8 +432,8 @@ void parallel_tool::render_options()
 void parallel_tool::render_set_options()
 {
 	auto &tool{m_parallel};
-	auto *source{parallel_source()};
-	auto *target{parallel_target()};
+	auto const *source{parallel_source()};
+	auto const *target{parallel_target()};
 	if (source == nullptr || target == nullptr)
 		return;
 	auto const open{ImGui::CollapsingHeader(STR_C("Make parallel"), ImGuiTreeNodeFlags_DefaultOpen)};

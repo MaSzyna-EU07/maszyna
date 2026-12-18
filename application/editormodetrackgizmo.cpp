@@ -140,7 +140,7 @@ void editor_mode::track_gizmo_hold()
 
 void editor_mode::track_gizmo_settle()
 {
-	for (auto &[track, held] : m_track_gizmo_drag.held)
+	for (auto const &[track, held] : m_track_gizmo_drag.held)
 		editor_track::settle_controls(*track, held);
 	m_track_gizmo_drag.held.clear();
 }
@@ -409,7 +409,7 @@ void editor_mode::track_gizmo_take_double(TTrack &Track)
 	auto const set{double_of(Track)};
 	if (false == set.has_value() || Track.eType != tt_Switch)
 		return;
-	auto *other{&Track == set->first ? set->second : set->first};
+	auto const *other{&Track == set->first ? set->second : set->first};
 	if (false == editable(*set->link) || false == editable(*other) || track_gizmo_clustered(set->link))
 		return;
 	editor_track::point_ref const own{0, &Track == set->first ? editor_track::point_kind::end : editor_track::point_kind::start};

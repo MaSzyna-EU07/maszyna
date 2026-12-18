@@ -725,7 +725,7 @@ void joints_tool::render_options()
 	ImGui::EndChild();
 	if (chosen)
 	{
-		auto &issue{state.issues[state.selected]};
+		auto const &issue{state.issues[state.selected]};
 		ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
 		if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model)
 		{

@@ -63,7 +63,7 @@ editor_ui::editor_ui()
 void editor_ui::render_dockspace()
 {
 	// windows of the editor are docked around the 3d view, which is left free in the middle
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	auto const dockspace{ImGui::GetID("###editordockspace")};
 	m_dockspace = dockspace;
 	if (islands())
@@ -100,7 +100,7 @@ void editor_ui::render_dockspace()
 
 void editor_ui::build_default_layout(unsigned int const Dockspace)
 {
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
 	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -403,7 +403,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_islandsteardown = false;
 		m_autohide.clear();
 		m_autohideshown = 0;
-		auto *viewport{ImGui::GetMainViewport()};
+		auto const *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
 		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -737,8 +737,8 @@ void editor_ui::autohide_pin(std::size_t const Group)
 {
 	if (Group >= m_autohide.size())
 		return;
-	auto &group{m_autohide[Group]};
-	auto *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
+	auto const &group{m_autohide[Group]};
+	auto const *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
 	ImGuiID target{0};
 	if (central != nullptr)
 	{
@@ -746,7 +746,7 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		ImGuiDockNode *neighbour{nullptr};
+		ImGuiDockNode const *neighbour{nullptr};
 		for (auto *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
@@ -782,7 +782,7 @@ void editor_ui::autohide_show(unsigned int const Window, bool const Focus)
 
 void editor_ui::autohide_begin()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	// all docks unpinned, or all pinned back when none is left. the unpinned ones are undocked at the start of the next frame
 	auto unpinall{false};
 	if (m_dockstoggle)
@@ -970,7 +970,7 @@ void editor_ui::autohide_strips()
 
 void editor_ui::autohide_pins()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	auto const &style{g.Style};
 	auto const size{g.FontSize};
 	auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};

@@ -2151,7 +2151,7 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 
 void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
 {
-	auto &drawing{m_area_drawing};
+	auto const &drawing{m_area_drawing};
 	ImGui::TextUnformatted(STR_C("Download area"));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"

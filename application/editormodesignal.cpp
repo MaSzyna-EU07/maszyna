@@ -1528,7 +1528,7 @@ void editor_mode::signal_gizmo_begin()
 
 void editor_mode::signal_gizmo_step()
 {
-	auto &gizmo{m_signal.gizmo};
+	auto const &gizmo{m_signal.gizmo};
 	if (gizmo.instance == 0 || gizmo.instance != m_instance)
 		return;
 	// none before the gizmo made its step: grabbed and let go it changes nothing

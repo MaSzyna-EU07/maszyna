@@ -91,13 +91,13 @@ class live_nodes
 		m_sizes = sizes;
 		m_valid = true;
 		m_nodes.clear();
-		for (auto *node : simulation::Instances.sequence())
+		for (auto const *node : simulation::Instances.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Traction.sequence())
+		for (auto const *node : simulation::Traction.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Memory.sequence())
+		for (auto const *node : simulation::Memory.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Events.launchers())
+		for (auto const *node : simulation::Events.launchers())
 			m_nodes.insert(node);
 	}
 	bool alive(scene::basic_node const *Node) const

@@ -436,7 +436,7 @@ void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::ve
 
 bool editor_mode::switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point)
 {
-	auto *selected{selected_track()};
+	auto const *selected{selected_track()};
 	if (m_track_tab != track_tab::turnout || m_switch.armed < 0 || selected == nullptr || selected->eType != tt_Normal || selected->m_paths.empty())
 		return false;
 	if (auto const &line{current_straight()}; false == line.tracks.empty())
@@ -495,7 +495,7 @@ bool editor_mode::handle_drag_step(glm::dvec3 &Position, TTrack const *Ground)
 
 void editor_mode::point_drag_start(editor_track::point_ref const &Point)
 {
-	auto *track{selected_track()};
+	auto const *track{selected_track()};
 	m_track_point = Point;
 	m_point_drag = {};
 	if (track == nullptr || false == Point.valid() || Point.path >= static_cast<int>(track->m_paths.size()))
@@ -943,7 +943,7 @@ void editor_mode::finish_extend()
 		return;
 	}
 	auto const pieces{extend_pieces()};
-	auto *style{m_extend.track};
+	auto const *style{m_extend.track};
 	m_extend.active = false;
 	if (pieces.empty() || style == nullptr)
 		return;
@@ -2191,7 +2191,7 @@ void editor_mode::lay_escape()
 
 void editor_mode::lay_after_history(bool const Undo)
 {
-	auto &tool{m_lay};
+	auto const &tool{m_lay};
 	if (tool.points.empty())
 		return;
 	if (false == Undo)

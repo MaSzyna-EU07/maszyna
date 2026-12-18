@@ -435,7 +435,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		double direction{1.0};
 		int steps{8};
 		words >> point.x >> point.z >> direction >> steps;
-		TTrack *track{nullptr};
+		TTrack const *track{nullptr};
 		double nearest{1e9};
 		for (auto *candidate : simulation::Paths.sequence())
 		{
@@ -562,7 +562,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		// the drive the editor tells for the switch: its file and family, -1 for one not described
 		std::string name;
 		words >> name;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		auto const found{track != nullptr ? find_switch_drive(*track) : std::nullopt};
 		WriteLog("SELFTEST drivewhose " + name + ": " + (found.has_value() ? found->standing.file + " family " + std::to_string(found->family) : std::string{"none"}));
 		return selftest_result::handled;
@@ -1000,7 +1000,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		auto const before{current(*track)};
 		auto const done{change_switch_template(*track, static_cast<int>(found - tool.templates.begin()))};
 		// a slip laid again is of new parts, the first of them selected; a part of a crossing may be left beside it a plain track
-		auto *again{selected_track()};
+		auto const *again{selected_track()};
 		if (again == nullptr)
 			again = simulation::Paths.find(name);
 		auto const after{again != nullptr ? current(*again) : -1};

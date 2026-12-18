@@ -231,7 +231,7 @@ void editor_mode::select_track(scene::basic_node *Node)
 
 editor_track::point_ref editor_mode::track_handle_hit() const
 {
-	auto *track = selected_track();
+	auto const *track = selected_track();
 	// the tracks of a set are moved by its gizmo, not by the points of one of them
 	if (track == nullptr || false == editor_track::is_supported(*track) || m_track_tab != track_tab::path || (m_track_set.size() >= 2 && in_track_set(track)))
 		return {};
@@ -855,7 +855,7 @@ void editor_mode::render_track_inspector()
 
 void editor_mode::render_track_tool_options()
 {
-	auto *track{selected_track()};
+	auto const *track{selected_track()};
 	// the tools themselves are in the toolbar
 	if (m_track_tab != track_tab::catenary)
 	{
@@ -979,7 +979,7 @@ void editor_mode::render_track_selection()
 		item_tooltip("Deletes the selected tracks (Del); Ctrl+Z brings them back");
 		return;
 	}
-	auto *track{tracks.front()};
+	auto const *track{tracks.front()};
 	if (false == sheet)
 	{
 		ImGui::TextUnformatted(name_of(*track).c_str());
