@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 
 #include "utilities/Classes.h"
+#include "utilities/transparentstringhash.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
 #include "model/partposes.h"
@@ -308,7 +309,7 @@ public:
     } DestinationSign;
     float fShade { 0.0 }; // zacienienie: 0:normalnie, -1:w ciemności, +1:dodatkowe światło (brak koloru?)
     float LoadOffset { 0.f };
-    std::unordered_map<std::string, std::string> LoadModelOverrides; // potential overrides of default load visualization models
+    std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> LoadModelOverrides; // potential overrides of default load visualization models
     glm::vec3 InteriorLight { 0.9f * 255.f / 255.f, 0.9f * 216.f / 255.f, 0.9f * 176.f / 255.f }; // tungsten light. TODO: allow definition of light type?
     float InteriorLightLevel { 0.0f }; // current level of interior lighting
     struct vehicle_section {

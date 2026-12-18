@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
+#include "utilities/transparentstringhash.h"
 
 #undef snprintf // pyint.h->python
 
@@ -61,7 +62,7 @@ private:
 class control_mapper {
     using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
     submodelstring_map m_controlnames;
-    using stringset = std::unordered_set<std::string>;
+    using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
 public:
     void

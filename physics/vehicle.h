@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <unordered_map>
+#include "utilities/transparentstringhash.h"
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/weatherphysics.h"
@@ -2341,7 +2342,7 @@ class Vehicle
 namespace simulation
 {
 
-using weights_table = std::unordered_map<std::string, float>;
+using weights_table = std::unordered_map<std::string, float, transparent_string_hash, std::equal_to<>>;
 
 extern weights_table Weights;
 

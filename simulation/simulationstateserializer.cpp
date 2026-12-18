@@ -518,7 +518,7 @@ bind_repeated_names( deserializer_state &Loading ) {
     if( Loading.repeatednames.empty() ) {
         return;
     }
-    std::unordered_set<std::string> referred;
+    std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> referred;
     auto const refer = [ &referred ]( scene::basic_node const *Node ) {
         if( Node != nullptr ) {
             referred.insert( Node->name() );
@@ -995,7 +995,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         Loading.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
         return;
     }
-    std::map<std::string, std::size_t> reasons;
+    std::map<std::string, std::size_t, std::less<>> reasons;
     for( auto const &[ file, reason ] : result.skipped ) {
         ++reasons[ reason ];
     }
@@ -1134,7 +1134,7 @@ order_replay( deserializer_state &Loading, world_logic_cache::statement_table co
             "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
             Loading.order.size(), Table.statements.size(), loaded.size(), regions.size() ) );
         // the events of the regions left out which events of the whole package set off wait for their regions
-        std::unordered_map<std::string, std::uint64_t> deferred;
+        event_manager::deferred_events deferred;
         for( auto const &[ name, region ] : Table.deferred_events ) {
             if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
                 deferred.try_emplace( name, region );
@@ -3378,7 +3378,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     if( nodedata.layer != null_handle ) {
         // scenery opened for editing: keep count of what the scenery file contains
         // NOTE: node types which failed to load bail out earlier and aren't counted
-        static std::unordered_map<std::string, scene::layer_item> const itemtypes {
+        static std::unordered_map<std::string, scene::layer_item, transparent_string_hash, std::equal_to<>> const itemtypes {
             { "dynamic", scene::layer_item::vehicle },
             { "track", scene::layer_item::track },
             { "road", scene::layer_item::track },
@@ -4704,12 +4704,12 @@ std::vector<TDynamicObject *> state_serializer::insert_trainsets(std::string con
 
 std::pair<int, int> state_serializer::preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance) {
 	// statements which take more than a single token, with the tokens ending them
-	static std::unordered_map<std::string, std::string> const nodeends {
+	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const nodeends {
 	    { "dynamic", "enddynamic" }, { "track", "endtrack" }, { "road", "endroad" }, { "junction", "endjunction" }, { "crossing", "endcrossing" }, { "spawn", "endspawn" }, { "despawn", "enddespawn" },
 	    { "crosswalk", "endcrosswalk" }, { "traction", "endtraction" }, { "tractionpowersource", "end" }, { "model", "endmodel" },
 	    { "triangles", "endtri" }, { "triangle_strip", "endtri" }, { "triangle_fan", "endtri" }, { "lines", "endline" }, { "line_strip", "endline" }, { "line_loop", "endline" },
 	    { "memcell", "endmemcell" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
-	static std::unordered_map<std::string, std::string> const statementends {
+	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
