@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
@@ -1303,9 +1304,9 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		}
 		m_state.lanes_between(m_state.forward, m_state.backward, endlanes[0], endlanes[1]);
 		// the traffic going along the axis gets on the piece at its start, the one going against it at its end
-		int const gains[]{m_state.lanes_at(1, true) - m_state.lanes_at(0, true), m_state.lanes_at(0, false) - m_state.lanes_at(1, false)};
-		int const leaving[]{m_state.lanes_at(1, true), m_state.lanes_at(0, false)};
-		int const arriving[]{m_state.lanes_at(0, true), m_state.lanes_at(1, false)};
+		std::array<int, 2> const gains {m_state.lanes_at(1, true) - m_state.lanes_at(0, true), m_state.lanes_at(0, false) - m_state.lanes_at(1, false)};
+		std::array<int, 2> const leaving {m_state.lanes_at(1, true), m_state.lanes_at(0, false)};
+		std::array<int, 2> const arriving {m_state.lanes_at(0, true), m_state.lanes_at(1, false)};
 		for (int direction = 0; direction < 2; ++direction)
 		{
 			if (arriving[direction] > 0 && gains[direction] > 2)
@@ -1577,8 +1578,8 @@ void road_node::create_links()
 				// the drivers take each of the lanes as readily as any other
 				link->m_routeweights = {100.f, 100.f, tails.size() == 3 ? 100.f : 0.f};
 				// the lanes get to know the path leading to them, for whatever goes backwards and for those who look who's coming
-				int const ends2[]{1, 2};
-				int const ends3[]{1, 3, 2};
+				std::array<int, 2> const ends2 {1, 2};
+				std::array<int, 3> const ends3 {1, 3, 2};
 				for (std::size_t idx = 0; idx < tails.size(); ++idx)
 				{
 					if (tails[idx]->trPrev == nullptr)
@@ -3269,8 +3270,8 @@ void junction_node::create_links()
 			gate.entry = entry;
 			gate.line = start;
 			// what a driver calls each way, once they picked it: the number of the path of the crossroads it's on, negative if it's taken against the path
-			int const codes2[]{1, -2};
-			int const codes3[]{1, 5, -4};
+			std::array<int, 2> const codes2 {1, -2};
+			std::array<int, 3> const codes3 {1, 5, -4};
 			for (std::size_t idx = 0; idx < ways.size(); ++idx)
 			{
 				segment_data movement;
@@ -3363,8 +3364,8 @@ void junction_node::create_links()
 					link->m_routeweights = {lanes[ways[0].arm].weight, lanes[ways[1].arm].weight, 0.f};
 				}
 				// the lanes going out get to know one of the paths leading to them, for whatever goes backwards
-				int const ends2[]{1, 2};
-				int const ends3[]{1, 3, 2};
+				std::array<int, 2> const ends2 {1, 2};
+				std::array<int, 3> const ends3 {1, 3, 2};
 				for (std::size_t idx = 0; idx < ways.size(); ++idx)
 				{
 					if (ways[idx].track->trPrev == nullptr)
@@ -4607,7 +4608,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 		Output << "texangle " << *road.textureangle << ' ';
 	}
 	Output << road_surface::entry(road.surfacetype);
-	char const *sidenames[]{"left", "right"};
+	std::array<char const *, 2> sidenames {"left", "right"};
 	for (int side = 0; side < 2; ++side)
 	{
 		auto const &data{road.sides[side]};
