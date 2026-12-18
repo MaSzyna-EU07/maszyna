@@ -3153,7 +3153,7 @@ TTrack::fetch_track_rail_profile( std::string const &Profile ) {
         profilehandle = static_cast<int>( m_profiles.size() );
         m_profiles.emplace_back( profiledata );
     }
-    m_profilesmap.emplace( railkeyprefix + Profile, profilehandle );
+    m_profilesmap.try_emplace( railkeyprefix + Profile, profilehandle );
     return { Profile, profilehandle };
 }
 
@@ -3198,7 +3198,7 @@ TTrack::fetch_default_profiles() {
     {{ 0.000f, -0.155f, 0.f}, {-0.707f, 0.707f, 0.f}, {0.85f, 0.f}},
     {{-0.040f, -0.180f, 0.f}, {-1.000f, 0.000f, 0.f}, {1.00f, 0.f}} };
         }
-    m_profilesmap.emplace( railkeyprefix + "default", 0 );
+    m_profilesmap.try_emplace( railkeyprefix + "default", 0 );
 }
 
 gfx::vertex_array

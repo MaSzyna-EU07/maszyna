@@ -1136,7 +1136,7 @@ order_replay( deserializer_state &State, world_logic_cache::statement_table cons
         std::unordered_map<std::string, std::uint64_t> deferred;
         for( auto const &[ name, region ] : Table.deferred_events ) {
             if( false == std::ranges::binary_search( Table.start_regions, region ) ) {
-                deferred.emplace( name, region );
+                deferred.try_emplace( name, region );
             }
         }
         simulation::Events.defer( std::move( deferred ) );
@@ -1457,7 +1457,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	            { "reversed", &state_serializer::deserialize_reversed } };
 
 	for( auto &function : functionlist ) {
-		state->functionmap.emplace( function.first, std::bind( function.second, this, std::ref( state->input ), std::ref( state->scratchpad ) ) );
+		state->functionmap.try_emplace( function.first, std::bind( function.second, this, std::ref( state->input ), std::ref( state->scratchpad ) ) );
 	}
 
     if (!Global.prepend_scn.empty()) {
@@ -2511,7 +2511,7 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
         // assignment is expected to come as string pairs: language id and the actual assignment enclosed in quotes to form a single token
         // the assignment is only shown to the player, so it's kept with its letters, in utf-8 as the user interface takes it
         auto const assignment{ data_text_to_utf8( Input.getToken<std::string>() ) };
-        Scratchpad.trainset.assignment.emplace( token, assignment );
+        Scratchpad.trainset.assignment.try_emplace( token, assignment );
         token = Input.getToken<std::string>();
     }
 }
