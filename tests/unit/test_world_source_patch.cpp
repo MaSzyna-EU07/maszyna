@@ -325,9 +325,21 @@ struct Fixture {
 
 	explicit Fixture(std::string const &name) : folder{name} {
 		writeScenery(folder);
+		Rebuild();
+	}
+	// the package built anew of the files as they are now, as the one before the edits
+	void Rebuild() {
 		auto const packages{build(folder)};
 		REQUIRE(packages.size() == 1);
 		earlier = readBack(folder, packages);
+	}
+	// the text put into the scenario ahead of the include the package stands for, and the package built anew
+	void InsertAheadOfPackage(std::string_view const text) {
+		std::string scenario;
+		REQUIRE(readFile(folder.path() + "main.scn", scenario));
+		scenario.insert(scenario.find("include map/a.scm"), text);
+		folder.write("main.scn", scenario);
+		Rebuild();
 	}
 	// patched, and the same as the full build
 	void CheckPatched(int const expectChanged = 1) {
@@ -458,13 +470,7 @@ TEST_CASE("a package patched after an edit is the package of the edited text") {
 	}
 	SUBCASE("a number of a node of the scenario right after an origin, ahead of the text the package stands for") {
 		Fixture fixture{"world_source_patch_after_origin"};
-		std::string scenario;
-		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
-		scenario.insert(scenario.find("include map/a.scm"), "origin 1 0 1\r\nnode 500 0 First track 0 0 0 Rail none endtrack\r\nendorigin\r\n");
-		fixture.folder.write("main.scn", scenario);
-		auto const packages{build(fixture.folder)};
-		REQUIRE(packages.size() == 1);
-		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.InsertAheadOfPackage("origin 1 0 1\r\nnode 500 0 First track 0 0 0 Rail none endtrack\r\nendorigin\r\n");
 		fixture.edits.Replace("main.scn", "First track 0 0 0", "First track 5 0 0");
 		fixture.CheckPatched(0);
 	}
@@ -549,25 +555,13 @@ TEST_CASE("a package isn't patched after an edit it can't follow") {
 	}
 	SUBCASE("a rotation of the scenario ahead of the text the package stands for, which the package was read with") {
 		Fixture fixture{"world_source_patch_no_rotation"};
-		std::string scenario;
-		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
-		scenario.insert(scenario.find("include map/a.scm"), "rotate 0 0 0\r\n");
-		fixture.folder.write("main.scn", scenario);
-		auto const packages{build(fixture.folder)};
-		REQUIRE(packages.size() == 1);
-		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.InsertAheadOfPackage("rotate 0 0 0\r\n");
 		fixture.edits.Replace("main.scn", "rotate 0 0 0", "rotate 0 10 0");
 		fixture.CheckRefused("a transformation of the scenario file ahead of the text the package stands for");
 	}
 	SUBCASE("the numbers of an origin of the scenario on a line of their own, ahead of the text the package stands for") {
 		Fixture fixture{"world_source_patch_no_origin_numbers"};
-		std::string scenario;
-		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
-		scenario.insert(scenario.find("include map/a.scm"), "origin\r\n1 0 1\r\nendorigin\r\n");
-		fixture.folder.write("main.scn", scenario);
-		auto const packages{build(fixture.folder)};
-		REQUIRE(packages.size() == 1);
-		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.InsertAheadOfPackage("origin\r\n1 0 1\r\nendorigin\r\n");
 		fixture.edits.Replace("main.scn", "1 0 1\r\n", "2 0 1\r\n");
 		fixture.CheckRefused("a transformation of the scenario file ahead of the text the package stands for");
 	}
@@ -580,9 +574,7 @@ TEST_CASE("a package isn't patched after an edit it can't follow") {
 		std::string tree;
 		REQUIRE(readFile(fixture.folder.path() + "tpl/tree.inc", tree));
 		fixture.folder.write("tpl/tree.inc", "// the same note\r\n" + tree);
-		auto const packages{build(fixture.folder)};
-		REQUIRE(packages.size() == 1);
-		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.Rebuild();
 		fixture.edits.Replace("tpl/tree.inc", "// the same note\r\n", "// the same note, edited\r\n");
 		fixture.CheckRefused("of the package too");
 	}

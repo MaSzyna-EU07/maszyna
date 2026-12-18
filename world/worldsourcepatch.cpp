@@ -295,7 +295,7 @@ std::size_t transformationNumbers(std::string_view const word) {
 }
 
 // whether an edit of the scenario file touches a transformation: the keyword of one among the words of its lines before or after it, or
-// a number of one whose keyword is among the three words ahead of its lines. true too where a comment of the parser's other kind (/*) is
+// a number of one whose keyword is among the three words ahead of its lines. true too where a block comment of the parser's other kind is
 // in the way
 bool transformationEdit(std::string_view const text, Edit const &edit) {
 	auto const span{needleOf(text, edit)};
