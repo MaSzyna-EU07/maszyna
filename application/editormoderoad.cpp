@@ -2478,7 +2478,7 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 		}
 	std::vector<texture_use> list;
 	for (auto const &[name, number] : counted)
-		list.push_back({null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number)});
+		list.emplace_back(null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number));
 	std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	return list;
 }

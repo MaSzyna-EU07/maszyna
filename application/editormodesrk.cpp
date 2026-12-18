@@ -3182,7 +3182,7 @@ void srk_tool::set_signals()
 		if (match[i] >= 0)
 		{
 			if (ToLower(standing[match[i]].name) != full(planned))
-				renamed.push_back({standing[match[i]].instance, full(planned), plate});
+				renamed.emplace_back(standing[match[i]].instance, full(planned), plate);
 			continue;
 		}
 		signal_order order;
@@ -3558,7 +3558,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 	};
 	for (auto const &signal : Standing)
 		if (false == signal.read.empty() && signal.track == nullptr && by_open(signal.position))
-			m_problems.push_back({format(STR_C("Signal %s: no track reads it"), signal_shown(signal.name, stem).c_str()), signal.position, signal.instance});
+			m_problems.emplace_back(format(STR_C("Signal %s: no track reads it"), signal_shown(signal.name, stem).c_str()), signal.position, signal.instance);
 	for (std::size_t index = 0; index < m_lines.size() && index < m_line_ways.size(); ++index)
 	{
 		auto const &row{m_lines[index]};
@@ -3579,13 +3579,13 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 					auto const direction{plan(target.direction)};
 					if (along < 5.0 || along < glm::length(ahead) * 0.8 || glm::length(direction) < 1e-9 || std::abs(glm::dot(glm::normalize(direction), way)) < 0.7)
 						continue;
-					m_problems.push_back({format(STR_C("The line out of %s breaks off %.0f m beyond it, the tracks go on %.0f m farther"), row.entry.c_str(), line.length(), glm::length(ahead)), end});
+					m_problems.emplace_back(format(STR_C("The line out of %s breaks off %.0f m beyond it, the tracks go on %.0f m farther"), row.entry.c_str(), line.length(), glm::length(ahead)), end);
 					break;
 				}
 			}
 		}
 		for (auto const &bare : row.bare)
-			m_problems.push_back({format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), bare.second - bare.first, bare.first), station::point_on(line, (bare.first + bare.second) * 0.5).point, 0, true});
+			m_problems.emplace_back(format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), bare.second - bare.first, bare.first), station::point_on(line, (bare.first + bare.second) * 0.5).point, 0, true);
 	}
 	// the block sections their controls switch, the tracks gone
 	std::unordered_set<std::string> circuits;
@@ -3596,7 +3596,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 					circuits.insert(ToLower(isolated->asName));
 	for (auto const &control : m_templates.standing_templates([](std::string const &File) { return File == kControl; }))
 		if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0 && by_open(control.location))
-			m_problems.push_back({format(STR_C("Block section %s has no track"), control.values[0].c_str()), control.location});
+			m_problems.emplace_back(format(STR_C("Block section %s has no track"), control.values[0].c_str()), control.location);
 }
 
 void srk_tool::render_problems()
@@ -4270,7 +4270,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 		++(block ? blocks : discs);
 	}
 	for (auto const &[index, linked] : relinked)
-		changes.renamed.push_back({standing[index].instance, standing[index].name, std::string{}, linked});
+		changes.renamed.emplace_back(standing[index].instance, standing[index].name, std::string{}, linked);
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (gone[k])
 			changes.removed.push_back(standing[k].instance);
@@ -4984,7 +4984,7 @@ void srk_tool::survey()
 				m_ticks.push_back(station::project(layout, ends[i].point));
 				m_ticks_drawn.push_back(ends[i].drawn);
 				glm::dvec2 const way{glm::normalize(glm::dvec2{ends[i].way.x, ends[i].way.z} + glm::dvec2{1e-12, 0.0})};
-				m_joints.push_back({ends[i].point, glm::dvec3{-way.y, 0.0, way.x}});
+				m_joints.emplace_back(ends[i].point, glm::dvec3{-way.y, 0.0, way.x});
 			}
 	survey_signals();
 }

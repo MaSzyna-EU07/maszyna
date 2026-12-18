@@ -890,7 +890,7 @@ ui::obstacle_insert_window::obstacle_insert_window(ui_panel &panel, glm::dvec3 c
 		std::getline(entry, name, ':');
 		std::getline(entry, data, ':');
 
-		m_obstacles.push_back(std::make_pair(name, data));
+		m_obstacles.emplace_back(name, data);
 	}
 }
 

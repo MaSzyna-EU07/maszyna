@@ -301,7 +301,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			offs.push_back(off);
 			auto const name{place.track->name().empty() ? std::string{"(noname)"} : place.track->name()};
 			if (height > place.crown + 0.02)
-				over.push_back({height - place.crown, place.position, name});
+				over.emplace_back(height - place.crown, place.position, name);
 			else if (off < -0.3)
 				under.push_back({off, place.position, name});
 		}

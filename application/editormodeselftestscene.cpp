@@ -342,7 +342,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
 			expanded.push_back("wait " + std::to_string(std::max(1, every)));
 			if (shots == "shot")
-				expanded.push_back("screenshot");
+				expanded.emplace_back("screenshot");
 		}
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;

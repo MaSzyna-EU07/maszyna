@@ -1441,7 +1441,7 @@ void editor_ui::scene_rebuild()
 	{
 		if (entry.second == nullptr)
 			continue;
-		m_sceneentries.push_back({entry.first, entry.second->layer(), entry.second->group(), entry.second->name()});
+		m_sceneentries.emplace_back(entry.first, entry.second->layer(), entry.second->group(), entry.second->name());
 	}
 	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)
