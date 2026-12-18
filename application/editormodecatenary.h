@@ -317,6 +317,8 @@ struct catenary_editor
 	static std::size_t catenary_layer_of(std::string const &File);
 	// Placing: the spot of a new pole, which takes the zigzag proposed after the last pole and the step of the span
 	bool catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing = false) const;
+	void catenary_spot_bend(catenary_spot &Spot, glm::dvec3 const &Before, glm::dvec3 const &After, glm::dvec2 const &Right, bool Placing) const;
+	bool catenary_spot_on_beam(catenary_spot &Spot, std::optional<std::size_t> const &Beamspan, double Stagger) const;
 	// the zigzag (Iet-107): the largest staggers allowed for the speed of the line, and those the next poles get
 	double zigzag_limit(bool const Curve) const;
 	double zigzag_stagger(bool const Curve) const;
@@ -577,11 +579,16 @@ struct catenary_editor
 	bool catenary_chain_continue(std::size_t Pole);
 	// the chain block of the poles page: what the next click does, end, anchor, go on from the selected pole
 	void render_catenary_chain_state();
+	void render_catenary_chain_from_pole();
+	void render_catenary_chain_issues();
+	void render_catenary_chain_anchor_here(catenary::chain const &Current);
 	void catenary_chain_apply(unsigned Fields);
 	void catenary_chain_take(std::size_t Chain);
 	bool catenary_connection_make(int Other, std::size_t Span);
 	bool catenary_connection_to_line();
 	void render_catenary_connections_ui();
+	void render_catenary_connection_list(std::size_t Index, catenary::chain const &Current);
+	void render_catenary_connection_line(std::size_t Index);
 	void render_catenary_dismantled_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data) const;
 	void render_disconnector_row(std::size_t Index, catenary::disconnector const &Data);

@@ -1779,6 +1779,109 @@ std::optional<std::size_t> catenary_editor::catenary_beam_over(TTrack *&Track, i
 	return std::nullopt;
 }
 
+// a gantry is selected: the cantilever hangs on a drop on its beam (a mast of it, or a drop moved along the beam). Beamspan: the gantry the track passes under
+bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<std::size_t> const &Beamspan, double const Stagger) const
+{
+	// a gantry is selected: the cantilever hangs on a drop on its beam
+	glm::dvec3 from;
+	glm::dvec3 to;
+	double bottom{0.0};
+	auto const *catalog{catenary_scene_catalog()};
+	auto const hung{Beamspan.value_or(static_cast<std::size_t>(std::max(m_catenary.gantry_selected, 0)))};
+	if (m_catenary.gantry_placing || m_catenary.gantry_selected < 0 || catalog == nullptr || false == catenary_gantry_beam(hung, from, to, bottom))
+		return true;
+	auto const *gantry{catenary_gantry_get(hung)};
+	if (gantry != nullptr && m_catenary.gantry_hang == 1)
+		return catenary_on_mast(*gantry, Stagger, Spot);
+	auto const *beam{gantry != nullptr ? catalog->beam(gantry->beam) : nullptr};
+	std::vector<std::pair<double, std::string>> drops;
+	// the families of the beam in the order it gives them ("drop 4840,ESN-544": 4840 first - Jan 2026-11-01), shortest first in each
+	auto const rank = [&](std::string const &Family) {
+		auto const &list{beam->drop};
+		auto const at{(',' + list + ',').find(',' + Family + ',')};
+		return at == std::string::npos ? 0.0 : static_cast<double>(std::count(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(std::min(at, list.size())), ','));
+	};
+	for (auto const &pole : catalog->poles())
+		if (beam != nullptr && catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
+			drops.emplace_back(rank(pole.second.drop) * 1000.0 + pole.second.length, pole.first);
+	std::ranges::sort(drops);
+	if (drops.empty())
+	{
+		Spot.card = 0;
+		Spot.problem = STR("No drops in the catalogue for this beam");
+		return true;
+	}
+	// along the track onto the line of the beam
+	catenary_compose(Spot, m_catenary.clearance, Stagger, Spot.toward, drops.front().second);
+	if (auto const u{plan_of(to) - plan_of(from)}; std::abs(Spot.forward.x * u.y - Spot.forward.y * u.x) < 1e-6)
+	{
+		Spot.card = 0;
+		Spot.problem = STR("The track runs along the beam of the gantry");
+		return true;
+	}
+	if (false == drop_onto_beam(Spot, from, to))
+	{
+		Spot.card = 0;
+		Spot.problem = STR("The drop would be off the beam of the gantry");
+		return true;
+	}
+	// the shortest drop which reaches down to the lowest mount of the cantilever
+	auto const take = [&](std::string const &Name) {
+		catenary_compose(Spot, m_catenary.clearance, Stagger, Spot.toward, Name);
+		drop_onto_beam(Spot, from, to);
+	};
+	// the drop chosen in the panel, if it's one for this beam
+	if (false == m_catenary.drop_choice.empty() && std::any_of(drops.begin(), drops.end(), [&](auto const &Drop) { return Drop.second == m_catenary.drop_choice; }))
+	{
+		take(m_catenary.drop_choice);
+		return true;
+	}
+	for (auto const &drop : drops)
+	{
+		take(drop.second);
+		if (Spot.card == 0)
+			return true;
+		catenary::cantilever_result probe;
+		catenary_scene_probe(Spot.data, probe);
+		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+			return true;
+	}
+	take(drops.back().second);
+	return true;
+}
+
+
+// the bend of the track at the spot: its radius, which way it turns and whether the cantilever is the curve one, on which side of the pole the stagger goes
+void catenary_editor::catenary_spot_bend(catenary_spot &Spot, glm::dvec3 const &Before, glm::dvec3 const &After, glm::dvec2 const &Right, bool const Placing) const
+{
+	Spot.radius = path_radius(*Spot.track, Spot.path, Spot.parameter);
+	{
+		// the centre of the bend is on the side of the chord's middle
+		auto const bend{glm::dot(0.5 * (plan_of(Before) + plan_of(After)) - plan_of(Spot.axis), Right)};
+		Spot.inward = std::abs(bend) < 1e-6 ? 0 : bend > 0.0 ? 1 : -1;
+	}
+	switch (m_catenary.bend)
+	{
+	case 1: Spot.curve = false; break;
+	case 2: Spot.curve = true; break;
+	default: Spot.curve = Spot.radius > 0.0 && Spot.radius < kCurveRadius; break;
+	}
+	Spot.toward = m_catenary.toward;
+	if (Spot.curve && Spot.radius > 0.0)
+	{
+		// the middle of the arc is outwards of the chord: is the pole on the outside of the curve
+		Spot.toward = glm::dot(plan_of(Spot.axis) - 0.5 * (plan_of(Before) + plan_of(After)), Right) * Spot.side > 0.0;
+	}
+	else if (Placing)
+	{
+		// the zigzag: the other side of the track axis than the last pole (its side, not its pole, counts: the poles may stand
+		// on both sides of the track)
+		if (auto const proposed{zigzag_toward(Spot)}; proposed.has_value())
+			Spot.toward = *proposed;
+	}
+}
+
+
 bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing) const
 {
 	if (Track.m_paths.empty() || Track.m_editorremoved)
@@ -1808,31 +1911,7 @@ bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3
 	auto const before{curve.point(std::max(0.0, parameter - step))};
 	auto const after{curve.point(std::min(1.0, parameter + step))};
 	// the radius over about 10 m each way; on a curve the wires go to the outside of it (table 0007)
-	Spot.radius = path_radius(*track, path, parameter);
-	{
-		// the centre of the bend is on the side of the chord's middle
-		auto const bend{glm::dot(0.5 * (plan_of(before) + plan_of(after)) - plan_of(Spot.axis), right)};
-		Spot.inward = std::abs(bend) < 1e-6 ? 0 : bend > 0.0 ? 1 : -1;
-	}
-	switch (m_catenary.bend)
-	{
-	case 1: Spot.curve = false; break;
-	case 2: Spot.curve = true; break;
-	default: Spot.curve = Spot.radius > 0.0 && Spot.radius < kCurveRadius; break;
-	}
-	Spot.toward = m_catenary.toward;
-	if (Spot.curve && Spot.radius > 0.0)
-	{
-		// the middle of the arc is outwards of the chord: is the pole on the outside of the curve
-		Spot.toward = glm::dot(plan_of(Spot.axis) - 0.5 * (plan_of(before) + plan_of(after)), right) * Spot.side > 0.0;
-	}
-	else if (Placing)
-	{
-		// the zigzag: the other side of the track axis than the last pole (its side, not its pole, counts: the poles may stand
-		// on both sides of the track)
-		if (auto const proposed{zigzag_toward(Spot)}; proposed.has_value())
-			Spot.toward = *proposed;
-	}
+	catenary_spot_bend(Spot, before, after, right, Placing);
 	// a family or a group of the catalogue with a stagger of its own (the wires straight on the cantilever in a tension span: 120x,
 	// 102x, 0120, 0160, 070x, 079x - 0) gives it to the new poles: the family is known once the card is picked, so composed again with it
 	auto const stagger{zigzag_stagger(Spot.curve)};
@@ -1853,72 +1932,7 @@ bool catenary_editor::catenary_spot_at(TTrack &Track, int const Path, glm::dvec3
 		if (false == m_catenary.stagger_own && own >= 0.0 && std::abs(own - stagger) > 1e-4)
 			catenary_compose(Spot, face, own, Spot.toward);
 	}
-	// a gantry is selected: the cantilever hangs on a drop on its beam
-	glm::dvec3 from;
-	glm::dvec3 to;
-	double bottom{0.0};
-	auto const *catalog{catenary_scene_catalog()};
-	auto const hung{beamspan.value_or(static_cast<std::size_t>(std::max(m_catenary.gantry_selected, 0)))};
-	if (m_catenary.gantry_placing || m_catenary.gantry_selected < 0 || catalog == nullptr || false == catenary_gantry_beam(hung, from, to, bottom))
-		return true;
-	auto const *gantry{catenary_gantry_get(hung)};
-	if (gantry != nullptr && m_catenary.gantry_hang == 1)
-		return catenary_on_mast(*gantry, stagger, Spot);
-	auto const *beam{gantry != nullptr ? catalog->beam(gantry->beam) : nullptr};
-	std::vector<std::pair<double, std::string>> drops;
-	// the families of the beam in the order it gives them ("drop 4840,ESN-544": 4840 first - Jan 2026-11-01), shortest first in each
-	auto const rank = [&](std::string const &Family) {
-		auto const &list{beam->drop};
-		auto const at{(',' + list + ',').find(',' + Family + ',')};
-		return at == std::string::npos ? 0.0 : static_cast<double>(std::count(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(std::min(at, list.size())), ','));
-	};
-	for (auto const &pole : catalog->poles())
-		if (beam != nullptr && catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
-			drops.emplace_back(rank(pole.second.drop) * 1000.0 + pole.second.length, pole.first);
-	std::ranges::sort(drops);
-	if (drops.empty())
-	{
-		Spot.card = 0;
-		Spot.problem = STR("No drops in the catalogue for this beam");
-		return true;
-	}
-	// along the track onto the line of the beam
-	catenary_compose(Spot, m_catenary.clearance, stagger, Spot.toward, drops.front().second);
-	if (auto const u{plan_of(to) - plan_of(from)}; std::abs(Spot.forward.x * u.y - Spot.forward.y * u.x) < 1e-6)
-	{
-		Spot.card = 0;
-		Spot.problem = STR("The track runs along the beam of the gantry");
-		return true;
-	}
-	if (false == drop_onto_beam(Spot, from, to))
-	{
-		Spot.card = 0;
-		Spot.problem = STR("The drop would be off the beam of the gantry");
-		return true;
-	}
-	// the shortest drop which reaches down to the lowest mount of the cantilever
-	auto const take = [&](std::string const &Name) {
-		catenary_compose(Spot, m_catenary.clearance, stagger, Spot.toward, Name);
-		drop_onto_beam(Spot, from, to);
-	};
-	// the drop chosen in the panel, if it's one for this beam
-	if (false == m_catenary.drop_choice.empty() && std::any_of(drops.begin(), drops.end(), [&](auto const &Drop) { return Drop.second == m_catenary.drop_choice; }))
-	{
-		take(m_catenary.drop_choice);
-		return true;
-	}
-	for (auto const &drop : drops)
-	{
-		take(drop.second);
-		if (Spot.card == 0)
-			return true;
-		catenary::cantilever_result probe;
-		catenary_scene_probe(Spot.data, probe);
-		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
-			return true;
-	}
-	take(drops.back().second);
-	return true;
+	return catenary_spot_on_beam(Spot, beamspan, stagger);
 }
 
 double catenary_editor::zigzag_limit(bool const Curve) const
@@ -8579,15 +8593,32 @@ bool catenary_editor::catenary_connection_to_line()
 	return true;
 }
 
-void catenary_editor::render_catenary_connections_ui()
+// the 3 kV line a connection goes to: the earthing runs of the file with a feeder line
+void catenary_editor::render_catenary_connection_line(std::size_t const Index)
 {
 	auto &tool{m_catenary};
-	auto const index{static_cast<std::size_t>(tool.chain_selected)};
-	auto const *chain{catenary_chain_get(index)};
-	if (chain == nullptr)
-		return;
-	if (false == ImGui::TreeNode(format(STR_C("Electrical connections with other chains (%zu)###connections"), chain->connections.size()).c_str()))
-		return;
+	// the 3 kV lines of the file: earthing runs with a feeder line ("earthing_line ... feeder", e.g. L185)
+	auto const file{catenary_chain_file(Index)};
+	ImGui::SetNextItemWidth(200.0f);
+	if (ImGui::BeginCombo(STR_C("3 kV line"), tool.connection_line.empty() ? "-" : tool.connection_line.c_str()))
+	{
+		for (std::size_t k = 0; k < catenary_earthing_size(); ++k)
+			if (auto const *line{catenary_earthing_get(k)}; line != nullptr && false == line->line.empty() && catenary_earthing_file(k) == file)
+				if (ImGui::Selectable(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
+					tool.connection_line = line->name;
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The distribution line 3 kV (card 0639) is an earthing run on the Earthing page with a line like L185 (also by hand over poles and gantries)"));
+	if (ImGui::Button(STR_C("Add at the span selected in the view")))
+		catenary_connection_to_line();
+}
+
+
+// the connections of the chain listed, each with its card, place and a button to remove it; the changes are put on the undo list
+void catenary_editor::render_catenary_connection_list(std::size_t const Index, catenary::chain const &Current)
+{
+	auto &tool{m_catenary};
 	std::array const cards{"0642", "0648", "0650", "0652"};
 	auto const card_label{[](std::string const &Card) {
 		if (Card == "0642")
@@ -8598,16 +8629,16 @@ void catenary_editor::render_catenary_connections_ui()
 	}};
 	std::optional<std::size_t> removed;
 	std::optional<catenary::chain> changed;
-	for (std::size_t k = 0; k < chain->connections.size(); ++k)
+	for (std::size_t k = 0; k < Current.connections.size(); ++k)
 	{
-		auto const &connection{chain->connections[k]};
+		auto const &connection{Current.connections[k]};
 		ImGui::PushID(static_cast<int>(k));
 		ImGui::TextUnformatted(format(STR_C("%s with %s, past %s"), connection.card.c_str(), connection.other.c_str(), connection.after.c_str()).c_str());
 		auto card{card_label(connection.card)};
 		ImGui::SetNextItemWidth(70.0f);
 		if (ImGui::Combo("##card", &card, cards.data(), 4))
 		{
-			changed = *chain;
+			changed = Current;
 			changed->connections[k].card = cards[card];
 		}
 		ImGui::SameLine();
@@ -8615,7 +8646,7 @@ void catenary_editor::render_catenary_connections_ui()
 		ImGui::SetNextItemWidth(110.0f);
 		if (ImGui::DragFloat("m##at", &at, 0.05f, 0.0f, 80.0f, "%.2f m"))
 		{
-			changed = *chain;
+			changed = Current;
 			changed->connections[k].at = std::round(static_cast<double>(at) * 100.0) / 100.0;
 		}
 		ImGui::SameLine();
@@ -8625,16 +8656,29 @@ void catenary_editor::render_catenary_connections_ui()
 	}
 	if (removed.has_value())
 	{
-		changed = *chain;
+		changed = Current;
 		changed->connections.erase(changed->connections.begin() + static_cast<std::ptrdiff_t>(*removed));
 	}
 	if (changed.has_value())
 	{
 		auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-		if (removed.has_value() || tool.undo.empty() || false == last.chain || last.index != index || false == last.chain_before.has_value())
-			tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *chain, false);
-		catenary_chain_update(index, *changed);
+		if (removed.has_value() || tool.undo.empty() || false == last.chain || last.index != Index || false == last.chain_before.has_value())
+			tool.undo.emplace_back(++tool.group, true, Index, std::nullopt, Current, false);
+		catenary_chain_update(Index, *changed);
 	}
+}
+
+
+void catenary_editor::render_catenary_connections_ui()
+{
+	auto &tool{m_catenary};
+	auto const index{static_cast<std::size_t>(tool.chain_selected)};
+	auto const *chain{catenary_chain_get(index)};
+	if (chain == nullptr)
+		return;
+	if (false == ImGui::TreeNode(format(STR_C("Electrical connections with other chains (%zu)###connections"), chain->connections.size()).c_str()))
+		return;
+	render_catenary_connection_list(index, *chain);
 	ImGui::SetNextItemWidth(220.0f);
 	std::array const names{STR_C("0642 parallel (track with station)"), STR_C("0648 at a switch"), STR_C("0650 to the 3 kV line, intermediate"), STR_C("0652 to the 3 kV line, at its end"),
 	                             STR_C("0641/0643 through a disconnector"), STR_C("0651/0653 to the 3 kV line through a disconnector")};
@@ -8642,21 +8686,7 @@ void catenary_editor::render_catenary_connections_ui()
 	ImGui::Combo(STR_C("Card of a new one"), &tool.connection_card, names.data(), 6);
 	if (tool.connection_card == 2 || tool.connection_card == 3 || tool.connection_card == 5)
 	{
-		// the 3 kV lines of the file: earthing runs with a feeder line ("earthing_line ... feeder", e.g. L185)
-		auto const file{catenary_chain_file(index)};
-		ImGui::SetNextItemWidth(200.0f);
-		if (ImGui::BeginCombo(STR_C("3 kV line"), tool.connection_line.empty() ? "-" : tool.connection_line.c_str()))
-		{
-			for (std::size_t k = 0; k < catenary_earthing_size(); ++k)
-				if (auto const *line{catenary_earthing_get(k)}; line != nullptr && false == line->line.empty() && catenary_earthing_file(k) == file)
-					if (ImGui::Selectable(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
-						tool.connection_line = line->name;
-			ImGui::EndCombo();
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The distribution line 3 kV (card 0639) is an earthing run on the Earthing page with a line like L185 (also by hand over poles and gantries)"));
-		if (ImGui::Button(STR_C("Add at the span selected in the view")))
-			catenary_connection_to_line();
+		render_catenary_connection_line(index);
 		ImGui::TreePop();
 		return;
 	}
@@ -10344,6 +10374,73 @@ bool catenary_editor::render_catenary_catalog_ui()
 	return changed;
 }
 
+// the chain being built has no anchor at its end: a button anchoring it there with a pole 24 m past the last one
+void catenary_editor::render_catenary_chain_anchor_here(catenary::chain const &Current)
+{
+	auto &tool{m_catenary};
+	auto const index{static_cast<std::size_t>(tool.chain)};
+	auto const start{false == tool.append};
+	if (catenary_anchor_of(Current, catenary_chain_file(index), start) >= catenary_anchor_size())
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Anchor here and end")) && catenary_anchor_create(index, start, -1))
+		{
+			catenary_chain_end();
+			tool.chain_selected = static_cast<int>(index);
+			tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the chain is ended"));
+	}
+}
+
+
+// the chain being built against Iet-107, as it grows
+void catenary_editor::render_catenary_chain_issues()
+{
+	auto &tool{m_catenary};
+	auto const &report{catenary_chain_report(static_cast<std::size_t>(tool.chain))};
+	if (report.issues.empty())
+		ImGui::TextDisabled("%s", format(STR_C("%.0f m of the chain, no remarks of Iet-107"), report.length).c_str());
+	else
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("%.0f m of the chain, %zu remarks of Iet-107 (the list on the Wires page)"), report.length, report.issues.size()).c_str());
+		if (ImGui::IsItemHovered())
+		{
+			std::string list;
+			for (std::size_t k = 0; k < report.issues.size() && k < 12; ++k)
+				list += (k > 0 ? "\n" : "") + report.issues[k].text;
+			ImGui::SetTooltip("%s", list.c_str());
+		}
+	}
+}
+
+
+// the selected pole: the chain can go on from it
+void catenary_editor::render_catenary_chain_from_pole()
+{
+	auto &tool{m_catenary};
+	auto const pole{static_cast<std::size_t>(tool.selected)};
+	std::size_t position{0};
+	auto const chain{catenary_chain_of(pole, position)};
+	auto const *data{catenary_chain_get(chain >= 0 ? static_cast<std::size_t>(chain) : catenary_chain_size())};
+	if (auto const middle{data != nullptr && position != 0 && position + 1 != data->suspensions.size()}; middle)
+	{
+		ImGui::TextDisabled("%s", format(STR_C("In the middle of chain %s (pole %zu of %zu)"), data->name.c_str(), position + 1, data->suspensions.size()).c_str());
+		return;
+	}
+	if (ImGui::Button(data != nullptr ? ui::with_key(STR_C("Go on with the chain from this pole"), editor_commands::command::catenary_continue) : ui::with_key(STR_C("Start a chain from this pole"), editor_commands::command::catenary_continue)))
+		tool.continue_pending = tool.selected;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The poles placed next by the track are joined to this one with spans, one after another; Esc ends the chain"));
+	if (data != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextDisabled("%s", format(position == 0 ? STR_C("start of chain %s") : STR_C("end of chain %s"), data->name.c_str()).c_str());
+	}
+}
+
+
 void catenary_editor::render_catenary_chain_state()
 {
 	auto &tool{m_catenary};
@@ -10352,24 +10449,7 @@ void catenary_editor::render_catenary_chain_state()
 	// the selected pole: the chain can go on from it
 	if (tool.selected >= 0)
 	{
-		auto const pole{static_cast<std::size_t>(tool.selected)};
-		std::size_t position{0};
-		auto const chain{catenary_chain_of(pole, position)};
-		auto const *data{catenary_chain_get(chain >= 0 ? static_cast<std::size_t>(chain) : catenary_chain_size())};
-		if (auto const middle{data != nullptr && position != 0 && position + 1 != data->suspensions.size()}; middle)
-		{
-			ImGui::TextDisabled("%s", format(STR_C("In the middle of chain %s (pole %zu of %zu)"), data->name.c_str(), position + 1, data->suspensions.size()).c_str());
-			return;
-		}
-		if (ImGui::Button(data != nullptr ? ui::with_key(STR_C("Go on with the chain from this pole"), editor_commands::command::catenary_continue) : ui::with_key(STR_C("Start a chain from this pole"), editor_commands::command::catenary_continue)))
-			tool.continue_pending = tool.selected;
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The poles placed next by the track are joined to this one with spans, one after another; Esc ends the chain"));
-		if (data != nullptr)
-		{
-			ImGui::SameLine();
-			ImGui::TextDisabled("%s", format(position == 0 ? STR_C("start of chain %s") : STR_C("end of chain %s"), data->name.c_str()).c_str());
-		}
+		render_catenary_chain_from_pole();
 		return;
 	}
 	ImGui::Checkbox(STR_C("Chain: a span from the last pole"), &tool.chaining);
@@ -10393,40 +10473,14 @@ void catenary_editor::render_catenary_chain_state()
 	if (chain != nullptr && tool.zigzag)
 	{
 		// the chain being built against Iet-107, as it grows
-		auto const &report{catenary_chain_report(static_cast<std::size_t>(tool.chain))};
-		if (report.issues.empty())
-			ImGui::TextDisabled("%s", format(STR_C("%.0f m of the chain, no remarks of Iet-107"), report.length).c_str());
-		else
-		{
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("%.0f m of the chain, %zu remarks of Iet-107 (the list on the Wires page)"), report.length, report.issues.size()).c_str());
-			if (ImGui::IsItemHovered())
-			{
-				std::string list;
-				for (std::size_t k = 0; k < report.issues.size() && k < 12; ++k)
-					list += (k > 0 ? "\n" : "") + report.issues[k].text;
-				ImGui::SetTooltip("%s", list.c_str());
-			}
-		}
+		render_catenary_chain_issues();
 	}
 	if (ImGui::Button(STR_C("End the chain (Esc)")))
 		catenary_chain_end();
 	item_tooltip("The next pole placed starts a new chain; the chain built so far stays as it is, without an anchor");
 	if (chain != nullptr && chain->suspensions.size() >= 2)
 	{
-		auto const index{static_cast<std::size_t>(tool.chain)};
-		auto const start{false == tool.append};
-		if (catenary_anchor_of(*chain, catenary_chain_file(index), start) >= catenary_anchor_size())
-		{
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Anchor here and end")) && catenary_anchor_create(index, start, -1))
-			{
-				catenary_chain_end();
-				tool.chain_selected = static_cast<int>(index);
-				tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the chain is ended"));
-		}
+		render_catenary_chain_anchor_here(*chain);
 	}
 }
 
