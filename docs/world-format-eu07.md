@@ -921,6 +921,40 @@ files of an older major version of the format, so `.scn` still ships in the pack
   What is left of the compile after a save is the load with the tape recorded: about 41 of the 49 s of an incremental compile of
   calkowo_v2.
 
+- **Shared caches of the shapes and the heights (18.12.2026).** The scenarios of one map made the same cache of the shapes
+  and the same height layer, each in a file of its own: on the Steam data, after `--build-caches` of all the scenarios, the
+  202 files of the shapes held 2135 MB and the 86 height layers 1092 MB, of which only 1074 MB and 311 MB were distinct bytes
+  (`lk2_pospieszny_alpha` and `lk2_sandbox` 552 MB each, `lk197_osobowy` and `lk197_towarowy` 109 MB each, 36 calkowo_v2
+  scenarios one height layer of 9.6 MB). Two files of one map differed only in the source hash of the header, the hash of the
+  logic cache of the scenario. Where they differ, they differ throughout, not by section: the names of the materials and the
+  prefabs are numbered for the whole file, so a texture of a winter scenario or a template of one scenario renumbers the blocks
+  of every section. So the whole file is shared, not its blocks, and it's keyed by its bytes rather than by what made it (the
+  scenarios of one map share their includes, but a scenario's season changes the textures of its shapes).
+  The prefabs (`PFAB`, section 11) are in the shared file, so the prefabs of a map are kept once. A store of the prefabs across
+  maps, for the templates many maps include, doesn't pay: the 182 files with prefabs held 180 379 of them, 27 226 distinct
+  (13.3 MB unpacked, about 1.7 MB packed, nearly all under 4 KB), while their tables take 5.3 MB packed once the files are
+  shared, so such a store would save about 3.6 MB, and the blocks of the sections, which name the prefabs by their place in
+  the table of the file, would have to name them otherwise.
+  `scene/sharedcache.h`: the writer writes the whole file with the source hash 0 into a temporary file of a name of its own in
+  `scenery/shapes/`, hashes its bytes (the key, never 0) and puts the key in as its source hash. The file of the scenario,
+  `<scenario>.shapes.eu07` or `.heights.eu07`, becomes an index of 8 KB: the header of the shared file with the source hash of
+  the scenario, and a package block `SHRD` with the key. Then the temporary file is renamed to `scenery/shapes/<key>.shapes.eu07`
+  (`.heights.eu07`). The same key stands for the same bytes, so a file another game put in place first, or holds open, is kept,
+  and two compiles of scenarios of one map may run at once. The index goes in before the rename, and a compile then removes the
+  shared files that no index of the folder names, of any build, and the temporary files: what a write cut short left, both only
+  once over an hour old. A younger shared file may be one another compile has just put in place, its index written after the
+  indexes were listed, so it stays; a kept file is touched as a renamed one is. A file of the folder that can't be opened at that moment (being replaced) keeps them all. A load opens the index, and
+  when it is of this build and of the logic cache, reads the shared file, checked by its key; a whole file, as written before,
+  is still read as it was, and an index of another build or other sources is refused as a whole file is. The editor's re-stamp
+  after a save (E2) gives the new source hash to the index only; a shared file holds its key, so the re-stamp refuses it as
+  foreign, and the other scenarios that share it keep reading it. Nothing changes in the game data. Measured on a copy of the
+  Steam scenery with `--build-caches` of `lk197_osobowy`, `lk197_towarowy`, `calkowo_v2_orlena`, `calkowo_v2_orlenb`,
+  `calkowo_osobowy`, `calkowo_noc` and, at once, `calkowo_v2_kopalniaa` and `calkowo_v2_kopalniab`: their caches of the shapes
+  and height layers took 308.2 MB in their own files and take 147.0 MB now, 16 indexes of 8 KB and 8 shared files (the two
+  calkowo of other textures keep a cache of the shapes each and share the height layer, and the four calkowo_v2 share one height
+  layer). Each loads with the logic cache current and its shapes from the shared file, the far terrain from the shared height
+  layer.
+
 **E3: the source format as the source.**
 
 - The editor loads the source format directly, with its editor data: layers, includes, comments and the parameters of `.inc`.
