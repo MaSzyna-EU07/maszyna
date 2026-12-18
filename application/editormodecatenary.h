@@ -319,6 +319,7 @@ struct catenary_editor
 	bool catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing = false) const;
 	void catenary_spot_bend(catenary_spot &Spot, glm::dvec3 const &Before, glm::dvec3 const &After, glm::dvec2 const &Right, bool Placing) const;
 	bool catenary_spot_on_beam(catenary_spot &Spot, std::optional<std::size_t> const &Beamspan, double Stagger) const;
+	void catenary_spot_stagger(catenary_spot &Spot, double Stagger, bool Placing) const;
 	// the zigzag (Iet-107): the largest staggers allowed for the speed of the line, and those the next poles get
 	double zigzag_limit(bool const Curve) const;
 	double zigzag_stagger(bool const Curve) const;
@@ -556,6 +557,7 @@ struct catenary_editor
 	void render_catenary_overlap_template();
 	void render_catenary_overlap_card(std::vector<catenary::overlap_card> const &Cards);
 	void render_catenary_overlap_flags();
+	std::string catenary_overlap_symbol() const;
 	// an overlap of two chains insulated or connected: insulators at the ends leaving to the anchors, the power source of the outgoing chain
 	void catenary_overlap_isolate(std::size_t Chain, bool ChainEnd, std::size_t Other, bool OtherEnd, bool Isolated);
 	// the span of a chain the spot falls in (in the plan: the wire point near the line of the span, between its ends)
@@ -603,6 +605,7 @@ struct catenary_editor
 	bool render_catenary_messenger_only(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data);
 	bool render_catenary_messenger_lift(std::size_t Chain);
 	void render_catenary_messenger_holder(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data, std::string const &File, std::string const &Holder);
+	std::vector<std::string> catenary_holder_names(catenary::suspension const &Data, std::string const &File) const;
 	void catenary_connect(std::size_t const To);
 	// the two ends of a span being hung, with the chains they are on
 	struct connect_ends
@@ -618,6 +621,7 @@ struct catenary_editor
 		std::string nameb;
 	};
 	std::string catenary_connect_named(std::size_t Index, std::string const &File);
+	bool catenary_second_net_free(std::size_t Index) const;
 	int catenary_connect_join(connect_ends const &Ends);
 	int catenary_gantry_hit() const;
 	bool catenary_gantry_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To, double &Bottom) const;
@@ -698,6 +702,8 @@ struct catenary_editor
 	void render_catenary_gantry_selected(bool Semi);
 	void render_catenary_semi_placing();
 	void render_catenary_semi_face();
+	bool catenary_semi_mast_ready();
+	void render_catenary_semi_combo();
 	void render_catenary_semi_skin();
 	void render_catenary_ground_ui();
 	void render_catenary_middle_button(std::size_t Chain);

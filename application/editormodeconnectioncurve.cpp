@@ -1015,6 +1015,26 @@ std::vector<double> crossover_breaks(std::vector<profile::pvi> const &Points, st
 	return breaks;
 }
 
+// the change of the other line at the chainage: between the changes of the two samples around it
+double crossover_change_along(std::vector<editor_track::route_sample> const &Samples, std::vector<double> const &Changes, double const Chainage)
+{
+	auto const at{std::clamp(Chainage, Samples.front().chainage, Samples.back().chainage)};
+	auto const next{std::ranges::lower_bound(Samples, at, std::less{}, [](auto const &Sample) { return Sample.chainage; })};
+	if (next == Samples.begin())
+		return Changes.front();
+	if (next == Samples.end())
+		return Changes.back();
+	auto const i{static_cast<std::size_t>(std::distance(Samples.begin(), next))};
+	auto const f{(at - Samples[i - 1].chainage) / std::max(1e-9, Samples[i].chainage - Samples[i - 1].chainage)};
+	return Changes[i - 1] + (Changes[i] - Changes[i - 1]) * f;
+}
+
+// the track is one of the spans of the route
+bool route_has_track(editor_track::route const &Route, TTrack const *const Track)
+{
+	return std::any_of(Route.spans.begin(), Route.spans.end(), [&](auto const &Span) { return Span.track == Track; });
+}
+
 // the design of the other line changed by as much, with a point at each break
 std::vector<profile::pvi> crossover_design(profile::line const &Designed, std::vector<double> const &Breaks, std::function<double(double)> const &Change)
 {
@@ -1064,7 +1084,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		// on the same grade line it goes with the route anyway, grade_line_follow sees to it; what a fit to the terrain leaves as it is stays
 		if ((m_profile.whole_grade_line && false == m_profile.fitting && on_route_grade_line(*other)) || (m_profile.fitting && m_nmt_state.stayed.contains(other)))
 			continue;
-		if (std::any_of(changedroute.spans.begin(), changedroute.spans.end(), [&](auto const &Span) { return Span.track == other; }) || std::find(done.begin(), done.end(), other) != done.end())
+		if (route_has_track(changedroute, other) || std::find(done.begin(), done.end(), other) != done.end())
 			continue;
 		done.push_back(other);
 		auto route{editor_track::run_route(*other, 3000.0)};
@@ -1076,17 +1096,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		std::vector<double> distances;
 		if (false == crossover_changes(after, Before, samples, changes, distances))
 			continue;
-		auto const change = [&](double const Chainage) {
-			auto const at{std::clamp(Chainage, samples.front().chainage, samples.back().chainage)};
-			auto const next{std::ranges::lower_bound(samples, at, std::less{}, [](auto const &Sample) { return Sample.chainage; })};
-			if (next == samples.begin())
-				return changes.front();
-			if (next == samples.end())
-				return changes.back();
-			auto const i{static_cast<std::size_t>(std::distance(samples.begin(), next))};
-			auto const f{(at - samples[i - 1].chainage) / std::max(1e-9, samples[i].chainage - samples[i - 1].chainage)};
-			return changes[i - 1] + (changes[i] - changes[i - 1]) * f;
-		};
+		auto const change = [&](double const Chainage) { return crossover_change_along(samples, changes, Chainage); };
 		auto const breaks{crossover_breaks(changedline.points, after, samples, distances, route.length)};
 		profile_take(route, route.spans.front().track, route.spans.back().track);
 		auto const designed{m_profile.line};

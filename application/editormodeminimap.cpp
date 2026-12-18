@@ -308,6 +308,38 @@ void minimap_tool::map_input(map_frame const &Frame, bool const Hovered, double 
 	}
 }
 
+// one track of the map: a dot, a line from end to end or the line through its points
+void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTrack const *const Ridden, std::unordered_set<std::uint64_t> &Dots, std::vector<ImVec2> &Points) const
+{
+	auto *drawlist{Frame.drawlist};
+	auto const colour{Drawn.track == Ridden ? IM_COL32(255, 170, 40, 255) : Drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210)};
+	auto const extent{std::max(Drawn.high.x - Drawn.low.x, Drawn.high.y - Drawn.low.y) / m_scale}; // px
+	// a track a pixel long a dot, one dot a pixel
+	if (extent < 1.5)
+	{
+		auto const at{map_screen(Frame, Drawn.low)};
+		if (Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
+			drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
+		return;
+	}
+	auto const width{Drawn.track == Ridden ? 3.0f : 1.0f};
+	// a short one from end to end, the longer ones through their points a few pixels apart
+	if (extent < 16.0 && Drawn.track != Ridden)
+	{
+		drawlist->AddLine(map_screen(Frame, Drawn.points.front()), map_screen(Frame, Drawn.points.back()), colour, width);
+		return;
+	}
+	Points.clear();
+	for (auto const &point : Drawn.points)
+	{
+		auto const at{map_screen(Frame, point)};
+		if (Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
+			Points.push_back(at);
+	}
+	drawlist->AddPolyline(Points.data(), static_cast<int>(Points.size()), colour, ImDrawFlags_None, width);
+}
+
+
 // the tracks in view: a dot for one a pixel long, a line from end to end for a short one, the longer ones through their points a few
 // pixels apart. Full: the list of the window ran out of vertices
 void minimap_tool::draw_map_tracks(map_frame const &Frame, bool &Full) const
@@ -329,31 +361,7 @@ void minimap_tool::draw_map_tracks(map_frame const &Frame, bool &Full) const
 			Full = true;
 			break;
 		}
-		auto const colour{drawn.track == ridden ? IM_COL32(255, 170, 40, 255) : drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210)};
-		auto const extent{std::max(drawn.high.x - drawn.low.x, drawn.high.y - drawn.low.y) / m_scale}; // px
-		// a track a pixel long a dot, one dot a pixel
-		if (extent < 1.5)
-		{
-			auto const at{map_screen(Frame, drawn.low)};
-			if (dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
-				drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
-			continue;
-		}
-		auto const width{drawn.track == ridden ? 3.0f : 1.0f};
-		// a short one from end to end, the longer ones through their points a few pixels apart
-		if (extent < 16.0 && drawn.track != ridden)
-		{
-			drawlist->AddLine(map_screen(Frame, drawn.points.front()), map_screen(Frame, drawn.points.back()), colour, width);
-			continue;
-		}
-		points.clear();
-		for (auto const &point : drawn.points)
-		{
-			auto const at{map_screen(Frame, point)};
-			if (points.empty() || &point == &drawn.points.back() || std::abs(at.x - points.back().x) + std::abs(at.y - points.back().y) > 4.0f)
-				points.push_back(at);
-		}
-		drawlist->AddPolyline(points.data(), static_cast<int>(points.size()), colour, ImDrawFlags_None, width);
+		draw_map_line(Frame, drawn, ridden, dots, points);
 	}
 }
 

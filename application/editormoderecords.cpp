@@ -393,23 +393,29 @@ std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::
 	return parts;
 }
 
+// the end of the path far from the crossing and not taken yet, with the way into the slip there; false when it has no direction
+bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+{
+	auto const &position{Path.points[AtEnd ? segment_data::point::end : segment_data::point::start]};
+	if (glm::distance(plan_of(position), Crossing) <= Inside ||
+	    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
+		return true;
+	auto const &control{Path.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1]};
+	auto const into{plan_of(control != glm::dvec3{} ? control : Path.points[AtEnd ? segment_data::point::start : segment_data::point::end] - position)};
+	if (glm::length(into) < 1e-9)
+		return false;
+	Ends.emplace_back(position, glm::normalize(into));
+	return true;
+}
+
 // the ends of the slip, each with the way into the slip there; false when one of them has no direction
 bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
 {
 	for (auto const *part : Parts)
 		for (auto const &path : part->m_paths)
 			for (auto const atend : {false, true})
-			{
-				auto const &position{path.points[atend ? segment_data::point::end : segment_data::point::start]};
-				if (glm::distance(plan_of(position), Crossing) <= Inside ||
-				    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
-					continue;
-				auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-				auto const into{plan_of(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - position)};
-				if (glm::length(into) < 1e-9)
+				if (false == slip_end_added(path, atend, Crossing, Inside, Ends))
 					return false;
-				Ends.emplace_back(position, glm::normalize(into));
-			}
 	return true;
 }
 
