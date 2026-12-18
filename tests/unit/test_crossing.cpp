@@ -30,7 +30,9 @@ crossing::site embankment(double const Formation, double const Angle)
 bool in_triangle(glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C)
 {
 	auto const side = [](glm::dvec2 const &U, glm::dvec2 const &V, glm::dvec2 const &W) { return (V.x - U.x) * (W.y - U.y) - (W.x - U.x) * (V.y - U.y); };
-	auto const a{side(A, B, P)}, b{side(B, C, P)}, c{side(C, A, P)};
+	auto const a{side(A, B, P)};
+	auto const b{side(B, C, P)};
+	auto const c{side(C, A, P)};
 	return (a >= -1e-9 && b >= -1e-9 && c >= -1e-9) || (a <= 1e-9 && b <= 1e-9 && c <= 1e-9);
 }
 
@@ -39,7 +41,8 @@ bool in_outline(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &P)
 	bool inside{false};
 	for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
 	{
-		auto const &a{Outline[i]}, &b{Outline[j]};
+		auto const &a{Outline[i]};
+		auto const &b{Outline[j]};
 		if ((a.y > P.y) != (b.y > P.y) && P.x < (b.x - a.x) * (P.y - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 	}
@@ -56,7 +59,8 @@ bool floor_under_holes(crossing::result const &Made)
 				floor.push_back({glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}});
 	for (auto const &hole : Made.holes)
 	{
-		glm::dvec2 low{hole.front()}, high{hole.front()};
+		glm::dvec2 low{hole.front()};
+		glm::dvec2 high{hole.front()};
 		for (auto const &p : hole)
 		{
 			low = glm::min(low, p);
@@ -166,7 +170,9 @@ TEST_CASE("crossing: the ground laid round a hole covers its cells outside it, o
 	double area{0.0};
 	for (std::size_t i = 0; i < triangles.size(); i += 3)
 	{
-		auto const &a{triangles[i]}, &b{triangles[i + 1]}, &c{triangles[i + 2]};
+		auto const &a{triangles[i]};
+		auto const &b{triangles[i + 1]};
+		auto const &c{triangles[i + 2]};
 		area += 0.5 * std::abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z));
 		for (auto const *p : {&a, &b, &c})
 		{
@@ -201,7 +207,9 @@ TEST_CASE("crossing: the holes are convex, so the ground laid round them is cut 
 					bool convex{true};
 					for (std::size_t i = 0; i < hole.size(); ++i)
 					{
-						auto const &a{hole[i]}, &b{hole[(i + 1) % hole.size()]}, &c{hole[(i + 2) % hole.size()]};
+						auto const &a{hole[i]};
+						auto const &b{hole[(i + 1) % hole.size()]};
+						auto const &c{hole[(i + 2) % hole.size()]};
 						auto const cross{(b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)};
 						if (std::abs(cross) < 1e-9)
 							continue;

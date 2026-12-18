@@ -427,8 +427,12 @@ shape_node::convert( TSubModel const *Submodel ) {
 		}
 	}
 	else{
-		world_vertex vertex, vertex1, vertex2;
-		gfx::vertex_userdata userdata, userdata1, userdata2;
+		world_vertex vertex;
+		world_vertex vertex1;
+		world_vertex vertex2;
+		gfx::vertex_userdata userdata;
+		gfx::vertex_userdata userdata1;
+		gfx::vertex_userdata userdata2;
 		const auto& vertices = GfxRenderer->Vertices(Submodel->m_geometry.handle);
 		const auto& userdatas = GfxRenderer->UserData(Submodel->m_geometry.handle);
 		bool has_userdata = !userdatas.empty();
@@ -803,7 +807,9 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     
     subtype const nodetype = Nodedata.type == "lines" ? lines : Nodedata.type == "line_strip" ? line_strip : line_loop;
     std::size_t vertexcount { 0 };
-    world_vertex vertex, vertex0, vertex1;
+    world_vertex vertex;
+    world_vertex vertex0;
+    world_vertex vertex1;
     std::string token = Input.getToken<std::string>();
     do {
         vertex.position.x = std::atof( token.c_str() );
