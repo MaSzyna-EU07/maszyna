@@ -544,7 +544,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		{
 			ImGui::TextDisabled("%s", STR_C("Rails"));
 			item_tooltip("The track doesn't tell its rail: the templates of the rail picked are listed, all of them under All templates");
-			int pick{static_cast<int>(std::find(rails.begin(), rails.end(), tool.rail_pick) - rails.begin())};
+			int pick{static_cast<int>(std::ranges::find(rails, tool.rail_pick) - rails.begin())};
 			std::vector<segment_option> options;
 			for (std::size_t i = 0; i < rails.size(); ++i)
 				options.push_back({static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail"});
@@ -609,7 +609,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	for (auto const index : shown)
 		if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
 			groups.push_back(group);
-	std::sort(groups.begin(), groups.end());
+	std::ranges::sort(groups);
 	if (Popup || ImGui::BeginChild("##short", ImVec2(0.0f, list_height(static_cast<int>(shown.size()), static_cast<int>(groups.size()))), ImGuiChildFlags_Borders))
 		for (auto const &group : groups)
 		{

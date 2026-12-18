@@ -716,7 +716,7 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 		auto const b{Line.along(path.points[segment_data::point::end])};
 		spans.push_back({Line.tracks[i], Line.paths[i], std::min(a, b), std::max(a, b), a < b});
 	}
-	std::sort(spans.begin(), spans.end(), [](span const &A, span const &B) { return A.from < B.from; });
+	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	int first{-1};
 	int last{-1};
 	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
@@ -1099,7 +1099,7 @@ bool editor_mode::plan_branch_link(editor_track::branch_link &Link, std::string 
 	Reason.clear();
 	if (false == extend_snap(target) || tool.track == nullptr || tool.track->eType != tt_Switch || tool.track->m_paths.size() != 2 || tool.path != 1 || false == tool.atend)
 		return false;
-	if (std::find(tool.line.begin(), tool.line.end(), target.track) != tool.line.end())
+	if (std::ranges::find(tool.line, target.track) != tool.line.end())
 		return false;
 	auto const &diverging{tool.track->m_paths[1]};
 	auto const radius{editor_track::branch_radius(diverging)};
@@ -1230,7 +1230,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	auto const laid = [&](segment_data const &Path) { return Bend ? Bend(Path) : Path; };
 	auto const back = [](segment_data const &Path) {
 		auto result{reversed(Path)};
-		std::reverse(result.pieces.begin(), result.pieces.end());
+		std::ranges::reverse(result.pieces);
 		for (auto &piece : result.pieces)
 			piece = reversed(piece);
 		return result;
@@ -1256,7 +1256,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 		// the two tracks just cross, their ends far from the crossing
 		parts.push_back(editor_track::create_path(Style, laid(straight_path(PointA, PointB))));
 		parts.push_back(editor_track::create_path(Style, laid(straight_path(PointC, PointD))));
-		parts.erase(std::remove(parts.begin(), parts.end(), nullptr), parts.end());
+		std::erase(parts, nullptr);
 		record_slip(parts, "crossing", Type, 0.0, Angle, base);
 		return parts;
 	}
@@ -1278,7 +1278,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	parts.push_back(editor_track::create_path(Style, laid(arc(PointA, First, side, PointD, middle - split, middle + split))));
 	if (false == single)
 		parts.push_back(editor_track::create_path(Style, laid(arc(PointC, Second, -side, PointB, middle - split, middle + split))));
-	parts.erase(std::remove(parts.begin(), parts.end(), nullptr), parts.end());
+	std::erase(parts, nullptr);
 	record_slip(parts, "slip", Type, Curve.radius, Angle, base, Curve.middle);
 	return parts;
 }
@@ -2201,7 +2201,7 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() ||
-			    std::find(edit.removed.begin(), edit.removed.end(), track) != edit.removed.end())
+			    std::ranges::find(edit.removed, track) != edit.removed.end())
 				continue;
 			auto const &path{track->m_paths.front()};
 			auto const atend{plan_distance(path.points[segment_data::point::end], ending) < 0.05};
@@ -2256,7 +2256,7 @@ std::vector<std::string> editor_mode::free_switch_exits(std::vector<segment_data
 	// the main and the diverging track of this one, each going on from that switch
 	for (std::size_t i = 0; i < std::min<std::size_t>(2, Paths.size()); ++i)
 		for (auto const &warning : switch_exit_warnings(tool.free_end.track, tool.free_end.position, nullptr, {}, {Paths[i]}))
-			if (std::find(result.begin(), result.end(), warning) == result.end())
+			if (std::ranges::find(result, warning) == result.end())
 				result.push_back(warning);
 	return result;
 }

@@ -234,7 +234,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
-        std::replace(std::begin(exec_on_exit), std::end(exec_on_exit), '_', ' ');
+        std::ranges::replace(exec_on_exit, '_', ' ');
         return true;
     }
 
@@ -2979,7 +2979,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_native = false;
         gfxFsrNative = false;
         if( mode == "taa" ) {
@@ -3014,7 +3014,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string preset;
         Parser >> preset;
-        std::transform( preset.begin(), preset.end(), preset.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( preset, preset.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_preset = ( preset == "j" ) ? 10 : ( preset == "k" ) ? 11 : ( preset == "l" ) ? 12 : ( preset == "m" ) ? 13 : 0;
         if( ( gfx_dlss_preset == 0 ) && ( preset != "default" ) ) {
             ErrorLog( "Bad config: unknown gfx.dlss.preset \"" + preset + "\", expected default, j, k, l or m" ); } }
@@ -3025,7 +3025,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_framegeneration = ( mode == "x2" || mode == "on" || mode == "yes" || mode == "2" ) ? 2 : ( mode == "x3" || mode == "3" ) ? 3 : ( mode == "x4" || mode == "4" ) ? 4 : 1;
         if( ( gfx_framegeneration == 1 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "1" ) ) {
             ErrorLog( "Bad config: unknown gfx.framegeneration \"" + mode + "\", expected off, x2, x3 or x4" ); } }
@@ -3033,7 +3033,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_reflex = ( mode == "on" || mode == "yes" || mode == "1" ) ? 1 : ( mode == "boost" || mode == "2" ) ? 2 : 0;
         if( ( gfx_reflex == 0 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "0" ) ) {
             ErrorLog( "Bad config: unknown gfx.reflex \"" + mode + "\", expected off, on or boost" ); } }

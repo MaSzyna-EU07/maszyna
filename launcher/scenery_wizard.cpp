@@ -37,7 +37,7 @@ namespace
 
 bool valid_name(std::string const &Name)
 {
-	return false == Name.empty() && std::all_of(Name.begin(), Name.end(), [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
+	return false == Name.empty() && std::ranges::all_of(Name, [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
 }
 
 // the sides of the square around the centre offered, km
@@ -236,7 +236,7 @@ void ui::scenerywizard_panel::render_form()
 	ImGui::SetNextItemWidth(-1.f);
 	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename, sizeof(m_filename), ImGuiInputTextFlags_CharsNoBlank);
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
 	auto const exists{named && std::filesystem::exists(path)};
@@ -482,7 +482,7 @@ void ui::scenerywizard_panel::render_range()
 bool ui::scenerywizard_panel::create_scenery()
 {
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
 	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
 	if (false == output.is_open())

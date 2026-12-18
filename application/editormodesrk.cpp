@@ -124,7 +124,7 @@ std::string unit_number(station::unit const &Unit, std::string const &Stem, std:
 		auto digits{name.substr(Stem.size())};
 		while (false == digits.empty() && std::isalpha(static_cast<unsigned char>(digits.back())))
 			digits.pop_back();
-		if (false == digits.empty() && std::all_of(digits.begin(), digits.end(), [](char const Digit) { return std::isdigit(static_cast<unsigned char>(Digit)) != 0; }))
+		if (false == digits.empty() && std::ranges::all_of(digits, [](char const Digit) { return std::isdigit(static_cast<unsigned char>(Digit)) != 0; }))
 			return digits;
 	}
 	if (auto const record{switch_store::named(*Unit.parts.front())}; record && record->number != "-")
@@ -140,7 +140,7 @@ std::string track_of(std::string const &Name, std::string const &Stem)
 	if (Stem.empty() || Name.size() <= head.size() || Name.compare(0, head.size(), head) != 0)
 		return {};
 	auto number{Name.substr(head.size())};
-	if (std::none_of(number.begin(), number.end(), [](char const Letter) { return std::isdigit(static_cast<unsigned char>(Letter)) != 0; }))
+	if (std::ranges::none_of(number, [](char const Letter) { return std::isdigit(static_cast<unsigned char>(Letter)) != 0; }))
 		return {};
 	if (number.size() > 1 && std::isalpha(static_cast<unsigned char>(number.back())) && std::isdigit(static_cast<unsigned char>(number[number.size() - 2])))
 		number.pop_back();
@@ -159,7 +159,7 @@ bool entry_circuit(std::string const &Name, std::string const &Stem)
 std::string signal_shown(std::string const &Name, std::string const &Stem)
 {
 	auto text{false == Stem.empty() && Name.size() > Stem.size() && ToLower(Name).compare(0, Stem.size(), Stem) == 0 ? Name.substr(Stem.size()) : Name};
-	std::transform(text.begin(), text.end(), text.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
+	std::ranges::transform(text, text.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
 	if (text.size() > 2 && text[0] == 'T' && (text[1] == 'M' || text[1] == 'O'))
 		text[1] = static_cast<char>(std::tolower(static_cast<unsigned char>(text[1])));
 	return text;
@@ -171,7 +171,7 @@ std::string section_tag(std::string const &Name, int const Track)
 {
 	auto const cut{Name.rfind('_')};
 	auto tag{cut == std::string::npos ? Name : Name.substr(cut + 1)};
-	std::transform(tag.begin(), tag.end(), tag.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
+	std::ranges::transform(tag, tag.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
 	return tag + std::to_string(Track);
 }
 
@@ -234,7 +234,7 @@ std::string limit_text(station::limit const &Limit, std::string const &Stem)
 std::vector<glm::dvec3> stretch_of(station::lengths const &Track, double const From, double const To)
 {
 	auto const at = [&](double const Along) {
-		auto const after{std::min<std::size_t>(std::upper_bound(Track.distances.begin(), Track.distances.end(), Along) - Track.distances.begin(), Track.distances.size() - 1)};
+		auto const after{std::min<std::size_t>(std::ranges::upper_bound(Track.distances, Along) - Track.distances.begin(), Track.distances.size() - 1)};
 		auto const before{after > 0 ? after - 1 : 0};
 		auto const span{Track.distances[after] - Track.distances[before]};
 		return glm::mix(Track.points[before], Track.points[after], span > 1e-9 ? std::clamp((Along - Track.distances[before]) / span, 0.0, 1.0) : 0.0);
@@ -245,13 +245,13 @@ std::vector<glm::dvec3> stretch_of(station::lengths const &Track, double const F
 			result.push_back(Track.points[i]);
 	result.push_back(at(std::max(From, To)));
 	if (From > To)
-		std::reverse(result.begin(), result.end());
+		std::ranges::reverse(result);
 	return result;
 }
 
 glm::dvec3 axis_point(station::layout const &Layout, double const Chainage)
 {
-	auto const after{std::lower_bound(Layout.chainage.begin(), Layout.chainage.end(), Chainage)};
+	auto const after{std::ranges::lower_bound(Layout.chainage, Chainage)};
 	if (after == Layout.chainage.begin())
 		return Layout.axis.front();
 	if (after == Layout.chainage.end())
@@ -291,7 +291,7 @@ head_need need_of(std::vector<station::route> const &Routes, bool const Main, do
 	head_need need;
 	need.white = Main;
 	auto const add = [&](int const Speed) {
-		if (Speed > 0 && std::find(need.speeds.begin(), need.speeds.end(), Speed) == need.speeds.end())
+		if (Speed > 0 && std::ranges::find(need.speeds, Speed) == need.speeds.end())
 			need.speeds.push_back(Speed);
 	};
 	for (auto const &route : Routes)
@@ -313,13 +313,13 @@ head_need need_of(std::vector<station::route> const &Routes, bool const Main, do
 			need.shortened = need.shortened == 0 ? slower : std::min(need.shortened, slower);
 		}
 	}
-	std::sort(need.speeds.begin(), need.speeds.end());
+	std::ranges::sort(need.speeds);
 	return need;
 }
 
 bool has_speed(std::vector<int> const &Speeds, int const Speed)
 {
-	return std::find(Speeds.begin(), Speeds.end(), Speed) != Speeds.end();
+	return std::ranges::find(Speeds, Speed) != Speeds.end();
 }
 
 // the template has the lights the need takes, by its chambers: an orange one to tell the next signal shows stop, a lower orange one
@@ -344,7 +344,7 @@ bool shows(signal_head const &Head, head_need const &Need)
 	if (Head.arms > 0)
 		return shows_arms(Head, Need);
 	auto const &lamps{Head.lamps};
-	auto const count = [&](char const Lamp) { return std::count(lamps.begin(), lamps.end(), Lamp); };
+	auto const count = [&](char const Lamp) { return std::ranges::count(lamps, Lamp); };
 	if (count('z') == 0 || count('c') == 0 || (Need.white && count('b') == 0))
 		return false;
 	if (Need.informs && count('p') == 0)
@@ -353,7 +353,7 @@ bool shows(signal_head const &Head, head_need const &Need)
 		return true;
 	if (lamps.find('p', lamps.find('c')) == std::string::npos || (Need.informs && count('p') < 2))
 		return false;
-	return std::all_of(Need.speeds.begin(), Need.speeds.end(), [&](int const Speed) { return has_speed(Head.speeds, Speed); });
+	return std::ranges::all_of(Need.speeds, [&](int const Speed) { return has_speed(Head.speeds, Speed); });
 }
 
 // the more lights and strips beyond the need, the more
@@ -1009,7 +1009,7 @@ void srk_tool::open(TTrack &Track)
 		auto &entry{m_records[index]};
 		if (entry.track == nullptr)
 			entry.track = simulation::Paths.find(entry.anchor);
-		if (std::find(m_layout->switches.begin(), m_layout->switches.end(), entry.track) != m_layout->switches.end())
+		if (std::ranges::find(m_layout->switches, entry.track) != m_layout->switches.end())
 			m_record = index;
 	}
 	m_anchor = m_record >= 0 ? m_records[m_record].track : m_layout->switches.front();
@@ -1106,7 +1106,7 @@ void srk_tool::find_all()
 	m_found.clear();
 	for (auto *track : station::stations())
 		m_found.emplace_back(track->name(), station::switches_of(*track).size());
-	std::sort(m_found.begin(), m_found.end(), [](auto const &A, auto const &B) { return A.second > B.second; });
+	std::ranges::sort(m_found, [](auto const &A, auto const &B) { return A.second > B.second; });
 }
 
 void srk_tool::update()
@@ -1133,7 +1133,7 @@ void srk_tool::update()
 	if (track == nullptr || track == m_picked)
 		return;
 	m_picked = track;
-	if (m_layout.has_value() && std::any_of(m_layout->paths.begin(), m_layout->paths.end(), [&](station::path const &Path) { return Path.track == track && false == Path.approach; }))
+	if (m_layout.has_value() && std::ranges::any_of(m_layout->paths, [&](station::path const &Path) { return Path.track == track && false == Path.approach; }))
 		return;
 	open(*track);
 }
@@ -1156,7 +1156,7 @@ void srk_tool::forget(scene::basic_node const *Node)
 					break;
 				}
 	}
-	if (m_layout.has_value() && std::any_of(m_layout->paths.begin(), m_layout->paths.end(), [&](station::path const &Path) { return Path.track == Node; }))
+	if (m_layout.has_value() && std::ranges::any_of(m_layout->paths, [&](station::path const &Path) { return Path.track == Node; }))
 	{
 		// laid out again from its anchor at the next update
 		m_layout.reset();
@@ -1344,7 +1344,7 @@ void srk_tool::render_found()
 	for (std::size_t index = 0; index < m_found.size(); ++index)
 	{
 		auto const &[name, count]{m_found[index]};
-		auto const described{std::find_if(m_records.begin(), m_records.end(), [&](record const &Entry) { return anchor_of(Entry) == name; })};
+		auto const described{std::ranges::find_if(m_records, [&](record const &Entry) { return anchor_of(Entry) == name; })};
 		auto label{format(STR_P("%s: %zu switch", "%s: %zu switches", count), name.c_str(), count)};
 		if (described != m_records.end() && false == described->name.empty())
 			label = described->name + " - " + label;
@@ -1481,7 +1481,7 @@ void srk_tool::render_station()
 			auto const hint{layout.kilometrage && km_of_open((layout.from + layout.to) * 0.5, known) ? format("%.3f", known) : example("189.563")};
 			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [this](std::string const &Value) {
 				auto km{word_of(Value)};
-				std::replace(km.begin(), km.end(), ',', '.');
+				std::ranges::replace(km, ',', '.');
 				record_of_open().km = km == "-" ? std::string{} : km;
 			});
 			item_tooltip("The km of the middle of the station along the line, rising the way the switches are numbered: the block signals of the lines are numbered after the km");
@@ -1688,7 +1688,7 @@ void srk_tool::render_check()
 	item_tooltip("Whether the lights of each signal show all its routes need, and whether each signal that needs an SHP resonator has one in its place");
 	render_shp();
 	ImGui::Spacing();
-	auto const heads{ImGui::CollapsingHeader(format("%s (%zu)###srkheads", STR_C("Signal heads"), static_cast<std::size_t>(std::count_if(m_heads.begin(), m_heads.end(), [](head_check const &Head) { return Head.station; }))).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+	auto const heads{ImGui::CollapsingHeader(format("%s (%zu)###srkheads", STR_C("Signal heads"), static_cast<std::size_t>(std::ranges::count_if(m_heads, [](head_check const &Head) { return Head.station; }))).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
 	item_tooltip("The signals of the station and its lines whose lights don't fit their routes, or whose SHP resonator is missing, and each main signal of the station");
 	if (heads)
 		render_heads();
@@ -1884,7 +1884,7 @@ void srk_tool::render_lines()
 			two_track.push_back(&row);
 	if (false == two_track.empty())
 	{
-		auto const all = [&](bool const Both) { return std::all_of(two_track.begin(), two_track.end(), [&](line_row const *Row) { return Row->both == Both; }); };
+		auto const all = [&](bool const Both) { return std::ranges::all_of(two_track, [&](line_row const *Row) { return Row->both == Both; }); };
 		int ways{all(true) ? 2 : all(false) ? 1 : 0};
 		ImGui::TextDisabled("%s", STR_C("Wrong-track running"));
 		ImGui::BeginDisabled(changed);
@@ -1961,7 +1961,7 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 			if (auto const across{station::distance_on(m_line_ways[row.partner], m_boundary.point, gap)}; gap < 12.0)
 				tracks.emplace_back(static_cast<std::size_t>(row.partner), across);
 	auto const near_stop = [&](line_row const &Row, double const Distance) {
-		auto const found{std::min_element(Row.stops.begin(), Row.stops.end(), [&](auto const &A, auto const &B) { return std::abs(A.first - Distance) < std::abs(B.first - Distance); })};
+		auto const found{std::ranges::min_element(Row.stops, [&](auto const &A, auto const &B) { return std::abs(A.first - Distance) < std::abs(B.first - Distance); })};
 		return found != Row.stops.end() && std::abs(found->first - Distance) < kBoundaryReach ? found : Row.stops.end();
 	};
 	m_boundary.remove = near_stop(row, at) != row.stops.end();
@@ -1995,7 +1995,7 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 				continue;
 			joint = stop->first;
 			post_at(way, joint - drop, stop->second);
-			auto const wrong{std::min_element(other.wrong.begin(), other.wrong.end(), [&](auto const &A, auto const &B) { return std::abs(A.first - joint - drop) < std::abs(B.first - joint - drop); })};
+			auto const wrong{std::ranges::min_element(other.wrong, [&](auto const &A, auto const &B) { return std::abs(A.first - joint - drop) < std::abs(B.first - joint - drop); })};
 			if (wrong != other.wrong.end() && std::abs(wrong->first - joint - drop) < kWrongTrack)
 				post_at(way, wrong->first, wrong->second);
 		}
@@ -2208,7 +2208,7 @@ void srk_tool::change_joints(std::optional<glm::dvec3> const &Remove, std::optio
 	auto &entry{record_of_open()};
 	srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
 	auto const within = [](std::vector<glm::dvec3> &List, glm::dvec3 const &Point, double const Reach) {
-		auto const found{std::find_if(List.begin(), List.end(), [&](glm::dvec3 const &Other) { return glm::distance(Other, Point) < Reach; })};
+		auto const found{std::ranges::find_if(List, [&](glm::dvec3 const &Other) { return glm::distance(Other, Point) < Reach; })};
 		if (found == List.end())
 			return false;
 		List.erase(found);
@@ -2757,11 +2757,9 @@ void srk_tool::set_circuits()
 	// the joints changed by hand: the planned ones taken away left out, the ones put by hand on the plain tracks they stand on
 	{
 		auto const &hand{m_records[m_record]};
-		planned.erase(std::remove_if(planned.begin(), planned.end(),
-		                             [&](station::joint const &Joint) {
-			                             return std::any_of(hand.joints_removed.begin(), hand.joints_removed.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
-		                             }),
-		              planned.end());
+		std::erase_if(planned, [&](station::joint const &Joint) {
+			return std::ranges::any_of(hand.joints_removed, [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
+		});
 		for (auto const &point : hand.joints_added)
 		{
 			std::string why;
@@ -2791,7 +2789,7 @@ void srk_tool::set_circuits()
 		points.push_back(entry.point);
 		if (entry.track == nullptr)
 			continue;
-		auto found{std::find_if(cuts.begin(), cuts.end(), [&](auto const &Cut) { return Cut.first == entry.track; })};
+		auto found{std::ranges::find_if(cuts, [&](auto const &Cut) { return Cut.first == entry.track; })};
 		if (found == cuts.end())
 			found = cuts.insert(cuts.end(), {entry.track, {}});
 		found->second.push_back(entry.point);
@@ -2800,7 +2798,7 @@ void srk_tool::set_circuits()
 	{
 		before.emplace_back(track, editor_track::capture(*track));
 		auto *const piece{track};
-		std::sort(at.begin(), at.end(), [&](glm::dvec3 const &A, glm::dvec3 const &B) { return editor_track::nearest_parameter(*piece, A) > editor_track::nearest_parameter(*piece, B); });
+		std::ranges::sort(at, [&](glm::dvec3 const &A, glm::dvec3 const &B) { return editor_track::nearest_parameter(*piece, A) > editor_track::nearest_parameter(*piece, B); });
 		for (auto const &point : at)
 			if (auto *cut{editor_track::split_path(*track, editor_track::nearest_parameter(*track, point))})
 				created.push_back(cut);
@@ -3017,7 +3015,7 @@ void srk_tool::set_signals()
 	auto plan{station::signals(layout, tracks, [&](TTrack const &Track) { return inside.count(&Track) > 0; })};
 	std::vector<standing_signal> standing;
 	m_signals.standing_signals(standing, true);
-	standing.erase(std::remove_if(standing.begin(), standing.end(), [&](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; }), standing.end());
+	std::erase_if(standing, [&](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; });
 	auto const full = [&](station::signal const &Signal) { return stem + ToLower(Signal.name); };
 	// the standing ones by their places, then by their names the ones moved away
 	std::vector<int> match(plan.size(), -1);
@@ -3040,7 +3038,7 @@ void srk_tool::set_signals()
 				candidates.emplace_back(std::abs(along) + across * 10.0, i, k);
 		}
 	}
-	std::sort(candidates.begin(), candidates.end());
+	std::ranges::sort(candidates);
 	for (auto const &[score, i, k] : candidates)
 		if (match[i] < 0 && 0 == used[k])
 		{
@@ -3282,7 +3280,7 @@ bool srk_tool::lines_of_open(std::vector<standing_signal> const &Standing, std::
 	{
 		if (planned.kind != station::signal::role::entry)
 			continue;
-		auto const found{std::find_if(Standing.begin(), Standing.end(), [&](standing_signal const &Signal) { return Signal.kind == "main" && ToLower(Signal.name) == stem + ToLower(planned.name); })};
+		auto const found{std::ranges::find_if(Standing, [&](standing_signal const &Signal) { return Signal.kind == "main" && ToLower(Signal.name) == stem + ToLower(planned.name); })};
 		if (found == Standing.end())
 			continue;
 		Entries.push_back(planned);
@@ -3324,7 +3322,7 @@ srk_tool::block_kind srk_tool::block_of(station::line const &Line, std::string c
 		if (gap > 4.5 || distance < 50.0 || distance > Line.length() - 1.0)
 			continue;
 		++Blocks;
-		four = four || std::any_of(Heads.begin(), Heads.end(), [&](signal_head const &Head) { return Head.file == signal.file && Head.aspects == 4; });
+		four = four || std::ranges::any_of(Heads, [&](signal_head const &Head) { return Head.file == signal.file && Head.aspects == 4; });
 	}
 	if (Blocks > 0)
 	{
@@ -3333,7 +3331,7 @@ srk_tool::block_kind srk_tool::block_of(station::line const &Line, std::string c
 	}
 	else if (Line.number > 0)
 	{
-		auto const chosen{std::find_if(Heads.begin(), Heads.end(), [](signal_head const &Head) { return Head.kind == "block" && Head.chosen; })};
+		auto const chosen{std::ranges::find_if(Heads, [](signal_head const &Head) { return Head.kind == "block" && Head.chosen; })};
 		Own = chosen != Heads.end() && chosen->aspects == 4 ? block_kind::four : block_kind::three;
 		Own_why = block_reason::double_track;
 	}
@@ -3478,8 +3476,8 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 				row.posts.push_back({distance, signal_shown(signal.name, stem), mixed, km_along(line, row.km_number, distance)});
 			}
 		}
-		std::sort(row.stops.begin(), row.stops.end());
-		std::sort(row.wrong.begin(), row.wrong.end());
+		std::ranges::sort(row.stops);
+		std::ranges::sort(row.wrong);
 		// the schematic: straight out of the entry signal along the chainage, the track circuits along it in the colours of their names
 		auto const entry_at{station::project(*m_layout, station::point_on(line, 0.0).point)};
 		row.chainage = entry_at.x;
@@ -3552,7 +3550,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 	auto const by_open = [&](glm::dvec3 const &Point) {
 		if (gap_to(*m_layout, Point) <= 8.0)
 			return true;
-		return std::any_of(m_line_ways.begin(), m_line_ways.end(), [&](station::line const &Line) {
+		return std::ranges::any_of(m_line_ways, [&](station::line const &Line) {
 			double gap{0.0};
 			auto const distance{station::distance_on(Line, Point, gap)};
 			return gap <= 8.0 && distance > -50.0 && distance < Line.length() + 1.0;
@@ -3621,7 +3619,7 @@ void srk_tool::render_problems()
 		item_tooltip("Flies the camera to the place of this problem");
 		ImGui::PopStyleColor();
 	}
-	auto const fixable{static_cast<std::size_t>(std::count_if(m_problems.begin(), m_problems.end(), [](problem const &Problem) { return Problem.signal != 0 || Problem.lines; }))};
+	auto const fixable{static_cast<std::size_t>(std::ranges::count_if(m_problems, [](problem const &Problem) { return Problem.signal != 0 || Problem.lines; }))};
 	if (fixable == 0)
 	{
 		ImGui::TextDisabled("%s", STR_C("A track missing is laid in the Track tool: laid in the place of a deleted one it takes over its events and its track circuit"));
@@ -3977,7 +3975,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 				candidates.emplace_back(std::abs(distance - signal.distance) + gap * 10.0, i, k);
 		}
 	}
-	std::sort(candidates.begin(), candidates.end());
+	std::ranges::sort(candidates);
 	for (auto const &[score, i, k] : candidates)
 		if (planned[i].match < 0 && 0 == used[k])
 		{
@@ -4045,9 +4043,9 @@ void srk_tool::set_lines(block_edit const *Edit)
 				order.push_back({planned[i].distance, planned[i].name, static_cast<int>(i), planned[i].match});
 		if (ends[index].signal >= 0)
 			order.push_back({ends[index].distance, standing[ends[index].signal].name, -1, ends[index].signal});
-		std::sort(order.begin(), order.end(), [](stop const &A, stop const &B) { return A.distance < B.distance; });
+		std::ranges::sort(order, [](stop const &A, stop const &B) { return A.distance < B.distance; });
 		if (line.inbound)
-			std::reverse(order.begin(), order.end());
+			std::ranges::reverse(order);
 		// the joints the trains pass the signals to: on beyond a block signal, in towards the station from an entry one
 		auto const joint_of = [&](stop const &Stop) {
 			if (Stop.signal >= 0)
@@ -4244,7 +4242,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			if (ToLower(found.name) != ToLower(signal.name))
 				++renamed;
 			// of the aspects of its line
-			auto const head{std::find_if(heads.begin(), heads.end(), [&](signal_head const &Head) { return Head.file == found.file; })};
+			auto const head{std::ranges::find_if(heads, [&](signal_head const &Head) { return Head.file == found.file; })};
 			if (block && head != heads.end() && head->aspects != 0 && (head->aspects != aspects[signal.line] || (head->lean == "right") != signal.wrong))
 				if (auto const other{block_template(heads, found.file, aspects[signal.line], signal.wrong)}; false == other.empty() && other != found.file)
 				{
@@ -4429,7 +4427,7 @@ void srk_tool::measure(std::vector<station::signal> const &Signals)
 	if (false == m_numbered)
 		return;
 	m_lengths = station::track_lengths(*m_layout, tracks, Signals);
-	std::sort(m_lengths.begin(), m_lengths.end(), [](station::lengths const &A, station::lengths const &B) {
+	std::ranges::sort(m_lengths, [](station::lengths const &A, station::lengths const &B) {
 		return std::make_pair(std::atoi(A.number.c_str()), A.number) < std::make_pair(std::atoi(B.number.c_str()), B.number);
 	});
 }
@@ -4675,7 +4673,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 		}
 		m_heads.push_back(std::move(check));
 	}
-	std::stable_sort(m_heads.begin(), m_heads.end(), [&](head_check const &A, head_check const &B) {
+	std::ranges::stable_sort(m_heads, [&](head_check const &A, head_check const &B) {
 		if (A.station != B.station)
 			return A.station;
 		if (A.station)
@@ -4708,7 +4706,7 @@ void srk_tool::fit_heads()
 	m_signals.standing_signals(standing, true);
 	std::size_t changed{0};
 	for (auto const &head : m_heads)
-		changed += static_cast<std::size_t>(std::count_if(standing.begin(), standing.end(), [&](standing_signal const &Signal) { return Signal.instance == head.instance && Signal.file != head.file; }));
+		changed += static_cast<std::size_t>(std::ranges::count_if(standing, [&](standing_signal const &Signal) { return Signal.instance == head.instance && Signal.file != head.file; }));
 	if (changed == 0)
 		m_status = STR_C("The signals have what they need already");
 	else
@@ -4758,7 +4756,7 @@ void srk_tool::set_shp()
 			problems.push_back(format(STR_C("%s: the tracks before it end short of %.0f m"), head.name.c_str(), head.shp));
 			continue;
 		}
-		auto const found{std::find_if(standing.begin(), standing.end(), [&](standing_signal const &Signal) { return Signal.instance == head.instance; })};
+		auto const found{std::ranges::find_if(standing, [&](standing_signal const &Signal) { return Signal.instance == head.instance; })};
 		if (found == standing.end())
 			continue;
 		auto const post{post_of(*found)};
@@ -4915,7 +4913,7 @@ void srk_tool::survey()
 		auto const &name{path.track->Isolated.front()->asName};
 		if (path.approach && (stem.empty() || name.compare(0, stem.size(), stem) != 0))
 			continue;
-		auto found{std::find_if(m_circuits.begin(), m_circuits.end(), [&](circuit_mark const &Mark) { return Mark.text == name; })};
+		auto found{std::ranges::find_if(m_circuits, [&](circuit_mark const &Mark) { return Mark.text == name; })};
 		if (found == m_circuits.end())
 		{
 			found = m_circuits.insert(m_circuits.end(), {glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name)});
@@ -4981,7 +4979,7 @@ void srk_tool::survey()
 	for (std::size_t i = 0; i < ends.size(); ++i)
 		for (std::size_t j = i + 1; j < ends.size(); ++j)
 			if (ends[i].circuit != ends[j].circuit && (ends[i].circuit >= 0 || ends[j].circuit >= 0) && glm::distance(ends[i].point, ends[j].point) < 0.05 &&
-			    std::none_of(m_joints.begin(), m_joints.end(), [&](joint_mark const &Joint) { return glm::distance(Joint.at, ends[i].point) < 0.05; }))
+			    std::ranges::none_of(m_joints, [&](joint_mark const &Joint) { return glm::distance(Joint.at, ends[i].point) < 0.05; }))
 			{
 				m_ticks.push_back(station::project(layout, ends[i].point));
 				m_ticks_drawn.push_back(ends[i].drawn);
@@ -5321,7 +5319,7 @@ void srk_tool::render_canvas(float const Height)
 	for (std::size_t index = 0; index < m_circuits.size(); ++index)
 		if (m_circuits[index].labelled)
 			order.push_back(index);
-	std::sort(order.begin(), order.end(), [&](std::size_t A, std::size_t B) { return m_circuits[A].length > m_circuits[B].length; });
+	std::ranges::sort(order, [&](std::size_t A, std::size_t B) { return m_circuits[A].length > m_circuits[B].length; });
 	for (auto const index : order)
 	{
 		auto const &mark{m_circuits[index]};
@@ -5585,7 +5583,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 					along.emplace_back(line.distances[i], "[" + name + "]");
 				last = name;
 			}
-			std::sort(along.begin(), along.end());
+			std::ranges::sort(along);
 			std::string list;
 			for (auto const &[distance, text] : along)
 				list += format(" %.0f:%s", distance, text.c_str());
@@ -5733,7 +5731,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		}
 		if (auto const ways{values.find("ways")}; entry != values.end() && ways != values.end())
 		{
-			auto const row{std::find_if(m_lines.begin(), m_lines.end(), [&](line_row const &Row) { return Row.entry == entry->second; })};
+			auto const row{std::ranges::find_if(m_lines, [&](line_row const &Row) { return Row.entry == entry->second; })};
 			std::vector<std::string> entries{entry->second};
 			if (row != m_lines.end() && row->partner >= 0 && row->partner < static_cast<int>(m_lines.size()))
 				entries.push_back(m_lines[row->partner].entry);
@@ -5855,7 +5853,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		auto const entry{values.count("entry") > 0 ? values.at("entry") : std::string{}};
 		auto at{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.0};
 		auto const nudge{values.count("nudge") > 0 ? std::atof(values.at("nudge").c_str()) : 0.0};
-		auto const found{std::find_if(m_lines.begin(), m_lines.end(), [&](line_row const &Row) { return Row.entry == entry; })};
+		auto const found{std::ranges::find_if(m_lines, [&](line_row const &Row) { return Row.entry == entry; })};
 		if (false == m_layout.has_value() || found == m_lines.end())
 		{
 			WriteLog("SELFTEST srkboundary: no line beyond " + entry);
@@ -6083,7 +6081,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		if (auto const name{values.find("name")}; name != values.end())
 		{
 			entry.name = name->second;
-			std::replace(entry.name.begin(), entry.name.end(), '_', ' ');
+			std::ranges::replace(entry.name, '_', ' ');
 		}
 		if (auto const km{values.find("km")}; km != values.end())
 			entry.km = km->second;

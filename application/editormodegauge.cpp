@@ -104,7 +104,7 @@ gauge::profile const *outline_of(gauge::choice const &Choice, TTrack const &Trac
 	if (profile == Choice.road)
 	{
 		auto name{editor_track::material_name(Track.m_material1)};
-		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+		std::ranges::transform(name, name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		if (name.find("chodnik") != std::string::npos)
 			return nullptr;
 	}
@@ -230,7 +230,7 @@ public:
 					auto const distance{glm::length2(plan_of(sample(candidate).position) - point)};
 					if (distance > m_margin * m_margin)
 						continue;
-					auto const same{std::find_if(nearest.begin(), nearest.end(), [&](auto const &Other) { return Other.first.line == candidate.line; })};
+					auto const same{std::ranges::find_if(nearest, [&](auto const &Other) { return Other.first.line == candidate.line; })};
 					if (same == nearest.end())
 						nearest.push_back({candidate, distance});
 					else if (distance < same->second)
@@ -385,7 +385,7 @@ void scan_sweep(corridor const &Space, sweep_node &Sweep, std::vector<gauge_tool
 
 void sort_hits(std::vector<gauge_tool::gauge_hit> &Hits)
 {
-	std::sort(Hits.begin(), Hits.end(), [](auto const &Left, auto const &Right) { return Left.depth > Right.depth; });
+	std::ranges::sort(Hits, [](auto const &Left, auto const &Right) { return Left.depth > Right.depth; });
 }
 
 // the models entering the gauge, the deepest first
@@ -532,7 +532,7 @@ void gauge_sketch(gauge::profile const &Profile)
 	draw->Flags = flags;
 	draw->AddPolyline(points.data(), static_cast<int>(points.size()), accent, ImDrawFlags_Closed, 2.0f);
 	// the height over the top and the widest half at its height
-	auto const widest{std::max_element(Profile.outline.begin(), Profile.outline.end(), [](auto const &A, auto const &B) { return A.half_width < B.half_width; })};
+	auto const widest{std::ranges::max_element(Profile.outline, [](auto const &A, auto const &B) { return A.half_width < B.half_width; })};
 	auto const tall{format("%.2f m", top)};
 	auto const size{ImGui::CalcTextSize(tall.c_str())};
 	draw->AddText(ImVec2(std::round(base.x - size.x * 0.5f), std::round(at(0.0, top).y - size.y - 2.0f)), accent, tall.c_str());
@@ -596,7 +596,7 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		auto const close{std::any_of(Models.begin(), Models.end(), [&](TAnimModel const *Model) {
+		auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
 			return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
 		})};
 		if (false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
@@ -724,7 +724,7 @@ void gauge_tool::finish_gauge_map()
 	auto const chosen{m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()) ? std::optional<glm::dvec3>{hits[m_gauge.current].point} : std::nullopt};
 	sort_hits(hits);
 	if (chosen)
-		m_gauge.current = static_cast<int>(std::find_if(hits.begin(), hits.end(), [&](auto const &Hit) { return Hit.point == *chosen; }) - hits.begin());
+		m_gauge.current = static_cast<int>(std::ranges::find_if(hits, [&](auto const &Hit) { return Hit.point == *chosen; }) - hits.begin());
 	WriteLog("Structure gauge (" + m_gauge.map.profile + "): " + std::to_string(hits.size()) + " models enter it along " + std::to_string(scan->lines.size()) + " lines, scanned in " +
 	         std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan->started).count()) + " ms");
 	if (false == chosen.has_value() && false == hits.empty())
@@ -780,7 +780,7 @@ void gauge_tool::gauge_spot(gauge_hit const &Hit)
 	m_gauge.spot = {};
 	auto const &paths{simulation::Paths.sequence()};
 	// the hit outlives the scan, the path may be gone since
-	if (Hit.track == nullptr || std::find(paths.begin(), paths.end(), Hit.track) == paths.end())
+	if (Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
 		return;
 	auto *track{const_cast<TTrack *>(Hit.track)};
 	editor_track::route route;

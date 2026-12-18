@@ -324,7 +324,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		auto const vehicle{m_track_tab == track_tab::lineside && m_vehicle.tab().open};
 		auto const add = [&](track_tab const Tab, bool const Group) {
 			auto const &modes{track_modes()};
-			auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == Tab; })};
+			auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == Tab; })};
 			if (found == modes.end())
 				return;
 			// a tool chosen again gives way to the select one
@@ -905,7 +905,7 @@ void editor_mode::render_view_axes()
 			ends[axis * 2 + 1] = {axis, false, -seen};
 		}
 		// the farther ones first, the nearer ones over them
-		std::sort(ends.begin(), ends.end(), [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
+		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
 		ImU32 const colors[]{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
 		char const *const names[]{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};

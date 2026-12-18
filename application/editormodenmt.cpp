@@ -380,7 +380,7 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track) && profile_own_bed(*track))
 			depths.push_back(profile_ballast(*track).first);
-	std::nth_element(depths.begin(), depths.begin() + depths.size() / 2, depths.end());
+	std::ranges::nth_element(depths, depths.begin() + depths.size() / 2);
 	auto const usual{depths.empty() ? 0.0 : depths[depths.size() / 2]};
 	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
 	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
@@ -533,7 +533,7 @@ void editor_mode::nmt_fit()
 	state.fit.clear();
 	auto const places{nmt_track_places(25.0)};
 	std::vector<nmt_place> shaped;
-	std::copy_if(places.begin(), places.end(), std::back_inserter(shaped), [](nmt_place const &Place) { return Place.shapes; });
+	std::ranges::copy_if(places, std::back_inserter(shaped), [](nmt_place const &Place) { return Place.shapes; });
 	if (shaped.empty())
 	{
 		state.offset = 0.0;
@@ -608,7 +608,7 @@ void editor_mode::nmt_under_anchors()
 		for (auto j{i >= 4 ? i - 4 : 0}; j < std::min(places.size(), i + 5); ++j)
 			if (places[j].track == places[i].track && places[j].path == places[i].path)
 				around.push_back(places[j].difference);
-		std::nth_element(around.begin(), around.begin() + around.size() / 2, around.end());
+		std::ranges::nth_element(around, around.begin() + around.size() / 2);
 		state.anchor_cells[anchor_cell_of(places[i].at.x, places[i].at.y)].push_back(state.anchors.size());
 		state.anchors.emplace_back(places[i].at.x, places[i].at.y, around[around.size() / 2]);
 	}
@@ -658,12 +658,12 @@ void editor_mode::nmt_finish_fit()
 		state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
 		return;
 	}
-	std::sort(differences.begin(), differences.end());
+	std::ranges::sort(differences);
 	state.offset = differences[differences.size() / 2];
 	std::vector<double> deviations;
 	for (auto const difference : differences)
 		deviations.push_back(std::abs(difference - state.offset));
-	std::sort(deviations.begin(), deviations.end());
+	std::ranges::sort(deviations);
 	state.spread = deviations[deviations.size() / 2];
 	state.fitted = true;
 	state.samples = differences.size();
@@ -732,7 +732,7 @@ void editor_mode::nmt_make(std::vector<heightmap::chunk_key> const &Keys, bool c
 	std::size_t queued{0};
 	for (auto const &key : Keys)
 	{
-		if (std::find(state.pending.begin(), state.pending.end(), key) != state.pending.end())
+		if (std::ranges::find(state.pending, key) != state.pending.end())
 			continue;
 		// a chunk of flat ground there, as made with no model or no ground under it, gets the ground of the model as a new one would
 		if (m_streamer.exists(key))
@@ -783,10 +783,10 @@ std::optional<double> editor_mode::nmt_terrain_offset(std::vector<glm::dvec2> co
 			differences.push_back(terrain - model);
 	if (differences.size() < 5)
 		return std::nullopt;
-	std::nth_element(differences.begin(), differences.begin() + differences.size() / 2, differences.end());
+	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 	auto const median{differences[differences.size() / 2]};
 	// the formations of the tracks and the touch-ups of the brushes leave the terrain here and there, the rest keeps to the model
-	auto const along{std::count_if(differences.begin(), differences.end(), [&](double const Difference) { return std::abs(Difference - median) <= 0.3; })};
+	auto const along{std::ranges::count_if(differences, [&](double const Difference) { return std::abs(Difference - median) <= 0.3; })};
 	if (static_cast<double>(along) < 0.7 * static_cast<double>(differences.size()))
 	{
 		Foreign = true;
@@ -1003,7 +1003,7 @@ bool editor_mode::nmt_flat_chunk(heightmap::chunk_key const &Key) const
 	auto const &ground{data.base.empty() ? data.heights : data.base};
 	if (ground.empty())
 		return false;
-	auto const [lowest, highest]{std::minmax_element(ground.begin(), ground.end())};
+	auto const [lowest, highest]{std::ranges::minmax_element(ground)};
 	return *highest - *lowest < 0.01f;
 }
 
@@ -1080,7 +1080,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	}
 	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
 	auto const walled = [&](heightmap::corridor_point const &End) {
-		return std::any_of(over.begin(), over.end(), [&](nmt_place const &Place) {
+		return std::ranges::any_of(over, [&](nmt_place const &Place) {
 			return glm::distance(glm::dvec2{Place.position.x, Place.position.z}, End.position) <= step * 1.5 && std::abs(Place.formation - End.formation) <= 1.0;
 		});
 	};
@@ -1107,7 +1107,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 		for (auto const &modifier : laid)
 			kept.insert(modifier.name);
 		std::erase_if(laid, [&](heightmap::modifier const &Modifier) {
-			auto const found{std::find_if(existing.begin(), existing.end(), [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
+			auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
 			return found != existing.end() && same(*found, Modifier);
 		});
 		for (auto *track : *Only)
@@ -1209,7 +1209,7 @@ void editor_mode::nmt_area_terrain()
 				if (auto const low{heightmap::chunk_corner(key)}; false == area.empty.contains(key) && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
 					area.keys.push_back(key);
 			}
-		std::stable_sort(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
+		std::ranges::stable_sort(area.keys, [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
 			auto const distance = [&](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
 			return distance(Left) < distance(Right);
 		});
@@ -1474,13 +1474,13 @@ void editor_mode::nmt_grow()
 			auto const low{heightmap::chunk_corner(key)};
 			glm::dvec2 const nearest{std::clamp(cursor.x, low.x, low.x + heightmap::chunk_size), std::clamp(cursor.y, low.y, low.y + heightmap::chunk_size)};
 			auto const distance{glm::distance(nearest, cursor)};
-			if (distance <= grow_reach && false == m_streamer.exists(key) && false == state.given_up.contains(key) && std::find(state.pending.begin(), state.pending.end(), key) == state.pending.end() &&
+			if (distance <= grow_reach && false == m_streamer.exists(key) && false == state.given_up.contains(key) && std::ranges::find(state.pending, key) == state.pending.end() &&
 			    in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
 				missing.emplace_back(distance, key);
 		}
 	if (missing.empty())
 		return;
-	std::sort(missing.begin(), missing.end());
+	std::ranges::sort(missing);
 	if (state.pending.empty())
 	{
 		state.grown = true;
@@ -1612,7 +1612,7 @@ void editor_mode::nmt_restore_terrain(std::vector<TTrack *> const &Tracks)
 			continue;
 		auto const own{"nmt " + formation_name(*track)};
 		for (auto const &modifier : m_streamer.modifiers())
-			if ((modifier.name == own || modifier.name.starts_with(own + " ")) && std::find(gone.begin(), gone.end(), modifier.name) == gone.end())
+			if ((modifier.name == own || modifier.name.starts_with(own + " ")) && std::ranges::find(gone, modifier.name) == gone.end())
 				gone.push_back(modifier.name);
 	}
 	terrain_history_step();
@@ -1837,7 +1837,7 @@ void editor_mode::render_nmt_result()
 	if (false == state.result || nmt_busy())
 		return;
 	using kind = nmt_state::finding::kind;
-	auto const count = [&](kind const What) { return static_cast<std::size_t>(std::count_if(state.findings.begin(), state.findings.end(), [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
+	auto const count = [&](kind const What) { return static_cast<std::size_t>(std::ranges::count_if(state.findings, [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
 	ImVec4 const good{0.45f, 0.85f, 0.45f, 1.0f};
 	ImVec4 const bad{1.0f, 0.45f, 0.35f, 1.0f};
 	ImVec4 const doubt{1.0f, 0.75f, 0.3f, 1.0f};
@@ -1862,7 +1862,7 @@ void editor_mode::render_nmt_result()
 	std::vector<std::size_t> order(state.findings.size());
 	for (std::size_t i = 0; i < order.size(); ++i)
 		order[i] = i;
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const A, std::size_t const B) {
+	std::ranges::stable_sort(order, [&](std::size_t const A, std::size_t const B) {
 		auto const &a{state.findings[A]};
 		auto const &b{state.findings[B]};
 		return a.what != b.what ? a.what < b.what : a.size > b.size;
@@ -1969,7 +1969,7 @@ void editor_mode::draw_nmt_pending() const
 		auto const middle{(Low + High) * 0.5};
 		auto const text{Label + dots};
 		auto const extent{ImGui::CalcTextSize(text.c_str())};
-		auto const [left, right]{std::minmax_element(outline.begin(), outline.end(), [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
+		auto const [left, right]{std::ranges::minmax_element(outline, [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
 		double y;
 		ImVec2 label;
 		if (right->x - left->x > extent.x * 1.1f && height(middle.x, middle.y, y) && projection.project({middle.x, y + 0.5, middle.y}, label))
@@ -1980,7 +1980,7 @@ void editor_mode::draw_nmt_pending() const
 		auto const away = [&](std::pair<glm::dvec2, glm::dvec2> const &Area) { return glm::distance((Area.first + Area.second) * 0.5, camera); };
 		if (Areas.size() > Most)
 		{
-			std::nth_element(Areas.begin(), Areas.begin() + Most, Areas.end(), [&](auto const &A, auto const &B) { return away(A) < away(B); });
+			std::ranges::nth_element(Areas, Areas.begin() + Most, [&](auto const &A, auto const &B) { return away(A) < away(B); });
 			Areas.resize(Most);
 		}
 		return Areas;
@@ -2401,7 +2401,7 @@ void editor_mode::render_empty_scenery_hint()
 	if (m_lay.active || m_terrain_open || m_nmt_state.prompt || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
 		return;
 	auto const &tracks{simulation::Paths.sequence()};
-	if (std::any_of(tracks.begin(), tracks.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
+	if (std::ranges::any_of(tracks, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved && rail(*Track); }))
 		return;
 	// a scenery of models alone, such as one put up to look at a model, isn't empty either
 	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
@@ -2803,7 +2803,7 @@ void editor_mode::nmt_offer()
 	if (state.offered || false == m_lay.active || false == EditorSettings.terrain_offer())
 		return;
 	state.offered = true;
-	if (m_streamer.resident() > 0 || std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); }))
+	if (m_streamer.resident() > 0 || std::ranges::any_of(simulation::Paths.sequence(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); }))
 		return;
 	nmt_locate();
 	state.prompt = true;
@@ -2869,7 +2869,7 @@ std::size_t editor_mode::nmt_join_ends()
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> changed;
 	auto const remember = [&](TTrack *Track) {
-		if (std::find(changed.begin(), changed.end(), Track) != changed.end())
+		if (std::ranges::find(changed, Track) != changed.end())
 			return;
 		states.emplace_back(Track, editor_track::capture(*Track));
 		changed.push_back(Track);
@@ -2975,7 +2975,7 @@ std::size_t editor_mode::nmt_level_turntables()
 			WriteLog(format("Editor: NMT - turntable %s left at %.2f m: %s", table.table->name().c_str(), table.centre.y, table.ends.empty() ? "no tracks run up to it" : "no terrain model beside it"), logtype::generic);
 			continue;
 		}
-		std::nth_element(heights.begin(), heights.begin() + heights.size() / 2, heights.end());
+		std::ranges::nth_element(heights, heights.begin() + heights.size() / 2);
 		auto const height{heights[heights.size() / 2]};
 		auto const rise{height - table.centre.y};
 		WriteLog(format("Editor: NMT - turntable %s level at %.2f m, from %.2f m (%+.2f), the height of its %zu tracks %s", table.table->name().c_str(), height, table.centre.y, rise, table.ends.size(),
@@ -3074,7 +3074,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	auto const &fitted{Fitted};
 	// the line runs over the tracks not fitted yet around the track: the ones fitted stay as they are
 	auto route{editor_track::run_route(Track, profile.run_length)};
-	auto const at{std::find_if(route.spans.begin(), route.spans.end(), [&](auto const &Span) { return Span.track == &Track; })};
+	auto const at{std::ranges::find_if(route.spans, [&](auto const &Span) { return Span.track == &Track; })};
 	auto const middle{geometry::bezier{Track.m_paths.front()}.point(0.5)};
 	if (at == route.spans.end())
 	{
@@ -3116,7 +3116,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	};
 	profile.context.start_joined = profile.context.start_joined && joint(false, profile.context.start_elevation);
 	profile.context.end_joined = profile.context.end_joined && joint(true, profile.context.end_elevation);
-	auto const on_route = [&](TTrack const *Other) { return std::any_of(profile.route.spans.begin(), profile.route.spans.end(), [&](auto const &Span) { return Span.track == Other; }); };
+	auto const on_route = [&](TTrack const *Other) { return std::ranges::any_of(profile.route.spans, [&](auto const &Span) { return Span.track == Other; }); };
 	// an end on a switch which meets a switch fitted already unlinked, laid apart in height, takes it over as if it went on into it
 	auto const partner_of = [&](editor_track::route_span const &Span, bool const Atend) -> std::optional<loose_end> {
 		auto const found{m_nmt_state.loose.find({Span.track, Span.path, Atend})};
@@ -3194,7 +3194,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	{
 		auto const &span{atend ? profile.route.spans.back() : profile.route.spans.front()};
 		auto const end{end_of(*span.track, span.path, atend ? span.forward : false == span.forward)};
-		auto const table{std::find_if(m_nmt_state.turntables.begin(), m_nmt_state.turntables.end(), [&](nmt_state::turntable const &Table) { return on_rim(end, Table.centre, Table.rim); })};
+		auto const table{std::ranges::find_if(m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return on_rim(end, Table.centre, Table.rim); })};
 		if (table == m_nmt_state.turntables.end())
 			continue;
 		auto const height{table->centre.y};
@@ -3209,7 +3209,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		WriteLog(format("Editor: NMT line %s runs up to turntable %s level at %.2f m over %.1f m", Track.name().c_str(), table->table->name().c_str(), height, level), logtype::generic);
 	}
 	auto const in_pit =[&](glm::dvec3 const &Point) {
-		return std::any_of(m_nmt_state.turntables.begin(), m_nmt_state.turntables.end(), [&](nmt_state::turntable const &Table) { return geometry::plan_distance(Point, Table.centre) < Table.rim + kPitWall; });
+		return std::ranges::any_of(m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return geometry::plan_distance(Point, Table.centre) < Table.rim + kPitWall; });
 	};
 	auto const length_of =[](TTrack const &Track, int const Path) { return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength(); };
 	std::vector<editor_track::route_span> exits;
@@ -3256,13 +3256,13 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		std::set<std::tuple<TTrack const *, int, bool>> seen;
 		while (false == open.empty())
 		{
-			auto const nearest{std::min_element(open.begin(), open.end(), [](walk const &A, walk const &B) { return A.between < B.between; })};
+			auto const nearest{std::ranges::min_element(open, [](walk const &A, walk const &B) { return A.between < B.between; })};
 			auto const step{*nearest};
 			open.erase(nearest);
 			if (step.between >= kFarthest || false == seen.insert({step.span.track, step.span.path, step.span.forward}).second)
 				continue;
 			auto onward{editor_track::continuations(step.span)};
-			onward.erase(std::remove_if(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return on_route(Next.span.track); }), onward.end());
+			std::erase_if(onward, [&](editor_track::continuation const &Next) { return on_route(Next.span.track); });
 			// met unlinked, laid apart in height: on as if linked
 			if (onward.empty())
 				if (auto const end{partner_of(step.span, step.span.forward)})
@@ -3416,7 +3416,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 				}
 		}
 		// the nearest samples of each crossing tell it
-		std::sort(found.begin(), found.end(), [](crossing const &A, crossing const &B) { return std::tie(A.track, A.chainage) < std::tie(B.track, B.chainage); });
+		std::ranges::sort(found, [](crossing const &A, crossing const &B) { return std::tie(A.track, A.chainage) < std::tie(B.track, B.chainage); });
 		std::vector<crossing> result;
 		for (auto const &one : found)
 			if (one.chainage < 0.0 || one.chainage > profile.route.length || on_route(one.track))
@@ -3448,7 +3448,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		auto const reach{std::clamp(kFormation / found.sine, kCrossedReach, kFormationReach)};
 		auto const terrain_towards = [&](int const Way) {
 			auto const last{static_cast<std::ptrdiff_t>(count) - 1};
-			auto const from{std::min(last, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::lower_bound(sampled.begin(), sampled.end(), found.chainage + Way * reach))))};
+			auto const from{std::min(last, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::ranges::lower_bound(sampled, found.chainage + Way * reach))))};
 			for (auto at{from}; at >= 0 && at <= last; at += Way)
 				if (std::isfinite(model[at]))
 					return model[at];
@@ -3561,7 +3561,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	}
 	for (auto const &hold : crossing_holds)
 	{
-		auto const at{static_cast<std::size_t>(std::distance(chainages.begin(), std::upper_bound(chainages.begin(), chainages.end(), hold.chainage)))};
+		auto const at{static_cast<std::size_t>(std::distance(chainages.begin(), std::ranges::upper_bound(chainages, hold.chainage)))};
 		chainages.insert(chainages.begin() + at, hold.chainage);
 		ground.insert(ground.begin() + at, hold.height);
 		tolerances.insert(tolerances.begin() + at, hold.tolerance);
@@ -3599,7 +3599,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		if (from < to)
 			profile.context.switches.push_back({from, to, other->name()});
 	}
-	std::sort(profile.context.switches.begin(), profile.context.switches.end(), [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
+	std::ranges::sort(profile.context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
 	auto settings{profile.line};
 	settings.join_start = true;
 	settings.join_end = true;
@@ -3647,7 +3647,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		}
 		else
 			bridges.push_back(stretch);
-	bridges.erase(std::remove_if(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; }), bridges.end());
+	std::erase_if(bridges, [&](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
 	profile.fitting = true;
 	profile_apply(false, bridges, Laid ? kFewest : 0.0);
 	profile.fitting = false;
@@ -3719,7 +3719,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	// told in the panel too: the line refused and why, the path which didn't take it, the worst place where it parts from the model
 	// other than over a bridge found
 	auto const place_at = [&](double const Chainage) {
-		return std::min_element(profile.samples.begin(), profile.samples.end(), [&](auto const &A, auto const &B) { return std::abs(A.chainage - Chainage) < std::abs(B.chainage - Chainage); })->position;
+		return std::ranges::min_element(profile.samples, [&](auto const &A, auto const &B) { return std::abs(A.chainage - Chainage) < std::abs(B.chainage - Chainage); })->position;
 	};
 	if (false == applied)
 	{
@@ -4036,7 +4036,7 @@ struct grade_term
 std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const Unknowns, int &Iterations)
 {
 	auto const multiply = [&](std::vector<double> const &In, std::vector<double> &Out) {
-		std::fill(Out.begin(), Out.end(), 0.0);
+		std::ranges::fill(Out, 0.0);
 		for (auto const &one : Terms)
 		{
 			auto sum{0.0};
@@ -4190,7 +4190,7 @@ void editor_mode::nmt_share_grades()
 	auto const steep = [&](TTrack const &Track) {
 		if (state.on_hump.contains(&Track))
 			return true;
-		return std::any_of(Track.m_paths.begin(), Track.m_paths.end(), [&](segment_data const &Path) {
+		return std::ranges::any_of(Track.m_paths, [&](segment_data const &Path) {
 			auto const &start{Path.points[segment_data::point::start]};
 			auto const &end{Path.points[segment_data::point::end]};
 			auto const length{geometry::plan_distance(start, end)};
@@ -4823,12 +4823,12 @@ void editor_mode::nmt_auto_step()
 			state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
 			return;
 		}
-		std::nth_element(differences.begin(), differences.begin() + differences.size() / 2, differences.end());
+		std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 		auto const lift{differences[differences.size() / 2]};
 		if (state.unfitted && false == kept.empty())
 		{
 			// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
-			std::nth_element(kept.begin(), kept.begin() + kept.size() / 2, kept.end());
+			std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
 			auto const offset{-kept[kept.size() / 2]};
 			if (std::abs(offset - state.offset) > 0.05)
 				state.offset = offset;
@@ -4850,7 +4850,7 @@ void editor_mode::nmt_auto_step()
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
 				state.left.push_back(track);
-		std::sort(state.left.begin(), state.left.end(), [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
+		std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
 		state.tracks = state.left.size();
 		state.split = 0;
 		state.done.clear();
@@ -4890,7 +4890,7 @@ void editor_mode::nmt_auto_step()
 				}
 			return false;
 		};
-		auto const next{std::find_if(state.left.begin(), state.left.end(), touches)};
+		auto const next{std::ranges::find_if(state.left, touches)};
 		if (next != state.left.end())
 			std::rotate(state.left.begin(), next, next + 1);
 		auto *track{state.left.front()};
@@ -4928,7 +4928,7 @@ void editor_mode::nmt_auto_step()
 			WriteLog("Editor: NMT - " + state.error, logtype::generic);
 			break;
 		}
-		state.left.erase(std::remove_if(state.left.begin(), state.left.end(), [&](TTrack *Track) { return done.contains(Track); }), state.left.end());
+		std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
 	}
 	state.status = format(STR_C("Terrain model offset %+.2f m to the scenery; grade lines fitted to the terrain: %zu, refused by the checks: %zu, tracks left: %zu"), state.offset, state.lines, state.refused, state.left.size());
 	if (state.departures > 0)

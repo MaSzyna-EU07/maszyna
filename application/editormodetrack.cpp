@@ -217,7 +217,7 @@ void editor_mode::select_track(scene::basic_node *Node)
 			m_track_mode_notice = format(STR_C("Switches aren't a part of a line: %s edits the switch, Esc goes back to Select"), editor_commands::key_text(editor_commands::command::tracks_switch));
 		break;
 	case track_tab::route:
-		if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+		if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 			break;
 		if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
 			m_track_mode_notice = format(STR_C("Switches aren't a part of a line: %s edits the switch, Esc goes back to Select"), editor_commands::key_text(editor_commands::command::tracks_switch));
@@ -365,14 +365,14 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 	// then reviving the ones taken out would bring it back
 	for (auto made{Created.begin()}; made != Created.end();)
 	{
-		auto const gone{std::find(Removed.begin(), Removed.end(), *made)};
+		auto const gone{std::ranges::find(Removed, *made)};
 		if (gone == Removed.end())
 		{
 			++made;
 			continue;
 		}
 		Removed.erase(gone);
-		States.erase(std::remove_if(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == *made; }), States.end());
+		std::erase_if(States, [&](auto const &Entry) { return Entry.first == *made; });
 		made = Created.erase(made);
 	}
 	if (States.empty() && Created.empty() && Removed.empty())
@@ -650,7 +650,7 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 			m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
 		break;
 	case track_tab::route:
-		if (track != nullptr && std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) == m_route.chain.tracks.end())
+		if (track != nullptr && std::ranges::find(m_route.chain.tracks, track) == m_route.chain.tracks.end())
 		{
 			if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
 				m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
@@ -689,7 +689,7 @@ void editor_mode::arm_switch()
 	tool.armed = tool.templates.empty() ? -1 : std::clamp(tool.last, 0, static_cast<int>(tool.templates.size()) - 1);
 	if (tool.armed >= 0 && tool.templates[tool.armed].double_slip)
 	{
-		auto const ordinary{std::find_if(tool.templates.begin(), tool.templates.end(), [](editor_track::switch_template const &Template) { return false == Template.double_slip; })};
+		auto const ordinary{std::ranges::find_if(tool.templates, [](editor_track::switch_template const &Template) { return false == Template.double_slip; })};
 		tool.armed = ordinary != tool.templates.end() ? static_cast<int>(ordinary - tool.templates.begin()) : -1;
 	}
 }
@@ -994,7 +994,7 @@ void editor_mode::render_track_guide()
 	// a card of the tool in use: what it is for, and how the mouse and the keys drive it, drawn
 	auto const &modes{track_modes()};
 	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
-	auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == tab; })};
+	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{found != modes.end() ? found->family : 0};
 	auto const accent{family_colour(family)};
 	auto const font{ImGui::GetFontSize()};
@@ -1831,7 +1831,7 @@ void editor_mode::throw_switch(TTrack &Switch)
 	// the blades and the route the paths make; the simulation starts with the switches set to the main track
 	auto const state{1 - (Switch.SwitchExtension->CurrentIndex & 1)};
 	Switch.Switch(state);
-	if (std::find(m_thrown_switches.begin(), m_thrown_switches.end(), &Switch) == m_thrown_switches.end())
+	if (std::ranges::find(m_thrown_switches, &Switch) == m_thrown_switches.end())
 		m_thrown_switches.push_back(&Switch);
 	ui()->set_status(format(state ? STR_C("Switch %s set to the diverging track, %s throws it back") : STR_C("Switch %s set to the main track, %s throws it over"), Switch.name().c_str(), editor_commands::key_text(editor_commands::command::tracks_throw_switch)), false);
 }
@@ -2165,7 +2165,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	if (gizmo && false == m_track_gizmo_on)
 	{
 		auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
-		auto const handles{std::find_if(hints.begin(), hints.end(), named("Gizmo"))};
+		auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
 		if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
 		{
 			keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
@@ -2459,7 +2459,7 @@ void editor_mode::draw_empty_scenery_hint()
 	if (m_terrain_open || (m_track_tab != track_tab::path && m_track_tab != track_tab::lay) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
 	auto const &paths{simulation::Paths.sequence()};
-	if (std::any_of(paths.begin(), paths.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
+	if (std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
 		return;
 	// a scenery of models alone, such as one put up to look at a model, isn't one to lay tracks in
 	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
@@ -2555,7 +2555,7 @@ void editor_mode::draw_track_hints()
 	auto x{left};
 	auto const &modes{track_modes()};
 	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
-	auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == tab; })};
+	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{(family_colour(found != modes.end() ? found->family : 0) & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 235)};
 	x += chip(ImVec2(x, y), mode.c_str(), fade(family), fade(IM_COL32(255, 255, 255, 255)));
 	for (std::size_t i = 0; i < shown; ++i)

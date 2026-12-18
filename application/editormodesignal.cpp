@@ -214,7 +214,7 @@ glm::dmat4 placement_of(TAnimModel const &Instance)
 // the model of the include with the lights, else the first one
 TAnimModel *main_model(std::vector<TAnimModel *> const &Models)
 {
-	auto const lit{std::find_if(Models.begin(), Models.end(), [](TAnimModel const *Model) { return Model->iNumLights > 0; })};
+	auto const lit{std::ranges::find_if(Models, [](TAnimModel const *Model) { return Model->iNumLights > 0; })};
 	return lit != Models.end() ? *lit : Models.empty() ? nullptr : Models.front();
 }
 
@@ -379,10 +379,10 @@ std::vector<std::string> const &plate_textures()
 		{
 			continue;
 		}
-		if (std::find(plates.begin(), plates.end(), stem) == plates.end())
+		if (std::ranges::find(plates, stem) == plates.end())
 			plates.push_back(stem);
 	}
-	std::sort(plates.begin(), plates.end());
+	std::ranges::sort(plates);
 	return plates;
 }
 
@@ -593,8 +593,8 @@ bool editor_mode::signal_scan(bool const Wait)
 			item.aspects = editor_includes::block_aspects(entry.file);
 		tool.templates.push_back(std::move(item));
 	}
-	std::sort(tool.indicators.begin(), tool.indicators.end(), [](indicator_template const &A, indicator_template const &B) { return std::tie(A.sign, A.name) < std::tie(B.sign, B.name); });
-	std::sort(tool.templates.begin(), tool.templates.end(), [](signal_template const &A, signal_template const &B) {
+	std::ranges::sort(tool.indicators, [](indicator_template const &A, indicator_template const &B) { return std::tie(A.sign, A.name) < std::tie(B.sign, B.name); });
+	std::ranges::sort(tool.templates, [](signal_template const &A, signal_template const &B) {
 		return std::make_tuple(kind_index(A.kind), A.lamps.empty(), A.mount != "mast", A.lamps.size(), A.lamps, A.name.size(), A.name) < std::make_tuple(kind_index(B.kind), B.lamps.empty(), B.mount != "mast", B.lamps.size(), B.lamps, B.name.size(), B.name);
 	});
 	for (int i = 0; i < kKindCount; ++i)
@@ -753,7 +753,7 @@ void editor_mode::signal_refresh(bool const Force)
 	tool.standing_history = history_revision();
 	tool.standing_time = now;
 	tool.standing = signal_standing_now();
-	if (tool.selected != 0 && std::none_of(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return Standing.include.instance == tool.selected; }))
+	if (tool.selected != 0 && std::ranges::none_of(tool.standing, [&](signal_standing const &Standing) { return Standing.include.instance == tool.selected; }))
 		tool.selected = 0;
 }
 
@@ -976,7 +976,7 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 			for (auto const *mark : named->second)
 				if (geometry::plan_distance(mark->location, include.location) <= kIndicatorReach)
 					signal.indicators.push_back(*mark);
-		std::sort(signal.indicators.begin(), signal.indicators.end(), [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+		std::ranges::sort(signal.indicators, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
 		standing.push_back(std::move(signal));
 	}
 	return standing;
@@ -1003,7 +1003,7 @@ standing_signal editor_mode::atp_signal(signal_standing const &Standing) const
 editor_mode::signal_standing const *editor_mode::signal_standing_of(scene::instance_handle const Instance) const
 {
 	auto const &standing{m_signal.standing};
-	auto const found{std::find_if(standing.begin(), standing.end(), [&](signal_standing const &Standing) { return Standing.include.instance == Instance; })};
+	auto const found{std::ranges::find_if(standing, [&](signal_standing const &Standing) { return Standing.include.instance == Instance; })};
 	return found != standing.end() ? &*found : nullptr;
 }
 
@@ -1361,7 +1361,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 		for (auto const &mark : Standing.indicators)
 			if (auto const *other{indicator_template_of(mark.file)}; other != nullptr && other->place == "head")
 				heads.push_back(&mark);
-		std::sort(heads.begin(), heads.end(), [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
+		std::ranges::sort(heads, [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
 		auto const rank{indicator_rank(Indicator.sign)};
 		std::size_t place{0};
 		for (std::size_t i = 0; i < heads.size(); ++i)
@@ -1450,8 +1450,8 @@ std::vector<editor_mode::standing_template> editor_mode::signal_indicators_of(st
 		return {};
 	auto const name{ToLower(Name)};
 	auto marks{standing_templates([this](std::string const &File) { return indicator_template_of(File) != nullptr; })};
-	marks.erase(std::remove_if(marks.begin(), marks.end(), [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; }), marks.end());
-	std::sort(marks.begin(), marks.end(), [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+	std::erase_if(marks, [&](standing_template const &Mark) { return Mark.values.empty() || ToLower(Mark.values.front()) != name || geometry::plan_distance(Mark.location, Location) > kIndicatorReach; });
+	std::ranges::sort(marks, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
 	return marks;
 }
 
@@ -1468,7 +1468,7 @@ void editor_mode::signal_indicators_renamed(std::string const &Before, std::stri
 		if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
 			continue;
 		placed[0] = After;
-		if (std::none_of(Directives.begin(), Directives.end(), [&](auto const &Entry) { return Entry.first == mark.instance; }))
+		if (std::ranges::none_of(Directives, [&](auto const &Entry) { return Entry.first == mark.instance; }))
 			Directives.emplace_back(mark.instance, had);
 		set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
 	}
@@ -1485,7 +1485,7 @@ void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::
 		Step.serialized.clear();
 	}
 	for (auto const &entry : Directives)
-		if (std::none_of(Step.directives.begin(), Step.directives.end(), [&](auto const &Taken) { return Taken.first == entry.first; }))
+		if (std::ranges::none_of(Step.directives, [&](auto const &Taken) { return Taken.first == entry.first; }))
 			Step.directives.push_back(entry);
 }
 
@@ -1974,7 +1974,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	}
 	signal_refresh(true);
 	auto const taken = [&](std::string const &Name) {
-		return std::any_of(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return ToLower(Standing.name) == ToLower(Name); });
+		return std::ranges::any_of(tool.standing, [&](signal_standing const &Standing) { return ToLower(Standing.name) == ToLower(Name); });
 	};
 	for (int guard = 0; taken(name) && guard < 1000; ++guard)
 		name = signal_next_name(name);
@@ -2054,12 +2054,12 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 				carries = carries || ToLower(event.first) == name;
 		if (false == carries)
 			continue;
-		if (std::none_of(States.begin(), States.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(States, [&](auto const &State) { return State.first == track; }))
 			States.emplace_back(track, editor_track::capture(*track));
 		for (int list = 0; list < 6; ++list)
 		{
 			auto &events{editor_track::events(*track, list)};
-			events.erase(std::remove_if(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == name; }), events.end());
+			std::erase_if(events, [&](auto const &Event) { return ToLower(Event.first) == name; });
 		}
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2144,7 +2144,7 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	auto const instance{Standing.include.instance};
 	auto const name{Standing.name};
 	auto const read{ToLower(Standing.read)};
-	auto const same{Reads.size() == Standing.reads.size() && std::all_of(Reads.begin(), Reads.end(), [&](auto const &Read) { return std::find(Standing.reads.begin(), Standing.reads.end(), Read) != Standing.reads.end(); })};
+	auto const same{Reads.size() == Standing.reads.size() && std::ranges::all_of(Reads, [&](auto const &Read) { return std::ranges::find(Standing.reads, Read) != Standing.reads.end(); })};
 	if (same)
 	{
 		tool.status = format(STR_C("Signal %s is read so already"), name.c_str());
@@ -2155,10 +2155,10 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	std::string where;
 	for (auto const &[track, list] : Reads)
 	{
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == track; }))
 			states.emplace_back(track, editor_track::capture(*track));
 		auto &events{editor_track::events(*track, list)};
-		if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == read; }))
+		if (std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == read; }))
 			events.emplace_back(read, nullptr);
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2187,7 +2187,7 @@ bool editor_mode::signal_read_pick(TTrack &Track, int const Path, bool const Add
 	auto reads{standing->reads};
 	if (false == Add)
 		reads = {read};
-	else if (auto const found{std::find(reads.begin(), reads.end(), read)}; found != reads.end())
+	else if (auto const found{std::ranges::find(reads, read)}; found != reads.end())
 		reads.erase(found);
 	else
 		reads.push_back(read);
@@ -2200,7 +2200,7 @@ std::string editor_mode::signal_read_label(TTrack const &Track, int const Path, 
 	if (standing == nullptr)
 		return {};
 	auto const list{signal_read_list(*standing, Track, Path)};
-	auto const there{std::any_of(standing->reads.begin(), standing->reads.end(), [&](auto const &Read) { return Read.first == &Track && Read.second == list; })};
+	auto const there{std::ranges::any_of(standing->reads, [&](auto const &Read) { return Read.first == &Track && Read.second == list; })};
 	if (Add)
 		return format(there ? STR_C("Click: %s no more read by %s of %s") : STR_C("Click: %s read by %s of %s too"), standing->name.c_str(), editor_track::event_keyword(list), name_of(Track).c_str());
 	return format(STR_C("Click: %s read by %s of %s only. Shift+click: one read more or less, Esc: done"), standing->name.c_str(), editor_track::event_keyword(list), name_of(Track).c_str());
@@ -2216,7 +2216,7 @@ void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::ve
 		return false == Track.Isolated.empty();
 	};
 	// a record of a track removed again, after an undo brought it back, is the step's to make anew
-	m_orphans.erase(std::remove_if(m_orphans.begin(), m_orphans.end(), [&](orphan_record const &Record) { return std::find(Removed.begin(), Removed.end(), Record.track) != Removed.end(); }), m_orphans.end());
+	std::erase_if(m_orphans, [&](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
 	// a track which took the circuits over, removed by the step, leaves them to what the step made
 	for (auto &record : m_orphans)
 		if (std::any_of(record.given.begin(), record.given.end(), [&](TTrack const *Track) { return std::find(Removed.begin(), Removed.end(), Track) != Removed.end(); }))
@@ -2275,7 +2275,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 	for (auto const *tracks : {&Created, &Changed})
 		for (auto *track : *tracks)
 			if (track != nullptr && false == track->m_editorremoved && false == track->m_paths.empty() && track->Dynamics.empty() && editor_track::is_supported(*track) &&
-			    std::find(candidates.begin(), candidates.end(), track) == candidates.end())
+			    std::ranges::find(candidates, track) == candidates.end())
 				candidates.push_back(track);
 	if (candidates.empty() && std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.fresh; }))
 		return;
@@ -2403,7 +2403,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 			// or one without a circuit
 			for (auto *track : candidates)
 			{
-				auto const made{std::find(Created.begin(), Created.end(), track) != Created.end()};
+				auto const made{std::ranges::find(Created, track) != Created.end()};
 				if ((false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, old, 2.0))
 					continue;
 				auto const same{track->Isolated.size() == record.circuits.size() && std::equal(record.circuits.begin(), record.circuits.end(), track->Isolated.begin(), [](std::string const &Name, TIsolated const *Isolated) { return Isolated != nullptr && ToLower(Isolated->asName) == ToLower(Name); })};
@@ -2470,10 +2470,10 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 		signal_spot spot;
 		if (false == signal_standing_spot(*standing, spot) || spot.reader == nullptr || false == spot.reader->Dynamics.empty())
 			continue;
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == spot.reader; }))
+		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
 		auto &events{editor_track::events(*spot.reader, spot.reader_list)};
-		if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
+		if (std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
 			events.emplace_back(ToLower(standing->read), nullptr);
 		std::string missing;
 		editor_track::bind_events(*spot.reader, missing);
@@ -2940,7 +2940,7 @@ void editor_mode::render_signal_palette()
 		if (false == filter.empty() && item.name.find(filter) == std::string::npos && ToLower(item.description).find(filter) == std::string::npos)
 			continue;
 		auto const key{group_of(item.mount, item.lamps, item.arms)};
-		auto const found{std::find(keys.begin(), keys.end(), key)};
+		auto const found{std::ranges::find(keys, key)};
 		if (found == keys.end())
 		{
 			keys.push_back(key);
@@ -3403,12 +3403,12 @@ void editor_mode::render_signal_ui()
 	labels.reserve(kKindCount);
 	std::vector<segment_option> kinds;
 	for (int k = 0; k < kKindCount; ++k)
-		if (std::any_of(tool.templates.begin(), tool.templates.end(), [&](signal_template const &Item) { return Item.kind == kKinds[k]; }))
+		if (std::ranges::any_of(tool.templates, [&](signal_template const &Item) { return Item.kind == kKinds[k]; }))
 		{
 			labels.push_back(STR(kKindLabels[k]));
 			kinds.push_back({k, labels.back().c_str()});
 		}
-	if (false == kinds.empty() && std::none_of(kinds.begin(), kinds.end(), [&](segment_option const &Option) { return Option.value == tool.kind; }))
+	if (false == kinds.empty() && std::ranges::none_of(kinds, [&](segment_option const &Option) { return Option.value == tool.kind; }))
 		tool.kind = kinds.front().value;
 	for (auto &option : kinds)
 		option.tooltip = kKindTooltips[option.value];
@@ -3473,7 +3473,7 @@ bool editor_mode::render_signal_plate_fields()
 		ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
 	auto const &plates{plate_textures()};
 	auto const typed{ToLower(tool.plate)};
-	auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
+	auto const exists{typed.empty() || std::ranges::binary_search(plates, typed)};
 	if (false == exists)
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
 	if (typed.empty())

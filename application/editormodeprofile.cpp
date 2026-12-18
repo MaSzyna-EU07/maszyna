@@ -88,7 +88,7 @@ std::string const kFittedMark{"//$t"};
 
 profile::line reversed_line(profile::line Line, double const Length)
 {
-	std::reverse(Line.points.begin(), Line.points.end());
+	std::ranges::reverse(Line.points);
 	for (auto &point : Line.points)
 		point.chainage = Length - point.chainage;
 	std::swap(Line.join_start, Line.join_end);
@@ -127,7 +127,7 @@ bool errors_in_change(std::vector<profile::issue> const &Issues, profile::line c
 
 bool has_errors(std::vector<profile::issue> const &Issues)
 {
-	return std::any_of(Issues.begin(), Issues.end(), [](profile::issue const &Issue) { return Issue.error; });
+	return std::ranges::any_of(Issues, [](profile::issue const &Issue) { return Issue.error; });
 }
 
 // the chainage of the point on the route sampled, projected onto the stretch between the samples; false off the route
@@ -239,8 +239,8 @@ void editor_mode::profile_library_load()
 
 void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
 {
-	std::sort(Layers.begin(), Layers.end());
-	Layers.erase(std::unique(Layers.begin(), Layers.end()), Layers.end());
+	std::ranges::sort(Layers);
+	Layers.erase(std::ranges::unique(Layers).begin(), Layers.end());
 	for (auto const layer : Layers)
 	{
 		if (false == scene::Layers.valid(layer))
@@ -351,8 +351,8 @@ void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Han
 	}
 	if (scene::Layers.empty())
 		return;
-	std::sort(layers.begin(), layers.end());
-	layers.erase(std::unique(layers.begin(), layers.end()), layers.end());
+	std::ranges::sort(layers);
+	layers.erase(std::ranges::unique(layers).begin(), layers.end());
 	// the marks of the tracks there are no more, or changed since, aren't written again
 	std::set<std::pair<std::string, std::uint64_t>> standing;
 	for (auto const *track : simulation::Paths.sequence())
@@ -596,7 +596,7 @@ bool editor_mode::profile_restore_parts()
 	}
 	if (parts == 0)
 		return false;
-	std::sort(points.begin(), points.end(), [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
+	std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
 	std::vector<profile::pvi> line;
 	for (auto point : points)
 	{
@@ -923,8 +923,8 @@ void editor_mode::profile_open_selection(std::vector<TTrack *> const &Tracks)
 	auto &state{m_profile};
 	if (state.route.spans.empty())
 		return;
-	auto const off{std::count_if(Tracks.begin(), Tracks.end(), [&](TTrack const *Track) {
-		return std::none_of(state.route.spans.begin(), state.route.spans.end(), [&](editor_track::route_span const &Span) { return Span.track == Track; });
+	auto const off{std::ranges::count_if(Tracks, [&](TTrack const *Track) {
+		return std::ranges::none_of(state.route.spans, [&](editor_track::route_span const &Span) { return Span.track == Track; });
 	})};
 	if (off > 0)
 		state.status = format(STR_C("%d of the selected tracks are off the route from %s to %s"), static_cast<int>(off), from->name().c_str(), to->name().c_str());
@@ -941,7 +941,7 @@ void editor_mode::profile_follow_selection()
 	state.followed = tracks;
 	if (tracks.empty())
 		return;
-	auto const on_route{std::any_of(state.route.spans.begin(), state.route.spans.end(), [&](editor_track::route_span const &Span) { return Span.track == tracks.front(); })};
+	auto const on_route{std::ranges::any_of(state.route.spans, [&](editor_track::route_span const &Span) { return Span.track == tracks.front(); })};
 	if (tracks.size() == 1 && on_route)
 		return;
 	if (state.changed)
@@ -1010,7 +1010,7 @@ void editor_mode::profile_resample()
 	// the others
 	if (false == own.empty())
 	{
-		std::nth_element(own.begin(), own.begin() + own.size() / 2, own.end());
+		std::ranges::nth_element(own, own.begin() + own.size() / 2);
 		for (std::size_t i = 0; i < samples.size(); ++i)
 			if (bedless[i] != 0)
 				state.beds[i] = own[own.size() / 2];
@@ -1061,7 +1061,7 @@ void editor_mode::profile_resample()
 					context.switches.push_back({a, b, STR("shared timbers")});
 			}
 		}
-		std::sort(context.switches.begin(), context.switches.end(), [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
+		std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
 	}
 	context.start_elevation = samples.front().position.y;
 	context.end_elevation = samples.back().position.y;
@@ -1122,7 +1122,7 @@ void editor_mode::profile_sample_model()
 	auto offset{m_nmt_state.offset};
 	if (false == m_nmt_state.fitted && false == differences.empty())
 	{
-		std::nth_element(differences.begin(), differences.begin() + differences.size() / 2, differences.end());
+		std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 		if (auto const median{differences[differences.size() / 2]}; std::abs(median) > 30.0)
 			offset = median;
 	}
@@ -1167,7 +1167,7 @@ void editor_mode::profile_fit_ground()
 	std::vector<double> chainages;
 	for (auto const &sample : state.samples)
 		chainages.push_back(sample.chainage);
-	if (std::none_of(state.terrain.begin(), state.terrain.end(), [](double const Height) { return std::isfinite(Height); }))
+	if (std::ranges::none_of(state.terrain, [](double const Height) { return std::isfinite(Height); }))
 	{
 		state.error = STR_C("There's no ground under the route");
 		return;
@@ -1784,7 +1784,7 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 				*end = *nearest;
 	for (auto const &bridge : bridges)
 		cuts.insert(cuts.end(), {bridge.from, bridge.to});
-	std::sort(cuts.begin(), cuts.end());
+	std::ranges::sort(cuts);
 	auto const gaps{editor_track::apply_profile(
 	    state.route, height_at, grade_at, cuts, states, created)};
 	// the paths over a bridge sound and light as on one, and get no formation; within what a cut too near an end leaves on
@@ -1827,7 +1827,7 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	if (bridged > 0)
 		state.status += format(STR_P("\nOver a bridge or a viaduct: %zu path", "\nOver a bridge or a viaduct: %zu paths", bridged), bridged);
 	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const closed{std::count_if(gaps.begin(), gaps.end(), [](auto const &Gap) { return Gap.closed; })};
+	auto const closed{std::ranges::count_if(gaps, [](auto const &Gap) { return Gap.closed; })};
 	if (closed > 0)
 		state.status += STR_C("\nPaths off the route brought to its height:");
 	for (auto const &gap : gaps)
@@ -1869,8 +1869,8 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 		tracks.insert(tracks.end(), step->removed.begin(), step->removed.end());
 	}
 	std::erase(tracks, nullptr);
-	std::sort(tracks.begin(), tracks.end());
-	tracks.erase(std::unique(tracks.begin(), tracks.end()), tracks.end());
+	std::ranges::sort(tracks);
+	tracks.erase(std::ranges::unique(tracks).begin(), tracks.end());
 	if (tracks.empty())
 		return;
 	// the route shaped by the earthworks of the profile keeps its modifier, shaped again to the new grade line; the tracks
@@ -1878,10 +1878,10 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
 	auto const route{"route " + name(state.from) + " - " + name(state.to)};
 	auto const &modifiers{m_streamer.modifiers()};
-	auto const has = [&](std::string const &Name) { return std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
+	auto const has = [&](std::string const &Name) { return std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
 	auto const shaped{has(route) || (false == state.earthworks.modifier.empty() && has(state.earthworks.modifier))};
-	auto const own{std::any_of(tracks.begin(), tracks.end(), [&](TTrack const *Track) {
-		return false == Track->name().empty() && std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return Modifier.name == "nmt " + Track->name() || Modifier.name.starts_with("nmt " + Track->name() + " "); });
+	auto const own{std::ranges::any_of(tracks, [&](TTrack const *Track) {
+		return false == Track->name().empty() && std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == "nmt " + Track->name() || Modifier.name.starts_with("nmt " + Track->name() + " "); });
 	})};
 	auto status{state.status};
 	std::size_t laid{0};
@@ -2063,7 +2063,7 @@ void editor_mode::render_profile_strip()
 void editor_mode::render_profile_header()
 {
 	auto &state{m_profile};
-	auto const errors{std::count_if(state.issues.begin(), state.issues.end(), [](profile::issue const &Issue) { return Issue.error; })};
+	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
 	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
 	if (ImGui::Button(STR_C("From the track")))
 	{
@@ -2290,7 +2290,7 @@ bool editor_mode::render_profile_parameters()
 		ImGui::TextDisabled(STR_C("Required R for %.0f km/h: %.0f m"), line.speed, profile::required_radius(line));
 		ImGui::TreePop();
 	}
-	auto const errors{std::count_if(state.issues.begin(), state.issues.end(), [](profile::issue const &Issue) { return Issue.error; })};
+	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
 	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
 	ImGui::PushTextWrapPos(0.0f);
 	auto const good{IM_COL32(100, 230, 100, 255)};

@@ -60,7 +60,7 @@ double constexpr kBoundReach{30.0}; // m, of a point object bound by hand, as fa
 template <typename Type_>
 bool contains(std::vector<Type_> const &Items, Type_ const &Item)
 {
-	return std::find(Items.begin(), Items.end(), Item) != Items.end();
+	return std::ranges::find(Items, Item) != Items.end();
 }
 
 ImU32 colour(infra::category const Category, int const Alpha = 255)
@@ -503,7 +503,7 @@ class event_links
 			if (false == cell->name().empty() && cell->name() != "none")
 				m_named.emplace_back(cell->name(), cell);
 		}
-		std::sort(m_named.begin(), m_named.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+		std::ranges::sort(m_named, [](auto const &A, auto const &B) { return A.first < B.first; });
 	}
 	std::vector<TMemCell *> cells_of(infra::binding const &Binding) const
 	{
@@ -544,7 +544,7 @@ class event_links
 			if (found == m_readers.end())
 				continue;
 			for (auto const &reader : found->second)
-				if (std::none_of(result.begin(), result.end(), [&](cell_reader const &Reader) { return Reader.track == reader.track; }))
+				if (std::ranges::none_of(result, [&](cell_reader const &Reader) { return Reader.track == reader.track; }))
 					result.push_back(reader);
 		}
 		return result;
@@ -574,7 +574,7 @@ class event_links
 			if (targets.empty())
 				continue;
 			auto &list{m_readers[targets.front()]};
-			if (std::none_of(list.begin(), list.end(), [&](cell_reader const &Reader) { return Reader.track == Track; }))
+			if (std::ranges::none_of(list, [&](cell_reader const &Reader) { return Reader.track == Track; }))
 				list.push_back({Track, Event->name(), targets.front()->name(), Loose});
 		}
 	}
@@ -787,8 +787,8 @@ void editor_mode::infra_forget(scene::basic_node const *Node)
 {
 	Live.forget(Node);
 	auto const held = [Node](infra::binding const &Binding) { return Binding.type != infra::kind::include && Binding.node == Node; };
-	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), held), m_bindings.end());
-	m_infra_buffer.erase(std::remove_if(m_infra_buffer.begin(), m_infra_buffer.end(), [&](infra::object_state const &State) { return held(State.saved); }), m_infra_buffer.end());
+	std::erase_if(m_bindings, held);
+	std::erase_if(m_infra_buffer, [&](infra::object_state const &State) { return held(State.saved); });
 	for (auto &candidate : m_infra.candidates)
 		if (held(candidate.binding))
 			candidate.binding.node = nullptr;
@@ -801,7 +801,7 @@ void editor_mode::infra_store()
 	// the nodes of the scene are gathered only for bindings to check: in a big scenery that takes a tenth of a second
 	if (false == m_bindings.empty())
 		Live.refresh();
-	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == alive(Binding); }), m_bindings.end());
+	std::erase_if(m_bindings, [](infra::binding const &Binding) { return false == alive(Binding); });
 
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
 	for (auto const layer : scene::Layers.marked_layers(kBindingMark))
@@ -888,7 +888,7 @@ std::string editor_mode::infra_carried_note()
 
 int editor_mode::infra_bound_count() const
 {
-	return static_cast<int>(std::count_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == Binding.adopted; }));
+	return static_cast<int>(std::ranges::count_if(m_bindings, [](infra::binding const &Binding) { return false == Binding.adopted; }));
 }
 
 void editor_mode::infra_recognize()
@@ -1068,7 +1068,7 @@ void editor_mode::infra_recognize()
 		binding.group = infra::category::logic;
 		add(binding, STR("nearby"), corridor);
 	}
-	std::stable_sort(state.candidates.begin(), state.candidates.end(), [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
+	std::ranges::stable_sort(state.candidates, [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
 	state.status = format(STR_C("%d object(s) found along %d path(s)"), static_cast<int>(state.candidates.size()), static_cast<int>(state.tracks.size()));
 	if (state.elsewhere > 0)
 		state.status += format(STR_C("; %d left out: they stand by the scope, but the paths which read them are elsewhere"), state.elsewhere);
@@ -1096,8 +1096,8 @@ void editor_mode::infra_bind_chosen()
 
 void editor_mode::infra_unbind(std::vector<std::size_t> Indices)
 {
-	std::sort(Indices.begin(), Indices.end());
-	Indices.erase(std::unique(Indices.begin(), Indices.end()), Indices.end());
+	std::ranges::sort(Indices);
+	Indices.erase(std::ranges::unique(Indices).begin(), Indices.end());
 	for (auto index{Indices.rbegin()}; index != Indices.rend(); ++index)
 	{
 		if (*index >= m_bindings.size())
@@ -1420,7 +1420,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	std::vector<scene::instance_handle> dropped;
 	for (auto &binding : m_bindings)
 	{
-		auto const affected{std::any_of(binding.anchors.begin(), binding.anchors.end(), [&](infra::anchor const &Anchor) {
+		auto const affected{std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
 			return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
 		})};
 		if (false == affected || false == alive(binding))

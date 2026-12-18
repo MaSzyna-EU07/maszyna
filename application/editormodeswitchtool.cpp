@@ -151,7 +151,7 @@ editor_mode::switch_kind editor_mode::current_switch_kind() const
 bool editor_mode::switch_kind_offered(switch_kind const Kind) const
 {
 	auto const &templates{m_switch.templates};
-	return std::any_of(templates.begin(), templates.end(), [&](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(Kind)); });
+	return std::ranges::any_of(templates, [&](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(Kind)); });
 }
 
 void editor_mode::choose_switch_kind(switch_kind const Kind)

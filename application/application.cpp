@@ -49,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/sessionstate.h"
 #include "utilities/gpupolicy.h"
 #include "utilities/hardwareinfo.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -487,7 +488,7 @@ void eu07_application::DiscordRPCService()
 			rpcScnName.erase(rpcScnName.size() - 4, 4);
 			if (rpcScnName.find('_') != std::string::npos)
 			{
-				std::replace(rpcScnName.begin(), rpcScnName.end(), '_', ' ');
+				std::ranges::replace(rpcScnName, '_', ' ');
 			}
 
 			// realworld timestamp from datetime
@@ -1391,7 +1392,7 @@ GLFWmonitor *eu07_application::find_monitor(const std::string &str) const
 std::string eu07_application::describe_monitor(GLFWmonitor *monitor) const
 {
 	std::string name(glfwGetMonitorName(monitor));
-	std::replace(std::begin(name), std::end(name), ' ', '_');
+	std::ranges::replace(name, ' ', '_');
 
 	int x, y;
 	glfwGetMonitorPos(monitor, &x, &y);
