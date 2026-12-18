@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "rendering/geometrybank.h"
+#include "rendering/grasskind.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -312,6 +313,8 @@ struct grass_def
 
 // a few kinds to start the palette with
 std::vector<grass_def> const &grass_presets();
+// a kind of the grass palette as the renderer takes it
+gfx::grass_kind GrassKind(grass_def const &kind);
 
 // description of the terrain, terrain.yaml
 struct manifest

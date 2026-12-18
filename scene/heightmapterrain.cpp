@@ -820,6 +820,31 @@ grass_archetype grass_archetype_of(std::string_view const Name)
 	return found != archetype_names.end() ? static_cast<grass_archetype>(found - archetype_names.begin()) : grass_archetype::blade;
 }
 
+gfx::grass_kind GrassKind(grass_def const &kind)
+{
+	gfx::grass_kind entry;
+	// the palette holds the colours as they're seen, the renderer lights them in linear rgb
+	entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.height = kind.height;
+	entry.variation = kind.variation;
+	entry.width = kind.width;
+	entry.density = kind.density;
+	entry.bend = kind.bend;
+	entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.seasonal = kind.seasonal;
+	entry.archetype = static_cast<int>(kind.archetype);
+	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.head_length = kind.head_length;
+	entry.head_width = kind.head_width;
+	entry.head_droop = kind.head_droop;
+	entry.awns = kind.awns;
+	entry.translucency = kind.translucency;
+	entry.sheen = kind.sheen;
+	entry.reach = kind.reach;
+	return entry;
+}
+
 std::vector<grass_def> const &grass_presets()
 {
 	static std::vector<grass_def> const presets{

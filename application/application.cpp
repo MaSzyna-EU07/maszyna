@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -924,12 +925,16 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
-		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
 		{
-			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
+			// the heightmap terrain hands over with its own
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
-			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassClumps::Wanted())
+				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassGround::Wanted())
+				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)

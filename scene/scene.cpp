@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
@@ -2245,6 +2246,7 @@ basic_region::basic_region() = default;
 basic_region::~basic_region() {
 
     GrassClumps.Clear();
+    GrassGround.Clear();
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
     // no section waits on a damaged file any more, and the next start writes it anew
